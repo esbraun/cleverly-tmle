@@ -332,7 +332,7 @@ from the committed results and checked at the precision printed.
 | limit | what it means for use |
 | --- | --- |
 | one law, in tied and untied form | the evidence covers law CT and its daily version, two causes and three target times fitted jointly. A fit with another number of causes reads experimental |
-| the default libraries, cross-fitted, n = 1,000 | a fit with any other library or learner, in sample, with a setting away from its default, or with fewer than 1,000 units reads experimental |
+| the default libraries, cross-fitted, n = 1,000 | the study measured the default libraries only, and the label does not read the learners, so another library is the analyst's to judge. A fit in sample, with a setting away from its default, or with fewer than 1,000 units reads experimental |
 | the measured ranges | an estimate reads supported only inside the event shares, influence-curve sparsity, followers, share past the cap and weight-floor share the gated fits reached, with no bounded jump ([labels](../continuous-time-longitudinal.md#labels)) |
 | static regimes and one known rule | any declared rule reads supported under the same conditions, but the study measured only "treat when $L(s) = 1$" |
 | risks and risk differences | ratios, smooth contrasts and the band are measured by no study and read experimental |

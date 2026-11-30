@@ -77,11 +77,13 @@ from .._inference_status import (
     ADAPTIVE_BASELINE_STATUS,
     BOUNDARY_NODE_OUT_OF_REACH,
     CONSTANT_NODE_STATUS,
+    DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS,
     MEASURED_LONGITUDINAL_DESIGNS,
     PARAMETER_STATUSES,
     TRIMMED_RATIO_STATUS,
     InferenceStatus,
     cluster_interval_floor,
+    estimand_interval_floor,
     is_labelled,
     longitudinal_floor_family,
     precedent_status,
@@ -4836,11 +4838,16 @@ class _Reported:
         parameters are indexed by term.
     contributors : dict of str to tuple of RegimenFit
         The fits that produced each reported name.
+    floors : dict of str to int, default empty
+        The interval floor of each estimate whose floor is not the default of its kind: the
+        always-treat and never-treat levels of a measured design, which keep the family's
+        arm-mean floor. The bootstrap summary of such a level reads it.
     """
 
     estimates: dict[str, ParameterEstimate]
     index: dict[str, tuple[str, str | None, int]] | None
     contributors: dict[str, tuple[RegimenFit, ...]]
+    floors: dict[str, int] = field(default_factory=dict)
 
 
 def _inference_status(
@@ -4977,6 +4984,7 @@ def _estimates(
     policy: _PolicyMatrix | None = None,
     boundary_reach: str | None = None,
     measured: bool = False,
+    family: str | None = None,
 ) -> _Reported:
     """Compose every reported name, its estimate, its index and its fits, in one pass.
 
@@ -5014,6 +5022,10 @@ def _estimates(
         Whether the fit has its floor family's measured design (:func:`measured_design`).
         Only then does its always-versus-never contrast read the family's floor; otherwise
         every estimate keeps the default longitudinal floor.
+    family : str or None, default None
+        The fit's floor family (:func:`~cleverly._inference_status.longitudinal_floor_family`).
+        On a measured design, the means of the always-treat and never-treat static plans read
+        its arm-mean floor (:data:`~cleverly._inference_status.ARM_MEAN_INTERVAL_FLOORS`).
 
     Returns
     -------
@@ -5029,6 +5041,25 @@ def _estimates(
         weights=data.weights if data.is_weighted else None,
         longitudinal=True,
     )
+    # On the measured design the always-treat and never-treat levels keep the family's
+    # arm-mean floor, measured at every count by few-cluster-arm-means (X54 part (k)).
+    arm_floor = (
+        estimand_interval_floor(family, arm_mean=True, longitudinal=True)
+        if measured and not data.reports_curve and policy is None
+        else None
+    )
+    arm_general = (
+        general
+        if arm_floor is None
+        else unmeasured_estimand_status(
+            inference,
+            data.cluster,
+            weights=data.weights if data.is_weighted else None,
+            longitudinal=True,
+            floor=arm_floor,
+        )
+    )
+    floors: dict[str, int] = {}
     if policy is not None:
         return _policy_estimates(
             data,
@@ -5097,8 +5128,16 @@ def _estimates(
         contributors[name] = (fit,)
         level = scaler.unscale_level(fit.psi_scaled)
         bounds = parameter_bounds("mean", data.family)
+        arm_mean = arm_floor is not None and _static_arm(fit.regimen) is not None
+        own_level = arm_general if arm_mean else general
+        if (
+            arm_mean
+            and arm_floor is not None
+            and arm_floor != DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS
+        ):
+            floors[name] = arm_floor
         status = bounded_status(
-            _parameter_status(general, fit, supplemented=supplemented), level, bounds
+            _parameter_status(own_level, fit, supplemented=supplemented), level, bounds
         )
         estimates[name] = make_estimate(
             name,
@@ -5176,7 +5215,7 @@ def _estimates(
         # A bounded contrast is the difference of the two levels in its estimate and its
         # curve, so its interval reads them (correlated MOVER on their logit intervals).
         estimates[name] = with_components(estimates[name], level_of[id(fit)], level_of[id(base)])
-    return _Reported(estimates=estimates, index=index, contributors=contributors)
+    return _Reported(estimates=estimates, index=index, contributors=contributors, floors=floors)
 
 
 def measured_contrast(first: RegimenSpec, second: RegimenSpec) -> bool:
@@ -6952,6 +6991,7 @@ class _SequentialEstimator:
                 g_bounds=bounds,
                 classification=classification,
                 status=status,
+                floors=first.reported.floors,
             )
         result = self._with_restricted(result)
         record_fit(classification, result, source=f"{type(self).__name__}.fit")
@@ -8510,14 +8550,12 @@ class _SequentialEstimator:
                 )
         parametric = self._simulated_parametric(parametric, fits)
         status = self._draw_status(prepared, folds, parametric, mechanism)
-        measured = measured_design(
-            prepared,
-            longitudinal_floor_family(
-                self._estimator,
-                cross_fitted=not folds.is_single,
-                repeated=getattr(self, "repeats", 1) != 1,
-            ),
+        floor_family = longitudinal_floor_family(
+            self._estimator,
+            cross_fitted=not folds.is_single,
+            repeated=getattr(self, "repeats", 1) != 1,
         )
+        measured = measured_design(prepared, floor_family)
         unprojected_fits = fits
         moves: tuple[tuple[str, str | None, int, float, float], ...] = ()
         if self.isotonic:
@@ -8541,6 +8579,7 @@ class _SequentialEstimator:
                     policy=policy,
                     boundary_reach=boundary_reach,
                     measured=measured,
+                    family=floor_family,
                 )
                 if model is None
                 else _msm_estimates(
@@ -8564,6 +8603,7 @@ class _SequentialEstimator:
                     classification=classification,
                     boundary_reach=boundary_reach,
                     measured=measured,
+                    family=floor_family,
                 ).estimates
                 if moves
                 else None
@@ -8606,6 +8646,7 @@ class _SequentialEstimator:
         g_bounds: tuple[float, float],
         classification: Classification | None,
         status: InferenceStatus,
+        floors: Mapping[str, int] | None = None,
     ) -> LongitudinalResult:
         """Run the full-refit bootstrap and attach its intervals and band to ``result``.
 
@@ -8649,7 +8690,11 @@ class _SequentialEstimator:
         # ``bootstrap_band``) licenses it, and every other fit that publishes it is
         # experimental.
         result = attach_bootstrap(
-            result, bootstrap, classification=classification, interval=self.bootstrap_interval
+            result,
+            bootstrap,
+            classification=classification,
+            interval=self.bootstrap_interval,
+            estimand_floors=floors,
         )
         # An estimate that adds the boundary-node supplement stays out of the bootstrap band:
         # every resample keeps its flagged node's one value, as for the multiplier band.
@@ -12401,6 +12446,11 @@ def _refit_bound(
     # The fit reports the projected levels, so the replay projects them too.
     if recipe.isotonic:
         fits, _ = _project_fits(fits)
+    replay_family = longitudinal_floor_family(
+        recipe.estimator,
+        cross_fitted=not draw.folds.is_single,
+        repeated=result.config.repeats != 1,
+    )
     # The status the fit stamped, recomputed from the same data and folds, so the replay at
     # the fitted bound equals the fit in every field ``_fitted_replay_matches`` compares.
     status = _trimmed_status(
@@ -12425,14 +12475,8 @@ def _refit_bound(
             alpha_sig=result.config.alpha_sig,
             inference=status,
             boundary_reach=recipe.boundary_reach,
-            measured=measured_design(
-                result.data,
-                longitudinal_floor_family(
-                    recipe.estimator,
-                    cross_fitted=not draw.folds.is_single,
-                    repeated=result.config.repeats != 1,
-                ),
-            ),
+            measured=measured_design(result.data, replay_family),
+            family=replay_family,
             policy=(
                 _policy_matrix(
                     result.data,

@@ -605,6 +605,10 @@ class SplineHazard(BaseEstimator):
         The spline's degrees of freedom.
     """
 
+    #: A logistic regression on a fixed spline basis, with finitely many parameters: the support
+    #: key reads it as parametric, so a row of this study covers only a parametric density.
+    cleverly_learner_family = "parametric"
+
     bin_design = "index"
 
     def __init__(self, edges: tuple[tuple[float, ...], ...] = (), df: int = 8) -> None:

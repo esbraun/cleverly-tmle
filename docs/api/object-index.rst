@@ -181,6 +181,10 @@ categorized API tables.
    cleverly.learners.thread_limit
    cleverly.learners.set_thread_limit
    cleverly.learners.get_thread_limit
+   cleverly.learners.torch.ModuleSpec
+   cleverly.learners.torch.TrainingData
+   cleverly.learners.torch.TrainStep
+   cleverly.learners.torch.TrainingRecord
    cleverly.interventions.Intervention
    cleverly.interventions.Static
    cleverly.interventions.Rule

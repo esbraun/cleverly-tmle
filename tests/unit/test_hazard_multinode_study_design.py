@@ -25,6 +25,7 @@ from cleverly._support_rows import LONGITUDINAL_ROWS
 from cleverly.longitudinal import LTMLE
 from cleverly.longitudinal import estimator as estimator_module
 from cleverly.utils.bounds import DEFAULT_LTMLE_G_BOUNDS
+from tests.pilot_rows import Pilot
 from tests.studies import canonical_hazard_multinode as study
 from tests.studies import hazard_multinode_law as law
 from tests.studies import hazard_multinode_pilot as pilot
@@ -473,14 +474,19 @@ class TestTheRobustnessCells:
 # ---------------------------------------------------------------------------- wrong learner
 
 
-PILOT = pd.read_csv(pilot.OUTPUT) if pilot.OUTPUT.exists() else pd.DataFrame()
+#: Read on first use (:mod:`tests.pilot_rows`), not at import.
+PILOT = Pilot(pilot.OUTPUT)
 
 
 def _pilot(label: str) -> pd.DataFrame:
-    return PILOT.loc[PILOT["label"] == label] if not PILOT.empty else PILOT
+    return PILOT.rows(label)
 
 
-CALIBRATION_PILOTED = not PILOT.empty and PILOT["label"].str.startswith("calibration_").any()
+def _skip_if_calibration_piloted() -> None:
+    """Skip once the committed calibration pilot sizes R, which replaces this reading."""
+    if PILOT.has_prefix("calibration_"):
+        pytest.skip("the committed calibration pilot sizes R")
+
 
 #: The pass probability each positive bias arm needs (design review d).
 POSITIVE_PASS = 0.99
@@ -688,12 +694,12 @@ class TestTheSizes:
             )
             assert probability >= sizing.discrimination_floor(2)
 
-    @pytest.mark.skipif(CALIBRATION_PILOTED, reason="the committed calibration pilot sizes R")
     def test_the_calibration_replicates_at_a_calibrated_pilot(self) -> None:
         """The arm-pooled rule at a pilot of the declared size that reads a ratio of one.
 
         The committed pilot replaces this reading once it exists, and this test then skips.
         """
+        _skip_if_calibration_piloted()
         arms = sum(len(properties.COEFFICIENTS[fit]) for fit in properties.CALIBRATION_FITS)
         assert arms == 8
         replicates, cell, family = mtp_study_tools.smallest_replicates(

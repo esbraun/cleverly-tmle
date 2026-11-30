@@ -54,6 +54,12 @@ objects, or `CausalStudy` objects, and not for the public API.
   validated by its rows in the implementation validation grid. The fast suite recomputes their
   verdicts from committed artifacts. Regenerate only the studies whose results a
   result-determining change can move.
+- CI runs each test module in one tier (`tests/tiers.py`): on every interpreter when it checks the
+  library, once on 3.13 when its subject is a committed artifact, a declaration or a document. A new
+  module that imports study code joins a tier list, and every test group stays within
+  `tests/ci-budget.json`.
+  [CI tiers and the time budget](docs/development/testing-strategy.md#ci-tiers-and-the-time-budget)
+  gives the rules.
 - The `slow` marker holds only the tutorial notebooks' refit cells. After a notebook or callback
   change, also run `pytest -q tests/unit/test_documentation_runtime.py -k <stem> -m slow`.
 - A refactor is not a reason to regenerate a study. The Python module hashes in a study's

@@ -1660,6 +1660,59 @@ def test_t19_a_learner_the_refit_does_not_admit_names_the_route() -> None:
     assert "cluster_variance" not in raised.value.refusal.condition
 
 
+class _DeclaredParametric(LogisticRegression):
+    """A subclass that declares the parametric family, so only its marker admits it."""
+
+    cleverly_learner_family = "parametric"
+
+
+class _DeclaredDonsker(LogisticRegression):
+    """A subclass that declares the Donsker family: no regular score for the refit to stack."""
+
+    cleverly_learner_family = "donsker"
+
+
+@pytest.mark.parametrize(
+    ("learner", "admitted"),
+    [
+        (_DeclaredParametric(), True),
+        (_DeclaredDonsker(), False),
+        # Penalty selection keeps the fit Donsker but loses the regular score (X129).
+        ("LogisticRegressionCV", False),
+    ],
+)
+def test_t19_the_refit_reads_the_parametric_learner_marker(learner: Any, admitted: bool) -> None:
+    """The refit admits a nuisance only when ``learner_family`` reads it parametric.
+
+    The refit agrees with the linearized replicate variance to first order only for nuisances
+    fitted by finite-dimensional smooth estimating equations, which is the ``"parametric"``
+    reading of :func:`cleverly._support.nuisance_class`. A Donsker reading, declared or a
+    penalty-selecting class, is refused.
+    """
+    if learner == "LogisticRegressionCV":
+        from sklearn.linear_model import LogisticRegressionCV
+
+        learner = LogisticRegressionCV(cv=2)
+    frame, design = _brr_frame(L=16, per=4)
+    estimator = TMLE(
+        outcome_learner=learner,
+        treatment_learner=LogisticRegression(),
+        cross_fit=False,
+        replicate_variance="refit",
+        random_state=0,
+        estimands=["ate"],
+    )
+    data = _data(frame, replicates=design)
+    refusal = estimator._jackknife_data_refusal(data, "refit")
+    if admitted:
+        assert refusal is None
+        return
+    assert refusal is not None
+    assert refusal.reason is RefusalReason.INFERENCE_GAP
+    assert f"the outcome learner {type(learner).__name__}" in refusal.condition
+    assert "replicate_variance='refit'" in refusal.condition
+
+
 def test_t19_the_backstop_withholds_a_narrow_estimate() -> None:
     J = 32
     psu = np.repeat(np.arange(J), 3)

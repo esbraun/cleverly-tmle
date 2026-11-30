@@ -13,6 +13,7 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Callable, Mapping
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -122,16 +123,54 @@ _REFERENCE = re.compile(
 )
 
 
-def load(record: StudyRecord) -> dict[str, pd.DataFrame]:
-    """Every committed artefact of a study, keyed by its short name."""
+class Artifacts(dict[str, pd.DataFrame]):
+    """A study's artefacts by short name, each row file read the first time it is looked up.
+
+    A document or a claim rarely reads the replication rows, and a study of tens of millions
+    of rows takes gigabytes to hold them.  A row file is read whole on its first lookup and
+    kept; ``in`` and :meth:`get` see it before then.
+
+    Parameters
+    ----------
+    frames : Mapping
+        The artefacts read already.
+    pending : Mapping
+        The row files not read yet, by short name.
+    """
+
+    def __init__(self, frames: Mapping[str, pd.DataFrame], pending: Mapping[str, Any]) -> None:
+        super().__init__(frames)
+        self._pending = dict(pending)
+
+    def __missing__(self, key: str) -> pd.DataFrame:
+        if key not in self._pending:
+            raise KeyError(key)
+        frame = read_rows(self._pending.pop(key))
+        self[key] = frame
+        return frame
+
+    def __contains__(self, key: object) -> bool:
+        return super().__contains__(key) or key in self._pending
+
+    def get(self, key: str, default: Any = None) -> Any:
+        """The artefact ``key``, read now if it is a row file, else ``default``."""
+        return self[key] if key in self else default  # noqa: SIM401
+
+
+def load(record: StudyRecord) -> Artifacts:
+    """Every committed artefact of a study, keyed by its short name.
+
+    The row files are read on first lookup (:class:`Artifacts`).
+    """
     frames = {
-        name: (
-            read_rows(record.artifact(filename))
-            if filename.endswith(".parquet")
-            else pd.read_csv(record.artifact(filename))
-        )
+        name: pd.read_csv(record.artifact(filename))
         for name, (filename, _) in ARTIFACTS.items()
-        if name != "properties"
+        if name != "properties" and not filename.endswith(".parquet")
+    }
+    pending = {
+        name: record.artifact(filename)
+        for name, (filename, _) in ARTIFACTS.items()
+        if filename.endswith(".parquet")
     }
     frames["properties"] = property_verdicts.read_property_table(record)
     if FIT_DIAGNOSTICS_FILE in record.extra_artifacts:
@@ -146,7 +185,7 @@ def load(record: StudyRecord) -> dict[str, pd.DataFrame]:
         path = record.artifact(filename)
         if path.exists():
             frames[name] = pd.read_csv(path, keep_default_na=False, na_values=[""])
-    return frames
+    return Artifacts(frames, pending)
 
 
 def _fit_diagnostic_columns(record: StudyRecord) -> frozenset[str]:
@@ -632,6 +671,18 @@ def targeting_displacement(record: StudyRecord) -> float:
     return float(necessity.threshold)
 
 
+def repeat_stability_gated(record: StudyRecord) -> bool:
+    """Whether a study's ``repeat_stability`` cells carry a verdict, by their declared roles.
+
+    The X79 studies gate the family against a declared boundary.  ``adaptive-iptw-repeats``
+    declares every cell of it a diagnostic, which reports the spread ratio and declares no
+    boundary.
+    """
+    cells = record.properties().declared_cells()
+    roles = {cell.role for cell in cells if cell.property == "repeat_stability"}
+    return bool(roles - {property_verdicts.DIAGNOSTIC_ROLE})
+
+
 def thresholds(record: StudyRecord) -> dict[str, float]:
     """Every *declared* number a study's prose may quote, under the name it is declared as.
 
@@ -702,7 +753,7 @@ def thresholds(record: StudyRecord) -> dict[str, float]:
         # and genuinely live in one module.  ``test_method_evidence`` reads it the same way,
         # so the two cannot come to disagree about which module owns it.
         declared["margin:selector_rmse_ratio"] = record.properties().SELECTOR_RMSE_RATIO
-    if "repeat_stability" in record.property_cells:
+    if "repeat_stability" in record.property_cells and repeat_stability_gated(record):
         declared["margin:repeat_spread_ratio"] = record.properties().MAX_REPEAT_SPREAD_RATIO
     # Off the declared cells, like the three blocks above, rather than off ``hasattr`` on the
     # module.  A duck-typed guard publishes a threshold because a constant happens to be

@@ -240,36 +240,19 @@ under a common standard error. The `SDR` scale row's coverage interval excludes 
 0.942). Under the declared rule a reported row outside the band is diagnosed and reported, not a
 red row, and none is rerun.
 
-**The scale-policy interval.** Diagnostic runs outside the registered study (400 draws per
-configuration) trace the shortfall to the default classifier stack's ratio, not to the
-influence-curve formula. Splitting each registered estimate's error into the exact first-order
-term and a remainder, on `scale at 2` the remainder carries 13% of the estimates' variance, runs
-against the first-order term, and carries the bias. With the correctly specified classifier and
-the registered outcome learners at n = 2,000, the remainder falls to 2% of the variance and the
-fitted curve's variance slightly exceeds the efficient influence function's (ratio 1.03, SE
-0.009; SE ratio 1.05).
+**The scale-policy interval.** Splitting each registered estimate's error into the exact
+first-order term and a remainder shows that the shortfall comes from the fitted ratio, not from
+the influence-curve formula. On `scale at 2` the remainder carries 13% of the estimates' variance,
+runs against the first-order term, and carries the bias. In the dose band just below the policy's
+cap, where the true ratio rises steeply, the registered classifier's ratio is shrunk toward one.
+The plug-in curve is first order in the ratio error, so a ratio shrunk there gives a narrow
+interval. Estimates on this route keep the `experimental` label.
 
-With correct outcome regressions and the default stack, the fitted
-curve's variance stayed near 0.8 of the efficient influence function's at n = 2,000 and 8,000
-(0.80 and 0.81). The SE ratio fell from 0.960 to 0.894, with coverage 0.928 at 8,000, as the
-remainder that offset the low curve at 2,000 shrank. At 8,000 the estimates' spread is compatible
-with the efficiency bound (1.01, SE 0.07), and a remainder of 7% of the variance remains. In the
-dose band just below the scale policy's cap, where its ratio rises steeply, the stack's fitted
-ratio is shrunk toward one. Estimates on this route keep the `experimental` label.
-
-A second law shows that the direction of the interval error depends on the law. Its dose at
-each node is a skewed, bimodal, heteroscedastic mixture of two normals, so the log ratio of
-either policy is not a polynomial in the dose. In a 50-draw pilot of `LTMLE` with correct
-outcome regressions, the default stack's fitted curve held 0.61 of the efficient influence
-function's variance on `scale at 2` at n = 8,000, against 0.98 with the exact ratio, and 0.82 on
-`up`.
-
-The remainder ran against the first-order term strongly enough that the estimates spread
-less than the efficiency bound (0.48 of it), so the interval was wide rather than narrow (SE
-ratio 1.11, coverage 0.96). A logistic candidate in the dose's second-order terms, which repairs
-the ratio on the normal law, took a median 0.57 of the ensemble weight there and left the curve
-at 0.62. In both laws the fitted ratio does not converge fast enough for the curve to carry the
-estimate's variance. These are diagnostic runs outside the registered study.
+The registered classifier rows fit a `SuperLearner` over the default library as it stood when
+they ran. The study names that library explicitly (`default_stack` and
+`registered_treatment_learner` in `tests/studies/mtp_density_tails_fits.py`). The package
+default on this route has since gained dose second-order candidates
+([`nuisance-learners`](../nuisance-learners.md)), and this study does not measure it.
 
 ## Measured values and declared margins
 
@@ -335,6 +318,7 @@ from the committed results and checked at the precision printed.
 | learned ratios with a wrong outcome regression | the classifier route's double-robustness cells are reported. With a learned ratio and a wrong outcome regression the route claims consistency, not calibrated intervals |
 | the default booster's tails | at n = 2,000 the booster read a ratio error above 1.0 on 1 to 3 of 20 draws on G, T, B and U, each a few-row misfit of the learner. Pass a learner suited to the dose where its tail matters |
 | a contaminated dose on the classifier route | the classifier's calibration is not gated on C. The cluster warning gates the advice to pin `ratio="density"` there |
+| scale policies on the classifier route | the registered classifier's SE ratio reads 0.955 to 0.972 at n = 2,000 on the longitudinal scale-policy cells, because the influence-curve variance is first order in the ratio's error just below the cap. These intervals are labelled `experimental`. No study gates or labels the default ratio library, which can change without a study |
 | heavy tails | the classifier's calibration on S is reported, because S's influence curve has an infinite fourth moment and the SE ratio spreads beyond the normal sizing at any feasible size |
 | the conditional rate on unbounded ratios | G and C rest on the package's own argument, which conditions on the representation's rate. No learner's rate is claimed |
 | one decision and continuous outcomes | the point laws have one dose and a Gaussian outcome noise; the longitudinal route is read on one law with two nodes |

@@ -33,6 +33,7 @@ from cleverly import (
 )
 from cleverly.datasets import make_binary_outcome
 from cleverly.estimators import TMLE
+from cleverly.estimators import iptw as iptw_estimator
 from cleverly.exceptions import CapabilityError, RefusalReason
 from cleverly.interventions import Rule, Static
 from cleverly.msm import LINKS, Link, register_link
@@ -184,10 +185,7 @@ def test_an_inherited_declaration_is_not_a_declaration() -> None:
         simulated_confounding(replace(result, estimator=stub), estimand="ate", grid=_GATE_GRID)
 
 
-@pytest.mark.parametrize(
-    ("method", "roadmap"),
-    [("drtmle", "X50"), ("collaborative_tmle", "X51"), ("adaptive_iptw", "X81")],
-)
+@pytest.mark.parametrize(("method", "roadmap"), [("drtmle", "X50"), ("collaborative_tmle", "X51")])
 @pytest.mark.parametrize("target", ["ey_regime", "ate_regime", "msm"])
 def test_dr_and_collaborative_regimes_stay_with_their_rows(
     method: str, roadmap: str, target: str
@@ -198,6 +196,22 @@ def test_dr_and_collaborative_regimes_stay_with_their_rows(
     assert refusal.reason is RefusalReason.IMPLEMENTATION_GAP
     assert refusal.roadmap == roadmap
     assert type(estimator).__name__ in refusal.condition
+
+
+def test_adaptive_iptw_replays_regimes_and_redirects_the_msm() -> None:
+    """AdaptiveIPTW regimes take the shared checks; it fits no MSM, so that target redirects.
+
+    ``test_adaptive_iptw_refute.py::TestRegimeSimulatedConfounding`` runs the regime surfaces.
+    """
+    estimator = _fit("adaptive_iptw").estimator
+    assert fixed_replay_refusal(estimator, "ey_regime") is None
+    assert fixed_replay_refusal(estimator, "ate_regime") is None
+    refusal = fixed_replay_refusal(estimator, "msm")
+    assert refusal == iptw_estimator.target_refusal("an MSM")
+    assert refusal is not None
+    assert refusal.reason is RefusalReason.API_REDIRECTION
+    assert refusal.roadmap is None
+    assert refusal.alternative == "Use TMLE, which estimates it."
 
 
 # ------------------------------------------------------------------ (a) any registered link

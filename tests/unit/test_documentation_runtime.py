@@ -303,6 +303,7 @@ PRELUDES: dict[str, str] = {
     "docs/technical-reference/dose-response.md": "",
     "docs/technical-reference/dr-tmle/supported-estimands.md": "",
     "docs/technical-reference/longitudinal-tmle.md": "",
+    "docs/technical-reference/nuisance-learners.md": "",
     "docs/technical-reference/parametric-gformula.md": "",
     "docs/technical-reference/sequential-baselines.md": "",
     "docs/technical-reference/structural-dynamic-effects.md": "",

@@ -330,6 +330,11 @@ BUILTIN_ALLOWED: dict[tuple[str, str], str] = {
     "replicate design (the designs refuse replicates= with a coded implementation_gap, "
     "INTERIM_LONGITUDINAL_REFUSAL, before any fit)",
     (
+        "src/cleverly/_support_rows.py",
+        "density_bins is read only with density_learner",
+    ): "long_row declaration check: a support row built at import with a bin count and no "
+    "density learner is a malformed row declaration, which no user argument reaches",
+    (
         "src/cleverly/survival/_longitudinal_nuisance.py",
         "the private weight seam fits one-member libraries only",
     ): "a private test seam that no public argument reaches; a caller cannot meet it",

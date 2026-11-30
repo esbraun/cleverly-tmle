@@ -1686,7 +1686,8 @@ def _long_cases() -> tuple[RowCase, ...]:
             scenario,
             "canonical_longitudinal_mtp.py:382",
             scenario,
-            400,
+            # The cross-fitted key reads the bin count, oracle_bins(n): the study's 320 at 2,000.
+            2000 if suffix == "continuous_cross_fitted" else 400,
             lambda study, frame, scenario=scenario: study.fit(frame, scenario),
         )
     survival = "censored_survival_curve"
@@ -3306,7 +3307,7 @@ def _continuous_dose_cases() -> tuple[RowCase, ...]:
         )
     properties = "mtp_pricing_properties"
     for row, label in (
-        ("G10.continuous", "up_learned_density_tau2"),
+        ("G40.tau2", "up_learned_density_tau2"),
         ("G40.tau3", "up_learned_density_tau3"),
         ("G40.tau5", "up_learned_density_tau5"),
         ("G39.ltmle.tau3_cross_fitted", "crossfit_ltmle_learned_classifier_tau3"),
@@ -3400,7 +3401,11 @@ def _continuous_dose_cases() -> tuple[RowCase, ...]:
                 f"interval_calibration/{label}__correctly_specified",
                 f"{extensions}.py:500",
                 extensions,
-                lambda study, label=label: study.sample(label, 400, 0),
+                # The cross-fitted density key reads the bin count, oracle_bins(n): the study's
+                # 320 at 2,000.
+                lambda study, label=label, n=2000 if "cross_fitted" in row else 400: study.sample(
+                    label, n, 0
+                ),
                 lambda study, frame, label=label: study.fit(frame, label),
             )
         )
@@ -3416,9 +3421,10 @@ def _continuous_dose_cases() -> tuple[RowCase, ...]:
                 f"{label}__correctly_specified",
                 f"{tuning_properties}.py:133",
                 tuning_properties,
-                lambda module: _study(tuning).draw_from_seed("population_quantile_ltmle", 400, 0)[
-                    0
-                ],
+                # The density key reads the bin count, oracle_bins(n): the study's 320 at 2,000.
+                lambda module, n=2000 if row == "G41.ltmle_cross_fitted" else 400: _study(
+                    tuning
+                ).draw_from_seed("population_quantile_ltmle", n, 0)[0],
                 lambda module, frame, label=label: module.calibration_fit(label, frame),
             )
         )
@@ -3499,6 +3505,38 @@ def _adaptive_iptw_regime_missing_crossfit_cases() -> tuple[RowCase, ...]:
             "ma_regime_cf",
             176,
         ),
+    )
+
+
+def _adaptive_iptw_repeats_cases() -> tuple[RowCase, ...]:
+    """The cases of ``adaptive-iptw-repeats`` (X81 (a)).
+
+    Each runs the study's own five-draw fit of one scene on a small draw of its law up to the
+    classifier: the four known-mechanism fits of law PD and the estimated-mechanism fit of law P.
+    """
+    module, slug = "adaptive_iptw_repeats", "adaptive-iptw-repeats"
+
+    def case(row: str, scene: str, fit: str, line: int) -> RowCase:
+        def draw(study: Any) -> Any:
+            declared = study.SCENES[scene]
+            return study.gate.draw_frame(declared.law, min(declared.n, 600), 0)
+
+        def run(study: Any, frame: Any) -> Any:
+            return study.FITS[fit](frame, study.SCENES[scene].n, 0)
+
+        return _observed(row, slug, fit, f"{module}.py:{line}", module, draw, run)
+
+    return (
+        case("AI.known_arms.targeted.repeated", "pd_repeats", "pd_repeats_arms", 213),
+        case("AI.known_arms.one_step.repeated", "pd_repeats", "pd_repeats_arms_one_step", 213),
+        case("AI.known_regimes.targeted.repeated", "pd_repeats", "pd_repeats_regimes", 213),
+        case(
+            "AI.known_regimes.one_step.repeated",
+            "pd_repeats",
+            "pd_repeats_regimes_one_step",
+            213,
+        ),
+        case("AI.points.cross_fit.repeated", "p_correct_repeats", "p_correct_repeats", 240),
     )
 
 
@@ -3946,6 +3984,7 @@ CASES: tuple[RowCase, ...] = (
     *_continuous_dose_cases(),
     *_adaptive_iptw_cases(),
     *_adaptive_iptw_regime_missing_crossfit_cases(),
+    *_adaptive_iptw_repeats_cases(),
     *_long_horizon_cases(),
     *_x76_stopping_point_cases(),
     *_x76_by_arm_cases(),

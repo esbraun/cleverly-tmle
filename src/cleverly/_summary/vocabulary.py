@@ -486,6 +486,7 @@ SUPPORT_QUALIFIERS: Final[Mapping[str, str]] = MappingProxyType(
         "unbalanced_psu_folds": (
             "cross-fitting folds that do not spread the PSUs evenly within the design strata"
         ),
+        "unmeasured_truncation": "fixed treatment bounds narrower than the measured ones",
         "known_regimes": "the fixed rules reported beside the learned rule",
         "known_stochastic_regimes": "a random treatment plan reported beside the learned rule",
         "natural_course": "current practice (the observed treatment) beside the learned rule",
@@ -4170,6 +4171,7 @@ T4_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "learned_rule_reading": "note",
         "learned_rule_bound": "note",
         "optimal_rule_reading": "note",
+        "uniform_benchmark": "note",
         "optimal_rule_bound": "note",
         "observation_reads": "note",
         "bounded_rows": "note",
@@ -4517,6 +4519,15 @@ T4_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
         "limits_descriptive": (
             "No validation study licenses the {what} for this kind of fit, so read it as "
             "descriptive."
+        ),
+        "uniform_benchmark": (
+            "The value of the best rule has a bound that holds for every rule, so this "
+            "treatment-side strength is the largest gain that leaving out {covariates} gives "
+            "over every rule of the remaining variables. No single rule defines the alignment, "
+            "so rho is one, the worst case. Error in the fitted mechanisms raises this maximum, "
+            "so in a finite sample even a covariate unrelated to treatment gets a positive "
+            "gain. The estimate without them is the value of the best rule learned without "
+            "them, over the default sieve of the remaining modifiers for an EP rule."
         ),
         "joint_strength": (
             "Here the treatment-side strength measures how much the left-out variables add "

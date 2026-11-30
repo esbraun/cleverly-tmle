@@ -24,6 +24,7 @@ from sklearn.compose import ColumnTransformer
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import PolynomialFeatures
+from sklearn.tree import DecisionTreeClassifier
 
 from cleverly.estimators import TMLE
 from cleverly.interventions import LearnedRule
@@ -62,13 +63,22 @@ def law_frame(n: int = 400, seed: int = 0) -> pd.DataFrame:
 
 
 def outcome_learner() -> Pipeline:
-    """The outcome learner on the design ``(A, W1, W2)``, with every pairwise interaction."""
+    """The outcome learner on the design ``(A, W1, W2)``, with every pairwise interaction.
+
+    A fixed basis and an unpenalized logistic model: it reads ``donsker``
+    (:func:`cleverly._support.nuisance_class`), so the in-sample row T43 covers it.
+    """
     return Pipeline(
         [
             ("poly", PolynomialFeatures(2, interaction_only=True, include_bias=False)),
             ("fit", LogisticRegression(max_iter=5000)),
         ]
     )
+
+
+def adaptive_learner() -> DecisionTreeClassifier:
+    """An adaptive outcome learner, a depth-4 tree, the witness that an in-sample key reads it."""
+    return DecisionTreeClassifier(max_depth=4, min_samples_leaf=20, random_state=0)
 
 
 def misspecified_learner() -> Pipeline:
