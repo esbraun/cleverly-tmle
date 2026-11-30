@@ -58,7 +58,7 @@ fit_one <- function(frame) {
   phase_two <- frame$C == 1
   dose <- ifelse(phase_two, frame$A, 0)
   covariates <- as.matrix(frame[, c("W1", "W2", "W3")])
-  fit <- txshift(
+  fit <- study_stage(sprintf("txshift %s r%d", scenario, replicate), txshift(
     W = covariates,
     A = dose,
     Y = frame$Y,
@@ -70,7 +70,7 @@ fit_one <- function(frame) {
     g_exp_fit_args = list(fit_type = "hal"),
     Q_fit_args = list(fit_type = "glm", glm_formula = "Y ~ ."),
     eif_reg_type = "glm"
-  )
+  ))
   row_for(scenario, replicate, estimand, fit$psi, sqrt(fit$var), nrow(frame))
 }
 
