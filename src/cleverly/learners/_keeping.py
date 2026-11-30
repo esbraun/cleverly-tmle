@@ -496,7 +496,8 @@ def kept_as(**fields: Any) -> Iterator[None]:
 def _split_kind(folds: Folds, outer: Folds | None, label: Label) -> str:
     if outer is None:
         raise KeepingError("a fold loop ran in a draw with no folds: this is a defect in cleverly")
-    if folds.is_single and folds.n == outer.n:
+    if folds.is_single and folds.n % outer.n == 0:
+        # One fold of every row, or of every row of a stack of person-period blocks.
         return "label" if outer.is_single and label == () else "single"
     if folds.n_folds != outer.n_folds:
         raise KeepingError(
@@ -529,9 +530,9 @@ def held_out(fold: int, folds: Folds) -> Iterator[None]:
     """Label the fits in the block as trained without ``fold`` of ``folds``.
 
     Three splits are accepted: the draw's own; the draw's tiled over stacked person-period
-    rows, whose fold ``k`` is the draw's fold ``k``; and one fold of every row, which adds no
-    label, so its fit takes the label of the loop around it (in a draw of one fold, with no
-    loop around it, it is fold ``0``).
+    rows, whose fold ``k`` is the draw's fold ``k``; and one fold of every row, or of every
+    row of stacked person-period blocks, which adds no label, so its fit takes the label of
+    the loop around it (in a draw of one fold, with no loop around it, it is fold ``0``).
 
     Parameters
     ----------

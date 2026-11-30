@@ -70,6 +70,7 @@ from .._summary import Detail, Summary, check_detail
 from .._typing import BoolArray, FloatArray, IntArray, Learner
 from ..data.known_mechanism import divided_treatment_at, tilted_treatment_at
 from ..data.validate import arm_indicators
+from ..estimators._nuisance import ConstantFit
 from ..exceptions import CapabilityError, DataError, RefusalReason
 from ..interventions.base import Stochastic, _as_array, check_regime_density
 from ..interventions.incremental import Incremental
@@ -86,6 +87,7 @@ from ..learners._fitting import (
     predict_mean,
     predict_probabilities,
 )
+from ..learners._keeping import file_fit, in_sample, inside_learner, kept_as
 from ..learners.glm import GLM
 from ..utils.bounds import OutcomeScaler
 from .baselines import _solve
@@ -903,58 +905,110 @@ def _fit_response(
         "task": task,
     }
     try:
-        if response in ("binary", "multi"):
-            labels = cast(FloatArray, ys.astype(np.int64))
-            present = tuple(int(value) for value in np.unique(labels))
-            target = np.where(use, y, 0.0).astype(np.int64)
-            if len(present) == 1:
-                constant = np.zeros(n_classes)
-                constant[present[0]] = 1.0
-                return FittedModel(
-                    **common,
-                    learner=None,
-                    present=present,
-                    sigma2=0.0,
-                    target=target,
-                    constant=constant,
-                )
-            family = "binomial" if len(present) == 2 else "multinomial"
-            learner = _instance(template, family)
-            if isinstance(learner, GLM):
-                learner.fit(xs, labels, ws)
-            else:
-                learner = fit_learner(learner, xs, labels, ws, copy=False)
-            return FittedModel(
-                **common, learner=learner, present=present, sigma2=0.0, target=target
+        with kept_as(**_kept_fields(key)):
+            return _fitted_response(
+                common,
+                response=response,
+                template=template,
+                xs=xs,
+                ys=ys,
+                ws=ws,
+                y=y,
+                use=use,
+                n_classes=n_classes,
+                task=task,
+                outcome_family=outcome_family,
             )
-        if response == "normal":
-            learner = _instance(template, "gaussian")
-            assert isinstance(learner, GLM)
-            learner.fit(xs, ys.astype(float), ws)
-            residual = ys - learner.predict(xs)
-            sigma2 = float(np.sum(ws * residual * residual) / np.sum(ws))
-            if not sigma2 > 0.0:
-                raise DataError("the residual variance is zero, so the Gaussian law is degenerate")
-            return FittedModel(
-                **common,
-                learner=learner,
-                present=(),
-                sigma2=sigma2,
-                target=np.where(use, y, 0.0),
-            )
-        learner = _instance(
-            template, template.family if isinstance(template, GLM) else outcome_family
-        )
-        values = np.where(use, y, 0.0)
-        if task == "classification":
-            values = as_target(values, "classification")
-        if isinstance(learner, GLM):
-            learner.fit(xs, values[use], ws)
-        else:
-            learner = fit_learner(learner, xs, values[use], ws, copy=False)
-        return FittedModel(**common, learner=learner, present=(), sigma2=0.0, target=values)
     except DataError as error:
         raise DataError(f"{label}: {error}") from error
+
+
+def _kept_fields(key: str) -> dict[str, Any]:
+    """The kept-learner key of one g-formula model, from its ``kind:node:variable`` key.
+
+    The scope tells a natural-treatment model apart from the treatment mechanism of the same
+    node, which the fit's diagnostic clever covariate reads.
+    """
+    kind, *rest = key.split(":")
+    return {
+        "nuisance": kind,
+        "role": f"{kind}_learner",
+        "node": int(rest[0]) if rest else None,
+        "component": rest[1] if len(rest) > 1 else None,
+        "scope": "g-formula",
+    }
+
+
+def _fitted_response(
+    common: dict[str, Any],
+    *,
+    response: str,
+    template: Learner | None,
+    xs: FloatArray,
+    ys: FloatArray,
+    ws: FloatArray,
+    y: FloatArray,
+    use: BoolArray,
+    n_classes: int,
+    task: str,
+    outcome_family: str,
+) -> FittedModel:
+    """:func:`_fit_response` after the fit rows are read, under the model's kept key."""
+    if response in ("binary", "multi"):
+        labels = cast(FloatArray, ys.astype(np.int64))
+        present = tuple(int(value) for value in np.unique(labels))
+        target = np.where(use, y, 0.0).astype(np.int64)
+        if len(present) == 1:
+            constant = np.zeros(n_classes)
+            constant[present[0]] = 1.0
+            if n_classes == 2:
+                # A one-class binary response keeps the constant it predicts.
+                file_fit(ConstantFit(float(present[0])))
+            return FittedModel(
+                **common,
+                learner=None,
+                present=present,
+                sigma2=0.0,
+                target=target,
+                constant=constant,
+            )
+        family = "binomial" if len(present) == 2 else "multinomial"
+        learner = _instance(template, family)
+        if isinstance(learner, GLM):
+            with inside_learner():
+                learner.fit(xs, labels, ws)
+            file_fit(learner)
+        else:
+            learner = fit_learner(learner, xs, labels, ws, copy=False)
+        return FittedModel(**common, learner=learner, present=present, sigma2=0.0, target=target)
+    if response == "normal":
+        learner = _instance(template, "gaussian")
+        assert isinstance(learner, GLM)
+        with inside_learner():
+            learner.fit(xs, ys.astype(float), ws)
+        file_fit(learner)
+        residual = ys - learner.predict(xs)
+        sigma2 = float(np.sum(ws * residual * residual) / np.sum(ws))
+        if not sigma2 > 0.0:
+            raise DataError("the residual variance is zero, so the Gaussian law is degenerate")
+        return FittedModel(
+            **common,
+            learner=learner,
+            present=(),
+            sigma2=sigma2,
+            target=np.where(use, y, 0.0),
+        )
+    learner = _instance(template, template.family if isinstance(template, GLM) else outcome_family)
+    values = np.where(use, y, 0.0)
+    if task == "classification":
+        values = as_target(values, "classification")
+    if isinstance(learner, GLM):
+        with inside_learner():
+            learner.fit(xs, values[use], ws)
+        file_fit(learner)
+    else:
+        learner = fit_learner(learner, xs, values[use], ws, copy=False)
+    return FittedModel(**common, learner=learner, present=(), sigma2=0.0, target=values)
 
 
 @dataclass(frozen=True)
@@ -2481,7 +2535,8 @@ def run_gformula(
         report.
     """
     variables = resolve_covariates(data, settings.covariate_types)
-    book = fit_models(data, plans, settings, scaler, variables)
+    with in_sample():
+        book = fit_models(data, plans, settings, scaler, variables)
     cells = _cells(data, horizons)
     weights = np.asarray(data.weights, dtype=float)
     mean_weight = float(np.mean(weights))

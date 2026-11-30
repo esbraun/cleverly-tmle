@@ -61,6 +61,7 @@ import numpy as np
 
 from .._typing import BoolArray, FloatArray, IntArray
 from ..exceptions import CapabilityError, DataError, Refusal, RefusalReason
+from ..learners._keeping import not_kept
 from ..learners.crossfit import Folds
 from ..utils.bounds import OutcomeScaler
 from ..utils.parallel import map_parallel
@@ -862,7 +863,8 @@ def learn_fold_rules(
         return (assignment.astype(np.int8), blips, second), profile
 
     jobs = [(fold, train) for fold, (train, _) in enumerate(folds)]
-    with phase("outer_fold_recursion"):
+    # The rule fits select each fold's rule; the recursion under the rules is what is kept.
+    with phase("outer_fold_recursion"), not_kept("learned rule's inner cross-fit"):
         outcomes = map_parallel(run_fold, jobs, n_jobs=n_jobs)
     for _, profile in outcomes:
         merge_worker_phases(profile)

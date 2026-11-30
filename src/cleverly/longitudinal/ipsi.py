@@ -72,6 +72,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from .._typing import BoolArray, FloatArray, IntArray, Learner
+from ..learners._keeping import held_out
 from ..learners.crossfit import Folds
 from ..learners.super_learner import SuperLearnerDiagnostics
 from ..utils.bounds import OutcomeScaler
@@ -571,7 +572,7 @@ def fit_cells_ipsi(
         ) -> tuple[IntArray, list[_Run], PhaseProfile | None]:
             outer_train = np.zeros(data.n, dtype=bool)
             outer_train[train] = True
-            with collect_phases(wanted) as profile:
+            with collect_phases(wanted) as profile, held_out(fold, folds):
                 runs = run(fold_mechanisms[fold].mechanism, outer_train, fold)
             return test, [_slice(cell_run, test) for cell_run in runs], profile
 
