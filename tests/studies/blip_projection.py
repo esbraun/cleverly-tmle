@@ -111,6 +111,9 @@ WEIGHT_SLOPE = 0.5
 #: N-dl's learners: ``"default"`` (the default library, plan rev 6.2) or
 #: ``"study_super_learner"`` (rev 6.1's fallback of plan 5.6).  A documented switch only.
 N_LEARNERS: Literal["default", "study_super_learner"] = "default"
+#: The outer folds of the learned cells (N-dl and the ladder).  A documented switch only, like
+#: :data:`N_LEARNERS`: the declaration fits ten, and the smoke's ``--n-folds`` prices others.
+N_DL_FOLDS = N_FOLDS
 
 
 # ---------------------------------------------------------------------------------- learners
@@ -533,7 +536,7 @@ def run_fit(fit: Fit, law_name: str, frame: pd.DataFrame, seed: int) -> Any:
             "features": {node: features[node] for node in nodes},
             "weights": _weights(law_name),
             "weights_kind": "known",
-            "n_folds": fit.n_folds,
+            "n_folds": N_DL_FOLDS if fit.learners == "default" else fit.n_folds,
             "simultaneous": False,
             "random_state": seed,
             **LEARNERS[fit.learners](),
@@ -1049,6 +1052,12 @@ def _main(argv: Sequence[str] | None = None) -> None:
         default=None,
         help="price the other N_LEARNERS setting (the smoke only; the declaration is unchanged)",
     )
+    parser.add_argument(
+        "--n-folds",
+        type=int,
+        default=None,
+        help="price other outer folds for the learned cells (the smoke only)",
+    )
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
     for variable in (
@@ -1064,6 +1073,9 @@ def _main(argv: Sequence[str] | None = None) -> None:
         # The pool forks after this, so the workers read the same setting.
         global N_LEARNERS
         N_LEARNERS = args.n_learners
+    if args.n_folds is not None:
+        global N_DL_FOLDS
+        N_DL_FOLDS = args.n_folds
     args.output.mkdir(parents=True, exist_ok=True)
     table = smoke(args.smoke, jobs=args.jobs, scenes=args.scenes)
     table.to_csv(args.output / "smoke.csv", index=False)
