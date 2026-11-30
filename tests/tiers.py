@@ -86,6 +86,7 @@ ONCE: frozenset[str] = frozenset(
         "ctmle_oat_per_arm_study_design",
         "ctmle_sequences_design",
         "declared_run",
+        "deep_ltmle_crossfit_design",
         "descriptive_paired_role",
         "docker_hygiene",
         "docs_impact",
