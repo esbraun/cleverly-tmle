@@ -1,18 +1,18 @@
 r"""Draft evidence for ``riesz_tmle`` on point means and the ATE under both union-model halves.
 
 R1 plan 5.2 (rev 6), freeze 1. **An undeclared draft**: the record below is not in the
-register, its replication counts are provisional (R = 3,200, plan 5.1), and the pilots of
-:mod:`tests.studies.riesz_point_pilot` must run and be committed before the design review and the
-declaration commit fix them. No draw of the declared seeds has been seen.
+register; R = 3,200, re-sized from the committed pilots of
+:mod:`tests.studies.riesz_point_pilot` (:data:`PROPERTY_REPLICATES`), fixed before the
+declaration commit. No draw of the declared seeds has been seen.
 
 **Law NA** (:mod:`tests.studies._riesz_laws`): the treated-arm representer ``1 / g`` is not
 additive, so the rev-1 additive dictionary misses it by 0.264 at every knot count while the
 default cosine tensor misses it by 0.051 at ``J = 4``. Estimands ``ey1``, ``ey0``, ``ate``,
 ``rr`` and ``or``. Ladder n = 500, 1,000, 2,000 and 4,000.
 
-**Arms** (:data:`ARMS`). The arms of one rung share each draw, and D-both and D-Qwrong fit the
-same representer (it reads no outcome regression; the fits are deterministic given the draw and
-the fit seed, so the two fits learn the same one):
+**Arms** (:data:`ARMS`). The arms of one rung share each draw, and D-both and D-Qwrong learn the
+same representer (it reads no outcome regression, and the fits are deterministic given the draw
+and the fit seed). Each arm fits it again, which costs CPU only (design review N3):
 
 ==============  ==========  =============================================  =====================
 arm             outcome     representer                                    gate
@@ -29,7 +29,10 @@ C-bothwrong-D   main terms  direct, fixed main-terms dictionary            must 
 C-invalid       correct     analytic (A-both) with the plug-in-only SE     must fail calibration
 ==============  ==========  =============================================  =====================
 
-The controls draw from their own named streams. The fixed-dictionary arms withhold the
+The union-half-2 cells (A-gwrong, D-alphawrong) pass on the correct parametric ``Q`` alone: a
+broken representer or targeting would also pass them, so they show only that a wrong
+representer does not damage a correct ``Q`` (design review N1). The controls draw from their
+own named streams. The fixed-dictionary arms withhold the
 interval; their rows read the would-be interval of the stored curve.
 
 **Paired separation** (plan 5.2). At n = 1,000, 2,000 and 4,000, for ``ey1``, ``ey0`` and
@@ -38,10 +41,21 @@ interval; their rows read the would-be interval of the stored curve.
 bias|`` on the same draws and ``L_e`` its exact limit (:data:`ADDITIVE_LIMITS`); C-additive's
 lower bound must exceed ``L_e / 2`` (the detection check).
 
-**Reading, declared before any run.** Guide/studies.md "Red cells", verbatim: a calibration
-row is a finite-sample red only if its SE-ratio 99% interval contains 1, its coverage is
-consistent with 0.95, and the diagnosis finds no defect; it then goes to ``reporting`` with an
-owner row. Any other red is a defect suspect. A control that passes is a defect in the study.
+**Reading, declared before any run.** guide/studies.md "Red cells", verbatim:
+
+    A red calibration row is a finite-sample red only when the 99% interval of its SE ratio
+    contains 1, the upper end of its coverage interval is at or above 0.95 (over-coverage
+    alone is no defect), and the diagnosis finds no defect. It then goes to `reporting` with
+    an owner in the roadmap's Red-cell owners table. An unfixed defect never ends as an owner
+    row. Declare this reading before the run.
+
+    Any other red row is a defect suspect: an SE-ratio interval wholly above 1.07, one wholly
+    below 1 (the anti-conservative side keeps the full band test), or a conservative interval
+    whose coverage is below the floor.
+
+The SE ratio this reading names is the control-variate ratio the calibration verdict reads
+(plan rev 8, 5.1). No conservative reading is declared. A control that passes is a defect in
+the study.
 
 **Comparator.** RieszCML 892c9b0 on A-both at n = 2,000, the primary scenario, pending until
 the local R run (``pending_reference``). Kind "matching implementation" for point estimates;

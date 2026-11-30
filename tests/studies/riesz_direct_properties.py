@@ -26,6 +26,11 @@ Verdicts (:func:`summarize_properties`):
   of the log mean error against ``log n`` per law and member, and the mean outcome-limit
   statistic per law and rung;
 - ``reported`` rows state no verdict.
+
+Failure accounting (:data:`PROPERTY_RULES`, design review B1): ``ladder_bias`` reads the shared
+bias-role rule; ``interval_calibration`` the control-variate rule, whose lost draws' ``L`` is
+regenerated from their seeds (:func:`oracle_of`); ``root_n_and_efficiency`` its bias clause
+alone; ``representer_level`` :func:`level_rule`; the shared rate rule covers ``root_n_rate``.
 """
 
 from __future__ import annotations
@@ -39,6 +44,7 @@ from tests.parallel import STUDY_JOBS
 from tests.studies import riesz_direct as study
 from tests.studies import riesz_sizing as sizing
 from tests.studies import riesz_study_tools as tools
+from tests.studies.evidence import property_failures as pf
 from tests.studies.evidence import property_verdicts
 from tests.studies.evidence.properties import REPLICATE_COLUMNS, payload_cell, payload_replicate
 from tests.studies.evidence.property_verdicts import (
@@ -202,6 +208,11 @@ def _extra(rows: list[dict[str, Any]], columns: Any) -> pd.DataFrame:
     return frame.loc[:, list(columns)]
 
 
+def level_upper(values: np.ndarray) -> float:
+    """The level gate's statistic: the mean relative error plus ``2.576 sd / sqrt(R)``."""
+    return float(values.mean() + sizing.Z99 * values.std(ddof=1) / np.sqrt(len(values)))
+
+
 def representer_rows(rows: pd.DataFrame, columns: Any) -> pd.DataFrame:
     """The level gate, the representer-error slopes and the outcome-limit means."""
     out = []
@@ -244,7 +255,7 @@ def representer_rows(rows: pd.DataFrame, columns: Any) -> pd.DataFrame:
         group = rows.loc[(rows["property"] == family) & (rows["cell"] == name)]
         for a, column in (("1", "representer_error_a"), ("0", "representer_error_b")):
             values = group[column].to_numpy(float)
-            upper = float(values.mean() + sizing.Z99 * values.std(ddof=1) / np.sqrt(len(values)))
+            upper = level_upper(values)
             below = upper < study.LEVEL_THRESHOLD
             out.append(
                 {
@@ -252,6 +263,7 @@ def representer_rows(rows: pd.DataFrame, columns: Any) -> pd.DataFrame:
                     "cell": f"dl_na__{arm}_arm{a}_n{study.CALIBRATION_N}",
                     "role": role,
                     "replicates": len(values),
+                    "failed_replicates": int(group["failed_replicates"].max()),
                     "mean": float(values.mean()),
                     "upper": upper,
                     "passed": bool(below if role == "positive" else not below),
@@ -314,7 +326,77 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     return finish(summary, rates)
 
 
-PROPERTY_RULES: Final = (bias_role_rule(["ladder_bias"]),)
+#: Each declared cell's draw group, rung, law and estimand, for regenerating a lost draw's ``L``.
+_CELL_DRAWS: Final[dict[str, tuple[str, int, str, str]]] = {
+    name: (group, n, law, estimand)
+    for group, n in GROUPS
+    for _, name, _, law, _, estimand in _cells(group, n)
+}
+#: Each representer-level row's replication cell and error column.
+_LEVEL_SOURCES: Final[dict[str, tuple[str, str, str]]] = {
+    f"dl_na__{arm}_arm{a}_n{study.CALIBRATION_N}": (
+        "root_n_and_efficiency" if arm == "D-sieve" else "reported",
+        study.cell("dl_na", arm, "ate", study.CALIBRATION_N),
+        column,
+    )
+    for arm in ("D-sieve", "R-additive")
+    for a, column in (("1", "representer_error_a"), ("0", "representer_error_b"))
+}
+
+
+def oracle_of(record: StudyRecord, cell: str, replicate: int) -> float:
+    """A property draw's ``L`` for ``cell``, regenerated from its sample seed (no fit)."""
+    group, n, law, estimand = _CELL_DRAWS[cell]
+    frame = study.draw(law, n, stream_seed(record, "property_sample", group, n, replicate))
+    return tools.oracle_columns(study.phi(law, frame)[estimand], study.truth(law, estimand))[
+        "oracle"
+    ]
+
+
+def level_rule() -> pf.FamilyRule:
+    """The ``representer_level`` rule of :func:`representer_rows` (design review B1): the
+    positive's :func:`level_upper` below the threshold, the control's at or above it, with the
+    lost draws' errors at each vertex split of the survivors' range and at their mean."""
+
+    def sources(row: pd.Series, rows: pd.DataFrame) -> list[tuple[str, str]]:
+        family, cell, _ = _LEVEL_SOURCES[str(row["cell"])]
+        return [(family, cell)]
+
+    def judge(row: pd.Series, upper: float) -> pf.Judged:
+        slack = study.LEVEL_THRESHOLD - upper
+        if str(row["role"]) == "positive":
+            return pf.Judged(slack, bool(slack > 0.0))
+        return pf.Judged(-slack, bool(slack <= 0.0))
+
+    def read(ctx: pf.Context, row: pd.Series) -> pf.Judged:
+        return judge(row, float(row["upper"]))
+
+    def candidates(ctx: pf.Context, row: pd.Series) -> list[tuple[str, pf.Judged]]:
+        family, cell, column = _LEVEL_SOURCES[str(row["cell"])]
+        values = ctx.cell(family, cell)[column].to_numpy(float)
+        return [
+            (label, judge(row, level_upper(filled_values)))
+            for label, filled_values in sizing.raw_bias_options(values, ctx.k(row))
+        ]
+
+    return pf.FamilyRule(
+        families=frozenset({"representer_level"}),
+        shared="representer_rows",
+        clauses=(pf.Clause("representer level", "S1f", pf.every, read, candidates),),
+        sources=sources,
+    )
+
+
+#: The failure accounting (design review B1): every family this module computes declares its
+#: rule, so a lost draw is accounted on the statistic its verdict reads.
+#: ``root_n_and_efficiency`` gates the bias interval alone, so its rule drops the shared
+#: coverage-floor and SE-sanity clauses.
+PROPERTY_RULES: Final = (
+    bias_role_rule(["ladder_bias"]),
+    sizing.cv_calibration_rule(var_eff=var_eff_of_cells(), oracle_of=oracle_of),
+    sizing.bias_only_rule("root_n_and_efficiency"),
+    level_rule(),
+)
 
 __all__ = [
     "FAILURE_BOUND",

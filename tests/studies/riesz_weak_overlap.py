@@ -1,7 +1,7 @@
 r"""Draft evidence for ``riesz_tmle`` under weak overlap, with thresholds fixed before the run.
 
 R1 plan 5.5 (rev 6), freeze 1. **An undeclared draft**: not in the register; R provisional at
-3,200; the diagnostic's thresholds are fixed by :func:`thresholds_from_pilot` on the committed
+3,200; the study statistics' reported thresholds are fixed by :func:`thresholds_from_pilot` on the committed
 threshold pilot (:mod:`tests.studies.riesz_weak_overlap_pilot`), before the final run.
 
 **Law WO** (:mod:`tests.studies._riesz_laws`): law PL with the overlap scale ``s`` in 1, 1.8 and
@@ -10,7 +10,12 @@ the plan's "about 0.03 and 0.01" were loose), n = 2,000.
 Estimand: the ATE. **Arms**: analytic (correct GLMs, the shipped default ``g`` bounds) and
 direct dense (correct outcome GLM); both fit each draw.
 
-**Diagnostic.** Per draw and arm, the worst member's three statistics of the observed
+**Diagnostic (gated).** Per draw and arm, the library's shipped flag: ``Tails.extreme`` on any
+stage (``riesz/diagnostics.py``; Kish share of ``w |omega|`` below ``TAIL_ESS_SHARE`` or one
+row's leverage above ``TAIL_LEVERAGE``), the flag a user reads in
+``nuisance_models().representer_frame()`` (design review B2).
+
+**Study statistics (reported).** Per draw and arm, the worst member's three statistics of the observed
 representer on its cell (:func:`~tests.studies.riesz_study_tools.overlap_statistics`): the
 largest ``|alpha|`` over its median, the share of ``|alpha| > 20`` and the Kish
 effective-sample share of ``omega`` (``alpha`` on one stage). It fires when any statistic is
@@ -20,7 +25,7 @@ past its threshold. **Threshold rule, declared before the pilot**
 pooled over both arms, in the statistic's extreme direction, on the log scale for the ratio
 and on the natural scale for the two shares.
 
-**Gates.** Diagnostic response: the firing rate's exact 99% lower bound at least 0.80 at
+**Gates.** Diagnostic response: the shipped flag's firing rate's exact 99% lower bound at least 0.80 at
 severe, and its upper bound at most 0.10 at moderate, both arms; the coverage floor (exact 99%
 lower bound at least 0.90) at moderate, both arms. Weak and severe rungs report bias, coverage
 and SE ratio (``reporting`` cells; a red is narrated only after the full 3,200 draws).

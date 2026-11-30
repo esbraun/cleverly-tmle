@@ -1,8 +1,8 @@
 r"""Draft evidence for the direct representer's consistency and coverage beside ``FLEX``.
 
-R1 plan 5.3 (rev 6), freeze 1. **An undeclared draft**: not in the register, R provisional at
-3,200 (plan 5.1); the pilots of :mod:`tests.studies.riesz_direct_pilot` fix it before the design
-review and the declaration commit. No draw of the declared seeds has been seen.
+R1 plan 5.3 (rev 6), freeze 1. **An undeclared draft**: not in the register, R = 4,000 from
+the pilots of :mod:`tests.studies.riesz_direct_pilot` (plan rev 8, 5.7), fixed before the
+declaration commit. No draw of the declared seeds has been seen.
 
 **Laws** (:mod:`tests.studies._riesz_laws`): DL-point (a kinked outcome term outside
 ``FLEX``'s span at every finite knot count), DL-mar (DL-point with the outcome missing at
@@ -30,8 +30,34 @@ DL-point (n = 4,000)       C-invalid          default, plug-in-only SE         m
 
 C-invalid draws from its own stream; every other cell of a law shares the law's draw.
 
-**Reading, declared before any run**: guide/studies.md "Red cells" verbatim (see
-:mod:`tests.studies.riesz_point`). **Comparator**: none exists for a direct minimum-distance
+DL-mtp P-smooth picks ``c1`` at the grid's lower edge in every fit (accepted at rev 7, design
+review N4); the ``c1_edges`` rows report each cell's edge shares.
+
+**Reading, declared before any run.** guide/studies.md "Red cells", verbatim:
+
+    A red calibration row is a finite-sample red only when the 99% interval of its SE ratio
+    contains 1, the upper end of its coverage interval is at or above 0.95 (over-coverage
+    alone is no defect), and the diagnosis finds no defect. It then goes to `reporting` with
+    an owner in the roadmap's Red-cell owners table. An unfixed defect never ends as an owner
+    row. Declare this reading before the run.
+
+    Any other red row is a defect suspect: an SE-ratio interval wholly above 1.07, one wholly
+    below 1 (the anti-conservative side keeps the full band test), or a conservative interval
+    whose coverage is below the floor.
+
+The SE ratio this reading names is the control-variate ratio the calibration verdict reads
+(plan rev 8, 5.1). No conservative reading is declared. A control that passes is a defect in
+the study.
+
+For the owner (design review S3): D-sieve's control-variate ratio reads about 0.97 at
+n = 4,000 (pilot 0.966-0.983), so its 99% interval at R = 4,000 (about [0.958, 0.982]) does not
+contain 1, and any red direct calibration row is a defect suspect by this rule, although rev 7
+diagnosed the shortfall as second order. The diagnosis that closes such a red is the paired
+analytic twin (A-both on the same draws, whose ratio sits at 1) and the shrinkage probe
+(``proto/rev7/shrink.py``: the shortfall falls with n as the representer's finite-sample
+shrinkage predicts).
+
+**Comparator**: none exists for a direct minimum-distance
 representer in a TMLE; the instruments of plan 4.3 replace it.
 """
 

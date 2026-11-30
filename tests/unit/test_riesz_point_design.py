@@ -26,6 +26,7 @@ from tests.studies import riesz_point_properties as properties
 from tests.studies import riesz_sizing as sizing
 from tests.studies import riesz_study_tools as tools
 from tests.studies.evidence.registry import registered
+from tests.studies.evidence.seeds import stream_seed
 
 pytestmark = pytest.mark.xdist_group("riesz_point_design")
 
@@ -310,13 +311,23 @@ def test_c_invalid_fails_on_the_same_leg() -> None:
     assert ratio < 0.1 < sizing.SE_BAND[0]
 
 
+#: The calibration family's probability on the empirical leg at R (design review B3): below
+#: 0.95 up to the 40,000 ceiling, so a decline of the control-variate leg cannot be re-sized.
+EMPIRICAL_FAMILY = {3_200: 0.405, 12_000: 0.689, 40_000: 0.804}
+
+
 def test_the_empirical_leg_is_computed_beside_the_control_variate_leg() -> None:
-    """Reported for the owner's decision (plan rev 8, 5.1): a decline re-sizes on this leg."""
+    """Reported for the owner's decision (plan rev 8, 5.1; design review B3): no R up to the
+    ceiling sizes the empirical leg."""
     rows = _calibration_rows(_pilot())
-    reading = sizing.family_probability(
-        rows, study.PROPERTY_REPLICATES, seed=study.SEED, leg="empirical"
-    )
-    assert 0.0 <= reading["family"] <= 1.0
+    boot = sizing.bootstrap_ratios(rows, seed=study.SEED)
+    for replicates, expected in EMPIRICAL_FAMILY.items():
+        reading = sizing.family_probability(
+            rows, replicates, seed=study.SEED, leg="empirical", boot=boot
+        )
+        assert reading["family"] == pytest.approx(expected, abs=0.005), replicates
+    assert max(EMPIRICAL_FAMILY.values()) < sizing.FAMILY_TARGET
+    assert max(EMPIRICAL_FAMILY) == sizing.R_MAX
     agreement = sizing.agreement_z(rows, seed=study.SEED)
     assert all(abs(z) <= sizing.AGREEMENT_SDS for z in agreement.values()), agreement
 
@@ -481,3 +492,118 @@ def test_the_control_variate_verdicts_read_the_ratio_and_the_cell_role() -> None
         assert ratios[cell] == pytest.approx(factor, abs=0.04), cell
     assert summary["empirical_passed"].eq(False).all()
     assert len(conditions) == len(factors) and conditions["passed"].all()
+
+
+# ---------------------------------------------------------------- failure accounting (review B1)
+
+ACCOUNTED_DRAWS = 1_000
+
+
+def _synthetic_cells() -> list[tools.SyntheticCell]:
+    """Every declared cell, each passing its own verdict: correct positives, controls that
+    clear their gates (both-wrong bias of one SD, C-additive at its limit, C-invalid's SE at
+    0.06)."""
+    var_eff = properties.var_eff_of_cells()
+    out = []
+    for group, n in properties.GROUPS:
+        for family, name, role, _, e in properties._cells(group, n):
+            shift, se_factor = 0.0, 1.0
+            sd = float(np.sqrt(var_eff[name] / n))
+            if family == "union_bias" and role == "control":
+                shift = sd
+            if family == "paired_separation" and role == "control":
+                shift = float(study.ADDITIVE_LIMITS[e])
+            if name.endswith("__plugin_only_control"):
+                se_factor = 0.06
+            out.append(
+                tools.SyntheticCell(
+                    family,
+                    name,
+                    role,
+                    f"{group}_n{n}",
+                    n,
+                    laws.inference_truth(study.TRUTHS, e),
+                    sd,
+                    shift,
+                    se_factor,
+                )
+            )
+    return out
+
+
+@functools.cache
+def _accounted() -> tuple[pd.DataFrame, pd.DataFrame]:
+    """A synthetic run that lost draw 7 of the n = 1,000 and n = 2,000 groups and C-invalid's."""
+    from tests.studies.evidence import property_failures as pf
+
+    cells = _synthetic_cells()
+    rows = tools.synthetic_rows(cells, ACCOUNTED_DRAWS, seed=5)
+    groups = (
+        "ladder_n1000",
+        f"ladder_n{study.CALIBRATION_N}",
+        f"invalid_n{study.CALIBRATION_N}",
+    )
+    kept, records = tools.lose_draws(rows, cells, groups, replicate=7)
+    kept = pf.stamp(kept, records)
+    summary = properties.summarize_properties(kept)
+    accounting = pf.property_accounting(
+        kept, records, summary, record=study.STUDY, module=properties
+    )
+    return summary, accounting
+
+
+@pytest.mark.parametrize(
+    ("family", "legs"),
+    [
+        (
+            "interval_calibration",
+            {
+                "control-variate ratio in calibration band",
+                "coverage in calibration band",
+                "control-variate ratio below the band",
+            },
+        ),
+        ("coverage_floor", {"coverage floor"}),
+        ("paired_separation", {"raw bias below tau", "control detected"}),
+        ("union_bias", None),
+    ],
+)
+def test_a_lost_draw_is_accounted_on_the_family_rule(family: str, legs: set[str] | None) -> None:
+    """B1: one lost draw per group is accounted by the family's declared rule, on the
+    statistic its verdict reads, and leaves every passing row green."""
+    from tests.studies.evidence import property_failures as pf
+
+    summary, accounting = _accounted()
+    gated = summary.loc[summary["property"] == family]
+    assert len(gated) and gated["passed"].astype(bool).all()
+    rows = accounting.loc[accounting["property"] == family]
+    assert set(rows["cell"]) == set(gated["cell"]) - {
+        cell for cell in gated["cell"] if "_n4000" in cell and family != "interval_calibration"
+    }
+    assert pf.NOT_ACCOUNTABLE_LEG not in set(rows["leg"])
+    assert rows["gate_passed"].all() and (rows["reason"] == pf.WITHIN_BOUND).all()
+    if legs is not None:
+        assert legs <= set(rows["leg"])
+        # A candidate fill moved each clause off its complete case: the set is not empty.
+        clause_rows = rows.loc[rows["leg"].isin(legs)]
+        assert (clause_rows["imputation"].str.len() > 0).all()
+
+
+def test_the_control_variate_candidates_hold_the_complete_case_at_k_zero() -> None:
+    """The k = 0 candidates are the complete case, and each lost draw's L is the one its seed
+    regenerates."""
+    rng = np.random.default_rng(2)
+    estimate, std_error, oracle = rng.normal(size=50), rng.uniform(1, 2, 50), rng.normal(size=50)
+    for _, e, s, o in sizing.cv_candidates(estimate, std_error, oracle, np.array([])):
+        assert np.array_equal(e, estimate) and np.array_equal(s, std_error)
+        assert np.array_equal(o, oracle)
+    name = study.cell("A-both", "ate", study.CALIBRATION_N, "declared")
+    replicate = 3
+    frame = study.LAW.draw(
+        study.CALIBRATION_N,
+        stream_seed(study.STUDY, "property_sample", "ladder", study.CALIBRATION_N, replicate),
+    )
+    phi = tools.arm_phi(study.LAW, frame, study.TRUTHS)["ate"]
+    assert properties.oracle_of(study.STUDY, name, replicate) == pytest.approx(
+        study.TRUTHS["ate"] + phi.mean(), rel=1e-12
+    )

@@ -9,7 +9,8 @@ Pilots, not results. Two of them, on streams disjoint from every declared stream
     outcome-limit statistic against ``FLEX``'s declared limit and each witness's limit.
 ``representer`` (stream ``riesz-direct-rpilot``)
     :data:`REPRESENTER_DRAWS` draws at n = 1,000 and 2,000 of each gated law, giving the
-    outcome-limit statistic its fitted representers at the two smaller rungs. The plan's
+    outcome-limit statistic its fitted representers at the two smaller rungs, and the bias
+    cells and root-n rate rows their pass probabilities (design review S1). The plan's
     representer-only fit is run as the whole D-sieve fit: the representer reads no outcome
     regression, so it is the same representer, and ``FLEX`` and the targeting add at most a
     few tenths of a second.
@@ -25,6 +26,8 @@ statistic from the stored fits (an audit of the driver's reading). :func:`summar
     python -m tests.studies.riesz_direct_pilot --pilot calibration --raw <scratch dir> \\
         --jobs <cores> [--first R --last R]
     python -m tests.studies.riesz_direct_pilot --pilot representer --raw <scratch dir> --jobs <cores>
+    python -m tests.studies.riesz_direct_pilot --pilot calibration --raw <scratch dir> \\
+        --jobs <cores> --laws dl_point --first 1200 --last 2399   # the fresh-draw check
     python -m tests.studies.riesz_direct_pilot --raw <scratch dir> --summarize
 """
 
@@ -50,12 +53,16 @@ STREAMS: Final[dict[str, str]] = {
     "representer": "riesz-direct-rpilot",
 }
 PILOT_DRAWS: Final = 1_200
-REPRESENTER_DRAWS: Final = 200
+REPRESENTER_DRAWS: Final = 1_200
 RUNGS: Final[dict[str, tuple[int, ...]]] = {
     "calibration": (study.CALIBRATION_N,),
     "representer": (1_000, 2_000),
 }
 DRAWS: Final[dict[str, int]] = {"calibration": PILOT_DRAWS, "representer": REPRESENTER_DRAWS}
+#: The fresh-draw coverage check (design review S2): DL-point's calibration pilot continues on
+#: the same stream to this many draws. The draws past :data:`PILOT_DRAWS` size nothing; the
+#: design test reads them only as an independent check of DL-point's coverage at n = 4,000.
+FRESH_DRAWS: Final[dict[str, int]] = {"dl_point": 2_400}
 #: The leading units per pilot, law and rung whose fits are stored for the audit.
 AUDIT_UNITS: Final = 3
 DRAWS_CSV: Final = Path(__file__).with_name("riesz_direct_pilot_draws.csv.gz")
@@ -190,13 +197,21 @@ def summarize(raw: Path) -> pd.DataFrame:
     return table
 
 
-def units_of(pilot: str, first: int, last: int) -> list[tuple[str, str, int, int]]:
-    """Every unit of ``pilot`` for the draws ``first`` to ``last``."""
+def draws_of(pilot: str, law: str) -> int:
+    """The draws of ``pilot`` for ``law``: the fresh-draw check extends DL-point's calibration."""
+    return FRESH_DRAWS.get(law, DRAWS[pilot]) if pilot == "calibration" else DRAWS[pilot]
+
+
+def units_of(
+    pilot: str, first: int, last: int, laws_: tuple[str, ...] = study.LAWS
+) -> list[tuple[str, str, int, int]]:
+    """Every unit of ``pilot`` for the draws ``first`` to ``last`` of ``laws_``."""
     return [
         (pilot, law, n, r)
-        for r in range(first, min(last, DRAWS[pilot] - 1) + 1)
-        for law in study.LAWS
+        for r in range(first, last + 1)
+        for law in laws_
         for n in RUNGS[pilot]
+        if r < draws_of(pilot, law)
     ]
 
 
@@ -209,13 +224,14 @@ def main() -> None:
     parser.add_argument("--last", type=int, default=PILOT_DRAWS - 1)
     parser.add_argument("--summarize", action="store_true")
     parser.add_argument("--count", action="store_true")
+    parser.add_argument("--laws", nargs="+", default=list(study.LAWS))
     arguments = parser.parse_args()
     if arguments.count:
         print(len(tools.read_raw(arguments.raw)))
     elif arguments.summarize:
         print(summarize(arguments.raw).groupby(["pilot", "law", "n"]).size().to_string())
     else:
-        units = units_of(arguments.pilot, arguments.first, arguments.last)
+        units = units_of(arguments.pilot, arguments.first, arguments.last, tuple(arguments.laws))
         tag = f"{arguments.pilot}_{arguments.first}_{arguments.last}"
         tools.run_units(units, one, unit_key, arguments.raw, arguments.jobs, tag)
 

@@ -816,12 +816,127 @@ def overlap_statistics(result: Any) -> dict[str, float]:
     return out
 
 
+#: The library's shipped tail flag (``riesz/diagnostics.py`` ``Tails``), worst stage per fit.
+TAILS_COLUMNS: Final[tuple[str, ...]] = ("tails_extreme", "tails_ess_share", "tails_leverage")
+
+
+def library_tails(result: Any) -> dict[str, float]:
+    """The shipped ``Tails`` reading of a fit: whether any stage's flag is set (``1.0`` or
+    ``0.0``), the smallest Kish share and the largest single-row leverage over the stages.
+
+    This is the flag a user reads in ``nuisance_models().representer_frame()``.
+    """
+    stages = [stage.diagnostics.tails for stage in result.stacks[0]]
+    return {
+        "tails_extreme": float(any(t.extreme for t in stages)),
+        "tails_ess_share": float(min(t.ess_share for t in stages)),
+        "tails_leverage": float(max(t.leverage for t in stages)),
+    }
+
+
 def fires(statistics: Mapping[str, float], thresholds: Mapping[str, float]) -> bool:
     """Whether the diagnostic fires: any statistic past its threshold."""
     return bool(
         statistics["max_over_median"] > thresholds["max_over_median"]
         or statistics["share_above_20"] > thresholds["share_above_20"]
         or statistics["kish_share"] < thresholds["kish_share"]
+    )
+
+
+# ---------------------------------------------------------------------------- accounting witnesses
+
+
+@dataclass(frozen=True)
+class SyntheticCell:
+    """One cell of a synthetic property run (a design-test witness of the failure accounting).
+
+    ``sd`` is the estimator's SD at the cell's ``n``; the estimate is ``L + noise + shift`` with
+    ``L = truth + N(0, sd)`` and a residual of a tenth of ``sd``; the SE is ``se_factor`` times
+    the estimate's SD. ``extra`` holds further row columns (a constant or one value per draw).
+    """
+
+    family: str
+    cell: str
+    role: str
+    group: str
+    n: int
+    truth: float
+    sd: float
+    shift: float = 0.0
+    se_factor: float = 1.0
+    extra: Mapping[str, Any] = field(default_factory=dict)
+
+
+def synthetic_rows(cells: Sequence[SyntheticCell], replicates: int, seed: int) -> pd.DataFrame:
+    """A synthetic property run: every cell's rows, with exactly 95% coverage on every cell.
+
+    The rows carry the shared schema and the oracle columns, with ``mean(phi^2)`` at the
+    efficient variance, so the run's own verdicts read the declared cells' complete cases.
+    """
+    rng = np.random.default_rng(seed)
+    covered = (np.arange(replicates) % 20 != 0).astype(int)
+    frames = []
+    for spec in cells:
+        oracle = spec.truth + rng.normal(0.0, spec.sd, replicates)
+        estimate = oracle + rng.normal(0.0, 0.1 * spec.sd, replicates) + spec.shift
+        variance = spec.sd**2 * spec.n
+        frames.append(
+            pd.DataFrame(
+                {
+                    "property": spec.family,
+                    "cell": spec.cell,
+                    "role": spec.role,
+                    "replicate": np.arange(replicates),
+                    "n": spec.n,
+                    "requested_replicates": replicates,
+                    "failed_replicates": 0,
+                    "truth": spec.truth,
+                    "estimate": estimate,
+                    "std_error": spec.se_factor * spec.sd * np.sqrt(1.01),
+                    "covered": covered,
+                    "rejected": 0,
+                    "oracle": oracle,
+                    "oracle_m2": variance,
+                    "oracle_m4": 3.0 * variance**2,
+                    "c1_low_edge": np.nan,
+                    "c1_high_edge": np.nan,
+                    **spec.extra,
+                }
+            )
+        )
+    return pd.concat(frames, ignore_index=True)
+
+
+def lose_draws(
+    rows: pd.DataFrame, cells: Sequence[SyntheticCell], groups: Sequence[str], replicate: int
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """``rows`` without draw ``replicate`` of each named draw group, and the failure records
+    that cost it: one record per group, naming every cell the draw writes, as
+    :func:`~tests.studies.evidence.replication.fit_properties` records a failed key."""
+    from tests.studies.evidence.failures import FAILURE_COLUMNS
+
+    records = []
+    lost = np.zeros(len(rows), dtype=bool)
+    for group in groups:
+        members = [spec for spec in cells if spec.group == group]
+        names = {spec.cell for spec in members}
+        lost |= rows["cell"].isin(names).to_numpy() & (rows["replicate"] == replicate).to_numpy()
+        records.append(
+            {
+                "implementation": "subject",
+                "group_id": f"properties/{group}/r{replicate:09d}",
+                "scenarios": ";".join(f"{spec.family}/{spec.cell}" for spec in members),
+                "replicates": str(replicate),
+                "attempt": 1,
+                "class": "fitting_failure",
+                "stage": "cleverly fit",
+                "call": "numpy.linalg:inv",
+                "message": "LinAlgError: Singular matrix",
+                "seed": "1",
+            }
+        )
+    return rows.loc[~lost].reset_index(drop=True), pd.DataFrame(
+        records, columns=list(FAILURE_COLUMNS)
     )
 
 
@@ -893,8 +1008,10 @@ __all__ = [
     "OVERLAP_STATISTICS",
     "POLICY_KEYS",
     "REV1_ADDITIVE",
+    "TAILS_COLUMNS",
     "Arm",
     "DirectReading",
+    "SyntheticCell",
     "arm_floor",
     "arm_limit",
     "arm_oracle",
@@ -910,7 +1027,9 @@ __all__ = [
     "fit_arm",
     "fit_dose",
     "inference_row",
+    "library_tails",
     "limit_errors",
+    "lose_draws",
     "oracle_columns",
     "overlap_statistics",
     "plugin_only_row",
@@ -918,6 +1037,7 @@ __all__ = [
     "read_arm",
     "read_dose",
     "relative_error",
+    "synthetic_rows",
     "timed",
     "training_size",
 ]

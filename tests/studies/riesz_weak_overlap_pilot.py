@@ -3,8 +3,9 @@
 A pilot, not a result. :data:`PILOT_DRAWS` draws per rung (moderate, weak, severe; n = 2,000)
 on the stream ``riesz-weak-overlap-pilot`` (fit seed under ``"riesz-weak-overlap-pilot-fit"``),
 disjoint from every declared stream. Each unit fits both arms and appends one JSON line with
-each arm's three extreme-representer statistics, its ATE estimate, reported SE, coverage and
-CPU seconds. The moderate rung is extended to 1,200 draws (:data:`DRAWS`, plan rev 7, 5.5),
+each arm's three study statistics, its ATE estimate, reported SE, coverage and
+CPU seconds, and the library's shipped tail flag (``Tails``; plan rev 9, 5.5), which the
+response gate reads. The moderate rung is extended to 1,200 draws (:data:`DRAWS`, plan rev 7, 5.5),
 which sizes the coverage floor; the thresholds read the first 200 draws of each rung.
 :func:`summarize` writes :data:`DRAWS_CSV` (one row per unit and arm, with the oracle term
 ``L`` regenerated from the draw's seed), from which
@@ -65,6 +66,7 @@ def one(unit: tuple[str, int]) -> dict[str, Any]:
                 result.estimates[study.ESTIMAND], study.TRUTHS[rung][study.ESTIMAND], False
             ),
             **tools.overlap_statistics(result),
+            **tools.library_tails(result),
             "seconds": seconds,
         }
     return {"unit": unit_key(unit), "rung": rung, "replicate": replicate, "arms": arms}

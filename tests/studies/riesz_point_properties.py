@@ -25,9 +25,10 @@ detection check of :mod:`tests.studies.riesz_point`. The ``reported`` rows state
 nor do the reported readings: D-both's mean SE over A-both's per rung
 (``direct_analytic_se``) and the ``c1`` edge shares (``c1_edges``).
 
-The failure accounting's rules for ``coverage_floor`` and ``paired_separation`` are declared at
-the declaration commit, with the counts the pilots fix (:data:`PROPERTY_RULES` holds the shared
-ones).
+Failure accounting (:data:`PROPERTY_RULES`, design review B1): ``union_bias`` reads the shared
+bias-role rule; ``interval_calibration`` the control-variate rule, whose lost draws' ``L`` is
+regenerated from their seeds (:func:`oracle_of`); ``coverage_floor`` the exact floor; and
+``paired_separation`` :func:`separation_rule`, which fills both arms of a pair.
 """
 
 from __future__ import annotations
@@ -42,6 +43,7 @@ from tests.studies import _riesz_laws as laws
 from tests.studies import riesz_point as study
 from tests.studies import riesz_sizing as sizing
 from tests.studies import riesz_study_tools as tools
+from tests.studies.evidence import property_failures as pf
 from tests.studies.evidence import property_verdicts
 from tests.studies.evidence.properties import REPLICATE_COLUMNS, payload_cell, payload_replicate
 from tests.studies.evidence.property_verdicts import (
@@ -300,9 +302,111 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     )
 
 
-#: The shared rules of the failure accounting; the custom families' rules are declared with
-#: the declaration commit.
-PROPERTY_RULES: Final = (bias_role_rule(["union_bias"]),)
+#: Each declared cell's draw group, rung and estimand, for regenerating a lost draw's ``L``.
+_CELL_DRAWS: Final[dict[str, tuple[str, int, str]]] = {
+    name: (group, n, estimand)
+    for group, n in GROUPS
+    for _, name, _, _, estimand in _cells(group, n)
+}
+#: Each paired-separation cell's arm, estimand and rung.
+_SEPARATION: Final[dict[str, tuple[str, str, int]]] = {
+    study.cell(arm, e, n): (arm, e, n)
+    for n in study.GATED_RUNGS
+    for e in study.SEPARATION_ESTIMANDS
+    for arm in ("D-Qwrong", "C-additive")
+}
+
+
+def oracle_of(record: StudyRecord, cell: str, replicate: int) -> float:
+    """A property draw's ``L`` for ``cell``, regenerated from its sample seed (no fit)."""
+    group, n, estimand = _CELL_DRAWS[cell]
+    frame = study.LAW.draw(n, stream_seed(record, "property_sample", group, n, replicate))
+    phi = tools.arm_phi(study.LAW, frame, TRUTHS)[estimand]
+    return tools.oracle_columns(phi, laws.inference_truth(TRUTHS, estimand))["oracle"]
+
+
+def _partner(cell: str) -> str:
+    arm, e, n = _SEPARATION[cell]
+    return study.cell("C-additive" if arm == "D-Qwrong" else "D-Qwrong", e, n)
+
+
+def _bounds(ctx: pf.Context, cell: str) -> list[tuple[str, float, float]]:
+    """``(label, lower, upper)`` of ``|raw bias|`` for each candidate fill of ``cell``."""
+    group = ctx.cell("paired_separation", cell)
+    errors = group["estimate"].to_numpy(float) - group["truth"].to_numpy(float)
+    out = []
+    for label, values in sizing.raw_bias_options(errors, ctx.lost_in("paired_separation", cell)):
+        lower, upper = sizing.raw_bias_bounds(
+            np.array([values.mean()]), np.array([values.std(ddof=1)]), len(values)
+        )
+        out.append((label, float(lower[0]), float(upper[0])))
+    return out
+
+
+def separation_rule() -> pf.FamilyRule:
+    """The ``paired_separation`` rule of :func:`separation_verdicts` (design review B1).
+
+    D-Qwrong's upper bound of ``|raw bias|`` below ``tau_e``, which reads C-additive's lower
+    bound, so the clause reads the pair and fills both arms' lost draws jointly; C-additive's
+    lower bound above ``L_e / 2``. Each arm's fills are :func:`~tests.studies.riesz_sizing.raw_bias_options`.
+    """
+
+    def limit(cell: str) -> float:
+        return float(study.ADDITIVE_LIMITS[_SEPARATION[cell][1]])
+
+    def gate_read(ctx: pf.Context, row: pd.Series) -> pf.Judged:
+        tau, upper = float(row["tau"]), float(row["raw_bias_upper"])
+        return pf.Judged(tau - upper, bool(upper < tau))
+
+    def gate_candidates(ctx: pf.Context, row: pd.Series) -> list[tuple[str, pf.Judged]]:
+        cell = str(row["cell"])
+        out = []
+        for own, _, upper in _bounds(ctx, cell):
+            for other, lower, _ in _bounds(ctx, _partner(cell)):
+                tau = 0.5 * min(lower, limit(cell))
+                out.append(
+                    (f"D-Qwrong {own}; C-additive {other}", pf.Judged(tau - upper, upper < tau))
+                )
+        return out
+
+    def detect_read(ctx: pf.Context, row: pd.Series) -> pf.Judged:
+        floor = 0.5 * limit(str(row["cell"]))
+        return pf.Judged(float(row["raw_bias_lower"]) - floor, bool(row["raw_bias_lower"] > floor))
+
+    def detect_candidates(ctx: pf.Context, row: pd.Series) -> list[tuple[str, pf.Judged]]:
+        floor = 0.5 * limit(str(row["cell"]))
+        return [
+            (label, pf.Judged(lower - floor, lower > floor))
+            for label, lower, _ in _bounds(ctx, str(row["cell"]))
+        ]
+
+    return pf.FamilyRule(
+        families=frozenset({"paired_separation"}),
+        shared="separation_verdicts",
+        clauses=(
+            pf.Clause(
+                "raw bias below tau",
+                "S1f",
+                pf.roles("positive"),
+                gate_read,
+                gate_candidates,
+                reads=lambda ctx, row: [("paired_separation", _partner(str(row["cell"])))],
+            ),
+            pf.Clause(
+                "control detected", "S1f", pf.roles("control"), detect_read, detect_candidates
+            ),
+        ),
+    )
+
+
+#: The failure accounting (design review B1): every family this module computes declares its
+#: rule, so a lost draw is accounted on the statistic its verdict reads.
+PROPERTY_RULES: Final = (
+    bias_role_rule(["union_bias"]),
+    sizing.cv_calibration_rule(var_eff=var_eff_of_cells(), oracle_of=oracle_of),
+    sizing.coverage_floor_rule(),
+    separation_rule(),
+)
 
 __all__ = [
     "FAILURE_BOUND",

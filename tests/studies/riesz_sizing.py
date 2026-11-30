@@ -25,11 +25,17 @@ coverage's Jeffreys posterior. The row's probability is the product of the two l
 **Raw-bias bounds.** The 99% interval of a raw bias at ``R`` draws is
 ``mean +- z sd / sqrt(R)``; the upper bound of ``|bias|`` is its larger absolute endpoint and
 the lower bound is 0 when the interval holds 0, else its smaller absolute endpoint.
+
+**Failure accounting** (design review B1). The rules of the families these studies compute
+themselves, which a module declares in ``PROPERTY_RULES``: :func:`cv_calibration_rule`
+(the control-variate leg, with the lost draws' ``L`` regenerated from their seeds),
+:func:`coverage_floor_rule`, :func:`bias_only_rule` and :func:`raw_bias_options`, the
+candidate fills a module's paired-separation and level clauses read.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import cache
 from typing import Any, Final
@@ -38,6 +44,10 @@ import numpy as np
 from scipy.stats import beta, binom, norm
 
 from tests.studies import mtp_study_tools as shared
+from tests.studies.evidence import property_failures as pf
+from tests.studies.evidence.failures import filled, vertex
+from tests.studies.evidence.inference import Interval
+from tests.studies.evidence.seeds import stream_seed
 
 #: Bootstrap resamples of a pilot SE ratio (plan 5.1).
 BOOTSTRAP: Final = 1_000
@@ -410,6 +420,7 @@ def family_probability(
     leg: str = "cv",
     boot: Mapping[str, np.ndarray] | None = None,
     simulations: int = SIMULATIONS,
+    coverage_from: str = "normal",
 ) -> dict[str, Any]:
     """The joint predictive probability that every row's calibration passes at ``R``.
 
@@ -419,8 +430,12 @@ def family_probability(
     draws keep their correlation in both. The SE leg passes when every row's 99% interval
     (half-width ``2.576 s sqrt(P / R)``, ``s`` its bootstrap SD) lies in the band. The coverage
     leg reads the normal-theory coverage at the true ratio and the pilot's standardized bias
-    through the exact-interval band (:func:`coverage_pass`).
+    through the exact-interval band (:func:`coverage_pass`). With ``coverage_from="pilot"`` the
+    coverage leg instead reads a true coverage drawn from the Jeffreys posterior of the pilot's
+    own covered count (design review S2: the reading the normal-theory centre replaces).
     """
+    if coverage_from not in {"normal", "pilot"}:
+        raise ValueError(f"unknown coverage reading {coverage_from!r}")
     boot = bootstrap_ratios(rows, seed=seed) if boot is None else boot
     sample = np.asarray(boot[leg])
     pilot = np.array(
@@ -445,22 +460,28 @@ def family_probability(
     se_leg = np.all((read - half >= SE_BAND[0]) & (read + half <= SE_BAND[1]), axis=1)
     inside = _coverage_pass_set(replicates)
     support = np.arange(replicates + 1)[inside]
-    coverage = np.ones(simulations)
-    for k in range(len(rows)):
-        p = normal_coverage(true[:, k], biases[k])
-        # binom.cdf differences over the passing range, vectorized over the simulated p.
-        low, high = support.min(), support.max()
-        coverage *= binom.cdf(high, replicates, p) - binom.cdf(low - 1, replicates, p)
+    low, high = support.min(), support.max()
+    true_coverage = [
+        normal_coverage(true[:, k], biases[k])
+        if coverage_from == "normal"
+        else beta.rvs(
+            r.covered.sum() + 0.5,
+            r.draws - r.covered.sum() + 0.5,
+            size=simulations,
+            random_state=rng,
+        )
+        for k, r in enumerate(rows)
+    ]
+    # binom.cdf differences over the passing range, vectorized over the simulated p.
+    row_coverage = [
+        binom.cdf(high, replicates, p) - binom.cdf(low - 1, replicates, p) for p in true_coverage
+    ]
+    coverage = np.prod(row_coverage, axis=0)
     per_row = {
         r.name: float(
             np.mean(
                 ((read[:, k] - half[k] >= SE_BAND[0]) & (read[:, k] + half[k] <= SE_BAND[1]))
-                * (
-                    binom.cdf(support.max(), replicates, normal_coverage(true[:, k], biases[k]))
-                    - binom.cdf(
-                        support.min() - 1, replicates, normal_coverage(true[:, k], biases[k])
-                    )
-                )
+                * row_coverage[k]
             )
         )
         for k, r in enumerate(rows)
@@ -532,6 +553,10 @@ def oracle_condition(moments: OracleMoments, var_eff: float) -> dict[str, Any]:
 
     ``|Var-hat(phi) / var_eff - 1| <= 0.005`` and ``|mean(phi)|`` within 4 SEs of 0. The SE of
     the variance is ``sqrt((E phi^4 - (E phi^2)^2) / N)``, read about a mean near 0.
+
+    At the runs' sizes (6.4M to 16M pooled rows) the tolerance is 7.6 to 14 SEs, so a false
+    fail has probability below 1e-13, and the design tests' mutations (``drop_residual``,
+    ``flip_control``, ``0.96 var_eff``) miss it by about 40 SEs (design review N5).
     """
     variance = moments.m2 - moments.m1**2
     ratio = variance / var_eff
@@ -680,3 +705,259 @@ def with_extra_rows(summary: Any, extras: Sequence[Any]) -> Any:
 def pooled_moments(phis: Iterable[np.ndarray]) -> OracleMoments:
     """The pooled raw moments of a coded ``phi_0`` over every draw's rows."""
     return OracleMoments.pool([OracleMoments.of(phi) for phi in phis])
+
+
+# ---------------------------------------------------------------------- failure accounting
+
+#: ``oracle_of(record, cell, replicate)``: a lost draw's ``L``, regenerated from its seed.
+OracleOf = Callable[[Any, str, int], float]
+
+
+def lost_replicates(group: Any) -> list[int]:
+    """The replicate ids a cell's surviving rows do not hold, ascending."""
+    requested = int(group["requested_replicates"].iloc[0])
+    return sorted(set(range(requested)) - {int(r) for r in group["replicate"]})
+
+
+def cv_candidates(
+    estimate: np.ndarray,
+    std_error: np.ndarray,
+    oracle: np.ndarray,
+    lost_oracle: np.ndarray,
+) -> list[tuple[str, np.ndarray, np.ndarray, np.ndarray]]:
+    """The candidate fills of a control-variate cell that lost ``len(lost_oracle)`` draws.
+
+    A lost draw's ``L`` is known (regenerated from its seed); its residual ``e - L`` and its
+    SE are not. ``SD_cv^2 = var_eff / n + Var(d) + 2 Cov(d, L)`` is convex in the residual
+    fills, so its largest value sits at a vertex of the survivors' residual range, and each
+    candidate there takes the smallest SE (the ratio's low extreme). Its smallest value is
+    near ``mean(d) - (L_lost - mean(L))``, clipped to that range, which takes the largest SE
+    (the high extreme). Returns ``(label, estimate, std_error, oracle)`` per candidate,
+    survivors first.
+    """
+    k = len(lost_oracle)
+    residual = estimate - oracle
+    every = np.concatenate([oracle, lost_oracle])
+    centre = np.clip(
+        residual.mean() - (lost_oracle - oracle.mean()), residual.min(), residual.max()
+    )
+    options = [
+        (
+            "SE at max, residuals at the variance minimizer",
+            np.concatenate([residual, centre]),
+            filled(std_error, k, float(std_error.max())),
+        )
+    ]
+    options += [
+        (
+            f"SE at min, residuals j={j} at min",
+            vertex(residual, k, j),
+            filled(std_error, k, float(std_error.min())),
+        )
+        for j in range(k + 1)
+    ]
+    size = len(estimate)
+    return [
+        (label, np.concatenate([estimate, lost_oracle + d[size:]]), se, every)
+        for label, d, se in options
+    ]
+
+
+def cv_calibration_rule(*, var_eff: Mapping[str, float], oracle_of: OracleOf) -> pf.FamilyRule:
+    """The ``interval_calibration`` rule of :func:`cv_verdicts` (plan rev 8, 5.1; review B1).
+
+    A positive passes when its control-variate interval and its coverage interval lie in their
+    bands; the plug-in-only control when its control-variate interval lies wholly below the
+    SE band. The control-variate clauses' candidates are :func:`cv_candidates`, bootstrapped
+    with the verdict's own seed; the coverage clause is the shared exact one.
+    """
+
+    def interval(row: Any) -> Interval:
+        return Interval(float(row["cv_ci_lower"]), float(row["cv_ci_upper"]))
+
+    def in_band(ctx: pf.Context, row: Any, iv: Interval) -> pf.Judged:
+        low, high = ctx.margins.calibration_se_ratio
+        return pf.Judged(min(iv.low - low, high - iv.high), bool(iv.within(low, high)))
+
+    def below(ctx: pf.Context, row: Any, iv: Interval) -> pf.Judged:
+        low = ctx.margins.calibration_se_ratio[0]
+        return pf.Judged(low - iv.high, bool(iv.high < low))
+
+    def control(ctx: pf.Context, row: Any) -> bool:
+        return str(row["cell"]).endswith("__plugin_only_control")
+
+    def positive(ctx: pf.Context, row: Any) -> bool:
+        return str(row["role"]) == "positive"
+
+    def clause(name: str, judge: pf.Judge, applies: pf.Applies) -> pf.Clause:
+        def read(ctx: pf.Context, row: Any) -> pf.Judged:
+            return judge(ctx, row, interval(row))
+
+        def candidates(ctx: pf.Context, row: Any) -> list[tuple[str, pf.Judged]]:
+            cell = str(row["cell"])
+            group = ctx.cell(str(row["property"]), cell)
+            lost = lost_replicates(group)
+            lost_oracle = np.array(
+                [oracle_of(ctx.record, cell, replicate) for replicate in lost], dtype=float
+            )
+            n = int(group["n"].iloc[0])
+            seed = stream_seed(ctx.record, "cv_calibration", cell)
+            out = []
+            for label, estimate, std_error, oracle in cv_candidates(
+                group["estimate"].to_numpy(float),
+                group["std_error"].to_numpy(float),
+                group["oracle"].to_numpy(float),
+                lost_oracle,
+            ):
+                _, low, high = cv_interval(estimate, std_error, oracle, var_eff[cell], n, seed=seed)
+                out.append((label, judge(ctx, row, Interval(low, high))))
+            return out
+
+        return pf.Clause(name, "S5", applies, read, candidates)
+
+    return pf.FamilyRule(
+        families=frozenset({"interval_calibration"}),
+        shared="cv_verdicts",
+        clauses=(
+            clause("control-variate ratio in calibration band", in_band, positive),
+            pf.proportion_clause(
+                "coverage in calibration band",
+                statistic="S2",
+                judge=pf.band_judge(lambda ctx: ctx.margins.calibration_coverage),
+                applies=positive,
+            ),
+            clause("control-variate ratio below the band", below, control),
+        ),
+    )
+
+
+def coverage_floor_rule() -> pf.FamilyRule:
+    """The ``coverage_floor`` rule: the exact lower bound at least the study's floor."""
+    return pf.FamilyRule(
+        families=frozenset({"coverage_floor"}),
+        shared="summarize_properties",
+        clauses=(
+            pf.proportion_clause(
+                "coverage floor",
+                statistic="S2",
+                judge=pf.floor_judge(lambda ctx: ctx.margins.coverage_floor),
+                applies=pf.every,
+            ),
+        ),
+    )
+
+
+def bias_only_rule(family: str) -> pf.FamilyRule:
+    """A family whose verdict is the standardized-bias interval alone (its other shared
+    clauses are not part of the verdict)."""
+    return pf.FamilyRule(
+        families=frozenset({family}),
+        shared="summarize_properties",
+        clauses=(
+            pf.bias_clause("bias equivalent", kind="equivalent", applies=pf.roles("positive")),
+        ),
+    )
+
+
+def raw_bias_options(values: np.ndarray, k: int) -> list[tuple[str, np.ndarray]]:
+    """The candidate fills of a mean-and-SD bound that lost ``k`` draws: every vertex split of
+    the survivors' range (the bound's endpoints are monotone in the mean and convex in the
+    spread, so the extremes sit at the vertices), and the fills at the mean."""
+    out = [(f"j={j} at min", vertex(values, k, j)) for j in range(k + 1)]
+    out.append(("at the mean", filled(values, k, float(values.mean()))))
+    return out
+
+
+# ---------------------------------------------------------------------- ladder families
+
+#: The bias-equivalence margin (standardized) and the root-n slope band (shared verdicts).
+BIAS_MARGIN: Final = 0.25
+SLOPE_BAND: Final = (-0.625, -0.375)
+
+
+def ladder_family_probability(
+    draws: Mapping[tuple[str, int], tuple[np.ndarray, np.ndarray]],
+    ladder: Sequence[int],
+    rate_laws: Sequence[str],
+    replicates: int,
+    *,
+    seed: int,
+    boot: int = BOOTSTRAP,
+) -> dict[str, Any]:
+    """The joint pass probability of a ladder's bias cells and root-n rate rows at ``R``.
+
+    ``draws`` maps ``(law, n)`` to the pilot's per-draw errors and reported SEs of one gated
+    cell. A bias cell passes when ``|mean| + z sd / sqrt(R)`` is at most ``0.25 sd`` (the shared
+    standardized-bias rule at ``R``); a rate row (the spread's and the reported SE's log slope
+    over ``ladder`` for each of ``rate_laws``) when its 99% interval lies in ``[-0.625,
+    -0.375]``, with the half-width from the pilot's bootstrap SD of each rung's log statistic
+    scaled to ``R``. Every cell's pilot statistics are bootstrapped over its draws; the
+    predictive reading at ``R`` adds a centred bootstrap deviation for the pilot's own
+    uncertainty and a second, independent one scaled by ``sqrt(P / R)`` for the run's sampling;
+    the plug-in reading takes the pilot as the truth. Every row is read on the same simulation
+    draw, so the family probability is joint.
+
+    Returns ``predictive`` and ``plugin`` (each with ``family`` and ``per_row``), the pilot
+    statistics (``pilot``: standardized bias, and each rate row's slope and half-width).
+    """
+    rng = np.random.default_rng(seed)
+    pilot: dict[Any, Any] = {}
+    deviation: dict[tuple[str, int], np.ndarray] = {}
+    sizes: dict[tuple[str, int], int] = {}
+    centre: dict[tuple[str, int], np.ndarray] = {}
+    for key, (errors, std_errors) in draws.items():
+        errors, std_errors = np.asarray(errors, float), np.asarray(std_errors, float)
+        size = len(errors)
+        pick = rng.integers(0, size, (boot, size))
+        e, s = errors[pick], std_errors[pick]
+        spread = e.std(axis=1, ddof=1)
+        stats = np.stack([e.mean(axis=1) / spread, np.log(spread), np.log(s.mean(axis=1))], 1)
+        sd = errors.std(ddof=1)
+        centre[key] = np.array([errors.mean() / sd, np.log(sd), np.log(std_errors.mean())])
+        deviation[key] = stats - stats.mean(axis=0)
+        sizes[key] = size
+        pilot[f"bias[{key[0]},{key[1]}]"] = float(centre[key][0])
+    x = np.log(np.asarray(ladder, dtype=float))
+    weights = (x - x.mean()) / np.sum((x - x.mean()) ** 2)
+    half = {}
+    for law in rate_laws:
+        for column, name in ((1, "spread"), (2, "reported")):
+            variance = sum(
+                w**2 * deviation[(law, n)][:, column].var() * sizes[(law, n)] / replicates
+                for w, n in zip(weights, ladder, strict=True)
+            )
+            half[(law, name)] = Z99 * float(np.sqrt(variance))
+            pilot[f"slope[{law},{name}]"] = float(
+                sum(w * centre[(law, n)][column] for w, n in zip(weights, ladder, strict=True))
+            )
+            pilot[f"half_width[{law},{name}]"] = half[(law, name)]
+    second = rng.permutation(boot)
+    bias_limit = BIAS_MARGIN - Z99 / np.sqrt(replicates)
+    out: dict[str, Any] = {"pilot": pilot}
+    for reading in ("predictive", "plugin"):
+        at_r = {
+            key: centre[key]
+            + (deviation[key] if reading == "predictive" else 0.0)
+            + deviation[key][second] * np.sqrt(sizes[key] / replicates)
+            for key in draws
+        }
+        rows: dict[str, np.ndarray] = {
+            f"bias[{key[0]},{key[1]}]": np.abs(values[:, 0]) <= bias_limit
+            for key, values in at_r.items()
+        }
+        for law in rate_laws:
+            for column, name in ((1, "spread"), (2, "reported")):
+                slope = sum(
+                    w * at_r[(law, n)][:, column] for w, n in zip(weights, ladder, strict=True)
+                )
+                h = half[(law, name)]
+                rows[f"rate[{law},{name}]"] = (slope - h >= SLOPE_BAND[0]) & (
+                    slope + h <= SLOPE_BAND[1]
+                )
+        joint = np.all(np.stack(list(rows.values())), axis=0)
+        out[reading] = {
+            "family": float(joint.mean()),
+            "per_row": {name: float(passed.mean()) for name, passed in rows.items()},
+            "draws": joint,
+        }
+    return out

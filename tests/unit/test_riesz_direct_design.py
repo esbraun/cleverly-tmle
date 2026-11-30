@@ -402,7 +402,10 @@ def _calibration_rows(
     rows = []
     for law in study.LAWS:
         group = table.loc[
-            (table["pilot"] == pilot_name) & (table["law"] == law) & (table["n"] == n)
+            (table["pilot"] == pilot_name)
+            & (table["law"] == law)
+            & (table["n"] == n)
+            & (table["replicate"] < pilot.DRAWS[pilot_name])
         ].sort_values("replicate")
         estimand = study.GATED[law]
         rows.append(
@@ -423,10 +426,12 @@ def _calibration_rows(
 
 #: The pilot's control-variate ratios (plan rev 8, 5.3), with the bootstrap SD the plan prints.
 CV_PILOT = {"dl_point": 0.9706, "dl_mar": 0.9660, "dl_mtp": 0.9832, "dl_na": 0.9719}
-#: The reported n trend at n = 1,000 and 2,000 (plan rev 8, 5.1; ``proto/review5/trend.py``).
+#: The reported n trend at n = 1,000 and 2,000 (plan rev 8, 5.1), read on the representer
+#: pilot's 1,200 draws per rung (design review S1; rev 8 printed the 200-draw readings 0.917,
+#: 0.947, 0.973, 0.957 and 0.957, 0.932, 0.986, 0.966).
 CV_TREND = {
-    1_000: {"dl_point": 0.917, "dl_mar": 0.947, "dl_mtp": 0.973, "dl_na": 0.957},
-    2_000: {"dl_point": 0.957, "dl_mar": 0.932, "dl_mtp": 0.986, "dl_na": 0.966},
+    1_000: {"dl_point": 0.9156, "dl_mar": 0.9344, "dl_mtp": 0.9781, "dl_na": 0.9626},
+    2_000: {"dl_point": 0.9672, "dl_mar": 0.9496, "dl_mtp": 0.9841, "dl_na": 0.966},
 }
 
 
@@ -443,13 +448,23 @@ def test_the_calibration_family_passes_on_the_control_variate_leg_at_the_declare
     assert sizing.size_family(rows, seed=study.SEED)["R"] <= study.PROPERTY_REPLICATES
 
 
+#: The calibration family's probability on the empirical leg at R (design review B3): below
+#: 0.95 up to the 40,000 ceiling, so a decline of the control-variate leg cannot be re-sized.
+EMPIRICAL_FAMILY = {4_000: 0.08, 12_000: 0.292, 40_000: 0.501}
+
+
 def test_the_empirical_leg_is_computed_beside_the_control_variate_leg() -> None:
-    """Reported for the owner's decision (plan rev 8, 5.1): a decline re-sizes on this leg."""
+    """Reported for the owner's decision (plan rev 8, 5.1; design review B3): no R up to the
+    ceiling sizes the empirical leg."""
     rows = _calibration_rows(_pilot(), "calibration", study.CALIBRATION_N)
-    reading = sizing.family_probability(
-        rows, study.PROPERTY_REPLICATES, seed=study.SEED, leg="empirical"
-    )
-    assert 0.0 <= reading["family"] < sizing.FAMILY_TARGET
+    boot = sizing.bootstrap_ratios(rows, seed=study.SEED)
+    for replicates, expected in EMPIRICAL_FAMILY.items():
+        reading = sizing.family_probability(
+            rows, replicates, seed=study.SEED, leg="empirical", boot=boot
+        )
+        assert reading["family"] == pytest.approx(expected, abs=0.005), replicates
+    assert max(EMPIRICAL_FAMILY.values()) < sizing.FAMILY_TARGET
+    assert max(EMPIRICAL_FAMILY) == sizing.R_MAX
     agreement = sizing.agreement_z(rows, seed=study.SEED)
     assert all(abs(z) <= sizing.AGREEMENT_SDS for z in agreement.values()), agreement
 
@@ -459,7 +474,132 @@ def test_the_control_variate_trend_is_the_reported_one() -> None:
     for n, expected in CV_TREND.items():
         for row in _calibration_rows(table, "representer", n):
             ratio = sizing.cv_ratio(row.estimate, row.std_error, row.oracle, row.var_eff, n)
-            assert ratio == pytest.approx(expected[row.name], abs=1e-3), (n, row.name)
+            assert ratio == pytest.approx(expected[row.name], abs=2e-4), (n, row.name)
+
+
+def test_the_representer_pilot_is_extended_to_1200_draws() -> None:
+    """Design review S1: 1,200 draws per law at n = 1,000 and 2,000."""
+    table = _pilot()
+    representer = table.loc[table["pilot"] == "representer"]
+    assert pilot.REPRESENTER_DRAWS == 1_200
+    assert (representer.groupby(["law", "n"]).size() == pilot.REPRESENTER_DRAWS).all()
+    assert len(representer.groupby(["law", "n"])) == len(study.LAWS) * 2
+
+
+#: The laws whose root-n rate rows gate (the arm laws; DL-mtp's ladder gates bias only).
+RATE_LAWS = ("dl_point", "dl_mar", "dl_na")
+#: The designed pass probabilities at R = 4,000 (design review S1): the 12 bias cells and the 6
+#: rate rows read jointly (predictive), the calibration family on the control-variate leg, and
+#: their product, the study's chance of no designed false red (the level gate reads 1.0).
+DESIGNED = {"ladder": 0.967, "calibration": 0.969, "study": 0.937}
+#: The R at which the study's product first reaches 0.95 (proposed; plan decision).
+STUDY_R_AT_95 = 4_800
+
+
+def _ladder_draws(table: pd.DataFrame) -> dict[tuple[str, int], tuple[np.ndarray, np.ndarray]]:
+    out = {}
+    for law in study.LAWS:
+        for n in study.LADDER:
+            name = "calibration" if n == study.CALIBRATION_N else "representer"
+            group = table.loc[
+                (table["pilot"] == name)
+                & (table["law"] == law)
+                & (table["n"] == n)
+                & (table["replicate"] < pilot.DRAWS[name])
+            ]
+            out[(law, n)] = (
+                (group["estimate"] - group["truth"]).to_numpy(float),
+                group["std_error"].to_numpy(float),
+            )
+    return out
+
+
+def _study_reading(replicates: int) -> dict[str, Any]:
+    table = _pilot()
+    ladder = sizing.ladder_family_probability(
+        _ladder_draws(table), study.LADDER, RATE_LAWS, replicates, seed=study.SEED
+    )
+    rows = _calibration_rows(table, "calibration", study.CALIBRATION_N)
+    calibration = sizing.family_probability(rows, replicates, seed=study.SEED)["family"]
+    return {
+        "ladder": ladder["predictive"]["family"],
+        "plugin": ladder["plugin"]["family"],
+        "calibration": calibration,
+        "study": ladder["predictive"]["family"] * calibration,
+        "per_row": ladder["predictive"]["per_row"],
+    }
+
+
+def test_the_bias_cells_and_rate_rows_are_read_jointly() -> None:
+    """Design review S1: the 12 bias cells and 6 rate rows on one simulation, at the declared R.
+
+    Plug-in, every row passes; with the pilot's uncertainty the DL-mar spread slope (pilot
+    -0.553) binds. The study's chance is the product with the calibration family (read on a
+    separate bootstrap; the n = 4,000 bias and calibration cells share draws, so the product is
+    an approximation)."""
+    reading = _study_reading(study.PROPERTY_REPLICATES)
+    assert reading["plugin"] >= sizing.FAMILY_TARGET
+    for key in DESIGNED:
+        assert reading[key] == pytest.approx(DESIGNED[key], abs=0.005), key
+    per_row: dict[str, float] = reading["per_row"]
+    binding = min(per_row, key=lambda name: per_row[name])
+    assert binding == "rate[dl_mar,spread]"
+    assert _study_reading(STUDY_R_AT_95)["study"] >= sizing.FAMILY_TARGET
+    assert _study_reading(STUDY_R_AT_95 - sizing.R_STEP)["study"] < sizing.FAMILY_TARGET
+
+
+#: The fresh-draw check of DL-point's coverage at n = 4,000 (design review S2): draws 1,200 to
+#: 2,399 of the calibration pilot's stream cover 1,129 times.
+FRESH_COVERED = 1_129
+#: The calibration family at R = 4,000 when the coverage leg reads the pilot's own coverage
+#: instead of the normal-theory centre: on the first 1,200 DL-point draws, and with the fresh
+#: draws pooled (DL-point's row 0.537 and 0.797).
+PILOT_COVERAGE_FAMILY = {"first": 0.358, "pooled": 0.536}
+
+
+def test_dl_point_coverage_on_fresh_draws_holds_the_normal_theory_centre() -> None:
+    """S2: the coverage leg is sized at the normal-theory centre (0.943 for DL-point), where the
+    first 1,200 pilot draws read 0.932. Fresh draws on the same stream read 0.941, and their
+    exact 99% interval holds the centre. Both readings of the coverage leg are reported."""
+    table = _pilot()
+    fresh = table.loc[
+        (table["pilot"] == "calibration")
+        & (table["law"] == "dl_point")
+        & (table["replicate"] >= pilot.PILOT_DRAWS)
+    ]
+    assert len(fresh) == pilot.FRESH_DRAWS["dl_point"] - pilot.PILOT_DRAWS
+    rows = _calibration_rows(table, "calibration", study.CALIBRATION_N)
+    (row,) = (r for r in rows if r.name == "dl_point")
+    ratio = sizing.cv_ratio(row.estimate, row.std_error, row.oracle, row.var_eff, row.n)
+    centre = float(np.asarray(sizing.normal_coverage(ratio, sizing.standardized_bias(row))))
+    covered = int(fresh["covered"].sum())
+    assert covered == FRESH_COVERED
+    low, high = sizing.clopper_pearson(covered, len(fresh))
+    assert low <= centre <= high
+    assert row.covered.mean() < centre < covered / len(fresh) + 0.01
+    reading = sizing.family_probability(
+        rows, study.PROPERTY_REPLICATES, seed=study.SEED, coverage_from="pilot"
+    )
+    assert reading["family"] == pytest.approx(PILOT_COVERAGE_FAMILY["first"], abs=0.005)
+    every = table.loc[(table["pilot"] == "calibration") & (table["law"] == "dl_point")]
+    pooled = [
+        sizing.CalibrationDraws(
+            "dl_point",
+            every["estimate"].to_numpy(float),
+            every["std_error"].to_numpy(float),
+            every["oracle"].to_numpy(float),
+            row.truth,
+            row.var_eff,
+            row.n,
+            every["covered"].to_numpy(bool),
+            group="dl_point",
+        ),
+        *(r for r in rows if r.name != "dl_point"),
+    ]
+    reading = sizing.family_probability(
+        pooled, study.PROPERTY_REPLICATES, seed=study.SEED, coverage_from="pilot"
+    )
+    assert reading["family"] == pytest.approx(PILOT_COVERAGE_FAMILY["pooled"], abs=0.005)
 
 
 def _frames(law: str) -> Any:
@@ -511,7 +651,8 @@ def test_the_c1_edge_shares_are_reported() -> None:
         return float(group.loc[group["c1"] == value, "count"].sum() / group["count"].sum())
 
     # Plan rev 8, 5.1: the top value in 39% of DL-mar control-arm fits at n = 4,000 (78% at
-    # n = 1,000), the bottom value in every DL-mtp P-smooth fit.
+    # n = 1,000 on the 1,200-draw representer pilot, as on its first 200), the bottom value in
+    # every DL-mtp P-smooth fit.
     assert share("dl_mar", "calibration", top, "0", 4_000) == pytest.approx(0.39, abs=0.01)
     assert share("dl_mar", "representer", top, "0", 1_000) == pytest.approx(0.78, abs=0.01)
     assert share("dl_mtp", "calibration", bottom, "smooth", 4_000) == pytest.approx(1.0, abs=0.01)
@@ -552,3 +693,96 @@ def test_the_audit_units_recompute_the_stored_statistic() -> None:
         ]
         for member, value in errors.items():
             assert value == pytest.approx(unit["errors"][member], rel=1e-8), unit["law"]
+
+
+# ---------------------------------------------------------------- failure accounting (review B1)
+
+ACCOUNTED_DRAWS = 1_000
+LOST_GROUPS = (
+    "dl_na_n1000",
+    "dl_mtp_n1000",
+    f"dl_point_n{study.CALIBRATION_N}",
+    f"dl_na_n{study.CALIBRATION_N}",
+    f"invalid_n{study.CALIBRATION_N}",
+)
+
+
+def _synthetic_cells() -> list[tools.SyntheticCell]:
+    """Every declared cell passing its own verdict: unbiased root-n positives, D-sieve's DL-na
+    representer error about 0.13 and R-additive's 0.30, C-invalid's SE at 0.06."""
+    rng = np.random.default_rng(9)
+    out = []
+    for group, n in properties.GROUPS:
+        for family, name, role, law, arm, estimand in properties._cells(group, n):
+            level = 0.30 if arm == "R-additive" else 0.13
+            extra = {
+                "representer_error_a": level + rng.normal(0.0, 0.02, ACCOUNTED_DRAWS),
+                "representer_error_b": level + rng.normal(0.0, 0.02, ACCOUNTED_DRAWS),
+                "limit_statistic": 0.0,
+            }
+            out.append(
+                tools.SyntheticCell(
+                    family,
+                    name,
+                    role,
+                    f"{group}_n{n}",
+                    n,
+                    study.truth(law, estimand),
+                    float(np.sqrt(study.variance(law, estimand) / n)),
+                    se_factor=0.06 if name.endswith("__plugin_only_control") else 1.0,
+                    extra=extra,
+                )
+            )
+    return out
+
+
+@functools.cache
+def _accounted() -> tuple[pd.DataFrame, pd.DataFrame]:
+    from tests.studies.evidence import property_failures as pf
+
+    cells = _synthetic_cells()
+    rows = tools.synthetic_rows(cells, ACCOUNTED_DRAWS, seed=6)
+    kept, records = tools.lose_draws(rows, cells, LOST_GROUPS, replicate=11)
+    kept = pf.stamp(kept, records)
+    summary = properties.summarize_properties(kept)
+    accounting = pf.property_accounting(
+        kept, records, summary, record=study.STUDY, module=properties
+    )
+    return summary, accounting
+
+
+@pytest.mark.parametrize(
+    ("family", "legs"),
+    [
+        (
+            "interval_calibration",
+            {
+                "control-variate ratio in calibration band",
+                "coverage in calibration band",
+                "control-variate ratio below the band",
+            },
+        ),
+        ("root_n_and_efficiency", {"bias equivalent"}),
+        ("representer_level", {"representer level"}),
+        ("ladder_bias", None),
+        ("root_n_rate", None),
+    ],
+)
+def test_a_lost_draw_is_accounted_on_the_family_rule(family: str, legs: set[str] | None) -> None:
+    """B1: a lost draw is accounted by the family's declared rule and leaves every passing row
+    green; ``root_n_and_efficiency`` reads its bias clause alone (no coverage floor or SE
+    sanity clause, which its verdict does not gate)."""
+    from tests.studies.evidence import property_failures as pf
+
+    summary, accounting = _accounted()
+    gated = summary.loc[(summary["property"] == family) & (summary["role"] != "diagnostic")]
+    assert len(gated) and gated["passed"].astype(bool).all()
+    rows = accounting.loc[accounting["property"] == family]
+    assert len(rows) and set(rows["cell"]) <= set(gated["cell"])
+    assert pf.NOT_ACCOUNTABLE_LEG not in set(rows["leg"])
+    assert rows["gate_passed"].all() and (rows["reason"] == pf.WITHIN_BOUND).all()
+    if legs is not None:
+        clauses = set(rows["leg"]) - {pf.BOUND_LEG, pf.WITNESS_LEG}
+        assert legs <= clauses
+        if family == "root_n_and_efficiency":
+            assert clauses == legs
