@@ -110,11 +110,18 @@ def test_a_ladder_gives_no_verdict_and_names_itself() -> None:
     assert test.withheld == "a subsample ladder is a reading and gives no verdict"
     assert "gives no verdict" in test.scope_sentence
     assert "The ladder refits at each fraction" in test.scope_sentence
+    # The ladder states its own rates, not the 20-refit scalar's.
+    assert "43% to 50%" in test.evidence
+    assert "1 data set in 7 or 8" not in test.evidence
+    assert "0.025 to 0.07" not in test.scope_sentence
     # Control: the scalar default on the same point fit gives no verdict for its own reason
     # (X130 plan 2.2) and does not carry the ladder's text.
     scalar = refute(fit, tests=("subset",), n_replicates=20).tests[0]
     assert scalar.passed is None
-    assert scalar.withheld == "the subset test is a reading on this fit and gives no verdict"
+    assert (
+        scalar.withheld
+        == "the subset test is a reading on this fit and gives no verdict (pilots on other laws)"
+    )
     assert "The ladder refits at each fraction" not in scalar.scope_sentence
 
 
@@ -224,6 +231,9 @@ class _Half(ClassifierMixin, BaseEstimator):  # type: ignore[misc]
 
 
 def test_a_constant_pipeline_does_not_drift() -> None:
+    # The constant learner stands for plan test 14's "consistent for a wrong function" case: it
+    # converges at once to a function other than the truth, so its Delta is near 0 and the
+    # report prints the blind-spot sentence.
     frame = _frame(300)
     design = PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2"))
     with warnings.catch_warnings():
@@ -961,3 +971,35 @@ def test_the_implied_rate_needs_a_ratio_above_two() -> None:
 def _report_is_log(fit: Any, alias: str) -> bool:
     report = learner_assessment(fit, checks=("calibration",), estimand=alias)
     return report.log_scale and "Standard error (log scale)" in str(report.summary())
+
+
+def test_a_failed_plasmode_refit_names_the_reason_for_no_verdict(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # One failed refit out of 400 leaves the generator undefined; the record must say so, not
+    # blame the draw count (implementation review 9, m2).
+    import importlib
+
+    from cleverly.validation import LearnedLaw
+    from cleverly.validation._learned_law import Generator
+    from cleverly.validation.simulation import ReplicationFailure
+
+    module = importlib.import_module("cleverly.validation.refute")
+    original = module._run_empirical_refits
+
+    def one_fails(*args: Any, **kwargs: Any) -> Any:
+        records, failures = original(*args, **kwargs)
+        bad = records[0]
+        failure = ReplicationFailure(
+            replicate=bad.replicate, seed=bad.seed, error_type="ValueError", message="injected"
+        )
+        return records[1:], (*failures, failure)
+
+    monkeypatch.setattr(module, "_run_empirical_refits", one_fails)
+    fit = _fit(_frame(300, seed=3), q_bounds=(-30.0, 30.0))
+    law = LearnedLaw(generators=(Generator.smooth(),), covariates="empirical")
+    test = refute(
+        fit, tests=("learned_plasmode",), n_replicates=400, learned_law=law, random_state=1
+    )["learned_plasmode"]
+    assert test.passed is None
+    assert test.withheld.startswith("a generator's readings are undefined")

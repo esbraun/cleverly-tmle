@@ -428,7 +428,7 @@ $n^{-1/2}$, which never sets the flag. Clustered fits subsample clusters. The pl
 is exact for the learned law, because its draws come from a known law. What no theorem gives is
 how often that verdict agrees with the pipeline's behaviour on the law that produced the data, or
 how often the declared threshold $\tau$ flags a slow and an adequate pipeline; the X130 study
-measures both. [Refutation operations](validation-methods.md#refutation-operations), "The learned plasmode",
+will measure both. [Refutation operations](validation-methods.md#refutation-operations), "The learned plasmode",
 states the law, its truth and its realism check.
 
 ## What the checks do not establish

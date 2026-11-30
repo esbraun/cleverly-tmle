@@ -15,7 +15,7 @@ The study asks two questions for each rule and configuration. Is the rule grossl
 under its null? Does the rule detect a declared defect? A rule that passes both checks prints a
 verdict on a fit inside the calibrated scope. On any other fit, the rule prints its numbers and
 no verdict. The subset rule's rows were withdrawn after it passed here: on another two-node law
-inside the SDR configuration it rejected a valid pipeline in 0.127 of 600 data sets, so a
+inside the SDR configuration it rejected a valid pipeline in 76 of 600 data sets (0.127), so a
 longitudinal subset test is a reading
 ([refutation operations](../validation-methods.md#refutation-operations)).
 

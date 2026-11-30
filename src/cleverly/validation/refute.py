@@ -4842,7 +4842,8 @@ def _subset_record(
     A ladder's rungs print as extras, each ``rho`` with its interval and p-value, and the record
     reads the first rung, the largest fraction. A ladder gives no verdict, and neither does any
     subset test with ``reading_only``: a point or longitudinal fit (X130 plan 2.2).
-    Only the continuous-time survival path, which passes ``reading_only=False``, keeps one.
+    Only the continuous-time survival path, which leaves ``reading_only`` at its default,
+    keeps one.
     """
     passed: bool | None = None
     # A ladder is a reading at every rung (X130 plan 2.2): rho scatters across data sets enough
@@ -4884,7 +4885,9 @@ def _subset_record(
         spread_kind="log" if is_ratio else "reported",
         rung=resolution.rung,
         conditions=(_SUBSET_SENTENCE,),
-        evidence=_SUBSET_READING_PLAIN if reading_only else resolution.plain,
+        evidence=(
+            _LADDER_PLAIN if ladder else _SUBSET_READING_PLAIN if reading_only else resolution.plain
+        ),
         withheld=(
             _LADDER_WITHHELD
             if ladder
@@ -4905,7 +4908,7 @@ def _subset_record(
             for part in (
                 _SUBSET_SENTENCE,
                 _ladder_sentence(ladder, units),
-                _SUBSET_READING_SENTENCE if reading_only else resolution.sentence,
+                "" if ladder else _SUBSET_READING_SENTENCE if reading_only else resolution.sentence,
             )
             if part
         ),
@@ -4923,17 +4926,26 @@ _LADDER_SENTENCE = (
     "proof that the standard error is wrong."
 )
 
+#: What a ladder's record says, in plain words for a printed summary.
+_LADDER_PLAIN = (
+    "This check is a reading, not a pass or fail: at 120 refits per share a sound standard "
+    "error was flagged in 43% to 50% of data sets in a pre-study measurement, so a flag is a "
+    "reason to look further."
+)
+
 #: Why a ladder's record states no verdict.
 _LADDER_WITHHELD = "a subsample ladder is a reading and gives no verdict"
 
 #: Why a point or longitudinal fit's subset record states no verdict (X130 plan 2.2).
-_SUBSET_READING_WITHHELD = "the subset test is a reading on this fit and gives no verdict"
+_SUBSET_READING_WITHHELD = (
+    "the subset test is a reading on this fit and gives no verdict (pilots on other laws)"
+)
 
 #: The measurements behind it.
 _SUBSET_READING_SENTENCE = (
     "The subset test gives no verdict on this fit. Its rejection rate for a valid pipeline "
     "depends on the data law, not only on the configuration: calibration studies measured "
-    "0.025 to 0.055 on their own laws, and pilots on other laws inside the same configurations "
+    "0.025 to 0.07 on their own laws, and pilots on other laws inside the same configurations "
     "measured 0.14 over 1,200 data sets (TMLE, GLM nuisances, five folds) and 0.127 over 600 "
     "(SDR, GLM nuisances, two nodes, five folds). Read rho with its interval and p-value as a "
     "reason to look further."

@@ -424,6 +424,7 @@ def learned_plasmode_test(
     withheld = ""
     if undefined:
         sentences.append("A generator's readings are undefined, so the test gives no verdict.")
+        withheld = "a generator's readings are undefined (failed refits, or draws that do not vary)"
     elif licensed_inside and calibrated:
         passed = all(licensed_inside)
         rung = "L2"

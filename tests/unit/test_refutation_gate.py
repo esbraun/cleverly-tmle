@@ -613,7 +613,7 @@ class TestVerdictThroughACoveringRow:
         report = refute(result, tests=("subset",), n_replicates=20, random_state=4)
         assert report["subset"].passed is None
         assert report["subset"].withheld == (
-            "the subset test is a reading on this fit and gives no verdict"
+            "the subset test is a reading on this fit and gives no verdict (pilots on other laws)"
         )
         assert report["subset"].statistic_pvalue is not None
 
@@ -649,7 +649,7 @@ class TestVerdictThroughACoveringRow:
         report = refute(fit, estimand=estimand, tests=("subset",), n_replicates=20, random_state=1)
         assert report["subset"].passed is None
         assert report["subset"].withheld == (
-            "the subset test is a reading on this fit and gives no verdict"
+            "the subset test is a reading on this fit and gives no verdict (pilots on other laws)"
         )
 
     def test_the_reading_only_flag_alone_withholds_a_licensed_subset_verdict(self) -> None:
@@ -682,7 +682,10 @@ class TestVerdictThroughACoveringRow:
         withheld = module._subset_record(**options, reading_only=True)
         assert kept.passed is not None and kept.withheld == ""
         assert withheld.passed is None
-        assert withheld.withheld == "the subset test is a reading on this fit and gives no verdict"
+        assert (
+            withheld.withheld
+            == "the subset test is a reading on this fit and gives no verdict (pilots on other laws)"
+        )
 
     def test_the_negative_control_rule_uses_z(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(

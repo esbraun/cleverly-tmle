@@ -15,7 +15,7 @@ The study asks two questions for each rule and configuration. Is the rule grossl
 under its null? Does the rule detect a declared defect? A rule that passes both checks prints a
 verdict on a fit inside the calibrated scope. On any other fit, the rule prints its numbers and
 no verdict. The subset rule's rows were withdrawn after it passed here: on another law inside the
-T1 configuration it rejected a valid pipeline in 0.14 of 1,200 data sets, so a point subset test
+T1 configuration it rejected a valid pipeline in 165 of 1,200 data sets (0.14), so a point subset test
 is a reading ([refutation operations](../validation-methods.md#refutation-operations)).
 
 **No canonical implementation is compared.** No maintained implementation computes these rules.
