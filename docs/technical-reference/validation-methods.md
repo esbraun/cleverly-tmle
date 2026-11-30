@@ -720,7 +720,7 @@ status.
 | `nuisance_models` | runs | runs | unavailable | runs | runs | runs | runs | runs |
 | `score_equations` | runs | runs | not applicable | runs | runs | runs | runs | runs |
 | `corrections` | runs for `drtmle` | not applicable | not applicable | runs | not applicable | not applicable | not applicable | not applicable |
-| `truncation_curve` | runs for `tmle`, `collaborative_tmle`, `drtmle`, `adaptive_iptw` | runs with `bounds=` | not applicable | unavailable | runs | unavailable | unavailable | not applicable |
+| `truncation_curve` | runs | runs with `bounds=` | not applicable | unavailable | runs | unavailable | unavailable | not applicable |
 | `refute` | runs | runs | runs | unavailable | runs | unavailable | unavailable | unavailable |
 | `calibration` | not declared | not declared | not declared | not declared | not declared | not declared | runs | not declared |
 | `risk_comparison` | not declared | not declared | not declared | not declared | not declared | not declared | runs | not declared |
