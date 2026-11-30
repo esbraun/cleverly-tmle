@@ -1,4 +1,4 @@
-"""The threshold pilot of the ``riesz-weak-overlap`` draft (R1 plan 5.5).
+"""The threshold pilot of the ``riesz-weak-overlap`` study (R1 plan 5.5).
 
 A pilot, not a result. :data:`PILOT_DRAWS` draws per rung (moderate, weak, severe; n = 2,000)
 on the stream ``riesz-weak-overlap-pilot`` (fit seed under ``"riesz-weak-overlap-pilot-fit"``),

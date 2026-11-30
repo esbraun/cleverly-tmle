@@ -1,8 +1,9 @@
-r"""Draft evidence for ``riesz_tmle`` under weak overlap, with thresholds fixed before the run.
+r"""Evidence for ``riesz_tmle`` under weak overlap, with thresholds fixed before the run.
 
-R1 plan 5.5 (rev 6), freeze 1. **An undeclared draft**: not in the register; R = 3,200, sized
-from the committed pilot (plan rev 9, 5.5); the study statistics' reported thresholds are fixed by :func:`thresholds_from_pilot` on the committed
-threshold pilot (:mod:`tests.studies.riesz_weak_overlap_pilot`), before the final run.
+R1 plan 5.5 (rev 9), freeze 1. **Declared, not yet run or registered**: the declared run is
+``tests/canonical/riesz_weak_overlap/regenerate.py``. R = 3,200, sized from the committed pilot
+(:mod:`tests.studies.riesz_weak_overlap_pilot`), which also fixes the study statistics' reported
+thresholds (:func:`thresholds_from_pilot`).
 
 **Law WO** (:mod:`tests.studies._riesz_laws`): law PL with the overlap scale ``s`` in 1, 1.8 and
 2.6 (moderate, weak, severe; the true ``g`` reaches 0.109, 0.022 and 0.0042, ``expit(-2.1 s)``;
@@ -95,6 +96,7 @@ THRESHOLDS: Final[Mapping[str, float] | None] = {
 
 PROPERTY_REPLICATES: Final = 3_200
 PRIMARY_REPLICATES: Final = 1_200
+PRIMARY_N: Final = N
 SCENARIO: Final = f"wo_moderate_n{N}"
 SCENARIOS: Final[dict[str, tuple[str, ...]]] = {SCENARIO: (ESTIMAND,)}
 FAILURE_BOUND: Final = 0.01

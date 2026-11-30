@@ -1,4 +1,4 @@
-"""The pre-run design of the ``riesz-weak-overlap`` draft (R1 plan 5.5).
+"""The pre-run design of the ``riesz-weak-overlap`` study (R1 plan 5.5).
 
 Recomputed here: law WO's truths at each overlap rung by two quadrature routes, the reach of
 its true propensity (about 0.11, 0.03 and 0.01), the declared threshold rule and the firing
@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import functools
 import warnings
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -366,3 +367,29 @@ def test_a_lost_draw_is_accounted_on_the_family_rule(family: str, leg: str, cell
     if family != "oracle_condition":
         # The lost draw's split moves the interval: the worst case is below the complete one.
         assert (clause["worst_case"] < clause["complete_case"]).all()
+
+
+# ---------------------------------------------------------------------------- the declaration
+
+
+def test_the_record_lists_every_study_specific_module_before_the_run() -> None:
+    """The declared run's manifest hashes exactly ``modules``, so a missing one cannot be added
+    later (as ``test_study_provenance`` checks a registered study's manifest)."""
+    from tests.unit.test_study_provenance import _required_from
+
+    record = study.STUDY
+    required = _required_from(record.runner_module, record.properties_module)
+    assert "tests/studies/riesz_sizing.py" in required
+    assert required <= set(record.modules), sorted(required - set(record.modules))
+
+
+def test_the_declared_run_form_regenerates_the_study() -> None:
+    """The entry point is the declared run form, and the driver reads the declared sizes."""
+    import inspect
+
+    from tests.canonical.riesz_weak_overlap import regenerate
+
+    source = inspect.getsource(regenerate)
+    assert "from tests.canonical.declared_run import run" in source
+    assert (study.PRIMARY_REPLICATES, study.PRIMARY_N) == (1_200, study.N)
+    assert study.STUDY.artifacts.resolve() == Path(regenerate.__file__).resolve().parent

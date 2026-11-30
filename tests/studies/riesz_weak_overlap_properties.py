@@ -1,4 +1,4 @@
-"""Repeated-sampling properties of the ``riesz-weak-overlap`` draft (R1 plan 5.5).
+"""Repeated-sampling properties of the ``riesz-weak-overlap`` study (R1 plan 5.5).
 
 One draw group per rung (moderate, weak, severe; n = 2,000), each on its own named stream
 (``stream_seed(record, "property_sample", rung, n, replicate)``, fit seed under
