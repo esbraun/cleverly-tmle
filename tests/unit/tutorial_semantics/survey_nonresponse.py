@@ -392,7 +392,7 @@ def _check_refutation(namespace: dict[str, Any]) -> None:
     tests = {test.name: test for test in refutation.tests}
     assert set(tests) == {"placebo", "subset", "random_common_cause"}
     for test in tests.values():
-        # "No check prints a verdict": no registry row covers a boosted fit with missing outcomes.
+        # "No check prints a verdict": no registry row covers a fit with missing outcomes.
         assert test.passed is None and test.rung == "L0"
         assert len(test.values) == 20 and test.original == pytest.approx(original)
     assert refutation.passed is None
