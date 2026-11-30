@@ -18,6 +18,7 @@ from typing import Any
 import numpy as np
 import pytest
 
+from cleverly.learners import GLM
 from cleverly.longitudinal import BlipProjectionResult
 from cleverly.longitudinal import _prefix as prefix_module
 from cleverly.longitudinal import blip as module
@@ -42,12 +43,20 @@ CELL_MEANS = _CellMeans()
 HORIZON_FLOOR = 0.02
 
 
+#: The laws that are variants of a registered one.
+VARIANTS = {
+    "Ec": lambda: laws.law_el(eliminated=False),
+    "Rq": lambda: laws.law_r(pre_censoring=True),
+    "El3-none2": lambda: laws.law_el3(events_at_two=False),
+}
+
+
 def _law(name: str) -> laws.Law:
-    return laws.law_el(eliminated=False) if name == "Ec" else laws.LAWS[name]()
+    return VARIANTS[name]() if name in VARIANTS else laws.LAWS[name]()
 
 
 def _settings(name: str) -> dict[str, Any]:
-    if name != "R":
+    if name not in ("R", "Rq"):
         return {}
     return {
         "outcome_learner": CELL_MEANS,
@@ -93,7 +102,7 @@ def _largest_epsilon(result: BlipProjectionResult) -> float:
 # ---------------------------------------------------------------------- B1, B2
 
 
-@pytest.mark.parametrize("name", ["V", "R", "El", "Ec"])
+@pytest.mark.parametrize("name", ["V", "R", "Rq", "El", "Ec", "El3", "El3-none2"])
 @pytest.mark.parametrize("copies", [1, 5])
 def test_b1_every_slot_is_the_enumerated_projection(name: str, copies: int) -> None:
     law = _law(name)
@@ -114,7 +123,7 @@ def test_b1_each_cause_of_a_competing_fit_has_its_own_coefficients() -> None:
     assert any(" @ t=3" in name and ", D" in name for name in result)
 
 
-@pytest.mark.parametrize("name", ["V", "R", "El", "Ec"])
+@pytest.mark.parametrize("name", ["V", "R", "Rq", "El", "Ec", "El3", "El3-none2"])
 def test_b2_the_curve_is_the_derivative_of_the_functional(name: str) -> None:
     law = _law(name)
     result = _fit(name)
@@ -133,13 +142,20 @@ def test_v_horizons_have_different_projections() -> None:
         assert np.max(np.abs(h2 - h3)) >= HORIZON_FLOOR, (node, h2, h3)
 
 
-def test_b1_on_v_a_wrong_initial_is_targeted_per_horizon() -> None:
-    """Every outcome regression off by ``1.6 logit + 0.3``: the fit moves and stays exact."""
-    law = laws.law_v()
-    result = fit(law, outcome_learner=_Scaled())
+@pytest.mark.parametrize("name", ["V", "R", "Ec"])
+def test_b1_a_wrong_initial_is_targeted_per_slot(name: str) -> None:
+    """Every outcome regression off by ``1.6 logit + 0.3``: the fit moves and stays exact.
+
+    The witness of the curve at a nonzero stage-A fluctuation on each outcome kind: the
+    survival horizons (V), the repeated outcome (R) and both causes of a competing fit (Ec).
+    """
+    law = _law(name)
+    settings = {**_settings(name), "outcome_learner": _Scaled()}
+    result = fit(law, **settings)
     assert _largest_epsilon(result) > 1e-3
     assert max(_gaps(law, result)) < EXACT
-    assert max(abs(float(np.sum(e.influence_curve))) for e in result.values()) < 1e-10
+    # P_n IC, as the stage-B witness reads it.
+    assert _mean_curve(result) < 1e-10
 
 
 def test_a_design_pooled_over_horizons_misses(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -211,14 +227,14 @@ def test_m12_keeping_the_units_with_an_earlier_event_misses(
 # ------------------------------------------------------- stage B on a survival outcome
 
 
-def test_el_stage_b_at_a_nonzero_fluctuation_is_exact() -> None:
-    """Branch (ii) on El: main-terms stage-B regressions, the retention right."""
-    law = laws.law_el()
-    # El's node-1 stage stacks nine components, and its relative score stalls at 3.1e-12 in
+@pytest.mark.parametrize("name", ["El", "Ec", "El3"])
+def test_stage_b_at_a_nonzero_fluctuation_is_exact(name: str) -> None:
+    """Branch (ii): main-terms stage-B regressions at node 1, the retention right."""
+    law = _law(name)
+    # The node-1 stage stacks nine components, and El's relative score stalls at 3.1e-12 in
     # rounding, so the fluctuation is held to 1e-11; the checks below stay at EXACT.
     result = fit(law, pseudo_learner=WRONG_REGRESSIONS, tol=1e-11)
-    stage = result.prefix_fits[1]
-    assert stage is not None
+    stage = next(stage for stage in result.prefix_fits if stage is not None)
     assert max(float(np.max(np.abs(n.epsilon))) for n in stage.nodes if n is not None) > 1e-3
     _stage_b_solved(result)
     assert max(_gaps(law, result)) < EXACT
@@ -356,3 +372,85 @@ def test_the_key_records_the_outcome_kind_and_the_eliminated_cause(
     assert key.family == frozenset({kind, "blip_projection"})
     assert key.missing == missing
     assert all(estimate.support.label == "experimental" for estimate in result.values())
+
+
+# ------------------------------------------- stage B at node 3, after an earlier event
+
+
+def test_el3_has_a_nonzero_node_three_blip_and_events_before_it() -> None:
+    """The witness the node-3 checks need: units dead at node 1, and a blip to project."""
+    for name in ("El3", "El3-none2"):
+        law = _law(name)
+        assert np.max(np.abs(truth(law, 3))) > 0.1, name
+        dead = ~laws.alive_through(law, 1)
+        assert sum(mass for (_, mass), out in zip(law.support, dead, strict=True) if out) > 0.05
+
+
+@pytest.mark.parametrize("pseudo", ["default", "gaussian"])
+def test_with_no_event_at_the_node_before_the_zero_target_stays_in_the_range(pseudo: str) -> None:
+    """Events at node 1 and none at node 2, uniform weight: stage B at node 3 is exact.
+
+    The zero target of the units dead at node 1 must enter the scaling range and the constant
+    rule. Without it a binomial stage B refuses the out-of-range targets, and a Gaussian one
+    keeps ``M[intercept, intercept]`` at one in place of the share still at risk.
+    """
+    law = _law("El3-none2")
+    settings: dict[str, Any] = {"weighted": False}
+    if pseudo == "gaussian":
+        settings["pseudo_learner"] = GLM(family="gaussian", interactions=8, tol=1e-13)
+    result = fit(law, **settings)
+    unit = truth(law, 3, weight=lambda h: 1.0)
+    np.testing.assert_allclose(reported(result, 3), unit, rtol=0, atol=EXACT)
+    np.testing.assert_allclose(
+        curves(result, 3), laws.eif(law, 3, weight=lambda h: 1.0), rtol=0, atol=CURVE
+    )
+
+
+@pytest.mark.parametrize(
+    ("function", "edit"),
+    [
+        ("target_prefix", ("        result[_dead_at(data, node - 1)] = 0.0\n", "")),
+        (
+            "_fold_regressions",
+            (
+                "        current = np.where(_dead_at(data, node)[:, None], -lower / span, current)\n",
+                "",
+            ),
+        ),
+    ],
+    ids=["targeted value", "fold regressions"],
+)
+def test_el3_a_dead_row_carried_at_its_value_breaks_the_curve(
+    monkeypatch: pytest.MonkeyPatch, function: str, edit: tuple[str, str]
+) -> None:
+    """A unit dead at node 1 carries zero into node 1's regression and fluctuation at node 3."""
+    mutate(monkeypatch, prefix_module, prefix_module, function, [edit])
+    monkeypatch.setattr(module, "target_prefix", prefix_module.target_prefix)
+    law = _law("El3")
+    result = fit(law)
+    assert float(np.max(np.abs(curves(result, 3) - laws.eif(law, 3)))) > FLOOR
+
+
+def test_the_competing_factor_falls_back_to_the_censoring_learner() -> None:
+    """With no ``competing_learner``, the competing factor is fitted by ``censoring_learner``."""
+    from sklearn.linear_model import LogisticRegression
+
+    from cleverly import SuperLearner
+
+    def library(*names: str) -> SuperLearner:
+        return SuperLearner(
+            [(name, LogisticRegression(C=c)) for name, c in zip(names, (1.0, 10.0), strict=True)],
+            task="classification",
+            n_folds=2,
+            random_state=0,
+        )
+
+    result = fit(
+        laws.law_el(),
+        censoring_learner=library("censor_a", "censor_b"),
+        treatment_learner=library("treat_a", "treat_b"),
+    )
+    record = result.nuisance_report()["node 2 (A2)"]["pre_node"]["s=1"]
+    assert record["competing_learners"]
+    for diagnostics in record["competing_learners"]:
+        assert set(diagnostics.names) == {"censor_a", "censor_b"}

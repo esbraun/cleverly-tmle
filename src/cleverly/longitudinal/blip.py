@@ -763,7 +763,7 @@ class BlipProjection:
         A node before the first declared node is history and takes no key.
     horizons : sequence of int or None, default=None
         On a survival, competing-risk or repeated outcome, the horizons the blip is taken
-        at, nodes counted from one (grid times on a panel with a time grid).  Each declared
+        at, nodes counted from one.  Each declared
         node reports one coefficient block per horizon, which must not come before it.
         ``None`` takes every horizon from the node on.  Refused on an end-of-study outcome.
     outcome_learner : learner or None, default=None
@@ -1216,20 +1216,12 @@ class BlipProjection:
         declared = (
             [self.horizons] if isinstance(self.horizons, (int, float, np.number)) else self.horizons
         )
+        # Only a time-to-event panel carries a time grid, and it is a held design, refused
+        # before this runs, so a horizon is always a node counted from one.
         wanted: list[int] = []
-        grid = None if data.time_grid is None else np.asarray(data.time_grid, dtype=float)
         for horizon in declared:
             if isinstance(horizon, bool):
                 raise _invalid(f"a horizons= entry is a time point; got {horizon!r}")
-            if grid is not None:
-                matches = np.flatnonzero(grid == float(horizon))
-                if matches.size != 1:
-                    raise _invalid(
-                        f"horizon {horizon!r} is not a grid time of this panel; its grid is "
-                        f"{', '.join(f'{g:g}' for g in grid)}"
-                    )
-                wanted.append(int(matches[0]) + 1)
-                continue
             if not isinstance(horizon, (int, np.integer)) or not 1 <= int(horizon) <= data.n_times:
                 raise _invalid(
                     f"horizons= names {horizon!r}; a horizon is a node from 1 to {data.n_times}"
@@ -1299,12 +1291,7 @@ class BlipProjection:
         curve = bool(node.horizons)
         inner_horizons: list[Any] | None = None
         if curve:
-            sub_horizons = [horizon - node.time + 1 for horizon in node.horizons]
-            inner_horizons = (
-                list(sub_horizons)
-                if sub.time_grid is None
-                else [sub.time_grid[h - 1] for h in sub_horizons]
-            )
+            inner_horizons = [horizon - node.time + 1 for horizon in node.horizons]
 
         def design(label: str, horizon: int, frame: Any) -> FloatArray:
             del frame
