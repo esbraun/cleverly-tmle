@@ -901,7 +901,7 @@ class TestDummyOutcomeNegativeControl:
 
 
 def test_every_band_sentence_is_stated_for_the_side_the_reading_fell_on() -> None:
-    """Each generated-outcome and plasmode row says 'lies inside' once, and outside flips it."""
+    """Each generated-outcome and plasmode row says 'lies inside' once, and the place flips it."""
     from cleverly.validation import _interpretation
     from cleverly.validation.refute import _band_sentence
 
@@ -915,9 +915,15 @@ def test_every_band_sentence_is_stated_for_the_side_the_reading_fell_on() -> Non
         for instrument in ("generated_outcome", "plasmode")
         for rule in ("bias_band", "se_ratio_band", "coverage_band")
     }
+    from types import SimpleNamespace
+
+    inside = SimpleNamespace(inside=True, lower=-0.1, upper=0.1, band=(-0.2, 0.2))
+    crossing = SimpleNamespace(inside=False, lower=-0.1, upper=0.3, band=(-0.2, 0.2))
+    outside = SimpleNamespace(inside=False, lower=0.3, upper=0.5, band=(-0.2, 0.2))
     for row in rows:
         assert row.sentence.count("lies inside") == 1, row.sentence
-        assert _band_sentence(row.sentence, True) == row.sentence
-        flipped = _band_sentence(row.sentence, False)
-        assert flipped != row.sentence
+        assert _band_sentence(row.sentence, inside) == row.sentence
+        flipped = _band_sentence(row.sentence, outside)
         assert "lies outside" in flipped and "lies inside" not in flipped
+        crossed = _band_sentence(row.sentence, crossing)
+        assert "is not shown inside" in crossed and "lies" not in crossed.split("inside")[0][-12:]

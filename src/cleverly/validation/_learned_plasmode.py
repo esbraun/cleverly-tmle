@@ -250,6 +250,7 @@ def learned_plasmode_test(
     from .refute import (
         _READING_LABELS,
         RefutationTest,
+        _band_place,
         _band_sentence,
         _resolve,
         _run_empirical_refits,
@@ -392,14 +393,14 @@ def learned_plasmode_test(
             if resolution.licensed and calibrated:
                 licensed_names.add(reading.name)
                 licensed_inside.append(reading.inside)
-                sentences.append(f"{name}: " + _band_sentence(resolution.sentence, reading.inside))
+                sentences.append(f"{name}: " + _band_sentence(resolution.sentence, reading))
         # The pass rate reads only the readings the verdict used.
         kept_sets.append(licensed_names)
         details.append(
             f"{name}: "
             + "; ".join(
                 f"{_READING_LABELS[item.name]} {item.estimate:.4g} [{item.lower:.4g}, "
-                f"{item.upper:.4g}] {'inside' if item.inside else 'outside'} "
+                f"{item.upper:.4g}] {_band_place(item)} "
                 f"[{item.band[0]:g}, {item.band[1]:g}]"
                 + ("" if item.name in kept else " (no verdict)")
                 for item in shown

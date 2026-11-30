@@ -1003,3 +1003,30 @@ def test_a_failed_plasmode_refit_names_the_reason_for_no_verdict(
     )["learned_plasmode"]
     assert test.passed is None
     assert test.withheld.startswith("a generator's readings are undefined")
+
+
+def test_a_band_reading_has_three_places() -> None:
+    # The band rule fails any interval not wholly inside its band, which a valid pipeline's often
+    # is, so the report separates a crossing interval from one wholly outside (plan review 13, M2).
+    from types import SimpleNamespace
+
+    from cleverly.validation.refute import _band_place, _band_sentence
+
+    def reading(lower: float, upper: float) -> SimpleNamespace:
+        band = (-0.2, 0.2)
+        return SimpleNamespace(
+            lower=lower, upper=upper, band=band, inside=band[0] <= lower and upper <= band[1]
+        )
+
+    sentence = "the bias lies inside its equivalence band"
+    inside, crossing, outside = reading(-0.1, 0.1), reading(-0.003, 0.202), reading(0.36, 0.56)
+    assert [_band_place(item) for item in (inside, crossing, outside)] == [
+        "inside",
+        "not shown inside",
+        "outside",
+    ]
+    assert _band_sentence(sentence, inside) == sentence
+    assert _band_sentence(sentence, crossing) == "the bias is not shown inside its equivalence band"
+    assert _band_sentence(sentence, outside) == "the bias lies outside its equivalence band"
+    below = reading(-0.56, -0.36)
+    assert _band_place(below) == "outside"

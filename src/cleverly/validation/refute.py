@@ -4240,18 +4240,32 @@ def _read_configuration(result: Any, estimand: str) -> FitConfiguration | None:
 _READING_LABELS = {"bias": "standardized bias", "se_ratio": "se_ratio", "coverage": "coverage"}
 
 
-def _band_sentence(sentence: str, inside: bool) -> str:
-    """The registry sentence of a band reading, stated for the side of the band it fell on.
+def _band_place(reading: Any) -> str:
+    """Where a band reading's interval fell: ``inside``, ``not shown inside`` or ``outside``."""
+    if reading.inside:
+        return "inside"
+    low, high = reading.band
+    return "outside" if reading.upper < low or reading.lower > high else "not shown inside"
 
-    Every ``generated_outcome`` and ``plasmode`` row words its sentence for a reading that
-    lies inside its band. A reading outside the band reads ``lies outside`` instead.
+
+def _band_sentence(sentence: str, reading: Any) -> str:
+    """The registry sentence of a band reading, stated for where its interval fell.
+
+    Every ``generated_outcome``, ``plasmode`` and ``learned_plasmode`` row words its sentence
+    for a reading that lies inside its band. The band rule fails a reading whose interval is
+    not wholly inside, which a valid pipeline often is, so the sentence has three states: an
+    interval wholly outside the band reads ``lies outside``, and one that crosses an edge reads
+    ``is not shown inside``.
     """
-    if inside:
+    if reading.inside:
         return sentence
-    outside = sentence.replace("lies inside", "lies outside")
-    if outside == sentence:  # pragma: no cover - the registry test pins the wording
+    place = _band_place(reading)
+    replaced = sentence.replace(
+        "lies inside", "lies outside" if place == "outside" else "is not shown inside"
+    )
+    if replaced == sentence:  # pragma: no cover - the registry test pins the wording
         raise ValueError(f"a band sentence must say 'lies inside': {sentence!r}")
-    return outside
+    return replaced
 
 
 def _resolve(
@@ -4443,7 +4457,7 @@ def _generated_outcome_test(
                 licensed_plain = licensed_plain or resolution.plain
             if resolution.licensed and calibrated:
                 licensed_inside.append(reading.inside)
-                sentences.append(_band_sentence(resolution.sentence, reading.inside))
+                sentences.append(_band_sentence(resolution.sentence, reading))
                 resolved.add(sentences[-1])
         if licensed_inside:
             passed = all(licensed_inside)
@@ -4484,7 +4498,7 @@ def _generated_outcome_test(
         detail = "; ".join(
             f"{_READING_LABELS[reading.name]} {reading.estimate:.4g} "
             f"[{reading.lower:.4g}, {reading.upper:.4g}] "
-            f"{'inside' if reading.inside else 'outside'} "
+            f"{_band_place(reading)} "
             f"[{reading.band[0]:g}, {reading.band[1]:g}]"
             for reading in readings
         )
