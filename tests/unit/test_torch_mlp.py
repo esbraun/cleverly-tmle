@@ -110,7 +110,7 @@ class TestContract:
     @pytest.mark.parametrize("learner", [TorchMLPRegressor, TorchMLPClassifier])
     def test_the_defaults_are_the_tuned_configuration(self, learner: type) -> None:
         # The configuration chosen on the development laws and stated in the docstrings and in
-        # docs/technical-reference/nuisance-learners.md; the torch-mlp-learners study measures it.
+        # docs/technical-reference/nuisance-learners.md, whose measured limits cite the run that checked it.
         params = learner().get_params()
         assert {key: params[key] for key in params if key != "random_state"} == {
             "hidden": (64, 64),
