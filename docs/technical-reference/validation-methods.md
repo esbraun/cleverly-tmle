@@ -3671,7 +3671,9 @@ every rung is a reading. Over data sets `rho` scatters enough that a valid pipel
 law is often rejected: in a pre-study measurement on the X130 study's law at `n = 1000` and
 `R = 120`, `sd(log rho)` was 0.135 to 0.154 and valid pipelines were rejected in 43% to 50% of data
 sets. The X130 study's subsample cell registers these rates. A small p-value is a reason to look
-further. The record reads the largest fraction.
+further. The record reads the largest fraction. A scalar `subset_fraction` on a point fit is a
+reading too: [Verdicts and evidence](#verdicts-and-evidence) gives the measurement.
+
 `learners(checks=("subsample",))` uses `(0.7, (b + 0.5) / n)` with `b = max(200, ceil(n^(2/3)))`
 when `4b <= n`, and 0.7 alone otherwise (`_subsample_ladder.py`). The small rung reads the reported
 SE at `m = b`. The subsample estimator is consistent there whenever the estimator has a limit law
@@ -4306,7 +4308,8 @@ raises `TypeError` for `None`, so a descriptive report never reads as a pass.
 | `placebo`, `subset` on a longitudinal fit | t, rho | `L2` on the seven configurations of the [longitudinal refutation study](method-evidence/refuter-calibration-longitudinal.md): `LTMLE`, `SDR`, `IPSI`, the three baselines and `StructuralNestedMean`, two nodes, GLM nuisances, $n \ge 1000$ |
 | `negative_control_outcome` on a longitudinal fit | z | `L2` on the six end-of-study configurations of the same study, for a Gaussian control |
 | `placebo` on a point fit | t | `L2` on the six configurations of the [point refutation study](method-evidence/refuter-calibration-point.md): `TMLE` with GLM nuisances on a Gaussian and a binary outcome, `TMLE` with a depth-2 booster, greedy `CTMLE`, and `DRTMLE` with a declared and an estimated mechanism. Each covers the ATE of two arms, five folds and $n \ge 2000$ |
-| `subset`, `negative_control_outcome` on a point fit | rho, z | `L2` on the T1, T2 and D1 configurations of the same study: `TMLE` with GLM nuisances on either outcome, and `DRTMLE` with a declared mechanism |
+| `negative_control_outcome` on a point fit | z | `L2` on the T1, T2 and D1 configurations of the same study: `TMLE` with GLM nuisances on either outcome, and `DRTMLE` with a declared mechanism |
+| `subset` on a point fit | rho | descriptive. The same study registered it on T1, T2 and D1, and the rows were withdrawn: its size there was 0.025 to 0.045, but on another law inside T1's configuration (X130's law L1 with GLM nuisances on its basis columns, a valid pipeline: bias 0.008 SD, SE ratio 0.97, coverage 0.94) it rejected 165 of 1,200 data sets (0.14) at $n = 2000$ and 4000. No scope axis separates the two laws |
 | `placebo` with the band-rank draw | t | `L2` on the PJ1 and LJ1 configurations of the [band-rank placebo study](method-evidence/refuter-calibration-band.md): `TMLE` of the policy `up` on a covariate band, and `LTMLE` with three banded nodes. Each covers a classifier density ratio, five folds and $n \ge 2000$ |
 | `placebo`, `subset` on a continuous-time survival fit | t, rho | `L2` on a risk difference of the [continuous-time survival refutation study](method-evidence/refuter-calibration-continuous-survival.md)'s configuration: the default `ContinuousSurvivalTMLE` with two causes, its switched variance, ten folds, $n \ge 1000$, and a target time holding 43% to 79% of the observed events. Its size rule allows 68 rejections in 600 trials, a looser tolerance than the other rows, and the subset rule's measured false-alarm rate is 0.080 to 0.095 |
 | `placebo`, `subset`, `random_common_cause`, `negative_control_outcome`, `future_treatment` on any other fit | t, rho, paired shift, z | descriptive until a registered study adds a row |

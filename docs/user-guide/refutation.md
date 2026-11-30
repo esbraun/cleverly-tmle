@@ -70,9 +70,13 @@ long as one fit on a large one.
   barely move. It prints how far the estimate moved, in standard errors, and no fit gets a pass or
   fail for it.
 - `subset` refits on random 70% samples (`subset_fraction=0.7`), so the spread of the refits should
-  match what the standard error predicts for samples of that size. A tuple such as
-  `subset_fraction=(0.7, 0.2)` refits at each share and prints the ratio of the spread to the
-  predicted spread, with its interval, at each one; the pass or fail still reads the largest share.
+  match what the standard error predicts for samples of that size. On a single-time-point fit it
+  prints the ratio of the spread to the predicted spread, with its interval and p-value, and no pass
+  or fail: on realistic data it flags a sound standard error in about 1 data set in 7, so a flag is
+  a reason to look further
+  ([refutation operations](../technical-reference/validation-methods.md#refutation-operations)).
+  A tuple such as `subset_fraction=(0.7, 0.2)` refits at each share and prints the same reading at
+  each one, with no pass or fail on any fit.
 
 ## Read the report
 
@@ -460,7 +464,8 @@ spread tends to exceed the standard error, because each copy keeps its fold and 
 on fewer distinct people; here, on a fit without folds, it is 0.11 against 0.13. The `expected`
 column repeats the spread and is not a reference.
 
-The note under the report points to `subset` as the calibrated check of the standard error. The test
+The note under the report points to `subset`, which reads the spread against the standard error's
+own sampling reference. The test
 needs at least 2 draws, and a fit given its own fold assignment (`split_plan=`) refuses it.
 
 ### More on measurement error

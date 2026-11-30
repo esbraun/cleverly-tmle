@@ -102,18 +102,20 @@ def test_ladder_reference_and_interval_on_a_linear_estimator() -> None:
         assert (reading.lower, reading.upper) == pytest.approx((low, high))
 
 
-def test_a_ladder_gives_no_verdict_and_the_scalar_keeps_its_own() -> None:
+def test_a_ladder_gives_no_verdict_and_names_itself() -> None:
     fit = _fit(_frame(300), q_bounds=(-30.0, 30.0))
     ladder = refute(fit, tests=("subset",), subset_fraction=(0.7, 0.3), n_replicates=20)
     test = ladder.tests[0]
     assert test.passed is None
     assert test.withheld == "a subsample ladder is a reading and gives no verdict"
     assert "gives no verdict" in test.scope_sentence
-    # Control: the scalar default on the same fit keeps its own rule; whether it has a verdict
-    # depends on its registered study's license, not on the ladder's text.
+    assert "The ladder refits at each fraction" in test.scope_sentence
+    # Control: the scalar default on the same point fit gives no verdict for its own reason
+    # (X130 plan 2.2) and does not carry the ladder's text.
     scalar = refute(fit, tests=("subset",), n_replicates=20).tests[0]
-    assert scalar.withheld != test.withheld
-    assert "gives no verdict" not in scalar.scope_sentence
+    assert scalar.passed is None
+    assert scalar.withheld == "on a point fit the subset test is a reading and gives no verdict"
+    assert "The ladder refits at each fraction" not in scalar.scope_sentence
 
 
 def test_ladder_fractions_skip_the_small_rung_below_800() -> None:

@@ -603,11 +603,18 @@ class TestVerdictThroughACoveringRow:
         broken = refute(result, tests=("placebo",), n_replicates=20, random_state=3)
         assert broken["placebo"].passed is False
 
-    def test_the_subset_rule_reads_both_tails(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_a_covering_row_gives_a_point_subset_test_no_verdict(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # On a point fit the subset test is a reading even where a row covers it: its
+        # false-reject rate depends on the data law, which no scope axis reads (X130 plan 2.2).
         monkeypatch.setattr(interpretation, "VERDICT_EVIDENCE", (_covering_row("subset", "rho"),))
         result = _binary_fit(cross_fit=False)
         report = refute(result, tests=("subset",), n_replicates=20, random_state=4)
-        assert report["subset"].passed is not None
+        assert report["subset"].passed is None
+        assert report["subset"].withheld == (
+            "on a point fit the subset test is a reading and gives no verdict"
+        )
         assert report["subset"].statistic_pvalue is not None
 
     def test_the_negative_control_rule_uses_z(self, monkeypatch: pytest.MonkeyPatch) -> None:

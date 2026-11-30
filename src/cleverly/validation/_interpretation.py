@@ -1187,13 +1187,15 @@ _POINT_CELLS: Final[
     ),
 }
 
-#: The readings of each SP cell, as the study declares them.
+#: The readings of each SP cell that license a verdict. The study also registered ``subset``
+#: on T1, T2 and D1; its rows were withdrawn because the rate measured on another law inside
+#: the same scope was 0.14 (X130 plan 2.2), so a point subset test is a reading.
 _POINT_CELL_READINGS: Final[dict[str, tuple[str, ...]]] = {
-    "T1": ("placebo", "subset", "negative_control_outcome"),
-    "T2": ("placebo", "subset", "negative_control_outcome"),
+    "T1": ("placebo", "negative_control_outcome"),
+    "T2": ("placebo", "negative_control_outcome"),
     "T3": ("placebo",),
     "C1": ("placebo",),
-    "D1": ("placebo", "subset", "negative_control_outcome"),
+    "D1": ("placebo", "negative_control_outcome"),
     "D2": ("placebo",),
 }
 
@@ -1206,14 +1208,6 @@ _POINT_READINGS: Final[dict[str, tuple[str, str, tuple[str, ...], int, str, str]
         20,
         "5.1.1",
         "a stale-row placebo that keeps a declared share of recorded treatments",
-    ),
-    "subset": (
-        "rho",
-        "subset",
-        ("subset_half_se", "subset_double_se"),
-        20,
-        "5.3",
-        "a reported standard error halved and doubled",
     ),
     "negative_control_outcome": (
         "z",
