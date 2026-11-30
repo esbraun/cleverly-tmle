@@ -4835,22 +4835,23 @@ def _subset_record(
     size: int,
     status: InferenceStatus,
     ladder: Sequence[tuple[float, int, SubsetReading | None]] = (),
-    point: bool = False,
+    reading_only: bool = False,
 ) -> RefutationTest:
     """The subset record: the scatter ratio ``rho``, with a verdict only where licensed.
 
     A ladder's rungs print as extras, each ``rho`` with its interval and p-value, and the record
-    reads the first rung, the largest fraction. A ladder, and any subset test of a point fit,
-    give no verdict.
+    reads the first rung, the largest fraction. A ladder gives no verdict, and neither does any
+    subset test with ``reading_only``: a point or longitudinal fit (X130 plan 2.2).
+    Only the continuous-time survival path, which passes ``reading_only=False``, keeps one.
     """
     passed: bool | None = None
     # A ladder is a reading at every rung (X130 plan 2.2): rho scatters across data sets enough
     # that its rejection is common for a valid pipeline. The same scatter makes the scalar test
-    # on a point fit a reading: its false-reject rate depends on the data law, which no scope
-    # axis reads (X130 plan 2.2, the scalar default). Longitudinal and survival rows keep theirs.
+    # a reading on point and longitudinal fits: its false-reject rate depends on the data law,
+    # which no scope axis reads (X130 plan 2.2, the scalar default).
     if (
         not ladder
-        and not point
+        and not reading_only
         and reading is not None
         and np.isfinite(reading.rho)
         and resolution.licensed
@@ -4883,16 +4884,16 @@ def _subset_record(
         spread_kind="log" if is_ratio else "reported",
         rung=resolution.rung,
         conditions=(_SUBSET_SENTENCE,),
-        evidence=_POINT_SUBSET_PLAIN if point else resolution.plain,
+        evidence=_SUBSET_READING_PLAIN if reading_only else resolution.plain,
         withheld=(
             _LADDER_WITHHELD
             if ladder
-            else _POINT_SUBSET_WITHHELD
-            if point
+            else "fewer than two subsamples have no spread"
+            if reading is None and (reading_only or resolution.licensed)
+            else _SUBSET_READING_WITHHELD
+            if reading_only
             else ""
             if passed is not None or not resolution.licensed
-            else "fewer than two subsamples have no spread"
-            if reading is None
             else "the spread ratio is undefined"
         ),
         statistic=None if reading is None else reading.rho,
@@ -4904,7 +4905,7 @@ def _subset_record(
             for part in (
                 _SUBSET_SENTENCE,
                 _ladder_sentence(ladder, units),
-                _POINT_SUBSET_SENTENCE if point else resolution.sentence,
+                _SUBSET_READING_SENTENCE if reading_only else resolution.sentence,
             )
             if part
         ),
@@ -4925,23 +4926,24 @@ _LADDER_SENTENCE = (
 #: Why a ladder's record states no verdict.
 _LADDER_WITHHELD = "a subsample ladder is a reading and gives no verdict"
 
-#: Why a point fit's subset record states no verdict (X130 plan 2.2, the scalar default).
-_POINT_SUBSET_WITHHELD = "on a point fit the subset test is a reading and gives no verdict"
+#: Why a point or longitudinal fit's subset record states no verdict (X130 plan 2.2).
+_SUBSET_READING_WITHHELD = "the subset test is a reading on this fit and gives no verdict"
 
-#: The measurement behind it.
-_POINT_SUBSET_SENTENCE = (
-    "On a point fit the subset test gives no verdict. Its rejection rate for a valid pipeline "
-    "depends on the data law, not only on the configuration: a calibration study measured 0.025 "
-    "to 0.045 on its own law, and a pilot on another law inside the same configuration (TMLE, "
-    "linear and logistic GLM nuisances, five folds, n = 2,000 and 4,000) measured 0.14 over "
-    "1,200 data sets. Read rho with its interval and p-value as a reason to look further."
+#: The measurements behind it.
+_SUBSET_READING_SENTENCE = (
+    "The subset test gives no verdict on this fit. Its rejection rate for a valid pipeline "
+    "depends on the data law, not only on the configuration: calibration studies measured "
+    "0.025 to 0.055 on their own laws, and pilots on other laws inside the same configurations "
+    "measured 0.14 over 1,200 data sets (TMLE, GLM nuisances, five folds) and 0.127 over 600 "
+    "(SDR, GLM nuisances, two nodes, five folds). Read rho with its interval and p-value as a "
+    "reason to look further."
 )
 
 #: The same, in plain words for a printed summary.
-_POINT_SUBSET_PLAIN = (
+_SUBSET_READING_PLAIN = (
     "This check is a reading here, not a pass or fail: on realistic data it flags a sound "
-    "standard error often enough (about 1 data set in 7 in one measured case) that a flag "
-    "is a reason to look further."
+    "standard error often enough (about 1 data set in 7 or 8 in two measured cases) that a "
+    "flag is a reason to look further."
 )
 
 #: The share of units below which a rung reads nearer the ``b/n -> 0`` regime.
@@ -6759,7 +6761,7 @@ def _refute_fit(
                     units=units,
                     size=size,
                     status=status,
-                    point=fit is not None and fit.nodes is None,
+                    reading_only=True,
                     ladder=(
                         tuple(
                             (

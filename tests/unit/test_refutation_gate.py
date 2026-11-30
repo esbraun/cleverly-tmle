@@ -613,9 +613,76 @@ class TestVerdictThroughACoveringRow:
         report = refute(result, tests=("subset",), n_replicates=20, random_state=4)
         assert report["subset"].passed is None
         assert report["subset"].withheld == (
-            "on a point fit the subset test is a reading and gives no verdict"
+            "the subset test is a reading on this fit and gives no verdict"
         )
         assert report["subset"].statistic_pvalue is not None
+
+    def test_a_covering_row_gives_a_longitudinal_subset_test_no_verdict(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # The longitudinal subset rows were withdrawn too (X130 plan 2.2): even a row that
+        # covers the fit gives no verdict, and the record says why.
+        import importlib
+        from dataclasses import replace
+
+        from tests.unit._capability_sweep_support import KINDS
+
+        module = importlib.import_module("cleverly.validation.refute")
+        fit = KINDS["ltmle"].build()
+        estimand = next(iter(fit.estimates))
+        configuration = module._read_configuration(fit, estimand)
+        assert configuration.nodes is not None
+        row = _covering_row("subset", "rho")
+        scope = replace(
+            row.scope,
+            methods=frozenset({configuration.method}),
+            estimand_kinds=frozenset({configuration.estimand_kind}),
+            outcome_families=frozenset({configuration.outcome_family}),
+            treatment_kinds=frozenset({configuration.treatment_kind}),
+            cross_fitting=frozenset({configuration.cross_fitting}),
+            inference=frozenset({configuration.inference}),
+            known_mechanism=frozenset({configuration.known_mechanism}),
+            arms=frozenset({configuration.arms}),
+            nodes=frozenset({configuration.nodes}),
+        )
+        monkeypatch.setattr(interpretation, "VERDICT_EVIDENCE", (replace(row, scope=scope),))
+        report = refute(fit, estimand=estimand, tests=("subset",), n_replicates=20, random_state=1)
+        assert report["subset"].passed is None
+        assert report["subset"].withheld == (
+            "the subset test is a reading on this fit and gives no verdict"
+        )
+
+    def test_the_reading_only_flag_alone_withholds_a_licensed_subset_verdict(self) -> None:
+        # Mutation control of the flag: with the same licensed resolution and reading, the
+        # continuous-time survival path (no flag) prints a pass or fail, and the flag removes it.
+        import importlib
+
+        from cleverly.validation._interpretation import PLAIN_LICENSED, Resolution
+        from cleverly.validation._readings import subset_reading
+
+        module = importlib.import_module("cleverly.validation.refute")
+        row = _covering_row("subset", "rho")
+        licensed = Resolution(
+            rung="L2", licensed=True, sentence=row.sentence, evidence=row, plain=PLAIN_LICENSED
+        )
+        values = np.random.default_rng(0).normal(0.0, 0.1, size=20)
+        fits = [(float(v), 0.1) for v in values]
+        options: dict[str, Any] = {
+            "estimand": "ate",
+            "original": 0.0,
+            "fits": fits,
+            "reading": subset_reading(values, std_error=0.1, n=1000, m=700),
+            "resolution": licensed,
+            "is_ratio": False,
+            "units": 1000,
+            "size": 700,
+            "status": "influence_curve",
+        }
+        kept = module._subset_record(**options)
+        withheld = module._subset_record(**options, reading_only=True)
+        assert kept.passed is not None and kept.withheld == ""
+        assert withheld.passed is None
+        assert withheld.withheld == "the subset test is a reading on this fit and gives no verdict"
 
     def test_the_negative_control_rule_uses_z(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(

@@ -114,7 +114,7 @@ def test_a_ladder_gives_no_verdict_and_names_itself() -> None:
     # (X130 plan 2.2) and does not carry the ladder's text.
     scalar = refute(fit, tests=("subset",), n_replicates=20).tests[0]
     assert scalar.passed is None
-    assert scalar.withheld == "on a point fit the subset test is a reading and gives no verdict"
+    assert scalar.withheld == "the subset test is a reading on this fit and gives no verdict"
     assert "The ladder refits at each fraction" not in scalar.scope_sentence
 
 
@@ -548,9 +548,14 @@ def test_the_ladder_is_refused_on_later_part_families(kind: str) -> None:
     assert caught.value.refusal.reason is RefusalReason.IMPLEMENTATION_GAP
     assert caught.value.refusal.roadmap == "X130"
     assert "the learner tools for" in str(caught.value)
-    if kind == "ltmle":
-        # The scalar subset test keeps running where it ran before.
+    # The scalar subset test is not refused for an X130 reason on either family. The sweep's
+    # small survival fit may still refuse it for a data reason (an arm loses a cause's events
+    # in a subsample), which is not this row's refusal.
+    try:
         refute(fit, estimand=estimand, tests=("subset",), n_replicates=3)
+    except CapabilityError as scalar:
+        assert kind == "continuous_survival"
+        assert scalar.refusal.roadmap != "X130"
 
 
 def test_weighted_and_clustered_fits_are_refused() -> None:

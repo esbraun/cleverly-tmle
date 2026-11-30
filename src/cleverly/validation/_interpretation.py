@@ -1021,7 +1021,9 @@ _LONGITUDINAL_CELLS: Final[dict[str, tuple[str, str, str, tuple[str, ...], str, 
 }
 
 #: The readings each instrument calibrates: rule, size reading, power readings, refit count,
-#: plan section, and the defect its power cell injects.
+#: plan section, and the defect its power cell injects. The study also registered ``subset``;
+#: its rows were withdrawn because a valid SDR pipeline on another law inside the same scope
+#: was rejected at 0.127 against the study law's 0.045 (X130 plan 2.2).
 _LONGITUDINAL_READINGS: Final[dict[str, tuple[str, str, tuple[str, ...], int, str, str]]] = {
     "placebo": (
         "t",
@@ -1030,14 +1032,6 @@ _LONGITUDINAL_READINGS: Final[dict[str, tuple[str, str, tuple[str, ...], int, st
         20,
         "5.1.3",
         "a stale-row placebo that keeps a declared share of recorded treatments",
-    ),
-    "subset": (
-        "rho",
-        "subset",
-        ("subset_half_se", "subset_double_se"),
-        20,
-        "5.3",
-        "a reported standard error halved and doubled",
     ),
     "negative_control_outcome": (
         "z",

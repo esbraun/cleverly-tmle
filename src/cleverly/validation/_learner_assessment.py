@@ -1209,7 +1209,11 @@ def _opt_in_check(name: str, refits: int, reading: str) -> LearnerCheck:
             "fraction b/n."
         ),
         reading=reading,
-        would_show="A scatter ratio whose interval excludes 1 says the reported SE misses a term.",
+        would_show=(
+            "A scatter ratio whose interval excludes 1 is a reason to look further at the "
+            "reported SE; rho varies across data sets enough that a valid pipeline is often "
+            "rejected."
+        ),
         cannot_show="It reads the variance, not the bias.",
         refits=refits,
     )

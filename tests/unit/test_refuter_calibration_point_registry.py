@@ -236,6 +236,6 @@ def test_a_point_subset_test_is_a_reading_inside_the_old_scope() -> None:
     assert subset.passed is None
     assert subset.statistic is not None and np.isfinite(subset.statistic)
     assert subset.statistic_pvalue is not None
-    assert subset.withheld == "on a point fit the subset test is a reading and gives no verdict"
+    assert subset.withheld == "the subset test is a reading on this fit and gives no verdict"
     assert "0.14 over 1,200 data sets" in subset.scope_sentence
     assert report["placebo"].passed is not None

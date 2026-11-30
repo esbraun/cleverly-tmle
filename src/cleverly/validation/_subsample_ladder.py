@@ -1,6 +1,6 @@
 """The fractions of the subsample ladder that ``learners()`` runs (X130 plan 2.2).
 
-The verdict rung is 0.7, the subset test's default. The small rung is ``b/n`` with
+The top rung is 0.7, the subset test's default. The small rung is ``b/n`` with
 ``b = max(200, ceil(n^(2/3)))``, the size Politis and Romano (1994, sec. 2.4) suggest in
 regular cases with a floor of 200 units below which most learners fail. It runs only when
 ``b <= n/4``, so from ``n = 800`` on.
@@ -11,10 +11,10 @@ from __future__ import annotations
 import math
 from typing import Final
 
-__all__ = ["LADDER_DRAWS", "VERDICT_FRACTION", "ladder_fractions", "small_rung_size"]
+__all__ = ["LADDER_DRAWS", "TOP_FRACTION", "ladder_fractions", "small_rung_size"]
 
-#: The verdict rung: the subset test's default fraction.
-VERDICT_FRACTION: Final = 0.7
+#: The top rung: the subset test's default fraction.
+TOP_FRACTION: Final = 0.7
 
 #: Refits per rung (power 0.93 at rho = 1.25, two-sided 5%).
 LADDER_DRAWS: Final = 120
@@ -64,7 +64,7 @@ def ladder_fractions(n: int) -> tuple[float, ...]:
     """
     b = small_rung_size(n)
     if b is None:
-        return (VERDICT_FRACTION,)
+        return (TOP_FRACTION,)
     # Half a unit above b/n, so the subset draw, which keeps int(fraction * n) units, keeps
     # exactly b whatever the rounding of the division.
-    return (VERDICT_FRACTION, (b + 0.5) / n)
+    return (TOP_FRACTION, (b + 0.5) / n)

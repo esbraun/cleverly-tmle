@@ -70,10 +70,11 @@ long as one fit on a large one.
   barely move. It prints how far the estimate moved, in standard errors, and no fit gets a pass or
   fail for it.
 - `subset` refits on random 70% samples (`subset_fraction=0.7`), so the spread of the refits should
-  match what the standard error predicts for samples of that size. On a single-time-point fit it
-  prints the ratio of the spread to the predicted spread, with its interval and p-value, and no pass
-  or fail: on realistic data it flags a sound standard error in about 1 data set in 7, so a flag is
-  a reason to look further
+  match what the standard error predicts for samples of that size. On a point-treatment or
+  longitudinal fit (not a continuous-time survival fit, which keeps its pass or fail) it prints the
+  ratio of the spread to the predicted spread, with its interval and p-value, and no pass or fail:
+  in two measured cases it flagged a sound standard error in about 1 data set in 7 or 8, so a flag
+  is a reason to look further
   ([refutation operations](../technical-reference/validation-methods.md#refutation-operations)).
   A tuple such as `subset_fraction=(0.7, 0.2)` refits at each share and prints the same reading at
   each one, with no pass or fail on any fit.
@@ -559,8 +560,9 @@ The refutation tests also run on a longitudinal fit.
 `result.diagnostics.refute()` refits the stored estimator with the original folds. Its placebo
 draws a new treatment history for every unit, so every plan contrast should be about zero. A
 [simulation study](../technical-reference/method-evidence/refuter-calibration-longitudinal.md)
-backs a pass or fail for the placebo, subset and negative-control tests on the fits it covers,
-and other fits print their numbers without one.
+backs a pass or fail for the placebo and negative-control tests on the fits it covers, and other
+fits print their numbers without one. The subset test prints its reading with no pass or fail on
+every longitudinal fit, for the reason given under the subset test above.
 The "Longitudinal refutation" part of
 [refutation operations](../technical-reference/validation-methods.md#refutation-operations) lists
 every test.

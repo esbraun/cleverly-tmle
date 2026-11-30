@@ -3670,7 +3670,7 @@ and `tests/unit/test_learner_assessment.py` hold the witnesses, with a mutation 
 every rung is a reading. Over data sets `rho` scatters enough that a valid pipeline on a realistic
 law is often rejected: in a pre-study measurement on the X130 study's law at `n = 1000` and
 `R = 120`, `sd(log rho)` was 0.135 to 0.154 and valid pipelines were rejected in 43% to 50% of data
-sets. The X130 study's subsample cell registers these rates. A small p-value is a reason to look
+sets. The X130 study's subsample cell will register these rates. A small p-value is a reason to look
 further. The record reads the largest fraction. A scalar `subset_fraction` on a point fit is a
 reading too: [Verdicts and evidence](#verdicts-and-evidence) gives the measurement.
 
@@ -3883,7 +3883,9 @@ and the survival, competing-risk, repeated-outcome, and MSM fits.
 A test prints a verdict only
 on a fit inside a calibrated scope. Every other test prints its numbers with `passed=None`. The
 [longitudinal refutation study](method-evidence/refuter-calibration-longitudinal.md) calibrates
-the placebo, subset and negative-control rules on seven configurations.
+the placebo, subset and negative-control rules on seven configurations. Its subset rows were
+withdrawn, so the subset test on a longitudinal fit is a reading: see
+[Verdicts and evidence](#verdicts-and-evidence).
 
 | test | longitudinal draw | reference |
 | --- | --- | --- |
@@ -4305,7 +4307,8 @@ raises `TypeError` for `None`, so a descriptive report never reads as a pass.
 | `dummy_outcome`, `simulated_outcome` | bias band | `L2` on a point fit, at 400 draws or more |
 | `dummy_outcome`, `simulated_outcome` | standard-error ratio band and coverage band | `L2` on a point fit where the covariate part of the influence curve is zero, and at 400 draws or more. Not printed on a fit whose status withholds an interval |
 | `dummy_outcome`, `simulated_outcome` on a longitudinal fit | all three bands | descriptive until a registered study adds a row |
-| `placebo`, `subset` on a longitudinal fit | t, rho | `L2` on the seven configurations of the [longitudinal refutation study](method-evidence/refuter-calibration-longitudinal.md): `LTMLE`, `SDR`, `IPSI`, the three baselines and `StructuralNestedMean`, two nodes, GLM nuisances, $n \ge 1000$ |
+| `placebo` on a longitudinal fit | t | `L2` on the seven configurations of the [longitudinal refutation study](method-evidence/refuter-calibration-longitudinal.md): `LTMLE`, `SDR`, `IPSI`, the three baselines and `StructuralNestedMean`, two nodes, GLM nuisances, $n \ge 1000$ |
+| `subset` on a longitudinal fit | rho | descriptive. The same study registered it on all seven configurations, and the rows were withdrawn: its size there was 0.045 for `SDR`, but on another two-node law inside that configuration (nonlinear outcome regressions, treatment models correct through basis columns, $n = 2500$; a valid pipeline: bias 0.04 SD, SE ratio 0.96, coverage 0.946) it rejected 76 of 600 data sets (0.127) |
 | `negative_control_outcome` on a longitudinal fit | z | `L2` on the six end-of-study configurations of the same study, for a Gaussian control |
 | `placebo` on a point fit | t | `L2` on the six configurations of the [point refutation study](method-evidence/refuter-calibration-point.md): `TMLE` with GLM nuisances on a Gaussian and a binary outcome, `TMLE` with a depth-2 booster, greedy `CTMLE`, and `DRTMLE` with a declared and an estimated mechanism. Each covers the ATE of two arms, five folds and $n \ge 2000$ |
 | `negative_control_outcome` on a point fit | z | `L2` on the T1, T2 and D1 configurations of the same study: `TMLE` with GLM nuisances on either outcome, and `DRTMLE` with a declared mechanism |

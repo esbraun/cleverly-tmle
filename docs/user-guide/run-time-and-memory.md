@@ -148,5 +148,5 @@ subfolder of the checkpoint folder.
 
 The learner checks of `result.diagnostics.learners()` take no checkpoint. To resume the learned
 plasmode, run it through `refute(tests=("learned_plasmode",), checkpoint=...)`. The subsample
-ladder (a tuple `subset_fraction`, 240 refits at the default size) cannot resume yet: it has no
+ladder (a tuple `subset_fraction`: 120 refits per rung, so 240 from 800 units) cannot resume yet: it has no
 checkpoint until roadmap item X130 (A2).
