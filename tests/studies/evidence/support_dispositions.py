@@ -1293,7 +1293,7 @@ _X40_PRICING: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str]
         "mtp-pricing",
         "property",
         "interval_calibration/up_learned_density_tau2__correctly_specified",
-        "G10.continuous",
+        "G40.tau2",
         ("wald",),
         LIMIT,
         "mtp-pricing-learned-density: coverage 0.9445 to 0.9683, SE ratio 0.9878 to 1.0786",

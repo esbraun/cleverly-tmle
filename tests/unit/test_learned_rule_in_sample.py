@@ -22,8 +22,8 @@ rev 2.1, section 3), with W-a3 and W-a4 as rev 2 replaced them:
 
 The label is option C: under the in-sample scheme only, the support key reads the learner
 families, and an adaptive learner makes the fit warn.  A wave-1 study fit keeps its row, a fit
-whose outcome and treatment learners are both parametric reads T43, and a rule learner keeps a
-parametric fit off that row.
+whose outcome and treatment learners both read ``donsker`` reads T43, and a rule learner keeps
+such a fit off that row.
 """
 
 from __future__ import annotations
@@ -194,14 +194,18 @@ class TestWa1Reduction:
         assert a.limit_refusal is None
         assert a.limit_descriptive
 
-    def test_the_cross_fitted_bound_still_withholds_its_limits(self) -> None:
-        """The control: a fold-evaluated fit keeps the X11 (n2) refusal of its limits."""
+    def test_the_cross_fitted_bound_reads_the_fold_norm_scale(self) -> None:
+        """The control: a fold-evaluated fit's limits read the fold-norm scale (X11 (n2)),
+        while the in-sample limits read the point scale."""
         bounds = omitted_variable_bounds(
             support.fit(), support.NAME, cf_y=0.05, cf_d=0.05, nu2_estimator="doubly_robust"
         )
-        assert bounds.limit_refusal is not None
-        with pytest.raises(Exception, match="point bound"):
-            _ = bounds.ci_lower
+        assert bounds.limit_refusal is None and bounds.limit_scale == "fold_norm_mean"
+        learned, _ = _reduction()
+        in_sample = omitted_variable_bounds(
+            learned, support.NAME, cf_y=0.05, cf_d=0.05, nu2_estimator="doubly_robust"
+        )
+        assert in_sample.limit_scale is None
 
 
 # ------------------------------------------------------------------------------- W-a2
@@ -586,7 +590,7 @@ class TestTheLabel:
 
     def test_an_adaptive_learner_keys_adaptive_and_warns(self) -> None:
         with pytest.warns(InSampleLearnerWarning, match="Donsker class") as caught:
-            result = support.fit(**IN_SAMPLE)
+            result = support.fit(outcome_learner=support.adaptive_learner(), **IN_SAMPLE)
         message = str(caught[0].message)
         assert message.startswith(WARNING)
         # Both spellings of the remedy: the engine's and the method's.
@@ -597,20 +601,20 @@ class TestTheLabel:
         assert "a different target" in message
         options = dict(result.config.support_key.options)
         assert options["outcome_learner_family"] == "adaptive"
-        assert options["treatment_learner_family"] == "parametric"
+        assert options["treatment_learner_family"] == "donsker"
         assert "rule_learner_family" not in options
         condition = in_sample_learner_condition(result.estimator, result.data)
         assert condition is not None and "outcome learner" in condition.condition
         assert condition in result.config.support_conditions
         assert result.estimates[support.NAME].support.label == "experimental"
 
-    def test_parametric_learners_key_parametric_and_do_not_warn(self) -> None:
+    def test_parametric_learners_key_donsker_and_do_not_warn(self) -> None:
         with warnings.catch_warnings():
             warnings.simplefilter("error", UserWarning)
             result = support.fit(outcome_learner=InteractionLogistic(), **IN_SAMPLE)
         options = dict(result.config.support_key.options)
-        assert options["outcome_learner_family"] == "parametric"
-        assert options["treatment_learner_family"] == "parametric"
+        assert options["outcome_learner_family"] == "donsker"
+        assert options["treatment_learner_family"] == "donsker"
         assert in_sample_learner_condition(result.estimator, result.data) is None
         # The learned-rule-in-sample study registers T43 for these two families.
         assert result.estimates[support.NAME].support.label == "supported"
@@ -624,14 +628,14 @@ class TestTheLabel:
                 learned_rule=rule, outcome_learner=InteractionLogistic(), **IN_SAMPLE
             )
         options = dict(result.config.support_key.options)
-        assert options["rule_learner_family"] == "parametric"
-        # The mutation of T43's match: every learner is parametric, but no study measured a
+        assert options["rule_learner_family"] == "donsker"
+        # The mutation of T43's match: every learner is Donsker, but no study measured a
         # rule learner in sample, so the extra family keeps the fit off the row.
         assert result.estimates[support.NAME].support.label == "experimental"
 
     @staticmethod
     def _adaptive_role(role: str, **overrides: Any) -> Any:
-        """Fit in sample with a parametric outcome learner and one adaptive ``role``."""
+        """Fit in sample with a Donsker outcome learner and one adaptive ``role``."""
         with pytest.warns(InSampleLearnerWarning) as caught:
             result = support.fit(outcome_learner=InteractionLogistic(), **IN_SAMPLE, **overrides)
         (warning,) = [item for item in caught if item.category is InSampleLearnerWarning]
@@ -644,12 +648,12 @@ class TestTheLabel:
         return result
 
     def test_an_adaptive_rule_learner_alone_warns(self) -> None:
-        """Only the rule role can make this fit warn: its outcome learner is parametric."""
+        """Only the rule role can make this fit warn: its outcome learner is Donsker."""
         rule = LearnedRule(loss="blip", learner=DecisionTreeRegressor(max_depth=2))
         result = self._adaptive_role("rule learner", learned_rule=rule)
         options = dict(result.config.support_key.options)
-        assert options["outcome_learner_family"] == "parametric"
-        assert options["treatment_learner_family"] == "parametric"
+        assert options["outcome_learner_family"] == "donsker"
+        assert options["treatment_learner_family"] == "donsker"
         assert options["rule_learner_family"] == "adaptive"
 
     def test_an_adaptive_treatment_learner_alone_warns(self) -> None:
@@ -657,7 +661,7 @@ class TestTheLabel:
             "treatment learner", treatment_learner=DecisionTreeClassifier(max_depth=2)
         )
         options = dict(result.config.support_key.options)
-        assert options["outcome_learner_family"] == "parametric"
+        assert options["outcome_learner_family"] == "donsker"
         assert options["treatment_learner_family"] == "adaptive"
 
     def test_known_probabilities_beside_an_adaptive_treatment_learner_do_not_warn(self) -> None:
@@ -700,7 +704,7 @@ class TestTheLabel:
     def test_the_summary_prints_the_warning_and_no_generic_in_sample_note(self) -> None:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", UserWarning)
-            result = support.fit(**IN_SAMPLE)
+            result = support.fit(outcome_learner=support.adaptive_learner(), **IN_SAMPLE)
         text = str(result.summary())
         assert "Donsker class" in text
         assert "gives out-of-fold predictions" not in text

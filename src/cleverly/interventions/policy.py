@@ -127,12 +127,15 @@ from ..exceptions import (
     Refusal,
     RefusalReason,
 )
+from ..learners._keeping import kept_as
 from ..learners.crossfit import Folds
 from ..learners.density import UNMOVED_WARNING, ConditionalDensity, MixedDensity, warn_if_flat
+from .fitted import FittedPolicy, fitted_target_refusal
 from .support import _intervention_loads, _InterventionLoadRow
 from .tuning import (
     DoseQuantile,
     FittedTuner,
+    StratumTuners,
     SupportBoundary,
     Target,
     check_target,
@@ -161,6 +164,7 @@ __all__ = [
     "TunedSlot",
     "check_policy_support",
     "component_source",
+    "declares_fitted",
     "refuse_policy_declarations",
     "resolve_tuned_policy",
     "tuned_components",
@@ -225,15 +229,14 @@ _POLICY_DECLARATION = FunctionDeclaration(
         ),
     ),
     estimated=Refusal(
-        RefusalReason.IMPLEMENTATION_GAP,
-        "A policy fitted to the analysis sample makes the estimand data-dependent. Díaz et "
-        "al. (2023) Theorem 2 assumes d does not depend on P.",
+        RefusalReason.API_REDIRECTION,
+        "A policy fitted to the whole analysis sample makes the estimand data-dependent, and "
+        "Díaz et al. (2023) Theorem 2 assumes d does not depend on P.",
         alternative=(
-            "For an odds tilt of the fitted mechanism, put Incremental nodes in "
-            "IPSI(regimens=...) from cleverly.longitudinal."
+            "Pass the fitting step itself as FittedPolicy(name, fit=..., "
+            "target='fold_average'), so that each fold's policy is fitted on that fold's "
+            "training rows."
         ),
-        # X75 holds a data-tuned modification built on training rows.
-        roadmap="X75",
     ),
 )
 
@@ -989,6 +992,7 @@ POLICY_TYPES: tuple[type, ...] = (
     ModifiedPolicy,
     RiskRatioTilt,
     JointPolicy,
+    FittedPolicy,
 )
 
 
@@ -997,7 +1001,8 @@ def refuse_policy_declarations(policies: Iterable[object]) -> None:
 
     :class:`Shift`, :class:`Scale`, :class:`Piecewise` and :class:`RiskRatioTilt` are known
     by their exact type.  A :class:`ModifiedPolicy` carries ``policy_kind``, and so does a
-    :class:`JointPolicy`, whose component policies are checked as well.
+    :class:`JointPolicy`, whose component policies are checked as well.  A
+    :class:`~cleverly.interventions.FittedPolicy` declares its ``target``.
 
     Parameters
     ----------
@@ -1010,11 +1015,17 @@ def refuse_policy_declarations(policies: Iterable[object]) -> None:
         If a declaration is not one of the three states.
     CapabilityError
         If a :class:`ModifiedPolicy` or :class:`JointPolicy` declares ``policy_kind``
-        ``None`` or ``"estimated"``.
+        ``None`` or ``"estimated"`` (R75-2 for the latter), or a fitted policy declares no
+        target.
     """
     for policy in policies:
         if isinstance(policy, (Shift, Scale)):
             refuse_tuned_declarations(policy)
+            continue
+        if isinstance(policy, FittedPolicy):
+            # R-e1's pattern: the fitted policy's target is a declaration (X75 part (e)).
+            if policy.target is None:
+                raise fitted_target_refusal(policy.name)
             continue
         if isinstance(policy, JointPolicy):
             # A tuned component meets R-e1 and R-e2 as a tuned map of one dose does; the
@@ -1070,6 +1081,22 @@ def refuse_tuned_declarations(policy: Shift | Scale) -> None:
         and not cap.finite_dimensional
     ):
         raise CapabilityError.from_refusal(population_refusal(policy.name, cap))
+
+
+def declares_fitted(policies: Iterable[object]) -> bool:
+    """Whether any declared policy is a :class:`~cleverly.interventions.FittedPolicy`.
+
+    Parameters
+    ----------
+    policies : iterable of object
+        The declared policies, or a regimen's plan nodes.
+
+    Returns
+    -------
+    bool
+        ``True`` when some policy is fitted on each fold's training rows.
+    """
+    return any(isinstance(policy, FittedPolicy) for policy in policies)
 
 
 def tuned_policy(policy: object) -> bool:
@@ -1290,7 +1317,7 @@ def component_source(
 
 
 def resolve_tuned_policy(
-    policy: Shift | Scale, fitted: FittedTuner
+    policy: Shift | Scale, fitted: FittedTuner | StratumTuners
 ) -> Shift | Scale | ModifiedPolicy:
     """The map a fitted tuner gives: a declared cap, or pieces with the boundary ``c(h)``.
 
@@ -1304,16 +1331,17 @@ def resolve_tuned_policy(
     ----------
     policy : Shift or Scale
         The tuned map.
-    fitted : FittedTuner
-        Its tuner, fitted on the rows the fit chose.
+    fitted : FittedTuner or StratumTuners
+        Its tuner, fitted on the rows the fit chose, or within each baseline stratum.
 
     Returns
     -------
     object
         The resolved policy, with the same name.
     """
-    if isinstance(fitted.tuner, DoseQuantile):
+    if isinstance(fitted, FittedTuner) and isinstance(fitted.tuner, DoseQuantile):
         return replace(policy, cap=float(fitted.theta[0]), target=None)
+    # A boundary, or a stratum's own tuner per row (X75 part (b)).
     boundary = fitted.boundary
 
     def edge(h: Any) -> FloatArray:
@@ -1378,6 +1406,8 @@ def describe_policy(policy: object) -> str:
         return f"ModifiedPolicy({policy.name!r})"
     if isinstance(policy, JointPolicy):
         return f"JointPolicy({policy.name!r})"
+    if isinstance(policy, FittedPolicy):
+        return f"FittedPolicy({policy.name!r}, target={policy.target!r})"
     return repr(policy)
 
 
@@ -4239,11 +4269,12 @@ def discrete_ratio(induced: FloatArray, probabilities: FloatArray, at: IntArray)
 class PolicySet:
     """Every declared policy, evaluated on the data and on the estimated mechanism.
 
-    Holds arrays and no callables, for the reason
-    :class:`~cleverly.interventions.RegimeSet` does: a fit reached through
-    :meth:`~cleverly.estimators.TMLE.retarget` -- a truncation sweep, the bootstrap, a
-    result loaded from disk -- targets the same declared policies without the mechanism
-    being refit or the caller's objects being reachable.
+    Holds the evaluated arrays, for the reason :class:`~cleverly.interventions.RegimeSet`
+    does: a fit reached through :meth:`~cleverly.estimators.TMLE.retarget` -- a truncation
+    sweep, the bootstrap, a result loaded from disk -- targets the same declared policies
+    without the mechanism being refit or the caller's objects being reachable.  Beside them
+    it keeps the maps each data-dependent policy resolved to (``fold_policies``), which may
+    carry a declared callable, so that a post-fit check reads the maps the fit evaluated.
 
     The arrays are indexed by **component**: one deterministic branch of a declared policy.
     A deterministic policy is one component, ``mixing`` is then ``None`` and the component
@@ -4304,6 +4335,14 @@ class PolicySet:
         ``(n, S)`` the term each policy's curve adds on the scaled outcome scale, or
         ``None``.  A population-target policy with a tuned cap adds
         :math:`\\partial\\Phi_n' \\mathrm{IF}` (X40 part (e2)); every other policy adds zero.
+    tuning : tuple of TuningRecord
+        The record of each tuned map, read by ``result.diagnostics.tuning()``
+        (:class:`~cleverly.interventions.tuning.TuningRecord`).
+    fold_policies : tuple
+        Empty when no policy depends on the sample; otherwise one entry per declared policy:
+        ``None`` for a fixed policy, the in-sample map of a population-target tuned policy,
+        and the tuple of fold maps, in fold order, of a fold-average tuned policy or a
+        :class:`~cleverly.interventions.FittedPolicy`.
 
     Attributes
     ----------
@@ -4333,6 +4372,8 @@ class PolicySet:
     joint: JointDensityParts | None = None
     component_rows: BoolArray | None = None
     curve_terms: FloatArray | None = None
+    tuning: tuple[Any, ...] = ()
+    fold_policies: tuple[Any, ...] = ()
 
     def __post_init__(self) -> None:
         s = len(self.names)
@@ -4499,6 +4540,7 @@ class PolicySet:
         PolicySet
             Every policy evaluated on the data, with classifier ratios.
         """
+        from ..data.validate import component_dose_layout
         from ..learners.density_ratio import classifier_ratio
 
         declared = tuple(policies)
@@ -4598,40 +4640,55 @@ class PolicySet:
                     for fold_policies in by_fold
                 ]
         bounds = declared_support_bounds(data) if data.is_continuous_treatment else None
-        for c in range(count):
-            evaluated = classifier_ratio(
-                learner,
-                data.mechanism_covariates,
-                block(a),
-                ((1.0, block(shifted[:, c])),),
-                data.weights,
-                folds,
-                evaluate_at=[block(a), *(block(shifted[:, s]) for s in range(count))],
-                groups=data.cluster,
-                n_jobs=n_jobs,
-                atoms=atoms,
-                fit_mask=fit_mask,
-                assigned_by_fold=(
-                    None
-                    if fold_columns is None
-                    else [((1.0, block(fold[:, c])),) for fold in fold_columns]
-                ),
-                steps=(
-                    _policy_steps(
-                        [[branches[c]] for branches in branch_sets],
-                        frame,
-                        data.n,
-                        bounds,
-                        a,
-                        atoms,
-                    )
-                    if branch_sets
-                    else None
-                ),
+        # A dose gives the package default classifier its dose candidates
+        # (:func:`~cleverly.learners.library.ratio_library`); a categorical treatment does not.
+        if data.is_continuous_treatment:
+            dose_columns: tuple[int, ...] = (0,)
+            atom_columns: tuple[tuple[int, ...], ...] = ()
+        elif data.is_vector_treatment:
+            dose_columns, atom_columns = component_dose_layout(
+                data.component_levels, data.component_names, data.component_atoms
             )
-            ratio[:, c] = evaluated[0]
-            for s in range(count):
-                ratio_at[:, s, c] = evaluated[s + 1]
+        else:
+            dose_columns, atom_columns = (), ()
+        kept_names = _branch_names([names[index] for index, _ in owners])
+        for c in range(count):
+            with kept_as(regimen=kept_names[c]):
+                evaluated = classifier_ratio(
+                    learner,
+                    data.mechanism_covariates,
+                    block(a),
+                    ((1.0, block(shifted[:, c])),),
+                    data.weights,
+                    folds,
+                    evaluate_at=[block(a), *(block(shifted[:, s]) for s in range(count))],
+                    groups=data.cluster,
+                    n_jobs=n_jobs,
+                    atoms=atoms,
+                    fit_mask=fit_mask,
+                    assigned_by_fold=(
+                        None
+                        if fold_columns is None
+                        else [((1.0, block(fold[:, c])),) for fold in fold_columns]
+                    ),
+                    steps=(
+                        _policy_steps(
+                            [[branches[c]] for branches in branch_sets],
+                            frame,
+                            data.n,
+                            bounds,
+                            a,
+                            atoms,
+                        )
+                        if branch_sets
+                        else None
+                    ),
+                    dose_columns=dose_columns,
+                    atom_columns=atom_columns,
+                )
+                ratio[:, c] = evaluated[0]
+                for s in range(count):
+                    ratio_at[:, s, c] = evaluated[s + 1]
         moved = np.asarray(shifted != a[:, None], dtype=bool)
         mixing = None if count == len(declared) else _mixing(len(declared), owners)
         code = 0.0
@@ -4673,6 +4730,7 @@ class PolicySet:
         every component.  ``shifted`` is ``(n, C, d)``.  ``by_fold`` holds, per outer fold,
         the policies that fold's classifier stacks, as on a dose.
         """
+        from ..data.validate import component_dose_layout
         from ..learners.density_ratio import classifier_ratio
 
         setup = _vector_setup(declared, data)
@@ -4693,24 +4751,33 @@ class PolicySet:
                 fold_assigned.append([data.component_design(values) for values in own])
         ratio = np.zeros((data.n, count))
         ratio_at = np.zeros((data.n, count, count))
+        dose_columns, atom_columns = component_dose_layout(
+            data.component_levels, data.component_names, data.component_atoms
+        )
+        kept_names = _branch_names([str(policy.name) for _, policy, _ in setup.owners])
         for c in range(count):
-            evaluated = classifier_ratio(
-                learner,
-                data.mechanism_covariates,
-                observed,
-                ((1.0, assigned[c]),),
-                data.weights,
-                folds,
-                evaluate_at=[observed, *assigned],
-                groups=data.cluster,
-                n_jobs=n_jobs,
-                assigned_by_fold=(
-                    None if fold_assigned is None else [((1.0, fold[c]),) for fold in fold_assigned]
-                ),
-            )
-            ratio[:, c] = evaluated[0]
-            for s in range(count):
-                ratio_at[:, s, c] = evaluated[s + 1]
+            with kept_as(regimen=kept_names[c]):
+                evaluated = classifier_ratio(
+                    learner,
+                    data.mechanism_covariates,
+                    observed,
+                    ((1.0, assigned[c]),),
+                    data.weights,
+                    folds,
+                    evaluate_at=[observed, *assigned],
+                    groups=data.cluster,
+                    n_jobs=n_jobs,
+                    assigned_by_fold=(
+                        None
+                        if fold_assigned is None
+                        else [((1.0, fold[c]),) for fold in fold_assigned]
+                    ),
+                    dose_columns=dose_columns,
+                    atom_columns=atom_columns,
+                )
+                ratio[:, c] = evaluated[0]
+                for s in range(count):
+                    ratio_at[:, s, c] = evaluated[s + 1]
         return cls._from_vector(declared, names, setup, shifted, ratio, ratio_at, reference)
 
     @classmethod
@@ -6182,3 +6249,16 @@ def refuse_unsupported_doses(
         reason=RefusalReason.INVALID_DECLARATION,
         alternative=alternative,
     )
+
+
+def _branch_names(policies: list[str]) -> list[str]:
+    """The kept-learner name of each classifier branch: its policy, and its position when the
+    policy has several branches."""
+    seen: dict[str, int] = {}
+    total = {name: policies.count(name) for name in policies}
+    out = []
+    for name in policies:
+        position = seen.get(name, 0)
+        seen[name] = position + 1
+        out.append(name if total[name] == 1 else f"{name}[{position}]")
+    return out

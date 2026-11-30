@@ -70,6 +70,7 @@ from cleverly.learners import GLM
 from cleverly.longitudinal import LTMLE, StructuralNestedMean
 from tests.unit import _capability_sweep_support as sweep
 from tests.unit import _mtp_route_kinds as mtp_route_kinds
+from tests.unit import _tuned_sweep_kinds as tuned_kinds
 from tests.unit.test_plotting_core import assert_short_title
 
 #: The tests that share the module's fits run on one worker, which fits each family once.
@@ -504,6 +505,8 @@ FAMILIES: dict[str, Callable[[], Any]] = {
     "sequential_gcomp": sweep.fit_gcomp,
     # The modified-treatment-policy fits of each shape on each density-ratio route.
     **mtp_route_kinds.FITS,
+    # X75: data-tuned caps and fitted policies in each composition the row ships.
+    **tuned_kinds.FITS,
     # X54 (c): the delete-one-cluster jackknife variance, which ships for LTMLE only (the
     # registered measurement refuses it for point TMLE). The interval plots read the jackknife
     # interval, and influence() says its curve is not the reported variance.
@@ -522,6 +525,9 @@ FAMILIES: dict[str, Callable[[], Any]] = {
     # few_cluster_estimand_plugin; each plot draws or refuses as on an ordinary fit.
     "point_tmle_floor_mixed": sweep.fit_floor_mixed_tmle,
     "ltmle_floor_mixed": sweep.fit_floor_mixed_ltmle,
+    # X81 (a): a declared-mechanism AdaptiveIPTW fit over three cross-fitting draws. Each
+    # estimate is the median of the draws; the other plots read draw 0's nuisances.
+    "adaptive_iptw_repeats": sweep.fit_iptw_repeats_known,
 }
 
 #: Public result classes that are not fits of one estimand, with the plot or fit that covers
@@ -605,6 +611,28 @@ _DESIGN_EXPECTED: dict[str, str] = {
     "calibration": "draws",
     "repeats": "ValueError: this fit has one cross-fitting",
     "bootstrap": "ValueError: this fit holds no bootstrap",
+}
+
+#: The X75 kinds: a point fit reads as the shift shape, and its response or intermediate
+#: classifier has a calibration plot; a panel fit's linear learners report no probability, and
+#: the repeated fit has a repeats plot.
+_TUNED_PANEL = {
+    **_MTP_EXPECTED["panel"],
+    "calibration": "CapabilityError: no nuisance model here reports",
+}
+_TUNED_EXPECTED: dict[str, dict[str, str]] = {
+    **dict.fromkeys(
+        ("shift+tuned", "shift+tuned+strata", "shift+tuned+atoms", "shift+fitted"),
+        _MTP_EXPECTED["shift"],
+    ),
+    **{
+        key: {**_MTP_EXPECTED["shift"], "calibration": "draws"}
+        for key in ("shift+tuned+missing", "cde+tuned")
+    },
+    **dict.fromkeys(
+        ("ltmle_tuned_atoms", "ltmle_fitted", "ltmle_fold_average_stopping"), _TUNED_PANEL
+    ),
+    "ltmle_tuned_repeats": {**_TUNED_PANEL, "repeats": "draws"},
 }
 
 #: The pinned outcome of each plot on each family: "draws", the roadmap id a refusal
@@ -1382,7 +1410,20 @@ EXPECTED: dict[str, dict[str, str]] = {
         "repeats": "ValueError: this fit has one cross-fitting",
         "bootstrap": "ValueError: this fit holds no bootstrap",
     },
+    "adaptive_iptw_repeats": {
+        "forest": "draws",
+        "curve": "draws",
+        "influence": "draws",
+        "overlap": "draws",
+        "weights": "CapabilityError: weights() draws the cumulative inverse-probability",
+        "balance": "draws",
+        "learners": "ValueError: no nuisance model here was",
+        "calibration": "draws",
+        "repeats": "draws",
+        "bootstrap": "ValueError: this fit holds no bootstrap",
+    },
     **{name: _MTP_EXPECTED[name.split("/")[1]] for name in mtp_route_kinds.FITS},
+    **{name: _TUNED_EXPECTED[name] for name in tuned_kinds.FITS},
 }
 
 
@@ -1695,6 +1736,28 @@ def test_repeats_draws_each_longitudinal_draw(fits: Any) -> None:
     ]
     assert any(value == pytest.approx(reported) for value in flat)
     plt.close(fig)
+
+
+@_SHARED
+def test_repeats_draws_each_adaptive_iptw_draw(fits: Any) -> None:
+    """X81 (a): one point per draw and the median line, on the median's own scale."""
+    result = fits("adaptive_iptw_repeats")
+    for name in ("ate", "ey1"):
+        wanted = [float(draw.psi[name]) for draw in result.repeats]
+        # The draws differ, so a reader that repeats one draw cannot pass.
+        assert len(set(wanted)) == len(wanted) == 3
+        fig = plotting.repeats(result, name=name)
+        drawn = [line for line in fig.axes[0].get_lines() if line.get_marker() == "o"]
+        assert np.asarray(drawn[0].get_xdata(), dtype=float).tolist() == pytest.approx(wanted)
+        reported = float(result.estimates[name].psi)
+        assert reported == float(np.median(wanted))
+        flat = [
+            float(np.asarray(line.get_xdata(), dtype=float)[0])
+            for line in fig.axes[0].get_lines()
+            if np.ptp(np.asarray(line.get_xdata(), dtype=float)) == 0
+        ]
+        assert any(value == pytest.approx(reported) for value in flat)
+        plt.close(fig)
 
 
 @_SHARED

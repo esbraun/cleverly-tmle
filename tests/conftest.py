@@ -7,8 +7,11 @@ the test is about estimator machinery rather than flexible learning.
 from __future__ import annotations
 
 import inspect
+import json
 import os
+import platform
 import sys
+import time
 import zlib
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import replace
@@ -27,6 +30,7 @@ import cleverly
 from cleverly.estimators import CTMLE, TMLE
 from cleverly.estimators.ctmle import CTMLEStrategy
 from cleverly.learners import SuperLearner
+from tests import ci_timings, memory_budget, tiers
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -97,6 +101,14 @@ def _check_source_matches_checkout() -> None:
 def pytest_configure(config: pytest.Config) -> None:
     _check_source_matches_checkout()
     config.pluginmanager.register(_GroupSuffix(), "cleverly-xdist-group-suffix")
+    timings = os.environ.get(ci_timings.TIMINGS_ENV, "").strip()
+    if timings:
+        config.pluginmanager.register(TimingRecorder(Path(timings)), "cleverly-ci-timings")
+    # Registered last, so its hook wraps the timing one: a heavy test's wait for the memory lock
+    # is not counted as the test's own time.
+    config.pluginmanager.register(
+        memory_budget.Recorder(os.environ.get(memory_budget.ENV)), "cleverly-memory-budget"
+    )
 
 
 class _GroupSuffix:
@@ -159,18 +171,65 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         items[position] = item
         if slug(item):
             item.add_marker(pytest.mark.xdist_group(slug(item)))
+    _keep_budgeted_studies(config, items)
+    _keep_this_tier(config, items)
     _keep_this_shard(config, items)
+
+
+def _keep_budgeted_studies(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """In the all-cells run, deselect the ``verification`` tests of an unbudgeted study.
+
+    The ``verification`` CI job sets ``CLEVERLY_VERIFY_ALL_CELLS=1`` and recomputes the studies
+    the fast tier subsets (:mod:`tests.studies.evidence.verification`).  The fast tier already
+    recomputes every other study whole, so the job runs the budgeted studies' tests alone.
+    """
+    from tests.studies.evidence import verification
+
+    if os.environ.get(verification.ALL_CELLS_ENV) != "1":
+        return
+
+    def slug(item: pytest.Item) -> str | None:
+        callspec = getattr(item, "callspec", None)
+        if callspec is None:
+            return None
+        study = callspec.params.get("study")
+        return str(study.slug) if study is not None else callspec.params.get("slug")
+
+    dropped = [
+        item
+        for item in items
+        if item.get_closest_marker("verification") is not None
+        and slug(item) not in verification.VERIFICATION_BUDGETS
+    ]
+    if dropped:
+        config.hook.pytest_deselected(items=dropped)
+        items[:] = [item for item in items if item not in set(dropped)]
+
+
+def _keep_this_tier(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Deselect the tests of the other tier (``CLEVERLY_TEST_TIER``, ``tests.tiers``)."""
+    tier = os.environ.get(tiers.TIER_ENV, "").strip()
+    if not tier:
+        return
+    if tier not in tiers.TIERS:
+        raise ValueError(f"{tiers.TIER_ENV}={tier!r} is none of {tiers.TIERS}")
+    kept = [item for item in items if tiers.tier_of(item.path) == tier]
+    if len(kept) < len(items):
+        config.hook.pytest_deselected(items=[i for i in items if tiers.tier_of(i.path) != tier])
+        items[:] = kept
 
 
 # CI splits one pytest run across runners: `CLEVERLY_TEST_SHARD=i/N` keeps the i-th of N shards. A
 # shard is a set of scheduling units: an `xdist_group` stays whole (the group exists to put its
-# tests on one worker) and an ungrouped test is a unit of its own. A unit goes to the shard its
-# CRC-32 names, so the assignment depends on the unit alone and the N shards run every test once.
+# tests on one worker) and an ungrouped test is a unit of its own. The units are balanced by the
+# seconds each took on CI (`tests/ci-durations.json`, `tests.ci_timings.balance`), longest first
+# onto the lightest shard, so the N shards run every test once and finish at about the same
+# time. Without the table a unit goes to the shard its CRC-32 names.
 SHARD_ENV = "CLEVERLY_TEST_SHARD"
 
 
 def shard_of(unit: str, count: int) -> int:
-    """The 1-based shard that runs ``unit``, out of ``count`` shards."""
+    """The 1-based shard that runs ``unit`` out of ``count`` when there is no timing table."""
     return zlib.crc32(unit.encode()) % count + 1
 
 
@@ -188,22 +247,80 @@ def parse_shard(value: str | None = None) -> tuple[int, int] | None:
     return index, count
 
 
+def scheduling_unit(item: pytest.Item) -> str:
+    """The unit a shard keeps whole: the test's ``xdist_group``, else the test itself."""
+    marker = item.get_closest_marker("xdist_group")
+    group = None if marker is None else (marker.args or [marker.kwargs.get("name")])[0]
+    if group is not None:
+        return str(group)
+    nodeid = item.nodeid
+    # Under `--dist loadgroup` an id may carry its group's `@` suffix; the unit is the bare id.
+    return nodeid if nodeid.rfind("@") < nodeid.rfind("]") else nodeid.rsplit("@", 1)[0]
+
+
 def _keep_this_shard(config: pytest.Config, items: list[pytest.Item]) -> None:
     """Deselect the tests that another CI shard runs (``CLEVERLY_TEST_SHARD=i/N``)."""
     shard = parse_shard()
     if shard is None:
         return
     index, count = shard
+    units = [scheduling_unit(item) for item in items]
+    table = ci_timings.load_table()
+    if table is None:
+        assignment = {unit: shard_of(unit, count) for unit in units}
+    else:
+        assignment = ci_timings.balance(units, count, *table)
+    timings = os.environ.get(ci_timings.TIMINGS_ENV, "").strip()
+    if timings:
+        tier = os.environ.get(tiers.TIER_ENV, "").strip() or "all"
+        ci_timings.write_assignment(Path(timings), f"tests-{tier}", f"{index}/{count}", units)
     kept: list[pytest.Item] = []
     dropped: list[pytest.Item] = []
-    for item in items:
-        marker = item.get_closest_marker("xdist_group")
-        group = None if marker is None else (marker.args or [marker.kwargs.get("name")])[0]
-        unit = item.nodeid if group is None else str(group)
-        (kept if shard_of(unit, count) == index else dropped).append(item)
+    for item, unit in zip(items, units, strict=True):
+        (kept if assignment[unit] == index else dropped).append(item)
     if dropped:
         config.hook.pytest_deselected(items=dropped)
         items[:] = kept
+
+
+class TimingRecorder:
+    """Time each test's whole protocol, setup and teardown included, and sum it by unit.
+
+    Registered when ``CLEVERLY_TEST_TIMINGS`` names a directory (``tests.ci_timings``). Each
+    process writes one file there, ``<shard>-<worker>-<pid>.json``, holding ``python``,
+    ``shard`` and ``units``: seconds per :func:`scheduling_unit`. A module- or session-scoped
+    fixture's setup counts toward the test that first needed it, which is where a shard pays
+    for it too.
+    """
+
+    def __init__(self, directory: Path) -> None:
+        self.directory = directory
+        self.seconds: dict[str, float] = {}
+
+    @pytest.hookimpl(hookwrapper=True)
+    def pytest_runtest_protocol(self, item: pytest.Item) -> Iterator[None]:
+        """Add the time this test took to its unit."""
+        start = time.perf_counter()
+        yield
+        unit = scheduling_unit(item)
+        self.seconds[unit] = self.seconds.get(unit, 0.0) + time.perf_counter() - start
+
+    def pytest_sessionfinish(self, session: pytest.Session) -> None:
+        """Write this process's file, if it ran anything."""
+        if not self.seconds:
+            return
+        workerinput: dict[str, Any] = getattr(session.config, "workerinput", {})
+        worker = str(workerinput.get("workerid", "main"))
+        shard = os.environ.get(SHARD_ENV, "") or os.environ.get("PROPERTY_DIFFERENTIAL_PART", "")
+        self.directory.mkdir(parents=True, exist_ok=True)
+        name = f"{shard.replace('/', 'of') or 'all'}-{worker}-{os.getpid()}.json"
+        payload = {
+            "python": platform.python_version(),
+            "shard": shard,
+            "tier": os.environ.get(tiers.TIER_ENV, "").strip() or "all",
+            "units": {unit: round(seconds, 3) for unit, seconds in sorted(self.seconds.items())},
+        }
+        (self.directory / name).write_text(json.dumps(payload, indent=0), encoding="utf-8")
 
 
 class _AdaptiveMean(BaseEstimator):
@@ -540,6 +657,9 @@ class ConstantProbability(BaseEstimator):
     truth.  Every term the test computes from ``p`` is then exact.
     """
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def __init__(self, p: float) -> None:
         self.p = p
 
@@ -558,6 +678,9 @@ class OracleOutcome(BaseEstimator):
     Only valid for a binary outcome, where the estimator does not rescale ``Y`` and the
     true conditional mean is directly on the ``[0, 1]`` scale the fluctuation uses.
     """
+
+    #: The law's exact function, not a fit (X129).
+    cleverly_learner_family = "known"
 
     def __init__(self, dgp: Any) -> None:
         self.dgp = dgp
@@ -594,6 +717,9 @@ class OracleOutcomeContinuous(BaseEstimator):
     :class:`OracleOutcome` is the binary counterpart, where the scaler is the identity and
     none of this is needed.
     """
+
+    #: The law's exact function, not a fit (X129).
+    cleverly_learner_family = "known"
 
     def __init__(self, dgp: Any) -> None:
         self.dgp = dgp
@@ -644,6 +770,9 @@ class OracleOutcomeUnit(BaseEstimator):
     :func:`tests.studies.bounded_cv_laws.assert_unit_outcome_scaler`.
     """
 
+    #: The law's exact function, not a fit (X129).
+    cleverly_learner_family = "known"
+
     def __init__(self, dgp: Any) -> None:
         self.dgp = dgp
 
@@ -684,6 +813,9 @@ class OracleMissingness(BaseEstimator):
     :class:`OracleTreatment`'s.
     """
 
+    #: The law's exact function, not a fit (X129).
+    cleverly_learner_family = "known"
+
     def __init__(self, dgp: Any) -> None:
         self.dgp = dgp
 
@@ -707,6 +839,9 @@ class OracleIntermediate(BaseEstimator):
     -- and predicted at both arms, so it follows :class:`OracleMissingness`'s convention of
     reading the arm out of the first column rather than :class:`OracleTreatment`'s.
     """
+
+    #: The law's exact function, not a fit (X129).
+    cleverly_learner_family = "known"
 
     def __init__(self, dgp: Any) -> None:
         self.dgp = dgp
@@ -738,6 +873,9 @@ class OracleDoseMechanism(BaseEstimator):
     mechanisms; they have the same signature and differ only in what they mean.
     """
 
+    #: The law's exact function, not a fit (X129).
+    cleverly_learner_family = "known"
+
     def __init__(self, dgp: Any, role: str = "missingness") -> None:
         self.dgp = dgp
         self.role = role
@@ -765,6 +903,9 @@ class OracleDoseOutcome(BaseEstimator):
     ``has_intermediate`` has to be declared rather than inferred: the width of the design
     is not enough to tell an intermediate column from a further covariate.
     """
+
+    #: The law's exact function, not a fit (X129).
+    cleverly_learner_family = "known"
 
     def __init__(self, dgp: Any, has_intermediate: bool = False) -> None:
         self.dgp = dgp
@@ -814,6 +955,9 @@ class OracleDirectOutcome(BaseEstimator):
 
     Only valid for a binary outcome, for the reason :class:`OracleOutcome` gives.
     """
+
+    #: The law's exact function, not a fit (X129).
+    cleverly_learner_family = "known"
 
     def __init__(self, dgp: Any) -> None:
         self.dgp = dgp

@@ -1,10 +1,10 @@
 r"""Refusals of AdaptiveIPTW: the message, the type, the code and the absence of a learner fit.
 
-The ids follow the plan: R1, R2b, R3, R4, R8 to R13, R16, R17, R19, R20 and R21, and the range rule.
-R2, R5 to R7 and R18 are deleted, and their ids are not reused. Each refusal that runs before a
-learner leaves zero fits on a spy learner. The tests also pin the shared missing-treatment gate:
-``"adaptive_iptw"`` is in its method tuple and is exempt from the ``cross_fit`` branch, and the
-TMLE and DRTMLE texts of that gate stay what they were.
+The ids follow the plan: R1, R2b, R3, R4, R8 to R13, R19, R20 and R21, and the range rule.
+R2, R5 to R7 and R16 to R18 are deleted, and their ids are not reused. Each refusal that runs
+before a learner leaves zero fits on a spy learner. The tests also pin the shared
+missing-treatment gate: ``"adaptive_iptw"`` is in its method tuple and is exempt from the
+``cross_fit`` branch, and the TMLE and DRTMLE texts of that gate stay what they were.
 """
 
 from __future__ import annotations
@@ -239,7 +239,7 @@ class TestKeywordRefusals:
         _no_fits()
 
 
-# ------------------------------------------------------------------ R8, R9, R10, R11, R16
+# ----------------------------------------------------------------------- R8, R9, R10, R11
 
 
 class TestFitConfigurationRefusals:
@@ -275,13 +275,6 @@ class TestFitConfigurationRefusals:
         assert "got 'mean'" in str(raised.value)
         assert not isinstance(raised.value, (CapabilityError, MethodConfigurationError))
 
-    def test_r16_repeats_are_an_implementation_gap(self) -> None:
-        with pytest.raises(MethodConfigurationError) as raised:
-            AdaptiveIPTW(repeats=2)
-        _assert_refusal(
-            raised.value, module.R16, code=RefusalReason.IMPLEMENTATION_GAP, roadmap="X81"
-        )
-
 
 # ------------------------------------------------------------------------------- R12
 
@@ -315,31 +308,29 @@ class TestLongitudinalRefusal:
             effect.estimate(method="adaptive_iptw")
 
 
-# ------------------------------------------------------------------------------- R17, R19
+# ------------------------------------------------------------------------------------- R19
 
 
 class TestRegimeRefusals:
     def _regimes(self) -> list[Any]:
         return [Static(0, name="never"), Static(1, name="always")]
 
-    def test_r17_a_cross_fitted_regime_with_a_missing_outcome_is_refused(self) -> None:
+    def test_a_cross_fitted_regime_with_a_missing_outcome_fits_point_estimates(self) -> None:
+        """The calls R17 refused before X81 (b) now fit, with the plug-in status."""
         estimator = _estimator(interventions=self._regimes(), cross_fit=True, n_folds=3)
-        with pytest.raises(CapabilityError) as raised:
-            _fit(estimator, sweep._missing_frame(), delta="Delta")
-        _assert_refusal(
-            raised.value, module.R17, code=RefusalReason.IMPLEMENTATION_GAP, roadmap="X81"
-        )
-        _no_fits()
+        result = _fit(estimator, sweep._missing_frame(), delta="Delta").single()
+        assert {"ey_regime[never]", "ey_regime[always]"} <= set(result.estimates)
+        assert result.inference_status == "estimated_mechanism_plugin"
+        assert Counting.calls and CountingRegressor.calls
 
-    def test_r17_a_cross_fitted_regime_with_a_missing_treatment_is_refused(self) -> None:
+    def test_a_cross_fitted_regime_with_a_missing_treatment_fits_point_estimates(self) -> None:
         estimator = _estimator(interventions=self._regimes(), cross_fit=True, n_folds=3)
         frame = sweep._with_missing_treatment(sweep._linear_frame())
-        with pytest.raises(CapabilityError) as raised:
-            _fit(estimator, frame, covariates=["W1", "W2"], treatment_delta="DeltaA")
-        _assert_refusal(raised.value, module.R17)
-        _no_fits()
+        result = _fit(estimator, frame, covariates=["W1", "W2"], treatment_delta="DeltaA").single()
+        assert {"ey_regime[never]", "ey_regime[always]"} <= set(result.estimates)
+        assert result.inference_status == "estimated_mechanism_plugin"
 
-    def test_r17_the_same_regimes_fit_in_sample_and_the_cross_fitted_arm_fit_runs(self) -> None:
+    def test_the_same_regimes_fit_in_sample_and_the_cross_fitted_arm_fit_runs(self) -> None:
         frame = sweep._with_missing_treatment(sweep._linear_frame())
         in_sample = _fit(
             _estimator(interventions=self._regimes()),
@@ -355,6 +346,14 @@ class TestRegimeRefusals:
             treatment_delta="DeltaA",
         ).single()
         assert {"ey1", "ey0"} <= set(arms.estimates)
+
+    def test_r21_refuses_two_folds_for_a_regime_with_missing_data_before_a_fit(self) -> None:
+        """The fold-count rule still runs first on the key R17 used to refuse."""
+        estimator = _estimator(interventions=self._regimes(), cross_fit=True, n_folds=2)
+        with pytest.raises(MethodConfigurationError) as raised:
+            _fit(estimator, sweep._missing_frame(), delta="Delta")
+        _assert_refusal(raised.value, module.R21, code=RefusalReason.INVALID_DECLARATION)
+        _no_fits()
 
     def _stochastic(self) -> Stochastic:
         return Stochastic(

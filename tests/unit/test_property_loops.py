@@ -209,8 +209,12 @@ def test_every_registered_study_declares_a_failure_bound_inside_its_range() -> N
 
 
 #: The property loops that pass no ``draw=``, with the reason each one needs none.  Every other
-#: ``fit_properties`` call in ``tests/studies`` draws its sample outside the classifier (F5).
+#: ``fit_properties`` or ``fit_property_rows`` call in ``tests/studies`` draws its sample outside
+#: the classifier (F5).
 UNSPLIT_LOOPS = {
+    ("adaptive_iptw_repeats_properties", "_stability_trial"): (
+        "the trial's one sample is drawn before the loop; a key varies only the base fold seed"
+    ),
     ("repeated_crossfit_properties", "_stability_trial"): (
         "the trial's one sample is drawn before the loop; a key varies only the fold seed"
     ),
@@ -226,7 +230,7 @@ def test_every_property_loop_but_the_declared_ones_draws_outside_the_fit() -> No
             if not isinstance(node, ast.Call):
                 continue
             name = getattr(node.func, "id", getattr(node.func, "attr", None))
-            if name != "fit_properties" or path.stem == "replication":
+            if name not in ("fit_properties", "fit_property_rows") or path.stem == "replication":
                 continue
             calls += 1
             if not any(keyword.arg == "draw" for keyword in node.keywords):

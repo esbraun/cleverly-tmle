@@ -189,10 +189,12 @@ minus 2 degrees of freedom, and the summary prints a `df` column.
 
 Each kind of fit has a floor. Below it, the interval carries the `experimental` label, and below 3
 clusters the fit reports no interval. The floor is 10 clusters for most fits of a treatment given
-once and 20 for a treatment over time. A lower floor holds only for a contrast that a simulation
-study measured at few clusters for that kind of fit, such as the average treatment effect of an
-in-sample TMLE fit. [Few clusters](../technical-reference/inference.md#few-clusters) gives each
-floor and the estimators it covers.
+once and 20 for a treatment over time. A different floor holds only for an estimate that a
+simulation study measured at few clusters for that kind of fit: the average treatment effect of an
+in-sample TMLE fit holds from 6 clusters, for example, and the mean outcome under each treatment
+(the arm means) can hold from a lower or a higher count than 10.
+[Few clusters](../technical-reference/inference.md#few-clusters) gives each floor and the
+estimators it covers.
 
 For TMLE and `DRTMLE` (a TMLE variant whose interval aims to stay valid when one of the two models
 is wrong), these rules also apply to each reported subgroup (stratum). Below the floor, the fit's

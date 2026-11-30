@@ -701,6 +701,8 @@ class OracleHazard(BaseEstimator):
         The bin edges of node 2 (of the rows with no atom, on law B').
     """
 
+    #: The exact law's hazards: the support key reads this learner as a known density.
+    cleverly_density = "known"
     bin_design = "index"
 
     def __init__(self, edges1: tuple[float, ...] = (), edges2: tuple[float, ...] = ()) -> None:
@@ -759,6 +761,9 @@ class OracleRatio(BaseEstimator):
         A deliberate defect for the mutation control: the ``p4`` ratio keeps only its first
         inverse branch, the ``branch_necessity`` defect of the boundaries study.
     """
+
+    #: The law's exact function, not a fit (X129).
+    cleverly_learner_family = "known"
 
     #: Reads the stacked design by position, so it takes the design without the policy's
     #: step columns (``classifier_ratio(steps=)``).
@@ -819,6 +824,9 @@ class CorrectOutcome(BaseEstimator):
     ``A2`` is column 4 on both laws.
     """
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> CorrectOutcome:
         self.model_ = QuasiBinomialGLM().fit(self._design(X), y, sample_weight=sample_weight)
         self.classes_ = np.array([0.0, 1.0])
@@ -872,6 +880,9 @@ class RichPseudo(BaseEstimator):
     its approximation error against :func:`first_regression` by quadrature.
     """
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> RichPseudo:
         self.model_ = LinearRegression().fit(self._design(X), y, sample_weight=sample_weight)
         return self
@@ -897,6 +908,9 @@ class UnitRangePseudo(RichPseudo):
     unprojected fit misses ``m_1`` by up to 19 at the assigned dose
     (``X40-pilot-diagnosis.md``).  The SDR calibration cells read this learner.
     """
+
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
 
     def predict(self, X: Any) -> np.ndarray:
         return np.clip(super().predict(X), 0.0, 1.0)

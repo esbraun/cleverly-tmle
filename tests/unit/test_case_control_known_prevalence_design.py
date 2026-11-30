@@ -254,8 +254,8 @@ def test_the_registered_rows_are_the_declared_rows() -> None:
             held[row_id].kinds,
             held[row_id].evidence,
             held[row_id].cells,
-            held[row_id].learners,
-        ) == (row.key, row.kinds, row.evidence, row.cells, row.learners), row_id
+            held[row_id].stacked_score_learners,
+        ) == (row.key, row.kinds, row.evidence, row.cells, row.stacked_score_learners), row_id
         assert set(row.limits) <= set(held[row_id].limits), row_id
 
 

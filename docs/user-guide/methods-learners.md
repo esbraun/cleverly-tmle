@@ -86,7 +86,9 @@ fits it with recorded chances.
 
 A cross-fitted fit refits each estimated mechanism once for each ordered pair of folds, so
 `n_folds=10` adds 90 fits per estimated factor. With the default learner library, a fit takes 30 to
-120 seconds, so pass explicit learners or `cross_fit=False` when the cost matters.
+120 seconds, so pass explicit learners when the cost matters. Fitting in sample (`cross_fit=False`)
+is faster too, but with a flexible learner such as the default library its interval reads
+`experimental`.
 
 ```python
 from cleverly import AdaptiveIPTWMethod
@@ -322,13 +324,19 @@ outcome, which needs its support declared there.
 
 ## Learner choices
 
-Every nuisance slot takes an sklearn-compatible estimator object. Strings such as `"glm"` and
-`"default"` are rejected so the configuration always identifies the actual model being fitted.
+Every nuisance slot takes an sklearn-compatible estimator object: any object with `fit`, `predict`
+(or `predict_proba` for a probability) and `get_params` and `set_params`, whether or not it comes
+from scikit-learn or derives from its `BaseEstimator`, screened (`screen_treatment=True`) or
+not. cleverly copies the model once per fold with `sklearn.base.clone`, which reads `get_params`. Strings such as `"glm"` and `"default"` are
+rejected so the configuration always identifies the actual model being fitted.
 
 When learners are omitted, cleverly constructs a task-appropriate `SuperLearner` over three
 concrete sklearn candidates: histogram gradient boosting, a random forest, and lasso (`LassoCV`
-for a mean regression or L1 logistic cross-validation for a probability). No optional model
-package is imported. Install XGBoost or LightGBM yourself and pass its estimator object when that
+for a mean regression or L1 logistic cross-validation for a probability). When the method
+estimates a continuous dose's density ratio with a classifier, that ensemble also gets two
+logistic regressions in the dose and its square, and its lasso keeps each person's rows in one
+fold ([nuisance learners](../technical-reference/nuisance-learners.md#the-default-learner)). No
+optional model package is imported. Install XGBoost or LightGBM yourself and pass its estimator object when that
 is the model you want.
 
 Construct an ensemble explicitly by passing model objects, optionally paired with report names:
@@ -368,6 +376,14 @@ fit is slower than expected. The [choosing the prediction models](../examples/le
 small libraries, reads their weights and risks, and shows what screening the treatment model's
 columns can drop.
 
+`cleverly` ships no neural-network learner. To use one, bring your own: any estimator with
+scikit-learn's `fit` and `predict` (or `predict_proba`) methods works in any slot or inside a
+`SuperLearner` library, including one that wraps a PyTorch model. Give it a seed so the fit
+repeats, and fit with cross-fitting (the default: `cross_fit=True` on a point estimator, `n_folds`
+of 2 or more on `LTMLE`). An in-sample fit, which trains and predicts on the same rows, has no
+theory behind its interval when a learner as flexible as a network is in it, so that interval reads
+`experimental` ([what the checks do not establish](../technical-reference/nuisance-learners.md#what-the-checks-do-not-establish)).
+
 Outcome regressions need predictions on the outcome's mean scale. Binary treatment and censoring
 mechanisms need probability predictions. Continuous treatment policies use a conditional density
 model. `cleverly` validates learner task compatibility and sample-weight support. A
@@ -379,6 +395,49 @@ classifier of who entered the measured subsample, and `phase_one_learner`, a reg
 columns recorded for everyone. Both fit without observation weights, and the outcome and
 treatment learners of a sampling design must accept them
 ([two-phase and case-control samples](data-design.md#two-phase-and-case-control-samples)).
+
+## Keep the fitted models
+
+A cross-fitted fit trains a separate model for each fold and, by default, keeps only their
+predictions. Pass `keep_learners=True` to keep the models too. `result.fitted_learners` maps each
+fitted quantity, such as the treatment model (`"propensity"`) or the outcome model
+(`"outcome"`), to its models by fold: the model of fold `k` was trained without fold `k`'s
+rows, so it predicts them out of fold.
+
+```python
+import numpy as np
+import pandas as pd
+from sklearn.linear_model import LogisticRegression
+
+from cleverly.estimators import TMLE
+
+rng = np.random.default_rng(0)
+w = rng.normal(size=400)
+a = rng.binomial(1, 1 / (1 + np.exp(-w)))
+y = rng.binomial(1, 1 / (1 + np.exp(-(w + a - 0.5))))
+small = pd.DataFrame({"W": w, "A": a, "Y": y})
+
+kept = (
+    TMLE(
+        outcome_learner=LogisticRegression(),
+        treatment_learner=LogisticRegression(),
+        n_folds=3,
+        random_state=0,
+        keep_learners=True,
+    )
+    .fit(small, outcome="Y", treatment="A")
+    .single()
+)
+
+treatment_models = kept.fitted_learners["propensity"]
+held_out = treatment_models.folds.assignment == 0
+print(treatment_models[0].predict_proba(small.loc[held_out, ["W"]].to_numpy())[:3, 1])
+```
+
+Keeping the models changes no number the result reports. Each repeat of a repeated fit keeps
+its own, in `result.repeats[r].nuisance.fitted_learners`; bootstrap replicates and later refits
+keep none. The [technical reference](../technical-reference/nuisance-learners.md#fitted-learners-on-the-result)
+lists every key and fold label, and the fits that refuse the option.
 
 ## Two fold layers
 

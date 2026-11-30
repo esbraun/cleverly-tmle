@@ -21,12 +21,14 @@ from .._typing import FloatArray, IntArray, Learner
 from .._warnings import warn as _warn
 from ..exceptions import MethodConfigurationError
 from ..utils.random import note_learner_fit
+from ._keeping import file_fit, inside_learner
 from ._threads import thread_limit
 
 __all__ = [
     "Task",
     "accepts_groups",
     "clone_learner",
+    "estimator_type",
     "fit_learner",
     "predict_mean",
     "predict_probabilities",
@@ -35,6 +37,52 @@ __all__ = [
 ]
 
 Task = Literal["regression", "classification"]
+
+
+def estimator_type(learner: Any) -> Literal["classifier", "regressor"] | None:
+    """Whether a learner is a classifier or a regressor, for any scikit-learn-compatible learner.
+
+    :func:`sklearn.base.is_classifier` reads ``__sklearn_tags__``, which only classes derived
+    from :class:`sklearn.base.BaseEstimator` define; on any other learner that implements the
+    estimator protocol (``fit``, ``predict`` or ``predict_proba``, ``get_params`` and
+    ``set_params``) it raises. Such a learner is read from its ``_estimator_type`` attribute
+    when it sets one, and otherwise as a classifier exactly when it has ``predict_proba``. A
+    :class:`~sklearn.base.BaseEstimator` subclass whose tags declare neither type reads as
+    neither, ``predict_proba`` or not, because a learner that serves either task (``GLM``,
+    ``SuperLearner``) is one.
+
+    Parameters
+    ----------
+    learner : object
+        The learner.
+
+    Returns
+    -------
+    str or None
+        ``"classifier"``, ``"regressor"``, or ``None`` when the learner declares neither.
+
+    Examples
+    --------
+    >>> from sklearn.linear_model import LinearRegression, LogisticRegression
+    >>> from cleverly.learners._fitting import estimator_type
+    >>> estimator_type(LogisticRegression()), estimator_type(LinearRegression())
+    ('classifier', 'regressor')
+    """
+    from sklearn.base import is_classifier, is_regressor
+
+    try:
+        if is_classifier(learner):
+            return "classifier"
+        if is_regressor(learner):
+            return "regressor"
+        # A tagged learner that declares neither type stays neither: cleverly's own GLM and
+        # SuperLearner have predict_proba and serve either task.
+        return None
+    except AttributeError:
+        declared = getattr(learner, "_estimator_type", None)
+        if declared in ("classifier", "regressor"):
+            return declared
+        return "classifier" if hasattr(learner, "predict_proba") else "regressor"
 
 
 def clone_learner(estimator: Learner) -> Learner:
@@ -278,8 +326,9 @@ def fit_learner(
                 stacklevel=2,
             )
 
-    with thread_limit():
+    with thread_limit(), inside_learner():
         model.fit(x, y, **params)
+    file_fit(model)
     return model
 
 

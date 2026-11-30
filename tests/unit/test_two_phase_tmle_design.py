@@ -221,8 +221,8 @@ def test_the_registered_rows_are_the_declared_rows() -> None:
             held[row_id].kinds,
             held[row_id].evidence,
             held[row_id].cells,
-            held[row_id].learners,
-        ) == (row.key, row.kinds, row.evidence, row.cells, row.learners), row_id
+            held[row_id].stacked_score_learners,
+        ) == (row.key, row.kinds, row.evidence, row.cells, row.stacked_score_learners), row_id
         assert set(row.limits) <= set(held[row_id].limits), row_id
 
 
@@ -231,7 +231,7 @@ def test_the_support_rows_match_each_augmented_route_alone() -> None:
     assert len(rows) == len(law.FAMILIES) * len(study.ROW_ROUTES) == 4
     assert sorted(arm for arms in study.ROW_ROUTES.values() for arm in arms) == sorted(law.ROUTES)
     # No row names a learner class (X129).
-    assert all(not row.learners for row in rows)
+    assert all(not row.stacked_score_learners for row in rows)
     by_id = {row.id: row for row in rows}
     route_of = {arm: route for route, arms in study.ROW_ROUTES.items() for arm in arms}
     for family in law.FAMILIES:

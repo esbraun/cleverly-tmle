@@ -545,8 +545,8 @@ def _withheld_status(result: Any, target: _Target) -> str | None:
     """The status of ``target``'s estimate when the bound refuses it, else ``None``.
 
     A reported estimate answers through its own status: one that withholds the interval, or
-    ``"few_cluster_estimand_plugin"``, which shows it below the default cluster floor of an
-    estimate no floor study measured, as the fit-level ``"few_cluster_plugin"`` that
+    ``"few_cluster_estimand_plugin"``, which shows it below the estimate's own cluster floor
+    (the default, or an arm mean's arm-mean floor), as the fit-level ``"few_cluster_plugin"`` that
     :func:`marginal_bound_refusal` refuses does.  An unreported one withholds when
     an arm it reads holds one observed outcome value in its rows, the cause the fit's
     ``constant_arm_cell_plugin`` status names, because the bound's influence curve leaves out

@@ -613,6 +613,9 @@ class Window(BaseEstimator):
         The leading baseline columns.
     """
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def __init__(self, base: Any, arms: int = 2, drop_l: bool = False, baseline: int = 2) -> None:
         self.base = base
         self.arms = arms
@@ -656,6 +659,9 @@ class NewtonLogistic(Logistic):
     near 1e-3 a few 1e-9 from their maximum-likelihood fit: the exact limits then miss by more
     than ``EXACT``.  The model is the same.
     """
+
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
 
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> NewtonLogistic:
         self.model_ = LogisticRegression(

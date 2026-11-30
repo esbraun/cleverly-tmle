@@ -222,6 +222,9 @@ class RecordedMechanism(BaseEstimator):
     :class:`~tests.studies.categorical_longitudinal_common.KnownCategoricalMechanism`.
     """
 
+    #: The law's exact function, not a fit (X129).
+    cleverly_learner_family = "known"
+
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> RecordedMechanism:
         self.base_ = categorical.KnownCategoricalMechanism().fit(X, y)
         self.classes_ = self.base_.classes_
@@ -248,6 +251,9 @@ class RecordedCellMeans(BaseEstimator):
     per group, which is the saturated fit of the sufficient history and needs no randomizer
     cell to be populated.
     """
+
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
 
     def _keys(self, X: Any) -> np.ndarray:
         matrix = np.asarray(X, dtype=float)

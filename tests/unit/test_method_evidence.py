@@ -37,8 +37,17 @@ from tests.studies.evidence import (
     property_failures,
     property_verdicts,
     replication,
+    verification,
 )
-from tests.studies.evidence.claims import citation, load, quantities, thresholds, value
+from tests.studies.evidence.claims import (
+    citation,
+    load,
+    quantities,
+    repeat_stability_gated,
+    targeting_displacement,
+    thresholds,
+    value,
+)
 from tests.studies.evidence.comparison import equivalence
 from tests.studies.evidence.document import (
     _CLOSE,
@@ -56,7 +65,10 @@ from tests.studies.evidence.manifest import (
     COMPACT_BYTES,
     comparator_findings,
     csv_text,
+    read_row_columns,
     read_rows,
+    row_file_exists,
+    row_parts,
     write_rows,
 )
 from tests.studies.evidence.performance import independent_performance_tests, summarize
@@ -301,10 +313,44 @@ def _replication_rows(slug: str) -> pd.DataFrame:
     return _artifacts(slug)["replicates"]
 
 
+def _verified(study: StudyRecord) -> frozenset[tuple[str, str]] | None:
+    """The cells the fast tier recomputes, or ``None`` for every cell (:mod:`verification`)."""
+    if verification.budget_of(study) is None:
+        return None
+    return verification.verified_cells(study)
+
+
+def _verified_part(study: StudyRecord, frame: pd.DataFrame) -> pd.DataFrame:
+    """The rows of ``frame`` on the cells the fast tier recomputes."""
+    cells = _verified(study)
+    return frame if cells is None else verification.within(frame, cells)
+
+
+#: A row file with more rows than this is rewritten one column at a time, whatever its size
+#: on disk, so that the rewrite stays under the memory gate of ``tests/memory_budget.py``.
+COLUMN_WISE_ROWS = 1_000_000
+
+
 @_one_study_at_a_time
 def _property_rows(slug: str) -> pd.DataFrame:
-    """Load immutable property rows once per study and worker, as :func:`_artifacts` read them."""
-    return _artifacts(slug)["property_replicates"]
+    """Load immutable property rows once per study and worker, as :func:`_artifacts` read them.
+
+    A study with a verification budget is read on its verified cells alone.
+    """
+    study = STUDY_BY_SLUG[slug]
+    cells = _verified(study)
+    if cells is None:
+        return _artifacts(slug)["property_replicates"]
+    return verification.read_cells(study.artifact("property-replicates.parquet"), cells)
+
+
+def _property_columns(study: StudyRecord, columns: tuple[str, ...]) -> pd.DataFrame:
+    """Some columns of the study's property rows, read alone.
+
+    The rows of a study of tens of millions take gigabytes whole, and a check of the keys,
+    the replicate ids or the truths reads a few columns of them.
+    """
+    return read_row_columns(study.artifact("property-replicates.parquet"), columns)
 
 
 def _property_records(study: StudyRecord) -> pd.DataFrame | None:
@@ -348,7 +394,9 @@ def _property_summary(slug: str) -> pd.DataFrame:
     """
     study = STUDY_BY_SLUG[slug]
     return property_failures.correct_properties(
-        _complete_case_summary(slug), _property_accounting(study), module=study.properties()
+        _complete_case_summary(slug),
+        _verified_part(study, _property_accounting(study)),
+        module=study.properties(),
     )
 
 
@@ -479,8 +527,13 @@ class TestArtifacts:
         witnesses = study.artifact(property_failures.PROPERTY_WITNESSES)
         if witnesses.exists():
             names.append(witnesses.name)
-        for name in names:
-            path = study.artifact(name)
+        # A row file in parts is checked part by part, each in its compact form.
+        files = [
+            (part.name, part, len(row_parts(study.artifact(name))) > 1)
+            for name in names
+            for part in row_parts(study.artifact(name))
+        ]
+        for name, path, in_parts in files:
             assert path.read_bytes()[:4] == b"PAR1", f"{name} is not Parquet"
             schema = pq.read_schema(path)
             assert schema.metadata is None, f"{name} carries pandas schema metadata"
@@ -492,11 +545,15 @@ class TestArtifacts:
             }
             assert codecs <= {"ZSTD"}, f"{name} uses {codecs}"
             dtype = property_failures.WITNESS_DTYPE if witnesses.name == name else None
-            if path.stat().st_size > COMPACT_BYTES:
+            large = path.stat().st_size > COMPACT_BYTES or groups.num_rows > COLUMN_WISE_ROWS
+            if in_parts or large:
                 # A file this large holds millions of rows, and one rewrite holds the frame,
                 # its CSV text and the table at once, several gigabytes. The CSV reader infers
                 # each column alone, so the rewrite of one column at a time decodes to the same
-                # table column by column.
+                # table column by column. A file that compresses well is large by its row
+                # count: the 3.2 million rows of few-cluster-arm-means-cross-fitted-ltmle take
+                # 51 MB on disk and raised a worker by 3.5 GB when rewritten whole, and the 1.7
+                # million of few-cluster-floor-stacked, 27 MB, also tripped the gate's 1.5 GB.
                 for field in schema:
                     column = read_rows(path, columns=[field.name])
                     kept = (
@@ -520,12 +577,15 @@ class TestArtifacts:
 
     def test_the_manifest_hashes_every_published_result(self, study: StudyRecord) -> None:
         manifest = json.loads(study.artifact("manifest.json").read_text(encoding="utf-8"))
+        # A row file published in parts is hashed part by part.
         assert set(manifest["sha256"]) == {
-            "replicates.parquet",
+            part.name
+            for name in ("replicates.parquet", "property-replicates.parquet")
+            for part in row_parts(study.artifact(name))
+        } | {
             "summary.csv",
             "equivalence.csv",
             "performance-tests.csv",
-            "property-replicates.parquet",
             "properties.csv",
         } | set(study.extra_artifacts) | set(study.property_artifacts) | (
             # A compared study that declares exact parity gates publishes their tables (X59).
@@ -725,6 +785,33 @@ def _check_repeat_stability(study: StudyRecord, stability: pd.DataFrame) -> None
         assert bool(control["passed"]) is control_ok, label
         assert group["property_passed"].nunique() == 1, label
         assert bool(group["property_passed"].iloc[0]) is (positive_ok and control_ok), label
+
+
+def _check_diagnostic_repeat_stability(stability: pd.DataFrame) -> None:
+    """A diagnostic ``repeat_stability`` family: two arms per key, one shared ratio, no verdict.
+
+    The five-draw arm and the one-draw arm of a key publish the paired spread ratio
+    ``SD(five_draws) / SD(one_draw)`` across fold seeds on one fixed sample, with its interval.
+    Each row passes, because a diagnostic states no verdict.
+    """
+    cells = stability["cell"].astype(str)
+    labels = cells.map(lambda cell: cell.rpartition("__")[0])
+    arms = cells.map(lambda cell: cell.rpartition("__")[2])
+    assert set(arms) == {"five_draws", "one_draw"}
+    assert set(stability["role"]) == {property_verdicts.DIAGNOSTIC_ROLE}
+    assert stability["passed"].astype(bool).all()
+    for label in sorted(set(labels)):
+        group = stability.loc[labels == label].set_index(arms[labels == label])
+        assert len(group) == 2, label
+        for column in ("spread_ratio", "spread_ratio_ci_lower", "spread_ratio_ci_upper"):
+            assert group.loc["five_draws", column] == group.loc["one_draw", column], (label, column)
+        low, ratio, high = (
+            float(group.loc["five_draws", column])
+            for column in ("spread_ratio_ci_lower", "spread_ratio", "spread_ratio_ci_upper")
+        )
+        assert low <= ratio <= high, label
+        five, one = (float(group.loc[arm, "empirical_se"]) for arm in ("five_draws", "one_draw"))
+        assert math.isclose(ratio, five / one, rel_tol=1e-9), label
 
 
 def _stability_study(floor: float | None = 1e-8) -> Any:
@@ -993,15 +1080,18 @@ class TestPublishedVerdicts:
             "an accepted reference failure must not relax the subject's own paired verdict"
         )
 
+    @pytest.mark.verification
     def test_paper_property_verdicts_are_recomputed_from_the_replication_rows(
         self, study: StudyRecord
     ) -> None:
         if not study.property_cells:
             pytest.skip("study declares no property cell")
         published = property_verdicts.read_property_table(study)
+        budget = verification.budget_of(study)
+        joint = list(budget.joint_columns) if budget is not None else []
         pd.testing.assert_frame_equal(
-            published,
-            _property_summary(study.slug),
+            _verified_part(study, published).drop(columns=joint),
+            _property_summary(study.slug).drop(columns=joint),
             check_exact=False,
             check_dtype=False,
             rtol=1e-9,
@@ -1012,6 +1102,16 @@ class TestPublishedVerdicts:
             assert published["property_passed"].all(), published.loc[
                 ~published["property_passed"]
             ].to_string()
+
+    def test_a_budgeted_summary_publishes_every_declared_cell(self, study: StudyRecord) -> None:
+        """The fast tier recomputes a budgeted study on some cells; the summary holds them all."""
+        if study.slug not in verification.VERIFICATION_BUDGETS:
+            pytest.skip("the fast tier recomputes every cell of this study")
+        published = property_verdicts.read_property_table(study)
+        declared = {
+            (family, cell) for family, cells in study.property_cells.items() for cell in cells
+        }
+        assert set(zip(published["property"], published["cell"], strict=True)) == declared
 
     def test_the_exact_bound_flag_agrees_with_the_module_and_the_published_columns(
         self, study: StudyRecord
@@ -1472,16 +1572,26 @@ class TestPublishedVerdicts:
                     "share_dropped_control",
                     "interpolating_control",
                     "mar_variance_control",
+                    "atom_normalisation_control",
+                    "atom_term_dropped_control",
                 ):
+                    # ``mtp-tuning-extensions`` declares node 2's term with the continuous
+                    # sub-density mis-normalised, and the curve without the atom term.
                     expected = row.se_ratio_ci_upper < study.margins.calibration_se_ratio[0]
-                elif suffix == "inflated_se_control":
+                elif suffix in ("inflated_se_control", "continuity_form_control"):
+                    # ``mtp-tuning-extensions`` adds the continuity form of node 2's tuner
+                    # influence at a quantile on the atom, which must read above the band.
                     expected = row.se_ratio_ci_lower > study.margins.calibration_se_ratio[1]
                 elif suffix in (
                     "wrong_gamma_control",
                     "validation_rule_control",
                     "both_wrong_control",
                     "pre_fix_control",
+                    "pooled_tuner_truth_control",
+                    "respondent_truth_control",
                 ):
+                    # ``point-mtp-tuning``: a stratum row scored on the pooled tuner's truth,
+                    # and the missing-outcome row on the respondent tuner's, must miss.
                     # X82 SH: a smaller Gamma's end read against the declared truth must miss.
                     # X11 PR C (``learned-rule-learners``): a rule learned on the validation
                     # rows that evaluate it is optimistic and must miss its own value.
@@ -1870,8 +1980,7 @@ class TestPublishedVerdicts:
             assert bool(targeting["property_passed"].iloc[0]) is bool(
                 targeting["passed"].all()
                 and _alternatives_hold(targeting)
-                and targeting[_displacement_column(study)].iloc[0]
-                >= study.properties().TARGETING_DISPLACEMENT
+                and targeting[_displacement_column(study)].iloc[0] >= targeting_displacement(study)
             )
 
         # The same joint clause for the learned-rule fold-locality pair: the mutation that
@@ -2025,7 +2134,11 @@ class TestPublishedVerdicts:
                 )
 
         stability = published.loc[published["property"] == "repeat_stability"]
-        if not stability.empty:
+        if not stability.empty and not repeat_stability_gated(study):
+            # ``adaptive-iptw-repeats`` declares the family a diagnostic: each key's two arms
+            # share the one paired spread ratio, which states no verdict.
+            _check_diagnostic_repeat_stability(stability)
+        elif not stability.empty:
             population_sampling_columns = [
                 "truth",
                 "mean_estimate",
@@ -2128,6 +2241,9 @@ BIAS_GATED_PROPERTIES = frozenset(
         # X82 SG: the O1 bound with the masked sigma^2 inside the margin, the bound with the
         # observed-rows sigma^2 outside it.
         "response_mask_necessity",
+        # X11 (n2): each learned-rule limit end with its scale inside the margin, and the same
+        # end with a planted scale defect (a share, mask, comparator or upper scale) outside it.
+        "rule_bound_necessity",
         # X16's three-arm pair: the positive cell's bias inside the margin, the control's
         # outside it.
         "multi_arm",
@@ -2442,6 +2558,8 @@ SAME_DRAW_FAMILIES = {
     "few-cluster-floor-cross-fitted-ltmle": (
         frozenset({"few_cluster_candidate", "few_cluster_reference"}),
     ),
+    # X54 part (j): the same pairing, on ``few-cluster-floor-stacked``'s reference cells.
+    "few-cluster-floor-stacked": (frozenset({"few_cluster_candidate", "few_cluster_reference"}),),
     # ``adaptive-iptw``: the known-mechanism scenes host a calibration cell and a bias cell on
     # one set of fits, and a necessity row compares the targeted arm with the untargeted arm of
     # the fit that the bias row reads.
@@ -2449,6 +2567,11 @@ SAME_DRAW_FAMILIES = {
         frozenset({"bias", "interval_calibration"}),
         frozenset({"bias", "targeting_necessity"}),
     ),
+    # ``adaptive-iptw-regime-missing-crossfit`` (X81 (b)): the ``rm_crossfit`` scene fits the
+    # saturated fit (i) and the perturbed fit (ii) on each draw, so the bias rows of fit (i) and
+    # the necessity pair of fit (ii) read the same draws. The necessity pair compares the
+    # targeted and untargeted arms of fit (ii) alone; no clause reads the two families jointly.
+    "adaptive-iptw-regime-missing-crossfit": (frozenset({"bias", "targeting_necessity"}),),
     # ``option-ratio-trim``: every fit reads one draw of law LE per replicate, so the trimmed
     # and untrimmed fits differ on the same data in the setting alone.  The necessity pair
     # shows that trimming leaves a remainder that double robustness otherwise removes, on the
@@ -2529,6 +2652,12 @@ SAME_DRAW_FAMILIES = {
 #: refused, so no cell establishes that any of them is valid.
 DIAGNOSTIC_PROPERTIES = frozenset(
     {
+        # X11 (n2) (``learned-rule-ovb-limits``): the one-sided coverage of the exact endpoint,
+        # the fold-norm gap on two laws outside the gated cells, and the upper-scale control at
+        # the reporting cell S9, each reported with no verdict.
+        "exact_endpoint_coverage",
+        "fold_norm_gap",
+        "reporting_necessity",
         # ``variable-importance`` (X125): the false discovery rows of every adjustment, the
         # error of the estimated correlation, and the rows read without adjustment for the
         # other candidates, each reported beside the gated FWER cells.
@@ -2752,6 +2881,7 @@ class TestNegativeControls:
                     f"corrupting {implementation}'s {label} implicated {other}"
                 )
 
+    @pytest.mark.verification
     def test_understated_standard_errors_fail_the_calibration_cell_alone(
         self, study: StudyRecord
     ) -> None:
@@ -2805,6 +2935,7 @@ class TestNegativeControls:
             "corrupting the calibration cell moved a verdict somewhere else"
         )
 
+    @pytest.mark.verification
     def test_a_collapsed_reported_error_fails_the_union_model_cells(
         self, study: StudyRecord
     ) -> None:
@@ -2864,6 +2995,7 @@ class TestNegativeControls:
             "corrupting the union-model cells moved a verdict somewhere else"
         )
 
+    @pytest.mark.verification
     def test_a_control_that_leaves_its_exact_limit_fails_alone(self, study: StudyRecord) -> None:
         """A control that reaches an exact limit answers to it, and a displaced one fails.
 
@@ -2984,13 +3116,14 @@ def _truth_findings(study: StudyRecord, rows: pd.DataFrame) -> list[str]:
     declared = {
         (cell.property, cell.cell): cell for cell in getattr(study.properties(), DECLARED_CELLS)()
     }
-    published = {tuple(key) for key in rows.groupby(["property", "cell"]).groups}
+    positions = rows.groupby(["property", "cell"]).indices
+    published = set(positions)
     if published != set(declared):
         return [f"{sorted(published ^ set(declared))} appear in one of the row file and the cells"]
     findings: list[str] = []
     varying = frozenset(getattr(study.properties(), "REPLICATE_TRUTH_CELLS", ()))
     for key, cell in declared.items():
-        selected = rows.loc[(rows["property"] == key[0]) & (rows["cell"] == key[1])]
+        selected = rows.iloc[positions[key]]
         if key[1] in varying:
             # The truth is a per-replication quantity: recompute it for the first, middle
             # and last replication from the study's own hook, and compare row by row.
@@ -3045,7 +3178,9 @@ class TestPropertyTruthsAreTheDeclaredLawsOwn:
     @pytest.mark.parametrize("study", TRUTH_BOUND, ids=TRUTH_BOUND_IDS)
     def test_each_committed_truth_is_the_declared_laws_integral(self, study: StudyRecord) -> None:
         assert TRUTH_BOUND, "no study exposes its declared cells, so this test checks nothing"
-        findings = _truth_findings(study, _property_rows(study.slug))
+        findings = _truth_findings(
+            study, _property_columns(study, ("property", "cell", "replicate", "truth"))
+        )
         assert findings == [], "\n".join(findings)
 
     @staticmethod
@@ -4189,7 +4324,7 @@ MARGIN_SOURCES: dict[str, Any] = {
     "margin:shrunken_se_factor": lambda s: s.properties().SHRUNKEN_SE_FACTOR,
     "margin:efficiency_ratio_lower": lambda s: s.properties().EFFICIENCY_RATIO_BAND[0],
     "margin:efficiency_ratio_upper": lambda s: s.properties().EFFICIENCY_RATIO_BAND[1],
-    "margin:targeting_displacement": lambda s: s.properties().TARGETING_DISPLACEMENT,
+    "margin:targeting_displacement": targeting_displacement,
     "margin:fold_locality_displacement": lambda s: s.properties().FOLD_LOCALITY_DISPLACEMENT,
     "margin:missingness_displacement": lambda s: s.properties().MISSINGNESS_DISPLACEMENT,
     "margin:response_mask_displacement": lambda s: s.properties().RESPONSE_MASK_DISPLACEMENT,
@@ -4811,10 +4946,16 @@ class TestTheQuantityVocabulary:
         if {"targeting_necessity", "stratum_targeting_necessity"} & (
             set(study.property_cells) - study.bias_row_families
         ):
-            assert (
-                declared["margin:targeting_displacement"]
-                == study.properties().TARGETING_DISPLACEMENT
-            )
+            declaring = study.properties()
+            necessity = getattr(declaring, "NECESSITY", None)
+            if (
+                isinstance(necessity, property_verdicts.Necessity)
+                and necessity.family == "targeting_necessity"
+            ):
+                # The threshold the verdicts applied, whatever name the module also gives it.
+                assert declared["margin:targeting_displacement"] == necessity.threshold
+            if hasattr(declaring, "TARGETING_DISPLACEMENT"):
+                assert declared["margin:targeting_displacement"] == declaring.TARGETING_DISPLACEMENT
         if "fold_locality" in study.property_cells:
             assert (
                 declared["margin:fold_locality_displacement"]
@@ -4916,19 +5057,23 @@ class TestPropertyFailures:
 
     def test_the_records_explain_every_gap_in_the_property_rows(self, study: StudyRecord) -> None:
         property_failures.reconcile(
-            _property_rows(study.slug),
+            _property_columns(
+                study,
+                ("property", "cell", "replicate", "requested_replicates", "failed_replicates"),
+            ),
             _property_records(study),
             derived=getattr(study.properties(), "DERIVED_CELLS", None),
         )
 
     def test_each_cell_is_stamped_with_its_record_count(self, study: StudyRecord) -> None:
         lost = property_failures.counts(_property_records(study))
-        stamps = _property_rows(study.slug).groupby(["property", "cell"], sort=True)[
-            "failed_replicates"
-        ]
+        stamps = _property_columns(study, ("property", "cell", "failed_replicates")).groupby(
+            ["property", "cell"], sort=True
+        )["failed_replicates"]
         for (family, cell), values in stamps:
             assert set(values) == {lost.get((family, cell), 0)}, (family, cell)
 
+    @pytest.mark.verification
     def test_the_property_failure_accounting_is_recomputed_from_the_rows_and_records(
         self, study: StudyRecord
     ) -> None:
@@ -4937,6 +5082,18 @@ class TestPropertyFailures:
         if records is None:
             assert committed.empty
             return
+        # A study with a verification budget is accounted on its verified cells, from the
+        # records that name one of them.
+        cells = _verified(study)
+        if cells is not None:
+            committed = verification.within(committed, cells)
+            records = records.loc[
+                records["scenarios"].map(
+                    lambda names: any(
+                        tuple(name.split("/", 1)) in cells for name in names.split(";")
+                    )
+                )
+            ].reset_index(drop=True)
         recomputed = property_failures.property_accounting(
             _property_rows(study.slug),
             records,
@@ -4952,6 +5109,7 @@ class TestPropertyFailures:
         recomputed = pd.read_csv(
             io.StringIO(recomputed.to_csv(index=False)), keep_default_na=False, na_values=[""]
         )
+        recomputed = _verified_part(study, recomputed)
         pd.testing.assert_frame_equal(
             committed, recomputed, check_dtype=False, check_exact=False, rtol=1e-12
         )
@@ -4964,6 +5122,7 @@ class TestPropertyFailures:
         """D3'f: the regeneration driver reads ``PROPERTY_WITNESS``, a draw-level statistic."""
         assert isinstance(study.properties().PROPERTY_WITNESS, replication.Witness)
 
+    @pytest.mark.verification
     def test_each_se_ratio_candidate_at_no_loss_reproduces_the_published_ratio(
         self, study: StudyRecord
     ) -> None:
@@ -4989,6 +5148,7 @@ class TestPropertyFailures:
                 wrong.append((row["property"], row["cell"], value, row["se_ratio"]))
         assert wrong == []
 
+    @pytest.mark.verification
     def test_each_paired_clause_reads_one_positive_and_one_control(
         self, study: StudyRecord
     ) -> None:
@@ -5024,10 +5184,11 @@ class TestPropertyFailures:
                     wrong.append((row["property"], row["cell"], roles))
         assert wrong == []
 
+    @pytest.mark.verification
     def test_each_shared_rule_reproduces_the_committed_verdicts(self, study: StudyRecord) -> None:
         """Each rule read on the complete-case summary gives every target's published verdict."""
         summary = (
-            pd.read_csv(study.artifact("properties.csv"))
+            _verified_part(study, pd.read_csv(study.artifact("properties.csv")))
             if _property_accounting(study).empty
             else _complete_case_summary(study.slug)
         )
@@ -5168,30 +5329,27 @@ class TestPropertyDifferential:
 
         return property_differential
 
+    @staticmethod
+    def _perturbation_cases(job: Any) -> list[Any]:
+        """The cases ``pytest_generate_tests`` gives the per-perturbation test of the job."""
+        names, cases, _ = job.CASES["test_the_rules_agree_with_the_study_on_each_perturbation"]
+        assert names == ("subject", "kind")
+        return cases()
+
     def test_the_differential_lists_every_committed_study(self) -> None:
         job = self._job()
         committed = {
             study.slug
             for study in STUDIES
-            if study.artifact("property-replicates.parquet").exists()
+            if row_file_exists(study.artifact("property-replicates.parquet"))
         }
-        parametrized = {
-            value.values[0]
-            for mark in job.test_the_rules_agree_with_the_study_on_each_perturbation.pytestmark
-            if mark.args[0] == ("subject", "kind")
-            for value in mark.args[1]
-        }
+        parametrized = {value.values[0] for value in self._perturbation_cases(job)}
         assert parametrized == committed | set(job.SYNTHETIC_MODULES)
         assert set(UNCOMMITTED_MODULES) <= set(job.SYNTHETIC_MODULES)
 
     def test_the_differential_runs_every_perturbation(self) -> None:
         job = self._job()
-        cases = [
-            value.values
-            for mark in job.test_the_rules_agree_with_the_study_on_each_perturbation.pytestmark
-            if mark.args[0] == ("subject", "kind")
-            for value in mark.args[1]
-        ]
+        cases = [value.values for value in self._perturbation_cases(job)]
         kinds = {kind for _, kind in cases}
         # Every subject runs every kind, each on the worker group that judges it.
         assert len(cases) == len(set(cases)) == len(job.SUBJECTS) * len(kinds)
@@ -5215,12 +5373,14 @@ class TestPropertyDifferential:
         assert '="$(git diff' in job and "|| git diff" not in job
 
     def test_the_ci_job_runs_these_checks_on_one_interpreter(self) -> None:
-        """The ``tests`` matrix may skip this file on 3.11 and 3.13, never on all three."""
+        """This file is in the ``once`` tier, and a locked 3.13 row of ``tests`` runs that tier."""
+        from tests import tiers
+
+        assert tiers.tier_of(Path(__file__)) == "once"
         workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
         job = workflow.split("\n  tests:", 1)[1].split("\n  # ", 1)[0]
-        assert "matrix.python-version != '3.12'" in job
-        assert "--ignore=tests/unit/test_method_evidence.py" in job
-        assert 'python-version: "3.12"' in job
+        assert "CLEVERLY_TEST_TIER: ${{ matrix.tier }}" in job
+        assert 'python-version: "3.13", resolution: locked, tier: once' in job
 
     def test_each_binding_witness_names_what_exists(self) -> None:
         job = self._job()
@@ -5263,6 +5423,8 @@ class TestPropertyDifferential:
                 rule.clause(argument)
             if code == "same module as":
                 assert argument in job.SUBJECTS, argument
+            if code == "unperturbed input":
+                assert job.witness_frames(argument), argument
 
 
 def _comparator_label_findings(

@@ -33,7 +33,8 @@ from its default.
 ## Models and learners: `ModelSpec`
 
 Every learner slot takes an unfitted scikit-learn estimator. `None` uses the default library, a
-Super Learner that weighs boosting, a random forest and a lasso by their cross-validated fit
+Super Learner that weighs boosting, a random forest and a lasso by their cross-validated fit,
+plus two dose candidates when it classifies a continuous dose's density ratio
 ([learner choices](methods-learners.md)).
 
 | setting | keyword | default | used on | what it changes |
@@ -132,7 +133,7 @@ states their contracts.
 | `band_reference` | `band_reference` | `'normal'` | point, over time, dose curve | the reference distribution of the band: normal, or a Student t for each estimate (`"t"`) |
 | `bootstrap_interval` | `bootstrap_interval` | `'percentile'` | over time, exact times | the bootstrap interval: percentiles of the replicates, or bias-corrected and accelerated (`"bca"`) |
 | `variance` | `variance` | `None` | over time, exact times | the variance behind the intervals; `None` is the fit's own. [How every method reports uncertainty](../technical-reference/inference.md) lists the choices |
-| `cluster_variance` | `cluster_variance` | `'influence_curve'` | point, over time | the variance of a clustered fit: from each row's contribution, or refit once per left-out cluster (`"jackknife"`). Only longitudinal TMLE takes `"jackknife"`; a point fit refuses it for now |
+| `cluster_variance` | `cluster_variance` | `'influence_curve'` | point, over time | the variance of a clustered fit: from each row's contribution, or refit once per left-out cluster (`"jackknife"`). Longitudinal TMLE takes `"jackknife"`, and point TMLE takes it when cross-fitted, without `cv_evaluation=True`, on at least 10 clusters; any other point fit refuses it |
 
 With `simultaneous=None` a fit with several estimates adds the band. Over time, where they fit only
 an event outcome, DR-TMLE reports an interval for each estimate and no band, and collaborative TMLE
@@ -152,6 +153,7 @@ run.
 | `run_id` | `run_id` | `None` | point, over time, exact times, trial, dose curve | a label of your own, stored with the result |
 | `n_jobs` | `n_jobs` | `1` | point, over time, exact times, dose curve | the most parallel jobs the fit starts |
 | `max_memory_bytes` | `max_memory_bytes` | `None` | over time, exact times | the memory budget a fit checks before any model is fitted; `None` reads the free memory. It changes how a fit runs, never what it returns |
+| `keep_learners` | `keep_learners` | `False` | point, trial, dose curve | keep each fold's fitted model on the result as `result.fitted_learners`. It changes what the result holds, never what it reports; [keep the fitted models](methods-learners.md#keep-the-fitted-models) |
 
 `n_jobs` does not set the threads each model uses inside a job;
 [`cleverly.learners.set_thread_limit`](../api/learners.md) does.

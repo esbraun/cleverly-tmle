@@ -93,8 +93,11 @@ clustered-few-cluster-tmle
 clustered-point-treatment-cv-tmle
 clustered-unequal-cv-tmle
 few-cluster-adaptive-learners
+few-cluster-arm-means
+few-cluster-arm-means-cross-fitted-ltmle
 few-cluster-cross-fitted-longitudinal-tmle
 few-cluster-floor-cross-fitted-ltmle
+few-cluster-floor-stacked
 few-cluster-floor-tmle
 few-cluster-fold-variance
 ```
@@ -140,6 +143,8 @@ stratified-dr-tmle-foldwise
 
 adaptive-iptw
 adaptive-iptw-pairing
+adaptive-iptw-regime-missing-crossfit
+adaptive-iptw-repeats
 adaptive-tmle-selective
 adaptive-tmle-trial
 ```
@@ -162,7 +167,9 @@ mtp-policy-variance
 mtp-pricing
 mtp-pricing-censored
 mtp-tuning
+mtp-tuning-extensions
 point-modified-treatment-policies
+point-mtp-tuning
 point-shift-learned-density
 repeated-outcome-ipsi
 stochastic-categorical-longitudinal-tmle
@@ -295,6 +302,7 @@ variable-importance
 
 calibration-slope-warning
 evalue-limit-coverage
+learned-rule-ovb-limits
 marginal-bound-limit-coverage
 missingness-tilt
 omitted-variable-bound-plugin-standard-error

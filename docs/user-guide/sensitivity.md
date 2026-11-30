@@ -559,6 +559,8 @@ reference, because the contrast keeps its treatment dependence.
 The planted confounder moves a continuous treatment by $A'=A+k_AU$. It keeps the declared modified
 treatment policies fixed during each ordinary-TMLE refit. The outcome changes and the shared random
 draws stay the same as on the yes/no surface.
+A [tuned cap or a `FittedPolicy`](policies.md) stays at the cap or policy the original fit chose
+on each fold, so a cell does not tune or fit it again.
 
 ### The planted confounder on other fits
 
@@ -569,7 +571,7 @@ how the planted confounder moves each kind of fit, and every limit.
 | fit | what to pass | how to read a cell |
 | --- | --- | --- |
 | `CounterfactualMean()`, which reports both arms | one exact name through `estimand=`, such as `"ey[1]"`. A `CounterfactualMean(treatment=1)` fit needs only the grid | the arm the question sets stays fixed while the observed treatment and outcome move |
-| a regime mean or contrast, or a working-model (MSM) coefficient, of a yes/no treatment, or an MSM coefficient of a continuous dose, fitted with ordinary `TMLE` | the name, when the fit reports more than one | the declared policy at each row, or the link, grid and coefficient names, stay fixed. A log or logit MSM reports coefficient differences, not ratios |
+| a regime mean or contrast of a yes/no treatment, fitted with ordinary `TMLE` or `AdaptiveIPTW`; a working-model (MSM) coefficient of a yes/no treatment or a continuous dose, fitted with ordinary `TMLE` | the name, when the fit reports more than one | the declared policy at each row, or the link, grid and coefficient names, stay fixed. A log or logit MSM reports coefficient differences, not ratios |
 | an incremental target of a yes/no treatment, which multiplies each row's odds of treatment, fitted with ordinary `TMLE` | the name | each cell rebuilds the intervention from its refitted treatment model, so movement includes the change in intervention probabilities. A multiplier-one mean is refused; a contrast against it runs |
 | the effect among the treated or the untreated (`ATT()` or `ATC()`), without baseline strata | the grid only | the treated or untreated group changes with the switched treatments. Read `surface.conditioning_arm` and each cell's `target_population_fraction`; the battery warns when the group keeps under half its share. A cell moves through confounding, mislabelling and the change of group; an association near zero rules out only the first, as `summary()` notes |
 | `RiskRatio` or `OddsRatio` of a yes/no treatment, without baseline strata | the grid only | the displacement is the refitted log ratio minus the original log ratio (`movement_scale="log_ratio"`); exponentiate it for the ratio of the two ratios |

@@ -697,6 +697,9 @@ class SlowOffset(ClassifierMixin, BaseEstimator):
     so the offset's size is fixed by the declaration and its error is of order ``n^{-1/3}``.
     """
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def __init__(
         self, target: str = "treatment", n: int = 1_000, columns: tuple[int, ...] = (0, 1, 2)
     ) -> None:
@@ -739,6 +742,9 @@ class DeclaredOutcome(ClassifierMixin, BaseEstimator):
     fold, and a control's displacement is computed exactly by quadrature.
     """
 
+    #: The law's exact function, not a fit (X129).
+    cleverly_learner_family = "known"
+
     def __init__(self, kind: str = "noweight") -> None:
         self.kind = kind
 
@@ -758,6 +764,9 @@ class RiskGLM(BaseEstimator):
 
     Per arm (``outcome_by_arm=True``) on ``W``, clipped into ``[0.01, 0.99]``.
     """
+
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
 
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> RiskGLM:
         X = np.column_stack([np.ones(len(X)), np.asarray(X, dtype=float)])

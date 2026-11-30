@@ -63,7 +63,6 @@ Usage::
 from __future__ import annotations
 
 import argparse
-import contextlib
 import dataclasses
 import functools
 import importlib
@@ -73,7 +72,7 @@ import os
 import sys
 import time
 import zlib
-from collections.abc import Iterator
+from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -81,26 +80,32 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pyarrow as pa
-import pyarrow.parquet as pq
 import pytest
 from scipy.stats import norm
 
+from tests import ci_timings
 from tests.studies.evidence import property_failures
-from tests.studies.evidence.manifest import read_rows
+from tests.studies.evidence.manifest import (
+    read_rows,
+    row_count,
+    row_file_exists,
+    row_parts,
+    row_schema,
+)
 from tests.studies.evidence.registry import StudyRecord, registered
 
-#: The bootstrap count of every differential summary (rev 3 R3-2).  At most the fast tier's
-#: ``CONTROL_BOOTSTRAP`` of 2,000.
-DIFFERENTIAL_BOOTSTRAP = 200
+#: The bootstrap count of every differential summary (rev 3 R3-2).
+DIFFERENTIAL_BOOTSTRAP = property_failures.DIFFERENTIAL_BOOTSTRAP
 
 #: The property modules that run on :func:`synthetic_rows`: each module with no committed rows
-#: (``mtp_density_tails_properties``, ``variable_importance_properties``), and ``longitudinal_sdr_properties``, whose committed rows
-#: leave the clause ``P_D large-size bias bound under the small`` without a binding witness. The
-#: three X40 studies (``mtp-boundaries``, ``mtp-pricing`` and ``mtp-tuning``), the three X39
-#: long-horizon studies, ``boundary-node-ltmle``, ``few-cluster-fold-variance``, the two
-#: few-cluster floor studies and ``few-cluster-adaptive-learners`` bind to their committed rows,
-#: so they are subjects by slug; the floor studies read their declared subset of those rows
-#: (:func:`declared_subset`).
+#: (``mtp_density_tails_properties``, ``variable_importance_properties``), and
+#: ``longitudinal_sdr_properties``, whose committed rows leave the clause ``P_D large-size bias
+#: bound under the small`` without a binding witness. The three X40 studies (``mtp-boundaries``,
+#: ``mtp-pricing`` and ``mtp-tuning``), the three X39 long-horizon studies,
+#: ``boundary-node-ltmle``, ``few-cluster-fold-variance``, the five few-cluster floor and
+#: arm-mean studies, ``few-cluster-adaptive-learners``, ``adaptive-iptw-regime-missing-crossfit``
+#: and ``adaptive-iptw-repeats`` bind to their committed rows, so they are subjects by slug; the
+#: floor and arm-mean studies read their declared subset of those rows (:func:`declared_subset`).
 SYNTHETIC_MODULES = (
     "tests.studies.longitudinal_sdr_properties",
     "tests.studies.mtp_density_tails_properties",
@@ -127,7 +132,7 @@ SUBJECTS = (
     *(
         slug
         for slug, record in _STUDIES.items()
-        if record.artifact("property-replicates.parquet").exists()
+        if row_file_exists(record.artifact("property-replicates.parquet"))
     ),
     *SYNTHETIC_MODULES,
 )
@@ -174,7 +179,7 @@ def kind_count(subject: str) -> int:
     path = _STUDIES[subject].artifact("property-replicates.parquet")
     numeric = [
         field.name
-        for field in pq.read_schema(path)
+        for field in row_schema(path)
         if pa.types.is_integer(field.type) or pa.types.is_floating(field.type)
     ]
     rows = read_rows(path, columns=["property", "cell", *numeric])
@@ -200,7 +205,7 @@ def estimated_cost(subject: str) -> int:
     if subject in SYNTHETIC_MODULES:
         return len(KINDS)
     path = _STUDIES[subject].artifact("property-replicates.parquet")
-    return max(1, pq.read_metadata(path).num_rows * kind_count(subject))
+    return max(1, row_count(path) * kind_count(subject))
 
 
 @functools.cache
@@ -256,12 +261,38 @@ def group_name(subject: str, shard: int) -> str:
     return f"{subject}#{shard}"
 
 
+def group_costs() -> dict[str, float]:
+    """The cost of each worker group, in CI seconds where they were measured.
+
+    A group :data:`tests.ci_timings.TABLE` lists costs its measured seconds. Any other group,
+    such as a new subject's, costs its estimated work (:func:`estimated_cost` over
+    :func:`shards`) times the seconds per unit of estimated work of the measured groups. With no
+    group measured, each costs its estimated work.
+
+    Returns
+    -------
+    dict
+        Each :func:`group_name` and its cost.
+    """
+    estimated = {
+        group_name(subject, shard): estimated_cost(subject) / shards(subject)
+        for subject in SUBJECTS
+        for shard in range(shards(subject))
+    }
+    table = ci_timings.load_table()
+    measured = {} if table is None else {g: table[0][g] for g in estimated if g in table[0]}
+    if not measured:
+        return estimated
+    rate = sum(measured.values()) / sum(estimated[group] for group in measured)
+    return {group: measured.get(group, cost * rate) for group, cost in estimated.items()}
+
+
 @functools.cache
 def parts(count: int) -> dict[str, int]:
-    """Assign every worker group to one of ``count`` parts of about equal estimated work.
+    """Assign every worker group to one of ``count`` parts of about equal work.
 
-    The groups are placed largest first, each on the part with the least work so far, and
-    ties go by name, so every process computes the same assignment.
+    The groups are placed longest first (:func:`group_costs`), each on the part with the least
+    work so far, and ties go by name, so every process computes the same assignment.
 
     Parameters
     ----------
@@ -275,19 +306,17 @@ def parts(count: int) -> dict[str, int]:
     """
     if count < 1:
         raise ValueError(f"{PART_ENV} needs at least one part, not {count}")
-    groups = sorted(
-        (
-            (-estimated_cost(subject) / shards(subject), group_name(subject, shard))
-            for subject in SUBJECTS
-            for shard in range(shards(subject))
-        ),
-    )
-    load = [0.0] * count
-    out: dict[str, int] = {}
-    for negative, group in groups:
-        part = min(range(count), key=lambda index: (load[index], index))
-        load[part] -= negative
-        out[group] = part + 1
+    costs = group_costs()
+    out = ci_timings.balance(costs, count, costs, 0.0)
+    timings = os.environ.get(ci_timings.TIMINGS_ENV, "").strip()
+    part = os.environ.get(PART_ENV, "").strip()
+    if timings and part:
+        ci_timings.write_assignment(
+            Path(timings),
+            "property-differential",
+            part,
+            (f"{group}={index}" for group, index in out.items()),
+        )
     return out
 
 
@@ -337,40 +366,9 @@ def subject_of(subject: str) -> tuple[ModuleType, StudyRecord]:
     return record.properties(), record
 
 
-@contextlib.contextmanager
-def reduced(record: StudyRecord) -> Iterator[StudyRecord]:
-    """Replace the record by a copy with :data:`DIFFERENTIAL_BOOTSTRAP` bootstrap replicates.
-
-    Every attribute of a loaded ``tests.studies`` module that *is* the record is replaced, so a
-    shared helper that imported the record reads the copy too.  The seeds do not read the
-    margins (:func:`~tests.studies.evidence.seeds.stream_seed`), so every draw keeps its seed.
-
-    Parameters
-    ----------
-    record : StudyRecord
-        The study record.
-
-    Yields
-    ------
-    StudyRecord
-        The reduced copy.
-    """
-    margins = dataclasses.replace(record.margins, bootstrap_replicates=DIFFERENTIAL_BOOTSTRAP)
-    cheap = dataclasses.replace(record, margins=margins)
-    patched = [
-        (module, name)
-        for key, module in list(sys.modules.items())
-        if key.startswith("tests.studies") and module is not None
-        for name, value in list(vars(module).items())
-        if value is record
-    ]
-    for module, name in patched:
-        setattr(module, name, cheap)
-    try:
-        yield cheap
-    finally:
-        for module, name in patched:
-            setattr(module, name, record)
+#: A copy of the record with :data:`DIFFERENTIAL_BOOTSTRAP` bootstrap replicates, patched into
+#: every loaded study module (:func:`~tests.studies.evidence.property_failures.reduced`).
+reduced = property_failures.reduced
 
 
 @functools.cache
@@ -412,7 +410,8 @@ def declared_subset(module: ModuleType, rows: pd.DataFrame) -> pd.DataFrame:
 def synthetic_rows(module: ModuleType) -> pd.DataFrame:
     """Rows built from a module's declared cells, through its own ``generate_property_rows``.
 
-    The module's ``fit_properties`` is replaced by a function that returns, for each key, one
+    The module's ``fit_properties`` (or ``fit_property_rows``, which then builds the frame of
+    those rows) is replaced by a function that returns, for each key, one
     row per cell the key fills, at the declared budget.  Each row's truth is zero and its
     estimate a seeded normal draw with standard error ``n ** -0.5``, centred on zero in a
     positive cell and on :data:`SYNTHETIC_CONTROL_BIAS` standard errors in a control, or on
@@ -424,7 +423,8 @@ def synthetic_rows(module: ModuleType) -> pd.DataFrame:
     Parameters
     ----------
     module : module
-        A property module that declares ``declared_cells`` and fits through ``fit_properties``.
+        A property module that declares ``declared_cells`` and fits through ``fit_properties``
+        or ``fit_property_rows``.
         It may also declare ``synthetic_scale(cell)``, the standard deviation of a cell's
         estimates when the default ``n ** -0.5`` is not its efficiency bound over ``sqrt(n)``,
         ``synthetic_columns(cell, rng)``, the extra row columns of a cell, and
@@ -505,8 +505,26 @@ def synthetic_rows(module: ModuleType) -> pd.DataFrame:
             out.append(rows)
         return out
 
-    original = getattr(module, "fit_properties")  # noqa: B009
-    setattr(module, "fit_properties", fit_properties)  # noqa: B010
+    def fit_property_rows(
+        keys: Any, fit_one: Any, *, columns: Any, sort_by: Any, **options: Any
+    ) -> pd.DataFrame:
+        values = fit_properties(keys, fit_one, **options)
+        rows = pd.DataFrame([row for value in values for row in value])
+        rows = rows.reindex(columns=list(columns))
+        return rows if sort_by is None else rows.sort_values(list(sort_by), ignore_index=True)
+
+    # A module fits through one of the two loops; each is replaced while the rows are built.
+    replaced = {
+        name: getattr(module, name)
+        for name in ("fit_properties", "fit_property_rows")
+        if hasattr(module, name)
+    }
+    for name, fake in (
+        ("fit_properties", fit_properties),
+        ("fit_property_rows", fit_property_rows),
+    ):
+        if name in replaced:
+            setattr(module, name, fake)
     # A module that refuses a declared run while its pilot tables are placeholders
     # (``require_recorded_pilots``) fits nothing here, so the guard has nothing to protect.
     guard = getattr(module, "require_recorded_pilots", None)
@@ -516,7 +534,8 @@ def synthetic_rows(module: ModuleType) -> pd.DataFrame:
         sized = {} if budget is None else {"budget": budget}
         rows: pd.DataFrame = module.generate_property_rows(n_jobs=1, **sized)
     finally:
-        setattr(module, "fit_properties", original)  # noqa: B010
+        for name, original in replaced.items():
+            setattr(module, name, original)
         if guard is not None:
             setattr(module, "require_recorded_pilots", guard)  # noqa: B010
     return rows
@@ -543,7 +562,14 @@ def subject_rows(subject: str) -> pd.DataFrame:
     if subject in SYNTHETIC_MODULES:
         with reduced(record):
             return declared_subset(module, synthetic_rows(module))
-    return declared_subset(module, read_rows(record.artifact("property-replicates.parquet")))
+    path = record.artifact("property-replicates.parquet")
+    parts = row_parts(path)
+    if len(parts) > 1 and getattr(module, "DIFFERENTIAL_BUDGET", None) is not None:
+        # The subset keeps or drops each row alone, so a file in parts is read a part at a
+        # time: the declared run of few-cluster-arm-means holds tens of millions of rows.
+        kept = [declared_subset(module, read_rows(part)) for part in parts]
+        return pd.concat(kept, ignore_index=True)
+    return declared_subset(module, read_rows(path))
 
 
 def kinds(subject: str) -> tuple[str, ...]:
@@ -582,6 +608,10 @@ class Judgement:
         ``problem`` is empty when the row agrees with the reason, ``"refuted"`` when the
         clause fails and the other passes, and ``"other does not apply"`` when only the clause
         applies.  :func:`implied_by` reads it.
+    inputs : frozenset of tuple
+        For each ``unperturbed input`` reason of the subject, the clause's complete-case
+        reading on each row it applies to, as ``(property, clause, cell, slack, passed)``,
+        the slack as its ``repr``.  :func:`unperturbed_input` reads it.
     """
 
     wrong: pd.DataFrame
@@ -589,6 +619,7 @@ class Judgement:
     decisive: frozenset[tuple[str, str]]
     moved: bool
     implied: frozenset[tuple[str, str, str, str, str, str]] = frozenset()
+    inputs: frozenset[tuple[str, str, str, str, bool]] = frozenset()
 
 
 @functools.cache
@@ -619,8 +650,28 @@ def judge(subject: str, kind: str) -> Judgement:
         wrong = property_failures.differential(summary, ctx, module=module)
         used, decisive = property_failures.clause_binding(summary, ctx, module=module)
         implied = _implied_rows(subject, module, summary, ctx)
+        inputs = frozenset(
+            reading
+            for family, clause_name, _ in _reasons_of(subject, "unperturbed input")
+            for reading in property_failures.clause_readings(
+                module, family, clause_name, summary, ctx
+            )
+        )
     red = ~(summary["passed"].astype(bool) & summary["property_passed"].astype(bool))
-    return Judgement(wrong, frozenset(used), frozenset(decisive), bool(red.any()), implied)
+    return Judgement(wrong, frozenset(used), frozenset(decisive), bool(red.any()), implied, inputs)
+
+
+@functools.cache
+def _reasons_of(subject: str, reason: str) -> tuple[tuple[str, str, str], ...]:
+    """The ``(property, clause, argument)`` of each reason of one code that a subject states."""
+    if not REASONS.exists():
+        return ()
+    return tuple(
+        (family, clause, argument)
+        for name, family, clause, why in read_reasons(REASONS).itertuples(index=False, name=None)
+        for code, _, argument in [why.partition(": ")]
+        if name == subject and code == reason
+    )
 
 
 @functools.cache
@@ -990,14 +1041,102 @@ def implied_by(
     return problems
 
 
+def witness_frames(argument: str) -> list[pd.DataFrame]:
+    """The rows an ``unperturbed input`` reason names, from its ``module:function`` argument.
+
+    Parameters
+    ----------
+    argument : str
+        ``package.module:function``; the function takes no argument and returns a sequence of
+        replication-row frames of the subject's property module.
+
+    Returns
+    -------
+    list of pandas.DataFrame
+        The frames.
+    """
+    name, _, function = argument.partition(":")
+    if not function:
+        raise ValueError(f"{argument!r} is not module:function")
+    return list(getattr(importlib.import_module(name), function)())
+
+
+def unperturbed_input(
+    subject: str, family: str, clause_name: str, argument: str, *, shard: int | None = None
+) -> list[str]:
+    """Check that no kind moves a clause's reading, and that rows built for it bind it.
+
+    A clause can read an input that no kind perturbs, such as a share of rows keyed on a text
+    column (the withheld limits of ``learned-rule-ovb-limits``) over a row count that no kind
+    changes.  It then never decides a verdict under a perturbation, although its threshold is
+    live.  The check reads the clause's complete-case reading on every row it applies to under
+    every kind of :func:`kinds`, which must equal the reading on the committed rows.  The
+    binding search reads the targeted and composed kinds besides, and writes a witness for a
+    pair that any of them decides, which :data:`REASONS` then may not hold.  The threshold is
+    bound by ``argument``, a ``module:function`` whose frames make the clause pass on one and
+    alone decide a failure on another, with the rule agreeing with the study on each
+    (:func:`~tests.studies.evidence.property_failures.decides_both_ways`).
+
+    Parameters
+    ----------
+    subject : str
+        A :data:`SUBJECTS` entry.
+    family : str
+        The property.
+    clause_name : str
+        The clause.
+    argument : str
+        The ``module:function`` of the frames (:func:`witness_frames`).
+    shard : int or None
+        Read only the kinds that :func:`shard_of` gives this shard, and the frames on shard 0.
+        None reads every kind and the frames.
+
+    Returns
+    -------
+    list of str
+        The failed conditions.  Empty when the reason holds.
+    """
+    if (family, clause_name, argument) not in _reasons_of(subject, "unperturbed input"):
+        raise ValueError(
+            f"{subject}: ({family}, {clause_name}, unperturbed input: {argument}) is not a "
+            f"reason of {REASONS.name}; judge() reads only the stated reasons"
+        )
+    problems: list[str] = []
+
+    def readings(kind: str) -> set[tuple[str, str, str, str, bool]]:
+        return {item for item in judge(subject, kind).inputs if item[:2] == (family, clause_name)}
+
+    committed = readings("none")
+    if not committed:
+        problems.append(f"{clause_name} applies to no row")
+    for kind in kinds(subject):
+        if shard is not None and shard_of(subject, kind) != shard:
+            continue
+        if readings(kind) != committed:
+            problems.append(f"{kind} moves {clause_name}")
+    if shard in (None, 0):
+        module, record = subject_of(subject)
+        with reduced(record) as cheap:
+            problems.extend(
+                property_failures.decides_both_ways(
+                    module, cheap, witness_frames(argument), family, clause_name
+                )
+            )
+    return problems
+
+
 #: Each reason a pair can carry in :data:`REASONS`, as ``code`` or ``code: argument``, and the
 #: function that verifies it.
-REASON_CHECKS = {
+REASON_CHECKS: dict[str, Callable[..., list[str]]] = {
     "fixed at size": fixed_at_size,
     "same module as": same_module,
     "implied by": implied_by,
     "unmoved and bound by": unmoved,
+    "unperturbed input": unperturbed_input,
 }
+
+#: The reasons that read every kind of their subject, so they run once per shard of it.
+SHARDED_REASONS = frozenset({"implied by", "unperturbed input"})
 
 
 def candidates_at_no_loss(subject: str) -> tuple[int, int, list[tuple[Any, ...]]]:
@@ -1107,14 +1246,12 @@ def _by_subject() -> list[Any]:
     return [case for subject in SUBJECTS for case in _by_kind(subject)]
 
 
-@pytest.mark.parametrize(("subject", "kind"), _subject_kinds())
 def test_the_rules_agree_with_the_study_on_each_perturbation(subject: str, kind: str) -> None:
     """F10: a rule missing a conjunct, or reading a moved threshold, disagrees somewhere."""
     judged = judge(subject, kind)
     assert judged.wrong.empty, judged.wrong.to_string()
 
 
-@pytest.mark.parametrize(("subject", "shard"), _subject_shards())
 def test_the_rules_agree_with_the_study_on_each_extra_column(subject: str, shard: int) -> None:
     """L10: a scaling, a shift and a floor of each extra column in each cell, such as a count.
 
@@ -1127,7 +1264,6 @@ def test_the_rules_agree_with_the_study_on_each_extra_column(subject: str, shard
     assert disagreeing == {}
 
 
-@pytest.mark.parametrize("subject", _by_subject())
 def test_the_perturbations_reach_a_threshold(subject: str) -> None:
     """A perturbation set that moved no verdict of a subject would test no clause of it."""
     if subject_rows(subject).empty:
@@ -1140,7 +1276,6 @@ def test_the_perturbations_reach_a_threshold(subject: str) -> None:
     assert any(judge(subject, kind).moved for kind in KINDS if kind != "none")
 
 
-@pytest.mark.parametrize("subject", _by_subject())
 def test_each_clause_a_subject_uses_has_its_own_binding_witness(subject: str) -> None:
     """Rev 3 section 8, per subject: a witness of the subject, or a verified reason."""
     if subject_rows(subject).empty:
@@ -1150,7 +1285,6 @@ def test_each_clause_a_subject_uses_has_its_own_binding_witness(subject: str) ->
     assert sorted(used - covered) == [], "unbound clauses: no witness of this subject"
 
 
-@pytest.mark.parametrize("subject", _by_subject())
 def test_each_candidate_at_no_loss_reproduces_the_complete_case(subject: str) -> None:
     """F18 for every statistic type: at ``k = 0`` each candidate is the complete case."""
     read, accountable, wrong = candidates_at_no_loss(subject)
@@ -1179,15 +1313,16 @@ def _witness_group(row: tuple[str, ...]) -> str:
 
 
 def _reasons() -> list[Any]:
-    # A reason judges ``none`` on the group that judges ``none``.  An ``implied by`` reason
-    # reads a sweep of kinds besides, and each shard of its subject reads the kinds it judges.
+    # A reason judges ``none`` on the group that judges ``none``.  An ``implied by`` or an
+    # ``unperturbed input`` reason reads more kinds, and each shard of its subject reads the
+    # kinds it judges.
     rows = _table(REASONS, REASON_COLUMNS)
     if rows is None:
         return [pytest.param(None, None)]
     cases: list[Any] = []
     for row in rows:
         subject = row[0]
-        if row[3].partition(": ")[0] == "implied by":
+        if row[3].partition(": ")[0] in SHARDED_REASONS:
             for shard in range(shards(subject)):
                 cases.extend(_param(row, shard, group=group_name(subject, shard)))
         else:
@@ -1195,11 +1330,6 @@ def _reasons() -> list[Any]:
     return cases
 
 
-@pytest.mark.parametrize(
-    "witness",
-    _witnesses(),
-    ids=lambda witness: "missing" if witness is None else "/".join(witness[:3]),
-)
 def test_each_binding_witness_decides_its_clause(witness: tuple[str, ...] | None) -> None:
     """The witness makes the clause decide a verdict alone, and the study agrees there."""
     assert witness is not None, f"{BINDINGS} does not exist"
@@ -1209,22 +1339,11 @@ def test_each_binding_witness_decides_its_clause(witness: tuple[str, ...] | None
     assert judged.wrong.empty, judged.wrong.to_string()
 
 
-@pytest.mark.parametrize(
-    ("reason", "shard"),
-    _reasons(),
-    ids=lambda value: (
-        "/".join(value[:3])
-        if isinstance(value, tuple)
-        else f"shard{value}"
-        if isinstance(value, int)
-        else "all"
-    ),
-)
 def test_each_stated_reason_holds(reason: tuple[str, ...] | None, shard: int | None) -> None:
     """A pair without a witness of its subject carries a reason, and the reason is checked.
 
-    An ``implied by`` reason runs once per shard of its subject, each case reading the sweep
-    kinds of its shard, so that the shards read every kind between them.
+    An ``implied by`` or ``unperturbed input`` reason runs once per shard of its subject, each
+    case reading the kinds of its shard, so that the shards read every kind between them.
     """
     assert reason is not None, f"{REASONS} does not exist"
     subject, family, clause, why = reason
@@ -1232,8 +1351,59 @@ def test_each_stated_reason_holds(reason: tuple[str, ...] | None, shard: int | N
     assert (family, clause) not in judge(subject, "none").decisive
     if code == "implied by":
         assert implied_by(subject, family, clause, argument, shard=shard) == []
+    elif code == "unperturbed input":
+        assert unperturbed_input(subject, family, clause, argument, shard=shard) == []
     else:
         assert REASON_CHECKS[code](subject, family, clause, argument) == []
+
+
+def _reason_id(value: Any) -> str:
+    if isinstance(value, tuple):
+        return "/".join(value[:3])
+    return f"shard{value}" if isinstance(value, int) else "all"
+
+
+#: Each parametrized test's argument names, its cases and its ``ids``. The cases are built by
+#: :func:`pytest_generate_tests` when pytest collects this file, and not when another module
+#: imports it: they read the committed rows of every subject (:func:`kind_count`), which took
+#: about 190 MB, and fast-tier tests import this module for its helpers.
+CASES: dict[str, tuple[tuple[str, ...], Callable[[], list[Any]], Any]] = {
+    "test_the_rules_agree_with_the_study_on_each_perturbation": (
+        ("subject", "kind"),
+        _subject_kinds,
+        None,
+    ),
+    "test_the_rules_agree_with_the_study_on_each_extra_column": (
+        ("subject", "shard"),
+        _subject_shards,
+        None,
+    ),
+    "test_the_perturbations_reach_a_threshold": (("subject",), _by_subject, None),
+    "test_each_clause_a_subject_uses_has_its_own_binding_witness": (
+        ("subject",),
+        _by_subject,
+        None,
+    ),
+    "test_each_candidate_at_no_loss_reproduces_the_complete_case": (
+        ("subject",),
+        _by_subject,
+        None,
+    ),
+    "test_each_binding_witness_decides_its_clause": (
+        ("witness",),
+        _witnesses,
+        lambda witness: "missing" if witness is None else "/".join(witness[:3]),
+    ),
+    "test_each_stated_reason_holds": (("reason", "shard"), _reasons, _reason_id),
+}
+
+
+def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
+    """Parametrize each test of :data:`CASES` with its cases."""
+    case = CASES.get(metafunc.function.__name__)
+    if case is not None:
+        names, cases, ids = case
+        metafunc.parametrize(names if len(names) > 1 else names[0], cases(), ids=ids)
 
 
 def test_an_unmoved_reason_fails_where_a_kind_moves_the_cell() -> None:
@@ -1249,6 +1419,41 @@ def test_an_unmoved_reason_fails_where_a_kind_moves_the_cell() -> None:
         "gap-disabled helper misses the C clause",
     )
     assert any(problem.endswith("moves C__n_20000") for problem in problems), problems
+
+
+def test_an_unperturbed_reason_fails_where_a_kind_moves_the_clause(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Mutation control of :func:`unperturbed_input`'s committed-rows half (r4 review m2).
+
+    On the synthetic ``longitudinal_sdr_properties`` rows, ``coverage/0.5`` moves the
+    coverage clause of ``interval_calibration`` and leaves the bias clause of
+    ``root_n_and_efficiency`` where it was. The kinds are cut to that one and the frames'
+    check is stubbed, so the case reads only the readings ``judge`` stores.
+    """
+    subject = "tests.studies.longitudinal_sdr_properties"
+    witness = "tests.example:frames"
+    moved = ("interval_calibration", "coverage in calibration band")
+    kept = ("root_n_and_efficiency", "bias equivalent")
+    table = tmp_path / REASONS.name
+    pd.DataFrame(
+        [[subject, *pair, f"unperturbed input: {witness}"] for pair in (moved, kept)],
+        columns=list(REASON_COLUMNS),
+    ).to_csv(table, index=False)
+    monkeypatch.setattr(sys.modules[__name__], "REASONS", table)
+    monkeypatch.setattr(sys.modules[__name__], "kinds", lambda name: ("coverage/0.5",))
+    monkeypatch.setattr(sys.modules[__name__], "witness_frames", lambda argument: [])
+    monkeypatch.setattr(property_failures, "decides_both_ways", lambda *arguments: [])
+    for cached in (judge, _reasons_of, _implied_reasons):
+        cached.cache_clear()
+    try:
+        assert unperturbed_input(subject, *moved, witness) == [f"coverage/0.5 moves {moved[1]}"]
+        assert unperturbed_input(subject, *kept, witness) == []
+        with pytest.raises(ValueError, match="is not a reason"):
+            unperturbed_input(subject, "power", "rejection floor", witness)
+    finally:
+        for cached in (judge, _reasons_of, _implied_reasons):
+            cached.cache_clear()
 
 
 # ---- the binding search ------------------------------------------------------------------------

@@ -583,6 +583,7 @@ ASSESSMENT_CAPABILITIES: tuple[AssessmentCapability, ...] = (
         cost="moderate",
         interpretation="estimate stability across declared mechanism bounds",
         requires_replay="retarget_cached_nuisances",
+        methods=POINT_METHODS_WITH_IPTW,
     ),
     _capability(
         "refute",
@@ -593,6 +594,9 @@ ASSESSMENT_CAPABILITIES: tuple[AssessmentCapability, ...] = (
         cost="expensive",
         accepts_random_state=True,
         interpretation="behavior under placebo, noise, and subsampling perturbations",
+        # AdaptiveIPTW refits through its estimator (X82 part I), and the request gate
+        # reads ``refute_refusal``, so a test the call refuses is refused by name.
+        methods=POINT_METHODS_WITH_IPTW,
         requires_replay="refit_nuisances",
     ),
     _capability(
@@ -1419,22 +1423,6 @@ def assessment_capabilities(result: Any) -> tuple[AssessmentCapability, ...]:
                 else row
                 for row in rows
             )
-    if family == "point" and _method(result) == "adaptive_iptw":
-        # AdaptiveIPTW retargets no cached propensity, so this row carries the record the
-        # operation function raises.
-        from .estimators.iptw import OPERATION_REFUSALS
-
-        rows = tuple(
-            replace(
-                row,
-                available=False,
-                status=AssessmentStatus.UNAVAILABLE,
-                refusal=OPERATION_REFUSALS[row.operation],
-            )
-            if row.operation == "truncation_curve"
-            else row
-            for row in rows
-        )
     estimator = getattr(result.config, "estimator", "tmle") if family == "longitudinal" else None
     if estimator in ("sdr", "ipsi", "gcomp", "ipw", "parametric_gformula"):
         # An SDR, IPSI or baseline fit has no fluctuation, so no node solves a score
@@ -1562,7 +1550,9 @@ def assessment_capabilities(result: Any) -> tuple[AssessmentCapability, ...]:
         # estimator.refit(), whose configuration preflight controls refit_nuisances.
         # The ordinary reduction uses its fitted bounds; missing-outcome reductions
         # receive the swept bounds because those define two regression targets.
-        # `truncation_refusal` asks the reduction settings that step reads.
+        # `truncation_refusal` asks the reduction settings that step reads.  An
+        # AdaptiveIPTW curve refits each key's reduced regression in every targeting round
+        # at every bound, so it is priced the same way.
         #
         # Declared here rather than as a second registry row because a family may declare
         # each operation once, and the cost is a fact about the fitted result rather than
@@ -3986,6 +3976,48 @@ class DiagnosticsFacade(_CapabilityFacade):
             return replace(report, warned=warned)
 
         return _cached(self._result, "diagnostics.influence", (), {}, compute)
+
+    def tuning(self) -> tuple[Any, ...]:
+        """The record of each data-tuned cap the fit resolved (X75 plan 2.1, Diagnostics).
+
+        A direct call only, as :meth:`influence` is: the operation is not part of
+        :meth:`run_all` or the assessment battery.  The fit already warns with
+        :class:`~cleverly.exceptions.TuningEdgeWarning` when a map sits near condition A3
+        or A4.
+
+        Returns
+        -------
+        tuple of TuningRecord
+            One :class:`~cleverly.interventions.tuning.TuningRecord` per tuned map: the map
+            at :math:`\\theta_n` of a population target, and each fold's map of a
+            fold-average target, in the order of the declared policies, nodes and
+            components.
+
+        Raises
+        ------
+        CapabilityError
+            ``invalid_declaration`` when the fit resolved no data-tuned cap.
+        """
+        records: tuple[Any, ...] = ()
+        if _family(self._result) == "longitudinal":
+            plans = getattr(self._result.replay_recipe, "plans", None) or ()
+            records = tuple(
+                record
+                for plan in plans
+                for tuning in getattr(plan, "tuning", ())
+                for record in tuning.records
+            )
+        else:
+            nuisance = getattr(self._result, "nuisance", None)
+            policies = getattr(nuisance, "policies", None)
+            records = tuple(getattr(policies, "tuning", ()))
+        if not records:
+            raise CapabilityError(
+                "the fit resolved no data-tuned cap, so it has no tuning record",
+                reason=RefusalReason.INVALID_DECLARATION,
+                alternative="Declare a policy whose cap is DoseQuantile or SupportBoundary.",
+            )
+        return records
 
     def score_equations(self, *, tolerance: float | None = None) -> Any:
         """Whether targeting solved the score equations this fit relies on.
@@ -6562,6 +6594,9 @@ class SensitivityFacade(_CapabilityFacade):
                 deterministic=False,
                 cost="expensive",
                 interpretation="estimate movement under a simulated common cause",
+                # AdaptiveIPTW declares the replay (``simulated_confounding_replay``), and
+                # the call's own rules refuse what it cannot replay.
+                methods=POINT_METHODS_WITH_IPTW if family == "point" else None,
                 available=simulated_refusal is None,
                 status=(
                     AssessmentStatus.PASSED
@@ -6856,7 +6891,8 @@ class SensitivityFacade(_CapabilityFacade):
         ``covariates``.  A fit with one covariate reads ``unavailable``, because the refit
         cannot drop the only covariate and no other value exists.  On a fit with two or
         more, the bare row keeps its declared ``covariates`` argument, and a request that
-        names every covariate reads ``unavailable``.
+        names every covariate reads ``unavailable``.  A named ``estimand`` reaches the
+        predicate too, which refuses a strata covariate on a learned-rule stratum value.
         """
         from .sensitivity.omitted_variable import _benchmark_covariates, benchmark_refusal
 
@@ -6864,7 +6900,9 @@ class SensitivityFacade(_CapabilityFacade):
             capability,
             "covariates",
             arguments.get("covariates"),
-            lambda covariates: benchmark_refusal(self._result, covariates),
+            lambda covariates: benchmark_refusal(
+                self._result, covariates, arguments.get("estimand")
+            ),
             tuple((name,) for name in _benchmark_covariates(self._result.data)),
         )
 
@@ -7301,12 +7339,14 @@ class SensitivityFacade(_CapabilityFacade):
             # The omitted-variable rows read the request, which can lift their refusal, and the
             # benchmark row reads its covariates, which a projection fit refuses or runs by
             # whether the declared basis reads them.
-            self._require(
-                operation,
-                kwargs
-                if operation in self._CONSISTENT_MECHANISM_OPERATIONS or operation == "benchmark"
-                else None,
-            )
+            request: Mapping[str, Any] | None = None
+            if operation in self._CONSISTENT_MECHANISM_OPERATIONS:
+                request = kwargs
+            elif operation == "benchmark":
+                # The row reads the covariates however they are passed: a positional one is
+                # benchmark's first argument after the result.
+                request = {"covariates": args[0], **kwargs} if args else kwargs
+            self._require(operation, request)
 
     def _with_default_parameter(
         self, operation: str, args: tuple[Any, ...], kwargs: dict[str, Any]

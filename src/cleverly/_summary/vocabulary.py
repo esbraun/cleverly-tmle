@@ -483,6 +483,7 @@ SUPPORT_QUALIFIERS: Final[Mapping[str, str]] = MappingProxyType(
         "known_mechanism": "a known treatment mechanism",
         "tilted_mechanism": "a known treatment mechanism read in the weighted sample",
         "unequal_clusters": "clusters of unequal size",
+        "unmeasured_truncation": "fixed treatment bounds narrower than the measured ones",
         "known_regimes": "the fixed rules reported beside the learned rule",
         "known_stochastic_regimes": "a random treatment plan reported beside the learned rule",
         "natural_course": "current practice (the observed treatment) beside the learned rule",
@@ -4182,6 +4183,7 @@ T4_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "learned_rule_reading": "note",
         "learned_rule_bound": "note",
         "optimal_rule_reading": "note",
+        "uniform_benchmark": "note",
         "optimal_rule_bound": "note",
         "observation_reads": "note",
         "bounded_rows": "note",
@@ -4417,6 +4419,23 @@ T4_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "The bound keeps the rules the fit learned fixed, so it reads confounding of the "
             "value of those fixed rules, not of the procedure that learned them."
         ),
+        "rule_limits": (
+            "Each one-sided limit adds the sampling uncertainty of the estimate and of the "
+            "bias to its end of the range."
+        ),
+        "rule_limits_fold": (
+            "The bias the limits read for the learned rules scores each fold's rule only on "
+            "the rows that rule was not learned from."
+        ),
+        "optimal_rule_limits_exact": (
+            "The limit on the side the best rule's value pushes reads the same largest bias "
+            "as the range, read exactly from the known treatment probabilities."
+        ),
+        "optimal_rule_limits_majorant": (
+            "The limit on the side the best rule's value pushes reads a doubly robust upper "
+            "bound on the largest bias of the range, because that largest bias has no "
+            "standard error when the treatment probabilities are estimated."
+        ),
         "optimal_rule_reading": (
             "Each cell learns the rule again from its altered data, so it reads confounding "
             "of the value of the best rule, and the rule itself moves with the confounding."
@@ -4475,18 +4494,24 @@ T4_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "assume_consistent_mechanism=True the bound is a point bound, and no cited "
             "source gives its standard error. {alternative}"
         ),
-        "limits_withheld_learned_rule": (
-            "No one-sided limits or limit robustness value: the bound of a learned rule's "
-            "value is a point bound, because the estimate of the average squared weight "
-            "applies each fold's rule to rows that rule was learned on, and no standard "
-            "error is derived for that. {alternative}"
+        "limits_withheld_fold_norm": (
+            "No one-sided limits or limit robustness value: in at least one fold too few "
+            "held-out rows carry the bias scale the learned-rule limits read (the rows where "
+            "the rule differs from the comparator, or for a value the fold's rows in its "
+            "population), so that scale has no usable standard error. Both limits are "
+            "withheld as a pair. {alternative}"
         ),
-        "limits_withheld_optimal_rule": (
-            "No one-sided limits or limit robustness value: the bound of the value of the "
-            "best rule is a point bound. The side the best rule's value pushes reads the "
-            "average of the largest inverse treatment probability over arms, a maximum with "
-            "no derived standard error, and the other side is the point bound of the learned "
-            "rules' value. "
+        "limits_withheld_fold_precision": (
+            "No one-sided limits or limit robustness value: in at least one fold the "
+            "estimate of the bias scale the learned-rule limits read is too close to zero, "
+            "given its sampling error, for the square root the limits take. Both limits are "
+            "withheld as a pair. {alternative}"
+        ),
+        "limits_withheld_fold_mechanism": (
+            "No one-sided limits or limit robustness value: in at least one fold the "
+            "estimate of the bias scale the learned-rule limits read lies well below zero, "
+            "further than sampling error usually reaches. That points to a treatment model "
+            "the limits' derivation does not cover. Both limits are withheld as a pair. "
             "{alternative}"
         ),
         "limits_withheld_jackknife": (
@@ -4501,6 +4526,15 @@ T4_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
         "limits_descriptive": (
             "No validation study licenses the {what} for this kind of fit, so read it as "
             "descriptive."
+        ),
+        "uniform_benchmark": (
+            "The value of the best rule has a bound that holds for every rule, so this "
+            "treatment-side strength is the largest gain that leaving out {covariates} gives "
+            "over every rule of the remaining variables. No single rule defines the alignment, "
+            "so rho is one, the worst case. Error in the fitted mechanisms raises this maximum, "
+            "so in a finite sample even a covariate unrelated to treatment gets a positive "
+            "gain. The estimate without them is the value of the best rule learned without "
+            "them, over the default sieve of the remaining modifiers for an EP rule."
         ),
         "joint_strength": (
             "Here the treatment-side strength measures how much the left-out variables add "

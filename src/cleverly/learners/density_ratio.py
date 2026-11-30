@@ -46,7 +46,9 @@ from ..data.validate import atom_block
 from ..exceptions import DataError
 from ..utils.parallel import map_parallel
 from ._fitting import fit_learner, predict_mean
+from ._keeping import held_out
 from .crossfit import Folds
+from .library import ratio_library
 from .screeners import learner_for_rows
 
 __all__ = ["classifier_ratio", "omits_policy_steps"]
@@ -94,6 +96,8 @@ def classifier_ratio(
     atoms: Sequence[float] = (),
     assigned_by_fold: Sequence[Sequence[tuple[float, FloatArray]]] | None = None,
     steps: PolicySteps | None = None,
+    dose_columns: tuple[int, ...] = (),
+    atom_columns: tuple[tuple[int, ...], ...] = (),
 ) -> list[FloatArray]:
     """Cross-fit :math:`\\hat r = \\hat u / (1 - \\hat u)` and evaluate it at given doses.
 
@@ -147,18 +151,39 @@ def classifier_ratio(
         an atom indicator, is dropped from that fold's design and its predictions.  A
         learner with ``policy_steps = "omit"`` receives ``[a, atom indicators, H]`` as with
         ``steps=None``.  A vector design takes no ``steps``.
+    dose_columns : tuple of int
+        Positions of the continuous dose components in the block ``observed`` gives, passed
+        by a continuous, vector or mixed node.  With them the package default classifier
+        (a :class:`~cleverly.learners.SuperLearner` whose ``library`` is ``None``) gains the
+        dose candidates of :func:`~cleverly.learners.library.ratio_library`.  Empty, as on a
+        categorical treatment, the learner is used as given.
+    atom_columns : tuple of tuple of int
+        For each dose column, the positions of its atom indicators.  A dose of one column
+        reads them from ``atoms``.
 
     Returns
     -------
     list of ndarray
         One ``(n,)`` ratio per entry of ``evaluate_at``, each row predicted by the fold that
         held the row's unit out.
+
+    Warns
+    -----
+    UserWarning
+        When a fitted :class:`~cleverly.learners.SuperLearner` inside the classifier received
+        no unit codes, as behind a wrapper whose ``fit`` does not name ``groups``, or when the
+        classifier or a candidate of its own library cross-validates internally and its ``fit``
+        takes no ``groups``: those folds split a unit's observed and policy copies.
     """
     h = np.asarray(covariates, dtype=float)
     if h.ndim == 1:
         h = h.reshape(-1, 1)
     n = h.shape[0]
     declared = tuple(float(atom) for atom in atoms)
+    if dose_columns == (0,) and not atom_columns and declared:
+        atom_columns = (tuple(range(1, 1 + len(declared))),)
+    learner = ratio_library(learner, dose_columns, atom_columns)
+    _warn_ungrouped_cv(learner)
     raw = _treatment_block(observed, n, None, "observed")
     width = raw.shape[1]
     if steps is not None and omits_policy_steps(learner):
@@ -211,6 +236,7 @@ def classifier_ratio(
         # stacked design, and every treatment column.
         screened = learner_for_rows(learner, keep, design.shape[1], covariates_last=True)
         model = fit_learner(screened, design, target, weight, groups=unit, warn_unweighted=False)
+        _warn_ungrouped_ensemble(model)
         return _Fitted(model, fold, keep, retained)
 
     def ratio_at(fitted: _Fitted, rows: IntArray) -> list[FloatArray]:
@@ -229,13 +255,17 @@ def classifier_ratio(
     results = [np.zeros(n) for _ in requests]
     if folds.is_single:
         everyone = np.arange(n, dtype=np.int64)
-        for target, values in zip(results, ratio_at(fit_on(everyone, 0), everyone), strict=True):
+        with held_out(0, folds):
+            fitted = fit_on(everyone, 0)
+        for target, values in zip(results, ratio_at(fitted, everyone), strict=True):
             target[:] = values
         return results
 
     def run_fold(fold: int, train: IntArray, test: IntArray) -> tuple[IntArray, list[FloatArray]]:
         stacked = blocks if fold_blocks is None else fold_blocks[fold]
-        return test, ratio_at(fit_on(train, fold, stacked), test)
+        with held_out(fold, folds):
+            fitted = fit_on(train, fold, stacked)
+        return test, ratio_at(fitted, test)
 
     for test, parts in map_parallel(
         run_fold,
@@ -288,6 +318,7 @@ def plan_classifier_ratio(
     groups: IntArray | None = None,
     seed_fixed: bool = True,
     nominal_folds: int | None = None,
+    dose_columns: tuple[int, ...] = (),
 ) -> Any:
     """The fits one :func:`classifier_ratio` call makes, counted without fitting.
 
@@ -310,6 +341,9 @@ def plan_classifier_ratio(
         As :func:`cleverly._planned_fits.count_learner`.
     nominal_folds : int or None
         Count this many fits at the learner's nominal counts in place of ``folds``.
+    dose_columns : tuple of int
+        As :func:`classifier_ratio`: the continuous dose columns, which give the package
+        default its dose candidates (:func:`~cleverly.learners.library.ratio_library`).
 
     Returns
     -------
@@ -318,6 +352,8 @@ def plan_classifier_ratio(
     """
     from .._planned_fits import Count, count_learner, count_nominal, needs_target
     from ._fitting import accepts_groups
+
+    learner = ratio_library(learner, dose_columns)
 
     if nominal_folds is not None:
         return count_nominal(learner, np.array([0.0, 1.0]), nominal_folds, task="classification")
@@ -334,6 +370,91 @@ def plan_classifier_ratio(
         unit = np.concatenate([units[keep], units[keep]]) if routed else None
         out.add(count_learner(learner, target, groups=unit, seed_fixed=seed_fixed))
     return out
+
+
+def _super_learners(model: Any, depth: int = 0) -> list[Any]:
+    """Every fitted :class:`~cleverly.learners.SuperLearner` reachable from ``model``.
+
+    The walk reads a pipeline's steps, a Super Learner's fitted candidates and one-vs-rest
+    members, and the estimator-valued attributes (also inside lists, tuples and dicts) of any
+    other wrapper, to a depth of six.  An ensemble held by an object that is not a
+    scikit-learn estimator, or deeper, is not read.
+    """
+    from sklearn.base import BaseEstimator
+    from sklearn.pipeline import Pipeline
+
+    from .super_learner import SuperLearner
+
+    if depth > 6:
+        return []
+    if isinstance(model, SuperLearner):
+        found = [model]
+        inner = [*getattr(model, "fitted_learners_", []), *getattr(model, "one_vs_rest_", [])]
+        for member in inner:
+            found.extend(_super_learners(member, depth + 1))
+        return found
+    if isinstance(model, Pipeline):
+        return [sl for _, step in model.steps for sl in _super_learners(step, depth + 1)]
+    if not isinstance(model, BaseEstimator):
+        return []
+    found = []
+    for value in vars(model).values():
+        if isinstance(value, dict):
+            value = list(value.values())
+        values = value if isinstance(value, (list, tuple)) else [value]
+        for item in values:
+            if isinstance(item, BaseEstimator):
+                found.extend(_super_learners(item, depth + 1))
+    return found
+
+
+def _warn_ungrouped_ensemble(model: Any) -> None:
+    """Warn when a fitted classifier holds a Super Learner that received no unit codes.
+
+    The estimand and the estimator are unchanged: the split folds score the ensemble's candidates
+    on rows correlated with their training rows, which is the learner's quality, not the method's.
+    """
+    from .._warnings import warn
+
+    # A wrapper's unfitted template carries no fitted state and is not read.
+    fitted = [sl for sl in _super_learners(model) if hasattr(sl, "task_")]
+    if any(not getattr(sl, "grouped_", False) for sl in fitted):
+        warn(
+            "a Super Learner inside the ratio classifier was fitted without unit groups, so its "
+            "inner folds split a unit's observed and policy copies; pass a learner whose fit "
+            "names `groups` and forwards them (a `*args, **kwargs` wrapper hides them)",
+            UserWarning,
+            stacklevel=3,
+        )
+
+
+def _warn_ungrouped_cv(learner: Learner) -> None:
+    """Warn when the classifier, or a candidate of a Super Learner's own library, cross-validates
+    internally and takes no groups.  The package default library (``library=None``) is not
+    read: on a dose route :func:`~cleverly.learners.library.ratio_library` groups its lasso."""
+    from sklearn.pipeline import Pipeline
+
+    from .._planned_fits import internal_cv
+    from .._warnings import warn
+    from ._fitting import accepts_groups
+    from .screeners import ScreenedLearner
+    from .super_learner import SuperLearner
+
+    while isinstance(learner, (Pipeline, ScreenedLearner)):
+        learner = learner.steps[-1][1] if isinstance(learner, Pipeline) else learner.learner
+    if isinstance(learner, SuperLearner):
+        library = learner.library if isinstance(learner.library, (list, tuple)) else []
+        for _, candidate in library:
+            _warn_ungrouped_cv(candidate)
+        return
+    if internal_cv(learner) is not None and not accepts_groups(learner):
+        warn(
+            f"{type(learner).__name__} cross-validates internally and its fit takes no "
+            "`groups`, so its inner folds split a unit's observed and policy copies on the "
+            "stacked ratio design",
+            UserWarning,
+            stacklevel=3,
+        )
 
 
 def _with_atoms(block: FloatArray, atoms: tuple[float, ...]) -> FloatArray:

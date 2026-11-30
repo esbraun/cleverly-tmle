@@ -29,11 +29,11 @@ from pathlib import Path
 from typing import Any, Final, Literal
 
 from ._inference_status import (
-    ADAPTIVE_MEASURED_CLUSTERS,
     FEW_CLUSTER_THRESHOLD,
     STATUS_RECORDS,
     cluster_interval_floor,
     longitudinal_floor_family,
+    measured_truncation,
     point_floor_family,
     supplies_inference,
 )
@@ -46,11 +46,11 @@ from .data.known_mechanism import (
 
 __all__ = [
     "ADAPTIVE_IN_SAMPLE_REASON",
-    "ADAPTIVE_MEASURED",
-    "ADAPTIVE_MEASURED_CLUSTERS",
     "ADAPTIVE_NUISANCE",
     "ADAPTIVE_UNMEASURED_REASON",
     "DEFAULT_BAND_OPTION",
+    "IN_SAMPLE_ADAPTIVE",
+    "IN_SAMPLE_ADAPTIVE_REASON",
     "KEY_AXES",
     "LEARNER_FAMILY_MARKER",
     "RECORD_ENVIRONMENT_VARIABLE",
@@ -59,6 +59,7 @@ __all__ = [
     "T_BAND_OPTION",
     "UNCLASSIFIED",
     "UNMEASURED_BAND_OPTION",
+    "UNMEASURED_TRUNCATION",
     "BandOption",
     "BandShape",
     "Classification",
@@ -78,10 +79,13 @@ __all__ = [
     "classify_structural_fit",
     "combine_support",
     "default_library_learner",
-    "density_learner_signature",
+    "density_bins_reading",
+    "density_learner_kind",
+    "donsker",
     "in_sample_learned_rule_learners",
     "learner_family",
     "longitudinal_key",
+    "nuisance_class",
     "nuisance_family",
     "point_key",
     "record_fit",
@@ -369,9 +373,10 @@ class SupportKey:
         by role and 1-based node ``t`` and never by column name, and ``tilted_mechanism`` when
         a declared node is read in the weighted sample. A clustered key on the ``t`` tier adds
         ``adaptive_nuisance`` when a nuisance learner the fit uses is data-adaptive
-        (:func:`adaptive_nuisance`), and with it ``adaptive_nuisance_measured`` inside the
-        ground ``few-cluster-adaptive-learners`` measured (:data:`ADAPTIVE_MEASURED`); a row
-        that does not declare either still covers the fit (:data:`SOFT_QUALIFIERS`).
+        (:func:`adaptive_nuisance`). An in-sample key adds ``in_sample_adaptive`` when a
+        nuisance learner the fit uses is outside the Donsker classes (:func:`donsker`;
+        :data:`IN_SAMPLE_ADAPTIVE`). A row that does not declare either still covers the fit
+        (:data:`SOFT_QUALIFIERS`).
     options : tuple of tuple
         Sorted ``(name, value)`` pairs of the options that change the estimator's arithmetic. A
         point key holds the ``stopping`` rule, whether the fit declares ``outcome_by_arm=True``, the
@@ -380,15 +385,16 @@ class SupportKey:
         the ``step_bound`` (``"none"``, ``"search"`` or ``"fixed"``) and the reported
         ``iterate``; under ``stopping="relative"`` those two read ``"none"`` and ``"last"``,
         because the walk then stops only at a solved score equation. A point key on the policy
-        axis holds the policy density ``ratio``, and ``tuned_cap`` when a policy has a cap tuned
-        on the data. A longitudinal key holds the inverse-probability ``normalization``, the
-        policy density ``ratio``, the ``survival_model``, the hazard ``targeting`` algorithm,
-        the ``isotonic`` projection, whether the fit declares ``node_bounds``, the
+        axis holds the policy density ``ratio``, ``tuned_cap`` when a policy has a cap tuned
+        on the data, and ``fitted_policy`` when a policy is fitted on each fold. A
+        longitudinal key holds the inverse-probability ``normalization``, the policy density
+        ``ratio``, the ``survival_model``, the hazard ``targeting`` algorithm, the
+        ``isotonic`` projection, whether the fit declares ``node_bounds``, the
         ``hazard_pooling``, whether it declares a ``ratio_trim``, whether the data declare a
-        ``markov_order``, whether a regimen has a ``tuned_cap``, the ``stopping``,
-        ``step_bound`` and ``iterate`` of a point key, and ``later_covariates``: whether a
-        hazard fit (``survival_model="hazard"``) has a covariate block at a node after the
-        first. No key holds the band's
+        ``markov_order``, whether a regimen has a ``tuned_cap`` or a ``fitted_policy``, the
+        ``stopping``, ``step_bound`` and ``iterate`` of a point key, and
+        ``later_covariates``: whether a hazard fit (``survival_model="hazard"``) has a
+        covariate block at a node after the first. No key holds the band's
         ``multiplier_kind`` or ``band_scale``: pointwise inference never reads them, so they
         are checked against the row's ``band_options`` by :func:`band_support` alone.
     """
@@ -514,6 +520,7 @@ def floor_family(key: SupportKey) -> str | None:
             repeated=repeated,
             known_mechanism="known_mechanism" in key.qualifiers,
             foldwise=dict(key.options).get("reduced_crossfit") == "foldwise",
+            truncation_measured=UNMEASURED_TRUNCATION not in key.qualifiers,
         )
     return longitudinal_floor_family(
         key.engine[0] if key.engine else "",
@@ -597,14 +604,22 @@ LEARNER_FAMILY_MARKER: Final[str] = "cleverly_learner_family"
 DENSITY_MARKER: Final[str] = "cleverly_density"
 
 
-def density_learner_family(learner: Any) -> Literal["known", "parametric", "adaptive"]:
+def density_learner_family(learner: Any) -> Literal["known", "donsker", "adaptive"]:
     """The family of the treatment learner of an in-sample density-route policy fit.
 
-    ``"known"`` when the learner's class declares :data:`DENSITY_MARKER` as ``"known"``: it
-    returns the exact conditional density, as the oracle learners of the shift studies do,
-    and a user who passes the true density may declare it the same way. Otherwise the
-    :func:`learner_family` of the learner, ``"parametric"`` or ``"adaptive"``. The default
-    learner (``None``) is ``"adaptive"``.
+    The in-sample interval of the density route reads the fitted density ratio, so it needs the
+    density estimator in a Donsker class. ``"known"`` when the learner returns the law's exact
+    density (its class declares :data:`DENSITY_MARKER` or :data:`LEARNER_FAMILY_MARKER` as
+    ``"known"``), as the oracle learners of the shift studies do; ``"donsker"`` for a learned
+    density that :func:`donsker` accepts, a parametric model among them; ``"adaptive"`` for any
+    other learner, the default (``None``) included. A learned Donsker density is covered under
+    the product-rate condition. Its standard error is conservative, not merely valid, only when
+    it is a parametric maximum-likelihood fit and the outcome regression is misspecified: the
+    influence function is then the efficient curve minus its projection on the treatment
+    model's tangent space. A penalized or tuned density with a misspecified outcome regression
+    leaves a first-order product term. The rows of the exact-density studies declare
+    ``"known"`` and the learned-density rows ``"donsker"``, so each covers what its study
+    measured: knowing the density and estimating it are different fits.
 
     Parameters
     ----------
@@ -614,23 +629,22 @@ def density_learner_family(learner: Any) -> Literal["known", "parametric", "adap
     Returns
     -------
     str
-        ``"known"``, ``"parametric"`` or ``"adaptive"``.
+        ``"known"``, ``"donsker"`` or ``"adaptive"``.
     """
-    if learner is not None and getattr(type(learner), DENSITY_MARKER, None) == "known":
+    reading = nuisance_class(learner)
+    if reading == "known":
         return "known"
-    return learner_family(learner)
+    return "donsker" if reading != "adaptive" else "adaptive"
 
 
-def density_learner_signature(learner: Any) -> str:
-    """The class and settings of the treatment learner of a cross-fitted density-route policy fit.
+def density_learner_kind(learner: Any) -> Literal["known", "learned"]:
+    """The treatment learner of a cross-fitted density-route policy fit: known or learned.
 
-    A learned density's ratio error moves the interval of a policy fit, and how much depends on
-    the learner's settings as well as its class: a cross-fitted default booster reports an SE
-    several times the spread that the regularized booster of ``point-shift-learned-density``
-    reports correctly (X121). The signature is the learner's qualified class name and every
-    constructor parameter except ``random_state``, so a row of one measured learner covers only
-    fits with exactly those settings. The default learner (``None``) reads ``"default"`` and a
-    learner whose class declares :data:`DENSITY_MARKER` as ``"known"`` reads ``"known"``.
+    ``"known"`` when the learner's class declares :data:`DENSITY_MARKER` (or
+    :data:`LEARNER_FAMILY_MARKER`) as ``"known"``, so it returns the law's exact density.
+    ``"learned"`` for any other learner, the default (``None``) included. The library does not
+    track nuisance estimators (X129): out of fold the interval rests on the rate condition,
+    which the analyst checks, so no row reads the learner's class or settings.
 
     Parameters
     ----------
@@ -640,19 +654,27 @@ def density_learner_signature(learner: Any) -> str:
     Returns
     -------
     str
-        The signature.
+        ``"known"`` or ``"learned"``.
     """
-    if learner is None:
-        return "default"
-    cls = type(learner)
-    if getattr(cls, DENSITY_MARKER, None) == "known":
-        return "known"
-    get_params = getattr(learner, "get_params", None)
-    params = get_params(deep=False) if callable(get_params) else {}
-    settings = ", ".join(
-        f"{name}={value!r}" for name, value in sorted(params.items()) if name != "random_state"
-    )
-    return f"{cls.__module__}.{cls.__qualname__}({settings})"
+    return "known" if learner is not None and nuisance_class(learner) == "known" else "learned"
+
+
+def density_bins_reading(estimator: Any) -> int | str:
+    """The bin setting of a density-route fit: ``"rule"`` when unset, the declared count otherwise.
+
+    Parameters
+    ----------
+    estimator : object
+        The estimator.
+
+    Returns
+    -------
+    int or str
+        ``"rule"`` for ``density_bins=None`` (the library's bin rule at any sample size), or the
+        declared count.
+    """
+    bins = getattr(estimator, "density_bins", None)
+    return "rule" if bins is None else int(bins)
 
 
 def _parametric_classes() -> tuple[type, ...]:
@@ -664,15 +686,193 @@ def _parametric_classes() -> tuple[type, ...]:
     return (LogisticRegression, LinearRegression, GLM)
 
 
-def learner_family(learner: Any) -> Literal["parametric", "adaptive"]:
-    """The family of a learner: ``"parametric"`` or ``"adaptive"``.
+def _donsker_classes() -> tuple[type, ...]:
+    """The learner classes :func:`nuisance_class` reads as ``"donsker"`` without a marker.
 
-    A learner is parametric when its exact class is scikit-learn's ``LogisticRegression`` or
-    ``LinearRegression`` or :class:`cleverly.learners.GLM`, or when its class declares
-    :data:`LEARNER_FAMILY_MARKER` as ``"parametric"``. Every other learner is adaptive: the
-    default (``None``), a Super Learner, a tree, a boosted ensemble, a subclass of a listed
-    class, and any unknown class. A subclass such as ``LogisticRegressionCV`` can select its
-    penalty, so the test reads the exact class.
+    Each fits inside one linear or generalized-linear class of the fixed design it is given,
+    and selects at most a penalty or a stopping point, so its fit never leaves that class. A
+    dummy estimator fits a constant.
+    """
+    from sklearn.dummy import DummyClassifier, DummyRegressor
+    from sklearn.linear_model import (
+        ElasticNet,
+        ElasticNetCV,
+        GammaRegressor,
+        HuberRegressor,
+        Lasso,
+        LassoCV,
+        LogisticRegressionCV,
+        PoissonRegressor,
+        Ridge,
+        RidgeClassifier,
+        RidgeClassifierCV,
+        RidgeCV,
+        TweedieRegressor,
+    )
+
+    from .learners._l1_logistic import L1Logistic
+    from .learners.parametric import ParametricMechanism, ParametricOutcome
+
+    return (
+        DummyClassifier,
+        DummyRegressor,
+        ElasticNet,
+        ElasticNetCV,
+        GammaRegressor,
+        HuberRegressor,
+        Lasso,
+        LassoCV,
+        LogisticRegressionCV,
+        PoissonRegressor,
+        Ridge,
+        RidgeClassifier,
+        RidgeClassifierCV,
+        RidgeCV,
+        TweedieRegressor,
+        L1Logistic,
+        ParametricMechanism,
+        ParametricOutcome,
+    )
+
+
+def _donsker_basis() -> tuple[type, ...]:
+    """The pipeline transforms :func:`nuisance_class` reads as a fixed basis.
+
+    The transforms of :func:`_fixed_basis_transforms`, and a spline basis, whose knots read the
+    covariates only, so each row still maps to a fixed number of features. The ``t``-tier reader
+    keeps its own list, so this one can widen without moving it.
+    """
+    from sklearn.preprocessing import SplineTransformer
+
+    return (*_fixed_basis_transforms(), SplineTransformer)
+
+
+NuisanceClass = Literal["parametric", "donsker", "known", "adaptive"]
+
+#: The order :func:`nuisance_class` combines readings in: a combination reads its weakest part.
+_CLASS_ORDER: Final[Mapping[str, int]] = {"known": 0, "parametric": 1, "donsker": 2, "adaptive": 3}
+
+
+def _weakest(readings: Iterable[str]) -> str:
+    """The weakest reading of several, with ``"known"`` and ``"parametric"`` joining as Donsker."""
+    worst = max(readings, key=_CLASS_ORDER.__getitem__, default="adaptive")
+    return "adaptive" if worst == "adaptive" else "donsker"
+
+
+def nuisance_class(learner: Any) -> NuisanceClass:
+    """What the theory can say of a nuisance learner's fit, for the support label.
+
+    ``"known"``: the learner's class declares :data:`LEARNER_FAMILY_MARKER` or
+    :data:`DENSITY_MARKER` as ``"known"``, so it returns the law's exact function.
+    ``"parametric"``: the exact class is scikit-learn's ``LogisticRegression`` or
+    ``LinearRegression`` or :class:`cleverly.learners.GLM`, or the class declares
+    ``"parametric"``. These fits solve a regular score equation that a stacked variance can use.
+    ``"donsker"``: the fit lies in a Donsker class but has no such score. That covers a
+    penalized or penalty-selecting linear model (:func:`_donsker_classes`), a class that
+    declares ``"donsker"``, a ``Pipeline`` of fixed-basis transforms (:func:`_donsker_basis`)
+    before a step that reads better than adaptive, a :class:`~cleverly.learners.SuperLearner`
+    whose explicit library reads that way throughout, and a plain tuple of learners (a hazard
+    library) whose members all do. ``"adaptive"``: everything else, including the default
+    library (``None``), trees, boosting, networks, a step that reads the outcome to choose
+    features, and a search wrapper.
+
+    A linear or GLM-link class of fixed dimension is VC-subgraph. With bounded covariates and
+    coefficients bounded with probability tending to one it has a square-integrable envelope and
+    is Donsker (van der Vaart and Wellner 1996, Sections 2.6 and 2.10). A Lipschitz map of a
+    fixed, finite number of Donsker classes with bounded weights is Donsker, which covers a
+    Super Learner with a fixed library: its convex, non-negative least-squares and logit-scale
+    combinations are each such a map. Selecting a penalty keeps the fit in the class but loses
+    the regular score, so a selecting fit reads ``"donsker"`` and not ``"parametric"``. An
+    influence curve built from these fits is Donsker too only with the treatment mechanism
+    bounded away from zero, which the fit's ``g_bounds`` give.
+
+    Parameters
+    ----------
+    learner : object or None
+        The learner as passed to the estimator, or a tuple of learners. ``None`` selects the
+        default library.
+
+    Returns
+    -------
+    str
+        ``"parametric"``, ``"donsker"``, ``"known"`` or ``"adaptive"``.
+
+    Examples
+    --------
+    >>> from sklearn.linear_model import LassoCV, LinearRegression
+    >>> from sklearn.ensemble import RandomForestRegressor
+    >>> from cleverly._support import nuisance_class
+    >>> nuisance_class(LinearRegression())
+    'parametric'
+    >>> nuisance_class(LassoCV())
+    'donsker'
+    >>> nuisance_class(RandomForestRegressor())
+    'adaptive'
+    """
+    from sklearn.pipeline import Pipeline
+
+    from .learners.super_learner import SuperLearner
+
+    if learner is None:
+        return "adaptive"
+    if isinstance(learner, tuple):
+        return _weakest(nuisance_class(item) for item in learner) if learner else "adaptive"  # type: ignore[return-value]
+    cls = type(learner)
+    marker = getattr(cls, LEARNER_FAMILY_MARKER, None)
+    if marker in ("known", "parametric", "donsker"):
+        return marker
+    if getattr(cls, DENSITY_MARKER, None) == "known":
+        return "known"
+    if cls in _parametric_classes():
+        return "parametric"
+    if cls in _donsker_classes():
+        return "donsker"
+    if cls is Pipeline:
+        *transforms, (_, final) = learner.steps
+        fixed = all(
+            step is None or step == "passthrough" or type(step) in _donsker_basis()
+            for _, step in transforms
+        )
+        if not fixed:
+            return "adaptive"
+        return _weakest([nuisance_class(final)])  # type: ignore[return-value]
+    if cls is SuperLearner:
+        library = learner.library
+        if library is None:
+            return "adaptive"
+        candidates = [
+            item[1] if isinstance(item, tuple) and len(item) == 2 else item for item in library
+        ]
+        return _weakest(nuisance_class(c) for c in candidates) if candidates else "adaptive"  # type: ignore[return-value]
+    return "adaptive"
+
+
+def donsker(learner: Any) -> bool:
+    """Whether :func:`nuisance_class` reads ``learner`` as anything but ``"adaptive"``.
+
+    Parameters
+    ----------
+    learner : object or None
+        The learner as passed to the estimator.
+
+    Returns
+    -------
+    bool
+        ``True`` for a ``"parametric"``, ``"donsker"`` or ``"known"`` reading.
+    """
+    return nuisance_class(learner) != "adaptive"
+
+
+def learner_family(learner: Any) -> Literal["parametric", "adaptive"]:
+    """The family of a learner where a theorem stacks its score: ``"parametric"`` or ``"adaptive"``.
+
+    ``"parametric"`` exactly when :func:`nuisance_class` reads ``"parametric"``: the exact class
+    is scikit-learn's ``LogisticRegression`` or ``LinearRegression`` or
+    :class:`cleverly.learners.GLM`, or the class declares :data:`LEARNER_FAMILY_MARKER` as
+    ``"parametric"``. Every other learner is adaptive here, a Donsker one such as
+    ``LogisticRegressionCV`` included: it can select its penalty, so it has no regular score to
+    stack. The sites that stack a score (the cluster jackknife, the ``AdaptiveIPTW`` keys, the
+    parametric g-formula rows) read this function.
 
     Parameters
     ----------
@@ -684,11 +884,7 @@ def learner_family(learner: Any) -> Literal["parametric", "adaptive"]:
     str
         ``"parametric"`` or ``"adaptive"``.
     """
-    if learner is None:
-        return "adaptive"
-    if getattr(type(learner), LEARNER_FAMILY_MARKER, None) == "parametric":
-        return "parametric"
-    return "parametric" if type(learner) in _parametric_classes() else "adaptive"
+    return "parametric" if nuisance_class(learner) == "parametric" else "adaptive"
 
 
 #: The qualifier of a clustered fit on the ``t`` tier whose nuisance learners include a
@@ -697,19 +893,24 @@ def learner_family(learner: Any) -> Literal["parametric", "adaptive"]:
 #: changes a label only through :func:`adaptive_nuisance_shortfall`.
 ADAPTIVE_NUISANCE: Final[str] = "adaptive_nuisance"
 
-#: The qualifier of an ``adaptive_nuisance`` fit inside the ground that
-#: ``few-cluster-adaptive-learners`` measured: every adaptive learner is the default library
-#: (:func:`default_library_learner`), and the fit reads at least
-#: :data:`~cleverly._inference_status.ADAPTIVE_MEASURED_CLUSTERS` positive-mass clusters for
-#: its kind. The rows the study
-#: reaches (:data:`cleverly._support_rows.ADAPTIVE_LEARNER_CELLS`) keep their label only for a
-#: fit that carries it.
-ADAPTIVE_MEASURED: Final[str] = "adaptive_nuisance_measured"
+#: The qualifier of an in-sample fit whose nuisance learners include one outside the Donsker
+#: classes (:func:`donsker`), on any dependence tier (X129, B2). A row that does not declare it
+#: still covers the fit (:data:`SOFT_QUALIFIERS`), so the qualifier changes a label only
+#: through :func:`adaptive_nuisance_shortfall`.
+IN_SAMPLE_ADAPTIVE: Final[str] = "in_sample_adaptive"
 
 #: Qualifiers that a row which does not declare them still covers. Each records a property of
 #: the fit that a registered study reads as a measured limit, not as a configuration the rows
 #: must name.
-SOFT_QUALIFIERS: Final[frozenset[str]] = frozenset({ADAPTIVE_NUISANCE, ADAPTIVE_MEASURED})
+#: The qualifier of a stacked TMLE fit that estimates its treatment mechanism and truncates it at
+#: a fixed bound narrower than ``few-cluster-floor-stacked`` measured
+#: (:func:`~cleverly._inference_status.measured_truncation`): its floor family is ``None``, so
+#: the fit keeps the default point floor.
+UNMEASURED_TRUNCATION: Final[str] = "unmeasured_truncation"
+
+SOFT_QUALIFIERS: Final[frozenset[str]] = frozenset(
+    {ADAPTIVE_NUISANCE, IN_SAMPLE_ADAPTIVE, UNMEASURED_TRUNCATION}
+)
 
 #: The theory reason of an in-sample ``t``-tier fit with an adaptive nuisance learner.
 ADAPTIVE_IN_SAMPLE_REASON: Final[str] = (
@@ -717,20 +918,30 @@ ADAPTIVE_IN_SAMPLE_REASON: Final[str] = (
     "in-sample fit with an adaptive nuisance learner has no Donsker argument: each learner, "
     "and each Super Learner candidate, predicts from its fit to the full sample, so the "
     "residuals the interval reads shrink at any cluster count. Cross-fitting "
-    "(cross_fit=True) removes that term: few-cluster-adaptive-learners measures stacked TMLE "
-    "at 10 to 40 clusters and cross-fitted LTMLE at 20 clusters, with the default library, "
-    "and reports its in-sample cells below nominal coverage."
+    "(cross_fit=True) removes that term, though below 40 clusters the label still covers no "
+    "adaptive learner. few-cluster-adaptive-learners reports its in-sample cells with the "
+    "default library below nominal coverage."
 )
 
-#: The reason of a cross-fitted ``t``-tier fit with an adaptive nuisance learner outside the
-#: measured ground.
+#: The reason of a cross-fitted ``t``-tier fit with an adaptive nuisance learner.
 ADAPTIVE_UNMEASURED_REASON: Final[str] = (
-    "Row {row} is measured with parametric nuisance learners only below 40 clusters, and this "
-    "composition is not measured with an adaptive learner. few-cluster-adaptive-learners "
-    "measures stacked TMLE at 10 to 40 clusters and cross-fitted LTMLE at 20 clusters, with "
-    "the default library (a SuperLearner with no library named). Another adaptive learner, "
-    "fewer clusters, and the fold-evaluated, DR-TMLE and SDR estimators with an adaptive "
-    "outcome or treatment learner have no measurement."
+    "Row {row} is measured with parametric nuisance learners only below 40 clusters, and the "
+    "label does not cover an adaptive learner there: the analyst brings the learner and checks "
+    "it. For information, few-cluster-adaptive-learners measured the default library "
+    "cross-fitted: stacked TMLE at 10 to 40 clusters covered 0.937 to 0.953, and LTMLE at 20 "
+    "clusters 0.941."
+)
+
+#: The reason of an in-sample fit with a nuisance learner outside the Donsker classes, off the
+#: ``t`` tier (X129, B2).
+IN_SAMPLE_ADAPTIVE_REASON: Final[str] = (
+    "Row {row} covers this configuration, but the fit is in-sample and a learner it uses "
+    "is outside the Donsker classes. Fitted and predicted on the same rows, "
+    "the interval's remainder vanishes only for a Donsker class: a parametric or penalized "
+    "fit, a fixed basis, or a fixed library of them. Cross-fit (cross_fit=True on a point "
+    "fit, where a continuous outcome then needs q_bounds; n_folds of 2 or more on a "
+    "longitudinal fit), or set cleverly_learner_family = 'donsker' on a learner class that "
+    "is one."
 )
 
 
@@ -841,23 +1052,23 @@ def default_library_learner(learner: Any) -> bool:
     return learner is None or (type(learner) is SuperLearner and learner.library is None)
 
 
-def _adaptive_qualifiers(key: SupportKey, learners: Sequence[Any], data: Any) -> frozenset[str]:
-    """The X54 part (h) qualifiers of a ``t``-tier fit that uses ``learners``.
+def _adaptive_qualifiers(
+    key: SupportKey, learners: Sequence[Any], in_sample: Sequence[Any] | None = None
+) -> frozenset[str]:
+    """The adaptive-learner qualifiers of a fit that uses ``learners``.
 
-    ``adaptive_nuisance`` when one of them is adaptive, and with it ``adaptive_nuisance_measured``
-    when every adaptive one is the default library and the fit reads at least
-    :data:`~cleverly._inference_status.ADAPTIVE_MEASURED_CLUSTERS` clusters for its kind.
+    ``adaptive_nuisance`` on a ``t``-tier key when one of ``learners`` is adaptive by
+    :func:`nuisance_family` (X54 part (h), a frozen reader), and ``in_sample_adaptive`` on an
+    in-sample key when one of ``in_sample`` (``learners`` when it is ``None``) is outside the
+    Donsker classes by :func:`donsker` (X129, B2).
     """
-    if key.dependence != "t" or not adaptive_nuisance(learners):
-        return frozenset()
-    adaptive = [learner for learner in learners if nuisance_family(learner) == "adaptive"]
-    floor = ADAPTIVE_MEASURED_CLUSTERS["point" if key.kind == "point" else "longitudinal"]
-    clusters = _positive_mass_clusters(data)
-    if all(default_library_learner(learner) for learner in adaptive) and (
-        clusters is not None and clusters >= floor
-    ):
-        return frozenset({ADAPTIVE_NUISANCE, ADAPTIVE_MEASURED})
-    return frozenset({ADAPTIVE_NUISANCE})
+    qualifiers = set()
+    if key.dependence == "t" and adaptive_nuisance(learners):
+        qualifiers.add(ADAPTIVE_NUISANCE)
+    gated = learners if in_sample is None else in_sample
+    if "in_sample" in key.splitting and not all(donsker(learner) for learner in gated):
+        qualifiers.add(IN_SAMPLE_ADAPTIVE)
+    return frozenset(qualifiers)
 
 
 def _point_nuisance_learners(estimator: Any, data: Any) -> list[Any]:
@@ -865,9 +1076,8 @@ def _point_nuisance_learners(estimator: Any, data: Any) -> list[Any]:
 
     The treatment learner is not used when the data declare the treatment probabilities. The
     missingness learner falls back to the treatment learner, as the estimator resolves it, and
-    is used only with a missing outcome or treatment. The DR-TMLE reduced regressions are not
-    read: a DR-TMLE row is never one ``few-cluster-adaptive-learners`` reaches, so a DR-TMLE fit
-    with an adaptive outcome or treatment learner already takes the unmeasured shortfall.
+    is used only with a missing outcome or treatment. The ``t``-tier reader reads this list;
+    the Donsker gate reads :func:`_in_sample_learners`, which adds the reduced regressions.
     """
     used = [estimator.outcome_learner]
     treatment = getattr(estimator, "treatment_learner", None)
@@ -878,6 +1088,46 @@ def _point_nuisance_learners(estimator: Any, data: Any) -> list[Any]:
         used.append(treatment if missingness is None else missingness)
     if getattr(data, "has_intermediate", False):
         used.append(getattr(estimator, "intermediate_learner", None))
+    return used
+
+
+#: The C-TMLE strategies whose treatment mechanism is the package's own L1 logistic path.
+_L1_MECHANISM_STRATEGIES: Final[frozenset[str]] = frozenset({"lasso", "derivative"})
+
+
+def _in_sample_learners(estimator: Any, data: Any) -> list[Any]:
+    """The learners whose class the Donsker gate reads on a point fit (X129, B2).
+
+    Those of :func:`_point_nuisance_learners`, and the reduced regressions of a DR-TMLE or
+    AdaptiveIPTW fit, each resolved as the estimator resolves it: an unset reduced outcome or
+    mechanism-residual regression falls back to the outcome learner, and an unset reduced
+    treatment regression to the treatment learner. DR-TMLE fits the treatment-side reduced
+    regression on the fitted outcome regression even when the data declare the treatment
+    probabilities, so that fallback is read whether or not the treatment learner is. The
+    C-TMLE lasso and derivative strategies read no treatment learner.
+    """
+    used = _point_nuisance_learners(estimator, data)
+    if getattr(estimator, "strategy", None) in _L1_MECHANISM_STRATEGIES and (
+        getattr(data, "known_treatment", None) is None
+    ):
+        # The C-TMLE lasso and derivative strategies fit the treatment mechanism on their own
+        # L1-penalized logistic path, a Donsker class, and read no treatment learner. A
+        # derivative fit given its own (mechanism, partner) learners reads those instead;
+        # declared probability arrays are not fitted.
+        del used[1]
+        candidates = getattr(estimator, "treatment_candidates", None)
+        if estimator.strategy == "derivative" and candidates is not None:
+            used.extend(learner for learner in candidates if hasattr(learner, "fit"))
+    fallbacks = {
+        "reduced_outcome_learner": "outcome_learner",
+        "reduced_treatment_learner": "treatment_learner",
+        "reduced_mechanism_residual_learner": "outcome_learner",
+    }
+    for name, fallback in fallbacks.items():
+        if not hasattr(estimator, name):
+            continue
+        reduced = getattr(estimator, name)
+        used.append(getattr(estimator, fallback, None) if reduced is None else reduced)
     return used
 
 
@@ -913,26 +1163,16 @@ def _longitudinal_nuisance_learners(
 
 
 def _adaptive_iptw_learners(estimator: Any, data: Any) -> dict[str, str]:
-    """The learner families of an AdaptiveIPTW fit, as two options of its key.
+    """The mechanism and reduced-regression options of an AdaptiveIPTW fit's key.
 
-    ``mechanism_learner`` is ``"known"`` when every key's whole mechanism is declared. It is
-    ``"parametric"`` when every mechanism learner that the fit uses is parametric, and
-    ``"adaptive"`` otherwise. The fit uses the treatment learner when the data declare no
-    treatment probabilities, and the missingness learner (or the treatment learner in its
-    place) when an outcome or a treatment is missing. ``reduced_learner`` is ``"fixed_basis"``
-    when the reduced regression is parametric and ``"selecting"`` otherwise.
+    ``mechanism_learner`` is ``"known"`` when every key's whole mechanism is declared and
+    ``"estimated"`` otherwise: no row names a mechanism learner (X129), and an in-sample fit
+    with one outside the Donsker classes takes the B2 shortfall through its qualifier.
+    ``reduced_learner`` is ``"fixed_basis"`` when the reduced regression is parametric
+    (:func:`learner_family`) and ``"selecting"`` otherwise, because the interval stacks its
+    score.
     """
-    if estimator._has_known_keys(data):
-        mechanism = "known"
-    else:
-        used = []
-        if data.known_treatment is None:
-            used.append(estimator.treatment_learner)
-        if data.has_missing_outcome or data.has_missing_treatment:
-            missingness = estimator.missingness_learner
-            used.append(estimator.treatment_learner if missingness is None else missingness)
-        parametric = all(learner_family(learner) == "parametric" for learner in used)
-        mechanism = "parametric" if parametric else "adaptive"
+    mechanism = "known" if estimator._has_known_keys(data) else "estimated"
     reduced = estimator.reduced_outcome_learner
     if reduced is None:
         reduced = estimator.outcome_learner
@@ -945,15 +1185,17 @@ def in_sample_learned_rule_learners(estimator: Any, data: Any) -> dict[str, str]
 
     The interval of an in-sample learned-rule fit (``cross_fit=False``, X11 (a)) needs the
     curve at the fitted rule, outcome regression and treatment model to lie in a Donsker
-    class (condition C5a; van der Laan and Luedtke 2015, Theorem 5), which a parametric
-    learner gives and an adaptive one need not. So, as for an AdaptiveIPTW fit, the key reads
-    the family of each learner the fit uses: ``outcome_learner_family``,
-    ``treatment_learner_family`` (``"known"`` when the data declare the treatment
-    probabilities, which the fit then does not learn), and ``rule_learner_family`` for a
-    pseudo-outcome loss. An EP rule without a final learner reads ``"parametric"`` at a
-    fixed or scheduled sieve size and ``"adaptive"`` when the size is chosen by
-    cross-validation. A cross-fitted learned-rule key holds none of them, so the rows of
-    the cross-fitted studies keep matching their fits.
+    class (condition C5a; van der Laan and Luedtke 2015, Theorem 5), which a Donsker learner
+    gives (:func:`donsker`) and an adaptive one need not. So the key reads whether each learner
+    the fit uses is Donsker: ``outcome_learner_family``, ``treatment_learner_family``
+    (``"known"`` when the data declare the treatment probabilities, which the fit then does not
+    learn), and ``rule_learner_family`` for a pseudo-outcome loss. An EP rule without a final
+    learner reads ``"donsker"`` at a fixed sieve size, a fixed-dimension class, and at a size
+    scheduled before the fit, a non-random sieve that meets C5a when its dimension :math:`k_n`
+    grows slowly enough (roughly :math:`\\delta_n \\sqrt{k_n \\log n} \\to 0`, with
+    :math:`\\delta_n` the fit's :math:`L^2` rate). It reads ``"adaptive"`` when the size is chosen
+    by cross-validation, which selects it from the outcome. A cross-fitted learned-rule key
+    holds none of them, so the rows of the cross-fitted studies keep matching their fits.
 
     Parameters
     ----------
@@ -965,23 +1207,29 @@ def in_sample_learned_rule_learners(estimator: Any, data: Any) -> dict[str, str]
     Returns
     -------
     dict of str to str
-        Each option and its family, ``"parametric"``, ``"adaptive"`` or ``"known"``.
+        Each option and its family, ``"donsker"``, ``"adaptive"`` or ``"known"``.
     """
     families = {
-        "outcome_learner_family": learner_family(estimator.outcome_learner),
+        "outcome_learner_family": _c5a(estimator.outcome_learner),
         "treatment_learner_family": (
-            "known" if divides_by_declaration(data) else learner_family(estimator.treatment_learner)
+            "known" if divides_by_declaration(data) else _c5a(estimator.treatment_learner)
         ),
     }
     rule = estimator.learned_rule
     if rule.loss == "ep" and rule.learner is None:
-        # Least squares on a sieve of fixed or scheduled size is a fixed-dimension class
-        # that selects nothing; a size chosen by cross-validation selects.
+        # A fixed size is a fixed-dimension class, and a scheduled size a non-random sieve
+        # that meets C5a under a growth condition; a size chosen by cross-validation is
+        # selected from the outcome.
         cv = rule.sieve is None or rule.sieve.chosen_by_cv
-        families["rule_learner_family"] = "adaptive" if cv else "parametric"
+        families["rule_learner_family"] = "adaptive" if cv else "donsker"
     elif rule.loss != "plug_in":
-        families["rule_learner_family"] = learner_family(rule.learner)
+        families["rule_learner_family"] = _c5a(rule.learner)
     return families
+
+
+def _c5a(learner: Any) -> str:
+    """``"donsker"`` or ``"adaptive"``: the reading of condition C5a for one learner."""
+    return "donsker" if donsker(learner) else "adaptive"
 
 
 def _learner_type(learner: Any) -> type | None:
@@ -1159,16 +1407,35 @@ def point_interval_floor(estimator: Any, data: Any) -> int:
         The floor of the fit's floor family, or
         :data:`~cleverly._inference_status.DEFAULT_POINT_INTERVAL_CLUSTERS`.
     """
+    return cluster_interval_floor(point_fit_floor_family(estimator, data), longitudinal=False)
+
+
+def point_fit_floor_family(estimator: Any, data: Any) -> str | None:
+    """The floor family of a point-treatment fit, read from its configuration before any learner.
+
+    Parameters
+    ----------
+    estimator : TMLE
+        The estimator, as constructed.
+    data : CausalData
+        The prepared data.
+
+    Returns
+    -------
+    str or None
+        A key of :data:`~cleverly._inference_status.CLUSTER_INTERVAL_FLOORS`, or ``None`` for a
+        configuration no floor study measured.
+    """
     method = str(getattr(estimator, "_assessment_method", type(estimator).__name__))
     foldwise = getattr(estimator, "_foldwise", None)
-    family = point_floor_family(
+    return point_floor_family(
         method,
         point_scheme(estimator),
         repeated=getattr(estimator, "repeats", 1) != 1,
         known_mechanism=divides_by_declaration(data),
         foldwise=bool(foldwise()) if callable(foldwise) else False,
+        truncation_measured=measured_truncation(getattr(estimator, "g_bounds", "auto")),
     )
-    return cluster_interval_floor(family, longitudinal=False)
 
 
 def point_key(
@@ -1229,6 +1496,16 @@ def point_key(
         qualifiers.add("strata")
     if divides_by_declaration(data):
         qualifiers.add("known_mechanism")
+    if (
+        scheme == "stacked"
+        and str(getattr(estimator, "_assessment_method", type(estimator).__name__)) == "tmle"
+        and not divides_by_declaration(data)
+        and not measured_truncation(getattr(estimator, "g_bounds", "auto"))
+    ):
+        # X54 part (j): the stacked floor holds for an estimated mechanism at the bounds
+        # few-cluster-floor-stacked measured. The qualifier keeps the dependence tier on the
+        # default floor, as point_fit_floor_family keeps the stamped status.
+        qualifiers.add(UNMEASURED_TRUNCATION)
     if estimates_declared_tilt(data):
         # ``mechanism_law="sample"`` beside tilting weights: the mechanism is the declaration
         # times a weighted classification, a construction of its own, so only a row of a study
@@ -1306,9 +1583,9 @@ def point_key(
             and (treatment == ("vector",) or data.is_continuous_treatment)
         ):
             # The in-sample interval of the density route reads the fitted density ratio,
-            # and the shift studies give the method the exact density. A learned density
-            # adds error the influence-curve SE omits (X121), so a row of a known density
-            # never covers a learned one.
+            # and the shift studies give the method the exact density. An adaptive density
+            # has no Donsker argument in sample (X121, X129), so the key reads whether the
+            # density is known, a learned Donsker fit, or adaptive.
             options["density_learner_family"] = density_learner_family(estimator.treatment_learner)
         elif (
             options["ratio"] == "density"
@@ -1316,18 +1593,32 @@ def point_key(
             and treatment != ("vector",)
             and data.is_continuous_treatment
         ):
-            # Out of fold the interval depends on the learned density's settings and bins as
-            # well as its class (X121 b2): the learned-density row measured one regularized
-            # booster on 40 core bins, so a row covers only those settings.
-            options["density_learner"] = density_learner_signature(estimator.treatment_learner)
-            options["density_bins"] = getattr(estimator, "density_bins", None)
+            # Out of fold a learned density rests on the rate condition (X129), so the key reads
+            # only whether the density is known or learned, and the bin setting, a part of the
+            # library's binned density.
+            options["density_learner"] = density_learner_kind(estimator.treatment_learner)
+            options["density_bins"] = density_bins_reading(estimator)
         from .estimators._tuned_policies import declares_tuned
+        from .interventions.policy import declares_fitted, tuned_maps
 
-        if declares_tuned(tuple(getattr(estimator, "policies", None) or ())):
-            # A cap tuned on the data adds a derivative term to the curve. No point study fits
-            # one (the tuned-cap study, mtp-tuning, is longitudinal), so a row of declared caps
-            # never covers it.
+        declared = tuple(getattr(estimator, "policies", None) or ())
+        if declares_tuned(declared):
+            # A cap tuned on the data adds a derivative term to the curve, so a row of declared
+            # caps never covers it. Only the point-mtp-tuning rows (X75) do.
             options["tuned_cap"] = True
+            atoms = data.component_atoms if data.treatment_components is not None else {}
+            if any(
+                (data.dose_atoms if component is None else atoms.get(component))
+                for policy in declared
+                for component, _, _ in tuned_maps(policy)
+            ):
+                # The tuner and the derivative term read the atoms apart (X75 part (a)), so a
+                # row of a tuned cap on a dose with no atoms never covers it.
+                options["tuned_atoms"] = True
+        if declares_fitted(declared):
+            # A fitted policy is a fold-average parameter (X75 part (e)), so a row of
+            # declared policies never covers it.
+            options["fitted_policy"] = True
 
     two_phase = getattr(data, "two_phase", None)
     if two_phase is not None:
@@ -1356,8 +1647,11 @@ def point_key(
         options=tuple(sorted((name, _option(value)) for name, value in options.items())),
     )
     key = _with_dependence(key, data)
-    # X54 part (h): the clustered evidence of every row fits parametric nuisances.
-    adaptive = _adaptive_qualifiers(key, _point_nuisance_learners(estimator, data), data)
+    # X54 part (h): the clustered evidence of every row fits parametric nuisances; X129 B2:
+    # an in-sample fit needs Donsker nuisances.
+    adaptive = _adaptive_qualifiers(
+        key, _point_nuisance_learners(estimator, data), _in_sample_learners(estimator, data)
+    )
     key = replace(key, qualifiers=key.qualifiers | adaptive)
     learners = {
         "outcome": _learner_type(estimator.outcome_learner),
@@ -1439,6 +1733,29 @@ def _resolved_ratio(estimator: Any, data: Any) -> str:
     return str(route(data).route)
 
 
+def declares_dose_atoms(data: Any) -> bool:
+    """Whether any node of a panel declares a dose atom, a vector node's components included.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The prepared panel.
+
+    Returns
+    -------
+    bool
+        ``True`` if a node, or a component of a vector node, has a declared atom.
+    """
+    for node in getattr(data, "dose_atoms", ()) or ():
+        for entry in node:
+            if isinstance(entry, tuple) and len(entry) == 2 and isinstance(entry[0], str):
+                if entry[1]:
+                    return True
+            else:
+                return True
+    return False
+
+
 def longitudinal_key(
     estimator: Any,
     data: Any,
@@ -1450,6 +1767,8 @@ def longitudinal_key(
     has_msm: bool,
     regimen_kinds: Iterable[str],
     tuned_cap: bool = False,
+    tuned_atoms: bool = False,
+    fitted_policy: bool = False,
     separable_first: int | None = None,
 ) -> tuple[SupportKey, dict[str, type | None]]:
     """The key and the learner classes of a longitudinal fit.
@@ -1478,6 +1797,13 @@ def longitudinal_key(
     tuned_cap : bool, default False
         Whether a regimen has a policy cap tuned on the data. The cap adds a derivative term to
         the curve, so only a row of a tuned-cap study covers it.
+    tuned_atoms : bool, default False
+        Whether a tuned cap moves a dose with declared atoms. The tuner's influence function
+        and the derivative term then read the continuous part and the atoms apart (X75 part
+        (a)), so only a row of a study at atoms covers it.
+    fitted_policy : bool, default False
+        Whether a regimen has a :class:`~cleverly.interventions.FittedPolicy` node, a
+        fold-average parameter that only a row of a fitted-policy study covers.
     separable_first : int or None, default None
         The cause a ``Separable`` regimen counts first, as its 1-based position among the
         data's causes, or ``None`` without one. Swapping the order changes which hazard the
@@ -1495,9 +1821,29 @@ def longitudinal_key(
             (data.node_kind(time), node) for time, node in enumerate(data.treatment_levels, 1)
         )
     )
+    engine = getattr(estimator, "_support_engine", None) or (str(estimator._estimator),)
+    ratio = _resolved_ratio(estimator, data)
+    # As on the point key (X121, X129): the interval of the density route reads the fitted
+    # density ratio at each dose node. In sample it needs a Donsker density learner. Out of fold
+    # the key reads whether the density is known or learned, and the bin setting.
+    density_route = (
+        ratio == "density"
+        and engine in (("tmle",), ("sdr",))
+        and any(kind in ("continuous", "mixed") for kind in levels)
+    )
+    density_family: tuple[tuple[str, Any], ...] = (
+        (
+            ("density_learner", density_learner_kind(estimator.treatment_learner)),
+            ("density_bins", density_bins_reading(estimator)),
+        )
+        if density_route and cross_fitted
+        else (("density_learner_family", density_learner_family(estimator.treatment_learner)),)
+        if density_route
+        else ()
+    )
     key = SupportKey(
         kind="longitudinal",
-        engine=getattr(estimator, "_support_engine", None) or (str(estimator._estimator),),
+        engine=engine,
         family=frozenset(
             (
                 outcome_kind,
@@ -1540,7 +1886,8 @@ def longitudinal_key(
         ),
         options=(
             ("normalization", _option(estimator._normalization())),
-            ("ratio", _option(_resolved_ratio(estimator, data))),
+            ("ratio", _option(ratio)),
+            *density_family,
             ("survival_model", _option(estimator.survival_model)),
             ("targeting", _option(estimator.targeting)),
             ("isotonic", _option(estimator.isotonic)),
@@ -1548,7 +1895,13 @@ def longitudinal_key(
             ("hazard_pooling", _option(getattr(estimator, "hazard_pooling", "node"))),
             ("ratio_trim", getattr(estimator, "ratio_trim", None) is not None),
             ("markov_order", getattr(data, "markov_order", None) is not None),
+            # A node with declared atoms reads its law as atoms and a continuous part, and a
+            # policy can move mass between atoms, whether or not that node's cap is tuned, so
+            # only a row of a study at atoms covers it (X75).
+            ("dose_atoms", declares_dose_atoms(data)),
             ("tuned_cap", tuned_cap),
+            ("tuned_atoms", tuned_atoms),
+            ("fitted_policy", fitted_policy),
             *_stopping_options(estimator).items(),
             # A hazard fit with a covariate block at a node after the first runs the backward
             # pass (X70 parts (b1) and (b2)), a different estimator from the baseline hazard
@@ -1571,7 +1924,7 @@ def longitudinal_key(
     # X54 part (h), as for a point fit.
     # The learners are chosen by column name; the key holds node positions.
     adaptive = _adaptive_qualifiers(
-        key, _longitudinal_nuisance_learners(estimator, data, known_factors), data
+        key, _longitudinal_nuisance_learners(estimator, data, known_factors)
     )
     key = replace(key, qualifiers=key.qualifiers | adaptive)
     learners = {
@@ -1672,9 +2025,11 @@ class SupportRow:
         Registered study slugs.
     cells : tuple of str
         The licensing cells or truth rows.
-    learners : mapping of str to type or None, default None
-        The exact learner class per nuisance role, where the row needs one. A ``None`` class
-        requires that the fit sets no learner for the role.
+    stacked_score_learners : mapping of str to type or None, default None
+        The exact learner class per nuisance role of a row whose estimator stacks that
+        learner's score, so its interval needs the class itself (the parametric g-formula's
+        ``GLM``). A ``None`` class requires that the fit sets no learner for the role. No row
+        names a learner to certify it (X129).
     limits : tuple of str, default ()
         The stated limits of the row.
     shortfalls : tuple of tuple of str, default ()
@@ -1706,7 +2061,7 @@ class SupportRow:
     kinds: frozenset[str]
     evidence: tuple[str, ...]
     cells: tuple[str, ...] = ()
-    learners: Mapping[str, type | None] | None = None
+    stacked_score_learners: Mapping[str, type | None] | None = None
     limits: tuple[str, ...] = ()
     shortfalls: tuple[tuple[str, str], ...] = ()
     kind_families: tuple[tuple[str, frozenset[str]], ...] = ()
@@ -1751,7 +2106,9 @@ class SupportRow:
         """
         if not key.is_covered_by(self.key):
             return False
-        return all(learners.get(role) is cls for role, cls in (self.learners or {}).items())
+        return all(
+            learners.get(role) is cls for role, cls in (self.stacked_score_learners or {}).items()
+        )
 
 
 def registered_rows() -> tuple[SupportRow, ...]:
@@ -1839,8 +2196,10 @@ def classify_key(
         differing = key.differing_axes(row.key)
         if (
             learners
-            and row.learners
-            and any(learners.get(role) is not cls for role, cls in row.learners.items())
+            and row.stacked_score_learners
+            and any(
+                learners.get(role) is not cls for role, cls in row.stacked_score_learners.items()
+            )
         ):
             differing = (*differing, "learners")
         if nearest is None or len(differing) < len(nearest[1]):
@@ -1982,7 +2341,9 @@ def support_for(
         adaptive = adaptive_nuisance_shortfall(classification, kind)
         if adaptive is not None:
             reasons.append(adaptive)
-            evidence.append("F28")
+            if classification.key.dependence == "t":
+                # The few-cluster regime gate cites its finding; B2 is theory and cites none.
+                evidence.append("F28")
     for condition in classification.conditions:
         reasons.append(_sentence(condition.condition))
         if condition.roadmap is not None:
@@ -2015,18 +2376,16 @@ def support_for(
 
 
 def adaptive_nuisance_shortfall(classification: Classification, kind: Kind) -> str | None:
-    """The shortfall of a clustered fit with an adaptive nuisance learner, if any.
+    """The shortfall of a fit with an adaptive nuisance learner, if any.
 
-    It applies to every kind but ``point``, on a ``t``-tier fit whose key carries
-    ``adaptive_nuisance`` and has a row. An in-sample fit takes
-    :data:`ADAPTIVE_IN_SAMPLE_REASON`, by theory: no Donsker argument covers it at any cluster
-    count. A cross-fitted fit takes none when its row is one
-    ``few-cluster-adaptive-learners`` reaches
-    (:data:`cleverly._support_rows.ADAPTIVE_LEARNER_CELLS`) and its key carries
-    ``adaptive_nuisance_measured``: stacked ``TMLE`` at 10 to 40 clusters and cross-fitted
-    ``LTMLE`` at 20 or more, with the default library. Every other one takes
-    :data:`ADAPTIVE_UNMEASURED_REASON`. The sentence makes the estimate experimental; its
-    interval stays shown.
+    It applies to every kind but ``point``, on a key that has a row. On the ``t`` tier, a key
+    with ``adaptive_nuisance`` takes :data:`ADAPTIVE_IN_SAMPLE_REASON` in sample with a learner
+    outside the Donsker classes, and :data:`ADAPTIVE_UNMEASURED_REASON` otherwise: below 40
+    clusters the label covers no adaptive learner (X54 part (h)). Off it, an in-sample key with
+    ``in_sample_adaptive`` takes :data:`IN_SAMPLE_ADAPTIVE_REASON` (X129, B2): no Donsker
+    argument covers its remainder. An in-sample learned-rule key reads its learners itself
+    (condition C5a), so B2 adds nothing there. The sentence makes the estimate experimental;
+    its interval stays shown.
 
     Parameters
     ----------
@@ -2040,19 +2399,17 @@ def adaptive_nuisance_shortfall(classification: Classification, kind: Kind) -> s
     str or None
         The sentence, or ``None`` when no shortfall applies.
     """
-    from ._support_rows import ADAPTIVE_LEARNER_CELLS
-
     row = classification.row
     key = classification.key
-    if row is None or kind == "point" or ADAPTIVE_NUISANCE not in key.qualifiers:
+    if row is None or kind == "point":
         return None
-    if key.dependence != "t":
-        return None
-    if "in_sample" in key.splitting:
-        return ADAPTIVE_IN_SAMPLE_REASON.format(row=row.id)
-    if row.id in ADAPTIVE_LEARNER_CELLS and ADAPTIVE_MEASURED in key.qualifiers:
-        return None
-    return ADAPTIVE_UNMEASURED_REASON.format(row=row.id)
+    if key.dependence == "t" and ADAPTIVE_NUISANCE in key.qualifiers:
+        if "in_sample" in key.splitting and IN_SAMPLE_ADAPTIVE in key.qualifiers:
+            return ADAPTIVE_IN_SAMPLE_REASON.format(row=row.id)
+        return ADAPTIVE_UNMEASURED_REASON.format(row=row.id)
+    if IN_SAMPLE_ADAPTIVE in key.qualifiers and "outcome_learner_family" not in dict(key.options):
+        return IN_SAMPLE_ADAPTIVE_REASON.format(row=row.id)
+    return None
 
 
 def classify(
@@ -2434,6 +2791,8 @@ def classify_longitudinal_fit(
     has_msm: bool,
     regimen_kinds: Iterable[str],
     tuned_cap: bool = False,
+    tuned_atoms: bool = False,
+    fitted_policy: bool = False,
     separable_first: int | None = None,
 ) -> Classification | None:
     """Classify a longitudinal fit before any mechanism is fitted.
@@ -2462,6 +2821,10 @@ def classify_longitudinal_fit(
         The kinds of regimen the fit reports: members of :data:`REGIMEN_KINDS`.
     tuned_cap : bool, default False
         Whether a regimen has a policy cap tuned on the data.
+    tuned_atoms : bool, default False
+        Whether a tuned cap moves a dose with declared atoms.
+    fitted_policy : bool, default False
+        Whether a regimen has a fitted-policy node.
     separable_first : int or None, default None
         The 1-based position of the cause a ``Separable`` regimen counts first, or ``None``.
 
@@ -2481,6 +2844,8 @@ def classify_longitudinal_fit(
             has_msm=has_msm,
             regimen_kinds=regimen_kinds,
             tuned_cap=tuned_cap,
+            tuned_atoms=tuned_atoms,
+            fitted_policy=fitted_policy,
             separable_first=separable_first,
         )
         classification = classify_key(key, learners)

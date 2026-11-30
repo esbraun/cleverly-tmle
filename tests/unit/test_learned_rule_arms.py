@@ -840,7 +840,15 @@ TWO_ARM_LABELS: dict[str, tuple[dict[str, Any], dict[str, Any], str | None]] = {
         {},
         "T43",
     ),
-    "in_sample_adaptive": ({"cross_fit": False, "cv_evaluation": False}, {}, None),
+    "in_sample_adaptive": (
+        {
+            "cross_fit": False,
+            "cv_evaluation": False,
+            "outcome_learner": support.adaptive_learner(),
+        },
+        {},
+        None,
+    ),
     "contrast": ({"interventions": [Static(1)]}, {}, "T44.fold_evaluated"),
     "weights": ({}, {"weights": "w"}, "T37.weighted"),
     "clusters": ({}, {"id": "c"}, "T37.clustered"),

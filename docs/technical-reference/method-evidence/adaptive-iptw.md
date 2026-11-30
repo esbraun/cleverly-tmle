@@ -317,24 +317,27 @@ from the committed results and checked at the precision printed.
 
 A fit carries the label `supported` when a row of `cleverly._support_rows` covers its
 configuration with the kind of inference that the fit reports. The rows `AI.*` cite the cells of
-this study. Each red cell that a row cites carries its disposition in
-`tests/studies/evidence/support_dispositions.py`. Any other fit carries the label `experimental`.
+this study, except `AI.points_regime_missing.cross_fit` and
+`AI.points_regime_missing_treatment.cross_fit`, which cite the
+[cross-fitted regime study](adaptive-iptw-regime-missing-crossfit.md#support-label). Each red
+cell that a row cites carries its disposition in `tests/studies/evidence/support_dispositions.py`. Any other fit carries the label `experimental`.
 
-The key of a fit reads two learner families (`cleverly._support.learner_family`). A learner is
-parametric when its exact class is `LogisticRegression`, `LinearRegression` or `GLM`. A learner is
-also parametric when its class sets `cleverly_learner_family = "parametric"`. Every other learner
-is adaptive, and this includes the default Super Learner.
+The key records whether the mechanism is declared or estimated, and the family of the reduced
+regression (`cleverly._support.learner_family`). No row names a mechanism learner (X129): the
+analyst who brings a mechanism learner owns its validation, and the rows' limits state what the
+study measured. The reduced regression is read because the interval stacks its score, which needs a
+parametric class: exactly `LogisticRegression`, `LinearRegression` or `GLM`, or a class that sets
+`cleverly_learner_family = "parametric"`.
 
 | option | value | meaning |
 | --- | --- | --- |
 | `mechanism_learner` | `known` | the data declare the whole mechanism |
-| `mechanism_learner` | `parametric` | every mechanism learner that the fit uses is parametric |
-| `mechanism_learner` | `adaptive` | any other mechanism learner |
+| `mechanism_learner` | `estimated` | the fit learns some part of the mechanism, with any learner |
 | `reduced_learner` | `fixed_basis` | the reduced regression is parametric |
 | `reduced_learner` | `selecting` | any other reduced regression, and the default |
 
-Every `AI.known_*` row needs `known` and `fixed_basis`. Every `AI.points*` row needs `parametric`
-and `fixed_basis`. These are the families that the cells fitted.
+Every `AI.known_*` row needs `known` and `fixed_basis`. Every `AI.points*` row needs `estimated`
+and `fixed_basis`. The cells fitted a parametric mechanism, which the rows' limits name.
 
 | rows | configuration | kinds | cells |
 | --- | --- | --- | --- |
@@ -343,7 +346,7 @@ and `fixed_basis`. These are the families that the cells fitted.
 | `AI.known_regimes.targeted`, `.one_step` | declared mechanism, regime targets | point, Wald | `interval_calibration/*known_regimes*` and `*one_step_known_regimes*` |
 | `AI.known_weighted`, `.known_clustered`, `.known_stratified` | declared mechanism with fixed weights, clusters or strata | point, Wald | `interval_calibration/*known_weighted*`, `*known_clustered*` and `*known_stratified*` |
 | `AI.points.*`, `AI.points_three_arm`, `AI.points_regime` | estimated mechanism, complete data | point | the `bias` cells, `root_n_points` and `targeting_necessity` |
-| `AI.points_missing_outcome.*`, `AI.points_composite_three_arm.*`, `AI.points_regime_missing` | estimated mechanism, missing outcome | point | the composite, natural-course and missing-data `bias` cells |
+| `AI.points_missing_outcome.*`, `AI.points_composite_three_arm.*`, `AI.points_regime_missing.in_sample` | estimated mechanism, missing outcome | point | the composite, natural-course and missing-data `bias` cells |
 | `AI.points_missing_treatment.*` | estimated mechanism, missing treatment | point | the missing-treatment `bias` cells |
 | `AI.points_weighted`, `.points_clustered`, `.points_stratified` | estimated mechanism with fixed weights, clusters or strata | point | the weighted, clustered and stratified `bias` cells |
 
@@ -363,11 +366,10 @@ cross-fitted row also names the open $\epsilon$-path condition of S5 in
 | an in-sample natural-course fit | no in-sample natural-course cell |
 | a treatment adjustment, or declared-estimated weights with a declared mechanism | a group-A condition or a shown status |
 | fewer than 40 clusters | the study has no cell below 200 clusters |
-| an estimated mechanism with an adaptive learner, such as gradient boosting or the default | outside the configuration of every row. The `bias/*__flexible` cells read a standardized bias of -0.733 (`ey0`), 0.805 (`ey1`) and 1.170 (`ate`) |
 | a selecting reduced regression, such as the default | outside the configuration of every row. No cell fits one |
 
-One decision comes from the red cells: the three flexible-learner cells are outside the
-configuration of every row. No row carries a stated limit from this study.
+The three flexible-learner cells are red. Their readings are stated in the rows' limits for
+information, and they move no row.
 
 ## Limits
 
@@ -376,10 +378,10 @@ configuration of every row. No row carries a stated limit from this study.
 | this study's record declares the comparator and runs none | the claim here rests on exact truths, the calibration cells and the controls. The [pairing study](adaptive-iptw-pairing.md) adds the paired check against R `drtmle` |
 | an estimated mechanism has no interval | the bias cells measure the point estimate only. The plug-in standard error and interval in the rows are a diagnostic, and the package does not publish them as inference |
 | the validity term vanishes by design in the calibration cells only | the intervals are valid where the whole mechanism is declared known (H2). Laws PD, WT, CL and ST are the cells. Law P with a fitted mechanism is H1, so the bias cells there do not measure the validity term. VL1 and the level-set-breaking control measure it |
-| a flexible mechanism learner is red | the `bias/flexible` cells show a bias of 0.7 to 1.2 SD with a gradient-boosting mechanism. The key reads the mechanism learner family, so a boosted or default fit is `experimental` |
+| a flexible mechanism learner is red | the `bias/*__flexible` cells read a standardized bias of -0.733 (`ey0`), 0.805 (`ey1`) and 1.170 (`ate`) with a gradient-boosting mechanism. The key does not read the mechanism learner, so a cross-fitted boosted fit keeps its row; the analyst checks the learner's rate on their own data |
 | the reduced regression is a fixed polynomial of $\operatorname{logit} g$ | the study fits no selecting reduced learner and no default super learner. A selecting learner is outside conditions (E) and (S), and the key labels its fit `experimental` |
 | the composite laws use the oracle factor learners declared as estimated | the cells measure the composite targeting and the fold-wise reduced regression. They do not measure a fitted response model |
-| the natural-course and regime cells | an in-sample natural-course fit and a cross-fitted regime with missing data have no cell. The estimator refuses the second one |
+| the natural-course and regime cells | an in-sample natural-course fit and a cross-fitted regime with missing data have no cell here. The second one has its own study, [cross-fitted regimes with missing data](adaptive-iptw-regime-missing-crossfit.md) |
 | one fold draw per replicate | `repeats > 1` is refused, so the study has no repeat aggregate |
 | `rr` and `or` | the known-mechanism cells read them on the log scale. No bias cell reads them |
 | strata, clusters and weights | the keys of the WT, CL and ST laws are covered. The regime and natural-course keys under weights, clusters and strata have exact-law witnesses and no dedicated cell |

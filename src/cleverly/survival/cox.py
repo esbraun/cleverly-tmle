@@ -255,6 +255,12 @@ class CoxHazard:
     of about :math:`e^{568}` between two fitting rows is beyond the range and is not reached.
     """
 
+    #: A Cox fit with a Breslow baseline, or a Nelson-Aalen estimator in finitely many strata,
+    #: lies in a Donsker class under bounded coefficients and a bounded cumulative hazard
+    #: (:func:`cleverly._support.nuisance_class`).  The Nelson-Aalen strata are finite only
+    #: when the ``by`` columns are discrete; on a continuous one the class is not Donsker.
+    cleverly_learner_family = "donsker"
+
     def __init__(self, terms: CoxTerms = "main", penalty: float = 0.0) -> None:
         if terms not in ("treatment", "main", "interaction"):
             raise ValueError("CoxHazard(terms=) is 'treatment', 'main' or 'interaction'")
@@ -533,6 +539,12 @@ class StratifiedNelsonAalen:
     nonparametric maximum-likelihood hazard.  A cell absent from the fitting rows is refused
     at prediction.
     """
+
+    #: A Cox fit with a Breslow baseline, or a Nelson-Aalen estimator in finitely many strata,
+    #: lies in a Donsker class under bounded coefficients and a bounded cumulative hazard
+    #: (:func:`cleverly._support.nuisance_class`).  The Nelson-Aalen strata are finite only
+    #: when the ``by`` columns are discrete; on a continuous one the class is not Donsker.
+    cleverly_learner_family = "donsker"
 
     def __init__(self, by: Sequence[int] = (0,)) -> None:
         self.by = tuple(int(c) for c in by)

@@ -1174,6 +1174,12 @@ SE_CONTROL_SIDES: dict[str, Literal["below", "above"]] = {
     # population target.  Both report an SE below the spread they claim to describe.
     "term_dropped_control": "below",
     "population_truth_control": "below",
+    # X75 S1 (mtp-tuning-extensions): a tuned cap at a dose with atoms read with node 2's term
+    # over the off-atom weight or without its atom term (both below), and a quantile on an atom
+    # read with the continuity form of its influence (above).
+    "atom_normalisation_control": "below",
+    "atom_term_dropped_control": "below",
+    "continuity_form_control": "above",
     # X11 PR A: a clustered learned-rule fit read with the row-level SE that ignores the clusters.
     "row_variance_control": "below",
     # X11 PR B: a learned-rule fit of R splits read with the mean single-split SE over
@@ -1196,10 +1202,14 @@ SE_CONTROL_SIDES: dict[str, Literal["below", "above"]] = {
 #: standard error stays honest, so their coverage interval must lie wholly below the band floor,
 #: each with the name of its accounting clause.  X82 SH: a bound at a smaller ``Gamma`` read
 #: against the declared bound's truth.  X11 PR C: a learned rule fitted on the validation rows
-#: that then evaluate it, whose estimate is optimistic for its own value.
+#: that then evaluate it, whose estimate is optimistic for its own value.  X75 S2: a tuned
+#: stratum row scored on the stratum's mean under the pooled tuner's cap, and a missing-outcome
+#: row scored on the mean under the respondents' tuner's cap, each a fixed bias.
 COVERAGE_CONTROLS: dict[str, str] = {
     "wrong_gamma_control": "wrong-gamma coverage below band",
     "validation_rule_control": "validation-rule coverage below band",
+    "pooled_tuner_truth_control": "pooled-tuner-truth coverage below band",
+    "respondent_truth_control": "respondent-truth coverage below band",
 }
 
 

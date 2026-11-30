@@ -2,8 +2,9 @@ r"""Support rows of AdaptiveIPTW (plan 2.9, RM42b).
 
 The key carries the engine, the ``form`` option and the learner families, so a row of one form
 never covers a fit of the other, and a row of parametric learners never covers a boosted or default
-fit. The rows of the registered study ``adaptive-iptw`` license an estimate where a gated
-cell passed. A known mechanism licenses ``wald`` on a cross-fitted fit, and an estimated mechanism
+fit. The rows of the registered studies ``adaptive-iptw``,
+``adaptive-iptw-regime-missing-crossfit`` and ``adaptive-iptw-repeats`` license an estimate where
+a gated cell passed. A known mechanism licenses ``wald`` on a cross-fitted fit, and an estimated mechanism
 licenses ``point`` only, because the estimator withholds the interval there. Any other
 configuration stays ``experimental``, and the tables below name each one.
 """
@@ -24,6 +25,7 @@ from cleverly.data import CausalData
 from cleverly.datasets.synthetic import make_binary_outcome, make_missing_outcome_binary
 from cleverly.estimators import TMLE, AdaptiveIPTW
 from cleverly.learners import GLM
+from tests import discrete_law_composite, regimes
 from tests.unit import _capability_sweep_support as sweep
 from tests.unit import _known_mechanism_support as known
 
@@ -102,7 +104,7 @@ class TestKeyPlumbing:
             options.items()
             >= {
                 "form": "targeted",
-                "mechanism_learner": "adaptive",
+                "mechanism_learner": "estimated",
                 "reduced_learner": "selecting",
             }.items()
         )
@@ -143,20 +145,21 @@ class TestKeyPlumbing:
             assert dict(boosted.options)["reduced_learner"] == "selecting", reduced
 
     @pytest.mark.parametrize(
-        ("treatment", "family"),
+        "treatment",
         [
-            (LogisticRegression(max_iter=1000), "parametric"),
-            (GLM(), "parametric"),
-            (HistGradientBoostingClassifier(), "adaptive"),
-            (LogisticRegressionCV(), "adaptive"),
-            (None, "adaptive"),
+            LogisticRegression(max_iter=1000),
+            GLM(),
+            HistGradientBoostingClassifier(),
+            LogisticRegressionCV(),
+            None,
         ],
     )
-    def test_the_mechanism_learner_family_is_an_option_of_the_key(
-        self, data: CausalData, treatment: Any, family: str
+    def test_the_key_reads_an_estimated_mechanism_whatever_its_learner(
+        self, data: CausalData, treatment: Any
     ) -> None:
+        """X129: no row names a mechanism learner, so every estimated mechanism keys alike."""
         key, _ = _support.point_key(_estimator(treatment_learner=treatment), data, ("ey1",))
-        assert dict(key.options)["mechanism_learner"] == family
+        assert dict(key.options)["mechanism_learner"] == "estimated"
 
     def test_a_declared_marker_reads_as_parametric(self) -> None:
         class Marked(HistGradientBoostingClassifier):
@@ -166,14 +169,14 @@ class TestKeyPlumbing:
         assert _support.learner_family(Marked()) == "parametric"
         assert _support.learner_family(HistGradientBoostingClassifier()) == "adaptive"
 
-    def test_an_adaptive_missingness_learner_makes_the_mechanism_adaptive(self) -> None:
+    def test_an_adaptive_missingness_learner_keys_as_estimated(self) -> None:
         data = CausalData.from_frame(_binary_missing(), outcome="Y", treatment="A", delta="Delta")
         parametric, _ = _support.point_key(_estimator(), data, ("ey1",))
         boosted, _ = _support.point_key(
             _estimator(missingness_learner=HistGradientBoostingClassifier()), data, ("ey1",)
         )
-        assert dict(parametric.options)["mechanism_learner"] == "parametric"
-        assert dict(boosted.options)["mechanism_learner"] == "adaptive"
+        assert dict(parametric.options)["mechanism_learner"] == "estimated"
+        assert dict(boosted.options)["mechanism_learner"] == "estimated"
 
     def test_a_known_mechanism_is_a_qualifier_of_the_key(self) -> None:
         frame = known.point_frame()
@@ -234,6 +237,14 @@ class TestExperimentalByDesign:
         assert result.inference_status == "estimated_weight_plugin"
         self._assert_experimental(result)
 
+    def test_a_cross_fitted_stochastic_regime_with_a_missing_treatment(self) -> None:
+        """``adaptive-iptw-regime-missing-crossfit`` measures the rule alone on law MA.
+
+        The tilt makes the fit's family ``P6``, which the missing-treatment row does not carry,
+        so the family axis is what leaves the fit experimental.
+        """
+        self._assert_experimental(sweep.fit_iptw_regime_missing_treatment_crossfit())
+
     def test_an_in_sample_natural_course_fit(self) -> None:
         self._assert_experimental(sweep.fit_iptw_natural_course())
 
@@ -253,17 +264,17 @@ class TestExperimentalByDesign:
         )
         self._assert_experimental(result)
 
-    def test_a_boosted_mechanism_matches_no_row(self) -> None:
-        """The study reads a bias of 0.7 to 1.2 SD for a boosted mechanism on law P."""
+    def test_a_boosted_mechanism_keeps_the_row_and_its_bias_limit(self) -> None:
+        """X129: no row names a learner; the limit states the study's boosted bias on law P."""
         estimator = _estimator(
             treatment_learner=HistGradientBoostingClassifier(max_iter=20),
             cross_fit=True,
             n_folds=3,
             estimands=ARMS,
         )
-        result = _fit(estimator, _binary())
-        self._assert_experimental(result)
-        assert "options" in result.estimates["ey1"].support.reason
+        support = _fit(estimator, _binary()).estimates["ey1"].support
+        assert support.row is not None and support.row.startswith("AI.")
+        assert any("1.17" in limit for limit in support.limits)
 
     def test_a_default_learner_fit_matches_no_row(self) -> None:
         """The default Super Learner fills both roles; the key alone decides, without a fit."""
@@ -337,6 +348,26 @@ class TestSupportedRows:
         result = _fit(_estimator(estimands=ARMS, **settings), _binary_missing(), delta="Delta")
         self._assert_supported(result, row)
 
+    def test_a_cross_fitted_regime_with_a_missing_outcome(self) -> None:
+        """The in-sample fit of the same regimes keeps its own row: the splitting axis decides."""
+        self._assert_supported(
+            sweep.fit_iptw_regime_missing_crossfit(), "AI.points_regime_missing.cross_fit"
+        )
+        self._assert_supported(
+            sweep.fit_iptw_regime_missing(), "AI.points_regime_missing.in_sample"
+        )
+
+    def test_a_cross_fitted_rule_with_a_missing_treatment(self) -> None:
+        rule = regimes.interventions()[1]
+        result = _fit(
+            _estimator(interventions=(rule,), cross_fit=True, n_folds=3),
+            discrete_law_composite.TWO.frame(),
+            covariates=("W",),
+            delta="Delta",
+            treatment_delta="DeltaA",
+        )
+        self._assert_supported(result, "AI.points_regime_missing_treatment.cross_fit")
+
     def test_a_glm_fit_stays_supported(self) -> None:
         estimator = _estimator(
             treatment_learner=GLM(),
@@ -364,6 +395,28 @@ class TestSupportedRows:
 
 ESTIMATED_ROWS = [row for row in _support_rows.POINT_ROWS if row.id.startswith("AI.points")]
 KNOWN_ROWS = [row for row in _support_rows.POINT_ROWS if row.id.startswith("AI.known")]
+#: The rows of ``adaptive-iptw-regime-missing-crossfit``, the cross-fitted regimes with missing
+#: data (X81 (b)). Every other row cites the gate study ``adaptive-iptw``.
+REGIME_MISSING_CROSSFIT_ROWS = {
+    "AI.points_regime_missing.cross_fit",
+    "AI.points_regime_missing_treatment.cross_fit",
+}
+#: The rows of ``adaptive-iptw-repeats``, the median over repeated cross-fitting draws (X81 (a)).
+REPEATS_ROWS = {
+    "AI.known_arms.targeted.repeated",
+    "AI.known_arms.one_step.repeated",
+    "AI.known_regimes.targeted.repeated",
+    "AI.known_regimes.one_step.repeated",
+    "AI.points.cross_fit.repeated",
+}
+
+
+def _study_of(row: Any) -> str:
+    if row.id in REGIME_MISSING_CROSSFIT_ROWS:
+        return "adaptive-iptw-regime-missing-crossfit"
+    if row.id in REPEATS_ROWS:
+        return "adaptive-iptw-repeats"
+    return "adaptive-iptw"
 
 
 class TestKindsOfTheRows:
@@ -371,18 +424,18 @@ class TestKindsOfTheRows:
 
     def test_every_row_names_the_study_and_the_engine(self) -> None:
         for row in (*ESTIMATED_ROWS, *KNOWN_ROWS):
-            assert row.evidence == ("adaptive-iptw",), row.id
+            assert row.evidence == (_study_of(row),), row.id
             assert row.key.engine == ("adaptive_iptw",), row.id
 
     def test_an_estimated_mechanism_row_licenses_the_point_only(self) -> None:
-        assert len(ESTIMATED_ROWS) == 14
+        assert len(ESTIMATED_ROWS) == 17
         for row in ESTIMATED_ROWS:
             assert row.kinds == {"point"}, row.id
             assert "known_mechanism" not in row.key.qualifiers, row.id
             assert any("plug-in" in limit for limit in row.limits), row.id
 
     def test_a_known_mechanism_row_licenses_the_wald_interval(self) -> None:
-        assert len(KNOWN_ROWS) == 7
+        assert len(KNOWN_ROWS) == 11
         for row in KNOWN_ROWS:
             assert {"point", "wald"} <= row.kinds, row.id
             assert "known_mechanism" in row.key.qualifiers, row.id
@@ -399,26 +452,35 @@ class TestKindsOfTheRows:
 
     def test_a_form_never_shares_a_row_with_the_other(self) -> None:
         forms = {row.id: dict(row.key.options)["form"] for row in KNOWN_ROWS}
-        assert forms["AI.known_arms.one_step"] == "one_step"
-        assert forms["AI.known_regimes.one_step"] == "one_step"
-        assert {forms[name] for name in forms if not name.endswith("one_step")} == {"targeted"}
+        for name, form in forms.items():
+            assert form == ("one_step" if ".one_step" in name else "targeted"), name
 
-    def test_a_row_names_the_pending_comparator_and_the_learners_of_its_cells(self) -> None:
+    def test_a_row_names_its_comparator_state_and_the_learners_of_its_cells(self) -> None:
         for row in (*ESTIMATED_ROWS, *KNOWN_ROWS):
-            assert any("drtmle comparator runs are pending" in limit for limit in row.limits)
-            assert any("super learner" in limit for limit in row.limits), row.id
+            comparator = (
+                "No comparator: drtmle 1.1.2 has no regime key"
+                if row.id in REGIME_MISSING_CROSSFIT_ROWS
+                else "No comparator: drtmle 1.1.2 has no repeat aggregate"
+                if row.id in REPEATS_ROWS
+                else "drtmle comparator runs are pending"
+            )
+            assert any(comparator in limit for limit in row.limits), row.id
+            assert any("analyst checks" in limit for limit in row.limits), row.id
 
     def test_every_cross_fitted_row_states_the_open_epsilon_path_condition(self) -> None:
         for row in (*ESTIMATED_ROWS, *KNOWN_ROWS):
             stated = any("epsilon-path condition of S5" in limit for limit in row.limits)
-            assert stated == (row.key.splitting == ("stacked",)), row.id
+            assert stated == (row.key.splitting[0] == "stacked"), row.id
+            repeated = row.key.splitting == ("stacked", "repeated")
+            assert repeated == (row.id in REPEATS_ROWS), row.id
+            assert repeated == any("repeats=5" in limit for limit in row.limits), row.id
             # The fold-wise reduced regression removes term [B], so no row states it.
             assert not any("term [B]" in limit for limit in row.limits), row.id
 
     def test_every_row_needs_the_learner_families_of_its_cells(self) -> None:
         for row in ESTIMATED_ROWS:
             options = dict(row.key.options)
-            assert options["mechanism_learner"] == "parametric", row.id
+            assert options["mechanism_learner"] == "estimated", row.id
             assert options["reduced_learner"] == "fixed_basis", row.id
         for row in KNOWN_ROWS:
             options = dict(row.key.options)
@@ -427,7 +489,24 @@ class TestKindsOfTheRows:
 
     def test_every_cell_of_a_row_is_a_cell_of_the_study(self) -> None:
         from tests.studies import adaptive_iptw_properties as properties
+        from tests.studies import adaptive_iptw_regime_missing_crossfit as crossfit
+        from tests.studies import adaptive_iptw_repeats as repeats
 
-        declared = {f"{cell.property}/{cell.cell}" for cell in properties.declared_cells()}
+        declared = {
+            "adaptive-iptw": {
+                f"{cell.property}/{cell.cell}" for cell in properties.declared_cells()
+            },
+            crossfit.SLUG: {
+                f"{family}/{cell}"
+                for family, cells in crossfit.PROPERTY_CELLS.items()
+                for cell in cells
+            },
+            repeats.SLUG: {
+                f"{family}/{cell}"
+                for family, cells in repeats.PROPERTY_CELLS.items()
+                for cell in cells
+            },
+        }
         for row in (*ESTIMATED_ROWS, *KNOWN_ROWS):
-            assert set(row.cells) <= declared, (row.id, sorted(set(row.cells) - declared))
+            cells = declared[_study_of(row)]
+            assert set(row.cells) <= cells, (row.id, sorted(set(row.cells) - cells))
