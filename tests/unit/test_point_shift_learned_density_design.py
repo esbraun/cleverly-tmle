@@ -16,7 +16,12 @@ import pandas as pd
 import pytest
 from scipy.stats import norm
 
-from cleverly._support import density_learner_family, point_key, registered_rows
+from cleverly._support import (
+    density_learner_family,
+    density_learner_kind,
+    point_key,
+    registered_rows,
+)
 from cleverly.data.causal_data import CausalData
 from cleverly.learners.density import bin_edges
 from tests.studies import _point_shift_learned_density_law as law
@@ -122,6 +127,8 @@ def test_the_fits_are_the_declared_ones() -> None:
     assert isinstance(oracle.treatment_learner, OracleShiftDensity)
     assert density_learner_family(learned.treatment_learner) == "adaptive"
     assert density_learner_family(oracle.treatment_learner) == "known"
+    assert density_learner_kind(learned.treatment_learner) == "learned"
+    assert density_learner_kind(oracle.treatment_learner) == "known"
 
 
 def _key(estimator: Any, frame: pd.DataFrame) -> tuple[Any, Any]:
@@ -142,9 +149,10 @@ def test_the_declared_row_matches_the_crossfit_arm_alone() -> None:
     for arm in ("in_sample_learned", "in_sample_oracle"):
         assert not row.matches(*_key(law.estimator(arm, frame, 7), frame)), arm
     edges = tuple(float(v) for v in bin_edges(frame["A"].to_numpy(dtype=float), 40))
-    for learner in (None, OracleShiftDensity(law.DGP, edges)):
-        other = law.estimator("crossfit_learned", frame, 7, treatment_learner=learner)
-        assert not row.matches(*_key(other, frame)), learner
+    oracle = law.estimator(
+        "crossfit_learned", frame, 7, treatment_learner=OracleShiftDensity(law.DGP, edges)
+    )
+    assert not row.matches(*_key(oracle, frame)), "a known density is another fit"
 
 
 def test_the_cells() -> None:
@@ -335,23 +343,28 @@ def test_the_declared_reading_holds() -> None:
     assert properties_table["passed"].all()
 
 
-def test_an_unmeasured_density_setting_or_bin_count_stays_out_of_the_row() -> None:
-    """The probe's cross-fitted default booster, and the measured booster on other bins, miss."""
+def test_the_row_reads_the_bins_and_not_the_density_learner() -> None:
+    """Any learned density on the declared bins matches; other bins and the bin rule do not.
+
+    The library does not certify nuisance learners (X129), so the default learner and a booster
+    with other settings match the row; its limits state the default booster's probe reading.
+    """
     from sklearn.ensemble import HistGradientBoostingClassifier
 
     frame = law.draw(400, 3)
     row = study.support_row()
-    others = {
+    matching = {
+        "default learner": {"treatment_learner": None},
         "default booster": {"treatment_learner": HistGradientBoostingClassifier(random_state=7)},
         "deeper booster": {
             "treatment_learner": HistGradientBoostingClassifier(
                 **{**law.BOOSTER, "max_depth": 3}, random_state=7
             )
         },
-        "other bins": {"density_bins": 20},
     }
-    for name, override in others.items():
+    for name, override in matching.items():
         other = law.estimator("crossfit_learned", frame, 7, **override)
+        assert row.matches(*_key(other, frame)), name
+    for name, bins in (("other bins", 20), ("the bin rule", None)):
+        other = law.estimator("crossfit_learned", frame, 7, density_bins=bins)
         assert not row.matches(*_key(other, frame)), name
-    seeded = law.estimator("crossfit_learned", frame, 123)
-    assert row.matches(*_key(seeded, frame)), "the seed is not a setting"

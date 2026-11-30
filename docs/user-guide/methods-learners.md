@@ -322,8 +322,11 @@ outcome, which needs its support declared there.
 
 ## Learner choices
 
-Every nuisance slot takes an sklearn-compatible estimator object. Strings such as `"glm"` and
-`"default"` are rejected so the configuration always identifies the actual model being fitted.
+Every nuisance slot takes an sklearn-compatible estimator object: any object with `fit`, `predict`
+(or `predict_proba` for a probability) and `get_params` and `set_params`, whether or not it comes
+from scikit-learn or derives from its `BaseEstimator`. cleverly copies the model once per fold
+with `sklearn.base.clone`, which reads `get_params`. Strings such as `"glm"` and `"default"` are
+rejected so the configuration always identifies the actual model being fitted.
 
 When learners are omitted, cleverly constructs a task-appropriate `SuperLearner` over three
 concrete sklearn candidates: histogram gradient boosting, a random forest, and lasso (`LassoCV`
@@ -371,11 +374,98 @@ fit is slower than expected. The [choosing the prediction models](../examples/le
 small libraries, reads their weights and risks, and shows what screening the treatment model's
 columns can drop.
 
+A neural network is one more candidate. `TorchMLPRegressor` and `TorchMLPClassifier` in
+`cleverly.learners.torch` fit a small multilayer perceptron and need the optional `cleverly[torch]`
+install ([installation](../getting-started/installation.md)). Pass one in any slot, or inside a
+`SuperLearner` library, and give it a `random_state` so the fit repeats. Fit with cross-fitting
+(the default: `cross_fit=True` on a point estimator, `n_folds` of 2 or more on `LTMLE`). An in-sample fit, which trains and predicts on the same rows,
+has no theory behind its interval when a learner as flexible as a network is in it. [Neural-network learners](../technical-reference/nuisance-learners.md#neural-network-learners)
+gives the defaults and what the interval assumes.
+
 Outcome regressions need predictions on the outcome's mean scale. Binary treatment and censoring
 mechanisms need probability predictions. Continuous treatment policies use a conditional density
 model. `cleverly` validates learner task compatibility and sample-weight support. A
 `SuperLearner` passed without `task=` takes the task of a classification slot, so in a
 treatment slot it fits class probabilities at any number of arms.
+
+### Train a network your own way
+
+The network learners pass you the PyTorch objects at two levels. At the high level you keep the
+package's training loop and swap a part of it: `optimizer=` takes a function that builds the
+optimizer, and `lr_scheduler=` one that builds a learning-rate schedule. Each takes a function,
+not an object, because a cross-fitted estimator trains a new network on every fold, and each fold
+needs its own optimizer.
+
+```python
+# Needs PyTorch: pip install cleverly[torch]
+import functools
+
+import numpy as np
+import torch
+
+from cleverly.learners.torch import TorchMLPRegressor
+
+rng = np.random.default_rng(0)
+X = rng.uniform(-1, 1, size=(400, 3))
+y = X[:, 0] * X[:, 1] + 0.1 * rng.normal(size=400)
+
+sgd = TorchMLPRegressor(
+    optimizer=functools.partial(torch.optim.SGD, lr=0.05, momentum=0.9),
+    lr_scheduler=lambda optimizer: torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=100),
+    max_epochs=100,
+    random_state=0,
+).fit(X, y)
+```
+
+At the low level you write the network and the loop. `module=` takes a function that returns a
+new `torch.nn.Module`; it receives the input and output widths (`spec.n_inputs`,
+`spec.n_outputs`). `train_fn=` replaces the whole loop: it receives the module, the training
+data with the package's training and validation rows and a ready-made weighted loss
+(`data.batch_loss`), and the fit's seeded random generator. After the fit, `build_module()` gives
+back a copy of the trained module, `to_tensor` scales new rows the way the network saw them, and
+`from_outputs` turns the network's raw outputs into the learner's prediction.
+
+```python
+# Needs PyTorch: pip install cleverly[torch]
+class Net(torch.nn.Module):
+    def __init__(self, n_inputs, n_outputs):
+        super().__init__()
+        self.layers = torch.nn.Sequential(
+            torch.nn.Linear(n_inputs, 32), torch.nn.Tanh(), torch.nn.Linear(32, n_outputs)
+        )
+
+    def forward(self, x):
+        return self.layers(x)
+
+
+def train_fn(module, data, *, generator):
+    optimizer = torch.optim.Adam(module.parameters(), lr=1e-2)
+    for epoch in range(100):
+        order = torch.randperm(len(data.train_rows), generator=generator)
+        for rows in data.train_rows[order].split(64):
+            optimizer.zero_grad()
+            data.batch_loss(rows).backward()
+            optimizer.step()
+
+
+custom = TorchMLPRegressor(
+    module=lambda spec, generator: Net(spec.n_inputs, spec.n_outputs),
+    train_fn=train_fn,
+    random_state=0,
+).fit(X, y)
+
+network = custom.build_module()
+with torch.no_grad():
+    outputs = network(custom.to_tensor(X[:5]))
+predictions = custom.from_outputs(outputs)  # custom.predict(X[:5]), to float32 rounding
+```
+
+The package still checks what cross-fitting needs. It refuses a network that predicts a row
+differently when the other rows of its batch change, and a function that hands back a module an
+earlier fold trained. Set a hook, or change a default, and the fit leaves the configuration whose
+accuracy the documentation measured; the interval then rests on your network fitting well
+enough, as with any learner you pass. [Reaching the network](../technical-reference/nuisance-learners.md#reaching-the-network)
+lists every parameter, check and accessor.
 
 ## Two fold layers
 

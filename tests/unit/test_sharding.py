@@ -92,7 +92,10 @@ def test_the_ci_job_shards_each_tier_and_keeps_the_old_check_name() -> None:
         assert shards == [(index, count) for index in range(1, count + 1)], key
     verdict = workflow.split("\n  tests-verdict:", 1)[1].split("\n  # ", 1)[0]
     assert "name: tests\n" in verdict
-    assert "needs: tests" in verdict
+    # The verdict waits for the shards, and for any job it also reports (the torch tests).
+    needs = re.search(r"\n    needs: (\[[^\]]*\]|\S+)", verdict)
+    assert needs is not None
+    assert "tests" in needs.group(1).strip("[]").replace(" ", "").split(",")
     assert "ci_timings.py check" in verdict
 
 

@@ -354,7 +354,7 @@ def test_the_initial_estimates_skip_the_restricted_rows() -> None:
 
 def test_the_support_reads_one_restricted_horizon_by_the_functionals_study() -> None:
     measured = dict(MEASURED_DEFAULTS)
-    common = {"n": 1_000, "causes": 2, "cross_fitted": True, "default_nuisances": True}
+    common = {"n": 1_000, "causes": 2, "cross_fitted": True}
 
     def label(**kwargs: Any) -> Any:
         return continuous_survival_support(settings=measured, **{**common, **kwargs})
@@ -407,7 +407,7 @@ def test_a_fit_with_a_restricted_horizon_keeps_the_functionals_size_floor() -> N
     """B2: the variance study's 500-unit cell fits no restricted horizon, so it lowers no floor."""
     assert MEASURED_N < FUNCTIONALS_N
     measured = dict(MEASURED_DEFAULTS)
-    common = {"causes": 2, "cross_fitted": True, "default_nuisances": True}
+    common = {"causes": 2, "cross_fitted": True}
 
     def label(n: int, **kwargs: Any) -> Any:
         return continuous_survival_support(settings=measured, n=n, **{**common, **kwargs})
@@ -431,7 +431,7 @@ def test_a_fit_with_a_restricted_horizon_keeps_the_functionals_size_floor() -> N
 def test_a_risk_at_the_variance_studys_size_floor_cites_that_study() -> None:
     """B2: a risk at n = 500 is supported by the variance study's 500-unit cell, and says so."""
     measured = dict(MEASURED_DEFAULTS)
-    common = {"causes": 2, "cross_fitted": True, "default_nuisances": True, "event_share": 0.6}
+    common = {"causes": 2, "cross_fitted": True, "event_share": 0.6}
     for scale in ("level", "difference"):
         at = continuous_survival_support(settings=measured, n=MEASURED_N, scale=scale, **common)
         assert at.label == "supported", scale
