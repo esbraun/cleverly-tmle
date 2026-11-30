@@ -20,14 +20,22 @@ if TYPE_CHECKING:
 def _header(result: MediationResult) -> tuple[list[tuple[str, str]], int]:
     data = result.data
     folds = result.nuisance.folds.n_folds
-    left: list[tuple[str, str]] = [
-        (vocabulary.QUESTION, vocabulary.MEDIATION_QUESTIONS[result.functional]),
+    contrast = (
         (
+            vocabulary.MEDIATION_INTERVENTIONS,
+            ", ".join(item.name for item in result.interventions),
+        )
+        if result.interventions
+        else (
             vocabulary.MEDIATION_CONTRAST,
             vocabulary.MEDIATION_CONTRAST_WORDS.format(
                 treated=result.treated, control=result.control
             ),
-        ),
+        )
+    )
+    left: list[tuple[str, str]] = [
+        (vocabulary.QUESTION, vocabulary.MEDIATION_QUESTIONS[result.functional]),
+        contrast,
         (vocabulary.MEDIATION_MEDIATORS, ", ".join(data.mediator_columns)),
     ]
     if data.confounder_name is not None:
@@ -56,7 +64,12 @@ def _assumptions(result: MediationResult) -> SummarySection:
 
 def _settings(result: MediationResult) -> SummarySection:
     tol = max(result.scores.values()) if result.scores else 0.0
-    lines = [vocabulary.MEDIATION_SETTINGS_BOUND.format(bound=result.targeting.bound, tol=tol)]
+    template = (
+        vocabulary.MEDIATION_SETTINGS_BOUND_INCREMENTAL
+        if result.functional == "incremental"
+        else vocabulary.MEDIATION_SETTINGS_BOUND
+    )
+    lines = [template.format(bound=result.targeting.bound, tol=tol)]
     reasons = dict.fromkeys(
         estimate.support.reason
         for estimate in result.estimates.values()
