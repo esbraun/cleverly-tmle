@@ -4739,7 +4739,9 @@ class PolicySet:
                     groups=data.cluster,
                     n_jobs=n_jobs,
                     assigned_by_fold=(
-                        None if fold_assigned is None else [((1.0, fold[c]),) for fold in fold_assigned]
+                        None
+                        if fold_assigned is None
+                        else [((1.0, fold[c]),) for fold in fold_assigned]
                     ),
                     dose_columns=dose_columns,
                     atom_columns=atom_columns,
