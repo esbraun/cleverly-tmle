@@ -213,6 +213,15 @@ cross-fitted fit needs no Donsker condition. An in-sample fit with a network in 
 a Super Learner's candidates, carries the `in_sample_network` support qualifier, which no row
 declares, so its interval is experimental.
 
+### Measured limits
+
+At the defaults, on one six-covariate law at n = 2,000 (cleverly-tmle commit cab70c7e1, branch
+`claude/x94-sa-run`, 2,800 draws per law), cross-fitted `TMLE` with both MLP learners had an SE
+ratio of 1.027 (99% interval 0.994 to 1.062) and coverage 0.956 with complete outcomes, and 1.041
+(1.005 to 1.080) and 0.957 with outcomes missing at random, which is conservative by up to about
+8%. The extra spread came from the outcome and treatment fits, and no defect was found. This
+describes one law; it does not show that the learner meets the rate condition on yours.
+
 ## Other learners
 
 | learner | what it fits | where it is stated |
