@@ -1,4 +1,4 @@
-r"""Declared evidence for :class:`~cleverly.longitudinal.BlipProjection` (X99, plan rev 6.3, 5).
+r"""Declared evidence for :class:`~cleverly.longitudinal.BlipProjection` (X99, plan rev 6.4, 5).
 
 **Status: declared, not run.**  This module declares every scene and cell of plan section 5.3,
 the fit each cell runs and the reading of each row; :mod:`tests.studies.blip_projection_properties`
@@ -23,41 +23,54 @@ has its own named stream (:func:`sample_seed`, :func:`fit_seed`):
 ``stream_seed(STUDY, <stage>, <scene>, replicate)`` with the stage ``"property_sample"`` /
 ``"property_fit"`` for the declared run, ``"pilot_sample"`` / ``"pilot_fit"`` for the pilots and
 ``"extpilot_sample"`` / ``"extpilot_fit"`` for the extended pilots (plan 5.4, steps 1 and 2), and
-``"smoke_*"`` for the timing smoke, so no two stages share a draw.  SNM-S reads the S-cf draws
-on purpose: its rows are paired with S-cf's.
+``"smoke_*"`` for the timing smoke, so no two stages share a draw.  A paired scene reads its
+source's stream (:attr:`Scene.stream`): SNM-S fits ``StructuralNestedMean`` and S-cf's fit on
+S-cf's draws, and SNM-P0's paired ``BlipProjection`` reads SNM-P0's, each in a key of its own so
+a failed structural fit costs no gated row (review minor 3).
 
 ========================  ======  =====  ==============================================================
 scene                     n       R      fits, rows and reading
 ========================  ======  =====  ==============================================================
-``p_cf``                  4,000   4,400  law P, saturated GLMs, ten folds: 5 coefficients + 1 joint Wald
-``p_is``                  4,000   4,400  law P, saturated GLMs, ``n_folds=1``: 5 + 1
+``p_cf``                  4,000   4,400  law P, saturated fits, ten folds: 5 coefficients + 1 joint Wald
+``p_is``                  4,000   4,400  law P, saturated fits, ``n_folds=1``: 5 + 1
 ``q_cf``                  4,000   4,400  law Q (node-1 censoring, stage B at nodes 2, 3): 7 + 1
 ``k_cf``                  4,000   4,400  law K (three-level node 2, multinomial): 8 + 1
-``s_cf``                  4,000   4,400  law S, the same learners: 7 + 1; and ``snm_s``
+``s_cf``                  4,000   4,400  law S, the same learners: 7 + 1
+``snm_s``                 4,000   4,400  S-cf's draws: ``StructuralNestedMean`` (7 diagnostic) and its
+                                         paired difference to S-cf's fit (7, reported)
 ``v_cf``                  4,000   4,400  law V (survival, the risk at node 3): 5 + 1
 ``n_sl``                  4,000   4,400  law N, the study Super Learner, five folds: 5 + 1
-``d_q``                   4,000   4,400  law P, main-terms logistic outcome, saturated mechanisms: 5
-``d_g``                   4,000   4,400  law P, saturated outcome, treatment logistic on ``W`` alone: 5
-``d_pi``                  4,000   4,400  law Q, retention before the node logistic on ``W`` alone: 5
-``d_r``                   4,000   4,400  law Q, main-terms linear stage-B regressions: 5
+``d_q``                   4,000   4,400  law P, intercept-only outcome, right mechanisms: 1 robustness
+                                         row (node 2's intercept) and 4 bias rows
+``d_g``                   4,000   4,400  law P, right outcome, intercept-only treatment: 1 + 4
+``d_pi``                  4,000   4,400  law Q, intercept-only node-1 retention: 2 + 3
+``d_r``                   4,000   4,400  law Q, intercept-only stage-B regressions: 2 + 3
 ``c_later``               4,000   1,000  law P, the curve without the later-node terms (M4): 3
 ``c_pre``                 4,000   1,000  law Q, complete-case stage B (M9): 2
 ``c_v``                   4,000   1,000  law P, stage A on the features alone (M3): 1
-``c_untargeted``          4,000   2,000  law P, D-Q learners, no fluctuation at any node: 2
-``snm_p0``                4,000   1,000  law P0: ``StructuralNestedMean`` (3, descriptive) and a paired
-                                         ``BlipProjection`` (3, primaries)
+``c_untargeted``          4,000   2,000  law P, D-Q's learners, no fluctuation at any node: 3
+``snm_p0``                4,000   4,400  law P0: ``StructuralNestedMean`` (3, descriptive)
+``p0_paired``             4,000   4,400  SNM-P0's draws: ``BlipProjection`` (3 positive bias rows)
 ``l_1000``, ``l_2000``    1,000;  1,000  law N, N-sl's fit: 5 each, the ladder's own record
                           2,000
 ========================  ======  =====  ==============================================================
 
+A robustness row is one whose limit with both nuisances wrong misses the truth by at least
+0.3 SD (:data:`WITNESSED`, review M2); a D-* row without that witness is read as a bias check in
+:data:`BIAS`, the same 0.10 SD equivalence without the union band.
+
 **The learned cell.**  N-sl fits rev 6.1's study Super Learner (:func:`study_super_learner`)
-for every nuisance with five outer folds (:data:`LEARNED_FOLDS`), as do the ladder's fits.  The
-timing smoke priced plan rev 6.2's default library at about 1,070 s a fit at n = 4,000, past
-plan 5.6's budget, so the cell takes 5.6's fallback; five folds rather than ten halve its cost
-(about 117 s a fit).  It is the adaptive arm of an estimator study: it shows the estimator in the
-rate regime and certifies no learner (``guide/decisions.md``, 2026-11-30).  Both choices are
-switches (:data:`N_LEARNERS`, :data:`LEARNED_FOLDS`); moving either is a design change under a
-fresh declaration.
+for every nuisance with five outer folds (:data:`LEARNED_FOLDS`), as do the ladder's fits; Eric
+chose both on 2026-11-30 (decision card, 15:28Z).  The timing smoke priced plan rev 6.2's default
+library at about 1,070 s a fit at n = 4,000, past plan 5.6's budget, so the cell takes 5.6's
+fallback.  Its parametric members carry the squares of the continuous columns, which law N's
+mechanisms and outcome need (review M3), and its booster is an early-stopped CatBoost
+(:class:`EarlyStoppedCatBoost`, Eric's guidance of 2026-11-30), from the ``study`` extra.  Every
+law-N row records its fit's nuisance errors against the law's exact conditionals
+(:func:`nuisance_errors`).  It is the adaptive arm of an estimator study: it shows the estimator
+in the rate regime and certifies no learner (``guide/decisions.md``, 2026-11-30).  The choices
+are switches (:data:`N_LEARNERS`, :data:`LEARNED_FOLDS`, :data:`BOOSTER`); moving one is a
+design change under a fresh declaration.
 
 **Study-only variants.**  The four controls break one line of the shipped estimator for the
 duration of one fit (:func:`variant`), with the anchors the unit tests' mutations M3, M4 and M9
@@ -72,6 +85,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import inspect
+import json
 import os
 import textwrap
 import time
@@ -84,7 +98,7 @@ from typing import Any, Literal
 
 import numpy as np
 import pandas as pd
-from sklearn.base import BaseEstimator, clone
+from sklearn.base import BaseEstimator, TransformerMixin, clone
 
 from tests.parallel import STUDY_JOBS
 from tests.studies import blip_projection_laws as laws
@@ -108,12 +122,17 @@ N_FOLDS = 10
 R_CAL = sizing.R_CAL
 R_ROBUST = 4_400
 R_CONTROL = 1_000
-#: C-untargeted's exact limit is 0.23 and 0.22 SD off on its two declared rows, so it needs
-#: 2,000 replicates for each row to clear the 0.10 SD margin with probability 0.99.
+#: C-untargeted (intercept-only outcome, no fluctuation) misses by -0.79, +0.71 and +1.04
+#: efficient SDs at node 2; 2,000 replicates clear the 0.10 SD margin on each row with
+#: probability above 0.999 even at an own SD 10% above the efficient one (review minor 6).
 R_UNTARGETED = 2_000
-R_SNM_P0 = 1_000
+#: SNM-P0's paired rows are gated bias rows: at R = 1,000 a 99% interval inside 0.10 SD passes
+#: an unbiased row with only 0.44, so they run at the calibration R (review B1).
+R_SNM_P0 = 4_400
 R_LADDER = 1_000
-PRIMARY_REPLICATES = 1_000
+#: The primary's five estimands are gated on bias equivalence inside 0.10 SD, so it runs at
+#: R = 4,400 like every gated bias row (review B1); the guide's floor of 1,000 is for 0.25.
+PRIMARY_REPLICATES = 4_400
 PRIMARY_N = N
 #: The projection weight at every node, ``1 + 0.5 W`` (law N: ``1 + 0.5 W2``).
 WEIGHT_SLOPE = 0.5
@@ -186,41 +205,27 @@ def _mechanism() -> Any:
     return GLM()
 
 
-def _main_logistic() -> Any:
-    from cleverly.learners import GLM
+class Constant(BaseEstimator):
+    """The weighted mean of the target, whatever the design: an intercept-only fit.
 
-    return GLM(family="binomial")
-
-
-def _main_linear() -> Any:
-    from cleverly.learners import GLM
-
-    return GLM(family="gaussian")
-
-
-class FirstColumn(BaseEstimator):
-    """``base`` on the design's first column only.
-
-    Every mechanism design of these laws starts with the baseline ``W``
-    (:meth:`~cleverly.longitudinal.LongitudinalData.history_design`, and a sub-panel's
-    baseline :math:`H_t` keeps it first), so this is a mechanism on ``W`` alone: right for
-    :math:`A_1 \\mid W` and wrong for every later node, whose law reads :math:`L_t` and the
-    earlier arm.
+    The study's clearly wrong nuisance (plan 5.3, D-*; review M2): as an outcome or stage-B
+    regression it ignores the whole history, as a treatment or retention mechanism it is the
+    marginal rate, which keeps positivity.
     """
 
-    def __init__(self, base: Any = None) -> None:
-        self.base = base
-
-    def fit(self, X: Any, y: Any, sample_weight: Any = None) -> FirstColumn:
-        self.model_ = clone(self.base).fit(np.asarray(X)[:, :1], y, sample_weight=sample_weight)
-        self.classes_ = getattr(self.model_, "classes_", None)
+    def fit(self, X: Any, y: Any, sample_weight: Any = None) -> Constant:
+        target = np.asarray(y, dtype=float).reshape(-1)
+        weights = np.ones_like(target) if sample_weight is None else np.asarray(sample_weight)
+        self.mean_ = float(np.sum(weights * target) / np.sum(weights))
+        self.classes_ = np.array([0.0, 1.0])
         return self
 
     def predict(self, X: Any) -> np.ndarray:
-        return np.asarray(self.model_.predict(np.asarray(X)[:, :1]))
+        return np.full(np.asarray(X).shape[0], self.mean_)
 
     def predict_proba(self, X: Any) -> np.ndarray:
-        return np.asarray(self.model_.predict_proba(np.asarray(X)[:, :1]))
+        p = self.predict(X)
+        return np.column_stack([1.0 - p, p])
 
 
 class ByWidth(BaseEstimator):
@@ -248,12 +253,108 @@ class ByWidth(BaseEstimator):
         return np.asarray(self.model_.predict_proba(X))
 
 
-def study_super_learner() -> dict[str, Any]:
-    """Rev 6.1's study Super Learner for law N, the fallback of :data:`N_LEARNERS`.
+class SquaresOfContinuous(BaseEstimator, TransformerMixin):
+    """The design with the square of every non-binary column appended.
 
-    For the outcome and the mechanisms: a main-terms GLM, a degree-2 logistic GLM and a
-    shallow regularized booster.  For stage B (``pseudo_learner``, which also fits stage A's
-    earlier regressions): main-terms and degree-2 regressions, a cubic spline in every column
+    ``GLM(interactions=2)`` forms products of *distinct* columns only, and law N's mechanisms
+    and outcome carry :math:`W_1^2` (review M3).  A binary column's square is the column, so
+    only the columns with more than two values are squared, which keeps the design full rank.
+    """
+
+    def fit(self, X: Any, y: Any = None) -> SquaresOfContinuous:
+        rows = np.asarray(X, dtype=float)
+        self.continuous_ = np.array(
+            [np.unique(rows[:, j]).size > 2 for j in range(rows.shape[1])], dtype=bool
+        )
+        return self
+
+    def transform(self, X: Any) -> np.ndarray:
+        rows = np.asarray(X, dtype=float)
+        return np.column_stack([rows, rows[:, self.continuous_] ** 2])
+
+
+class EarlyStoppedCatBoost(BaseEstimator):
+    """CatBoost with early stopping on an internal validation split (Eric, 2026-11-30).
+
+    A fifth of the training rows (stratified for a classifier) is held out; the booster fits
+    at most ``iterations`` trees on the rest, stops after ``patience`` rounds without a gain
+    on the held-out loss and keeps its best iteration.  One thread, as every study fit.
+    """
+
+    def __init__(
+        self,
+        kind: Literal["classifier", "regressor"] = "classifier",
+        depth: int = 3,
+        iterations: int = 300,
+        learning_rate: float = 0.08,
+        patience: int = 30,
+        random_state: int | None = None,
+    ) -> None:
+        self.kind = kind
+        self.depth = depth
+        self.iterations = iterations
+        self.learning_rate = learning_rate
+        self.patience = patience
+        self.random_state = random_state
+
+    def fit(self, X: Any, y: Any, sample_weight: Any = None) -> EarlyStoppedCatBoost:
+        from catboost import CatBoostClassifier, CatBoostRegressor, Pool
+        from sklearn.model_selection import train_test_split
+
+        rows = np.asarray(X, dtype=float)
+        target = np.asarray(y).reshape(-1)
+        weights = np.ones(len(target)) if sample_weight is None else np.asarray(sample_weight)
+        seed = 0 if self.random_state is None else int(self.random_state) % (2**31)
+        classify = self.kind == "classifier"
+        stratify = target if classify and np.unique(target).size > 1 else None
+        train, held = train_test_split(
+            np.arange(len(target)), test_size=0.2, random_state=seed, stratify=stratify
+        )
+        options = {
+            "depth": self.depth,
+            "iterations": self.iterations,
+            "learning_rate": self.learning_rate,
+            "random_seed": seed,
+            "thread_count": 1,
+            "verbose": False,
+            "allow_writing_files": False,
+            "use_best_model": True,
+            "od_type": "Iter",
+            "od_wait": self.patience,
+        }
+        model = CatBoostClassifier(**options) if classify else CatBoostRegressor(**options)
+        model.fit(
+            rows[train],
+            target[train],
+            sample_weight=weights[train],
+            eval_set=Pool(rows[held], target[held], weight=weights[held]),
+        )
+        self.model_ = model
+        self.best_iteration_ = int(model.get_best_iteration() or 0)
+        if classify:
+            self.classes_ = np.asarray(model.classes_, dtype=float)
+        return self
+
+    def predict(self, X: Any) -> np.ndarray:
+        return np.asarray(self.model_.predict(np.asarray(X, dtype=float)), dtype=float).reshape(-1)
+
+    def predict_proba(self, X: Any) -> np.ndarray:
+        return np.asarray(self.model_.predict_proba(np.asarray(X, dtype=float)))
+
+
+#: The study Super Learner's booster member: ``"catboost"`` (Eric, 2026-11-30: early stopping
+#: on an internal split, depth 3, at most 300 trees) or ``"hist"`` (scikit-learn's
+#: ``HistGradientBoosting``, rev 6.1).  A documented switch, like :data:`N_LEARNERS`.
+BOOSTER: Literal["catboost", "hist"] = "catboost"
+
+
+def study_super_learner() -> dict[str, Any]:
+    """Rev 6.1's study Super Learner for law N, with squared terms (review M3).
+
+    For the outcome and the mechanisms: a main-terms logistic GLM, a degree-2 logistic GLM
+    (pairwise products and the square of every continuous column) and a shallow booster
+    (:data:`BOOSTER`).  For stage B (``pseudo_learner``, which also fits stage A's earlier
+    regressions): main-terms and degree-2 linear regressions, a cubic spline in every column
     (interior knots at -0.5, 0, 0.5) and the same booster as a regressor.
     """
     from sklearn.ensemble import HistGradientBoostingClassifier, HistGradientBoostingRegressor
@@ -263,23 +364,29 @@ def study_super_learner() -> dict[str, Any]:
 
     from cleverly.learners import GLM, SuperLearner
 
-    booster = {"max_depth": 2, "learning_rate": 0.05, "max_iter": 150, "l2_regularization": 1.0}
+    if BOOSTER == "catboost":
+        classifier: Any = EarlyStoppedCatBoost("classifier")
+        regressor: Any = EarlyStoppedCatBoost("regressor")
+    else:
+        booster = {"max_depth": 2, "learning_rate": 0.05, "max_iter": 150, "l2_regularization": 1.0}
+        classifier = HistGradientBoostingClassifier(**booster)
+        regressor = HistGradientBoostingRegressor(**booster)
     classify = SuperLearner(
         [
             GLM(family="binomial"),
-            GLM(family="binomial", interactions=2),
-            HistGradientBoostingClassifier(**booster),
+            make_pipeline(SquaresOfContinuous(), GLM(family="binomial", interactions=2)),
+            classifier,
         ]
     )
     regress = SuperLearner(
         [
             GLM(family="gaussian"),
-            GLM(family="gaussian", interactions=2),
+            make_pipeline(SquaresOfContinuous(), GLM(family="gaussian", interactions=2)),
             make_pipeline(
                 SplineTransformer(degree=3, knots=np.array([[-1.0], [-0.5], [0.0], [0.5], [1.0]])),
                 LinearRegression(),
             ),
-            HistGradientBoostingRegressor(**booster),
+            regressor,
         ]
     )
     return {
@@ -297,20 +404,21 @@ LEARNERS: dict[str, Callable[[], dict[str, Any]]] = {
         "treatment_learner": _mechanism(),
         "censoring_learner": _mechanism(),
     },
-    "main_q": lambda: {
-        "outcome_learner": _main_logistic(),
+    # The clearly wrong nuisances of the robustness cells (review M2): each intercept-only.
+    "wrong_q": lambda: {
+        "outcome_learner": Constant(),
         "treatment_learner": _mechanism(),
         "censoring_learner": _mechanism(),
     },
-    "main_g": lambda: {
+    "wrong_g": lambda: {
         "outcome_learner": _saturated_outcome(),
-        "treatment_learner": FirstColumn(_main_logistic()),
+        "treatment_learner": Constant(),
         "censoring_learner": _mechanism(),
     },
-    "main_pi": lambda: {
+    "wrong_pi": lambda: {
         "outcome_learner": _saturated_outcome(),
         "treatment_learner": _mechanism(),
-        "censoring_learner": ByWidth(FirstColumn(_main_logistic()), _mechanism()),
+        "censoring_learner": ByWidth(Constant(), _mechanism()),
     },
     "learned": lambda: (
         {
@@ -323,6 +431,132 @@ LEARNERS: dict[str, Callable[[], dict[str, Any]]] = {
         else study_super_learner()
     ),
 }
+
+
+#: The nuisance errors a learned fit records beside its rows (review M3), each the root mean
+#: square of the out-of-fold fit less law N's exact conditional: the node-1 and node-2
+#: treatment mechanisms, the node-1 retention, and the node-2 outcome regression of the
+#: node-1 regimens (``A2 = 0``) on the rows at risk.
+NUISANCE_COLUMNS = ("rmse_g1", "rmse_g2", "rmse_retention", "rmse_outcome")
+
+
+def nuisance_errors(result: Any, frame: pd.DataFrame) -> dict[str, float]:
+    """:data:`NUISANCE_COLUMNS` of one ``BlipProjection`` fit on a draw of law N."""
+    law_n = laws.LAW_N
+    w1, w2, a1 = (frame[c].to_numpy(float) for c in ("W1", "W2", "A1"))
+    l2, c1 = frame["L2"].to_numpy(float), frame["C1"].to_numpy(float)
+    repeat = result.node_fits[0].repeats[0]
+    mechanism = repeat.mechanism
+    kept = c1 == 1.0
+
+    def rmse(found: np.ndarray, truth: np.ndarray) -> float:
+        return float(np.sqrt(np.mean((np.asarray(found, dtype=float) - truth) ** 2)))
+
+    outcome = []
+    for fit in repeat.fits.values():
+        step = next(step for step in fit.steps if step.time == 2)
+        rows = np.asarray(step.at_risk, dtype=bool)
+        a1_value, a2_value = (float(value) for value in fit.regimen.values)
+        truth = law_n.y(w1[rows], w2[rows], a1_value, l2[rows], a2_value)
+        outcome.append((np.asarray(step.initial)[rows] - truth) ** 2)
+    return {
+        "rmse_g1": rmse(mechanism.treatment_observed[0][:, 1], law_n.a1(w1, w2)),
+        "rmse_g2": rmse(
+            mechanism.treatment_observed[1][kept, 1],
+            law_n.a2(w1[kept], w2[kept], a1[kept], l2[kept]),
+        ),
+        "rmse_retention": rmse(result.retention.factors[:, 0], law_n.c1(w1, w2, a1)),
+        "rmse_outcome": float(np.sqrt(np.mean(np.concatenate(outcome)))),
+    }
+
+
+def _law_n_grams() -> dict[int, np.ndarray]:
+    r"""Law N's weighted Gram matrices :math:`E[w\phi_t\phi_t^\top]`, by quadrature."""
+    law_n = laws.LAW_N
+    x, wq = np.polynomial.legendre.leggauss(64)
+    mass_w1 = wq / 2.0
+    grams = {1: np.zeros((2, 2)), 2: np.zeros((3, 3))}
+    for w2 in (0.0, 1.0):
+        grams[1] += 0.5 * law_n.weight(w2) * np.outer([1.0, w2], [1.0, w2])
+        for a1, l2 in ((0.0, 0.0), (0.0, 1.0), (1.0, 0.0), (1.0, 1.0)):
+            pa = law_n.a1(x, w2) if a1 else 1.0 - law_n.a1(x, w2)
+            pl = law_n.l2(x, w2, a1) if l2 else 1.0 - law_n.l2(x, w2, a1)
+            mass = float((mass_w1 * 0.5 * pa * pl).sum()) * law_n.weight(w2)
+            grams[2] += mass * np.outer([1.0, l2, a1], [1.0, l2, a1])
+    return grams
+
+
+def _law_n_positivity() -> float:
+    """The smallest product of the regimen's probabilities along a history of law N."""
+    law_n = laws.LAW_N
+    w1 = np.linspace(-1.0, 1.0, 2_001)
+    g1 = min(float(np.min(np.minimum(law_n.a1(w1, w2), 1 - law_n.a1(w1, w2)))) for w2 in (0, 1))
+    retention = min(float(np.min(law_n.c1(w1, w2, a1))) for w2 in (0, 1) for a1 in (0, 1))
+    g2 = min(
+        float(np.min(np.minimum(law_n.a2(w1, w2, a1, l2), 1 - law_n.a2(w1, w2, a1, l2))))
+        for w2 in (0, 1)
+        for a1 in (0, 1)
+        for l2 in (0, 1)
+    )
+    return g1 * retention * g2
+
+
+def learned_bound(smoke_table: pd.DataFrame) -> dict[str, Any]:
+    r"""Rev 6.1's computed bound, restored as a design check (review M3), from N-sl smoke fits.
+
+    For coefficient :math:`k` of node :math:`t` the TMLE's second-order remainder is
+    :math:`e_k^\top M_t^{-1} E[w\phi_t\,h]`, with :math:`M_t` the weighted Gram matrix and
+    :math:`h` a sum, over the two arms, of the outcome regression's error times a mechanism's
+    or the retention's error over the regimen's probabilities.  Cauchy-Schwarz bounds it by
+
+    .. math::
+
+        B_k = \frac{2\,\lVert e_k^\top M_t^{-1}\rVert_2\,\sqrt{p_t}\,\max w\,
+              \lVert\hat Q - Q\rVert_2\,(\lVert\hat g_1 - g_1\rVert_2 +
+              \lVert\hat g_2 - g_2\rVert_2 + \lVert\hat\pi - \pi\rVert_2)}
+              {\min(g_1\pi g_2)\;\overline{SE}_k},
+
+    in units of the coefficient's SD (its mean reported SE over the fits), with every
+    :math:`|\phi_j| \le 1`.  The errors are the mean RMSEs of :func:`nuisance_errors` over the
+    smoke's fits; the outcome error is node 2's regression, the one that carries the
+    remainder's product at both nodes.  A conservative bound: the check holds when every
+    :math:`B_k` is below the 0.10 SD bias margin, and a larger one says only that the bound
+    cannot vouch for the rate regime, which the per-replicate nuisance columns then read.
+    """
+    fits = smoke_table.loc[(smoke_table["fit"] == "n_sl") & (smoke_table["error"].fillna("") == "")]
+    errors = {column: float(fits[column].mean()) for column in NUISANCE_COLUMNS}
+    grams = _law_n_grams()
+    floor = _law_n_positivity()
+    mechanisms = errors["rmse_g1"] + errors["rmse_g2"] + errors["rmse_retention"]
+    bounds = {}
+    names = laws.LAW_N.names()
+    for index, name in enumerate(names):
+        node = 1 if index < 2 else 2
+        row = index if node == 1 else index - 2
+        inverse = np.linalg.inv(grams[node])[row]
+        se = float(fits[f"se:{name}"].mean())
+        bounds[name] = float(
+            2.0
+            * np.linalg.norm(inverse)
+            * np.sqrt(grams[node].shape[0])
+            * 1.5
+            * errors["rmse_outcome"]
+            * mechanisms
+            / floor
+            / se
+        )
+    return {
+        "fits": len(fits),
+        "booster": BOOSTER,
+        "learned_folds": LEARNED_FOLDS,
+        "seconds_per_fit": float(fits["seconds"].mean()),
+        "nuisance_rmse": errors,
+        "positivity_floor": floor,
+        "mean_se": {name: float(fits[f"se:{name}"].mean()) for name in names},
+        "bound_sd": bounds,
+        "margin_sd": float(sizing.MARGINS.standardized_bias),
+        "holds": bool(max(bounds.values()) < sizing.MARGINS.standardized_bias),
+    }
 
 
 # ---------------------------------------------------------------------------------- variants
@@ -463,7 +697,8 @@ class Fit:
     nodes: tuple[int, ...] | None = None
     n_folds: int = N_FOLDS
     variant: str | None = None
-    stage_b: str | None = None
+    #: D-R: stage B alone fits the intercept-only :class:`Constant`.
+    stage_b: bool = False
     structural: bool = False
 
 
@@ -477,14 +712,14 @@ FITS: dict[str, Fit] = {
         Fit("s_cf"),
         Fit("v_cf"),
         Fit("n_sl", learners="learned"),
-        Fit("d_q", learners="main_q"),
-        Fit("d_g", learners="main_g"),
-        Fit("d_pi", learners="main_pi", nodes=(2, 3)),
-        Fit("d_r", nodes=(2, 3), stage_b="main_linear"),
+        Fit("d_q", learners="wrong_q"),
+        Fit("d_g", learners="wrong_g"),
+        Fit("d_pi", learners="wrong_pi", nodes=(2, 3)),
+        Fit("d_r", nodes=(2, 3), stage_b=True),
         Fit("c_later", variant="later_dropped"),
         Fit("c_pre", nodes=(2,), variant="complete_case"),
         Fit("c_v", nodes=(2,), variant="features_only"),
-        Fit("c_untargeted", learners="main_q", nodes=(2,), variant="untargeted"),
+        Fit("c_untargeted", learners="wrong_q", nodes=(2,), variant="untargeted"),
         Fit("snm_s", structural=True),
         Fit("snm_p0", structural=True),
         Fit("p0_paired", nodes=(2,)),
@@ -555,8 +790,8 @@ def run_fit(fit: Fit, law_name: str, frame: pd.DataFrame, seed: int) -> Any:
         if law_name == "V":
             options["horizons"] = list(laws.law("V").horizons)
         cls: Any = BlipProjection
-        if fit.stage_b is not None:
-            cls = StageBLearner(_main_linear())
+        if fit.stage_b:
+            cls = StageBLearner(Constant())
         with variant(fit.variant):
             return cls(nodes, **options).fit(frame, **columns)
 
@@ -576,6 +811,14 @@ class Scene:
     #: The plan's cell label (5.3).
     label: str
     reporting: bool = False
+    #: The scene whose draws and folds seed this one reads; ``None`` is its own.  SNM-S reads
+    #: S-cf's draws and SNM-P0's paired fit reads SNM-P0's, each in a key of its own, so a
+    #: failed ``StructuralNestedMean`` fit costs no gated row (review minor 3).
+    stream: str | None = None
+
+    @property
+    def source(self) -> str:
+        return self.name if self.stream is None else self.stream
 
 
 SCENES: dict[str, Scene] = {
@@ -585,7 +828,8 @@ SCENES: dict[str, Scene] = {
         Scene("p_is", "P", N, R_CAL, ("p_is",), "P-is"),
         Scene("q_cf", "Q", N, R_CAL, ("q_cf",), "Q-cf"),
         Scene("k_cf", "K", N, R_CAL, ("k_cf",), "K-cf"),
-        Scene("s_cf", "S", N, R_CAL, ("s_cf", "snm_s"), "S-cf"),
+        Scene("s_cf", "S", N, R_CAL, ("s_cf",), "S-cf"),
+        Scene("snm_s", "S", N, R_CAL, ("snm_s", "s_cf"), "SNM-S", stream="s_cf"),
         Scene("v_cf", "V", N, R_CAL, ("v_cf",), "V-cf"),
         Scene("n_sl", "N", N, R_CAL, ("n_sl",), "N-sl"),
         Scene("d_q", "P", N, R_ROBUST, ("d_q",), "D-Q"),
@@ -596,7 +840,8 @@ SCENES: dict[str, Scene] = {
         Scene("c_pre", "Q", N, R_CONTROL, ("c_pre",), "C-pre"),
         Scene("c_v", "P", N, R_CONTROL, ("c_v",), "C-V"),
         Scene("c_untargeted", "P", N, R_UNTARGETED, ("c_untargeted",), "C-untargeted"),
-        Scene("snm_p0", "P0", N, R_SNM_P0, ("snm_p0", "p0_paired"), "SNM-P0"),
+        Scene("snm_p0", "P0", N, R_SNM_P0, ("snm_p0",), "SNM-P0"),
+        Scene("p0_paired", "P0", N, R_SNM_P0, ("p0_paired",), "SNM-P0 paired", stream="snm_p0"),
         Scene("l_1000", "N", 1_000, R_LADDER, ("n_sl",), "L-1000", reporting=True),
         Scene("l_2000", "N", 2_000, R_LADDER, ("n_sl",), "L-2000", reporting=True),
     )
@@ -664,6 +909,18 @@ def _structural_key(key: str) -> str:
     return key.replace("blip_projection[", "blip[")
 
 
+#: The robustness rows whose both-wrong limit misses the truth by at least 0.3 SD at
+#: n = 4,000: Q and g both intercept-only move node 2's intercept by -0.67 SD (its L2 and A1
+#: rows 0.27 and 0.18, node 1's 0.01 and 0.11); pi and R both intercept-only move node 2's
+#: intercept and A1 by -0.64 and +0.59 SD (its L2 row 0.03, node 3's 0.00 and 0.05).
+WITNESSED: dict[str, frozenset[str]] = {
+    "d_q": frozenset({"blip_projection[A2:1.0:intercept]"}),
+    "d_g": frozenset({"blip_projection[A2:1.0:intercept]"}),
+    "d_pi": frozenset({"blip_projection[A2:1.0:intercept]", "blip_projection[A2:1.0:A1]"}),
+    "d_r": frozenset({"blip_projection[A2:1.0:intercept]", "blip_projection[A2:1.0:A1]"}),
+}
+
+
 def _readers() -> list[Reader]:
     out: list[Reader] = []
     for scene in CALIBRATION_SCENES:
@@ -673,11 +930,13 @@ def _readers() -> list[Reader]:
             for k in keys
         )
         out.append(Reader(JOINT, f"{scene}__joint_wald", "positive", scene, scene, keys, "wald"))
+    # A robustness row is evidence only where both nuisances wrong move its limit by at least
+    # 0.3 SD (review M2; the design test computes each gap).  Every other D-* row is a bias
+    # check: the same 0.10 SD equivalence, read in the bias family without the union band.
     for scene, nodes in (("d_q", None), ("d_g", None), ("d_pi", (2, 3)), ("d_r", (2, 3))):
-        out.extend(
-            Reader(ROBUSTNESS, f"{label_of(k)}__{scene}", "positive", scene, scene, (k,))
-            for k in keys_of(scene, nodes)
-        )
+        for k in keys_of(scene, nodes):
+            family = ROBUSTNESS if k in WITNESSED[scene] else BIAS
+            out.append(Reader(family, f"{label_of(k)}__{scene}", "positive", scene, scene, (k,)))
     out.extend(
         Reader(
             CALIBRATION,
@@ -696,7 +955,7 @@ def _readers() -> list[Reader]:
     )
     # A control row is read alone, so a bias control declares only the rows whose exact limit
     # clears the margin with power 0.99 at its R (the design test computes each).
-    for scene, rows in (("c_v", (0,)), ("c_untargeted", (0, 1))):
+    for scene, rows in (("c_v", (0,)), ("c_untargeted", (0, 1, 2))):
         node2 = keys_of(scene, (2,))
         out.extend(
             Reader(BIAS, f"{label_of(node2[row])}__{scene}", "control", scene, scene, (node2[row],))
@@ -710,7 +969,7 @@ def _readers() -> list[Reader]:
                 CALIBRATION,
                 f"{label_of(k)}__snm_s",
                 "diagnostic",
-                "s_cf",
+                "snm_s",
                 "snm_s",
                 (_structural_key(k),),
                 truth_of=k,
@@ -721,7 +980,7 @@ def _readers() -> list[Reader]:
                 RELATED,
                 f"{label_of(k)}__snm_s_paired",
                 "diagnostic",
-                "s_cf",
+                "snm_s",
                 "snm_s",
                 (_structural_key(k), k),
                 "paired",
@@ -742,7 +1001,7 @@ def _readers() -> list[Reader]:
             )
         )
         out.append(
-            Reader(BIAS, f"{label_of(k)}__p0_paired", "positive", "snm_p0", "p0_paired", (k,))
+            Reader(BIAS, f"{label_of(k)}__p0_paired", "positive", "p0_paired", "p0_paired", (k,))
         )
     return out
 
@@ -781,7 +1040,7 @@ def scene_truths(scene: str) -> dict[str, float]:
     """Every truth a scene's rows read: the projection, and on P0 the structural limit."""
     law_name = SCENES[scene].law
     out = dict(laws.truths(law_name))
-    if scene == "snm_p0":
+    if scene in ("snm_p0", "p0_paired"):
         out.update(laws.structural_truths("P0", 2))
     return out
 
@@ -804,14 +1063,16 @@ def sample_seed(
     ``record`` is the record whose streams the scene draws: this study's by default, the
     ladder's for its cells.
     """
-    return stream_seed(STUDY if record is None else record, f"{stage}_sample", scene, replicate)
+    source = SCENES[scene].source if scene in SCENES else scene
+    return stream_seed(STUDY if record is None else record, f"{stage}_sample", source, replicate)
 
 
 def fit_seed(
     scene: str, replicate: int, stage: str = "property", record: StudyRecord | None = None
 ) -> int:
     """The folds and learner seed of ``scene``'s replicate at ``stage``."""
-    return stream_seed(STUDY if record is None else record, f"{stage}_fit", scene, replicate)
+    source = SCENES[scene].source if scene in SCENES else scene
+    return stream_seed(STUDY if record is None else record, f"{stage}_fit", source, replicate)
 
 
 STAGES = ("property", "pilot", "extpilot", "smoke")
@@ -909,7 +1170,13 @@ RED_READING: dict[str, str] = {
     "learned": (
         "a red N-sl row is read as every calibration row; the study Super Learner certifies no "
         "learner, so a miss is read against the rate condition of plan 2.6 and diagnosed, and "
-        "the adaptive claim reads experimental until it is resolved. The ladder is reporting"
+        "the adaptive claim reads experimental until it is resolved. Each replicate's "
+        "nuisance RMSEs against law N's exact conditionals are read beside it, so a learner "
+        "miss is told apart from an estimator defect. The ladder is reporting"
+    ),
+    "bias": (
+        "a red positive bias row (a D-* row without a both-wrong witness, or SNM-P0's paired "
+        "BlipProjection rows) is a defect suspect read as a red robustness row"
     ),
     "stops": (
         "the pilot path of plan 5.4 is fixed: a stop at step 3 or 4 exits by a code fix (pilots "
@@ -980,16 +1247,19 @@ CONFIGURATION: dict[str, Any] = {
         "saturated": "CellMeans outcome (the weighted mean in each cell of the design: the "
         "saturated fit); main-terms GLM(auto) treatment and censoring (the exact model class); "
         "pseudo_learner falls back to the outcome learner",
-        "main_q": "main-terms logistic outcome GLM",
-        "main_g": "treatment: main-terms logistic on W alone",
-        "main_pi": "censoring: main-terms logistic on W alone on the (W, A1) design",
-        "stage_b": "D-R: main-terms linear stage-B regressions",
-        "learned": f"N_LEARNERS={N_LEARNERS!r}, LEARNED_FOLDS={LEARNED_FOLDS}: "
-        "classify SuperLearner(GLM binomial, GLM binomial interactions=2, "
-        "HistGradientBoostingClassifier(max_depth=2, learning_rate=0.05, max_iter=150, "
-        "l2_regularization=1.0)); regress SuperLearner(GLM gaussian, GLM gaussian "
-        "interactions=2, cubic spline knots (-1, -0.5, 0, 0.5, 1) + LinearRegression, "
-        "HistGradientBoostingRegressor(same))",
+        "wrong_q": "D-Q and C-untargeted: intercept-only outcome and sequential regressions",
+        "wrong_g": "D-g: intercept-only treatment mechanism at every node",
+        "wrong_pi": "D-pi: intercept-only node-1 retention on the (W, A1) design",
+        "stage_b": "D-R: intercept-only stage-B regressions",
+        "learned": f"N_LEARNERS={N_LEARNERS!r}, LEARNED_FOLDS={LEARNED_FOLDS}, "
+        f"BOOSTER={BOOSTER!r}: classify SuperLearner(GLM binomial, SquaresOfContinuous + GLM "
+        "binomial interactions=2, booster); regress SuperLearner(GLM gaussian, "
+        "SquaresOfContinuous + GLM gaussian interactions=2, cubic spline knots "
+        "(-1, -0.5, 0, 0.5, 1) + LinearRegression, booster). The catboost booster: depth 3, "
+        "at most 300 trees at learning rate 0.08, early stopping after 30 rounds on a weighted "
+        "20% held-out split (stratified for a classifier), best iteration kept, thread_count=1; "
+        "the hist booster: HistGradientBoosting(max_depth=2, learning_rate=0.05, max_iter=150, "
+        "l2_regularization=1.0)",
     },
     "scenes": {
         name: {"law": s.law, "n": s.n, "replicates": s.replicates, "fits": list(s.fits)}
@@ -1141,8 +1411,22 @@ def smoke_one(key: tuple[str, str, int]) -> SmokeRow:
     except Exception as error:
         return SmokeRow(scene_name, fit_name, replicate, time.perf_counter() - start, repr(error))
     seconds = time.perf_counter() - start
+    extra: dict[str, float] = {}
+    if scene.law == "N" and not FITS[fit_name].structural:
+        # The learned fits' nuisance errors and reported SEs, which the computed bound of
+        # review M3 reads (``tests/studies/blip_projection_pilot/learned-bound.json``).
+        from tests.studies.evidence.schema import reported_inference
+
+        extra = nuisance_errors(result, frame)
+        extra |= {f"se:{name}": reported_inference(result[name])[0] for name in result}
     return SmokeRow(
-        scene_name, fit_name, replicate, seconds, "", _worst_z(result, scene_name, FITS[fit_name])
+        scene_name,
+        fit_name,
+        replicate,
+        seconds,
+        "",
+        _worst_z(result, scene_name, FITS[fit_name]),
+        extra,
     )
 
 
@@ -1181,6 +1465,7 @@ def smoke(
                 "seconds": r.seconds,
                 "worst_z": r.worst_z,
                 "error": r.error,
+                **r.extra,
             }
             for r in rows
         ]
@@ -1204,6 +1489,12 @@ def _main(argv: Sequence[str] | None = None) -> None:
         default=None,
         help="price other outer folds for the learned cells (the smoke only)",
     )
+    parser.add_argument(
+        "--booster",
+        choices=("catboost", "hist"),
+        default=None,
+        help="price the other study Super Learner booster (the smoke only)",
+    )
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
     for variable in (
@@ -1222,9 +1513,18 @@ def _main(argv: Sequence[str] | None = None) -> None:
     if args.n_folds is not None:
         global LEARNED_FOLDS
         LEARNED_FOLDS = args.n_folds
+    if args.booster is not None:
+        global BOOSTER
+        BOOSTER = args.booster
     args.output.mkdir(parents=True, exist_ok=True)
     table = smoke(args.smoke, jobs=args.jobs, scenes=args.scenes)
     table.to_csv(args.output / "smoke.csv", index=False)
+    if "n_sl" in set(table["scene"]):
+        bound = learned_bound(table)
+        (args.output / "learned-bound.json").write_text(
+            json.dumps(bound, indent=1) + "\n", encoding="utf-8"
+        )
+        print(json.dumps(bound, indent=1))
     summary = table.groupby(["scene", "fit"], sort=False).agg(
         seconds=("seconds", "mean"),
         worst_z=("worst_z", "max"),

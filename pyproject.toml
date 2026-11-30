@@ -53,6 +53,10 @@ all = ["cleverly[pandas,polars,plot]"]
 # PyPI wheel pulls the CUDA runtime, several GB that every CI job would install. The `torch` CI
 # job installs the CPU wheel and runs the `torch`-marked tests.
 torch = ["torch>=2.2"]
+# Study-only tooling: the early-stopped CatBoost member of study blip-projection's Super Learner
+# (`tests/studies/blip_projection.py`). No method imports it. In `dev`, so every session that
+# runs the studies' tests has it and its learner test never skips.
+study = ["catboost>=1.2"]
 # Floors only. `uv.lock` holds the versions CI builds the site with; an upper bound goes here only
 # when a release is known to break the build, with the failure named beside it.
 docs = [
@@ -66,7 +70,7 @@ docs = [
     "sphinx-design>=0.6",
 ]
 dev = [
-    "cleverly[all]",
+    "cleverly[all,study]",
     # `nbclient` runs `scripts/execute_notebook.py` and `ipykernel` provides the `python3`
     # kernel it names, so the documented notebook repair works from `pip install -e .[dev]`.
     # No upper bound: nothing here calls an `ipykernel` API, and a cap would hold the `docs`

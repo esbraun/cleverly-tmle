@@ -1,4 +1,4 @@
-"""The declared design of study ``blip-projection`` (X99 plan rev 6.3, section 5).
+"""The declared design of study ``blip-projection`` (X99 plan rev 6.4, section 5).
 
 Three parts.  The laws: every truth the plan quotes, recomputed by enumeration or quadrature
 (:mod:`tests.studies.blip_projection_laws`).  The cells: each fit the declaration runs, fitted
@@ -36,8 +36,9 @@ pytestmark = pytest.mark.xdist_group("blip_projection_design")
 
 #: A fit on the exact law is the population fit to the GLM and targeting tolerances.
 EXACT = 1e-8
-#: The floor a both-wrong witness must miss by before a robustness cell means anything.
-FLOOR = 1e-3
+#: The gap a both-wrong limit must miss a robustness row's truth by, in efficient SDs at
+#: n = 4,000, before the row is evidence of double robustness (review M2).
+WITNESS_GAP = 0.3
 
 
 # ------------------------------------------------------------------------------- the laws
@@ -180,8 +181,8 @@ def exact_fit(fit_name: str, law_name: str) -> Any:
     if law.horizons:
         options["horizons"] = list(law.horizons)
     cls: Any = BlipProjection
-    if fit.stage_b is not None:
-        cls = study.StageBLearner(study._main_linear())
+    if fit.stage_b:
+        cls = study.StageBLearner(study.Constant())
     with warnings.catch_warnings(), study.variant(fit.variant):
         warnings.simplefilter("ignore")
         return cls(nodes, **options).fit(finite.frame(law), weights="p", **finite.fit_columns(law))
@@ -215,21 +216,22 @@ def test_each_robustness_cell_reaches_the_truth(fit_name: str, law_name: str) ->
     np.testing.assert_allclose(_gap(fit_name, law_name), 0.0, rtol=0, atol=EXACT)
 
 
-def _both_wrong(name: str) -> np.ndarray:
-    """The limit with the robustness cell's wrong nuisance and its partner wrong too."""
+@functools.cache
+def _both_wrong(name: str) -> dict[str, float]:
+    """The limit less the truth, in efficient SDs at ``n = 4000``, with both nuisances wrong."""
     if name == "q_and_g":
         learners = {
-            **study.LEARNERS["main_q"](),
-            "treatment_learner": study.LEARNERS["main_g"]()["treatment_learner"],
+            **study.LEARNERS["wrong_q"](),
+            "treatment_learner": study.LEARNERS["wrong_g"]()["treatment_learner"],
         }
         law_name, nodes, stage_b = "P", None, False
     else:
-        learners = study.LEARNERS["main_pi"]()
+        learners = study.LEARNERS["wrong_pi"]()
         law_name, nodes, stage_b = "Q", [2, 3], True
     law = laws.law(law_name)
     features = finite.frame_features(law)
     nodes = sorted(features) if nodes is None else nodes
-    cls: Any = study.StageBLearner(study._main_linear()) if stage_b else BlipProjection
+    cls: Any = study.StageBLearner(study.Constant()) if stage_b else BlipProjection
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         result = cls(
@@ -243,13 +245,46 @@ def _both_wrong(name: str) -> np.ndarray:
             **learners,
         ).fit(finite.frame(law), weights="p", **finite.fit_columns(law))
     truth = laws.truths(law_name)
-    return np.asarray([float(result[k].psi) - truth[k] for k in result])
+    sd = {
+        key: value
+        for node in nodes
+        for key, value in zip(
+            laws.finite_names(law_name, (node,)), laws.efficient_sd(law_name, node), strict=True
+        )
+    }
+    return {k: (float(result[k].psi) - truth[k]) / (sd[k] / np.sqrt(study.N)) for k in result}
 
 
-@pytest.mark.parametrize("name", ["q_and_g", "pi_and_r"])
-def test_each_wrong_nuisance_is_wrong(name: str) -> None:
-    """With its partner wrong too, each robustness cell's wrong nuisance moves the limit."""
-    assert np.max(np.abs(_both_wrong(name))) >= FLOOR
+PARTNERS = {"d_q": "q_and_g", "d_g": "q_and_g", "d_pi": "pi_and_r", "d_r": "pi_and_r"}
+
+
+@pytest.mark.parametrize("scene", sorted(PARTNERS))
+def test_each_robustness_row_is_witnessed_by_its_both_wrong_gap(scene: str) -> None:
+    """A row is read for double robustness exactly where both wrong miss by 0.3 SD (M2).
+
+    Exact-law consistency is blind to a nuisance that does not enter a row: the row reaches
+    its truth whichever nuisance is wrong.  The witness is the limit with both wrong, and a
+    row the witness leaves within 0.3 SD is a bias check, not robustness evidence.
+    """
+    gaps = _both_wrong(PARTNERS[scene])
+    witnessed = {key for key, gap in gaps.items() if abs(gap) >= WITNESS_GAP}
+    assert study.WITNESSED[scene] == witnessed
+    rows = [r for r in study.READERS if r.scene == scene]
+    assert {r.keys[0] for r in rows if r.family == study.ROBUSTNESS} == witnessed
+    assert all(
+        r.family == study.BIAS and r.role == "positive" for r in rows if r.keys[0] not in witnessed
+    )
+
+
+BOTH_WRONG_SD = {
+    "q_and_g": (-0.010, 0.108, -0.671, 0.267, 0.175),
+    "pi_and_r": (-0.641, 0.029, 0.593, -0.002, 0.048),
+}
+
+
+@pytest.mark.parametrize("name", sorted(BOTH_WRONG_SD))
+def test_the_both_wrong_gaps(name: str) -> None:
+    np.testing.assert_allclose(list(_both_wrong(name).values()), BOTH_WRONG_SD[name], atol=5e-3)
 
 
 #: C-V's exact limit less the truth at node 2, in efficient SDs at ``n = 4000``: the shipped
@@ -285,8 +320,8 @@ def test_the_c_later_variant_reports_the_dropped_curve() -> None:
 
 
 #: C-untargeted's exact limit less the truth at node 2, in efficient SDs at ``n = 4000``: the
-#: main-terms outcome regressions carried forward with no fluctuation at any node.
-C_UNTARGETED_LIMIT_SD = (-0.229, 0.222, 0.161)
+#: intercept-only outcome regressions carried forward with no fluctuation at any node.
+C_UNTARGETED_LIMIT_SD = (-0.789, 0.711, 1.035)
 
 
 def test_c_untargeted_misses_and_its_rows_fail() -> None:
@@ -296,6 +331,8 @@ def test_c_untargeted_misses_and_its_rows_fail() -> None:
     z = _standardized(np.asarray([found[k] - truth[k] for k in node2]), efficient_sd_p())
     np.testing.assert_allclose(z, C_UNTARGETED_LIMIT_SD, atol=5e-4)
     _each_control_row_fails("c_untargeted", z, study.R_UNTARGETED)
+    # The rows clear the margin even at an own SD 10% above the efficient one (minor 6).
+    _each_control_row_fails("c_untargeted", z / 1.10, study.R_UNTARGETED)
 
 
 def _each_control_row_fails(scene: str, z: np.ndarray, replicates: int) -> None:
@@ -404,6 +441,70 @@ def test_the_robustness_rows_pass_when_consistent() -> None:
     assert bias_equivalent_probability(sizing.MARGINS, 0.0, study.R_ROBUST) > 0.999
 
 
+def _control_gaps(scene: str) -> np.ndarray:
+    """A bias control's node-2 limit less the truth, in efficient SDs at ``n = 4000``."""
+    if scene == "c_pre":
+        return _standardized(laws.complete_case_bias("Q"), laws.efficient_sd("Q", 2))
+    found, truth = limit(scene, "P"), laws.truths("P")
+    node2 = laws.finite_names("P", (2,))
+    return _standardized(np.asarray([found[k] - truth[k] for k in node2]), efficient_sd_p())
+
+
+def gated_pass_probabilities() -> dict[str, float]:
+    """The designed pass probability of every gated reading at its declared R, by kind.
+
+    Each row at its design value: a calibration row at :math:`r = 1` and the anchor ``c``, a
+    joint row at coverage 0.95, a robustness or positive bias row at zero bias (its exact
+    limit is the truth), a control at its exact limit, and the primary's five estimands at
+    zero bias.  Rows are taken as independent.
+    """
+    margins = sizing.MARGINS
+    calibration = [
+        r for r in study.READERS if r.family == study.CALIBRATION and r.role == "positive"
+    ]
+    joint = [r for r in study.READERS if r.family == study.JOINT and r.role == "positive"]
+    out = {
+        "calibration": sizing.row_pass(sizing.R_CAL) ** len(calibration),
+        "joint": sizing.joint_half(sizing.R_CAL) ** len(joint),
+    }
+    equivalent = {"robustness": 1.0, "bias_positive": 1.0, "bias_control": 1.0}
+    for reader in study.READERS:
+        replicates = study.SCENES[reader.scene].replicates
+        if reader.family == study.ROBUSTNESS:
+            equivalent["robustness"] *= float(bias_equivalent_probability(margins, 0.0, replicates))
+        elif reader.family == study.BIAS and reader.role == "positive":
+            equivalent["bias_positive"] *= float(
+                bias_equivalent_probability(margins, 0.0, replicates)
+            )
+        elif reader.family == study.BIAS:
+            gap = float(_control_gaps(reader.scene)[reader_index(reader)])
+            equivalent["bias_control"] *= bias_discriminated_probability(margins, gap, replicates)
+    out |= equivalent
+    ratios = laws.curve_sd(laws.node2_curve("P", drop_later=True)) / efficient_sd_p()
+    out["se_control"] = float(
+        np.prod([calibration_control_probability(margins, study.R_CONTROL, r) for r in ratios])
+    )
+    out["primary"] = float(
+        bias_equivalent_probability(margins, 0.0, study.PRIMARY_REPLICATES)
+    ) ** len(study.PRIMARY.keys())
+    return out
+
+
+def test_the_whole_study_passes_at_its_design_values() -> None:
+    """Review B1: the product over every gated reading is at least 0.95.
+
+    At R = 1,000 the primary's five estimands and SNM-P0's three paired rows passed an exact
+    estimator with 0.44 each; at R = 4,400 each passes with 0.99995.
+    """
+    probabilities = gated_pass_probabilities()
+    assert probabilities["primary"] > 0.9997
+    assert probabilities["bias_positive"] > 0.999
+    assert probabilities["bias_control"] > 0.999
+    assert float(np.prod(list(probabilities.values()))) >= 0.95, probabilities
+    # The old sizes fail: one row at R = 1,000 and zero bias passes with 0.44.
+    assert bias_equivalent_probability(sizing.MARGINS, 0.0, 1_000) == pytest.approx(0.442, abs=1e-3)
+
+
 # ------------------------------------------------------------------------- the declaration
 
 
@@ -417,24 +518,32 @@ def reader_index(reader: study.Reader) -> int:
 
 
 EXPECTED_ROWS = {
-    # family -> scene -> rows (plan 5.3)
+    # family -> scene -> rows (plan 5.3, review M2 and minor 3)
     study.CALIBRATION: {
         "p_cf": 5,
         "p_is": 5,
         "q_cf": 7,
         "k_cf": 8,
         "s_cf": 7,
+        "snm_s": 7,
         "v_cf": 5,
         "n_sl": 5,
+        "c_later": 3,
     },
     study.JOINT: dict.fromkeys(study.CALIBRATION_SCENES, 1),
-    study.ROBUSTNESS: {"d_q": 5, "d_g": 5, "d_pi": 5, "d_r": 5},
-    study.BIAS: {"c_pre": 2, "c_v": 1, "c_untargeted": 2, "snm_p0": 3},
-    study.RELATED: {"s_cf": 7, "snm_p0": 3},
+    study.ROBUSTNESS: {"d_q": 1, "d_g": 1, "d_pi": 2, "d_r": 2},
+    study.BIAS: {
+        "d_q": 4,
+        "d_g": 4,
+        "d_pi": 3,
+        "d_r": 3,
+        "c_pre": 2,
+        "c_v": 1,
+        "c_untargeted": 3,
+        "p0_paired": 3,
+    },
+    study.RELATED: {"snm_s": 7, "snm_p0": 3},
 }
-# C-later's term-dropped controls and SNM-S's diagnostic rows sit in the calibration family.
-EXPECTED_ROWS[study.CALIBRATION] |= {"c_later": 3}
-EXPECTED_ROWS[study.CALIBRATION]["s_cf"] += 7
 
 
 def test_every_plan_cell_is_declared_with_its_rows() -> None:
@@ -451,38 +560,57 @@ def test_the_cell_names_are_unique() -> None:
 
 
 def test_the_replicate_counts() -> None:
-    for scene in study.CALIBRATION_SCENES:
+    for scene in (*study.CALIBRATION_SCENES, "snm_s"):
         assert study.SCENES[scene].replicates == 4_400
-    for scene in ("d_q", "d_g", "d_pi", "d_r"):
+    for scene in ("d_q", "d_g", "d_pi", "d_r", "snm_p0", "p0_paired"):
         assert study.SCENES[scene].replicates == 4_400
-    for scene in ("c_later", "c_pre", "c_v", "snm_p0", "l_1000", "l_2000"):
+    for scene in ("c_later", "c_pre", "c_v", "l_1000", "l_2000"):
         assert study.SCENES[scene].replicates == 1_000
     assert study.SCENES["c_untargeted"].replicates == 2_000
-    assert study.STUDY.replicates >= 1_000
+    assert study.STUDY.replicates == study.PRIMARY_REPLICATES == 4_400
     assert {s.n for s in study.SCENES.values() if not s.reporting} == {study.N}
 
 
-def test_every_scene_and_stage_draws_its_own_stream() -> None:
+def test_every_stream_is_its_own() -> None:
+    """Every source scene, stage and record draws and folds on a seed of its own (nit 2).
+
+    A paired scene (SNM-S, SNM-P0's paired fit) reads its source's stream by design; the
+    ladder's record and the primary's replicate seeds are disjoint from every property stream.
+    """
+    from tests.studies import blip_projection_ladder as ladder
+    from tests.studies.evidence.seeds import replicate_seed
+
+    sources = sorted({scene.source for scene in study.SCENES.values()})
     seeds = [
-        study.sample_seed(scene, replicate, stage)
-        for scene in study.SCENES
+        seeder(scene, replicate, stage, record)
+        for seeder in (study.sample_seed, study.fit_seed)
+        for record in (study.STUDY, ladder.STUDY)
+        for scene in sources
         for stage in study.STAGES
         for replicate in (0, 1)
     ]
-    fits = [
-        study.fit_seed(scene, replicate, stage)
-        for scene in study.SCENES
-        for stage in study.STAGES
+    seeds += [
+        replicate_seed(record, scenario, replicate)
+        for record, scenario in (
+            (study.STUDY, study.PRIMARY_SCENARIO),
+            (ladder.STUDY, ladder.PRIMARY.scenario),
+        )
         for replicate in (0, 1)
     ]
     assert len(set(seeds)) == len(seeds)
-    assert len(set(fits)) == len(fits)
-    assert not set(seeds) & set(fits)
+    for paired, source in (("snm_s", "s_cf"), ("p0_paired", "snm_p0")):
+        assert study.SCENES[paired].source == source
+        assert study.sample_seed(paired, 3) == study.sample_seed(source, 3)
+        assert study.fit_seed(paired, 3) == study.fit_seed(source, 3)
 
 
-def test_snm_s_reads_the_s_cf_draws() -> None:
-    assert study.SCENES["s_cf"].fits == ("s_cf", "snm_s")
-    assert all(r.scene == "s_cf" for r in study.READERS if r.fit == "snm_s")
+def test_the_paired_scenes_fit_their_pair_in_a_key_of_their_own() -> None:
+    """A failed ``StructuralNestedMean`` fit costs SNM-S's key, never S-cf's (minor 3)."""
+    assert study.SCENES["s_cf"].fits == ("s_cf",)
+    assert study.SCENES["snm_s"].fits == ("snm_s", "s_cf")
+    assert study.SCENES["snm_p0"].fits == ("snm_p0",)
+    assert study.SCENES["p0_paired"].fits == ("p0_paired",)
+    assert all(r.scene == "snm_s" for r in study.READERS if r.fit == "snm_s")
 
 
 def test_every_declared_truth_binds_to_its_law() -> None:
@@ -517,6 +645,67 @@ def test_the_learned_cells_fit_the_study_super_learner_at_five_folds() -> None:
         "pseudo_learner",
     }
     assert all(type(value).__name__ == "SuperLearner" for value in learners.values())
+    # Review M3: a squared-term GLM beside the main terms, and the early-stopped CatBoost
+    # booster of Eric's guidance (2026-11-30), one thread, a few hundred iterations at most.
+    assert study.BOOSTER == "catboost"
+
+    def members(name: str) -> list[str]:
+        return [
+            type(m.steps[0][1] if hasattr(m, "steps") else m).__name__
+            for m in learners[name].library
+        ]
+
+    assert members("treatment_learner") == ["GLM", "SquaresOfContinuous", "EarlyStoppedCatBoost"]
+    assert members("pseudo_learner") == [
+        "GLM",
+        "SquaresOfContinuous",
+        "SplineTransformer",
+        "EarlyStoppedCatBoost",
+    ]
+    booster = learners["outcome_learner"].library[-1]
+    assert 2 <= booster.depth <= 4 and booster.iterations <= 500 and booster.patience > 0
+
+
+def test_the_catboost_member_stops_early_on_its_held_out_split() -> None:
+    """The ``study`` extra is installed wherever this runs (``dev``), so this never skips."""
+    rng = np.random.default_rng(4)
+    w = rng.uniform(-1.0, 1.0, (2_000, 2))
+    p = 1.0 / (1.0 + np.exp(-(0.5 * w[:, 0] - w[:, 0] ** 2)))
+    a = (rng.uniform(size=2_000) < p).astype(float)
+    weight = 1.0 + 0.5 * (w[:, 1] > 0)
+    classifier = study.EarlyStoppedCatBoost("classifier", random_state=1).fit(w, a, weight)
+    assert classifier.model_.get_params()["thread_count"] == 1
+    assert 0 < classifier.best_iteration_ < classifier.iterations - 1
+    probability = classifier.predict_proba(w)[:, 1]
+    assert np.all((probability > 0) & (probability < 1))
+    assert np.sqrt(np.mean((probability - p) ** 2)) < 0.08
+    regressor = study.EarlyStoppedCatBoost("regressor", random_state=1).fit(w, p)
+    assert np.sqrt(np.mean((regressor.predict(w) - p) ** 2)) < 0.03
+
+
+PILOT = study.ROOT / "tests" / "studies" / "blip_projection_pilot"
+
+
+def test_the_learned_bound_is_recomputed_from_its_committed_fits() -> None:
+    """Review M3's restored bound: recomputed from the committed N-sl timing fits.
+
+    The record is a design check, not a gate: ``holds`` false says the Cauchy-Schwarz product
+    bound cannot vouch for the rate regime at n = 4,000, and N-sl's red reading then rests on
+    its pilot's measured bias and each replicate's nuisance columns.
+    """
+    import json
+
+    import pandas as pd
+
+    recorded = json.loads((PILOT / "learned-bound.json").read_text(encoding="utf-8"))
+    fits = pd.read_csv(PILOT / "learned-smoke.csv")
+    again = study.learned_bound(fits)
+    assert recorded["booster"] == study.BOOSTER and recorded["learned_folds"] == study.LEARNED_FOLDS
+    assert recorded["fits"] == again["fits"] >= 2
+    for key in ("nuisance_rmse", "mean_se", "bound_sd"):
+        assert recorded[key] == pytest.approx(again[key], rel=1e-9)
+    assert recorded["holds"] == again["holds"]
+    assert set(study.NUISANCE_COLUMNS) <= set(fits.columns)
 
 
 def test_every_role_reads_its_shipped_kind() -> None:

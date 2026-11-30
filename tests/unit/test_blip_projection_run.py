@@ -51,8 +51,33 @@ def test_a_pilot_key_writes_only_its_calibration_rows() -> None:
     cells = properties.cells_of(("s_cf", 0, 0, "pilot"))
     assert len(cells) == sizing.CALIBRATION_ROWS["s_cf"] + 1
     assert all(cell.split("/", 1)[0] in properties.PILOT_FAMILIES for cell in cells)
-    assert properties.PLAN.payloads(stage="pilot", scenes=["d_q"]) == []
     assert len(properties.PLAN.payloads(stage="extpilot", scenes=["p_cf"])) == sizing.R_EXTENDED
+
+
+def test_a_pilot_draws_every_declared_scene_and_the_extension_only_calibration() -> None:
+    """Review M4: the plain pilot reads D-*, the controls and SNM-P0 too, every row of each."""
+    for scene in ("d_q", "d_r", "c_later", "c_untargeted", "snm_s", "snm_p0", "p0_paired"):
+        keys = properties.PLAN.payloads(stage="pilot", scenes=[scene])
+        assert len(keys) == sizing.R_PILOT
+        assert set(properties.cells_of(keys[0])) == {
+            f"{r.family}/{r.cell}" for r in study.READERS if r.scene == scene
+        }
+    assert properties._pilot_scenes("pilot", ["d_q", "snm_p0"]) == ("d_q", "snm_p0")
+    assert properties._pilot_scenes("pilot", None) == study.CALIBRATION_SCENES
+    with pytest.raises(ValueError, match="extpilot stage does not read"):
+        properties._pilot_scenes("extpilot", ["d_q"])
+    with pytest.raises(ValueError, match="no pilot stage"):
+        properties._pilot_scenes("property", None)
+
+
+def test_the_paired_diagnostic_fits_p_cf_on_p_is_draws() -> None:
+    """Review M1: P-cf's fit, P-is's draws and folds seed, under a checkpoint label of its own."""
+    key = properties.PAIRED_PLAN.payloads(stage="extpilot", scenes=["p_is"])[0]
+    assert key == ("p_is", 0, 0, "extpilot")
+    assert {r.fit for r in properties.PAIRED_READERS} == {"p_cf"}
+    assert [r.keys for r in properties.PAIRED_READERS] == [(k,) for k in study.keys_of("p_is")]
+    pd.testing.assert_frame_equal(properties.PAIRED_PLAN.draw(key), properties.PLAN.draw(key))
+    assert len(properties.PAIRED_PLAN.payloads(stage="extpilot")) == sizing.R_EXTENDED
 
 
 def test_the_rows_cover_every_declared_cell() -> None:
@@ -150,6 +175,44 @@ def test_a_low_pilot_is_confirmed_and_extended() -> None:
     assert cells["below_extend"].all()
 
 
+def test_a_pilot_read_twice_is_refused() -> None:
+    rows = _pilot(1.0, 50, 9)
+    with pytest.raises(ValueError, match="repeat a"):
+        properties.pilot_readings(pd.concat([rows, rows], ignore_index=True))
+
+
+def test_a_pilot_reads_each_gated_row_at_its_declared_size() -> None:
+    """A bias row's designed pass probability is read at its pilot bias and declared R (M4)."""
+    rng = np.random.default_rng(10)
+    frames = []
+    for reader in study.READERS:
+        if reader.scene not in ("d_q", "c_pre", "c_later"):
+            continue
+        estimates = rng.normal(0.0, 0.01, sizing.R_PILOT)
+        estimates = estimates - estimates.mean()
+        if reader.role == "control" and reader.family == study.BIAS:
+            estimates = estimates + 0.01
+        errors = np.full(sizing.R_PILOT, 0.001 if reader.scene == "c_later" else 0.01)
+        frames.append(_rows(reader, estimates, errors))
+    readings, cells, stops = properties.pilot_readings(pd.concat(frames, ignore_index=True))
+    by_kind = readings.set_index("cell")["kind"].value_counts().to_dict()
+    assert by_kind == {"bias_positive": 4, "robustness": 1, "se_control": 3, "bias_control": 2}
+    positive = readings.loc[readings["kind"].isin(["bias_positive", "robustness"])]
+    assert (positive["declared_replicates"] == study.R_ROBUST).all()
+    assert (positive["designed_pass"] > 0.999).all()
+    assert not positive["bias_confirmed"].any()
+    controls = readings.loc[readings["kind"].isin(["bias_control", "se_control"])]
+    assert (controls["designed_pass"] > 0.999).all()
+    assert set(stops["family_pass"]) == {
+        "bias_positive",
+        "robustness",
+        "bias_control",
+        "se_control",
+    }
+    assert stops["rows"] == 0
+    assert set(cells["scene"]) == {"d_q", "c_pre", "c_later"}
+
+
 @pytest.mark.parametrize("total", [2, 3, 4])
 def test_the_shards_partition_the_run(total: int) -> None:
     every = properties.payloads(budget=10)
@@ -175,6 +238,7 @@ def test_the_ladder_is_its_own_reporting_record() -> None:
     assert record.publication_policy == "reporting"
     assert record.seed != study.STUDY.seed and record.slug != study.STUDY.slug
     assert record.n == 1_000 and record.replicates == study.R_LADDER
+    assert record.reported_scenarios == frozenset({"l_1000"})
     assert {
         study.CALIBRATION: tuple(f"{study.label_of(k)}__l_2000" for k in study.keys_of("l_2000"))
     } == ladder_properties.PROPERTY_CELLS

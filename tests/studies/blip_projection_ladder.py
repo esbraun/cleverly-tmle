@@ -48,6 +48,9 @@ STUDY = StudyRecord(
     document="docs/technical-reference/method-evidence/blip-projection.md",
     anchor="the-learned-cells-size-ladder",
     scenarios={PRIMARY_SCENARIO: main.keys_of(PRIMARY_SCENARIO)},
+    # At R = 1,000 a 0.10 SD bias verdict passes an exact estimator with 0.44: the primary is
+    # read for its numbers, not judged (review minor 5).
+    reported_scenarios=frozenset({PRIMARY_SCENARIO}),
     replicates=PRIMARY_REPLICATES,
     n=PRIMARY_N,
     seed=SEED,

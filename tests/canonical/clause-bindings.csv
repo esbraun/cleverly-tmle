@@ -1771,7 +1771,7 @@ few-cluster-fold-variance,fold_variance_calibration,shown coverage in band,none
 few-cluster-fold-variance,fold_variance_calibration,variance ratio lower end,se/0.05
 tests.studies.blip_projection_properties,bias,bias discriminated,pair_collapse
 tests.studies.blip_projection_properties,bias,bias equivalent,bias
-tests.studies.blip_projection_properties,double_robustness,bias equivalent,none
+tests.studies.blip_projection_properties,double_robustness,bias equivalent,bias
 tests.studies.blip_projection_properties,double_robustness,se ratio in union band,se/0.05
 tests.studies.blip_projection_properties,interval_calibration,coverage in calibration band,none
 tests.studies.blip_projection_properties,interval_calibration,se ratio in calibration band,none

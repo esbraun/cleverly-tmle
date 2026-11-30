@@ -1,4 +1,4 @@
-r"""The laws of study ``blip-projection`` (X99 plan rev 6.3, section 5.2), their truths and draws.
+r"""The laws of study ``blip-projection`` (X99 plan rev 6.4, section 5.2), their truths and draws.
 
 Every law but N is a finite law of :mod:`tests.discrete_law_blip`, which computes its blip
 projection, its efficient influence curve (a complex-step Gateaux derivative) and its

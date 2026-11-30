@@ -1,0 +1,29 @@
+{
+ "fits": 2,
+ "booster": "catboost",
+ "learned_folds": 5,
+ "seconds_per_fit": 60.62756251199971,
+ "nuisance_rmse": {
+  "rmse_g1": 0.015335342604580561,
+  "rmse_g2": 0.03070542205652746,
+  "rmse_retention": 0.022206811042015894,
+  "rmse_outcome": 0.05007007084439816
+ },
+ "positivity_floor": 0.019666465581093605,
+ "mean_se": {
+  "blip_projection[A1:1.0:intercept]": 0.044622836865277515,
+  "blip_projection[A1:1.0:W2]": 0.06595167742547182,
+  "blip_projection[A2:1.0:intercept]": 0.037222032386921386,
+  "blip_projection[A2:1.0:L2]": 0.040970571910007234,
+  "blip_projection[A2:1.0:A1]": 0.04097979433958818
+ },
+ "bound_sd": {
+  "blip_projection[A1:1.0:intercept]": 46.726493097040205,
+  "blip_projection[A1:1.0:W2]": 43.450794757479336,
+  "blip_projection[A2:1.0:intercept]": 81.61979118484744,
+  "blip_projection[A2:1.0:L2]": 87.40025676780353,
+  "blip_projection[A2:1.0:A1]": 80.2199307302838
+ },
+ "margin_sd": 0.1,
+ "holds": false
+}

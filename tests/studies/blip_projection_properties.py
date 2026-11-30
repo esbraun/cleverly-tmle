@@ -1,4 +1,4 @@
-r"""Property rows, verdicts and pilots of ``blip-projection`` (X99, plan rev 6.3, 5.3-5.5).
+r"""Property rows, verdicts and pilots of ``blip-projection`` (X99, plan rev 6.4, 5.3-5.5).
 
 The tables :data:`~tests.studies.blip_projection.SCENES` and
 :data:`~tests.studies.blip_projection.READERS` are the one list of what a stream draws, what it
@@ -16,13 +16,18 @@ family                     cells and rule
 ``simultaneous_coverage``  one joint Wald row per calibration cell, :math:`T \le \chi^2_{df,0.95}`
                            with :math:`T` on the reported ``covariance()``: the exact coverage
                            interval inside [0.92, 0.98]
-``double_robustness``      D-Q, D-g, D-pi, D-R: the 99% bias interval inside 0.10 SD, and the SE
+``double_robustness``      the six D-* rows a both-wrong limit moves by 0.3 SD or more
+                           (``WITNESSED``): the 99% bias interval inside 0.10 SD, and the SE
                            ratio in the union band (0.1, 10)
 ``bias``                   C-pre, C-V, C-untargeted (controls): the bias interval beyond 0.10 SD;
-                           SNM-P0's paired ``BlipProjection`` rows (positive): inside it
+                           the other fourteen D-* rows and SNM-P0's paired ``BlipProjection``
+                           rows (positives): inside it
 ``structural_comparison``  SNM-S paired against S-cf, and SNM-P0 against the structural limit:
                            reported, no verdict
 =========================  ======================================================================
+
+A law-N row also carries its fit's nuisance RMSEs (``NUISANCE_COLUMNS``), and the summary
+publishes each cell's means beside its verdict (review M3).
 
 **Streams.**  A key is ``(scene, replicate, budget, stage)``.  Its draw is
 ``stream_seed(record, f"{stage}_sample", scene, replicate)`` and its folds
@@ -31,15 +36,20 @@ folds seed.  A replicate that raises is not redrawn; it costs every cell of its 
 replicate, judged at :data:`FAILURE_BOUND`.
 
 **Pilots** (plan 5.4).  ``python -m tests.studies.blip_projection_properties --pilot pilot
---output DIR`` fits the calibration and joint rows of the calibration cells on the ``pilot``
-stream (400 draws each), ``--pilot extpilot`` on the ``extpilot`` stream (2,000);
-``--scenes`` picks cells.  The run checkpoints every key under ``DIR/checkpoints`` and resumes
-when rerun into the same ``DIR``; it writes ``<stage>-rows.csv.gz``, ``<stage>-failures.csv``,
+--output DIR --scenes ...`` fits every row of the named scenes on the ``pilot`` stream (400 draws
+each), except that a calibration cell's pilot fits only its coefficient and joint rows; any
+declared scene may be piloted (review M4), and P-cf's pilot is the primary's, which fits P-cf's
+configuration on its own seed.  ``--pilot extpilot`` fits the calibration cells on the
+``extpilot`` stream (2,000).  ``--paired-is --output DIR`` then fits P-cf's fit on P-is's
+extended-pilot draws in ``DIR`` (review M1, :func:`run_paired_is`).  A run checkpoints every key
+under ``DIR/checkpoints`` and resumes when rerun into the same ``DIR``; it writes
+``<stage>-rows.csv.gz`` (with a ``stage`` column), ``<stage>-failures.csv``,
 ``<stage>-rows-read.csv`` (:func:`pilot_readings`, one line per row) and ``<stage>-cells.csv``
-(per cell, with the step-4 reading over the rows present).  ``--read DIR ...`` recomputes the
-readings from written rows.  Every thread variable must be 1.  The plain pilot of the six
-fixed-learner cells (at ``88ad9e50``) is committed in ``tests/studies/blip_projection_pilot/``;
-N-sl's pilot and every extended pilot run on a cloud runner.
+(per cell, with the step-4 reading over the rows present and each family's designed pass
+probability at its pilot readings).  ``--read FILE ...`` recomputes the readings from written
+rows and refuses a ``(cell, replicate)`` read twice.  Every thread variable must be 1.  The
+committed pilots are in ``tests/studies/blip_projection_pilot/``; the fixed-learner cells'
+pilots run locally (about 5 CPU-h with the paired diagnostic), N-sl's on a cloud runner.
 """
 
 from __future__ import annotations
@@ -63,7 +73,9 @@ from scipy.stats import chi2, norm
 
 from tests.parallel import STUDY_JOBS
 from tests.studies import blip_projection as study
+from tests.studies import blip_projection_laws as laws
 from tests.studies import blip_projection_sizing as sizing
+from tests.studies import repeated_sizing
 from tests.studies.evidence import property_verdicts
 from tests.studies.evidence.inference import clopper_pearson
 from tests.studies.evidence.properties import REPLICATE_COLUMNS, PropertyCell, replicate_row
@@ -95,8 +107,8 @@ REPORTED_FAMILIES = (study.RELATED,)
 DIFFERENTIAL_BUDGET: Final[int] = 1_600
 #: The scenes whose verdict cells the differential reads: one of each kind of row (P-cf's
 #: coefficient and joint rows, D-Q's robustness rows, C-later's term-dropped controls, C-pre's
-#: bias controls and SNM-P0's paired positives).  Every cell of one kind reads one rule.
-DIFFERENTIAL_SCENES = ("p_cf", "d_q", "c_later", "c_pre", "snm_p0")
+#: bias controls and the paired SNM-P0 positives).  Every cell of one kind reads one rule.
+DIFFERENTIAL_SCENES = ("p_cf", "d_q", "c_later", "c_pre", "p0_paired")
 #: The families a pilot fits: each calibration cell's coefficient rows and its joint row.
 PILOT_FAMILIES = (study.CALIBRATION, study.JOINT)
 #: The replicates of a key's cell at each stage, before any budget.
@@ -194,10 +206,22 @@ class Plan:
         """The scenes the record's rows read, in declaration order."""
         return tuple(dict.fromkeys(reader.scene for reader in self.readers))
 
+    #: False for a diagnostic plan whose rows a pilot stage reads whole.
+    pilot_calibration_only: bool = True
+
     def readers_of(self, scene: str, stage: str) -> tuple[study.Reader, ...]:
-        """The rows a key of ``scene`` writes: all of them, or a pilot's calibration rows."""
+        """The rows a key of ``scene`` writes.
+
+        Every row at the declared run, and at a pilot stage every row of a scene outside the
+        calibration family (review M4); a calibration scene's pilot writes only its own
+        coefficient and joint rows.
+        """
         mine = [reader for reader in self.readers if reader.scene == scene]
-        if stage != "property":
+        if (
+            stage != "property"
+            and self.pilot_calibration_only
+            and scene in study.CALIBRATION_SCENES
+        ):
             mine = [
                 reader
                 for reader in mine
@@ -222,21 +246,31 @@ class Plan:
         name, replicate, budget, stage = key
         scene = study.SCENES[name]
         readers = self.readers_of(name, stage)
-        fits = scene.fits if stage == "property" else (name,)
+        fits = tuple(dict.fromkeys(reader.fit for reader in readers))
+        paired = next((f for f in scene.fits if not study.FITS[f].structural), None)
+        if any(reader.kind == "paired" for reader in readers) and paired is not None:
+            fits = tuple(dict.fromkeys((*fits, paired)))
         seed = study.fit_seed(name, replicate, stage, self.record)
         results = {fit: study.run_fit(study.FITS[fit], scene.law, frame, seed) for fit in fits}
         requested = self.count(name, stage, budget or None)
+        errors: dict[str, float] = {}
+        if scene.law == "N":
+            # Law N's fits record their nuisance errors beside every row (review M3).
+            errors = study.nuisance_errors(next(iter(results.values())), frame)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             return [
-                _row(
-                    reader,
-                    results,
-                    scene.fits[0],
-                    replicate=replicate,
-                    n=scene.n,
-                    requested=requested,
-                )
+                {
+                    **_row(
+                        reader,
+                        results,
+                        paired or "",
+                        replicate=replicate,
+                        n=scene.n,
+                        requested=requested,
+                    ),
+                    **errors,
+                }
                 for reader in readers
             ]
 
@@ -329,7 +363,7 @@ class Plan:
             else []
         )
         rows = pd.DataFrame([row for value in values for row in value])
-        return rows.reindex(columns=list(REPLICATE_COLUMNS)).sort_values(
+        return rows.reindex(columns=[*REPLICATE_COLUMNS, *study.NUISANCE_COLUMNS]).sort_values(
             ["property", "cell", "replicate"], ignore_index=True
         )
 
@@ -354,7 +388,19 @@ class Plan:
         (``property_failures.reduced``), and the summary must read the copy its rules read.
         """
         margins = record.margins
-        summary, rates = apply_shared_verdicts(rows, record, rate_labels=())
+        summary, rates = apply_shared_verdicts(
+            rows, record, rate_labels=(), extra_columns=study.NUISANCE_COLUMNS
+        )
+        present = [column for column in study.NUISANCE_COLUMNS if column in rows.columns]
+        if present:
+            # Each learned cell publishes its mean nuisance errors beside its verdict, so a red
+            # row reads against them (review M3).
+            means = rows.groupby(["property", "cell"])[present].mean()
+            for index in summary.index:
+                key = (summary.loc[index, "property"], summary.loc[index, "cell"])
+                if key in means.index:
+                    for column in present:
+                        summary.loc[index, column] = means.loc[key, column]
         calibration_verdicts(summary, margins=margins, positive_suffix=study.CALIBRATION_SCENES)
         simultaneous_coverage_verdicts(summary, margins=margins)
         families = set(summary["property"])
@@ -461,18 +507,79 @@ def _delta_se(theta: np.ndarray, se: np.ndarray) -> np.ndarray:
     return np.asarray(psi.std(0, ddof=1) / np.sqrt(theta.shape[0]))
 
 
+#: The rows of P-cf's fit on P-is's extended-pilot draws, with P-is's folds seed (review M1):
+#: the same draw read by the in-sample and the cross-fitted curve, a diagnostic of P-is alone.
+PAIRED_IS = "paired_fit_diagnostic"
+PAIRED_READERS: tuple[study.Reader, ...] = tuple(
+    study.Reader(
+        PAIRED_IS, f"{study.label_of(k)}__p_cf_on_p_is", "diagnostic", "p_is", "p_cf", (k,)
+    )
+    for k in study.keys_of("p_is")
+)
+PAIRED_PLAN = Plan(STUDY, PAIRED_READERS, pilot_calibration_only=False)
+_READER_OF = {reader.cell: reader for reader in (*study.READERS, *PAIRED_READERS)}
+
+
+def _row_kind(reader: study.Reader) -> str:
+    """How a pilot reads a row: what its declared rule asks of it."""
+    if reader.role == property_verdicts.DIAGNOSTIC_ROLE:
+        return "diagnostic"
+    if reader.family == study.JOINT:
+        return "joint"
+    if reader.family == study.CALIBRATION:
+        return "calibration" if reader.role == "positive" else "se_control"
+    if reader.family == study.ROBUSTNESS:
+        return "robustness"
+    return "bias_positive" if reader.role == "positive" else "bias_control"
+
+
+def _designed_pass(kind: str, replicates: int, bias: float, ratio: float) -> float:
+    """A gated non-calibration row's pass probability at its declared R, at its pilot reading.
+
+    The plug-in of step 1 carried to the rows the calibration plug-in does not read (review
+    M4): a positive bias row's 99% interval inside the margin, a bias control's clear of it, a
+    term-dropped control's SE-ratio interval below the band.  The robustness rows' union band
+    (0.1, 10) is not a factor: a pilot ratio near 1 passes it with probability 1.
+    """
+    margins = STUDY.margins
+    if kind in ("robustness", "bias_positive"):
+        return float(repeated_sizing.bias_equivalent_probability(margins, bias, replicates))
+    if kind == "bias_control":
+        return repeated_sizing.bias_discriminated_probability(margins, bias, replicates)
+    if kind == "se_control":
+        return repeated_sizing.calibration_control_probability(margins, replicates, ratio)
+    return float("nan")
+
+
 def pilot_readings(rows: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, dict[str, Any]]:
     """Steps 1, 3 and 4 of plan 5.4 on pilot rows: per row, per cell, and the stops.
 
-    Per coefficient row: the SE ratio :math:`\\hat r` (mean SE over the empirical SD), the
+    Per estimate row: the SE ratio :math:`\\hat r` (mean SE over the empirical SD), the
     standardized bias, the coverage with its exact 99% interval, :math:`\\hat c_j` (the mean
     squared delta-method influence of :math:`\\hat r`), and step 3's legs at
     :data:`~tests.studies.blip_projection_sizing.CONFIRMATION_LEVEL`.  Per joint row: the
-    coverage and its legs.  Per cell: step 1's plug-in pass probability at R = 4,400 and
-    whether it is below 0.90 (an extension; every cell is extended in any case).  The stops of
-    step 4 read the rows of every cell present, paired by replicate index; with fewer than the
-    42 rows they are a partial reading and say so.
+    coverage and its legs.  A gated row outside the calibration family carries its designed
+    pass probability at its declared R, read at its pilot bias or SE ratio
+    (:func:`_designed_pass`).  Per cell: step 1's plug-in pass probability at R = 4,400 and
+    whether it is below 0.90 (an extension; every cell is extended in any case), or the product
+    of its rows' designed pass probabilities.  The stops of step 4 read the calibration rows
+    of every cell present, paired by replicate index; with fewer than the 42 rows they are a
+    partial reading and say so.  ``stops["family_pass"]`` is each family's plug-in product
+    over the rows present.
+
+    Raises
+    ------
+    ValueError
+        When a ``(cell, replicate)`` appears twice: rows of two stages, or one stage read
+        twice, read together.
     """
+    duplicated = rows.duplicated(["property", "cell", "replicate"])
+    if duplicated.any():
+        first = rows.loc[duplicated, ["cell", "replicate"]].iloc[0].tolist()
+        raise ValueError(
+            f"{int(duplicated.sum())} rows repeat a (cell, replicate), first {first}: read "
+            "each stage's rows on their own"
+        )
     level = sizing.CONFIRMATION_LEVEL
     z = float(norm.ppf(0.5 + level / 2.0))
     margins = STUDY.margins
@@ -480,6 +587,8 @@ def pilot_readings(rows: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, dict
     pivots: dict[str, pd.DataFrame] = {}
     for (family, cell), group in rows.groupby(["property", "cell"], sort=False):
         group = group.sort_values("replicate")
+        reader = _READER_OF[str(cell)]
+        kind = _row_kind(reader)
         count = len(group)
         covered = int(group["covered"].sum())
         coverage99 = clopper_pearson(covered, count, confidence_level=margins.confidence_level)
@@ -487,60 +596,76 @@ def pilot_readings(rows: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, dict
         line: dict[str, Any] = {
             "property": family,
             "cell": cell,
-            "scene": str(cell).rsplit("__", 1)[-1]
-            if family == study.CALIBRATION
-            else str(cell).split("__", 1)[0],
+            "scene": reader.scene,
+            "kind": kind,
             "replicates": count,
+            "declared_replicates": study.SCENES[reader.scene].replicates,
             "coverage": covered / count,
             "coverage_ci_lower": coverage99.low,
             "coverage_ci_upper": coverage99.high,
             "coverage_confirmed": not coverage_leg.low <= 1.0 - margins.alpha <= coverage_leg.high,
         }
-        if family == study.CALIBRATION:
+        if kind != "joint":
             theta = group["estimate"].to_numpy(float)[:, None]
             se = group["std_error"].to_numpy(float)[:, None]
             sd = float(theta.std(ddof=1))
             ratio = float(se.mean()) / sd
             delta = float(_delta_se(theta, se)[0])
+            bias = float((theta.mean() - group["truth"].iloc[0]) / sd)
             line.update(
                 se_ratio=ratio,
-                standardized_bias=float((theta.mean() - group["truth"].iloc[0]) / sd),
+                standardized_bias=bias,
+                standardized_bias_se=1.0 / np.sqrt(count),
+                # Step 3's leg for a bias: is the pilot's bias distinguishable from zero?  The
+                # plug-in pass at R = 4,400 reads a 400-draw bias whose own SE is 0.05 SD,
+                # half the margin, so a low plug-in alone is not a finding.
+                bias_confirmed=bool(abs(bias) * np.sqrt(count) > z),
                 c_hat=float((sizing.ratio_influence(theta, se) ** 2).mean()),
                 se_ratio_delta_se=delta,
                 ratio_confirmed=not ratio - z * delta <= 1.0 <= ratio + z * delta,
+                designed_pass=_designed_pass(kind, line["declared_replicates"], bias, ratio),
             )
-            pivots[str(cell)] = group.set_index("replicate")[["estimate", "std_error"]]
+            if kind == "calibration" and reader.scene in study.CALIBRATION_SCENES:
+                pivots[str(cell)] = group.set_index("replicate")[["estimate", "std_error"]]
         out.append(line)
     readings = pd.DataFrame(out)
     cells = []
     for scene in dict.fromkeys(readings["scene"]):
         mine = readings.loc[readings["scene"] == scene]
-        coefficient = mine.loc[mine["property"] == study.CALIBRATION]
-        joint = mine.loc[mine["property"] == study.JOINT]
-        plug_in = sizing.plug_in_cell_pass(sizing.R_CAL, coefficient["se_ratio"].to_numpy())
-        joint_half = (
-            sizing.joint_half(sizing.R_CAL, float(joint["coverage"].iloc[0]))
-            if len(joint)
-            else float("nan")
-        )
-        cells.append(
-            {
-                "scene": scene,
-                "replicates": int(mine["replicates"].min()),
-                "rows": len(coefficient),
-                "min_se_ratio": float(coefficient["se_ratio"].min()),
-                "max_se_ratio": float(coefficient["se_ratio"].max()),
-                "max_abs_standardized_bias": float(coefficient["standardized_bias"].abs().max()),
-                "min_coverage": float(coefficient["coverage"].min()),
-                "joint_coverage": float(joint["coverage"].iloc[0]) if len(joint) else float("nan"),
-                "plug_in": plug_in,
-                "plug_in_with_joint": plug_in * joint_half,
-                "below_extend": plug_in < sizing.PLUGIN_EXTEND,
-                "confirmed_legs": int(
+        coefficient = mine.loc[mine["kind"] == "calibration"]
+        joint = mine.loc[mine["kind"] == "joint"]
+        line = {
+            "scene": scene,
+            "replicates": int(mine["replicates"].min()),
+            "rows": len(mine),
+            "max_abs_standardized_bias": float(mine["standardized_bias"].abs().max()),
+        }
+        if len(coefficient):
+            plug_in = sizing.plug_in_cell_pass(sizing.R_CAL, coefficient["se_ratio"].to_numpy())
+            joint_half = (
+                sizing.joint_half(sizing.R_CAL, float(joint["coverage"].iloc[0]))
+                if len(joint)
+                else float("nan")
+            )
+            line.update(
+                min_se_ratio=float(coefficient["se_ratio"].min()),
+                max_se_ratio=float(coefficient["se_ratio"].max()),
+                min_coverage=float(coefficient["coverage"].min()),
+                joint_coverage=float(joint["coverage"].iloc[0]) if len(joint) else float("nan"),
+                plug_in=plug_in,
+                plug_in_with_joint=plug_in * joint_half,
+                below_extend=plug_in < sizing.PLUGIN_EXTEND,
+                confirmed_legs=int(
                     mine["coverage_confirmed"].sum() + coefficient["ratio_confirmed"].sum()
                 ),
-            }
-        )
+            )
+        gated = mine["designed_pass"].dropna() if "designed_pass" in mine else pd.Series()
+        if len(gated):
+            line["designed_pass"] = float(gated.prod())
+            line["min_se_ratio"] = float(mine["se_ratio"].min())
+            line["max_se_ratio"] = float(mine["se_ratio"].max())
+        cells.append(line)
+    cells_frame = pd.DataFrame(cells)
     stops: dict[str, Any] = {"rows": len(pivots), "of": sizing.SE_ROWS}
     if pivots:
         common = sorted(set.intersection(*(set(p.index) for p in pivots.values())))
@@ -556,7 +681,60 @@ def pilot_readings(rows: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, dict
             row_stop=by_row,
             partial=len(pivots) < sizing.SE_ROWS,
         )
-    return readings, pd.DataFrame(cells), stops
+    family_pass: dict[str, float] = {}
+    if "plug_in_with_joint" in cells_frame:
+        calibration = cells_frame["plug_in_with_joint"].dropna()
+        if len(calibration):
+            family_pass["calibration_and_joint"] = float(calibration.prod())
+    if "designed_pass" in readings:
+        for kind, group in readings.dropna(subset=["designed_pass"]).groupby("kind"):
+            family_pass[str(kind)] = float(group["designed_pass"].prod())
+    stops["family_pass"] = family_pass
+    return readings, cells_frame, stops
+
+
+def paired_is_readings(rows: pd.DataFrame, paired: pd.DataFrame) -> pd.DataFrame:
+    """Review M1: P-is against P-cf's fit of the same draws, per coefficient row.
+
+    ``rows`` holds P-is's extended-pilot rows and ``paired`` the ``p_cf_on_p_is`` rows.  Per
+    coefficient: the ratio of mean SEs (in-sample over cross-fitted), the ratio of the SDs of
+    the two estimates, their correlation, each curve's SE ratio against P-is's own SD and
+    against the efficient SD, and the mean paired difference of the estimates in units of the
+    efficient SD.  The cross-fitted fit's SE on the in-sample fit's draw is the variance of
+    the cross-fitted residual curve: the same projection and weights, each residual read off
+    a nuisance fit that did not see its observation.
+    """
+    efficient = np.concatenate([laws.efficient_sd("P", node) for node in (1, 2)]) / np.sqrt(study.N)
+    keys = study.keys_of("p_is")
+    out = []
+    for index, key in enumerate(keys):
+        label = study.label_of(key)
+        own = rows.loc[rows["cell"] == f"{label}__p_is"].set_index("replicate")
+        other = paired.loc[paired["cell"] == f"{label}__p_cf_on_p_is"].set_index("replicate")
+        common = own.index.intersection(other.index)
+        a, b = own.loc[common], other.loc[common]
+        sd_is = float(a["estimate"].std(ddof=1))
+        sd_cf = float(b["estimate"].std(ddof=1))
+        out.append(
+            {
+                "coefficient": key,
+                "replicates": len(common),
+                "se_is_over_se_cf": float(a["std_error"].mean() / b["std_error"].mean()),
+                "se_is_over_se_cf_q05": float((a["std_error"] / b["std_error"]).quantile(0.05)),
+                "se_is_over_se_cf_q95": float((a["std_error"] / b["std_error"]).quantile(0.95)),
+                "sd_is_over_sd_cf": sd_is / sd_cf,
+                "estimate_correlation": float(np.corrcoef(a["estimate"], b["estimate"])[0, 1]),
+                "se_is_over_sd_is": float(a["std_error"].mean()) / sd_is,
+                "se_cf_over_sd_is": float(b["std_error"].mean()) / sd_is,
+                "se_is_over_efficient": float(a["std_error"].mean()) / efficient[index],
+                "se_cf_over_efficient": float(b["std_error"].mean()) / efficient[index],
+                "sd_is_over_efficient": sd_is / efficient[index],
+                "mean_difference_efficient_sd": float(
+                    (a["estimate"] - b["estimate"]).mean() / efficient[index]
+                ),
+            }
+        )
+    return pd.DataFrame(out)
 
 
 def _head() -> str:
@@ -568,16 +746,58 @@ def _head() -> str:
         return "unknown"
 
 
+def _pilot_scenes(stage: str, scenes: Sequence[str] | None) -> tuple[str, ...]:
+    """The scenes a pilot stage fits: any declared scene at ``pilot``, calibration at ``extpilot``.
+
+    Raises
+    ------
+    ValueError
+        When ``stage`` is not a pilot stage or a scene is not one the stage reads.
+    """
+    if stage not in STAGE_REPLICATES:
+        raise ValueError(f"no pilot stage {stage!r}; expected one of {sorted(STAGE_REPLICATES)}")
+    allowed = PLAN.scenes() if stage == "pilot" else study.CALIBRATION_SCENES
+    default = study.CALIBRATION_SCENES
+    chosen = default if scenes is None else tuple(scenes)
+    unknown = sorted(set(chosen) - set(allowed))
+    if unknown:
+        raise ValueError(f"the {stage} stage does not read {unknown}; it reads {list(allowed)}")
+    return chosen
+
+
+def _write_run(output: Path, name: str, payload: dict[str, Any]) -> None:
+    (output / f"{name}-run.json").write_text(
+        json.dumps(
+            {
+                **payload,
+                "head": _head(),
+                "python": platform.python_version(),
+                "n_learners": study.N_LEARNERS,
+                "learned_folds": study.LEARNED_FOLDS,
+            },
+            indent=1,
+            default=float,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+
+def _write_rows(rows: pd.DataFrame, path: Path) -> None:
+    rows.to_csv(path, index=False, compression={"method": "gzip", "mtime": 0})
+
+
 def run_pilot(
     stage: str, output: Path, *, scenes: Sequence[str] | None = None, n_jobs: int = STUDY_JOBS
 ) -> tuple[pd.DataFrame, pd.DataFrame, dict[str, Any]]:
-    """Fit a pilot stage into ``output``, resuming from its checkpoints, and read it."""
-    if stage not in STAGE_REPLICATES:
-        raise ValueError(f"no pilot stage {stage!r}; expected one of {sorted(STAGE_REPLICATES)}")
-    chosen = study.CALIBRATION_SCENES if scenes is None else tuple(scenes)
-    unknown = sorted(set(chosen) - set(study.CALIBRATION_SCENES))
-    if unknown:
-        raise ValueError(f"the pilots read the calibration cells only, not {unknown}")
+    """Fit a pilot stage into ``output``, resuming from its checkpoints, and read it.
+
+    The written rows carry a ``stage`` column, and :func:`pilot_readings` refuses a
+    ``(cell, replicate)`` read twice (review minor 4).  ``output`` names the run: rows of
+    another set of scenes written there replace the first set's files, so each set of
+    scenes takes a directory of its own.
+    """
+    chosen = _pilot_scenes(stage, scenes)
     output.mkdir(parents=True, exist_ok=True)
     keys = PLAN.payloads(stage=stage, scenes=chosen)
     started = time.perf_counter()
@@ -586,37 +806,76 @@ def run_pilot(
             keys, n_jobs, label=f"properties/{stage}", checkpoint=output / "checkpoints"
         )
     seconds = time.perf_counter() - started
-    rows.to_csv(
-        output / f"{stage}-rows.csv.gz", index=False, compression={"method": "gzip", "mtime": 0}
-    )
+    rows.insert(0, "stage", stage)
+    _write_rows(rows, output / f"{stage}-rows.csv.gz")
     failures = recorded.failures
     if failures is not None and len(failures):
         failures.to_csv(output / f"{stage}-failures.csv", index=False)
     readings, cells, stops = pilot_readings(rows)
     readings.to_csv(output / f"{stage}-rows-read.csv", index=False)
     cells.to_csv(output / f"{stage}-cells.csv", index=False)
-    (output / f"{stage}-run.json").write_text(
-        json.dumps(
-            {
-                "stage": stage,
-                "scenes": list(chosen),
-                "keys": len(keys),
-                "failed_keys": 0 if failures is None else len(failures),
-                "head": _head(),
-                "jobs": n_jobs,
-                "seconds": round(seconds, 1),
-                "python": platform.python_version(),
-                "n_learners": study.N_LEARNERS,
-                "learned_folds": study.LEARNED_FOLDS,
-                "stops": stops,
-            },
-            indent=1,
-            default=float,
-        )
-        + "\n",
-        encoding="utf-8",
+    _write_run(
+        output,
+        stage,
+        {
+            "stage": stage,
+            "scenes": list(chosen),
+            "keys": len(keys),
+            "failed_keys": 0 if failures is None else len(failures),
+            "jobs": n_jobs,
+            "seconds": round(seconds, 1),
+            "stops": stops,
+        },
     )
     return readings, cells, stops
+
+
+def run_paired_is(output: Path, *, n_jobs: int = STUDY_JOBS) -> pd.DataFrame:
+    """Review M1: fit P-cf on P-is's extended-pilot draws and read the pair.
+
+    ``output`` is the extended pilot's directory: the run reads its ``extpilot-rows.csv.gz``
+    and writes ``paired-is-rows.csv.gz``, ``paired-is.csv`` (:func:`paired_is_readings`) and
+    ``paired-is-run.json``, checkpointing under its own label beside the pilot's.
+    """
+    rows = pd.read_csv(output / "extpilot-rows.csv.gz")
+    keys = PAIRED_PLAN.payloads(stage="extpilot", scenes=("p_is",))
+    started = time.perf_counter()
+    with recording(STUDY.implementation, witness=PROPERTY_WITNESS) as recorded:
+        paired = PAIRED_PLAN.fit(
+            keys,
+            n_jobs,
+            label="properties/extpilot/p_cf_on_p_is",
+            checkpoint=output / "checkpoints",
+        )
+    seconds = time.perf_counter() - started
+    paired.insert(0, "stage", "extpilot")
+    _write_rows(paired, output / "paired-is-rows.csv.gz")
+    readings = paired_is_readings(rows, paired)
+    readings.to_csv(output / "paired-is.csv", index=False)
+    failures = recorded.failures
+    _write_run(
+        output,
+        "paired-is",
+        {
+            "stage": "extpilot",
+            "scenes": ["p_is"],
+            "fit": "p_cf",
+            "keys": len(keys),
+            "failed_keys": 0 if failures is None else len(failures),
+            "jobs": n_jobs,
+            "seconds": round(seconds, 1),
+        },
+    )
+    return readings
+
+
+_THREAD_VARIABLES = (
+    "OMP_NUM_THREADS",
+    "OPENBLAS_NUM_THREADS",
+    "MKL_NUM_THREADS",
+    "VECLIB_MAXIMUM_THREADS",
+    "NUMEXPR_NUM_THREADS",
+)
 
 
 def _main(argv: Sequence[str] | None = None) -> None:
@@ -624,6 +883,9 @@ def _main(argv: Sequence[str] | None = None) -> None:
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--pilot", choices=sorted(STAGE_REPLICATES))
     group.add_argument("--read", nargs="+", type=Path, help="rows files to read")
+    group.add_argument(
+        "--paired-is", action="store_true", help="fit P-cf on P-is's extended-pilot draws"
+    )
     parser.add_argument("--scenes", nargs="*", default=None)
     parser.add_argument("--jobs", type=int, default=STUDY_JOBS)
     parser.add_argument("--output", type=Path)
@@ -634,23 +896,17 @@ def _main(argv: Sequence[str] | None = None) -> None:
     else:
         if args.output is None:
             raise SystemExit("a pilot needs --output, the directory it checkpoints and writes into")
-        unset = [
-            name
-            for name in (
-                "OMP_NUM_THREADS",
-                "OPENBLAS_NUM_THREADS",
-                "MKL_NUM_THREADS",
-                "VECLIB_MAXIMUM_THREADS",
-                "NUMEXPR_NUM_THREADS",
-            )
-            if os.environ.get(name) != "1"
-        ]
+        unset = [name for name in _THREAD_VARIABLES if os.environ.get(name) != "1"]
         if unset:
             raise SystemExit(f"set {', '.join(unset)} to 1 before a pilot")
+        if args.paired_is:
+            with pd.option_context("display.width", 250, "display.max_columns", 30):
+                print(run_paired_is(args.output, n_jobs=args.jobs).to_string())
+            return
         readings, cells, stops = run_pilot(
             args.pilot, args.output, scenes=args.scenes, n_jobs=args.jobs
         )
-    with pd.option_context("display.width", 200, "display.max_columns", 30):
+    with pd.option_context("display.width", 250, "display.max_columns", 30):
         print(readings.to_string())
         print(cells.to_string())
     print(json.dumps(stops, indent=1, default=float))
@@ -660,6 +916,8 @@ def _main(argv: Sequence[str] | None = None) -> None:
 __all__ = [
     "DIFFERENTIAL_BUDGET",
     "FAILURE_BOUND",
+    "PAIRED_PLAN",
+    "PAIRED_READERS",
     "PLAN",
     "PROPERTY_CELLS",
     "PROPERTY_RULES",
@@ -670,7 +928,9 @@ __all__ = [
     "fit_keys",
     "generate_property_rows",
     "generate_shard_rows",
+    "paired_is_readings",
     "pilot_readings",
+    "run_paired_is",
     "run_pilot",
     "shard_checkpoints",
     "shard_payloads",
