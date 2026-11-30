@@ -228,8 +228,12 @@ def test_an_option_reaches_sdr_and_ipsi(
 def test_the_jackknife_reaches_the_point_engine_and_meets_its_refusal() -> None:
     method = TMLEMethod().with_overrides(cluster_variance="jackknife")
     assert method.estimator_kwargs()["cluster_variance"] == "jackknife"
+    # The default engine is stacked, which takes the jackknife from 10 clusters (X54 part (j)),
+    # so the option reaches it; the in-sample engine refuses it at construction.
+    assert _point_effect()._point_engine(method).cluster_variance == "jackknife"
+    in_sample = method.with_overrides(cross_fit=False)
     with pytest.raises(CapabilityError, match="few-cluster-floor-tmle"):
-        _point_effect()._point_engine(method)
+        _point_effect()._point_engine(in_sample)
 
 
 def test_the_continuous_settings_reach_the_engine() -> None:
