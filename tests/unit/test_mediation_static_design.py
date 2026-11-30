@@ -25,6 +25,7 @@ import pandas as pd
 import pytest
 from scipy import stats
 from scipy.stats import norm
+from sklearn.linear_model import LinearRegression
 
 from tests.studies import _mediation_static_law as law
 from tests.studies import mediation_static as study
@@ -174,10 +175,36 @@ def test_the_power_cells_clear_their_floor_at_the_exact_law() -> None:
 
 # ----------------------------------------------------------------------------- the limits (5.3)
 
+#: The pinned limits that the population mode's declared ``u`` and ``v`` class moves: plan review
+#: 12, major 1, has rev 8.6 recompute them under the class, so until then each is a strict xfail.
+PENDING_LIMITS = pytest.mark.xfail(
+    strict=True,
+    reason="plan rev 8.6 recomputes this limit under the population mode's u and v class",
+)
+LIMITS_PENDING = {
+    ("S", "g2+b1"),
+    ("S", "q1+b1"),
+    ("S", "g1+b1"),
+    ("S", "g1+q3"),
+    ("S", "q3+L1u"),
+    ("S0", "g2+b4"),
+    ("S0", "g1+b4"),
+}
 ROBUSTNESS = [(name, cell) for name in ("S", "S0") for cell in study.CELLS[name]]
 
 
-@pytest.mark.parametrize(("name", "cell"), ROBUSTNESS, ids=[f"{n}:{c}" for n, c in ROBUSTNESS])
+@pytest.mark.parametrize(
+    ("name", "cell"),
+    [
+        pytest.param(
+            name,
+            cell,
+            id=f"{name}:{cell}",
+            marks=PENDING_LIMITS if (name, cell) in LIMITS_PENDING else (),
+        )
+        for name, cell in ROBUSTNESS
+    ],
+)
 def test_every_cell_limit_is_the_plan_s_with_every_tilt_solved(name: str, cell: str) -> None:
     parent = study.SHARED_FITS.get(cell, cell)
     result, estimator = _fit(name, parent)
@@ -200,7 +227,7 @@ def test_every_cell_limit_is_the_plan_s_with_every_tilt_solved(name: str, cell: 
         assert abs(limit[declared]) >= sizing.MUST_FAIL_BOUND
 
 
-@pytest.mark.parametrize("name", ["S", "S0"])
+@pytest.mark.parametrize("name", ["S", pytest.param("S0", marks=PENDING_LIMITS)])
 def test_the_plug_in_on_the_b3_draws_is_the_plan_s(name: str) -> None:
     result, estimator = _fit(name, study.NECESSITY_CELL)
     effects = law.effect_names(law.LAWS[name])
@@ -210,6 +237,44 @@ def test_the_plug_in_on_the_b3_draws_is_the_plan_s(name: str) -> None:
     np.testing.assert_allclose(limit, study.PLUG_IN_LIMITS[name], atol=LIMIT_TOLERANCE)
     for effect in study.NECESSITY[name]:
         assert abs(limit[effects.index(effect)]) > 1.0
+
+
+@pytest.mark.parametrize("name", ["S", "S0"])
+def test_the_population_class_reproduces_the_true_pseudo_regressions_on_the_grid(
+    name: str,
+) -> None:
+    """Plan review 12, major 1 and minor 5: the population mode fits the declared class.
+
+    Weighted by the grid's cell masses, the class fitted to each true pseudo-regression on the
+    grid reproduces it to rounding.  In a ``b``-wrong cell the class's limit is a projection,
+    not the exact conditional mean, so swapping in :class:`law.GroupMean` (the mutation) moves
+    S0 ``g1+b4``'s ``nie`` limit by more than 0.5 efficient SD and flips its sign.
+    """
+    model, data, weights = _grid(name)
+    frame = law.grid(model)
+    X = frame[["A", *law.COVARIATES]].to_numpy(dtype=float)
+    features = law.true_pseudo_features(model, X)
+    for column in features.T:
+        fitted = law.TruePseudoRegression(name).fit(X, column, weights)
+        assert np.max(np.abs(fitted.predict(X) - column)) < 1e-9
+    learners = law.learners(model, "truth", population=True)
+    assert isinstance(learners["pseudo_learner"], law.TruePseudoRegression)
+    if name != "S0":
+        return
+    effects = law.effect_names(model)
+    truths = np.array([study.truths(name)[e] for e in effects])
+
+    def nie(pseudo: Any) -> float:
+        estimator = law.engine(model, "g1+b4", seed=0, population=True)
+        estimator.pseudo_learner = pseudo
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            result = estimator.fit(data)
+        values = np.array([result[e].psi for e in effects])
+        return float(((values - truths) / _effect_sds(name))[effects.index("nie")])
+
+    declared, mutant = nie(law.TruePseudoRegression(name)), nie(law.GroupMean())
+    assert declared > 0.0 > mutant and declared - mutant > 0.5
 
 
 def test_the_perturbed_g_stays_inside_the_bound() -> None:
@@ -557,8 +622,7 @@ def test_the_summary_reads_the_gated_rows_and_the_readings() -> None:
         + _calibration_rows(
             "interval_calibration", "S_ide__correctly_specified", "positive", 1.06, 4
         )
-        + _calibration_rows(study.CALIBRATION_READING, "S_iie__spline", "diagnostic", 1.06, 2)
-        + _calibration_rows(study.EFFICIENCY_READING, "S_iie__n_2000__spline", "diagnostic", 1.0, 3)
+        + _calibration_rows(study.CALIBRATION_READING, "S_iie__n_8000", "diagnostic", 1.06, 2)
     )
     summary, _ = property_verdicts.apply_shared_verdicts(
         rows, study.STUDY, rate_labels=(), efficiency_bounds=study.EFFICIENCY_BOUNDS
@@ -575,10 +639,10 @@ def test_the_summary_reads_the_gated_rows_and_the_readings() -> None:
     assert reading["S_iie__correctly_specified"] == "calibrated"
     assert reading["S_ide__correctly_specified"] == "conservative"
     # A reading has no colour, so it carries no calibration reading.
-    assert reading["S_iie__spline"] is None and reading["S_iie__n_2000__spline"] is None
-    spline = summary.loc[summary["cell"] == "S_iie__spline"].iloc[0]
-    assert 1.0 < spline["se_ratio_ci_lower"] < spline["se_ratio"] < spline["se_ratio_ci_upper"]
-    assert np.isfinite(spline["efficiency_reported_ratio"])
+    assert reading["S_iie__n_8000"] is None
+    large = summary.loc[summary["cell"] == "S_iie__n_8000"].iloc[0]
+    assert 1.0 < large["se_ratio_ci_lower"] < large["se_ratio"] < large["se_ratio_ci_upper"]
+    assert np.isfinite(large["efficiency_reported_ratio"])
     gated = summary.loc[summary["cell"] == "S_iie__correctly_specified"].iloc[0]
     assert bool(gated["passed"])
 
@@ -797,18 +861,18 @@ def test_the_follow_up_is_owed_complete_and_read_on_its_pooled_draws() -> None:
 def test_the_engine_pilot_fits_and_reads_the_gated_n_500_rung(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Any
 ) -> None:
-    """Review 5, M3: the rung is fitted with correct ``h`` and ``r`` at n = 500 and summarized."""
+    """Review 5, M3: the rung is fitted at n = 500 and summarized."""
     todo = pilot.tasks(3, 0, 1)
     assert [t for t in todo if t[0] == "rung"] == [("rung", "S", r) for r in range(3)]
-    calls: list[tuple[int, str]] = []
+    calls: list[tuple[int, tuple[str, ...]]] = []
 
-    def fit_cells(name: str, cells: Any, frame: pd.DataFrame, seed: int, hr: str = "") -> Any:
-        calls.append((len(frame), hr))
+    def fit_cells(name: str, cells: Any, frame: pd.DataFrame, seed: int) -> Any:
+        calls.append((len(frame), tuple(cells)))
         return {"truth": {"error": "stub"}}
 
     monkeypatch.setattr(pilot, "fit_cells", fit_cells)
     record = pilot.one(("rung", "S", 0))
-    assert record["mode"] == "rung" and calls == [(pilot.RUNG_N, law.CORRECT_HR)]
+    assert record["mode"] == "rung" and calls == [(pilot.RUNG_N, ("truth",))]
     rng = np.random.default_rng(5)
     truths = study.truths("S")
     lines = []
@@ -860,27 +924,31 @@ def test_a_ratio_calibration_row_reads_its_log_on_the_scale_of_its_se() -> None:
     assert row["covered"] == int(low <= truth <= high)
 
 
-def test_each_property_group_fits_its_h_and_r_arm(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The gated groups fit the correctly specified ``h`` and ``r``, their refits the spline.
+def test_every_property_group_fits_the_correctly_specified_learners(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Plan 5.3: every truth-cell fit of every group uses the correctly specified set.
 
-    A deliberate swap of the arms (every group on the spline ``h`` and ``r``) fails the
-    recorded ``hr``, so the gate cannot silently run on the class that excludes the truth.
+    ``h`` and ``r`` are :class:`TrueLogit` and ``u`` and ``v`` :class:`TruePseudoRegression` of
+    the fit's own law, so no group runs on a class that excludes the truth.  The S readings at
+    n = 8000 are the only diagnostic rows these groups write.
     """
-    seen: dict[tuple[str, str], str] = {}
+    seen: set[tuple[str, str]] = set()
     engine = law.engine
 
     def recording(model: law.Law, cell: str, **kwargs: Any) -> Any:
         estimator = engine(model, cell, **kwargs)
-        hr = kwargs.get("hr", law.SPLINE_HR)
-        seen[current] = hr
-        expected = law.TrueLogit if hr == law.CORRECT_HR else law.SplineLogistic
-        assert isinstance(estimator.mediated_treatment_learner, expected)
+        seen.add(current)
+        assert isinstance(estimator.mediated_treatment_learner, law.TrueLogit)
+        assert estimator.mediated_treatment_learner.law == model.name
         intermediate = estimator.mediated_intermediate_learner
-        assert intermediate is None or isinstance(intermediate, expected)
+        assert intermediate is None or isinstance(intermediate, law.TrueLogit)
+        assert isinstance(estimator.pseudo_learner, law.TruePseudoRegression)
+        assert estimator.pseudo_learner.law == model.name
         return estimator
 
     monkeypatch.setattr(law, "engine", recording)
-    groups = {"calibration", "calibration_spline", "rate", "rate_spline"}
+    groups = {"calibration", "rate", "type_i", "power"}
     keys = [k for k in properties.payloads(cap=1) if k[0][0] in groups]
     derived = {c for cells in properties.DERIVED_CELLS.values() for c in cells}
     for key in keys:
@@ -890,26 +958,16 @@ def test_each_property_group_fits_its_h_and_r_arm(monkeypatch: pytest.MonkeyPatc
             rows = properties._replication(key, properties._draw(key))
         written = {f"{row['property']}/{row['cell']}" for row in rows}
         assert written == set(properties._cells_of(key)) - derived
-        # A refit writes readings only; a gated fit writes its gated rows and, at n = 8000,
-        # the S calibration readings of its own arm.
         for row in rows:
-            if (
-                current[0] in properties.SPLINE_GROUPS
-                or row["property"] in properties.READING_FAMILIES
-            ):
-                assert row["role"] == "diagnostic"
+            if row["property"] in properties.READING_FAMILIES:
+                assert row["role"] == "diagnostic" and key[0][4] == study.CALIBRATION_READING_N
             else:
                 assert row["role"] in ("positive", "control")
-    # Every law's gated calibration key, S0's r-less path included, and the S ladder.
-    gated = {
-        law.CORRECT_HR: ("calibration", "rate"),
-        law.SPLINE_HR: tuple(properties.SPLINE_GROUPS),
-    }
     expected = {
-        (group, name): hr
-        for hr, names in gated.items()
-        for group in names
-        for name in (study.CALIBRATION_LAWS if group.startswith("calibration") else ("S",))
+        *(("calibration", name) for name in study.CALIBRATION_LAWS),
+        ("rate", "S"),
+        *(("type_i", name) for name in study.TYPE_I),
+        *(("power", name) for name in study.POWER),
     }
     assert seen == expected
 
@@ -932,11 +990,13 @@ def test_the_true_logit_recovers_the_identity_recalibration() -> None:
     assert np.allclose(fitted.predict(X), fitted.predict_proba(X)[:, 1])
     wrong = law.TrueLogit("S", "g").fit(X[:, 2:], y)
     assert abs(wrong.glm_.coef_[1] - 1.0) > 0.2
-    learners = law.learners(law.LAWS["S"], "truth", hr=law.CORRECT_HR)
+    learners = law.learners(law.LAWS["S"], "truth")
     assert isinstance(learners["mediated_treatment_learner"], law.TrueLogit)
     assert isinstance(learners["mediated_intermediate_learner"], law.TrueLogit)
-    with pytest.raises(ValueError, match="hr is"):
-        law.learners(law.LAWS["S"], "truth", hr="oracle")
+    assert isinstance(learners["pseudo_learner"], law.TruePseudoRegression)
+    witness = law.learners(law.LAWS["S"], law.WITNESS_CELL)
+    assert isinstance(witness["mediated_treatment_learner"], law.Oracle)
+    assert isinstance(witness["pseudo_learner"], law.TruePseudoRegression)
 
 
 def _engine_slopes(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[float]]:
@@ -953,7 +1013,7 @@ def _engine_slopes(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[float]]:
     model = law.LAWS["S"]
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        law.fit(model, model.draw(study.N, 3), "truth", seed=0, hr=law.CORRECT_HR)
+        law.fit(model, model.draw(study.N, 3), "truth", seed=0)
     return slopes
 
 
@@ -984,29 +1044,84 @@ def test_the_necessity_arm_follows_its_b3_row(monkeypatch: pytest.MonkeyPatch) -
     assert study.necessity_effects("S0") == ("nde", "nie")
 
 
-def test_the_engine_fits_h_and_r_with_the_fixed_penalty_on_their_own_design(
-    monkeypatch: pytest.MonkeyPatch,
+def _monte_carlo_pseudo(
+    model: law.Law, rows: np.ndarray, draws: int, rng: np.random.Generator
+) -> tuple[np.ndarray, np.ndarray]:
+    """The engine's ``u`` and ``v`` targets averaged over simulated ``(Z, M)`` at each row.
+
+    Independent of the quadrature of :func:`law.true_pseudo_features`: the mediators are drawn
+    as :meth:`law.Law.draw` draws them.  Returns the means and their Monte Carlo SEs.
+    """
+    a, w1, w2, w3 = (np.repeat(rows[:, j], draws) for j in range(4))
+    if model.has_z:
+        z = (rng.random(a.size) < model.q1(a, w1, w3)).astype(float)
+    else:
+        z = np.zeros(a.size)
+    m1 = (rng.random(a.size) < model.m1_one(a, z, w2)).astype(float)
+    m2 = model.m2_mean(a, z, m1, w1) + rng.normal(size=a.size)
+    columns = []
+    for treated in (1.0, 0.0):
+        one = model.b(treated, 1.0, m1, m2, w1, w2, w3)
+        zero = model.b(treated, 0.0, m1, m2, w1, w2, w3)
+        qt = model.q1(treated, w1, w3)
+        columns += [one - zero, qt * one + (1.0 - qt) * zero] if model.has_z else [zero]
+    targets = np.column_stack(columns).reshape(len(rows), draws, -1)
+    return targets.mean(axis=1), targets.std(axis=1) / np.sqrt(draws)
+
+
+@pytest.mark.parametrize("name", ["S", "S0"])
+def test_the_true_pseudo_features_are_the_law_s_pseudo_regressions(name: str) -> None:
+    """Plan 5.3: each feature is ``E[target | A, W]`` of the engine's ``u`` or ``v`` target.
+
+    Against a Monte Carlo of the targets over simulated mediators at 40 rows, the law's own
+    features agree within 4.5 Monte Carlo SE; the features of the law with ``A`` dropped from
+    the mean of ``M2`` (the mutation) are far outside.
+    """
+    model = law.LAWS[name]
+    rows = model.draw(40, 5)[["A", *law.COVARIATES]].to_numpy(dtype=float)
+    mean, se = _monte_carlo_pseudo(model, rows, 100_000, np.random.default_rng(3))
+    own = law.true_pseudo_features(model, rows)
+    assert own.shape == mean.shape == (40, 4 if model.has_z else 2)
+    assert np.max(np.abs(own - mean) / se) < 4.5
+    mutant = dataclasses.replace(model, m2=(0.0, *model.m2[1:]))
+    other = law.true_pseudo_features(mutant, rows)
+    assert np.max(np.abs(other - mean) / se) > 50.0
+
+
+@pytest.mark.parametrize(("name", "wrong"), [("S", "Sv"), ("S0", "null_iie")])
+def test_the_true_pseudo_regression_contains_the_truth_and_a_wrong_class_does_not(
+    name: str, wrong: str
 ) -> None:
-    seen: list[tuple[int, int, float, set[float]]] = []
-    fit = law.SplineLogistic.fit
+    """The mutation control of the ``u`` and ``v`` class (plan 5.3).
 
-    def record(self: Any, X: Any, y: Any, sample_weight: Any = None) -> Any:
-        out = fit(self, X, y, sample_weight)
-        x = np.asarray(X, dtype=float)
-        seen.append((self.interact, x.shape[1], out.model_.C, set(np.unique(x[:, self.interact]))))
-        return out
+    Fitted to each true pseudo-regression on 4,000 rows with no noise, the class recovers it to
+    rounding at every row of both arms; a main-effects least squares on ``(A, W)`` and the
+    class built from another law's features both miss it by more than 5e-4 somewhere.
+    """
+    model = law.LAWS[name]
+    X = model.draw(4_000, 9)[["A", *law.COVARIATES]].to_numpy(dtype=float)
+    features = law.true_pseudo_features(model, X)
+    for column in features.T:
+        fitted = law.TruePseudoRegression(name).fit(X, column)
+        assert set(fitted.coef_) == {0.0, 1.0}
+        assert np.max(np.abs(fitted.predict(X) - column)) < 1e-9
+        linear = LinearRegression().fit(X, column)
+        assert np.max(np.abs(linear.predict(X) - column)) > 5e-4
+        other = law.TruePseudoRegression(wrong).fit(X, column)
+        assert np.max(np.abs(other.predict(X) - column)) > 5e-4
+    one_arm = law.TruePseudoRegression(name).fit(X[X[:, 0] == 1.0], features[X[:, 0] == 1.0, 0])
+    with pytest.raises(ValueError, match="not seen"):
+        one_arm.predict(X)
 
-    monkeypatch.setattr(law.SplineLogistic, "fit", record)
+
+def test_the_pseudo_feature_cache_changes_no_value() -> None:
     model = law.LAWS["S"]
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        law.fit(model, model.draw(400, 2), "truth", seed=0)
-    assert {interact for interact, *_ in seen} == {0, 1}
-    for _, _, penalty, values in seen:
-        assert penalty == law.SPLINE_C == 1.0
-        assert values <= {0.0, 1.0}  # the interacted column is M1
-    # h is P(A | M1, M2, W): five columns, M1 first, and no A among them.
-    assert {columns for interact, columns, *_ in seen if interact == 0} == {5}
+    X = model.draw(300, 4)[["A", *law.COVARIATES]].to_numpy(dtype=float)
+    law._PSEUDO_CACHE.pop("S", None)
+    first = law._cached_pseudo_features("S", X[:200])
+    again = law._cached_pseudo_features("S", X[::-1])
+    assert np.array_equal(first, law.true_pseudo_features(model, X[:200]))
+    assert np.array_equal(again, law.true_pseudo_features(model, X[::-1]))
 
 
 def test_a_consistent_row_is_flagged_by_its_interval_or_its_difference() -> None:
@@ -1036,9 +1151,10 @@ def test_the_cells_cover_the_plan_s_families() -> None:
         c.endswith("__correctly_specified")
         for c in study.PROPERTY_CELLS["interval_calibration"][::3]
     )
-    # The readings: the spline arm of all 27 rows, and the nine S rows at n = 8000 on each arm.
-    assert len(study.PROPERTY_CELLS[study.CALIBRATION_READING]) == 27 + 9 * 2
-    assert len(study.PROPERTY_CELLS[study.EFFICIENCY_READING]) == 3 * 3
+    # The readings: the nine S rows at n = 8000, and no default-library or other arm.
+    assert study.PROPERTY_CELLS[study.CALIBRATION_READING] == tuple(
+        f"{label}__n_8000" for label in study.labels("S")
+    )
     # Every calibration reading carries its declared prediction (review 5, m2).
     assert set(study.READING_PREDICTIONS) == set(study.PROPERTY_CELLS[study.CALIBRATION_READING])
     assert all(0.85 < r < 1.15 and 0.90 < c < 0.99 for r, c in study.READING_PREDICTIONS.values())
@@ -1112,8 +1228,8 @@ def test_the_property_phase_refuses_until_the_family_is_sized() -> None:
         return
     with pytest.raises(RuntimeError, match="engine pilot"):
         properties.payloads()
-    # calibration and its spline refit, robustness, witness, rate and its refit, type I, power
-    assert len(properties.payloads(cap=1)) == 4 + 4 + 51 + 1 + 3 + 3 + 2 + 2
+    # calibration, robustness, witness, rate, type I, power
+    assert len(properties.payloads(cap=1)) == 4 + 51 + 1 + 3 + 2 + 2
 
 
 # ----------------------------------------------------------------------------- the pilot

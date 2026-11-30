@@ -36,8 +36,7 @@ from numpy.polynomial.hermite_e import hermegauss
 from numpy.polynomial.legendre import leggauss
 from scipy.special import expit, logit
 from sklearn.base import BaseEstimator, ClassifierMixin, RegressorMixin
-from sklearn.linear_model import LinearRegression, LogisticRegression
-from sklearn.preprocessing import SplineTransformer
+from sklearn.linear_model import LinearRegression
 
 from cleverly.data.mediation_data import MediationData
 from cleverly.estimators import _mediation_targeting
@@ -473,50 +472,8 @@ class Glm(ClassifierMixin, BaseEstimator):
         return self.predict_proba(X)[:, 1]
 
 
-def _spline_features(x: np.ndarray, transformers: list[Any] | None) -> tuple[np.ndarray, list[Any]]:
-    """Additive cubic B-spline bases of the continuous columns, binaries passed through."""
-    fitted = [] if transformers is None else transformers
-    blocks = []
-    for j in range(x.shape[1]):
-        column = x[:, [j]]
-        if transformers is None:
-            if np.unique(column).size <= 2:
-                fitted.append(None)
-            else:
-                fitted.append(
-                    SplineTransformer(
-                        n_knots=5,
-                        degree=3,
-                        knots="quantile",
-                        extrapolation="linear",
-                        include_bias=False,
-                    ).fit(column)
-                )
-        spline = fitted[j]
-        blocks.append(column if spline is None else spline.transform(column))
-    return np.column_stack(blocks), fitted
-
-
-SPLINE_C = 1.0
-"""The inverse ridge penalty of the ``h`` and ``r`` spline logistic regressions.
-
-Fixed before any pilot.  The penalty ``||beta||^2 / (2 C)`` is on the summed (not mean)
-log-loss, so its weight relative to the likelihood falls as ``1/n``: the learner keeps the
-unpenalized fit's population limit, while the 2 x 28 basis coefficients stop overfitting the
-folds.  That limit is the projection of the true ``h`` and ``r`` on the additive class, not
-the truth: the class does not contain them (logit RMS error about 0.04, at most 1.16).  The
-declared limits put the truth in place of that projection, and with the projection instead
-no limit of a cell that keeps ``h`` and ``r`` moves by more than 0.025 efficient SD (``S``
-``b3``), far inside the flag at 0.123; the pilot measures the actual bias.  The
-near-unpenalized fit (``C = 10**4``) inflated the truth cell's influence-function SE by 15-20%
-at ``n = 2000`` and two- to three-fold at ``n = 500``; ``C = 1`` matched a five-fold internal
-cross-validation over ``C in logspace(-2, 2, 9)`` within Monte Carlo error at a seventh of its
-cost.
-"""
-
-
 class TrueLogit(ClassifierMixin, BaseEstimator):
-    """The correctly specified ``h`` or ``r`` of the gated arms: ``expit(a + b logit truth)``.
+    """The correctly specified ``h`` or ``r`` of every cell: ``expit(a + b logit truth)``.
 
     A logistic regression whose one feature is the true logit of the nuisance (plan 5.1), with
     its two parameters fitted by maximum likelihood on the rows it is given, so on each fold.
@@ -554,69 +511,129 @@ class TrueLogit(ClassifierMixin, BaseEstimator):
         return self.glm_.predict(self._feature(X)[:, None])
 
 
-class SplineLogistic(ClassifierMixin, BaseEstimator):
-    """Additive cubic-spline logistic regression with every term interacted with one column.
+def _gauss_hermite(km: int = 20) -> tuple[np.ndarray, np.ndarray]:
+    nodes, weights = hermegauss(km)
+    return nodes, weights / weights.sum()
 
-    The ridge penalty is :data:`SPLINE_C`, fixed for every cell and sample size.
+
+def true_pseudo_features(law: Law, X: Any, km: int = 20) -> np.ndarray:
+    r"""The law's true pseudo-regressions at each row of the design ``(A, W1, W2, W3)``.
+
+    For each treated level :math:`a'` in ``(1, 0)`` the columns are, at the row's ``A = a``,
+
+    .. math::
+
+        u_{a'}(a, W) = E[b(a', 1, M, W) - b(a', 0, M, W) \mid A = a, W]
+        \quad\text{and}\quad
+        v_{a'}(a, W) = E\Big[\sum_{z'} q(z' \mid a', W)\, b(a', z', M, W) \Bigm| A = a, W\Big],
+
+    by exact sums over ``Z`` and ``M1`` and ``km``-node Gauss-Hermite over ``M2``.  These are the
+    engine's targets: its ``u`` regresses ``b(a', 1, .) - b(a', 0, .)`` on ``(A, W)``, and each
+    block's ``v`` regresses that block's pseudo-outcome, whose untilted value is the sum inside
+    ``v``; a block's ``v`` depends on the block only through ``a'``.  A law without ``Z`` has no
+    ``u`` and ``v_{a'}(a, W) = E[b(a', M, W) | A = a, W]``.
+    """
+    x = np.asarray(X, dtype=float)
+    a, w1, w2, w3 = x[:, 0], x[:, 1], x[:, 2], x[:, 3]
+    nodes, weights = _gauss_hermite(km)
+    zs = (0.0, 1.0) if law.has_z else (0.0,)
+    columns = []
+    for treated in (1.0, 0.0):
+        u = np.zeros(len(x))
+        v = np.zeros(len(x))
+        for z in zs:
+            qz = law.q1(a, w1, w3)
+            pz = (np.where(z == 1.0, qz, 1.0 - qz)) if law.has_z else 1.0
+            for m1 in (0.0, 1.0):
+                p1 = law.m1_one(a, z, w2)
+                pm = p1 if m1 == 1.0 else 1.0 - p1
+                for node, weight in zip(nodes, weights, strict=True):
+                    m2 = law.m2_mean(a, z, m1, w1) + node
+                    mass = pz * pm * weight
+                    if law.has_z:
+                        one = law.b(treated, 1.0, m1, m2, w1, w2, w3)
+                        zero = law.b(treated, 0.0, m1, m2, w1, w2, w3)
+                        qt = law.q1(treated, w1, w3)
+                        u = u + mass * (one - zero)
+                        v = v + mass * (qt * one + (1.0 - qt) * zero)
+                    else:
+                        v = v + mass * law.b(treated, 0.0, m1, m2, w1, w2, w3)
+        columns += [u, v] if law.has_z else [v]
+    return np.column_stack(columns)
+
+
+#: Each law's true pseudo-regressions by design row, so that a fit computes each row once.
+_PSEUDO_CACHE: dict[str, dict[bytes, np.ndarray]] = {}
+_PSEUDO_CACHE_ROWS = 200_000
+
+
+def _cached_pseudo_features(name: str, x: np.ndarray) -> np.ndarray:
+    """:func:`true_pseudo_features` of ``x``, reusing the rows already computed.
+
+    A fit evaluates the features on the same ``(A, W)`` rows in every fold, block and arm, and
+    they are a deterministic function of the row, so the cache changes no value.
+    """
+    cache = _PSEUDO_CACHE.setdefault(name, {})
+    rows = np.ascontiguousarray(x, dtype=float)
+    keys = [row.tobytes() for row in rows]
+    new = [i for i, key in enumerate(keys) if key not in cache]
+    if new:
+        if len(cache) + len(new) > _PSEUDO_CACHE_ROWS:
+            cache.clear()
+        unique = list(dict.fromkeys(keys[i] for i in new))
+        block = np.frombuffer(b"".join(unique), dtype=float).reshape(len(unique), rows.shape[1])
+        for key, value in zip(unique, true_pseudo_features(LAWS[name], block), strict=True):
+            cache[key] = value
+    return np.array([cache[key] for key in keys])
+
+
+class TruePseudoRegression(RegressorMixin, BaseEstimator):
+    """The correctly specified ``u`` and ``v`` of every cell (plan 5.3).
+
+    Per-arm weighted least squares, with an intercept, on the vector of the law's true
+    pseudo-regressions (:func:`true_pseudo_features`), fitted separately at each level of the
+    design's first column ``A``.  The class has fixed dimension and contains every true
+    pseudo-regression of the law, so with ``b`` and ``q`` consistent at a parametric rate the
+    fit is consistent at that rate.
 
     Parameters
     ----------
-    interact : int
-        The binary design column (``M1``) every other term is interacted with.
+    law : str
+        A key of :data:`LAWS`.
     """
 
-    def __init__(self, interact: int = 0) -> None:
-        self.interact = interact
+    def __init__(self, law: str = "S") -> None:
+        self.law = law
 
-    def _design(self, X: Any) -> np.ndarray:
-        x = np.asarray(X, dtype=float)
-        others = np.delete(x, self.interact, axis=1)
-        features, self.splines_ = _spline_features(others, getattr(self, "splines_", None))
-        flag = x[:, [self.interact]]
-        return np.column_stack([flag, features, flag * features])
+    def _features(self, x: np.ndarray) -> np.ndarray:
+        return np.column_stack([np.ones(len(x)), _cached_pseudo_features(self.law, x)])
 
-    def fit(self, X: Any, y: Any, sample_weight: Any = None) -> SplineLogistic:
-        """Fit the spline bases on ``X`` and the logistic regression on them."""
-        if hasattr(self, "splines_"):
-            del self.splines_
-        self.model_ = LogisticRegression(C=SPLINE_C, max_iter=5_000)
-        self.model_.fit(self._design(X), np.asarray(y).astype(int), sample_weight=sample_weight)
-        self.classes_ = self.model_.classes_
-        return self
-
-    def predict_proba(self, X: Any) -> np.ndarray:
-        """The class probabilities."""
-        return self.model_.predict_proba(self._design(X))
-
-    def predict(self, X: Any) -> np.ndarray:
-        """The class."""
-        return self.model_.predict(self._design(X))
-
-
-class ArmSplineRegression(RegressorMixin, BaseEstimator):
-    """Spline least squares on ``W``, fitted separately at each level of the first column ``A``."""
-
-    def fit(self, X: Any, y: Any, sample_weight: Any = None) -> ArmSplineRegression:
-        """One additive cubic-spline least-squares fit per arm."""
+    def fit(self, X: Any, y: Any, sample_weight: Any = None) -> TruePseudoRegression:
+        """One weighted least-squares fit per arm."""
         x = np.asarray(X, dtype=float)
         target = np.asarray(y, dtype=float)
         weight = np.ones(len(target)) if sample_weight is None else np.asarray(sample_weight)
-        self.arms_ = {}
+        design = self._features(x)
+        self.coef_ = {}
         for arm in np.unique(x[:, 0]):
             rows = x[:, 0] == arm
-            features, splines = _spline_features(x[rows, 1:], None)
-            model = LinearRegression().fit(features, target[rows], sample_weight=weight[rows])
-            self.arms_[float(arm)] = (splines, model)
+            root = np.sqrt(weight[rows])[:, None]
+            self.coef_[float(arm)] = np.linalg.lstsq(
+                design[rows] * root, target[rows] * root[:, 0], rcond=None
+            )[0]
         return self
 
     def predict(self, X: Any) -> np.ndarray:
         """Each row's prediction from its arm's fit."""
         x = np.asarray(X, dtype=float)
+        design = self._features(x)
         out = np.empty(len(x))
-        for arm, (splines, model) in self.arms_.items():
+        for arm, coef in self.coef_.items():
             rows = x[:, 0] == arm
-            if rows.any():
-                out[rows] = model.predict(_spline_features(x[rows, 1:], splines)[0])
+            out[rows] = design[rows] @ coef
+        missing = ~np.isin(x[:, 0], list(self.coef_))
+        if missing.any():
+            raise ValueError("a design row's arm was not seen in training")
         return out
 
 
@@ -638,7 +655,9 @@ class GroupMean(RegressorMixin, BaseEstimator):
     """The weighted mean of the target over the training rows with the same design row.
 
     On :func:`grid` the design rows of ``(A, W)`` are the quadrature's cells, so this is the
-    exact conditional mean: the large-n limit of a correct pseudo-regression.
+    exact conditional mean.  It is the population mode's deliberate-mutation arm: with ``b``
+    wrong it differs from the declared class's limit, the projection onto the true
+    pseudo-regressions.
     """
 
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> GroupMean:
@@ -718,47 +737,37 @@ def tags(cell: str) -> tuple[str, ...]:
     return () if cell in ("truth", WITNESS_CELL) else tuple(cell.split("+"))
 
 
-#: The two ``h``/``r`` arms of the calibration, rate and efficiency families (plan 5.1): the
-#: gated arm's correctly specified true-logit regressions, and the spline arm's readings.
-CORRECT_HR = "correct"
-SPLINE_HR = "spline"
-
-
-def learners(
-    law: Law, cell: str, *, population: bool = False, hr: str = SPLINE_HR
-) -> dict[str, Any]:
+def learners(law: Law, cell: str, *, population: bool = False) -> dict[str, Any]:
     """The engine keywords of ``cell`` on ``law``.
 
-    Correct nuisances are the study's learners on a sample (correct GLMs for ``g``, ``q``
-    and ``b``; additive cubic-spline logistic regressions with ``M1`` interactions for ``h``
-    and ``r``, or with ``hr=CORRECT_HR`` the true-logit regressions :class:`TrueLogit`; per-arm
-    spline least squares for ``u`` and ``v``), and the truth on the quadrature
-    (``population=True``), with the exact conditional mean as the correct pseudo-regression.
-    A wrong version is a perturbed oracle or a declared GLM on both.
+    Correct nuisances are correctly specified on a sample (plan 5.3, the library's learner
+    policy): the correct GLMs for ``g``, ``q`` and ``b``, the true-logit regressions
+    :class:`TrueLogit` for ``h`` and ``r``, and per-arm least squares on the law's true
+    pseudo-regressions (:class:`TruePseudoRegression`) for ``u`` and ``v``.  On the quadrature
+    (``population=True``) ``g``, ``q``, ``h``, ``r`` and ``b`` are the truth and ``u`` and ``v``
+    the same class fitted on the grid with the cell masses as weights, its large-n limit: the
+    projection of the pseudo-outcome onto the true pseudo-regressions' span, which is the exact
+    conditional mean whenever the cell's ``b`` and ``q`` are correct.  A wrong version is a
+    perturbed oracle or a declared GLM on both.
     """
-    if hr not in (CORRECT_HR, SPLINE_HR):
-        raise ValueError(f"hr is {CORRECT_HR!r} or {SPLINE_HR!r}; got {hr!r}")
     name = law.name
     if population:
         out: dict[str, Any] = {
             ROLE_KEYWORDS[role]: Oracle(name, role) for role in ("g", "q", "h", "r", "b")
         }
-        out["pseudo_learner"] = GroupMean()
+        out["pseudo_learner"] = TruePseudoRegression(name)
     else:
         out = {
             "treatment_learner": Glm(),
             "intermediate_learner": Glm(),
-            "mediated_treatment_learner": SplineLogistic(interact=0),
-            "mediated_intermediate_learner": SplineLogistic(interact=1),
+            "mediated_treatment_learner": TrueLogit(name, "h"),
+            "mediated_intermediate_learner": TrueLogit(name, "r"),
             "outcome_learner": Glm(product=(0, -4)),
-            "pseudo_learner": ArmSplineRegression(),
+            "pseudo_learner": TruePseudoRegression(name),
         }
         if cell == WITNESS_CELL:
             out["mediated_treatment_learner"] = Oracle(name, "h")
             out["mediated_intermediate_learner"] = Oracle(name, "r")
-        elif hr == CORRECT_HR:
-            out["mediated_treatment_learner"] = TrueLogit(name, "h")
-            out["mediated_intermediate_learner"] = TrueLogit(name, "r")
     for tag in tags(cell):
         role = VERSION_ROLES[tag]
         if tag in PERTURBATIONS:
@@ -792,9 +801,7 @@ def mediation_data(law: Law, frame: pd.DataFrame) -> MediationData:
     return data
 
 
-def engine(
-    law: Law, cell: str, *, seed: int, population: bool = False, hr: str = SPLINE_HR
-) -> MediationTMLE:
+def engine(law: Law, cell: str, *, seed: int, population: bool = False) -> MediationTMLE:
     """The declared estimator of ``cell``: cross-fitted on a sample, in sample on the grid."""
     return MediationTMLE(
         functional="interventional" if law.has_z else "natural",
@@ -803,7 +810,7 @@ def engine(
         g_bounds=BOUND,
         q_bounds=(0.0, 1.0) if law.continuous else None,
         random_state=seed,
-        **learners(law, cell, population=population, hr=hr),
+        **learners(law, cell, population=population),
     )
 
 
@@ -814,10 +821,9 @@ def fit(
     *,
     seed: int,
     population: bool = False,
-    hr: str = SPLINE_HR,
 ) -> MediationResult:
     """Fit ``cell`` on ``frame``."""
-    estimator = engine(law, cell, seed=seed, population=population, hr=hr)
+    estimator = engine(law, cell, seed=seed, population=population)
     return estimator.fit(mediation_data(law, frame))
 
 

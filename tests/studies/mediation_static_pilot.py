@@ -1,11 +1,12 @@
 """The engine pilot of ``mediation-static`` (plan X5 5.1 and 8, PR 1 step 5).
 
 A pilot, not a result.  On each of :data:`PILOT_DRAWS` draws of ``S`` and of ``S0`` it fits
-the truth cell (the study's learners) and every robustness cell of
+the truth cell and every robustness cell of
 :data:`~tests.studies.mediation_static.CELLS`, the ``q3`` fit also giving the Lemma-1 ``u``
 arm, all on the same draw and the same folds; on each draw of ``Sv`` and ``S_cont`` it fits
-the truth cell.  On each draw index it also fits the gated rate ladder's n = 500 rung: law
-``S``'s truth cell with the correctly specified ``h`` and ``r`` at n = 500 (tag
+the truth cell.  Every fit uses the study's correctly specified learners, with a robustness
+cell's declared wrong versions in place of their correct ones (plan 5.3).  On each draw index it
+also fits the gated rate ladder's n = 500 rung: law ``S``'s truth cell at n = 500 (tag
 ``"truth_correct_n500"``, about 1,000 fits at a quarter of an n = 2000 fit each), whose reading
 gives the prediction of the run's ``__n_500`` rows (plan 5.3), since the gated arm's paired
 draws exist only at n = 2000 and 8000.  Every fit records each block's and effect's estimate
@@ -24,8 +25,7 @@ and reported SE, or its refusal.  :func:`summarize` writes three tables beside t
 runs the fixed path's extended pilot of named cells on its own stream, 4,000 draws each.
 
 The ``calibration`` mode runs the extended truth-cell pilot, which every declaration owes: the
-truth cell of all four laws with the gated arm's correctly specified ``h`` and ``r``,
-replicates 0 to 3,999 of the stream ``"x5s-calpilot"``, 16,000 fits and about 4.1 CPU-h (plan
+truth cell of all four laws, replicates 0 to 3,999 of the stream ``"x5s-calpilot"``, 16,000 fits and about 4.1 CPU-h (plan
 5.1). ``calibration-followup --laws ...`` runs replicates 4,000 to 15,999 of the same stream on
 the laws that :func:`~tests.studies.mediation_static_sizing.followup_laws` names, so those
 laws are re-read on 16,000 pooled draws (12,000 fits a law, about 3.1 CPU-h a law at the rate
@@ -155,10 +155,8 @@ def _readings(result: Any, name: str, cell: str) -> dict[str, list[float]]:
     return readings
 
 
-def fit_cells(
-    name: str, cells: tuple[str, ...], frame: pd.DataFrame, seed: int, hr: str = law.SPLINE_HR
-) -> dict[str, Any]:
-    """Fit every cell on one draw, ``h`` and ``r`` by ``hr``; a refusal is recorded, never raised."""
+def fit_cells(name: str, cells: tuple[str, ...], frame: pd.DataFrame, seed: int) -> dict[str, Any]:
+    """Fit every cell on one draw; a refusal is recorded, never raised."""
     model = law.LAWS[name]
     data = law.mediation_data(model, frame)
     out: dict[str, Any] = {}
@@ -167,7 +165,7 @@ def fit_cells(
         try:
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
-                estimator = law.engine(model, cell, seed=seed, hr=hr)
+                estimator = law.engine(model, cell, seed=seed)
                 result = estimator.fit(data)
             out[cell] = {"readings": _readings(result, name, cell)}
             for shared, parent in study.SHARED_FITS.items():
@@ -221,7 +219,7 @@ def tasks(draws: int, shard: int, shards: int) -> list[tuple[str, str, int]]:
     """``(mode, law, replicate)`` of every engine-pilot draw of this shard.
 
     Each replicate also fits the gated rate ladder's n = 500 rung (mode ``"rung"``): law
-    ``S``'s truth cell with the correctly specified ``h`` and ``r`` at n = 500, on its own tag.
+    ``S``'s truth cell at n = 500, on its own tag.
     """
     every = [
         ("pilot", name, replicate)
@@ -248,7 +246,7 @@ def one(task: tuple[str, str, int]) -> dict[str, Any]:
 
 
 def one_rung(task: tuple[str, str, int]) -> dict[str, Any]:
-    """Fit one draw of the gated n = 500 rung: the truth cell with correct ``h`` and ``r``."""
+    """Fit one draw of the gated n = 500 rung: the truth cell."""
     _, name, replicate = task
     sample, fit = seeds(study.STREAMS["pilot"], name, RUNG_TAG, replicate)
     frame = law.LAWS[name].draw(RUNG_N, sample)
@@ -256,7 +254,7 @@ def one_rung(task: tuple[str, str, int]) -> dict[str, Any]:
         "mode": "rung",
         "law": name,
         "replicate": replicate,
-        "fits": fit_cells(name, ("truth",), frame, fit, law.CORRECT_HR),
+        "fits": fit_cells(name, ("truth",), frame, fit),
     }
 
 
@@ -289,7 +287,7 @@ def calibration_tasks(
 
 
 def one_calibration(task: tuple[str, str, int]) -> dict[str, Any]:
-    """Fit one extended truth-cell draw: the gated arm, with correct ``h`` and ``r``."""
+    """Fit one extended truth-cell draw."""
     _, name, replicate = task
     sample, fit = seeds(study.STREAMS["calibration_pilot"], name, "truth", replicate)
     frame = law.LAWS[name].draw(law.N, sample)
@@ -297,7 +295,7 @@ def one_calibration(task: tuple[str, str, int]) -> dict[str, Any]:
         "mode": "calpilot",
         "law": name,
         "replicate": replicate,
-        "fits": fit_cells(name, ("truth",), frame, fit, law.CORRECT_HR),
+        "fits": fit_cells(name, ("truth",), frame, fit),
     }
 
 

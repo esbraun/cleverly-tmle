@@ -6,29 +6,29 @@ mediator-outcome confounder, and the natural effects ``nde``, ``nie`` and ``nte`
 cross-fitted on ten folds at n = 2000.  The laws, learners and wrong versions are those of
 :mod:`tests.studies._mediation_static_law`.
 
+**Learners** (plan 5.3, the library's learner policy).  Every cell's correct nuisances are
+correctly specified: the correct GLMs for ``g``, ``q`` and ``b``; for ``h`` and ``r`` a logistic
+regression on the true logit (:class:`~tests.studies._mediation_static_law.TrueLogit`); and for
+``u`` and ``v`` per-arm least squares on the law's true pseudo-regressions
+(:class:`~tests.studies._mediation_static_law.TruePseudoRegression`).  The truth cell, every
+family and the correct versions of the robustness cells use this set; a robustness cell replaces
+only its declared wrong versions.  [1] Theorem 3 covers nuisances consistent at a parametric
+rate, and the study's claim does not cover adaptive nuisance fits, so it has no default-library
+arm.
+
 **Families** (:data:`PROPERTY_CELLS`, built by
 :mod:`tests.studies.mediation_static_properties`):
 
-- ``interval_calibration``, :data:`CALIBRATION_REPLICATES` draws at n = 2000, gated on the
-  correctly specified ``h`` and ``r`` (``CORRECT_HR``: a logistic regression on the true logit,
-  :class:`~tests.studies._mediation_static_law.TrueLogit`), with correct GLMs for ``g``, ``q``
-  and ``b`` and per-arm spline least squares for the pseudo-regressions: the three blocks and
-  three effects on ``S``, ``Sv``, ``S0`` and ``S_cont``, and the three risk ratios on ``S``, 27
-  rows (``__correctly_specified``), each with the shared shrunken-SE control (factor 0.70) and
-  noise control (one efficient SD), which must fail.  A risk-ratio row is read on the log scale,
-  the estimate ``log psi`` against ``log`` of the truth with the log-scale SE and efficiency
-  bound.  [1] Theorem 3 covers ``h`` and ``r`` consistent at a parametric rate, and the
-  additive spline class excludes the true ``h`` and ``r``, so the spline arm is not gated.
-  Each gated row reads calibrated, conservative, a finite-sample red or a defect suspect
-  (``calibration_reading``, plan 5.1).
-- ``calibration_reading``, no verdict: the spline arm (``SPLINE_HR``: additive cubic-spline
-  logistic regressions with ``M1`` interactions under the fixed ridge penalty
-  :data:`~tests.studies._mediation_static_law.SPLINE_C`) refitted on the first
-  :data:`CALIBRATION_SPLINE_REPLICATES` calibration draws of each law, all 27 rows
-  (``__spline``); and the nine ``S`` rows at n = 8000 under both arms, on the 1,000 n = 8000
-  draws of ``root_n_and_efficiency`` (``__n_8000_correct`` and ``__n_8000_spline``).  Each is
-  read against its prediction in :data:`READING_PREDICTIONS`; the evidence page states the
-  spline arm's limitation.  The column ``calibration_reading`` is written on the gated rows
+- ``interval_calibration``, :data:`CALIBRATION_REPLICATES` draws at n = 2000: the three blocks
+  and three effects on ``S``, ``Sv``, ``S0`` and ``S_cont``, and the three risk ratios on ``S``,
+  27 gated rows (``__correctly_specified``), each with the shared shrunken-SE control (factor
+  0.70) and noise control (one efficient SD), which must fail.  A risk-ratio row is read on the
+  log scale, the estimate ``log psi`` against ``log`` of the truth with the log-scale SE and
+  efficiency bound.  Each gated row reads calibrated, conservative, a finite-sample red or a
+  defect suspect (``calibration_reading``, plan 5.1).
+- ``calibration_reading``, no verdict: the nine ``S`` rows at n = 8000 (``__n_8000``), on the
+  1,000 n = 8000 draws of ``root_n_and_efficiency``, each read against its prediction in
+  :data:`READING_PREDICTIONS`.  The column ``calibration_reading`` is written on the gated rows
   only, since a reading has no colour.
 - ``mediation_robustness``, n = 2000: each cell of :data:`CELLS` replaces nuisances by a
   declared wrong version (a perturbed oracle, or a GLM that leaves terms out).  A consistent
@@ -50,11 +50,8 @@ cross-fitted on ten folds at n = 2000.  The laws, learners and wrong versions ar
   wholly with probability about 0.42 at this R.  The non-directional reading holds only
   because the shipped arm passes on the same draws, which shows the study resolves the band.
 - ``root_n_and_efficiency`` and ``root_n_rate``: law ``S``, n in {500, 2000, 8000}, 1,000
-  draws each; the reported SE against the efficient SD of 5.2, gated on the correctly
-  specified ``h`` and ``r``.  The rate rows are derived from that gated ladder.  The spline arm
-  refits the same draws as readings (``root_n_and_efficiency_reading``, ``__spline``).
-- ``type_i_error`` and ``power`` keep the spline ``h`` and ``r``: their claims are stated with
-  the study's spline ``h`` and ``r``.
+  draws each; the reported SE against the efficient SD of 5.2.  The rate rows are derived from
+  that gated ladder.
 - ``type_i_error``, 1,000 draws: ``iie`` on ``null_iie`` and ``ide`` on ``null_ide``.
 - ``power``, 1,000 draws: ``ide`` and ``iie`` on ``S``, ``nde`` and ``nie`` on ``S0``.
 - ``targeting_necessity``: the ``b3`` robustness cell's draws read twice, targeted and as the
@@ -143,12 +140,9 @@ the repeat run.  For each family:
   calibration row and is owned by ``X5-conservative-se``, added with its claim in
   ``red_cells.CLAIMS`` in the PR that registers the result; a finite-sample red is published
   under ``reporting`` with an owner row; a defect suspect blocks the family's interval for that
-  law until diagnosed.  The spline arm's rows and law ``S`` at n = 8000 are readings.
+  law until diagnosed.  Law ``S`` at n = 8000 is a reading.
 - ``root_n_and_efficiency`` claims root-n behaviour and SE calibration, not attainment of the
-  nonparametric bound.  Gated on the correctly specified ``h`` and ``r`` (SE/eff about 0.97
-  to 0.99); the spline arm's readings put ``S`` iie's SE/eff at about 0.92 to 0.94, the
-  efficiency cost of an ``h`` and ``r`` class that excludes the truth, with the SE tracking
-  the SD.  A red rung means the reported SE is not near the efficient SD at that n.  The gated
+  nonparametric bound (SE/eff about 0.97 to 0.99 on review 9's paired draws).  A red rung means the reported SE is not near the efficient SD at that n.  The gated
   arm's paired draws exist only at n = 2000 and 8000, so the ``__n_500`` rows' prediction is
   the engine pilot's n = 500 rung (``mediation_static_pilot.RUNG_CSV``), which the declaration
   commit quotes.  At n = 500 alone, with 2000 and 8000 green, a red rung is read as a
@@ -156,8 +150,7 @@ the repeat run.  For each family:
   ``S`` and is diagnosed as a learner-rate or variance defect.
 - ``root_n_rate``: a slope outside its band means the SE or the error does not shrink at root
   n.  It withdraws the root-n claim for ``S`` and is diagnosed against the learners' rate
-  condition and the calibration rows of ``S``.  The spline arm's reading of the rate is its
-  ladder, ``root_n_and_efficiency_reading`` at the three sizes; no spline slope is published.
+  condition and the calibration rows of ``S``.
 - ``type_i_error``: a rejection rate above its band on a null law makes the test
   anticonservative there.  The shipping test claim for that effect is blocked and read against
   the calibration rows of the parent law.
@@ -290,10 +283,8 @@ PLUG_IN_LIMITS = {"S": (2.61, -4.38, -0.11), "S0": (3.05, -5.78, -0.00)}
 
 # ----------------------------------------------------------------------- the counts
 
-#: The gated calibration family's draws per law (plan 5.1), with correct ``h`` and ``r``.
+#: The gated calibration family's draws per law (plan 5.1).
 CALIBRATION_REPLICATES = 8_000
-#: The spline arm's readings refit the first draws of each law's calibration cell.
-CALIBRATION_SPLINE_REPLICATES = 4_000
 CALIBRATION_LAWS = ("S", "Sv", "S0", "S_cont")
 #: The size of the ``S`` calibration readings, read on the ``root_n_and_efficiency`` draws.
 CALIBRATION_READING_N = 8_000
@@ -400,64 +391,23 @@ def labels(name: str) -> tuple[str, ...]:
 CALIBRATION_LABELS = tuple(label for name in CALIBRATION_LAWS for label in labels(name))
 #: The gated calibration row's suffix, as in the CDE study's calibration cell.
 POSITIVE = "correctly_specified"
-#: The readings of the calibration and efficiency families (plan 5.1, 5.3).
-SPLINE = "spline"
+#: The readings of the calibration family (plan 5.1): law ``S`` at n = 8000.
 CALIBRATION_READING = "calibration_reading"
-EFFICIENCY_READING = "root_n_and_efficiency_reading"
-#: The ``S`` calibration rows read at n = 8000, under each ``h``/``r`` arm.
 S_READING_LABELS = labels("S")
-S_READING_ARMS = {law.CORRECT_HR: "n_8000_correct", law.SPLINE_HR: "n_8000_spline"}
+S_READING = "n_8000"
 #: Each ``calibration_reading`` cell's prediction, ``(SE ratio, coverage)``, declared before the
-#: run (plan 5.1, 5.6).  A ``__spline`` row is the spline ("study") arm at n = 2000 of the plan's
-#: review-9 state (``rows/X5/scripts/review9/review9_state.json``: 3,500 draws of ``S``, 2,000 of
-#: each other law).  An ``S`` row at n = 8000 is the paired draws that plan 5.1 names
-#: (``rows/X5/scripts/review9/paired_read.txt``, 600 draws fitted under both arms).
+#: run (plan 5.1, 5.6): the correctly specified arm of review 9's paired draws at n = 8000
+#: (``rows/X5/scripts/review9/paired_read.txt``, 600 draws, its ``param`` columns).
 READING_PREDICTIONS: dict[str, tuple[float, float]] = {
-    "S_theta11__spline": (1.009, 0.953),
-    "S_theta10__spline": (1.013, 0.948),
-    "S_theta00__spline": (1.006, 0.949),
-    "S_ide__spline": (1.007, 0.948),
-    "S_iie__spline": (0.990, 0.940),
-    "S_ite__spline": (0.998, 0.947),
-    "S_ide_rr__spline": (1.006, 0.950),
-    "S_iie_rr__spline": (0.995, 0.940),
-    "S_ite_rr__spline": (0.998, 0.953),
-    "Sv_theta11__spline": (0.994, 0.953),
-    "Sv_theta10__spline": (1.007, 0.953),
-    "Sv_theta00__spline": (1.034, 0.950),
-    "Sv_ide__spline": (1.029, 0.956),
-    "Sv_iie__spline": (0.995, 0.948),
-    "Sv_ite__spline": (1.034, 0.956),
-    "S0_theta11__spline": (1.015, 0.950),
-    "S0_theta10__spline": (1.008, 0.949),
-    "S0_theta00__spline": (0.996, 0.949),
-    "S0_nde__spline": (1.019, 0.957),
-    "S0_nie__spline": (0.993, 0.943),
-    "S0_nte__spline": (1.018, 0.950),
-    "S_cont_theta11__spline": (0.976, 0.945),
-    "S_cont_theta10__spline": (1.007, 0.950),
-    "S_cont_theta00__spline": (0.991, 0.954),
-    "S_cont_ide__spline": (0.986, 0.946),
-    "S_cont_iie__spline": (1.007, 0.951),
-    "S_cont_ite__spline": (0.982, 0.938),
-    "S_theta11__n_8000_correct": (0.985, 0.943),
-    "S_theta11__n_8000_spline": (0.988, 0.943),
-    "S_theta10__n_8000_correct": (1.004, 0.935),
-    "S_theta10__n_8000_spline": (1.009, 0.945),
-    "S_theta00__n_8000_correct": (1.068, 0.958),
-    "S_theta00__n_8000_spline": (1.068, 0.962),
-    "S_ide__n_8000_correct": (1.067, 0.960),
-    "S_ide__n_8000_spline": (1.074, 0.953),
-    "S_iie__n_8000_correct": (1.020, 0.953),
-    "S_iie__n_8000_spline": (1.024, 0.952),
-    "S_ite__n_8000_correct": (1.062, 0.963),
-    "S_ite__n_8000_spline": (1.062, 0.958),
-    "S_ide_rr__n_8000_correct": (1.080, 0.950),
-    "S_ide_rr__n_8000_spline": (1.086, 0.962),
-    "S_iie_rr__n_8000_correct": (1.017, 0.947),
-    "S_iie_rr__n_8000_spline": (1.022, 0.952),
-    "S_ite_rr__n_8000_correct": (1.074, 0.962),
-    "S_ite_rr__n_8000_spline": (1.074, 0.960),
+    "S_theta11__n_8000": (0.985, 0.943),
+    "S_theta10__n_8000": (1.004, 0.935),
+    "S_theta00__n_8000": (1.068, 0.958),
+    "S_ide__n_8000": (1.067, 0.960),
+    "S_iie__n_8000": (1.020, 0.953),
+    "S_ite__n_8000": (1.062, 0.963),
+    "S_ide_rr__n_8000": (1.080, 0.950),
+    "S_iie_rr__n_8000": (1.017, 0.947),
+    "S_ite_rr__n_8000": (1.074, 0.962),
 }
 
 
@@ -581,13 +531,7 @@ PROPERTY_CELLS = {
         f"{label}__{arm}" for label in NECESSITY_LABELS for arm in ("targeted", "untargeted")
     ),
     "submodel_witness": tuple(f"{WITNESS_LABEL}__{arm}" for arm in WITNESS_ARMS),
-    CALIBRATION_READING: (
-        *(f"{label}__{SPLINE}" for label in CALIBRATION_LABELS),
-        *(f"{label}__{arm}" for label in S_READING_LABELS for arm in S_READING_ARMS.values()),
-    ),
-    EFFICIENCY_READING: tuple(
-        f"{label}__n_{size}__{SPLINE}" for label in RATE_LABELS for size in RATE_SIZES
-    ),
+    CALIBRATION_READING: tuple(f"{label}__{S_READING}" for label in S_READING_LABELS),
 }
 
 # ----------------------------------------------------------------------- the record
@@ -660,8 +604,8 @@ CONFIGURATION = {
     "learners": {
         "g, q": "unpenalized logistic GLM (IRLS) on the engine's design",
         "b": "unpenalized logistic GLM with the A x M2 product (quasi-binomial for S_cont)",
-        "h, r": "additive cubic B-splines (5 quantile knots) with M1 interactions, logistic, C=1e4",
-        "u, v": "per-arm additive cubic-spline least squares on W",
+        "h, r": "logistic regression on the true logit, expit(a + b logit truth), fitted per fold",
+        "u, v": "per-arm least squares on the law's true pseudo-regressions u and v of (A, W)",
     },
     "wrong_versions": {
         **{tag: f"perturbed oracle: logit shift {tag}" for tag in law.PERTURBATIONS},
