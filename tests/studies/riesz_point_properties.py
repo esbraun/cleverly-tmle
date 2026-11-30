@@ -1,4 +1,4 @@
-"""Repeated-sampling properties of the ``riesz-point`` draft (R1 plan 5.2).
+"""Repeated-sampling properties of the ``riesz-point`` study (R1 plan 5.2).
 
 Three draw groups, each on its own named stream (``stream_seed(record, "property_sample",
 group, n, replicate)``, fit seed under ``"fit_seed"``):

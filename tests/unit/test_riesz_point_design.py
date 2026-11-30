@@ -1,4 +1,4 @@
-"""The pre-run design of the ``riesz-point`` draft (R1 plan 5.1, 5.2).
+"""The pre-run design of the ``riesz-point`` study (R1 plan 5.1, 5.2).
 
 Recomputed here without a fit: law NA's truths by two quadrature routes and against the plan's
 values, the plug-in-only SE ratio of C-invalid, C-additive's exact limit raw bias ``L_e``, the
@@ -12,6 +12,7 @@ gate's and the detection check's pass probabilities) read
 from __future__ import annotations
 
 import functools
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -312,13 +313,14 @@ def test_c_invalid_fails_on_the_same_leg() -> None:
 
 
 #: The calibration family's probability on the empirical leg at R (design review B3): below
-#: 0.95 up to the 40,000 ceiling, so a decline of the control-variate leg cannot be re-sized.
+#: 0.95 up to the 40,000 ceiling. The owner adopted the control-variate leg (2026-11-30); the
+#: empirical leg is reported beside it.
 EMPIRICAL_FAMILY = {3_200: 0.405, 12_000: 0.689, 40_000: 0.804}
 
 
 def test_the_empirical_leg_is_computed_beside_the_control_variate_leg() -> None:
-    """Reported for the owner's decision (plan rev 8, 5.1; design review B3): no R up to the
-    ceiling sizes the empirical leg."""
+    """Reported beside the adopted control-variate leg (plan 5.1; design review B3): no R up to
+    the ceiling sizes the empirical leg."""
     rows = _calibration_rows(_pilot())
     boot = sizing.bootstrap_ratios(rows, seed=study.SEED)
     for replicates, expected in EMPIRICAL_FAMILY.items():
@@ -640,3 +642,29 @@ def test_the_control_variate_candidates_reach_the_vertex_maximum_for_several_los
         )
     )
     assert unsorted < brute
+
+
+# ---------------------------------------------------------------------------- the declaration
+
+
+def test_the_record_lists_every_study_specific_module_before_the_run() -> None:
+    """The declared run's manifest hashes exactly ``modules``, so a missing one cannot be added
+    later (as ``test_study_provenance`` checks a registered study's manifest)."""
+    from tests.unit.test_study_provenance import _required_from
+
+    record = study.STUDY
+    required = _required_from(record.runner_module, record.properties_module)
+    assert "tests/studies/riesz_sizing.py" in required
+    assert required <= set(record.modules), sorted(required - set(record.modules))
+
+
+def test_the_declared_run_form_regenerates_the_study() -> None:
+    """The entry point is the declared run form, and the driver reads the declared sizes."""
+    import inspect
+
+    from tests.canonical.riesz_point import regenerate
+
+    source = inspect.getsource(regenerate)
+    assert "from tests.canonical.declared_run import run" in source
+    assert (study.PRIMARY_REPLICATES, study.PRIMARY_N) == (1_200, study.CALIBRATION_N)
+    assert study.STUDY.artifacts.resolve() == Path(regenerate.__file__).resolve().parent

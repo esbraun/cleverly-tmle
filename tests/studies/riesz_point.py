@@ -1,9 +1,9 @@
-r"""Draft evidence for ``riesz_tmle`` on point means and the ATE under both union-model halves.
+r"""Evidence for ``riesz_tmle`` on point means and the ATE under both union-model halves.
 
-R1 plan 5.2 (rev 6), freeze 1. **An undeclared draft**: the record below is not in the
-register; R = 3,200, re-sized from the committed pilots of
-:mod:`tests.studies.riesz_point_pilot` (:data:`PROPERTY_REPLICATES`), fixed before the
-declaration commit. No draw of the declared seeds has been seen.
+R1 plan 5.2 (rev 9), freeze 1. **Declared, not yet run or registered**: the declared run is
+``tests/canonical/riesz_point/regenerate.py``. R = 3,200, re-sized from the committed pilots of
+:mod:`tests.studies.riesz_point_pilot` (:data:`PROPERTY_REPLICATES`). No draw of the declared
+seeds has been seen.
 
 **Law NA** (:mod:`tests.studies._riesz_laws`): the treated-arm representer ``1 / g`` is not
 additive, so the rev-1 additive dictionary misses it by 0.264 at every knot count while the
@@ -57,9 +57,11 @@ The SE ratio this reading names is the control-variate ratio the calibration ver
 (plan rev 8, 5.1). No conservative reading is declared. A control that passes is a defect in
 the study.
 
-**Comparator.** RieszCML 892c9b0 on A-both at n = 2,000, the primary scenario, pending until
-the local R run (``pending_reference``). Kind "matching implementation" for point estimates;
-the SE is excluded.
+**Comparator.** None in this record. RieszCML 892c9b0 on A-both at n = 2,000 (kind "matching
+implementation" for point estimates, the SE excluded) joins in its own later change, after every
+merge-gating Python item (R1 plan 5.6). That change adds the reference, its Dockerfile and
+runner, and regenerates ``riesz-point`` (about 11 CPU-h). A missing comparator does not block the
+study (CLAUDE.md, "Theory and comparators").
 """
 
 from __future__ import annotations
@@ -147,7 +149,7 @@ PROPERTY_REPLICATES: Final = 3_200
 #: The ceiling the budget and contingency allow (plan rev 8, 5.2, M3): past it the declaration
 #: waits for a diagnosis of the n = 1,000 ``ey1`` remainder.
 REPLICATE_CEILING: Final = 15_200
-#: The primary: A-both at n = 2,000, the comparator's scenario. The study's floor of 1,000 as
+#: The primary: A-both at n = 2,000, the later comparator's scenario. The study's floor of 1,000 as
 #: a multiple of 400.
 PRIMARY_REPLICATES: Final = 1_200
 PRIMARY_N: Final = CALIBRATION_N
@@ -212,12 +214,6 @@ STUDY: Final = StudyRecord(
     margins=Margins(),
     implementation="cleverly-riesz-point",
     reference=None,
-    pending_reference="RieszCML 892c9b0",
-    comparison="matching implementation",
-    pending_reason=(
-        "The RieszCML covariate-fluctuation comparator on A-both runs in the local R queue "
-        "after every merge-gating Python item (R1 plan 5.6)."
-    ),
     failure_bound={"cleverly-riesz-point": FAILURE_BOUND},
     modules=(
         "tests/studies/riesz_point.py",
