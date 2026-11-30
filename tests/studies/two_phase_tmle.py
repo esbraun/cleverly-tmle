@@ -14,7 +14,11 @@ reweighted TMLE at the declared :math:`\pi`. Each family's target (the mean unde
 shift; the ATE) is held to the shared bias leg, coverage floor and SE sanity band. The harness
 records, per fit, the smallest sampling probability it read (``pi_min``) and, on the augmented
 arms, the sampling tilt's state (:data:`HARNESS_COLUMNS`): the share of free rows at the lower
-sampling bound, the tilt's Newton steps, and its largest score over that score's tolerance.
+sampling bound, the tilt's Newton steps, and its largest score over that score's tolerance. On
+the fitted-route arms (parametric and booster) it also records the sampling fit's error against
+the law's :math:`\pi` (:data:`~tests.studies._two_phase_tmle_law.NUISANCE`: the RMS error and
+the range of :math:`\pi_n / \pi`), reported and ungated, so that a learner miss can be told
+apart from an estimator defect (``guide/studies.md``, "Nuisances in estimator studies").
 
 **``interval_calibration``.** On its own draws (:data:`~tests.studies.two_phase_tmle_properties.
 CALIBRATION_REPLICATES` per family), each draw fits all seven arms. The eight gated cells
@@ -92,7 +96,9 @@ Section 5 (:mod:`tests.studies.mtp_study_tools`, "Sizing at target, and the pilo
   and no red cell is re-run on new seeds.
 - A control that does not fail is a design defect.
 - The booster arm exercises the estimator with an adaptive sampling learner; it certifies no
-  learner class or settings (X129). Its cells enter the fitted-route rows beside the
+  learner class or settings (X129). Each fitted-route arm's sampling error
+  (``pi_rmse``, ``pi_ratio_min``, ``pi_ratio_max``) is reported as information beside its cells
+  and gates nothing; a red booster cell is read against it. Its cells enter the fitted-route rows beside the
   parametric arm's, and those rows name no learner.
 - The reweighted-declared arm's empirical SD over the augmented-declared arm's is reported
   against the exact efficiency ratio (:data:`EFFICIENCY_RATIO`, 1.663 and 1.019), and each
@@ -312,7 +318,7 @@ def support_rows() -> tuple[Any, ...]:
 
 
 #: The per-draw columns beside the shared schema.
-HARNESS_COLUMNS = law.HARNESS
+HARNESS_COLUMNS = (*law.HARNESS, *law.NUISANCE)
 HARNESS_ARTIFACT = "harness.csv.gz"
 
 FAILURE_BOUND = 0.01
@@ -455,7 +461,12 @@ def _primary(
 ) -> list[dict[str, Any]]:
     family, replicate, _ = key
     seed = stream_seed(record, "fit_seed", "primary", family, replicate)
-    return [arm_row(*law.fit(arm, family, frame, seed), arm, key, record) for arm in PRIMARY_ARMS]
+    rows = []
+    for arm in PRIMARY_ARMS:
+        result, readings = law.fit(arm, family, frame, seed)
+        readings |= law.nuisance_error(arm, family, result, frame, seed)
+        rows.append(arm_row(result, readings, arm, key, record))
+    return rows
 
 
 def _sample(record: StudyRecord, key: tuple[str, int, int]) -> pd.DataFrame:

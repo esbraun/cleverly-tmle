@@ -255,7 +255,42 @@ def test_the_support_rows_match_each_augmented_route_alone() -> None:
     key, learners = point_key(complete.estimator, complete.data, tuple(complete.estimates))
     assert not any(row.matches(key, learners) for row in rows)
     assert all(np.isnan(readings[column]) for column in law.HARNESS)
-    assert study.HARNESS_COLUMNS == law.HARNESS
+    assert (*law.HARNESS, *law.NUISANCE) == study.HARNESS_COLUMNS
+
+
+@pytest.mark.parametrize("family", law.FAMILIES)
+def test_the_fitted_routes_report_their_nuisance_error(family: str) -> None:
+    """The sampling fit's error against the law's pi, on the fitted-route arms only.
+
+    The witness scales the frame's pi by 2 after the fit: every ratio halves, so the reading
+    is read off the frame's truth and not off the fit itself.
+    """
+    frame = law.draw(family, 2000, 4)
+    for arm in law.ARMS:
+        result, _ = law.fit(arm, family, frame, 7)
+        read = law.nuisance_error(arm, family, result, frame, 7)
+        assert set(read) == set(law.NUISANCE)
+        if arm.split("_", 1)[-1] not in ("parametric", "booster"):
+            assert all(np.isnan(value) for value in read.values()), (family, arm)
+            continue
+        assert 0.0 < read["pi_rmse"] < 0.1, (family, arm, read)
+        assert 0.0 < read["pi_ratio_min"] < 1.0 < read["pi_ratio_max"], (family, arm, read)
+        doubled = frame.assign(pi=2.0 * frame["pi"])
+        moved = law.nuisance_error(arm, family, result, doubled, 7)
+        assert moved["pi_ratio_max"] == pytest.approx(read["pi_ratio_max"] / 2.0, rel=1e-12)
+        assert moved["pi_rmse"] > read["pi_rmse"]
+
+
+def test_the_primary_rows_carry_the_nuisance_error() -> None:
+    record = dataclasses.replace(
+        study.STUDY, scenarios={"case_cohort": study.STUDY.scenarios["case_cohort"]}
+    )
+    phase = study.draw_and_fit(replicates=1, n=1000, n_jobs=1, record=record)
+    rows = phase.rows.set_index("estimand")
+    for arm in study.PRIMARY_ARMS:
+        reading = rows.loc[study.label(arm, "case_cohort"), list(law.NUISANCE)]
+        fitted = arm in ("augmented_parametric", "augmented_booster")
+        assert bool(reading.notna().all()) == fitted, (arm, reading)
 
 
 def test_the_harness_counts_only_the_sampled_rows_at_the_bound() -> None:

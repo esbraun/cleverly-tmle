@@ -148,6 +148,7 @@ def _replication(key: _Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
     rows = []
     for arm in law.ARMS:
         result, readings = law.fit(arm, family, frame, fit_seed)
+        readings |= law.nuisance_error(arm, family, result, frame, fit_seed)
         prop, cell, role = _placement(arm, family)
         row = replicate_row(
             property_name=prop,

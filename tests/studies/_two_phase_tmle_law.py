@@ -506,6 +506,46 @@ def fit(arm: str, family: str, frame: pd.DataFrame, seed: int) -> tuple[Any, dic
     return result, readings
 
 
+#: The reported nuisance error of a fitted sampling probability (``guide/studies.md``,
+#: "Nuisances in estimator studies"): its RMS error against the law's ``pi`` and the range of the
+#: ratio ``pi_n / pi``, on the rows the sampling model fits. Read on the fitted-route arms only.
+NUISANCE = ("pi_rmse", "pi_ratio_min", "pi_ratio_max")
+
+
+def nuisance_error(
+    arm: str, family: str, result: Any, frame: pd.DataFrame, seed: int
+) -> dict[str, float]:
+    """The :data:`NUISANCE` readings of one arm's sampling fit against the frame's true ``pi``.
+
+    On an augmented fitted arm, :math:`\\pi_n` is the fit's own bounded probability before the
+    tilt (``result.nuisance.design.initial``) on every row not certain. On a reweighted fitted
+    arm it is :func:`sampling_fit` at the same learner and seed, on the phase-two rows not
+    certain. Every reading is ``nan`` on a declared, complete-case or other arm. The readings
+    are reported and gate nothing: they tell a learner miss apart from an estimator defect.
+    """
+    out = dict.fromkeys(NUISANCE, float("nan"))
+    route = arm.split("_", 1)[1] if "_" in arm else ""
+    if route not in ("parametric", "booster"):
+        return out
+    truth = frame["pi"].to_numpy(dtype=float)
+    certain = (
+        frame["Y"].to_numpy() == 1.0 if family == "case_cohort" else np.zeros(len(frame), bool)
+    )
+    if arm.startswith("augmented_"):
+        fitted = np.asarray(result.nuisance.design.initial, dtype=float)
+        rows = ~certain
+    else:
+        selected = frame["C"].to_numpy() == 1.0
+        fitted = np.full(len(frame), np.nan)
+        fitted[selected] = sampling_fit(family, route, frame, seed)
+        rows = selected & ~certain
+    ratio = fitted[rows] / truth[rows]
+    out["pi_rmse"] = float(np.sqrt(np.mean((fitted[rows] - truth[rows]) ** 2)))
+    out["pi_ratio_min"] = float(ratio.min())
+    out["pi_ratio_max"] = float(ratio.max())
+    return out
+
+
 # ----------------------------------------------------------------- exact readings
 
 
