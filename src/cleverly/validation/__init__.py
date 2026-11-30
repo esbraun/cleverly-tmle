@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from ._learned_law import FrozenLearnedLaw, Generator, LawTruth, LearnedLaw, RealismTest
+from ._learner_assessment import LearnerAssessment, LearnerCheck
 from ._planned_refits import PlannedRefits, PlannedRefitTest, planned_refits
 from ._refute_checkpoint import RefutationCheckpoint, RefutationProgress
 from ._sampled_refute import RefutationSample
@@ -70,15 +72,22 @@ __all__ = [
     "EmpiricalRefitRecord",
     "EquivalenceBands",
     "EstimandSummary",
+    "FrozenLearnedLaw",
     "GaussianAdjustmentOutcome",
     "GaussianIndependentOutcome",
     "GaussianNoise",
+    "Generator",
+    "LawTruth",
+    "LearnedLaw",
+    "LearnerAssessment",
+    "LearnerCheck",
     "LogisticHazardOutcome",
     "MultinomialHazardOutcome",
     "NuisanceDiagnostics",
     "NuisanceModelReport",
     "PlannedRefitTest",
     "PlannedRefits",
+    "RealismTest",
     "RefutationCheckpoint",
     "RefutationProgress",
     "RefutationResult",

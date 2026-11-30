@@ -1152,6 +1152,10 @@ def _learners_rows() -> tuple[AssessmentCapability, ...]:
                 ),
                 methods=POINT_METHODS_WITH_IPTW if family == "point" else None,
                 requires_replay="refit_nuisances" if refusal is None else None,
+                # The default checks refit tens of times, and a swap to the default library
+                # costs a Super Learner fit per seed, so a combined report runs them only when
+                # the caller names the checks it pays for.
+                requires_arguments=("checks",) if refusal is None else (),
             )
         )
     return tuple(rows)

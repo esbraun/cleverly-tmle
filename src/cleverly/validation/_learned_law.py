@@ -428,6 +428,23 @@ def _covariate_sampler(
 # ---------------------------------------------------------------------- the law
 
 
+def _seeded(learner: Any, seed: int) -> Any:
+    """A clone of ``learner`` with every ``random_state`` parameter set from ``seed``.
+
+    A generator's fits are then a function of the law's seed: gradient boosting with early
+    stopping draws its validation split, and the law is frozen once per seed.
+    """
+    if not hasattr(learner, "get_params"):
+        return learner
+    from sklearn.base import clone
+
+    seeded = clone(learner)
+    names = [name for name in seeded.get_params(deep=True) if name.split("__")[-1] == "random_state"]
+    if names:
+        seeded.set_params(**{name: int(seed) % (2**31 - 1) for name in names})
+    return seeded
+
+
 def _fit_learner(learner: Any, x: np.ndarray, y: np.ndarray, task: str) -> Any:
     from ..learners._fitting import fit_learner
 
@@ -758,11 +775,11 @@ class FrozenLearnedLaw:
         treatment = np.asarray(data.treatment, dtype=float)
         treatment_model = None
         if data.known_treatment is None:
-            learner = generator.treatment_learner()
+            learner = _seeded(generator.treatment_learner(), seed)
             label = (treatment == codes[1]).astype(int) if len(codes) == 2 else treatment
             treatment_model = _fit_learner(learner, covariates, label, "classification")
         outcome = np.asarray(data.outcome, dtype=float)
-        outcome_learner = generator.outcome_learner(binary_outcome)
+        outcome_learner = _seeded(generator.outcome_learner(binary_outcome), seed + 1)
         task = "classification" if binary_outcome and _is_classifier(outcome_learner) else "regression"
         notes: list[str] = []
         models: dict[float, Any] = {}
@@ -1416,13 +1433,16 @@ def _two_sample(
     generated: np.ndarray,
     sources: np.ndarray,
     seed: int,
+    classifier: Any = None,
 ) -> RealismTest:
     """One classifier two-sample test on the design of Lopez-Paz and Oquab (2017, sec. 3).
 
     The split is by source row: real row ``i`` and every generated row drawn from row ``i``
     fall on the same side, and each side is trimmed at random to equal class counts, so the
-    binomial null of one half holds on the test side.
+    binomial null of one half holds on the test side. ``classifier`` replaces the gradient
+    boosting classifier, for a test of the split design.
     """
+    from sklearn.base import clone
     from sklearn.ensemble import HistGradientBoostingClassifier
 
     rng = np.random.default_rng(seed)
@@ -1440,7 +1460,11 @@ def _two_sample(
 
     train_x, train_y = side(True)
     test_x, test_y = side(False)
-    model = HistGradientBoostingClassifier(random_state=seed % (2**32 - 1)).fit(train_x, train_y)
+    model = (
+        HistGradientBoostingClassifier(random_state=seed % (2**32 - 1))
+        if classifier is None
+        else clone(classifier)
+    ).fit(train_x, train_y)
     accuracy = float(np.mean(model.predict(test_x) == test_y))
     n_test = int(test_y.size)
     correct = int(round(accuracy * n_test))
