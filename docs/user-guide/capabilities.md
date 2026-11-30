@@ -129,8 +129,10 @@ treatment policy effect, with the outcome recorded on every row or missing at ra
 fits the mean of a fixed or rule-based treatment plan over several time points, and the contrast
 of two plans, with cross-fitting on. `representer=AnalyticRepresenter()` builds the weights from
 the fitted treatment model. The default, `representer=DirectRiesz()`, learns the weights on the
-same effects without a treatment or censoring model. No registered study in the [validation
-index](../technical-reference/index.md) covers it yet, so its estimates read experimental.
+same effects without a treatment or censoring model. Three of its four simulation studies have
+passed, as the [Riesz reference](../technical-reference/riesz-tmle.md#catalog-refusals-and-evidence)
+reports. The fourth checks the learned weights and is still running, so until it passes the
+estimates read experimental.
 Over several time points the analytic fit reads experimental too unless it is given
 `submodel="weighted"`.
 

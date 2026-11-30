@@ -424,15 +424,21 @@ binary theorem.
 `RieszTMLE` and `RieszLTMLE` (`method="riesz_tmle"`) estimate the registered targets through a
 Riesz-representer stage. An analytic fit whose twin is a shipped construction takes that
 construction's row, as [the support paragraph](riesz-tmle.md#catalog-refusals-and-evidence) says.
-Its four repeated-sampling studies are drafted and have not run, so the per-estimand rows of
-`method="riesz_tmle"` wait for their registration, and every other configuration reads
-experimental. The table gives the instruments that need no study and what each one cannot see.
+Three of its four repeated-sampling studies are registered and passed every gated cell. The
+fourth, the direct-representer study `riesz-direct`, is running. No support row cites the three
+yet: the direct representer's row also needs `riesz-direct`, so every configuration without a
+shipped twin reads experimental until it is registered. The table gives each instrument and what
+it cannot see.
 
 | instrument | what it checks | what it cannot see |
 | --- | --- | --- |
 | `tests/unit/test_riesz_exact.py` | on exact finite laws at the oracle nuisances, each stored curve equals the Gateaux derivative of its estimand, for two and three arms and the shift members. The stored stage arrays satisfy the product remainder per arm, and one right nuisance removes the bias. A flipped residual sign, a flipped arm representer and an observed-state plug-in each fail | the truth at a fitted learner, and coverage |
 | `tests/unit/test_riesz_parity.py`, `test_riesz_longitudinal.py` | an analytic point fit equals the shipped `TMLE` fit (the covariate submodel, `target_weights=True` for the weighted one, the joint MTP fit for shifts), and an analytic weighted regimen fit equals `LTMLE`, estimate and curve. A constant arm cell breaks parity by design | a direct representer, which has no shipped twin |
 | `tests/unit/test_riesz_persistence.py` | a loaded result's stage records rebuild every stored estimate and curve, and a tampered stage array, estimate or curve is refused | whether the stored arrays came from a good fit |
+| the registered [point union-model study](method-evidence/riesz-point.md) | the bias of the arm means, ATE, RR and OR when either the outcome GLM or the representer is wrong, analytic and direct, with both-wrong controls; the coverage floor with a wrong outcome GLM; control-variate calibration of both representers with a plug-in-only control; and the direct fit's separation from a dictionary that misses the representer. It has no comparator | other laws and dimensions, a learner other than the GLMs it fitted, the direct interval under a wrong outcome GLM, and weights, clusters, repeats or missing data |
+| the registered [regimen study](method-evidence/riesz-regimen.md) | the bias of two static regimen means, a dynamic regimen mean and the static contrast over two nodes with censoring, analytic and direct, with both-wrong controls, and control-variate calibration of both representers with a plug-in-only control. It has no comparator | longer horizons, survival or repeated outcomes, the direct arm under a wrong outcome GLM, and weights, clusters or repeats |
+| the registered [weak-overlap study](method-evidence/riesz-weak-overlap.md) | that `Tails.extreme` fires under severe overlap and stays quiet under moderate overlap for both representers, and the moderate-overlap coverage floor of the ATE. It has no comparator | coverage under weak or severe overlap, which it reports with no verdict, and other laws and sizes |
+| `riesz-direct`, declared and running | the direct representer's consistency, coverage and rate beside a sieve outcome fit | until its results are registered, anything: the direct representer's support row waits for it |
 
 ## Targeting and fitting options
 

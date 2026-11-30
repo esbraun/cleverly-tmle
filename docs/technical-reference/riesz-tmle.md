@@ -257,9 +257,24 @@ meet the rate and product condition above, which you check for your learner with
 `CoverageStudy`, as [nuisance learners](nuisance-learners.md) describes. An analytic fit whose
 numbers equal a shipped engine's takes that engine's support row: the covariate point fit equals
 `method="tmle"`, the weighted point fit equals `TMLE(target_weights=True)`, and the weighted
-regimen fit equals `LTMLE`. The four studies are
-drafted and have not run, so no registered row covers any other `riesz_tmle` configuration, and
-its estimates read experimental until their results are merged.
+regimen fit equals `LTMLE`.
+
+Three of the four studies are registered, and each passed every primary verdict and every gated
+property cell, with every control failing as designed.
+
+| study | what it shows | verdict |
+| --- | --- | --- |
+| [`riesz-point`](method-evidence/riesz-point.md) | the arm means, ATE, RR and OR stay unbiased when either the outcome GLM or the representer is wrong, analytic and direct; the interval keeps its coverage floor with a wrong outcome GLM; both representers' intervals are calibrated, the direct SE slightly below the analytic one at n = 2,000; and a direct fit with a wrong outcome GLM stays well below the bias of a dictionary that misses the representer | 124/124 gated cells pass |
+| [`riesz-regimen`](method-evidence/riesz-regimen.md) | the static and dynamic regimen means and the contrast stay unbiased when either the node-2 outcome GLM or the node representers are wrong (the analytic arm), and both representers' intervals are calibrated with both halves right | 53/53 gated cells pass |
+| [`riesz-weak-overlap`](method-evidence/riesz-weak-overlap.md) | the shipped `Tails.extreme` flag fires under severe overlap and stays quiet under moderate overlap, and the interval keeps its coverage floor under moderate overlap | 8/8 gated cells pass |
+| `riesz-direct` | the direct representer's consistency, coverage and rate beside a sieve outcome fit | declared and running; not yet registered |
+
+The correctly specified arms isolate the estimator. The studies fitted GLMs and a fixed sieve and
+record what ran; none certifies a learner. `riesz-regimen` makes no claim that a direct fit
+survives a wrong outcome regression: its D-Qwrong cells are reported with no verdict. No support
+row cites these studies yet. The direct representer's row also needs `riesz-direct`, so a direct
+fit, and any configuration without a shipped twin, reads experimental until that study is
+registered.
 
 The unit evidence is in `tests/unit/test_riesz_exact.py` (exact laws, Gateaux derivatives and
 remainders with both errors nonzero), `test_riesz_parity.py` (analytic parity with the shipped
