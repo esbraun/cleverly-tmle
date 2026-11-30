@@ -27,6 +27,15 @@ control``
 Every row also carries the fit's warnings by kind
 (:data:`~tests.studies.deep_ltmle_crossfit.WARNING_COLUMNS`).
 
+**Failures are per arm.**  Each draw is fitted once, every arm on it (:func:`fit_draw`), and the
+result is kept under the checkpoint root (:func:`fits_file`).  The property loop then reads
+each arm of each draw as its own key, so a recordable error in one arm's fit costs that arm's
+six cells one replicate and nothing else.  A K0 quasibinomial fit that does not converge leaves
+J's and K's rows of the draw standing; its failure is recorded against K0's cells, which are
+diagnostic, so it counts against no bound and shows as K0's ``failed_replicates``.  Only a
+failure in a gated arm (J or K) or a gated control reaches the failure accounting.  An error
+that is not recordable stops the run, as in every property loop.
+
 **The paired shift.**  X94 plan 5.1 gates each mutation first on its paired shift against its
 host, ``|mean(X - host)| > c * MCSE``, and second on its coverage.  The shared framework has no
 paired family that reads another arm as its reference, so the declared run's verdicts gate the
@@ -46,14 +55,22 @@ feature selection separate from statistical certification").
 
 from __future__ import annotations
 
+import contextlib
+import functools
+import gzip
+import os
+import pickle
+import tempfile
+from pathlib import Path
 from typing import Any
 
 import pandas as pd
 from scipy.stats import norm
 
+from cleverly.utils.parallel import map_parallel
 from tests.parallel import STUDY_JOBS
 from tests.studies import deep_ltmle_crossfit as study
-from tests.studies.evidence import property_verdicts
+from tests.studies.evidence import property_verdicts, replication
 from tests.studies.evidence.properties import REPLICATE_COLUMNS, PropertyCell, replicate_row
 from tests.studies.evidence.property_verdicts import (
     DIAGNOSTIC_ROLE,
@@ -61,7 +78,7 @@ from tests.studies.evidence.property_verdicts import (
     calibration_verdicts,
     finish,
 )
-from tests.studies.evidence.replication import fit_properties
+from tests.studies.evidence.replication import _Recorded, fit_properties
 from tests.studies.evidence.seeds import stream_seed
 
 STUDY = study.STUDY
@@ -177,49 +194,145 @@ def rows_of(
 
 
 _Key = tuple[int, int, int]
+#: A property key: one arm of one draw.
+_ArmKey = tuple[int, int, int, str]
+#: Where the draws' fits sit under the checkpoint root, one file per draw.
+FITS = "fits"
 
 
-def _draw(key: _Key) -> pd.DataFrame:
-    replicate, n, _ = key
+def _draw(key: _Key | _ArmKey) -> pd.DataFrame:
+    replicate, n = key[0], key[1]
     return study.sample(n, sample_seed(replicate))
 
 
-def _fit(key: _Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
+def fits_file(root: Path, key: _Key) -> Path:
+    """The file that holds one draw's arms: each arm's rows, or its recorded failure."""
     replicate, n, requested = key
-    counts: dict[str, dict[str, int]] = {}
-    fits = study.fit_all(frame, fit_seed(replicate), counts=counts)
-    return rows_of(fits, replicate, requested, n, counts)
+    return root / study.IMPLEMENTATION / FITS / f"r{replicate:06d}-n{n}-of{requested}.pkl.gz"
 
 
-def _cells_of(key: _Key) -> list[str]:
-    return [f"{FAMILY}/{cell(arm, target)}" for target in study.TARGETS for arm in study.ARMS]
+def fit_draw(key: _Key) -> dict[str, Any]:
+    """Every arm of one draw, sharing J's fold networks: each arm's rows, or the
+    :class:`~cleverly.validation.ReplicationFailure` of a recordable error in its fit.
+
+    A failed arm costs its own rows and nothing else: K0's quasibinomial fit failing leaves J's
+    rows standing.  An error that is not recordable (a harness defect) stops the run.
+    """
+    from cleverly.validation import ReplicationFailure
+    from cleverly.validation._failures import failure_call, recordable
+
+    replicate, n, requested = key
+    frame = _draw(key)
+    out: dict[str, Any] = {}
+    with study.shared_networks():
+        for arm in study.ARMS:
+            counts: dict[str, int] = {}
+            try:
+                result = study.fit_arm(arm, frame, fit_seed(replicate), counts=counts)
+            except Exception as error:
+                if not recordable(error):
+                    raise
+                out[arm] = ReplicationFailure(
+                    replicate=replicate,
+                    seed=sample_seed(replicate),
+                    error_type=type(error).__name__,
+                    message=str(error),
+                    call=failure_call(error),
+                )
+                continue
+            out[arm] = rows_of({arm: result}, replicate, requested, n, {arm: counts})
+    return out
 
 
-def _cell_of(key: _Key) -> str:
+def _fit_and_keep(key: _Key, root: Path) -> None:
+    path = fits_file(root, key)
+    if path.exists():
+        return
+    fitted = fit_draw(key)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f".{path.name}.tmp")
+    with gzip.open(temporary, "wb") as handle:
+        pickle.dump(fitted, handle)
+    os.replace(temporary, path)
+
+
+def _arm_rows(key: _ArmKey, frame: pd.DataFrame, root: Path) -> list[dict[str, Any]]:
+    """One arm's rows of one draw, read from :func:`fit_draw`'s file; a failed arm raises its
+    recorded failure, so it costs that arm's cells one replicate."""
+    replicate, n, requested, arm = key
+    with gzip.open(fits_file(root, (replicate, n, requested)), "rb") as handle:
+        held = pickle.load(handle)  # the run's own scratch
+    value = held[arm]
+    if isinstance(value, list):
+        return value
+    raise _Recorded(value)
+
+
+def _cells_of(key: _ArmKey) -> list[str]:
+    return [f"{FAMILY}/{cell(key[3], target)}" for target in study.TARGETS]
+
+
+def _cell_of(key: _ArmKey) -> str:
     return _cells_of(key)[0]
 
 
-def _replicate_of(key: _Key) -> int:
+def _replicate_of(key: _Key | _ArmKey) -> int:
     return key[0]
 
 
+def _arm_keys(keys: list[_Key]) -> list[_ArmKey]:
+    return [(*key, arm) for key in keys for arm in study.ARMS]
+
+
 def payloads(budget: int | None = None, n: int = N) -> list[_Key]:
-    """Every key of the run: the declared count, or ``budget`` draws (at ``n``) for a smoke."""
+    """Every draw of the run: the declared count, or ``budget`` draws (at ``n``) for a smoke."""
     requested = declared_replicates() if budget is None else budget
     return [(r, n, requested) for r in range(requested)]
 
 
-def _fit_keys(keys: list[_Key], n_jobs: int) -> pd.DataFrame:
-    outcomes = fit_properties(
-        keys,
-        _fit,
-        cells_of=_cells_of,
-        cell_of=_cell_of,
-        replicate_of=_replicate_of,
-        n_jobs=n_jobs,
-        draw=_draw,
-        seed_of=lambda key: sample_seed(key[0]),
+def _checkpointed(key: _Key, root: Path | None) -> bool:
+    """Whether every arm of the draw already has its property checkpoint (a resumed run, or a
+    merge of shards, whose fits files stayed behind)."""
+    if root is None:
+        return False
+    return all(
+        (
+            root
+            / replication.checkpoint_file(
+                study.IMPLEMENTATION, "properties", _cell_of(arm_key), key[0]
+            )
+        ).exists()
+        for arm_key in _arm_keys([key])
     )
+
+
+def _fit_keys(keys: list[_Key], n_jobs: int) -> pd.DataFrame:
+    """Fit each draw's arms once (:func:`fit_draw`), then read each arm as its own property
+    key, so each arm's failures are its own."""
+    root = replication.checkpoint_root()
+    with contextlib.ExitStack() as stack:
+        fits_root = (
+            root
+            if root is not None
+            else Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="deep-ltmle-")))
+        )
+        pending = [key for key in keys if not _checkpointed(key, root)]
+        # Wrapped, because ``map_parallel`` splats a tuple payload and a key is a tuple.
+        map_parallel(
+            functools.partial(_fit_and_keep, root=fits_root),
+            [(key,) for key in pending],
+            n_jobs=n_jobs,
+        )
+        outcomes = fit_properties(
+            _arm_keys(keys),
+            functools.partial(_arm_rows, root=fits_root),
+            cells_of=_cells_of,
+            cell_of=_cell_of,
+            replicate_of=_replicate_of,
+            n_jobs=n_jobs,
+            draw=_draw,
+            seed_of=lambda key: sample_seed(key[0]),
+        )
     rows = pd.DataFrame([row for result in outcomes for row in result])
     return rows.reindex(columns=[*REPLICATE_COLUMNS, *study.WARNING_COLUMNS]).sort_values(
         ["property", "cell", "replicate"], ignore_index=True
@@ -263,7 +376,7 @@ def shard_checkpoints(
 ) -> list[tuple[str, str, int]]:
     """The ``(label, cell, replicate)`` of every property checkpoint of one shard, or the run."""
     keys = payloads(budget) if shard is None else shard_payloads(shard, budget)
-    return [("properties", _cell_of(key), _replicate_of(key)) for key in keys]
+    return [("properties", _cell_of(key), _replicate_of(key)) for key in _arm_keys(keys)]
 
 
 def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:

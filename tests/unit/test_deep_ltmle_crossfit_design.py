@@ -467,6 +467,92 @@ class TestAFailedFit:
         assert (ratios.loc[ratios["arm"] == "K0", "failed"] == 1).all()
 
 
+class _Estimate:
+    """An estimate with the accessors a replicate row reads."""
+
+    def __init__(self, psi: float) -> None:
+        self.psi = psi
+        self.std_error = self.plugin_std_error = 0.02
+        self.ci = self.plugin_interval = (psi - 0.04, psi + 0.04)
+
+    def _plugin_pvalue(self) -> float:
+        return 0.5
+
+
+def _failing_k0(label: str, frame: pd.DataFrame, seed: int, **_: object) -> dict[str, _Estimate]:
+    """Every arm returns its truths except K0, whose quasibinomial fit fails on replicate 1."""
+    if label == "K0" and seed == properties.fit_seed(1):
+        from tests.studies.fractional_glm import QuasiBinomialConvergenceError
+
+        raise QuasiBinomialConvergenceError("quasibinomial IRLS did not converge")
+    return {name: _Estimate(value) for name, value in study.TRUTH.items()}
+
+
+class TestAFailedDiagnosticArm:
+    """A K0 failure costs K0's cells that replicate, and never the gated arms' draw."""
+
+    def test_a_k0_failure_costs_k0_only(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from tests.studies.evidence import replication
+
+        monkeypatch.setattr(study, "fit_arm", _failing_k0)
+        with replication.recording(study.IMPLEMENTATION) as recorded:
+            rows = properties.generate_property_rows(n_jobs=1, budget=3)
+        failures = recorded.failures
+        assert failures is not None and len(failures) == 1
+        lost = set(str(failures["scenarios"].iloc[0]).split(";"))
+        assert lost == {f"{properties.FAMILY}/{properties.cell('K0', t)}" for t in study.TARGETS}
+        assert "did not converge" in str(failures["message"].iloc[0])
+        kinds = rows["cell"].str.rsplit("__", n=1).str[1]
+        held = rows.assign(kind=kinds).groupby("kind")["replicate"].nunique()
+        assert held["joint_default"] == held["joint_declared"] == 3
+        assert held["shipped_declared"] == 2
+
+    def test_control_one_key_per_draw_drops_j(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The control: the earlier one-key-per-draw loop loses J's rows with K0's."""
+        from tests.studies.evidence import replication
+
+        monkeypatch.setattr(study, "fit_arm", _failing_k0)
+
+        def whole_draw(key: tuple[int, int, int], frame: pd.DataFrame) -> list[dict]:
+            fits = {
+                arm: study.fit_arm(arm, frame, properties.fit_seed(key[0])) for arm in study.ARMS
+            }
+            return properties.rows_of(fits, key[0], key[2], key[1])
+
+        def cells_of(key: tuple[int, int, int]) -> list[str]:
+            return [
+                f"{properties.FAMILY}/{properties.cell(arm, target)}"
+                for target in study.TARGETS
+                for arm in study.ARMS
+            ]
+
+        with replication.recording(study.IMPLEMENTATION) as recorded:
+            outcomes = replication.fit_properties(
+                properties.payloads(3, n=200),
+                whole_draw,
+                cells_of=cells_of,
+                cell_of=lambda key: cells_of(key)[0],
+                replicate_of=lambda key: key[0],
+                n_jobs=1,
+                draw=lambda key: study.sample(key[1], properties.sample_seed(key[0])),
+                checkpoint=None,
+            )
+        failures = recorded.failures
+        assert failures is not None
+        lost = set(str(failures["scenarios"].iloc[0]).split(";"))
+        assert f"{properties.FAMILY}/{properties.cell('J', 'ate_t5')}" in lost
+        rows = pd.DataFrame([row for value in outcomes for row in value])
+        assert rows.loc[rows["cell"] == properties.cell("J", "ate_t5"), "replicate"].nunique() == 2
+
+    def test_a_harness_error_stops_the_run(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        def broken(label: str, frame: pd.DataFrame, seed: int, **_: object) -> object:
+            raise TypeError("a harness defect")
+
+        monkeypatch.setattr(study, "fit_arm", broken)
+        with pytest.raises(TypeError, match="harness defect"):
+            properties.fit_draw((0, 200, 1))
+
+
 class TestTheCommittedEvidence:
     """The declaration recomputed from the committed pilot, and the run's paired shifts."""
 

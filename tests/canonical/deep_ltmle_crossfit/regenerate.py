@@ -14,7 +14,9 @@ shard ``i`` of ``k``: the ``i``-th contiguous block of the property replicates
 of the primary's replicates, so every shard carries about the same CPU time.  A shard keeps the
 declared guards, writes its checkpoints, ``run.log`` and ``shard.json`` (the shard, its resume
 key and commit, the machine, each invocation's runtime, whether every key is fitted) into its
-own ``--output``, and copies nothing into this directory.  A stopped shard resumes when run
+own ``--output``, and copies nothing into this directory.  Its checkpoints hold one per arm and
+draw, and beside them the draw's fits (:func:`~tests.studies.deep_ltmle_crossfit_properties.fits_file`),
+which the merge does not need.  A stopped shard resumes when run
 again into the same ``--output``.  ``--merge D1 ... Dk`` refuses unless every shard is
 complete, every shard ran at this commit under this run's resume key (one tree, declaration and
 library versions), and the shards hold every key exactly once.  It joins their checkpoints in
