@@ -134,7 +134,7 @@ different pages and run in parallel.
 | item | tier | readiness | depends on |
 | --- | --- | --- | --- |
 | [X54](#x54-small-sample-evidence-for-clustered-intervals-and-boundary-nodes) Small-sample evidence for clustered intervals and boundary nodes | 3 | [no new theory](technical-reference/hard-stop-review.md) | the shipped clustered intervals and `constant_node_plugin` status |
-| [X81](#x81-adaptiveiptw-follow-ups) AdaptiveIPTW follow-ups | 3 | natural extension for part (c) | the shipped `AdaptiveIPTW` |
+| [X81](#x81-adaptiveiptw-follow-ups) AdaptiveIPTW follow-ups | 3 | every part has shipped; the item closes when its references are cleaned up | the shipped `AdaptiveIPTW` |
 | [X36](#x36-projected-variance-for-adaptiveiptw-with-a-declared-parametric-mechanism) Projected variance for AdaptiveIPTW with a declared parametric mechanism | 6 | natural extension; the base result is van der Laan (2012), WP302, Section 2.1 | the shipped `AdaptiveIPTW` |
 | [X55](#x55-bootstrap-extensions) Bootstrap extensions | 6 | [published support](technical-reference/hard-stop-review.md); the book chapter of part (c) is not read | the shipped full-refit bootstrap; a HAL learner for part (b) |
 
@@ -1510,11 +1510,10 @@ network learner never lifts a refusal that a hard stop or a missing condition im
 
 ### X81. AdaptiveIPTW follow-ups
 
-`AdaptiveIPTW` refuses the requests below. No registered study measures them.
-
-| part | request | step |
-| --- | --- | --- |
-| (c) | `truncation_curve` | a retargeting of the IPTW propensity at each bound. The base result is Lemma 2 of WP302 for the loop at that bound |
+Every request of this item has shipped: `repeats > 1`, a cross-fitted regime with missing data,
+`truncation_curve`, and `simulated_confounding` of a regime. The repeated-splits study
+`adaptive-iptw-repeats` is registered, so a fit with `repeats > 1` reads `supported` where one of
+its rows matches. The item moves to the delivered list once the references to it are cleaned up.
 
 Acceptance: a pre-fit refusal test for each request that stays refused; a registered study for
 each request that ships.

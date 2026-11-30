@@ -275,7 +275,6 @@ An operation on the result refuses by name as well.
 | operation | code | where |
 | --- | --- | --- |
 | `validate` | `api_redirection` | use `diagnostics.nuisance_models()` |
-| `diagnostics.truncation_curve` | `implementation_gap` | [X81](../roadmap.md#x81-adaptiveiptw-follow-ups) part (c) |
 | `sensitivity.omitted_confounding`, `robustness_value`, `elements`, `benchmark`, `contour` | `api_redirection` | use `TMLE`. The bound needs an outcome regression |
 | `sensitivity.missingness`, `tipping_gamma` | `api_redirection` | use `TMLE`. Each tilts an outcome regression |
 | `sensitivity.simulated_confounding` on an MSM | `api_redirection` | use `TMLE`. The estimator fits no MSM (R3) |

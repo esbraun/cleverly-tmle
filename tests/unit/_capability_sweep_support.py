@@ -3317,29 +3317,32 @@ _MTP_ROWS: dict[str, tuple[str, ...]] = {
 KINDS: dict[str, Kind] = {
     "ordinary": _kind(fit_ordinary, "marginal_bounds", *_ARM),
     "tmle_known_sample_weights": _kind(fit_tmle_known_sample_weights, *_LIVE, *_BOUND),
-    # AdaptiveIPTW fits no outcome regression: the bound, tilt and truncation rows refuse
-    # it by name, and the rows that read the treatment mechanism run. Refute refits the
-    # estimator on every kind (X82 part I). The E-value runs on the fit whose mechanism is
-    # declared, because it needs an interval.
-    "iptw": _kind(fit_iptw, *_READ, "refute"),
-    "iptw_known": _kind(fit_iptw_known, *_READ, "refute", "evalue"),
-    "iptw_regime": _kind(fit_iptw_regime, *_READ, "refute"),
-    "iptw_stochastic": _kind(fit_iptw_stochastic, *_READ, "refute"),
+    # AdaptiveIPTW fits no outcome regression: the bound and tilt rows refuse it by name, and
+    # the rows that read the treatment mechanism run. Refute refits the estimator on every
+    # kind (X82 part I). The truncation curve retargets, refitting the reduced regressions at
+    # each bound. The E-value runs on the fit whose mechanism is declared, because it needs an
+    # interval.
+    "iptw": _kind(fit_iptw, *_READ, *_POINT),
+    "iptw_known": _kind(fit_iptw_known, *_READ, *_POINT, "evalue"),
+    "iptw_regime": _kind(fit_iptw_regime, *_READ, *_POINT),
+    "iptw_stochastic": _kind(fit_iptw_stochastic, *_READ, *_POINT),
+    # The natural course fits no treatment mechanism, so its curve sweeps the response bound.
     "iptw_natural_course": _kind(
-        fit_iptw_natural_course, "nuisance_models", "score_equations", "refute"
+        fit_iptw_natural_course, "nuisance_models", "score_equations", *_POINT
     ),
-    "iptw_missing": _kind(fit_iptw_missing, *_READ, "refute"),
-    "iptw_missing_treatment": _kind(fit_iptw_missing_treatment, *_READ, "refute"),
-    "iptw_missing_treatment_crossfit": _kind(fit_iptw_missing_treatment_crossfit, *_READ, "refute"),
-    "iptw_regime_missing": _kind(fit_iptw_regime_missing, *_READ, "refute"),
-    "iptw_regime_missing_crossfit": _kind(fit_iptw_regime_missing_crossfit, *_READ, "refute"),
+    "iptw_missing": _kind(fit_iptw_missing, *_READ, *_POINT),
+    "iptw_missing_treatment": _kind(fit_iptw_missing_treatment, *_READ, *_POINT),
+    "iptw_missing_treatment_crossfit": _kind(fit_iptw_missing_treatment_crossfit, *_READ, *_POINT),
+    "iptw_regime_missing": _kind(fit_iptw_regime_missing, *_READ, *_POINT),
+    "iptw_regime_missing_crossfit": _kind(fit_iptw_regime_missing_crossfit, *_READ, *_POINT),
     "iptw_regime_missing_treatment_crossfit": _kind(
-        fit_iptw_regime_missing_treatment_crossfit, *_READ, "refute"
+        fit_iptw_regime_missing_treatment_crossfit, *_READ, *_POINT
     ),
-    # Repeated splits (X81 (a)): the rows read draw 0's nuisances, and the E-value reads the
+    # Repeated splits: the rows read draw 0's nuisances, refute refits every draw, the
+    # truncation curve takes the median of every draw's retarget, and the E-value reads the
     # median estimate and interval of the declared mechanism.
-    "iptw_repeats_known": _kind(fit_iptw_repeats_known, *_READ, "evalue"),
-    "iptw_repeats": _kind(fit_iptw_repeats, *_READ),
+    "iptw_repeats_known": _kind(fit_iptw_repeats_known, *_READ, *_POINT, "evalue"),
+    "iptw_repeats": _kind(fit_iptw_repeats, *_READ, *_POINT),
     "binary": _kind(fit_binary, "marginal_bounds", *_ARM),
     # A withheld interval (Fix-3 PR 3): the E-value, which needs an interval, refuses by the
     # status; the plug-in bound rows and the benchmark answer.
