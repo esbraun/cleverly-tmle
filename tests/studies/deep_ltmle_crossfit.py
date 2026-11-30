@@ -3,7 +3,8 @@ r"""Declared evidence for the Deep LTMLE joint learner (roadmap X94 part (c), st
 **Status: declared, not yet run.**  No pilot has run, so :data:`DECLARED_REPLICATES` is
 ``None`` and the property phase refuses the declared run until the pilot
 (:mod:`tests.studies.deep_ltmle_crossfit_pilot`) sets it and selects the mutation gates
-(:data:`X_GATED`).  Until the study registers, a joint fit reads ``experimental``.
+(:data:`SHIFT_GATED`, :data:`X_GATED`).  Until the study registers, a joint fit reads
+``experimental``.
 
 **What it validates.**  The joint path as estimator code: that the network's stitched initials,
 its regression targets, the fold constants and the regimen pass meet the shipped pooled
@@ -28,7 +29,9 @@ per arm, from one fit.
 **Arms on each draw** (:data:`ARMS`, :func:`fit_arm`).  Every arm fits the same draw with the
 same outer folds.  J, K, M and the X controls share J's fold networks: :func:`shared_networks`
 memoizes :func:`cleverly.longitudinal.joint.fit_networks` within one replicate, keyed by a hash of
-the network inputs and the learner's parameters, so no cache outlives the replicate.
+the network inputs and the learner's parameters, so no cache outlives the replicate.  Each arm
+counts the warnings its fit raises (:data:`WARNING_COLUMNS`), so a red-cell diagnosis can read
+the bound and positivity warnings.
 
 =====  =========  ==========================================================================
 arm    role       fit
@@ -45,7 +48,12 @@ X1     control    M with the regimen-pass sequential mean replaced by the observ
                   (:func:`observed_pass`)
 X2     control    M with node ``t + 1``'s regimen-pass head read as node ``t``'s at nodes
                   ``1 .. k - 1`` (:func:`shifted_read`)
+XK1    control    X1's mutation on K, whose remainder is zero, so K's own band witnesses it
+XK2    control    X2's mutation on K
 =====  =========  ==========================================================================
+
+Each control is read against its host (:attr:`Arm.base`): X1 and X2 against M, XK1 and XK2
+against K.
 
 The X wrappers act on what :func:`~cleverly.longitudinal.joint.fit_networks` returns, in this
 harness, never in ``src/``.
@@ -112,6 +120,8 @@ class Arm:
     censoring: bool
     mutation: str | None = None
     description: str = ""
+    #: A control's host: the arm it mutates, which its paired shift is read against.
+    base: str | None = None
 
 
 #: The arms, in the order a replicate fits them.  ``treatment`` names the declared treatment
@@ -123,27 +133,44 @@ ARMS: dict[str, Arm] = {
         Arm("K", "gated", True, "true", True, description="true mechanism declared"),
         Arm("K0", "reporting", False, "true", True, description="shipped LTMLE, main terms"),
         Arm("M", "reporting", True, "wrong", True, description="wrong treatment factor"),
-        Arm("X1", "control", True, "wrong", True, "observed_pass", "observed-pass initials"),
-        Arm("X2", "control", True, "wrong", True, "shifted_read", "node t + 1 read as t"),
+        Arm("X1", "control", True, "wrong", True, "observed_pass", "observed pass on M", "M"),
+        Arm("X2", "control", True, "wrong", True, "shifted_read", "t + 1 read as t on M", "M"),
+        Arm("XK1", "control", True, "true", True, "observed_pass", "observed pass on K", "K"),
+        Arm("XK2", "control", True, "true", True, "shifted_read", "t + 1 read as t on K", "K"),
     )
 }
 GATED_ARMS = tuple(label for label, arm in ARMS.items() if arm.role == "gated")
 CONTROL_ARMS = tuple(label for label, arm in ARMS.items() if arm.role == "control")
+#: Each control's host.
+CONTROL_BASE: dict[str, str] = {label: str(ARMS[label].base) for label in CONTROL_ARMS}
 
-#: The pilot's draws (X94 plan 5.1, "Size").
+#: The pilot's draws (X94 plan 5.1, "Size"), and the draws its declared extension reaches when
+#: a J or K row fails the plug-in screen (guide/studies.md "Sizing"; one network serves every
+#: arm, so the extension fits them all).
 PILOT_DRAWS = 400
-#: Planning figures of plan 5.1, not a declaration: the pilot and the design test set ``R``.
-PLANNING_REPLICATES = 3_200
-PRIMARY_REPLICATES = 1_200
+EXTENSION_DRAWS = 1_600
+#: The at-target count of the twelve gated calibration rows: the smallest multiple of 400 at
+#: which a calibrated row passes with probability at least 0.90 and the twelve together with
+#: at least 0.95 (:func:`tests.studies.deep_ltmle_crossfit_pilot.at_target_replicates`).  The
+#: gated X coverage controls can raise it; the pilot declares the count.
+AT_TARGET_REPLICATES = 3_600
+#: The primary's replicates: the guide's minimum.
+PRIMARY_REPLICATES = 1_000
 #: Set by the pilot (:func:`tests.studies.deep_ltmle_crossfit_pilot.declare`).  ``None`` until
 #: then, and the property phase refuses the declared run while it is.
 DECLARED_REPLICATES: int | None = None
-#: ``(mutation arm, target)`` pairs the pilot gates; empty until the pilot selects them.  Every
-#: other X cell publishes as a diagnostic row.
+#: ``(control arm, target)`` pairs whose paired shift against the host is powered in the pilot,
+#: each with the sign of the pilot's shift.  The design test requires the run's shift
+#: ``|mean(X - host)| > 2.576 * sd / sqrt(R)`` in that sign at every pair.  Empty until the
+#: pilot selects them.
+SHIFT_GATED: dict[tuple[str, str], int] = {}
+#: ``(control arm, target)`` pairs whose coverage the pilot gates (shift-powered and the pilot's
+#: upper 99% coverage bound below 0.75); empty until the pilot selects them.  Every other control
+#: cell publishes as a diagnostic row.
 X_GATED: frozenset[tuple[str, str]] = frozenset()
 
 #: Truths at the end of follow-up from X94 plan 5.1 (10^6 intervened units).  The declaration
-#: commits every truth from one 10^7-unit run (:func:`truths`, :data:`TRUTH`).
+#: commits every truth from one 10^7-unit hazard-product run (:func:`truths`, :data:`TRUTH`).
 PLAN_TRUTHS = {
     "risk_regimen[always @ t=5]": 0.226,
     "risk_regimen[never @ t=5]": 0.300,
@@ -216,6 +243,8 @@ COLUMNS: dict[str, Any] = {
 TRUE_G = [f"_g{t}" for t in range(1, N_NODES + 1)]
 WRONG_G = [f"_gw{t}" for t in range(1, N_NODES + 1)]
 RETENTION = [f"_c{t}" for t in range(1, N_NODES + 1)]
+#: The warnings an arm's fit raised, by kind (:func:`warning_counts`).
+WARNING_COLUMNS = ("bound_warnings", "positivity_warnings", "other_warnings")
 
 
 # ------------------------------------------------------------------------------------ the law
@@ -245,7 +274,7 @@ def censoring_logit(w: np.ndarray) -> np.ndarray:
     return -4.0 + 0.4 * w[:, 2] ** 2
 
 
-def outcome_logit(t: int, covariate: np.ndarray, treated: np.ndarray, f: np.ndarray) -> Any:
+def outcome_logit(t: int, covariate: np.ndarray, treated: Any, f: np.ndarray) -> Any:
     """The log-odds of the event at node ``t`` among the observed."""
     return (
         -3.4
@@ -295,66 +324,65 @@ def sample(n: int, seed: int) -> pd.DataFrame:
     return pd.DataFrame({**cols, **mechanism})
 
 
-def intervened_risks(arm: float, n: int, seed: int) -> dict[int, tuple[float, float]]:
-    """``P(Y_k^{a} = 1)`` and its Monte Carlo SE at every node, from ``n`` intervened units."""
+def truths(n: int = TRUTH_UNITS, seed: int = TRUTH_SEED) -> dict[str, tuple[float, float]]:
+    """Each estimand's truth and Monte Carlo SE, from ``n`` intervened units.
+
+    Each unit carries both regimens on one draw of ``W`` and of the covariate noise, and
+    contributes its intervened risk by the hazard product ``1 - prod_t (1 - h_t)`` instead of a
+    drawn event, so the SE is the SD of the per-unit risk (or of the per-unit difference) over
+    ``sqrt(n)``.
+    """
     rng = np.random.default_rng(seed)
-    out: dict[int, tuple[float, float]] = {}
     chunk = 1_000_000
-    sums = np.zeros(N_NODES)
+    names = [*REGIMENS, "ate"]
+    sums = {name: np.zeros(N_NODES) for name in names}
+    squares = {name: np.zeros(N_NODES) for name in names}
     done = 0
     while done < n:
         size = min(chunk, n - done)
         w = rng.uniform(-1.0, 1.0, (size, 3))
+        noise = rng.normal(size=(size, N_NODES))
         f = f_of(w)
-        covariate = np.zeros(size)
-        previous = np.zeros(size)
-        alive = np.ones(size, dtype=bool)
-        treated = np.full(size, float(arm))
-        for t in range(1, N_NODES + 1):
-            cov = 0.5 * covariate - 0.3 * previous + 0.3 * w[:, 1] + rng.normal(size=size)
-            event = rng.uniform(size=size) < expit(outcome_logit(t, cov, treated, f))
-            alive = alive & ~event
-            sums[t - 1] += float(np.sum(~alive))
-            covariate, previous = cov, treated
+        risks: dict[str, np.ndarray] = {}
+        for label, arm in REGIMENS.items():
+            covariate = np.zeros(size)
+            previous = np.zeros(size)
+            survival = np.ones(size)
+            risk = np.empty((size, N_NODES))
+            for t in range(1, N_NODES + 1):
+                covariate = 0.5 * covariate - 0.3 * previous + 0.3 * w[:, 1] + noise[:, t - 1]
+                survival = survival * (1.0 - expit(outcome_logit(t, covariate, float(arm), f)))
+                risk[:, t - 1] = 1.0 - survival
+                previous = np.full(size, float(arm))
+            risks[label] = risk
+        risks["ate"] = risks["always"] - risks["never"]
+        for name in names:
+            sums[name] += risks[name].sum(axis=0)
+            squares[name] += (risks[name] ** 2).sum(axis=0)
         done += size
-    for t in range(1, N_NODES + 1):
-        risk = sums[t - 1] / n
-        out[t] = (risk, float(np.sqrt(risk * (1.0 - risk) / n)))
-    return out
-
-
-def truths(n: int = TRUTH_UNITS, seed: int = TRUTH_SEED) -> dict[str, tuple[float, float]]:
-    """Each estimand's truth and Monte Carlo SE, from ``n`` intervened units per regimen.
-
-    The two regimens draw on independent streams, so the difference's SE is the root sum of
-    squares.
-    """
-    streams = np.random.SeedSequence(seed).spawn(2)
-    risks = {
-        label: intervened_risks(arm, n, int(stream.generate_state(1)[0]))
-        for (label, arm), stream in zip(REGIMENS.items(), streams, strict=True)
-    }
     values: dict[str, tuple[float, float]] = {}
     for horizon in HORIZONS:
-        for label in REGIMENS:
-            values[f"risk_regimen[{label} @ t={horizon}]"] = risks[label][horizon]
-        (always, se_a), (never, se_n) = risks["always"][horizon], risks["never"][horizon]
-        values[f"ate_regimen[always vs never @ t={horizon}]"] = (
-            always - never,
-            float(np.hypot(se_a, se_n)),
-        )
+        for name in names:
+            mean = sums[name][horizon - 1] / n
+            variance = squares[name][horizon - 1] / n - mean**2
+            estimand = (
+                f"ate_regimen[always vs never @ t={horizon}]"
+                if name == "ate"
+                else f"risk_regimen[{name} @ t={horizon}]"
+            )
+            values[estimand] = (float(mean), float(np.sqrt(max(variance, 0.0) / n)))
     return values
 
 
 #: The committed truths, from :func:`truths` at :data:`TRUTH_UNITS` and :data:`TRUTH_SEED`,
 #: each with its Monte Carlo SE.  The design test recomputes them at 10^6 units.
 TRUTH_WITH_SE: dict[str, tuple[float, float]] = {
-    "risk_regimen[always @ t=3]": (0.1463104, 0.0001118),
-    "risk_regimen[never @ t=3]": (0.1850785, 0.0001228),
-    "ate_regimen[always vs never @ t=3]": (-0.0387681, 0.0001661),
-    "risk_regimen[always @ t=5]": (0.2258944, 0.0001322),
-    "risk_regimen[never @ t=5]": (0.2997135, 0.0001449),
-    "ate_regimen[always vs never @ t=5]": (-0.0738191, 0.0001962),
+    "risk_regimen[always @ t=3]": (0.1463584, 0.0000519),
+    "risk_regimen[never @ t=3]": (0.1850878, 0.0000458),
+    "ate_regimen[always vs never @ t=3]": (-0.0387294, 0.0000296),
+    "risk_regimen[always @ t=5]": (0.2258472, 0.0000687),
+    "risk_regimen[never @ t=5]": (0.2997623, 0.0000579),
+    "ate_regimen[always vs never @ t=5]": (-0.0739151, 0.0000413),
 }
 TRUTH: dict[str, float] = {name: value for name, (value, _) in TRUTH_WITH_SE.items()}
 
@@ -521,11 +549,35 @@ def _declared(frame: pd.DataFrame, arm: Arm) -> dict[str, Any]:
     return declared
 
 
-def fit_arm(label: str, frame: pd.DataFrame, seed: int, *, network: Any = None) -> Any:
+def warning_counts(caught: Sequence[warnings.WarningMessage]) -> dict[str, int]:
+    """The caught warnings by kind: the cumulative-bound truncation warning, any other
+    positivity warning, and every other warning."""
+    from cleverly.exceptions import PositivityWarning
+
+    counts = dict.fromkeys(WARNING_COLUMNS, 0)
+    for record in caught:
+        if issubclass(record.category, PositivityWarning):
+            kind = "bound" if "truncation" in str(record.message) else "positivity"
+        else:
+            kind = "other"
+        counts[f"{kind}_warnings"] += 1
+    return counts
+
+
+def fit_arm(
+    label: str,
+    frame: pd.DataFrame,
+    seed: int,
+    *,
+    network: Any = None,
+    counts: dict[str, int] | None = None,
+) -> Any:
     """One arm's fit of ``frame`` with outer folds and network seed from ``seed``.
 
     ``network`` is the ``TDTransformer`` template; ``None`` is the default one.  An arm that
     reads the network inside :func:`shared_networks` reuses an earlier arm's fold networks.
+    The fit's warnings are recorded and not shown; ``counts``, when given, receives them by
+    kind (:func:`warning_counts`).
     """
     from cleverly.learners.torch import TDTransformer
 
@@ -550,17 +602,124 @@ def fit_arm(label: str, frame: pd.DataFrame, seed: int, *, network: Any = None) 
             pseudo_learner=QuasiBinomialGLM(),
             random_state=seed,
         )
-    with warnings.catch_warnings(), mutated(arm.mutation):
-        warnings.simplefilter("ignore")
-        return estimator.fit(data, **COLUMNS, **_declared(frame, arm))
+    with warnings.catch_warnings(record=True) as caught, mutated(arm.mutation):
+        warnings.simplefilter("always")
+        result = estimator.fit(data, **COLUMNS, **_declared(frame, arm))
+    if counts is not None:
+        counts.update(warning_counts(caught))
+    return result
 
 
 def fit_all(
-    frame: pd.DataFrame, seed: int, *, arms: Sequence[str] = tuple(ARMS), network: Any = None
+    frame: pd.DataFrame,
+    seed: int,
+    *,
+    arms: Sequence[str] = tuple(ARMS),
+    network: Any = None,
+    counts: dict[str, dict[str, int]] | None = None,
 ) -> dict[str, Any]:
-    """Every arm of one draw, sharing J's fold networks."""
+    """Every arm of one draw, sharing J's fold networks; ``counts`` receives each arm's
+    warnings."""
+    fits: dict[str, Any] = {}
     with shared_networks():
-        return {label: fit_arm(label, frame, seed, network=network) for label in arms}
+        for label in arms:
+            held: dict[str, int] = {}
+            fits[label] = fit_arm(label, frame, seed, network=network, counts=held)
+            if counts is not None:
+                counts[label] = held
+    return fits
+
+
+# ---------------------------------------------------------------------- the nuisance error
+
+
+def law_q(
+    frame: pd.DataFrame, *, paths: int = 1_000, seed: int = 0
+) -> tuple[np.ndarray, np.ndarray]:
+    r"""The law's regimen-pass sequential means and their Monte Carlo variance.
+
+    ``(R, K, n, T)`` arrays laid out as ``JointPredictions.q_regimen``: at node ``t`` of
+    regimen ``r`` and horizon ``k >= t``, on every row at risk at ``t`` under ``r`` (it reached
+    ``t`` and followed ``r`` before), :math:`Q^{r,k}_t = 1 - E[\prod_{s=t}^{k} (1 - h_s) \mid
+    W, L_t]` with ``A_s = d`` from ``t`` on, as a mean over ``paths`` simulated futures of the
+    covariate; ``nan`` elsewhere.  The second array is each value's Monte Carlo variance.
+    """
+    n = len(frame)
+    shape = (len(REGIMENS), len(HORIZONS), n, N_NODES)
+    law = np.full(shape, np.nan)
+    noise = np.full(shape, np.nan)
+    arms = frame[COLUMNS["treatment"]].to_numpy()
+    reached = ~np.isnan(arms)
+    w = frame[COLUMNS["baseline"]].to_numpy()
+    f = f_of(w)
+    covariates = frame[[name for [name] in COLUMNS["time_varying"]]].to_numpy()
+    rng = np.random.default_rng(seed)
+    last = max(HORIZONS)
+    for r, arm in enumerate(REGIMENS.values()):
+        followed = np.ones(n, dtype=bool)
+        for t in range(1, last + 1):
+            rows = np.flatnonzero(reached[:, t - 1] & followed)
+            followed &= ~reached[:, t - 1] | (arms[:, t - 1] == arm)
+            if rows.size == 0:
+                continue
+            state = np.repeat(covariates[rows, t - 1][:, None], paths, axis=1)
+            survival = np.ones((rows.size, paths))
+            for node in range(t, last + 1):
+                if node > t:
+                    state = (
+                        0.5 * state
+                        - 0.3 * arm
+                        + 0.3 * w[rows, 1][:, None]
+                        + rng.normal(size=state.shape)
+                    )
+                survival *= 1.0 - expit(outcome_logit(node, state, float(arm), f[rows][:, None]))
+                if node in HORIZONS:
+                    risk = 1.0 - survival
+                    h = HORIZONS.index(node)
+                    law[r, h, rows, t - 1] = risk.mean(axis=1)
+                    noise[r, h, rows, t - 1] = risk.var(axis=1, ddof=1) / paths
+    return law, noise
+
+
+def nuisance_errors(
+    frame: pd.DataFrame, fitted: Sequence[tuple[Any, ...]], *, paths: int = 1_000, seed: int = 0
+) -> dict[str, Any]:
+    r"""The root mean squared error of the fold networks' held-out heads against the law.
+
+    ``fitted`` is what :func:`~cleverly.longitudinal.joint.fit_networks` returned for ``frame``
+    (the cache of :func:`shared_networks`).
+
+    * ``g_error``: the treatment head against ``_g`` on every row that reaches its node.
+    * ``c_error``: the censoring head, :math:`P(C_t = 0)`, against ``1 - _c`` on the same rows.
+    * ``q_error``, per target: the regimen-pass head :math:`\hat Q^{r,k}_t` against
+      :func:`law_q` on every row at risk, pooled over the nodes ``t <= k`` and, for a
+      difference, over both regimens.  Each row's Monte Carlo variance is subtracted from its
+      squared error, so the reading is unbiased for the mean squared error.
+    """
+    n = len(frame)
+    treatment = np.full((n, N_NODES), np.nan)
+    censoring = np.full((n, N_NODES), np.nan)
+    q = np.full((len(REGIMENS), len(HORIZONS), n, N_NODES), np.nan)
+    for _, test, _, predictions in fitted:
+        treatment[test] = predictions.treatment
+        censoring[test] = predictions.censoring
+        q[:, :, test] = predictions.q_regimen
+    reached = ~np.isnan(frame[COLUMNS["treatment"]].to_numpy())
+    law, noise = law_q(frame, paths=paths, seed=seed)
+    squared = (q - law) ** 2 - noise
+    q_error: dict[str, float] = {}
+    for target, estimand in TARGETS.items():
+        h = HORIZONS.index(int(target.rsplit("_t", 1)[1]))
+        labels = list(REGIMENS) if estimand.startswith("ate") else [target.split("_")[1]]
+        cells = squared[[list(REGIMENS).index(label) for label in labels], h]
+        q_error[target] = float(np.sqrt(max(float(np.nanmean(cells)), 0.0)))
+    return {
+        "g_error": float(np.sqrt(np.mean((treatment - frame[TRUE_G].to_numpy())[reached] ** 2))),
+        "c_error": float(
+            np.sqrt(np.mean((censoring - (1.0 - frame[RETENTION].to_numpy()))[reached] ** 2))
+        ),
+        "q_error": q_error,
+    }
 
 
 # ---------------------------------------------------------------------------- primary rows
@@ -616,10 +775,14 @@ def _replicate(
     return sample_frame, truth_rows, primary_rows(result, truth, scenario, replicate)
 
 
-def draw_and_fit(*, replicates: int, n: int, n_jobs: int = STUDY_JOBS) -> replication.PhaseResult:
-    """The primary: J at every replicate of the scenario."""
+def draw_and_fit(
+    *, replicates: int, n: int, n_jobs: int = STUDY_JOBS, block: Sequence[int] | None = None
+) -> replication.PhaseResult:
+    """The primary: J at every replicate of the scenario, or at ``block``'s replicates only (one
+    shard of a split run)."""
+    chosen = range(replicates) if block is None else block
     outcomes = replication.fit_primary(
-        [(SCENARIO, replicate, n) for replicate in range(replicates)],
+        [(SCENARIO, replicate, n) for replicate in chosen],
         _replicate,
         draw=_draw,
         n_jobs=n_jobs,
