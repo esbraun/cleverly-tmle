@@ -34,6 +34,7 @@ from cleverly import (
     TMLEMethod,
 )
 from cleverly._summary import vocabulary
+from cleverly._support import RATE_CONDITION_SENTENCE
 from cleverly.datasets import (
     PRICE_BANDS,
     PRICE_PLANS,
@@ -430,7 +431,10 @@ def _check_renewal_fit(namespace: dict[str, Any]) -> None:
     for plan in PLANS:
         estimate = result[_key(plan)]
         assert estimate.support.label == "supported"
-        assert estimate.support.reason == "Row G39.ltmle.tau3 covers this configuration."
+        assert (
+            estimate.support.reason
+            == f"Row G39.ltmle.tau3 covers this configuration. {RATE_CONDITION_SENTENCE}"
+        )
     # A supported row prints no support column and no experimental note.
     assert vocabulary.SUPPORT not in result.summary().table("estimates").columns
     assert "experimental" not in result.summary().note_codes
@@ -466,7 +470,10 @@ def _check_revenue_fit(namespace: dict[str, Any]) -> None:
     for plan in PLANS:
         estimate = result[_key(plan)]
         assert estimate.support.label == "supported"
-        assert estimate.support.reason == "Row G39.ltmle.tau3_revenue covers this configuration."
+        assert (
+            estimate.support.reason
+            == f"Row G39.ltmle.tau3_revenue covers this configuration. {RATE_CONDITION_SENTENCE}"
+        )
     # The revenue outcome is the renewal times the month-3 price, in the declared support.
     frame = namespace["frame"]
     assert frame["revenue"].between(0.0, 10.0).all()
@@ -626,7 +633,10 @@ def _check_support(namespace: dict[str, Any]) -> None:
     assert saturation < 0.6 * 25 / 6
     for estimate in estimates:
         assert estimate.support.label == "supported"
-        assert estimate.support.reason == "Row G39.ltmle.tau3 covers this configuration."
+        assert (
+            estimate.support.reason
+            == f"Row G39.ltmle.tau3 covers this configuration. {RATE_CONDITION_SENTENCE}"
+        )
     printed = stored_output(NOTEBOOK, "support")
     assert printed.count(": supported") == 3
     assert "exact effect of up_25 over up_6: 2.19; a linear response gives 4.17" in printed

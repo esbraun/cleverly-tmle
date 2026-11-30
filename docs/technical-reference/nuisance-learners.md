@@ -20,15 +20,24 @@ a Super Learner's cross-validation. The cluster codes reach only a `fit` that na
 (`fit_learner`, `supports_sample_weight` and `accepts_groups` in
 `src/cleverly/learners/_fitting.py`).
 
-The classifier ratio route stacks each unit's observed and policy rows, and its inner folds must
-keep a unit's copies together. Every Super Learner fit records whether it received codes
-(`SuperLearner.grouped_`). After each fit the route warns when a fitted Super Learner inside the
-classifier received none, as behind a wrapper whose `fit` takes `*args, **kwargs`. It also warns
-for a classifier, or a candidate of a Super Learner's own library, that cross-validates
-internally and whose `fit` takes no `groups`, such as a bare `LogisticRegressionCV`. The estimate
-is still defined, but those folds score candidates on rows correlated with their training rows
-(`_warn_ungrouped_ensemble` and `_warn_ungrouped_cv` in `src/cleverly/learners/density_ratio.py`;
-tests in `tests/unit/test_ratio_dose_candidates.py`).
+A fit that splits by cluster, and the classifier ratio route, which stacks each unit's observed
+and policy rows, pass unit or cluster codes to every learner whose `fit` names `groups`. A learner
+that resamples internally without them splits a cluster across its inner folds. That learner has a
+`cv` parameter, is a grid or randomized search, holds out an early-stopping split, or is a Super
+Learner. The fit then warns with `UngroupedResamplingWarning`, naming the learner and where it sits.
+The walk enters pipelines, a Super Learner's library, and the learner-valued parameters of any
+wrapper. A wrapper whose `fit` names `groups` is trusted, and a Super Learner
+withholds the codes from a candidate whose `fit` does not name them.
+
+The warning also fires for an object with no `get_params`, whose contents cannot be read, and after
+the fit for a Super Learner that a `*args, **kwargs` wrapper fitted without the codes
+(`SuperLearner.grouped_`). The outer folds stay grouped, so the estimate and its interval keep
+their splitting. What degrades is the learner's own tuning: its folds score candidates on rows
+correlated with their training rows. `RidgeCV`, `LassoCV` and `LogisticRegressionCV` warn in a
+clustered fit, and a grouped `cv` does not help, because their `fit` cannot receive the codes. Use
+a fixed penalty or the library's `SuperLearner` (`ungrouped_resamplers` and `fit_learner` in
+`src/cleverly/learners/_fitting.py`; tests in `tests/unit/test_ungrouped_resampling.py` and
+`tests/unit/test_ratio_dose_candidates.py`). The package default library is not read.
 
 When an estimator carries a seed, every `random_state` of the learner that is `None`, at any depth
 of `get_params(deep=True)`, takes that seed on a clone, and an explicit seed is kept
@@ -362,6 +371,13 @@ the analyst judges the rate condition on their own data. Two readers use the val
 reads whether the class is `donsker` (`donsker()`), and the stacked-score sites read only whether
 it is `parametric` (`learner_family`): the cluster jackknife, `AdaptiveIPTW` and the `G29` rows,
 whose interval comes from finite-dimensional estimating equations.
+
+A `supported` label therefore states that a row covers the fit's configuration, not that its
+learners meet the rate condition. The reason of a supported interval read from a support row says
+so, and names `result.assess()` as the check (`RATE_CONDITION_SENTENCE` in
+`src/cleverly/_support.py`). A supported point estimate, which has no interval, carries the row
+sentence alone. The survival, dose-response, effect-curve and exposure-ranking labels write their
+own reasons, without the sentence.
 
 The support label applies the Donsker condition to every in-sample fit, on every dependence tier
 (X129, B2). A point or longitudinal key whose splitting is in sample, and one of whose learners

@@ -19,6 +19,7 @@ from sklearn.model_selection import StratifiedKFold
 from sklearn.pipeline import Pipeline
 
 from cleverly.data.validate import component_dose_layout
+from cleverly.exceptions import UngroupedResamplingWarning
 from cleverly.learners import SuperLearner
 from cleverly.learners import library as library_module
 from cleverly.learners.crossfit import make_folds
@@ -431,7 +432,7 @@ def test_the_route_warns_for_a_wrapper_that_hides_the_unit_groups() -> None:
     """The wrapped ensemble fitted without codes warns; forwarding them is silent (control).
 
     The template the wrapper keeps unfitted is not read as an ungrouped fit."""
-    with pytest.warns(UserWarning, match="without unit groups"):
+    with pytest.warns(UngroupedResamplingWarning, match="fitted without the groups"):
         _route(_Hiding())
     with warnings.catch_warnings():
         warnings.simplefilter("error", UserWarning)
@@ -443,9 +444,9 @@ def test_the_route_warns_for_a_wrapper_that_hides_the_unit_groups() -> None:
 def test_the_route_warns_for_a_classifier_with_ungrouped_inner_folds() -> None:
     from sklearn.linear_model import LogisticRegressionCV
 
-    with pytest.warns(UserWarning, match="cross-validates internally"):
+    with pytest.warns(UngroupedResamplingWarning, match="cross-validates internally"):
         _route(LogisticRegressionCV(cv=3))
-    with pytest.warns(UserWarning, match="cross-validates internally"):
+    with pytest.warns(UngroupedResamplingWarning, match="cross-validates internally"):
         _route(
             SuperLearner(
                 library=[("cv", LogisticRegressionCV(cv=3))], task="classification", n_folds=2
