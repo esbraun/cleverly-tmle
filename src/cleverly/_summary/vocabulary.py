@@ -894,6 +894,7 @@ T3_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "test_bootstrap_stability": "note",
         "test_plasmode": "note",
         "test_future_treatment": "note",
+        "test_learned_plasmode": "note",
         "refit_failures": "warning",
         "refit_spread_diagnostic": "warning",
         "ratio_scale": "note",
@@ -5355,9 +5356,9 @@ LEARNER_CHECK_NAMES: Final[Mapping[str, str]] = MappingProxyType(
 )
 #: The scope sentence every learner assessment prints.
 LEARNER_SCOPE: Final = (
-    "You chose these nuisance learners and own their validation. These checks are tools for "
-    "it: each reports what it measured and what it cannot show, and none of them shows that a "
-    "learner is adequate."
+    "You chose the learners behind this estimate and own their validation. These checks are "
+    "tools for it: each reports what it measured and what it cannot show, and none of them "
+    "shows that a learner is adequate."
 )
 LEARNER_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
     {

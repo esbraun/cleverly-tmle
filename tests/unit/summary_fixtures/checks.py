@@ -117,6 +117,20 @@ def stability_and_plasmode() -> RefutationResult:
     )
 
 
+@functools.cache
+def learned_plasmode() -> RefutationResult:
+    """The learned plasmode at the fewest draws it accepts, which prints readings only, beside
+    a shuffled treatment so the table has two rows."""
+    from threadpoolctl import threadpool_limits
+
+    # The generators use gradient boosting; one thread keeps parallel test workers from
+    # oversubscribing the cores.
+    with threadpool_limits(1):
+        return refute(
+            _studied(), tests=("placebo", "learned_plasmode"), n_replicates=10, random_state=3
+        )
+
+
 def failed() -> RefutationResult:
     """A failed shuffled-treatment test, a measurement-error test with two failed draws, and
     a subsample test whose refits report only a plug-in standard error."""
@@ -158,6 +172,7 @@ FIXTURES = {
     "refute_negative_control": _case(negative_control),
     "refute_measurement_error": _case(measurement_error),
     "refute_stability_and_plasmode": _case(stability_and_plasmode),
+    "refute_learned_plasmode": _case(learned_plasmode),
     "refute_failed": _case(failed),
     "refute_passed": _case(passed),
 }

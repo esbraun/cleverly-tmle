@@ -255,7 +255,9 @@ def _read_readings(names: dict[str, Any], labels: list[str], rows: list[list[str
     assert len(rows) == len(expected), (rows, expected)
     for row, (test, reading) in zip(rows, expected, strict=True):
         assert names[row[0]] is test, row
-        assert row[1] == _label(reading.name), (row, reading.name)
+        # A learned plasmode names the generator each reading comes from.
+        label = _label(reading.name) + (f" ({reading.label})" if reading.label else "")
+        assert row[1] == label, (row, reading.name, reading.label)
         assert close(row[2], reading.estimate), (row, reading)
         low, high = _numbers(row[3])
         assert close(low, reading.lower) and close(high, reading.upper), (row, reading)

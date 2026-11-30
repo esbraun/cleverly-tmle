@@ -867,7 +867,7 @@ def test_the_subsample_check_prints_each_rung_and_no_verdict() -> None:
     )
     assert "rho at fraction 0.7 (630 units)" in check.reading
     # 200 of 900 units is more than a tenth, so the small rung makes no claim about the regime.
-    assert "rho at fraction 0.223 (200 units) (small rung):" in check.reading
+    assert "rho at fraction 0.223 (200 units) (small step):" in check.reading
     assert "nearer b/n -> 0" not in check.reading
     assert "95% interval" in check.reading and ", p = " in check.reading
     assert "It cannot indicate bias." in check.reading
@@ -885,7 +885,7 @@ def test_the_small_rung_is_labelled_nearer_b_over_n_only_below_the_share(
     )
     fit = _fit(_frame(900), q_bounds=(-30.0, 30.0))
     check = learner_assessment(fit, checks=("subsample",), random_state=0)["subsample"]
-    assert "(200 units) (small rung, nearer b/n -> 0):" in check.reading
+    assert "(200 units) (small step, nearer b/n -> 0):" in check.reading
     assert "is nearer the b/n -> 0 regime" in check.reading
 
 
@@ -908,8 +908,8 @@ def test_the_subsample_check_says_when_the_data_are_too_small_for_a_small_rung()
     fit = _fit(_frame(500), q_bounds=(-30.0, 30.0))
     check = learner_assessment(fit, checks=("subsample",), random_state=0)["subsample"]
     assert "rho at fraction 0.7 (350 units)" in check.reading
-    assert "small rung, nearer" not in check.reading
-    assert "too few units for a small rung" in check.reading
+    assert "small step, nearer" not in check.reading
+    assert "too few units for a small step" in check.reading
 
 
 def test_the_overfit_gap_of_a_repeated_fit_refits_once_in_sample() -> None:

@@ -332,7 +332,17 @@ class LearnerAssessment:
         return fig
 
     def __repr__(self) -> str:
-        return str(self.summary())
+        from .._summary import short_repr
+
+        count = len(self.checks)
+        return short_repr(
+            "LearnerAssessment",
+            [
+                ("", self.estimand),
+                ("", f"{count} check{'s' * (count != 1)}"),
+                ("", "planned" if self.plan_only else "ran"),
+            ],
+        )
 
     def _repr_html_(self) -> str:
         return self.summary().as_html()
@@ -481,7 +491,7 @@ def _ctmle_share_sentence(estimator: Any) -> str:
         sentence += "; not shrunk, so the drift does not read them: " + "; ".join(unshrunk)
     return (
         sentence + ". The collaborative selection reruns on all rows, so the drift includes the "
-        "selection's response to worse nuisances."
+        "selection's response to worse models."
     )
 
 
@@ -619,7 +629,7 @@ def _calibration_check(result: Any) -> LearnerCheck:
         name="calibration",
         status="ran",
         measured=(
-            "The calibration slope of each out-of-fold nuisance model: a recalibration of the "
+            "The calibration slope of each out-of-fold model: a recalibration of the "
             "label or outcome on the prediction with one intercept per fold."
         ),
         reading=reading,
@@ -704,7 +714,7 @@ def _overfit_gap_check(result: Any, estimand: str, seed: int, plan_only: bool) -
     )
     measured = (
         f"One {other} refit with the same learners: the estimate gap (in sample minus "
-        "cross-fitted) in units of the fit's SE, and each nuisance's in-sample to out-of-fold "
+        "cross-fitted) in units of the fit's SE, and each model's in-sample to out-of-fold "
         "risk ratio."
     )
     would_show = (
@@ -814,14 +824,14 @@ def drift_flag_power(
 
 def _drift_check(result: Any, estimand: str, seed: int, plan_only: bool) -> LearnerCheck:
     measured = (
-        "Training-size drift: the mean change of the estimate when every nuisance learner "
+        "Training-size drift: the mean change of the estimate when every learner "
         "trains on a random share f of its training rows (f = 1/2 and 1/4), on the fit's own "
         "folds and seeds, in units of the fit's SE."
     )
     would_show = (
         "A drift at f = 1/2 whose interval lies beyond 0.1 SE says the vanishing part of the "
         "remainder is at least 0.1 SE at this n for any power-law rate up to n^-1: the "
-        "nuisances are consistent but slow for this n. The flag reads this data set's drift, "
+        "models are consistent but slow for this n. The flag reads this data set's drift, "
         "whose sign can differ from the trend across data sets, and a short SE makes it flag "
         "more readily."
     )
@@ -1165,9 +1175,9 @@ def _opt_in_reading(test: Any) -> str:
                 # The regime label follows the ladder's own scope sentence, which names a rung
                 # nearer b/n -> 0 only when it holds at most a tenth of the units.
                 label += (
-                    " (small rung, nearer b/n -> 0)"
+                    " (small step, nearer b/n -> 0)"
                     if "nearer the b/n -> 0" in test.scope_sentence
-                    else " (small rung)"
+                    else " (small step)"
                 )
             pvalue = extras.get(key + ", p-value")
             parts.append(
@@ -1178,7 +1188,7 @@ def _opt_in_reading(test: Any) -> str:
             )
         if len(rungs) == 1:
             parts.append(
-                "These data hold too few units for a small rung, so the ladder gives no "
+                "These data hold too few units for a small step, so the ladder gives no "
                 "reading nearer b/n -> 0."
             )
     parts.append(test.scope_sentence)

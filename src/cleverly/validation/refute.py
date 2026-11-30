@@ -4934,7 +4934,7 @@ def _subset_record(
 
 #: What a ladder's rungs read (X130 plan 2.2).
 _LADDER_SENTENCE = (
-    "The ladder refits at each fraction and gives no verdict: every rung is a reading, rho with "
+    "The ladder refits at each fraction and gives no verdict: every step is a reading, rho with "
     "its 95% interval and p-value given the data. At the largest fraction the reference is "
     "exact for the linear term only, so rho there reads whether the estimator is asymptotically "
     "linear with the influence curve whose standard error the fit reports. rho varies from one "
@@ -5007,7 +5007,7 @@ def _ladder_sentence(ladder: Sequence[tuple[float, int, SubsetReading | None]], 
     if not small:
         return _LADDER_SENTENCE
     return (
-        f"{_LADDER_SENTENCE} The rung of {small[-1]} of {units} units is nearer the b/n -> 0 "
+        f"{_LADDER_SENTENCE} The step of {small[-1]} of {units} units is nearer the b/n -> 0 "
         "regime of subsampling (Politis and Romano 1994), where the scatter estimates the "
         "sampling spread of a root-n estimator whatever its limit law."
     )

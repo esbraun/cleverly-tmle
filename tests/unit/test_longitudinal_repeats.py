@@ -1770,6 +1770,7 @@ CAPABILITIES: dict[str, tuple[str, str, str | None]] = {
     "score_equations": _witness("test_score_rows_cover_every_draw"),
     "truncation_curve": _witness("test_truncation_curve_follows_every_draw"),
     "corrections": _UNAVAILABLE,
+    "learners": _UNAVAILABLE,
     "refute": _REFUTE,
     **dict.fromkeys(SENSITIVITY_ROUTES, _UNAVAILABLE),
 }
