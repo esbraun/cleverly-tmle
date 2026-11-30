@@ -61,6 +61,15 @@ from ..effect_modification import (
 )
 from ..exceptions import CapabilityError, DataError, Refusal, RefusalReason
 from ..learners._fitting import clone_learner, fit_learner, seed_unset
+from ..learners._keeping import (
+    check_keep_learners,
+    draw,
+    engine_fit,
+    in_sample,
+    keeps_learners,
+    kept_as,
+    not_kept,
+)
 from ..learners.parametric import logistic_newton
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -1411,6 +1420,15 @@ class EPFit:
         return self.nuisance_fit.nuisance
 
     @property
+    def fitted_learners(self) -> Any:
+        """The fitted fold learners under ``keep_learners=True``, else ``None``.
+
+        The nuisance fit's learners and the final learner at the chosen size, under
+        ``"all"`` (:class:`~cleverly.learners.kept.FittedLearners`).
+        """
+        return self.nuisance_fit.nuisance.fitted_learners
+
+    @property
     def config(self) -> Any:
         """The resolved settings of the nuisance fit: bounds, folds, scaling."""
         return self.nuisance_fit.config
@@ -1463,6 +1481,8 @@ class EPEstimator:
         identified_effect: Any = None,
     ) -> None:
         self.tmle_kwargs = dict(tmle_kwargs)
+        # Kept by this fit's own store; its nuisance TMLE runs as an engine of it.
+        self.keep_learners = check_keep_learners(self.tmle_kwargs.pop("keep_learners", False))
         self.effect_modification = effect_modification
         self.size = size
         self.target = target
@@ -1678,6 +1698,7 @@ class EPEstimator:
         chosen = sizes[int(np.argmin(risks))]
         return chosen, risks, tuple(seeds), tuple(dict.fromkeys(messages))
 
+    @keeps_learners
     def fit(self, data: CausalData) -> EPFit:
         """Fit the nuisances, choose or read the size, debias and fit the final stage.
 
@@ -1692,16 +1713,21 @@ class EPEstimator:
             The fit.
         """
         self.check(data)
-        outer = self._nuisances(data)
-        sizes = self.sizes(data.n)
-        risks: tuple[float, ...] = ()
-        seeds: tuple[int, ...] = ()
-        messages: tuple[str, ...] = ()
-        if self.mode == "cv":
-            chosen, risks, seeds, messages = self._cross_validate(data, outer, sizes)
-        else:
-            chosen = sizes[0]
-        curve, debiased = self._curve_at(outer, chosen)
+        with draw(None, self):
+            with engine_fit():
+                outer = self._nuisances(data)
+            sizes = self.sizes(data.n)
+            risks: tuple[float, ...] = ()
+            seeds: tuple[int, ...] = ()
+            messages: tuple[str, ...] = ()
+            if self.mode == "cv":
+                with not_kept("EP size selection"):
+                    chosen, risks, seeds, messages = self._cross_validate(data, outer, sizes)
+            else:
+                chosen = sizes[0]
+            nuisance = "ratio" if self.effect_modification.scale == "log_ratio" else "final"
+            with kept_as(nuisance=nuisance, role="final_learner"), in_sample():
+                curve, debiased = self._curve_at(outer, chosen)
         record = SieveRecord(
             mode=self.mode,
             family=repr(self.effect_modification.basis),
@@ -1853,6 +1879,8 @@ class EPEstimator:
             estimator.tmle_kwargs["random_state"] = random_state
         # A refit on other rows cannot reuse a split plan realised on these rows.
         estimator.tmle_kwargs["split_plan"] = None
+        # A refit keeps nothing: the result's learners are the reported fit's.
+        estimator.keep_learners = False
         return estimator
 
     def with_basis(self, basis: Any) -> EPEstimator:

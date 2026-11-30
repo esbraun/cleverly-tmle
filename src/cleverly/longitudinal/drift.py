@@ -1568,6 +1568,10 @@ class SurvivalDRTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
         A label for the run record.
     n_jobs : int, default=1
         Workers of the hazard learner.
+    keep_learners : bool, default=False
+        Keep each fold's fitted learner of every nuisance, in every draw, on the result as
+        ``result.fitted_learners`` (:class:`~cleverly.learners.kept.FittedLearners`).
+        Keeping changes no reported number.
     n_multiplier : int, default=10_000
         The multiplier draws of a band.  The fit builds no band (``simultaneous=True``
         raises), so this and the next two keywords change nothing.  They take the package's
@@ -1650,6 +1654,7 @@ class SurvivalDRTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
         random_state: int | None = None,
         run_id: str | None = None,
         n_jobs: int = 1,
+        keep_learners: bool = False,
         survival_model: str = "hazard",
         targeting: str = "iterative",
         simultaneous: bool = False,
@@ -1731,6 +1736,7 @@ class SurvivalDRTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
             random_state=random_state,
             run_id=run_id,
             n_jobs=n_jobs,
+            keep_learners=keep_learners,
             n_bootstrap=n_bootstrap,
             bootstrap_resampling=bootstrap_resampling,
             bootstrap_interval=bootstrap_interval,

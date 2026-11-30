@@ -151,6 +151,9 @@ def map_parallel(
     note_parallel()
     items = list(payloads)
     jobs = resolve_n_jobs(n_jobs)
+    frame = handover()
+    if frame is not None:
+        return _map_in_frame(frame, func, items, jobs, prefer, require)
     if jobs == 1 or len(items) <= 1:
         outcomes = [
             run_recorded(func, *item) if isinstance(item, tuple) else run_recorded(func, item)
@@ -171,3 +174,51 @@ def map_parallel(
         merge(records)
         values.append(value)
     return values
+
+
+def _map_in_frame(
+    frame: Frame,
+    func: Callable[..., T],
+    items: list[Any],
+    jobs: int,
+    prefer: str | None,
+    require: str | None,
+) -> list[T]:
+    """:func:`map_parallel` under a keeping frame, which each task receives as data.
+
+    No task reads the parent's context: it opens the frame it was handed over a local
+    collector, and the parent files what each task returns in task order, so the kept
+    learners do not depend on ``n_jobs`` or on the backend.
+    """
+    if jobs == 1 or len(items) <= 1:
+        outcomes = [
+            run_in_frame(frame, func, *item)
+            if isinstance(item, tuple)
+            else run_in_frame(frame, func, item)
+            for item in items
+        ]
+    else:
+        runner = Parallel(n_jobs=jobs, prefer=prefer, require=require)
+        outcomes = list(
+            runner(
+                delayed(run_in_frame)(frame, func, *item)
+                if isinstance(item, tuple)
+                else delayed(run_in_frame)(frame, func, item)
+                for item in items
+            )
+        )
+    values = []
+    for value, records, entries in outcomes:
+        merge(records)
+        merge_entries(entries)
+        values.append(value)
+    return values
+
+
+# Imported last: the learners package imports this module, and the keeping frames live there.
+from ..learners._keeping import (  # noqa: E402
+    Frame,
+    handover,
+    merge_entries,
+    run_in_frame,
+)

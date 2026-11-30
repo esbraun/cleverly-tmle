@@ -46,6 +46,7 @@ from ..data.validate import atom_block
 from ..exceptions import DataError
 from ..utils.parallel import map_parallel
 from ._fitting import fit_learner, predict_mean
+from ._keeping import held_out
 from .crossfit import Folds
 from .library import ratio_library
 from .screeners import learner_for_rows
@@ -252,13 +253,17 @@ def classifier_ratio(
     results = [np.zeros(n) for _ in requests]
     if folds.is_single:
         everyone = np.arange(n, dtype=np.int64)
-        for target, values in zip(results, ratio_at(fit_on(everyone, 0), everyone), strict=True):
+        with held_out(0, folds):
+            fitted = fit_on(everyone, 0)
+        for target, values in zip(results, ratio_at(fitted, everyone), strict=True):
             target[:] = values
         return results
 
     def run_fold(fold: int, train: IntArray, test: IntArray) -> tuple[IntArray, list[FloatArray]]:
         stacked = blocks if fold_blocks is None else fold_blocks[fold]
-        return test, ratio_at(fit_on(train, fold, stacked), test)
+        with held_out(fold, folds):
+            fitted = fit_on(train, fold, stacked)
+        return test, ratio_at(fitted, test)
 
     for test, parts in map_parallel(
         run_fold,

@@ -57,7 +57,9 @@ from ..exceptions import (
     RefusalReason,
 )
 from ..learners._fitting import Task, fit_learner, predict_mean
+from ..learners._keeping import check_keep_learners, draw, held_out, keeping, kept_as
 from ..learners.crossfit import Folds, make_folds, random_partition
+from ..learners.kept import FittedLearners
 from ..utils.memos import without_memos
 from ._working_basis import WorkingDictionary
 
@@ -1564,6 +1566,9 @@ class AdaptiveTMLEFit:
         from the bounded values and moves them by :attr:`epsilon`.
     probability_bounds : tuple of float
         The pair both probabilities were clipped to before targeting.
+    fitted_learners : FittedLearners or None, default=None
+        Each fold's fitted nuisance learners under ``keep_learners=True``
+        (:class:`~cleverly.learners.kept.FittedLearners`), else ``None``.
     """
 
     estimate: float
@@ -1584,6 +1589,7 @@ class AdaptiveTMLEFit:
     treatment_probability: FloatArray
     source_probability: FloatArray
     probability_bounds: tuple[float, float]
+    fitted_learners: FittedLearners | None = None
 
 
 @dataclass(frozen=True)
@@ -1605,9 +1611,12 @@ class _Learners:
     missingness: Learner | None
 
 
-def _fit(learner: Learner, x: FloatArray, y: FloatArray, task: Task) -> Learner:
+def _fit(
+    learner: Learner, x: FloatArray, y: FloatArray, task: Task, nuisance: str, role: str
+) -> Learner:
     target = y.astype(int) if task == "classification" else y
-    return fit_learner(learner, x, target, warn_unweighted=False)
+    with kept_as(nuisance=nuisance, role=role):
+        return fit_learner(learner, x, target, warn_unweighted=False)
 
 
 def _predict(model: Learner, x: FloatArray, task: Task) -> FloatArray:
@@ -1638,28 +1647,50 @@ def _nuisances_on(
     def with_arm(x: FloatArray, arm: FloatArray | float) -> FloatArray:
         return np.column_stack([x, np.broadcast_to(np.asarray(arm, float), (x.shape[0],))])
 
-    g_model = _fit(learners.treatment, w[train], a[train], "classification")
+    g_model = _fit(
+        learners.treatment, w[train], a[train], "classification", "g", "treatment_learner"
+    )
     raw_g = _predict(g_model, at, "classification")
     g = np.clip(raw_g, low, high)
     if controls_only:
         controls = train[a[train] == 0.0]
-        pi_model = _fit(learners.source, w[controls], s[controls], "classification")
+        pi_model = _fit(
+            learners.source, w[controls], s[controls], "classification", "pi", "source_learner"
+        )
         source0 = np.clip(_predict(pi_model, at, "classification"), low, high)
         source1 = np.ones(rows.size)
     else:
-        pi_model = _fit(learners.source, with_arm(w[train], a[train]), s[train], "classification")
+        pi_model = _fit(
+            learners.source,
+            with_arm(w[train], a[train]),
+            s[train],
+            "classification",
+            "pi",
+            "source_learner",
+        )
         source0 = np.clip(_predict(pi_model, with_arm(at, 0.0), "classification"), low, high)
         source1 = np.clip(_predict(pi_model, with_arm(at, 1.0), "classification"), low, high)
     if with_pibar:
-        bar_model = _fit(learners.source, w[train], s[train], "classification")
+        bar_model = _fit(
+            learners.source, w[train], s[train], "classification", "pibar", "source_learner"
+        )
         raw_pibar = _predict(bar_model, at, "classification")
     else:
         raw_pibar = np.full(rows.size, np.nan)
     pibar = np.clip(raw_pibar, low, high)
     own = a[rows]
     if data.observed is None:
-        theta_model = _fit(learners.outcome, w[train], data.y[train], outcome_task)
-        qt_model = _fit(learners.outcome, with_arm(w[train], a[train]), data.y[train], outcome_task)
+        theta_model = _fit(
+            learners.outcome, w[train], data.y[train], outcome_task, "theta", "outcome_learner"
+        )
+        qt_model = _fit(
+            learners.outcome,
+            with_arm(w[train], a[train]),
+            data.y[train],
+            outcome_task,
+            "qt",
+            "outcome_learner",
+        )
         theta = _predict(theta_model, at, outcome_task)
         qt = _predict(qt_model, with_arm(at, own), outcome_task)
         return Nuisances(g, theta, source0, source1, qt, pibar), raw_pibar, raw_g
@@ -1677,12 +1708,21 @@ def _nuisances_on(
             ]
         )
 
-    q_model = _fit(learners.outcome, design(w[seen], s[seen], a[seen]), data.y[seen], outcome_task)
+    q_model = _fit(
+        learners.outcome,
+        design(w[seen], s[seen], a[seen]),
+        data.y[seen],
+        outcome_task,
+        "q",
+        "outcome_learner",
+    )
     delta_model = _fit(
         learners.missingness,
         design(w[train], s[train], a[train]),
         data.observed[train].astype(float),
         "classification",
+        "delta",
+        "missingness_learner",
     )
     q = {
         (member, arm): _predict(q_model, design(at, member, arm), outcome_task)
@@ -1926,6 +1966,7 @@ def fit_adaptive_tmle(
     random_state: int = 0,
     outcome_family: Literal["gaussian", "binomial"] = "gaussian",
     covariate_names: Sequence[str] | None = None,
+    keep_learners: bool = False,
 ) -> AdaptiveTMLEFit:
     """Fit adaptive TMLE of a trial's effect with external data pooled in.
 
@@ -1983,6 +2024,10 @@ def fit_adaptive_tmle(
     covariate_names : sequence of str or None, default=None
         The names of the columns of ``covariates``, which name the working-model columns
         (``age``, ``A*age``). ``None`` names them ``x0``, ``x1``, and so on.
+    keep_learners : bool, default=False
+        Keep each fold's fitted nuisance learner on the fit, as ``fit.fitted_learners``
+        (:class:`~cleverly.learners.kept.FittedLearners`).  Keeping changes no reported
+        number.
 
     Returns
     -------
@@ -2026,10 +2071,21 @@ def fit_adaptive_tmle(
         inner_folds=inner_folds,
         random_state=random_state,
         outcome_family=outcome_family,
+        keep_learners=keep_learners,
     )
 
 
-def _fit_checked(
+def _fit_checked(checked: Any, *, keep_learners: bool = False, **settings: Any) -> AdaptiveTMLEFit:
+    """:func:`_fit_kept`, under a store of fitted learners when ``keep_learners`` is set."""
+    owner = object()
+    with keeping(owner, check_keep_learners(keep_learners)), draw(checked.split, owner) as kept:
+        fit = _fit_kept(checked, **settings)
+    if kept is None:
+        return fit
+    return replace(fit, fitted_learners=kept.learners)
+
+
+def _fit_kept(
     checked: Any,
     *,
     outcome_learner: Learner,
@@ -2073,15 +2129,16 @@ def _fit_checked(
     for v in range(split.n_folds):
         held = np.flatnonzero(assignment == v)
         train = every if split.n_folds == 1 else np.flatnonzero(assignment != v)
-        values, raw, raw_treatment = _nuisances_on(
-            data,
-            learners,
-            train,
-            held,
-            controls_only=controls_only,
-            bounds=g_bounds,
-            with_pibar=True,
-        )
+        with held_out(v, split):
+            values, raw, raw_treatment = _nuisances_on(
+                data,
+                learners,
+                train,
+                held,
+                controls_only=controls_only,
+                bounds=g_bounds,
+                with_pibar=True,
+            )
         out_of_fold.append((held, values))
         raw_pibar[held] = raw
         raw_g[held] = raw_treatment
@@ -2094,15 +2151,16 @@ def _fit_checked(
             for v in range(u + 1, split.n_folds):
                 both = np.flatnonzero((assignment == u) | (assignment == v))
                 train = np.flatnonzero((assignment != u) & (assignment != v))
-                values, _, _ = _nuisances_on(
-                    data,
-                    learners,
-                    train,
-                    both,
-                    controls_only=controls_only,
-                    bounds=g_bounds,
-                    with_pibar=True,
-                )
+                with held_out(u, split), held_out(v, split):
+                    values, _, _ = _nuisances_on(
+                        data,
+                        learners,
+                        train,
+                        both,
+                        controls_only=controls_only,
+                        bounds=g_bounds,
+                        with_pibar=True,
+                    )
                 pairs[(u, v)] = (both, values)
         for v in range(split.n_folds):
             pieces: list[tuple[IntArray, Nuisances]] = []
