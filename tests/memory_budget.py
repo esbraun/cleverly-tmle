@@ -94,14 +94,19 @@ HEAVY: dict[str, int] = {
     "tests/unit/test_method_evidence.py::TestPublishedVerdicts::"
     "test_paper_property_verdicts_are_recomputed_from_the_replication_rows"
     "[few-cluster-floor-tmle]": 2978,
-    # The arm-mean study's property rows, read whole by the artifact, verdict and gap checks.
+    # The arm-mean study's property rows, read whole by the artifact, verdict, gap, record-count
+    # and truth checks; the record-count check, at 1,306 MiB, sits close enough to the limit.
     "tests/unit/test_method_evidence.py::TestArtifacts::"
     "test_the_row_files_are_parquet_and_the_writer_reproduces_them[few-cluster-arm-means]": 2124,
     "tests/unit/test_method_evidence.py::TestPublishedVerdicts::"
     "test_paper_property_verdicts_are_recomputed_from_the_replication_rows"
     "[few-cluster-arm-means]": 2424,
     "tests/unit/test_method_evidence.py::TestPropertyFailures::"
-    "test_the_records_explain_every_gap_in_the_property_rows[few-cluster-arm-means]": 1854,
+    "test_the_records_explain_every_gap_in_the_property_rows[few-cluster-arm-means]": 1923,
+    "tests/unit/test_method_evidence.py::TestPropertyFailures::"
+    "test_each_cell_is_stamped_with_its_record_count[few-cluster-arm-means]": 1306,
+    "tests/unit/test_method_evidence.py::TestPropertyTruthsAreTheDeclaredLawsOwn::"
+    "test_each_committed_truth_is_the_declared_laws_integral[few-cluster-arm-means]": 1558,
     # The 3.2 million property rows of the study, read whole to recompute its verdicts; 1,408
     # MiB on a 4-core cloud machine, 1,551 on the CI runner.
     "tests/unit/test_method_evidence.py::TestPublishedVerdicts::"
