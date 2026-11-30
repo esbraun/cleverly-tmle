@@ -131,7 +131,9 @@ where a simulation study or an exact reference backs that test for this kind of 
 so each prints `no pass or fail` and you compare the numbers as above. The "Verdicts and evidence"
 part of [refutation operations](../technical-reference/validation-methods.md#refutation-operations)
 says which fits get a pass or fail, and [use the report in code](#use-the-report-in-code) covers
-`report.passed`.
+`report.passed`. A study ran only its own learners, but with cross-fitting it also covers yours,
+provided they predict well enough as the sample grows; no simulation checked that. A study whose
+simulated data had no missing outcomes does not cover a fit with them.
 
 ## Check against a known answer
 
