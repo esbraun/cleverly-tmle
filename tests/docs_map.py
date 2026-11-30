@@ -537,7 +537,11 @@ AREAS: tuple[Area, ...] = (
             S + "longitudinal/_prefix.py",
         ),
         (TR + "blip-projections.md", UG + "longitudinal-estimators.md"),
-        see=(TR + "structural-dynamic-effects.md", TR + "msm-projections.md"),
+        see=(
+            TR + "structural-dynamic-effects.md",
+            TR + "msm-projections.md",
+            TR + "natural-extension-verdicts.md",
+        ),
     ),
     _area(
         "continuous-time survival",

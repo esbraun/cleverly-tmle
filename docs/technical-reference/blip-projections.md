@@ -8,8 +8,8 @@ outcome of setting the node's treatment to a level instead of its reference, wit
 before the node and every later node at its reference. The estimator assumes no model for the
 blip: the coefficients are a summary of it, and the intervals do not assume that the blip is linear
 in the features. They target the summary asymptotically, under the conditions of
-[Identification](#identification), positivity among them, and the rate condition in
-[The influence curve](#the-influence-curve); no validation study has measured their coverage
+[Identification](#identification), positivity among them, and the rate conditions after and
+before the node in [The influence curve](#the-influence-curve); no validation study has measured their coverage
 yet. `StructuralNestedMean` reports the same coefficients only when its linear blip model holds.
 
 | question | estimator | what it assumes |
@@ -23,16 +23,18 @@ from cleverly.datasets import make_longitudinal
 from cleverly.learners import GLM
 from cleverly.longitudinal import blip_projection
 
-frame, _ = make_longitudinal(n=300, seed=0, censoring=False)
+frame, _ = make_longitudinal(n=300, seed=0, censoring=True)
 result = blip_projection(
     frame,
     outcome="Y",
     treatment=["A1", "A2"],
     baseline=["W1", "W2"],
     time_varying=[[], ["L2"]],
+    censoring=["C1", "C2"],
     features={2: ["L2"]},
     outcome_learner=GLM(family="binomial"),
     treatment_learner=GLM(family="binomial"),
+    pseudo_learner=GLM(family="gaussian"),
     n_folds=2,
     random_state=0,
 )
@@ -118,7 +120,9 @@ One outer split is drawn on the full panel and shared by every node. For each de
    (`cell_terms`),
    $\hat\beta_{t,a} = M_n^{-1} P_n[w^{\mathrm{obs}} w_t\varphi_t(\bar Q^{*a}_1 - \bar Q^{*r}_1)]$ with
    $M_n = P_n[w^{\mathrm{obs}} w_t\varphi_t\varphi_t^\top]$ on the sub-panel rows. The reference
-   projection $\alpha_t$ is kept in `result.reference_projection` as a point value.
+   projection $\alpha_t$ is kept in `result.reference_projection` as a point value. With
+   censoring before $t$ it is the projection weighted by $1/\hat{\bar\pi}_{t-1}$, which is
+   consistent only when the retention is right.
 
 With no censoring before $t$, $E^\ast$ is the law of the sub-panel and step 3 is the estimate.
 
@@ -135,7 +139,8 @@ nodes $1, \dots, t-1$, and a second targeting stage (stage B, in
 1. **The retention.** The censoring mechanism of each earlier node is fitted on the full panel as
    the shipped mechanism is, cross-fitted on the outer split, by `censoring_learner`. Its cumulative
    product $\hat{\bar\pi}_s$ is bounded below by the lower end of `g_bounds`. A declared or
-   tilted retention is read as declared.
+   tilted retention is read as declared. Under `markov_order` the retention model reads the
+   window, as the shipped mechanism does, so the censoring is then assumed Markov.
 2. **The stage-A weight.** Stage A projects with $\kappa = 1/\hat{\bar\pi}_{t-1}$ in the
    working model's weight, in the loss and the curve only. Its learners keep the observation
    weights, so a fold's initial fit reads no held-out censoring.
@@ -143,7 +148,9 @@ nodes $1, \dots, t-1$, and a second targeting stage (stage B, in
    $F^{(k)}$, which is regressed down through the nodes $t-1, \dots, 1$ on fold $k$'s training
    rows by `pseudo_learner` and predicted on every row; the held-out predictions are stitched
    together. Each regression reads `full_history_design(s)`, which `markov_order` does not
-   window, because $F$ may read any part of $H_t$. The components are scaled to a range padded by
+   window, because $F$ may read any part of $H_t$. Each fold scales the components by the range
+   of $F^{(k)}$ over its own training rows, so its regressions read nothing of its held-out rows.
+   The targeting scales them by one range over every fold's $F^{(k)}$ and $F_n$, padded by
    $10\delta$ of its width on each side, $\delta = 10^{-3}$, and an initial value is clipped into
    $[\delta, 1 - \delta]$ before the fluctuation.
 4. **Pooled targeting.** One logistic fluctuation per earlier node, stacked over the components
@@ -203,20 +210,32 @@ the Theorem 3 rate condition of Díaz, Williams, Hoffman and Schenck (2023) that
 [conditions row (aw)](natural-extension-verdicts.md#the-conditions-each-part-inherits) records,
 together with the identification conditions above. No linearity of the blip is needed.
 
+With censoring before $t$ the remainder has two more terms, each a product of two errors. The
+pre-node remainder multiplies the retention error by the error of the stage-B regressions,
+$E[(\bar\pi_0/\hat{\bar\pi} - 1)(R_0 - \hat R)]$ summed over the earlier nodes. The cross term
+multiplies it by the error of stage A,
+$E^\ast[(\bar\pi_{0,t-1}/\hat{\bar\pi}_{t-1} - 1)\,w_t\varphi_t(\gamma_t - \hat\gamma_t)]$. The
+intervals need both to be $o_P(n^{-1/2})$ as well; test B11 checks the closed form of both on an
+exact law. A correctly specified parametric retention does not excuse a stage-B library whose
+limit misses the regressions: the pre-node remainder is then of order $n^{-1/2}$, and the curve
+omits the estimation term of $\hat\pi$ that it carries. `markov_order` windows the retention
+model, which is then assumed Markov, but not the stage-B regressions.
+
 ## Refusals
 
 [Blip projections](scope-and-refusals.md#blip-projections) lists every refusal with its reason.
 A nonlinear link, a continuous dose at or after the first declared node, and a feature measured
 at or after the node are refused because they change the estimand or break its identification.
-Survival and competing-risk outcomes, repeated outcomes, `horizons=` and `eliminate=` are refused as `implementation_gap` until the later parts of
+Survival and competing-risk outcomes, repeated outcomes, `horizons=` and `eliminate=` are
+refused as `implementation_gap` until the later parts of
 [X99](../roadmap.md#x99-history-dependent-treatment-effects-by-targeted-estimation) ship.
 
 ## Assessment
 
 | operation | status |
 | --- | --- |
-| `diagnostics.support()` | each node fit's longitudinal support report, the smallest cumulative probability of each cell and, after censoring before the node, the smallest $\hat{\bar\pi}_{t-1}$ |
-| `diagnostics.nuisance_models()` | each node fit's nuisance report; `result.nuisance_report()` adds each pre-node stage's clipped shares and regressed components |
+| `diagnostics.support()` | each node fit's longitudinal support report, the smallest cumulative probability of each cell and, after censoring before the node, the smallest $\hat{\bar\pi}_{t-1}$, which warns at the `g_bounds` floor |
+| `diagnostics.nuisance_models()` | each node fit's nuisance report, and each pre-node stage's retention and stage-B Super Learners, which warn on a failed candidate or a risk that is not finite; `result.nuisance_report()` adds the clipped shares and the regressed components |
 | `diagnostics.score_equations()` | every stacked score of every node fit, stage A and stage B, against the fit's `tol` |
 | `diagnostics.corrections()` | not applicable: no point-treatment correction system |
 | `diagnostics.truncation_curve(bounds)` | refits every node at each cumulative bound on the fit's own split and seed; `result.truncation_report(bounds)` returns the same rows as a frame |
@@ -248,13 +267,14 @@ library.
 | node 1 equals the shipped `LTMLE(msm=)` fit, estimate and curve (B9) | `tests/unit/test_blip_projection_exact.py` |
 | on a law whose blips are linear, every node equals `StructuralNestedMean`; on one whose blips are not, the two differ at every node by the projection less the enumerated g-estimation limit, which at the last node is the projection with weight $g(1-g)$ (B10) | the same |
 | one right nuisance after the node is exact (B11, post-node part) | the same |
+| with the retention, the stage-B regressions and stage A all wrong, the error equals the closed-form pre-node and cross remainders and falls by four when every error halves; at a nonzero stage-B fluctuation the curve has mean zero, and read off the untargeted values it does not (B11, M1 controls) | `tests/unit/test_blip_projection_prefix.py` |
 | with censoring before the node: every coefficient equals the projection over $E^\ast$ and the curve its Gateaux derivative; dropping the pre-node curve, the retention one node early and the complete-case projection each fail (B1, B2, M9-M11 on law Q) | `tests/unit/test_blip_projection_prefix.py` |
 | with no censoring before the node, stage B reduces to the sample mean and the shipped curve (B8) | the same |
 | a wrong retention or wrong stage-B regressions alone are exact; with both wrong the error is the pre-node remainder and halves at the rate its product predicts; the unpadded clip breaks the first branch (B11, pre-node branches) | the same |
 | the $\kappa$-weighted stage A is exact under a wrong initial fit and fails without $\kappa$ (M14); stage B weighted one node early fails (M15) | the same |
-| under observation weights the curve is the derivative, and the post-node part scaled to the sub-panel fails (B18, M13) | the same |
+| under observation weights the curve is the derivative, and the post-node part scaled to the sub-panel or read with its renormalised weights fails (B18, M13) | the same |
 | under `markov_order` the unwindowed stage B is exact, and a windowed one fails at the right retention and misses under a wrong one (B19, M16) | the same |
-| the pre-node fold fits read no row of their own fold, $\kappa$ in the learners or regressions from the targeted values break that, and the pooled pre-node score is solved where fold-local targeting leaves it unsolved (B13, stage B, M18, M19) | `tests/unit/test_blip_projection_stack.py` |
+| the pre-node fold fits read no row of their own fold, under probability weights with GLMs and under uniform weights with a lasso, whose fit a scale read off the held-out rows would move; $\kappa$ in the learners or regressions from the targeted values break that, and the pooled pre-node score is solved where fold-local targeting leaves it unsolved (B13, stage B, M18, M19) | `tests/unit/test_blip_projection_stack.py` |
 | the joint covariance, the shared split, the fold purity of each node's first-node fits, observation weights and clusters (B12-B14) | `tests/unit/test_blip_projection_stack.py` |
 | the sub-panel's field rules, its encoding and its renumbered mechanisms (B15) | `tests/unit/test_blip_subpanel.py` |
 | every refusal, before any learner (B16) | `tests/unit/test_blip_projection_refusals.py` |

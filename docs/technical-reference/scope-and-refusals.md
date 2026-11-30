@@ -896,7 +896,8 @@ refusal raise before any learner.
 
 [Blip projections](blip-projections.md) states the estimand. `BlipProjection` raises
 `CapabilityError` with the reason shown. `tests/unit/test_blip_projection_refusals.py` pins
-these refusals and shows that every one but the last fires before any learner.
+these refusals and shows that every one fires before any learner but two: the pinned cell and
+the singular pre-node estimate of $M_t$, which are found after the node's fits start.
 
 | request | reason | why |
 | --- | --- | --- |
@@ -909,7 +910,7 @@ these refusals and shows that every one but the last fires before any learner.
 | a malformed `nodes=` or `reference=` entry, a reference level the node does not hold, or a `reference=` key for a node before the first declared node | `invalid_declaration` | a node before the first declared one is history, held as observed, and has no reference |
 | two levels of a node whose printed names coincide | `invalid_declaration` | each cell is named by its level's printed name |
 | `weights=` without `weights_kind="known"`, `weights_kind=` without `weights=`, or a negative or non-finite weight | `invalid_declaration` | the projection weight must be a known function of the history |
-| $M_t$ singular on the rows at $t$ | `invalid_declaration` | the shipped rank check, naming the node |
+| $M_t$ singular on the rows at $t$, or its pre-node estimate singular under censoring before $t$ | `invalid_declaration` | the shipped rank check, naming the node; the pre-node estimate is checked after its stage runs |
 | a survival, competing-risk or repeated outcome, `horizons=`, `eliminate=` | `implementation_gap` (X99) | the horizon blocks and the at-risk projection are not built yet |
 | a cell whose followers all hold one outcome value | `invalid_declaration` | the shipped pooled-fluctuation refusal, raised inside the node's pass and naming the node |
 
