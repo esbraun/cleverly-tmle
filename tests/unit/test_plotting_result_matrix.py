@@ -602,6 +602,8 @@ _MTP_EXPECTED: dict[str, dict[str, str]] = {
 }
 
 #: The plots of a two-phase or case-control fit (X7), which the two design families share.
+#: Both sweep fits pass explicit single-fit learners in every slot, the design learners
+#: included, so no nuisance model holds learner risks.
 _DESIGN_EXPECTED: dict[str, str] = {
     "forest": "draws",
     "curve": "draws",
@@ -609,7 +611,7 @@ _DESIGN_EXPECTED: dict[str, str] = {
     "overlap": "draws",
     "weights": "CapabilityError: weights() draws the cumulative inverse-probability",
     "balance": "draws",
-    "learners": "draws",
+    "learners": "ValueError: no nuisance model here was",
     "calibration": "draws",
     "repeats": "ValueError: this fit has one cross-fitting",
     "bootstrap": "ValueError: this fit holds no bootstrap",
@@ -641,11 +643,7 @@ _TUNED_EXPECTED: dict[str, dict[str, str]] = {
 #: names, or the refusal's class and first five words.
 EXPECTED: dict[str, dict[str, str]] = {
     "point_tmle_two_phase": _DESIGN_EXPECTED,
-    # In sample with no design learner, so no nuisance model holds learner risks.
-    "point_tmle_case_control": {
-        **_DESIGN_EXPECTED,
-        "learners": "ValueError: no nuisance model here was",
-    },
+    "point_tmle_case_control": _DESIGN_EXPECTED,
     "point_tmle_floor_mixed": {
         "forest": "draws",
         "curve": "draws",

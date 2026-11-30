@@ -462,8 +462,7 @@ def check_refits(namespace: dict[str, Any]) -> None:
         assert abs(tests["random_common_cause"].statistic) < 0.05
         # "spread about as the standard error predicts ... 20 refits leave wide room".
         assert 0.7 < tests["subset"].statistic < 1.4
-        # "The study behind these checks fitted a time-to-event outcome ..., with out-of-fold
-        # predictions".
+        # "The placebo's study fitted a time-to-event outcome ..., with out-of-fold predictions".
         assert "out-of-fold predictions in 5 folds" in tests["placebo"].evidence
         assert "a survival outcome" in tests["placebo"].evidence
     # "The first program differs in its in-sample fit, its four checks and its learner; the team

@@ -1045,7 +1045,9 @@ _LONGITUDINAL_CELLS: Final[dict[str, tuple[str, str, str, tuple[str, ...], str, 
 }
 
 #: The readings each instrument calibrates: rule, size reading, power readings, refit count,
-#: plan section, and the defect its power cell injects.
+#: plan section, and the defect its power cell injects. The study also registered ``subset``;
+#: its rows were withdrawn because a valid SDR pipeline on another law inside the same scope
+#: was rejected at 0.127 against the study law's 0.045 (X130 plan 2.2).
 _LONGITUDINAL_READINGS: Final[dict[str, tuple[str, str, tuple[str, ...], int, str, str]]] = {
     "placebo": (
         "t",
@@ -1054,14 +1056,6 @@ _LONGITUDINAL_READINGS: Final[dict[str, tuple[str, str, tuple[str, ...], int, st
         20,
         "5.1.3",
         "a stale-row placebo that keeps a declared share of recorded treatments",
-    ),
-    "subset": (
-        "rho",
-        "subset",
-        ("subset_half_se", "subset_double_se"),
-        20,
-        "5.3",
-        "a reported standard error halved and doubled",
     ),
     "negative_control_outcome": (
         "z",
@@ -1212,15 +1206,17 @@ _POINT_CELLS: Final[
     ),
 }
 
-#: The readings of each SP cell, as the study declares them.
+#: The readings of each SP cell that license a verdict. The study also registered ``subset``
+#: on T1, T2 and D1; its rows were withdrawn because the rate measured on another law inside
+#: the same scope was 0.14 (X130 plan 2.2), so a point subset test is a reading.
 _POINT_CELL_READINGS: Final[dict[str, tuple[str, ...]]] = {
-    "T1": ("placebo", "subset", "negative_control_outcome"),
-    "T2": ("placebo", "subset", "negative_control_outcome"),
+    "T1": ("placebo", "negative_control_outcome"),
+    "T2": ("placebo", "negative_control_outcome"),
     # T3's placebo cells back T2's placebo row: without the learner axis the two rows would
     # cover the same fits (X129 PR 4), and T2's event floor is the higher one.
     "T3": (),
     "C1": ("placebo",),
-    "D1": ("placebo", "subset", "negative_control_outcome"),
+    "D1": ("placebo", "negative_control_outcome"),
     "D2": ("placebo",),
 }
 
@@ -1249,14 +1245,6 @@ _POINT_READINGS: Final[dict[str, tuple[str, str, tuple[str, ...], int, str, str]
         20,
         "5.1.1",
         "a stale-row placebo that keeps a declared share of recorded treatments",
-    ),
-    "subset": (
-        "rho",
-        "subset",
-        ("subset_half_se", "subset_double_se"),
-        20,
-        "5.3",
-        "a reported standard error halved and doubled",
     ),
     "negative_control_outcome": (
         "z",

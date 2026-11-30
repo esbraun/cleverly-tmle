@@ -119,18 +119,25 @@ def _cells() -> dict[str, CalibrationCell]:
     return cells
 
 
+#: Readings the study registered whose rows were withdrawn: a pilot on another law inside the
+#: same scope measured the subset test's false-reject rate at 0.14 (X130 plan 2.2), so a point
+#: subset test is a reading.
+WITHDRAWN = frozenset({"subset"})
+
+
 def test_the_study_registers_one_row_per_size_reading() -> None:
     expected = {
         (INSTRUMENTS[reading], name)
         for name, cell in study.CELLS.items()
         for reading in cell.readings
+        if INSTRUMENTS[reading] not in WITHDRAWN
         # T3's placebo cells read the T2 placebo row, since without learner pins the two cells
         # license the same fits (X129 PR 4).
-        if (name, reading) != ("T3", "placebo")
+        and (name, reading) != ("T3", "placebo")
     }
     found = {(row.instrument, row.study[1].split("/")[1].split("__")[0]) for row in _rows()}
     assert found == expected
-    assert len(_rows()) == 11
+    assert len(_rows()) == 8
 
 
 def test_the_negative_control_floors_are_the_recomputed_counts() -> None:
@@ -198,9 +205,9 @@ def test_a_placebo_row_widened_to_the_band_draw_fails_containment() -> None:
         scope=replace(placebo.scope, placebo_draws=frozenset({"permute", "band_permute"})),
     )
     assert check_scope_containment(widened, _cells())
-    subset = next(row for row in _rows() if row.instrument == "subset")
-    assert subset.scope.placebo_draws is None
-    marked = replace(subset, scope=replace(subset.scope, placebo_draws=frozenset({"permute"})))
+    control = next(row for row in _rows() if row.instrument == "negative_control_outcome")
+    assert control.scope.placebo_draws is None
+    marked = replace(control, scope=replace(control.scope, placebo_draws=frozenset({"permute"})))
     assert check_scope_containment(marked, _cells())
 
 
@@ -217,3 +224,24 @@ def test_a_covered_fit_gets_a_verdict_and_a_smaller_one_does_not() -> None:
     # T2's configuration at the calibrated n prints a verdict. Below n_min it is descriptive.
     assert _t2_placebo(2000) is not None
     assert _t2_placebo(1500) is None
+
+
+def test_a_point_subset_test_is_a_reading_inside_the_old_scope() -> None:
+    # T1's configuration at the calibrated n once printed a subset verdict. The rows were
+    # withdrawn (X130 plan 2.2), so the record prints rho and its p-value and says why it gives
+    # no verdict. The placebo on the same fit keeps its verdict, so the scope still covers it.
+    frame = study.draw_law("gaussian", 2000, seed=7)
+    result = study.fit_cell("T1", frame, seed=8)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        report = refute(result, tests=("subset", "placebo"), n_replicates=20, random_state=11)
+    subset = report["subset"]
+    assert subset.passed is None
+    assert subset.statistic is not None and np.isfinite(subset.statistic)
+    assert subset.statistic_pvalue is not None
+    assert (
+        subset.withheld
+        == "the subset test is a reading on this fit and gives no verdict (pilots on other laws)"
+    )
+    assert "0.14 over 1,200 data sets" in subset.scope_sentence
+    assert report["placebo"].passed is not None

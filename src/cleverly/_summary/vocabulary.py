@@ -1597,7 +1597,7 @@ T3_MODEL_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "result.diagnostics.support()."
         ),
         "calibration_finding": (
-            "The {model}'s out-of-fold predictions are {direction} than the observed rates "
+            "The {model}'s out-of-fold predictions are {direction} than the observed {observed} "
             "(calibration slope {slope}, {level} interval {low} to {high}{extra}).{noise} "
             "Review the learner before you change the model."
         ),
@@ -1659,6 +1659,11 @@ CALIBRATION_OUT_OF_FOLD: Final = (
     "The calibration slope refits the out-of-fold predictions by logistic regression with "
     "one intercept per fold; {one} means the predictions are as spread as the outcomes."
 )
+CALIBRATION_OUT_OF_FOLD_REGRESSION: Final = (
+    "The outcome regression's calibration slope refits the outcome on its out-of-fold "
+    "predictions by least squares with one intercept per fold; {one} means the predictions "
+    "are as spread as the conditional means."
+)
 CALIBRATION_RULE: Final = (
     "A finding needs the {level} interval to lie above {zero} and exclude {one}, a "
     "Bonferroni level over {tested} tested {models}."
@@ -1707,7 +1712,13 @@ PROBABILITY_COLUMNS: Final[Mapping[str, str]] = MappingProxyType(
     }
 )
 REGRESSION_COLUMNS: Final[Mapping[str, str]] = MappingProxyType(
-    {"r2": "R2", "mse": "MSE", "regression_slope": "regression slope"}
+    {
+        "r2": "R2",
+        "mse": "MSE",
+        "regression_slope": "regression slope",
+        "calibration_slope": "calib. slope",
+        "calibration_slope_se": "slope SE",
+    }
 )
 LEARNER_TABLE: Final = "Super learner weights"
 SPREAD_TABLE: Final = "Spread between splits"
@@ -5338,6 +5349,38 @@ DOSE_RESPONSE_ASSUMPTIONS: Final[tuple[str, ...]] = (
     "had some chance of every dose near each declared dose inside the declared range",
 )
 HEADER_LABELS = HEADER_LABELS | {DOSE_RANGE, DOSE_KERNEL, DOSE_COUNT, DOSE_BANDWIDTHS}
+
+# ------------------------------------------------------------------ learner checks (X130)
+
+LEARNER_TITLE: Final = "Learner checks"
+LEARNER_TABLE_TITLE: Final = "Checks"
+LEARNER_CHECK_NAMES: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "calibration": "calibration",
+        "overfit_gap": "overfit gap",
+        "drift": "training-size drift",
+        "swaps": "learner swaps",
+        "subsample": "subsample ladder",
+    }
+)
+#: The scope sentence every learner assessment prints.
+LEARNER_SCOPE: Final = (
+    "You chose the learners behind this estimate and own their validation. These checks are "
+    "tools for it: each reports what it measured and what it cannot show, and none of them "
+    "shows that a learner is adequate."
+)
+LEARNER_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
+    {
+        "learner_calibration": "note",
+        "learner_overfit_gap": "note",
+        "learner_drift": "note",
+        "learner_swaps": "note",
+        "learner_subsample": "note",
+        "learner_scope": "note",
+    }
+)
+NOTE_CODES = MappingProxyType({**NOTE_CODES, **LEARNER_NOTE_CODES})
+HEADER_LABELS = HEADER_LABELS | {"Estimand", "Estimate", "Standard error", "Refits"}
 
 # ----------------------------------------------------------------- mediation effects (X5)
 
