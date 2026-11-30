@@ -128,13 +128,15 @@ def test_drtmle_keeps_its_declared_bounds(monkeypatch):
 
 
 def test_the_differential_reads_a_declared_subset_of_whole_groups():
-    assert properties.__name__ in differential.SYNTHETIC_MODULES
+    # Registered: the bindings are searched on the committed declared subset, by slug.
+    assert properties.__name__ not in differential.SYNTHETIC_MODULES
+    assert study.STUDY.slug in differential.SUBJECTS
     assert properties.DIFFERENTIAL_BUDGET == 200
     cells = properties.differential_cells()
     for group in properties.PROPERTY_GROUPS[floor.FAMILY]:
         assert len({f"{floor.FAMILY}/{cell}" in cells for cell in group}) == 1, group
     bound = differential.read_bindings()
-    assert (bound["subject"] == properties.__name__).any()
+    assert (bound["subject"] == study.STUDY.slug).any()
 
 
 # ------------------------------------------------------------------------------------ pilot
