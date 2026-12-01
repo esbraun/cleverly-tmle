@@ -1,4 +1,4 @@
-"""The declared design of study ``blip-projection`` (X99 plan rev 6.4, section 5).
+"""The declared design of study ``blip-projection`` (X99 plan rev 6.6, section 5).
 
 Three parts.  The laws: every truth the plan quotes, recomputed by enumeration or quadrature
 (:mod:`tests.studies.blip_projection_laws`).  The cells: each fit the declaration runs, fitted

@@ -1,6 +1,13 @@
-r"""Declared evidence for :class:`~cleverly.longitudinal.BlipProjection` (X99, plan rev 6.4, 5).
+r"""Declared evidence for :class:`~cleverly.longitudinal.BlipProjection` (X99, plan rev 6.6, 5).
 
-**Status: declared, not run.**  This module declares every scene and cell of plan section 5.3,
+**Status: declared 2026-12-01, not run.**  The declaration commit follows the pilot path of
+plan 5.4, read over all 37 gated rows: no step-3 leg is confirmed and neither step-4 stop fires
+(``tests/studies/blip_projection_pilot/declaration-reading/``), and N-sl's paired oracle
+diagnostic reads as N-sl does (``blip_projection_pilot/nsl-cloud/oracle.csv``).  Two design
+changes were made before it, each read on pilots and never on the ``property`` stream: P-is is
+a reporting cell (:data:`REPORTING_CALIBRATION`), and the size rule declares Q-cf and V-cf at
+:data:`N_LARGE`.  From here no margin, sample size, replicate count, law, learner, fold count or
+seed moves.  This module declares every scene and cell of plan section 5.3,
 the fit each cell runs and the reading of each row; :mod:`tests.studies.blip_projection_properties`
 writes the rows, reads the verdicts and runs the pilots, and
 ``tests/canonical/blip_projection/regenerate.py`` is the declared run.  The study joins

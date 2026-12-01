@@ -1,4 +1,4 @@
-"""Regenerate ``blip-projection`` (X99, plan rev 6.4, 5) under the declared run form.
+"""Regenerate ``blip-projection`` (X99, plan rev 6.6, 5) under the declared run form.
 
 A declared run passes ``--output`` (an empty scratch directory outside the repository) and
 optionally ``--jobs``, ``--fresh``, ``--shard i/k`` and ``--merge D1 ... Dk``, and nothing

@@ -1,4 +1,4 @@
-r"""Property rows, verdicts and pilots of ``blip-projection`` (X99, plan rev 6.4, 5.3-5.5).
+r"""Property rows, verdicts and pilots of ``blip-projection`` (X99, plan rev 6.6, 5.3-5.5).
 
 The tables :data:`~tests.studies.blip_projection.SCENES` and
 :data:`~tests.studies.blip_projection.READERS` are the one list of what a stream draws, what it

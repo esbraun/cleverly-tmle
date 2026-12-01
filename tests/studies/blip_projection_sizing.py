@@ -15,7 +15,7 @@ stops on the delta-method influence of :math:`\hat r` (:func:`stop_rule`), simul
 by :func:`dispersion_step`.  ``tests/unit/test_blip_projection_design.py`` recomputes every
 number the plan quotes from these functions.
 
-Ported from ``rows/X99/design_numbers.py`` (plan rev 6.3, unchanged at 6.4); nothing here reads :mod:`cleverly`.
+Ported from ``rows/X99/design_numbers.py`` (plan rev 6.3, unchanged at 6.6); nothing here reads :mod:`cleverly`.
 """
 
 from __future__ import annotations
