@@ -363,12 +363,16 @@ bootstrap SE is 0.985 to 1.030 times the mean Wald SE, and the percentile interv
 declared bound of 32. The study also reports the six first-quartile targets, as the registered
 `continuous-survival` study does.
 
-`continuous-survival-bootstrap-cross-fitted`
-(`tests/studies/continuous_survival_bootstrap_cross_fitted.py`) reports the cross-fitted fit on all
-18 targets at 1,000 fits and gates nothing. It is still running on a local machine
-([roadmap X6](../roadmap.md#x6-continuous-time-survival-and-competing-risks)). Neither study sets a
-label alone: the in-sample label waits on the reading of the theorem's conditions, and the
-cross-fitted label on a theorem.
+The registered record [continuous-time survival full-refit bootstrap,
+cross-fitted](method-evidence/continuous-survival-bootstrap-cross-fitted.md)
+(`tests/studies/continuous_survival_bootstrap_cross_fitted.py`) reports the default cross-fitted
+fit on all 18 targets, the first quartile included, at 1,000 fits and gates nothing. On 998 fits
+the percentile interval covers 0.927 to 0.960 with SE ratio 0.965 to 1.046, and every row meets
+the primary rule as a reading. The SE half of the calibration rule is not powered at 1,000 fits,
+and both the percentile and Wald intervals mildly undercover the risks of cause 2. Two fits were
+lost to the 1% failure rule, inside the published bound of 10. Neither study sets a label alone:
+the in-sample label waits on the reading of the theorem's conditions, and the cross-fitted label
+on a theorem.
 `tests/unit/test_continuous_survival_bootstrap.py` checks the shared folds of a unit's copies
 against a witness of more than 1,000 shared training copies, that a replicate equals the fit
 refitted on its resample and plan, the 1% boundary and the refusal's text, and the percentile and
@@ -813,7 +817,9 @@ order moves the curve off the Gateaux derivative.
 
 The registered study [continuous-time survival full-refit
 bootstrap](method-evidence/continuous-survival-bootstrap.md) gates the in-sample fit's percentile
-interval at n = 1,000 with 500 refits, and its 12 rows pass. The percentile, BCa and band still
+interval at n = 1,000 with 500 refits, and its 12 rows pass; the [cross-fitted
+record](method-evidence/continuous-survival-bootstrap-cross-fitted.md) reports the default fit's
+interval with no verdict. The percentile, BCa and band still
 read experimental, for the reasons given in [The full-refit bootstrap](#the-full-refit-bootstrap):
 the in-sample label waits on a first-hand reading of the bootstrap delta method's conditions, the
 cross-fitted fit has no theorem, and no study measures the band.
