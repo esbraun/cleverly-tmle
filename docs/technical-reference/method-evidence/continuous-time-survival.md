@@ -7,8 +7,8 @@ baseline treatment, and the difference between the arms, at the median and upper
 observed event times. [Continuous-time survival and competing risks](../continuous-time-survival.md) states the
 estimator, its path and its stopping rule.
 
-No maintained package implements this construction, so the study's verdicts rest on exact truths
-and on repeated-sampling properties. R `concrete` 1.0.5, archived, implements an earlier form that
+No maintained package implements this construction, so no canonical implementation is compared:
+the study's verdicts rest on exact truths and on repeated-sampling properties. R `concrete` 1.0.5, archived, implements an earlier form that
 tilts only each unit's received arm. A [comparator phase](#the-concrete-comparator-phase) pairs it
 with `cleverly` on the same draws and gates nothing in the study's grid.
 
