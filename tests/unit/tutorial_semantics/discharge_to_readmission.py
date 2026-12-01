@@ -465,18 +465,19 @@ def check_refits(namespace: dict[str, Any]) -> None:
         # "The placebo's study fitted a time-to-event outcome ..., with out-of-fold predictions".
         assert "out-of-fold predictions in 5 folds" in tests["placebo"].evidence
         assert "a survival outcome" in tests["placebo"].evidence
-    # "The first program differs in its in-sample fit, its four checks and its learner; the team
-    # program in its end-of-study outcome, its learner and its 100 teams."
+    # "The first program differs in its in-sample fit and its four checks; the team program in its
+    # end-of-study outcome and its 100 teams."  No row pins a learner (X129).
     first, team = (
         {test.name: test for test in report.tests}["placebo"].evidence.split(
             "Where this fit differs"
         )[1]
         for report in reports.values()
     )
-    for phrase in ("no out-of-fold predictions", "4 time points", "a learner outside"):
+    for phrase in ("no out-of-fold predictions", "4 time points"):
         assert phrase in first
-    for phrase in ("another kind of outcome (binary)", "a learner outside", "100 clusters"):
+    for phrase in ("another kind of outcome (binary)", "100 clusters"):
         assert phrase in team
+    assert "learner" not in first + team
 
     generated = namespace["generated_tests"]
     assert list(generated) == ["dummy_outcome", "simulated_outcome"]

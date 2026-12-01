@@ -435,11 +435,8 @@ def check_refits(namespace: dict[str, Any]) -> None:
     # of a standard error": the refits keep the folds, and a typical refit moves 0.25 to 0.4 SE.
     assert np.std(shift, ddof=1) > 0.2008
     assert 0.25 < float(np.sqrt(np.mean(shift**2))) < 0.4
-    # "the placebo's study uses other outcomes and models with 20 refits"
-    assert (
-        "This fit differs on replicate count 5 and learner HistGradientBoostingRegressor"
-        in tests["placebo"].scope_sentence
-    )
+    # "the placebo's study used 20 refits where this check runs 5": no row pins a learner (X129).
+    assert tests["placebo"].scope_sentence.endswith("This fit differs on replicate count 5.")
     # Subset: "rho is 0.9358, near 1".  The reference is the sampling SD of a 2100-of-3000
     # subsample, so it scales the reported SE by sqrt((n/m - 1) n/(n - 1)).
     scatter = float(np.std(tests["subset"].values, ddof=1))
