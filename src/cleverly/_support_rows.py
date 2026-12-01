@@ -31,6 +31,7 @@ from ._support import (
     density_learner_signature,
 )
 from .learners.glm import GLM
+from .riesz._refusals import DIRECT_POLICY_CONDITION, DIRECT_SUPPORT_CONDITION
 
 #: The regularized booster density that ``point-shift-learned-density`` measured cross-fitted
 #: (X121 b2), without its seed. Its row covers these settings on 40 core bins and no others.
@@ -4249,6 +4250,91 @@ def _x35_known_score_rows() -> tuple[SupportRow, ...]:
     )
 
 
+# --------------------------------------------------------------------------- R1: riesz_tmle
+
+#: The options of a ``riesz_tmle`` key with the direct representer on the default dictionary and
+#: tuning under the default covariate submodel (R1 plan 6.4).
+_DIRECT_RIESZ: Final[Mapping[str, Any]] = {
+    "representer": "direct",
+    "submodel": "covariate",
+    "dictionary": "sieve",
+    "tuning": "theorem",
+}
+
+
+def _riesz_direct_rows() -> tuple[SupportRow, ...]:
+    """The direct representer's supported point rows (R1 plan 6.4): ``RZ01`` to ``RZ03``.
+
+    Each covers an unweighted, unclustered, cross-fitted fit with one fold draw, the default
+    covariate submodel, and the direct representer on the default dictionary and tuning. The
+    condition text opens with the X129 label text: supported means the estimator and this
+    configuration passed a registered study, the interval assumes nuisance fits that meet the
+    rate and product condition, and no learner is certified. An analytic fit takes its shipped
+    twin's row instead (:func:`cleverly._support.classify`). The regimen fits of
+    ``riesz-regimen`` have no row: a longitudinal key does not name the representer, its
+    dictionary or its tuning, so a row would cover fits the study did not measure.
+    """
+    common: dict[str, Any] = {
+        "engine": ("riesz_tmle",),
+        "splitting": ("stacked",),
+        "options": _DIRECT_RIESZ,
+    }
+    return (
+        point_row(
+            "RZ01",
+            ["riesz-point", "riesz-direct", "riesz-weak-overlap"],
+            families=("P1", "P2"),
+            cells=[
+                "riesz-point:union_bias/D-both_ate_n2000",
+                "riesz-point:interval_calibration/D-both_ate_n2000__declared",
+                "riesz-point:interval_calibration/D-both_rr_n2000__declared",
+                "riesz-point:paired_separation/D-Qwrong_ate_n2000",
+                "riesz-direct:interval_calibration/dl_point__D-sieve_ate_n4000__declared",
+                "riesz-direct:interval_calibration/dl_na__D-sieve_ate_n4000__declared",
+                "riesz-direct:root_n_and_efficiency/dl_point__D-sieve_ate_n1000",
+                "riesz-direct:root_n_rate/dl_point__reported_se",
+                "riesz-direct:representer_level/dl_na__D-sieve_arm1_n4000",
+                "riesz-weak-overlap:coverage_floor/direct_moderate",
+                "riesz-weak-overlap:diagnostic_response/direct_severe",
+            ],
+            limits=[DIRECT_SUPPORT_CONDITION],
+            **common,
+        ),
+        point_row(
+            "RZ02",
+            ["riesz-direct"],
+            families=("P1",),
+            missing=("outcome",),
+            cells=[
+                "interval_calibration/dl_mar__D-sieve_ate_n4000__declared",
+                "root_n_and_efficiency/dl_mar__D-sieve_ate_n1000",
+                "root_n_and_efficiency/dl_mar__D-sieve_ate_n2000",
+                "root_n_and_efficiency/dl_mar__D-sieve_ate_n4000",
+                "root_n_rate/dl_mar__reported_se",
+            ],
+            limits=[DIRECT_SUPPORT_CONDITION],
+            **common,
+        ),
+        point_row(
+            "RZ03",
+            ["riesz-direct"],
+            families=("P7",),
+            outcome=BOUNDED,
+            treatment=("continuous",),
+            cells=[
+                "interval_calibration/dl_mtp__D-sieve_smooth_n4000__declared",
+                "ladder_bias/dl_mtp__D-sieve_smooth_n1000",
+                "ladder_bias/dl_mtp__D-sieve_smooth_n2000",
+                "ladder_bias/dl_mtp__D-sieve_smooth_n4000",
+            ],
+            limits=[DIRECT_SUPPORT_CONDITION, DIRECT_POLICY_CONDITION],
+            engine=("riesz_tmle",),
+            splitting=("stacked",),
+            options={**_DIRECT_RIESZ, "policy_form": "single_covering_piece"},
+        ),
+    )
+
+
 POINT_ROWS: Final[tuple[SupportRow, ...]] = _with_shortfalls(
     (
         *_t_rows(),
@@ -4265,6 +4351,7 @@ POINT_ROWS: Final[tuple[SupportRow, ...]] = _with_shortfalls(
         *_x76_adjustment_rows(),
         *_known_sample_weights_point_rows(),
         *_x35_known_score_rows(),
+        *_riesz_direct_rows(),
     )
 )
 
@@ -7458,14 +7545,13 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "cleverly.exposure_ranking.exposure_ranking_support, not a support row, records the "
         "configurations the study licenses."
     ),
-    # R1: the direct representer's supported rows cite all four Riesz studies (plan 6.4), so
-    # these three leave this list, and the rows land, when ``riesz-direct`` is registered.
-    **dict.fromkeys(
-        ("riesz-point", "riesz-regimen", "riesz-weak-overlap"),
-        "It is one of the four studies the riesz_tmle support rows will cite, and passed every "
-        "gated cell. The direct representer's rows also need riesz-direct, which has not "
-        "been registered, so no row cites it yet and every riesz_tmle configuration without "
-        "a shipped twin reads experimental.",
+    "riesz-regimen": (
+        "It measures RieszLTMLE regimen means with the analytic and the direct representer, "
+        "and passed every gated cell. A longitudinal support key does not name the "
+        "representer, its dictionary or its tuning, so a row for the direct regimen fit would "
+        "also cover an analytic fit under the covariate submodel and a direct fit on another "
+        "dictionary, which the study did not license. The study licenses no row until the "
+        "longitudinal key names them, and a regimen fit off its LTMLE twin reads experimental."
     ),
 }
 
