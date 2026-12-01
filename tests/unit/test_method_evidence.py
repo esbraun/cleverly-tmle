@@ -2984,15 +2984,20 @@ class TestNegativeControls:
             # study's interval-calibration twins; the pricing twins' SE ratio is published and
             # gated nowhere, as the declaration states (Fix-5 plan 6.0).
             pytest.skip("the truth rows declare the union-model SE screen")
-        baseline = independent_performance_tests(cell, record=_cheap(study), n_jobs=1).set_index(
+        # A reported scenario passes by declaration, so the control reads its legs in gated
+        # form: the question is whether the verdict could see a regression.  A record whose
+        # every scenario is reported (``continuous-survival-bootstrap-cross-fitted``) would
+        # otherwise accept any corruption.
+        record = dataclasses.replace(_cheap(study), reported_scenarios=frozenset())
+        baseline = independent_performance_tests(cell, record=record, n_jobs=1).set_index(
             "implementation"
         )
         for implementation in study.implementations:
             mutated = cell.copy()
             mutations[label](mutated, mutated["implementation"] == implementation)
-            verdicts = independent_performance_tests(
-                mutated, record=_cheap(study), n_jobs=1
-            ).set_index("implementation")
+            verdicts = independent_performance_tests(mutated, record=record, n_jobs=1).set_index(
+                "implementation"
+            )
             assert not bool(verdicts.loc[implementation, "passed"]), (
                 f"a corrupted {label} for {implementation} was accepted"
             )

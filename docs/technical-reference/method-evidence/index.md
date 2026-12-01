@@ -24,6 +24,7 @@ studies declare neither, so each has a page and no grid row:
 - [collaborative TMLE of a risk curve](survival-ctmle.md): no property cell and no comparator in its record; published under the `reporting` policy.
 - [continuous-time survival switched variance](continuous-survival-variance.md): no property cell and no comparator in its record; published under the `gated` policy; the reason is recorded in `GATED_OFF_GRID` in `tests/unit/test_method_evidence.py`.
 - [continuous-time survival full-refit bootstrap](continuous-survival-bootstrap.md): no property cell and no comparator in its record; published under the `gated` policy; the reason is recorded in `GATED_OFF_GRID` in `tests/unit/test_method_evidence.py`.
+- [continuous-time survival full-refit bootstrap, cross-fitted](continuous-survival-bootstrap-cross-fitted.md): no property cell and no comparator in its record; published under the `reporting` policy.
 - [continuous-time longitudinal TMLE](continuous-time-longitudinal.md): no property cell and no comparator in its record; published under the `gated` policy; the reason is recorded in `GATED_OFF_GRID` in `tests/unit/test_method_evidence.py`.
 - [Adaptive TMLE with external data](adaptive-tmle-trial.md): no property cell and no comparator in its record; published under the `gated` policy; the reason is recorded in `GATED_OFF_GRID` in `tests/unit/test_method_evidence.py`.
 - [Adaptive TMLE under selective enrollment](adaptive-tmle-selective.md): no property cell and no comparator in its record; published under the `gated` policy; the reason is recorded in `GATED_OFF_GRID` in `tests/unit/test_method_evidence.py`.
@@ -245,6 +246,7 @@ structural-nested-mean
 :maxdepth: 1
 
 continuous-survival-bootstrap
+continuous-survival-bootstrap-cross-fitted
 continuous-survival-causes
 continuous-survival-functionals
 continuous-survival-variance

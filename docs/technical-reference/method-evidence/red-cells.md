@@ -660,6 +660,7 @@ row. A move to `gated` is a separate registry decision.
 | [Projection methods (DR-TMLE, per-arm C-TMLE)](projection-methods.md) | 22 | 0 |
 | [learner-assessment readings](learner-assessment-point.md) | 5 | 0 |
 | [collaborative TMLE of a risk curve](survival-ctmle.md) | 14 | 0 |
+| [continuous-time survival full-refit bootstrap, cross-fitted](continuous-survival-bootstrap-cross-fitted.md) | 18 | 0 |
 | [Stopping rules on point TMLE](option-stopping-point.md) | 32 | 0 |
 | [treatment-mechanism covariates on point TMLE](option-treatment-adjustment.md) | 12 | 0 |
 | [per-arm outcome regressions on point TMLE](option-outcome-by-arm.md) | 17 | 0 |

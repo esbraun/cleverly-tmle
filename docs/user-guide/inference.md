@@ -519,7 +519,9 @@ gives both reasons. A [simulation
 study](../technical-reference/method-evidence/continuous-survival-bootstrap.md) of fits without
 cross-fitting, on one simulated population of 1,000 patients with two events, found the
 percentile interval covering 94% to 95% of the time, as often as the usual interval of the same
-fits. The label waits on the theory, not on more simulation.
+fits. A [second study](../technical-reference/method-evidence/continuous-survival-bootstrap-cross-fitted.md)
+of the default cross-fitted fits on the same population found it covering 93% to 96% of the time,
+close to the usual interval. The label waits on the theory, not on more simulation.
 
 :::{dropdown} Details: which bootstrap fits a study covers
 For the discrete-time fits of the earlier sections, the registered study covers an in-sample,
