@@ -2,7 +2,7 @@
 
 This release makes nuisance learners the analyst's own: you bring any scikit-learn-compatible
 estimator and own its validation, and support labels no longer certify learners. It adds
-experimental checks for those learners, `MediationTMLE`, two-phase and case-control designs for
+checks for those learners, `MediationTMLE`, two-phase and case-control designs for
 the point TMLE, learned regimens at more than two nodes, and per-estimate few-cluster floors.
 
 ## Upgrade notes
@@ -72,12 +72,14 @@ the point TMLE, learned regimens at more than two nodes, and per-estimate few-cl
   `ParametricGFormula`, `SurvivalCTMLE` and `SurvivalDRTMLE`, and through
   `Runtime(keep_learners=True)`. ([#943](https://github.com/esbraun/cleverly-tmle/pull/943),
   [#953](https://github.com/esbraun/cleverly-tmle/pull/953))
-- Experimental: `result.diagnostics.learners()` checks the learners of a point-treatment `TMLE`,
+- `result.diagnostics.learners()` checks the learners of a point-treatment `TMLE`,
   `CTMLE` or `DRTMLE` fit: outcome calibration, the overfit gap, training-size drift and learner
   swaps, with the subsample ladder under `checks=("subsample",)`. Each check reports what it
   measured and what it cannot show; none declares a learner adequate. `refute(subset_fraction=)`
-  runs the subsample ladder as a reading. The study that measures how these checks read is not
-  registered yet, so the tools are experimental and their output may change in a later release.
+  runs the subsample ladder as a reading. The registered `learner-assessment-point` study confirms,
+  on one law at n = 1,000, that the drift and the ladder compute what they claim. Neither is a test
+  of a learner: the ladder rejects often on pipelines that work, so a rejection alone does not
+  show that a learner fails.
   ([#950](https://github.com/esbraun/cleverly-tmle/pull/950))
 - `UngroupedResamplingWarning` fires when a fit passes unit or cluster codes and a part of the
   learner resamples internally (a `cv` parameter, a search, an early-stopping split, or a Super

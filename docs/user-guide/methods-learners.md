@@ -465,8 +465,10 @@ says so beside the method, as information. It is not a rule the label applies to
 
 ### Run the learner checks
 
-The learner checks are experimental: the study that measures how they read on pipelines that
-are and are not good enough is still running, so their output may change in a later release.
+The learner checks are readings, not tests. A simulation study confirms that they compute what
+they claim, but the subsample ladder often rejects pipelines that work, so a rejection alone does
+not show that a learner fails
+([the study](../technical-reference/method-evidence/learner-assessment-point.md)).
 
 `result.diagnostics.learners()` reads your learners through their effect on the estimate. It
 runs on a point-treatment TMLE fit of a yes-or-no or categorical treatment, collaborative and
