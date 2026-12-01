@@ -1136,9 +1136,10 @@ def measured(row: Any) -> str:
     return f"SE ratio {_interval(row.se_ratio_ci_lower, row.se_ratio_ci_upper)}"
 
 
-#: The R1 ``riesz_tmle`` families (``riesz-point``, ``riesz-regimen``, ``riesz-weak-overlap``)
-#: whose endpoints no other family prints. Their ``interval_calibration`` and ``reported`` rows
-#: are recognised by the control-variate ratio only those studies publish.
+#: The R1 ``riesz_tmle`` families (``riesz-point``, ``riesz-direct``, ``riesz-regimen``,
+#: ``riesz-weak-overlap``) whose endpoints no other family prints. Their
+#: ``interval_calibration``, ``reported`` and ``root_n_and_efficiency`` rows are recognised by
+#: the control-variate ratio only those studies publish.
 _RIESZ_FAMILIES = frozenset(
     {
         "union_bias",
@@ -1150,6 +1151,10 @@ _RIESZ_FAMILIES = frozenset(
         "direct_analytic_se",
         "unsolved_fits",
         "diagnostic_response",
+        "ladder_bias",
+        "outcome_limit",
+        "representer_level",
+        "representer_rate",
     }
 )
 
@@ -1158,7 +1163,8 @@ def _riesz_measured(row: Any, family: str) -> str | None:
     """The endpoint of an R1 ``riesz_tmle`` cell, or ``None`` for any other study's row."""
     cv_ratio = getattr(row, "cv_ratio", float("nan"))
     if family not in _RIESZ_FAMILIES and not (
-        family in {"interval_calibration", "reported"} and pd.notna(cv_ratio)
+        family in {"interval_calibration", "reported", "root_n_and_efficiency"}
+        and pd.notna(cv_ratio)
     ):
         return None
 
@@ -1172,6 +1178,19 @@ def _riesz_measured(row: Any, family: str) -> str | None:
         )
     if family == "coverage_floor":
         return coverage()
+    if family in {"ladder_bias", "root_n_and_efficiency"}:
+        # ``riesz-direct``: the bias interval gates; the control-variate ratio is the n trend.
+        return (
+            f"bias {_interval(row.bias_ci_lower, row.bias_ci_upper)}, "
+            f"margin {render(float(row.bias_margin))}, control-variate SE ratio "
+            f"{render(float(row.cv_ratio))}"
+        )
+    if family == "outcome_limit":
+        return f"mean statistic {render(float(row.mean))} SDs"
+    if family == "representer_level":
+        return f"mean error {render(float(row.mean))}, 99% upper bound {render(float(row.upper))}"
+    if family == "representer_rate":
+        return f"slope {render(float(row.slope))}"
     if family == "interval_calibration":
         # The verdict reads the control-variate leg (R1 plan 5.1); the empirical ratio is
         # printed beside it.

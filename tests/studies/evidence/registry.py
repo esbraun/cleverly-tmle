@@ -838,6 +838,7 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.refuter_calibration_point import STUDY as REFUTER_CALIBRATION_POINT
     from tests.studies.refuter_sampled import STUDY as REFUTER_SAMPLED
     from tests.studies.repeated_crossfit import STUDY as REPEATED_CROSSFIT_TMLE
+    from tests.studies.riesz_direct import STUDY as RIESZ_DIRECT
     from tests.studies.riesz_point import STUDY as RIESZ_POINT
     from tests.studies.riesz_regimen import STUDY as RIESZ_REGIMEN
     from tests.studies.riesz_weak_overlap import STUDY as RIESZ_WEAK_OVERLAP
@@ -1001,6 +1002,7 @@ def registered() -> tuple[StudyRecord, ...]:
         ADAPTIVE_TMLE_TRIAL,
         ADAPTIVE_TMLE_SELECTIVE,
         RIESZ_POINT,
+        RIESZ_DIRECT,
         RIESZ_REGIMEN,
         RIESZ_WEAK_OVERLAP,
         KNOWN_MECHANISM,

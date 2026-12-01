@@ -840,6 +840,29 @@ class TestPublishedVerdicts:
                 f"{row.property}/{row.cell} publishes passed={row.passed} against its own endpoints"
             )
 
+    def test_the_riesz_representer_level_rows_read_their_own_endpoints(
+        self, study: StudyRecord
+    ) -> None:
+        """R1 ``riesz-direct``: each ``representer_level`` row's verdict is its own.
+
+        The statistic is the mean relative representer error plus ``2.576 sd / sqrt(R)``. A
+        positive passes when it falls below the declared threshold, and the additive-dictionary
+        control when it reaches the threshold.
+        """
+        published = property_verdicts.read_property_table(study)
+        level = published.loc[published["property"] == "representer_level"]
+        if level.empty:
+            pytest.skip("study publishes no representer-level row")
+        from tests.studies.riesz_direct import LEVEL_THRESHOLD
+
+        for row in level.itertuples():
+            below = row.upper < LEVEL_THRESHOLD
+            expected = below if row.role == "positive" else not below
+            assert bool(row.passed) is bool(expected), (
+                f"representer_level/{row.cell} publishes passed={row.passed} against its own "
+                "statistic"
+            )
+
     def test_the_bias_and_coverage_intervals_are_the_rows_own(
         self, study: StudyRecord, rows: pd.DataFrame
     ) -> None:
@@ -2175,9 +2198,10 @@ def _alternatives_hold(frame: pd.DataFrame) -> bool:
 BIAS_GATED_PROPERTIES = frozenset(
     {
         # R1 ``riesz_tmle`` union-model bias: a positive inside the margin, a both-wrong control
-        # wholly outside it.
+        # wholly outside it. ``riesz-direct``'s ``ladder_bias`` holds positives only.
         "union_bias",
         "regimen_bias",
+        "ladder_bias",
         "categorical_probability_necessity",
         "mechanism_requirement",
         "cap_necessity",

@@ -143,6 +143,7 @@ adaptive-tmle-trial
 :caption: Riesz-representer TMLE
 :maxdepth: 1
 
+riesz-direct
 riesz-point
 riesz-regimen
 riesz-weak-overlap
