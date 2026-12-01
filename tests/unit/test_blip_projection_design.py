@@ -925,7 +925,10 @@ def test_p_is_is_a_reporting_cell_with_its_reason() -> None:
     assert len(gated) == sizing.SE_ROWS - 5
 
 
-def test_the_study_is_declared_and_not_registered() -> None:
-    assert study.STUDY.slug not in {record.slug for record in registered()}
+def test_the_study_is_registered_with_its_ladder() -> None:
+    from tests.studies import blip_projection_ladder as ladder
+
+    slugs = {record.slug for record in registered()}
+    assert {study.STUDY.slug, ladder.STUDY.slug} <= slugs
     assert study.STUDY.margins.standardized_bias == 0.10
     assert study.STUDY.reference is None

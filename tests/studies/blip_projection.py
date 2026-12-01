@@ -1326,8 +1326,9 @@ def scene_truths(scene: str) -> dict[str, float]:
 
 
 def reader_truth(reader: Reader) -> float:
-    """The truth of one row; a joint Wald row reads its statistic against zero."""
-    if reader.kind == "wald":
+    """The truth of one row; a joint Wald row reads its statistic against zero, and a paired
+    row the difference of two fits on one draw against zero."""
+    if reader.kind in ("wald", "paired"):
         return 0.0
     return float(scene_truths(reader.scene)[reader.truth_of or reader.keys[0]])
 
