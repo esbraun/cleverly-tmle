@@ -8,8 +8,9 @@ runs at the plan's 1,000 replicates rather than the in-sample record's 3,200, an
 reading of it can gate anything, now or after a run:
 
 * the one cell, ``b2_cross_fitted``, is a reported scenario of a ``reporting`` record, its failure
-  bound is published but gates nothing (``reported_bounds_gate=False``), and
-  :func:`calibration` gives none of its rows a verdict;
+  bound is published but gates nothing (``reported_bounds_gate=False``),
+  :func:`calibration` gives none of its rows a verdict, and the record has no
+  ``scientific_failures`` hook;
 * no theorem covers a bootstrap of a cross-fitted fit with a selected library, and Cai and van der
   Laan (2020) warn against it, so no reading moves the cross-fitted label.
 
@@ -152,12 +153,6 @@ def extra_artifacts(rows: pd.DataFrame) -> dict[str, pd.DataFrame]:
         CALIBRATION_FILE: calibration(rows),
         READINGS_FILE: gated.targeting_readings(rows),
     }
-
-
-def scientific_failures(artifacts: Mapping[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
-    """No reading of this record is gated."""
-    del artifacts
-    return {}
 
 
 def account_failures(
