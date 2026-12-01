@@ -287,33 +287,58 @@ def draw_and_fit(*, replicates: int, n: int, n_jobs: int = STUDY_JOBS) -> replic
 # ---- one data set of each property family -----------------------------------------------------
 
 
-def ladder_set(pipeline: str, index: int, stream: str = DECLARED) -> dict[str, Any]:
-    """Cell 2 on one data set: ``rho`` and the test at each rung, and the scaled top rung."""
+def property_sample(
+    family: str, pipeline: str, index: int, n: int = N, stream: str = DECLARED
+) -> pd.DataFrame:
+    """The data set of one property key, drawn apart from its fit (the loop's ``draw=``)."""
+    return laws.draw_law(LAW, n, sample_seed(family, pipeline, index, n, stream))
+
+
+def ladder_set(
+    pipeline: str, index: int, stream: str = DECLARED, *, frame: pd.DataFrame | None = None
+) -> dict[str, Any]:
+    """Cell 2 on one data set: ``rho`` and the test at each rung, and the scaled top rung.
+
+    ``frame`` is the key's :func:`property_sample`, when the caller drew it already.
+    """
     configure()
     seed = sample_seed(LADDER_FAMILY, pipeline, index, stream=stream)
-    return cells.subsample_sample(LAW, pipeline, N, seed)
+    return cells.subsample_sample(LAW, pipeline, N, seed, frame=frame)
 
 
-def drift_set(family: str, pipeline: str, index: int, stream: str = DECLARED) -> dict[str, Any]:
+def drift_set(
+    family: str,
+    pipeline: str,
+    index: int,
+    stream: str = DECLARED,
+    *,
+    frame: pd.DataFrame | None = None,
+) -> dict[str, Any]:
     """The drift tool on one data set of cell 3 or of a tuning set, with the base fit."""
     configure()
     seed = sample_seed(family, pipeline, index, stream=stream)
     tool = tool_seed(family, pipeline, index, stream)
-    return cells.drift_sample(LAW, pipeline, N, seed, tool_seed=tool)
+    return cells.drift_sample(LAW, pipeline, N, seed, tool_seed=tool, frame=frame)
 
 
-def study_set(pipeline: str, index: int, stream: str = DECLARED) -> dict[str, Any]:
+def study_set(
+    pipeline: str, index: int, stream: str = DECLARED, *, frame: pd.DataFrame | None = None
+) -> dict[str, Any]:
     """The study code's own ``Delta(1/2)`` on one tuning data set."""
     configure()
     seed = sample_seed(TUNING_FAMILY, pipeline, index, stream=stream)
-    return cells.study_delta(LAW, pipeline, N, seed, share_seeds(pipeline, index, stream))
+    return cells.study_delta(
+        LAW, pipeline, N, seed, share_seeds(pipeline, index, stream), frame=frame
+    )
 
 
-def status_draw(n: int, index: int, stream: str = DECLARED) -> dict[str, float]:
+def status_draw(
+    n: int, index: int, stream: str = DECLARED, *, frame: pd.DataFrame | None = None
+) -> dict[str, float]:
     """One draw of P-slow's direct simulation at ``n``."""
     configure()
     seed = sample_seed(STATUS_FAMILY, "P-slow", index, n, stream)
-    return cells.direct_sample(LAW, "P-slow", n, seed)
+    return cells.direct_sample(LAW, "P-slow", n, seed, frame=frame)
 
 
 def flagged(delta: float, halfwidth: float, tau: float = DRIFT_TAU) -> bool:
@@ -338,6 +363,7 @@ __all__ = [
     "drift_set",
     "flagged",
     "ladder_set",
+    "property_sample",
     "status_draw",
     "study_set",
 ]
