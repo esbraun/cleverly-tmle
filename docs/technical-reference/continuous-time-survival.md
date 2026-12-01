@@ -366,7 +366,8 @@ cross-fitted](method-evidence/continuous-survival-bootstrap-cross-fitted.md)
 (`tests/studies/continuous_survival_bootstrap_cross_fitted.py`) reports the default cross-fitted
 fit on all 18 targets, the first quartile included, at 1,000 fits and gates nothing. On 998 fits
 the percentile interval covers 0.927 to 0.960 with SE ratio 0.965 to 1.046, and every row meets
-the primary rule as a reading; the calibration rule is not powered at 1,000 fits. Two fits were
+the primary rule as a reading. The SE half of the calibration rule is not powered at 1,000 fits,
+and both the percentile and Wald intervals mildly undercover the risks of cause 2. Two fits were
 lost to the 1% failure rule, inside the published bound of 10. Neither study sets a label alone:
 the in-sample label waits on the reading of the theorem's conditions, and the cross-fitted label
 on a theorem.

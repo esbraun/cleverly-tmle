@@ -78,14 +78,16 @@ cause 1 at $t = 0.46$. Each interval below is a 99% interval (`calibration.csv`)
 | shrunk-SE control | below the band on 15 of 18 rows: SE ratios 0.820 to 0.889, upper ends 0.875 to 0.944 |
 
 At 1,000 fits the 99% interval of an SE ratio is about 0.12 wide, against a band 0.14 wide, so a
-row meets the calibration rule only when its SE ratio lies within about 0.01 of 1. The rule was
-sized at 3,200 fits for the in-sample study, and this record reads it at the plan's 1,000; its
-misses here measure the record's size, not a fault of the interval. The point readings show no
-systematic narrowing of the kind Cai and van der Laan (2020) warn of on this law: the SE ratio
-straddles 1, and on every row the percentile interval's coverage is within 0.02 of the Wald
-interval's on the same fits (a mean of 0.946 against 0.943).
-The five coverage misses of the percentile interval are all risks of cause 2, the rarer cause,
-and the Wald interval misses on three of those five targets too.
+row meets the SE half of the calibration rule only when its SE ratio lies within about 0.01 of 1.
+An exactly calibrated interval would meet the whole rule on about 6 of 18 rows at this size, so
+the 13 SE-ratio misses measure the record's size; the in-sample study sized the rule at 3,200
+fits. The coverage half is a reading: an exactly calibrated interval would put about 2 rows' lower
+limits below 0.92, and 5 fall there. All five are risks of cause 2, the rarer cause, whose mean
+coverage is 0.942 against 0.949 for cause 1, and the Wald interval of the same fits misses the
+coverage band on 7 rows, three of them among these five. So cause 2 is mildly undercovered by
+both intervals. The point readings show no systematic narrowing of the kind Cai and van der Laan
+(2020) warn of on this law: the SE ratio straddles 1, and on every row the percentile interval's
+coverage is within 0.02 of the Wald interval's on the same fits (a mean of 0.946 against 0.943).
 
 ### The jump bound in the refits
 
@@ -98,8 +100,8 @@ of the 998 fits, a mean of 1.62 refits per fit of 500, and in no original fit
 Two fits of 1,000 were lost, both to the failure rule: replicate 171 had 6 of its 500 refits
 fail and replicate 543 had 7, above the 1% at which the fit withholds every bootstrap interval.
 The study records a withheld bootstrap as a lost fit (`failures.csv`). A loss of 2 is inside the
-declared bound of 1%, 10 fits, and every row meets the primary rule with the lost fits imputed at
-their worst case (`failure-accounting.csv`). The bound is published and gates nothing.
+declared bound of 1%, 10 fits (`failure-accounting.csv`). The bound is published and gates
+nothing.
 
 ## What the result does not set
 
@@ -144,7 +146,7 @@ from the committed results and checked at the precision printed.
 | limit | what it means for use |
 | --- | --- |
 | one law | the base law at n = 1,000, two causes and a binary treatment |
-| reported only | no reading gates anything, and the calibration rule is not powered at 1,000 fits |
+| reported only | no reading gates anything, and the SE half of the calibration rule is not powered at 1,000 fits |
 | 500 refits per fit | fewer refits add Monte Carlo noise to each interval's limits |
 | the label stays experimental | no theorem covers a bootstrap of a cross-fitted fit with a selected library |
 | the studentized band | no study measures it |
