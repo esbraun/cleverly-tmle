@@ -94,8 +94,10 @@ def _row(
     }
 
 
-def _ladder_rows(pipeline: str, index: int, requested: int, stream: str) -> list[dict[str, Any]]:
-    sample = study.ladder_set(pipeline, index, stream)
+def _ladder_rows(
+    pipeline: str, index: int, requested: int, stream: str, frame: pd.DataFrame
+) -> list[dict[str, Any]]:
+    sample = study.ladder_set(pipeline, index, stream, frame=frame)
     rows = []
     for name, fraction in study.RUNGS.items():
         rung = sample["rungs"][f"{fraction:g}"]
@@ -130,8 +132,10 @@ def _ladder_rows(pipeline: str, index: int, requested: int, stream: str) -> list
     return rows
 
 
-def _drift_rows(pipeline: str, index: int, requested: int, stream: str) -> list[dict[str, Any]]:
-    sample = study.drift_set(DRIFT_FAMILY, pipeline, index, stream)
+def _drift_rows(
+    pipeline: str, index: int, requested: int, stream: str, frame: pd.DataFrame
+) -> list[dict[str, Any]]:
+    sample = study.drift_set(DRIFT_FAMILY, pipeline, index, stream, frame=frame)
     delta, half = sample["values"]["delta_0.5"], sample["values"]["halfwidth_0.5"]
     counted = study.DRIFT_SHIPS_AS == "flag" and pipeline in ("P-slow", "P-ok")
     rows = [
@@ -179,9 +183,11 @@ def _drift_rows(pipeline: str, index: int, requested: int, stream: str) -> list[
     return rows
 
 
-def _tuning_rows(pipeline: str, index: int, requested: int, stream: str) -> list[dict[str, Any]]:
-    tool = study.drift_set(TUNING_FAMILY, pipeline, index, stream)
-    own = study.study_set(pipeline, index, stream)
+def _tuning_rows(
+    pipeline: str, index: int, requested: int, stream: str, frame: pd.DataFrame
+) -> list[dict[str, Any]]:
+    tool = study.drift_set(TUNING_FAMILY, pipeline, index, stream, frame=frame)
+    own = study.study_set(pipeline, index, stream, frame=frame)
     delta, half = tool["values"]["delta_0.5"], tool["values"]["halfwidth_0.5"]
     return [
         _row(
@@ -209,8 +215,10 @@ def _tuning_rows(pipeline: str, index: int, requested: int, stream: str) -> list
     ]
 
 
-def _status_rows(n: int, index: int, requested: int, stream: str) -> list[dict[str, Any]]:
-    draw = study.status_draw(n, index, stream)
+def _status_rows(
+    n: int, index: int, requested: int, stream: str, frame: pd.DataFrame
+) -> list[dict[str, Any]]:
+    draw = study.status_draw(n, index, stream, frame=frame)
     return [
         _row(
             STATUS_FAMILY,
@@ -227,19 +235,22 @@ def _status_rows(n: int, index: int, requested: int, stream: str) -> list[dict[s
     ]
 
 
-def _fit(key: tuple[Any, ...]) -> list[dict[str, Any]]:
+def _draw(key: tuple[Any, ...]) -> pd.DataFrame:
+    """A key's data set, drawn outside the fit so that a draw error stops the run (F5)."""
+    if key[0] == STATUS_FAMILY:
+        return study.property_sample(STATUS_FAMILY, "P-slow", key[3], key[2], key[5])
+    return study.property_sample(key[0], key[1], key[2], stream=key[4])
+
+
+def _fit_key(key: tuple[Any, ...], frame: pd.DataFrame) -> list[dict[str, Any]]:
     family = key[0]
     if family == LADDER_FAMILY:
-        return _ladder_rows(key[1], key[2], key[3], key[4])
+        return _ladder_rows(key[1], key[2], key[3], key[4], frame)
     if family == DRIFT_FAMILY:
-        return _drift_rows(key[1], key[2], key[3], key[4])
+        return _drift_rows(key[1], key[2], key[3], key[4], frame)
     if family == TUNING_FAMILY:
-        return _tuning_rows(key[1], key[2], key[3], key[4])
-    return _status_rows(key[2], key[3], key[4], key[5])
-
-
-def _fit_key(key: tuple[Any, ...], drawn: Any) -> list[dict[str, Any]]:
-    return _fit(key)
+        return _tuning_rows(key[1], key[2], key[3], key[4], frame)
+    return _status_rows(key[2], key[3], key[4], key[5], frame)
 
 
 def _cells_of(key: tuple[Any, ...]) -> list[str]:
@@ -301,6 +312,7 @@ def generate_property_rows(
     outcomes = fit_properties(
         payloads(scale, stream),
         _fit_key,
+        draw=_draw,
         cells_of=_cells_of,
         cell_of=_cell_of,
         replicate_of=_replicate_of,
