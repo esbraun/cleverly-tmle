@@ -1,0 +1,2 @@
+scene,replicates,rows,max_abs_standardized_bias,min_se_ratio,max_se_ratio,min_coverage,joint_coverage,plug_in,plug_in_with_joint,below_extend,confirmed_legs
+n_sl,2000,6,0.04118492520106772,0.9761215995047168,1.0304840642615252,0.943,0.9455,0.7023444162623262,0.7023352013460178,True,0

@@ -1,0 +1,23 @@
+                property                  cell scene         kind  replicates  declared_replicates  coverage  coverage_ci_lower  coverage_ci_upper  coverage_confirmed  se_ratio  standardized_bias  standardized_bias_se bias_confirmed     c_hat  se_ratio_delta_se ratio_confirmed  designed_pass
+0   interval_calibration  a1_1_intercept__n_sl  n_sl  calibration         133                 4400  0.947368           0.876020           0.984448               False  0.975660           0.107129              0.086711          False  0.544521           0.064227           False            NaN
+1   interval_calibration         a1_1_w2__n_sl  n_sl  calibration         133                 4400  0.954887           0.886476           0.988291               False  0.993205          -0.021043              0.086711          False  0.428877           0.057000           False            NaN
+2   interval_calibration         a2_1_a1__n_sl  n_sl  calibration         133                 4400  0.977444           0.919902           0.997444               False  1.110324          -0.083417              0.086711          False  0.589544           0.066829           False            NaN
+3   interval_calibration  a2_1_intercept__n_sl  n_sl  calibration         133                 4400  0.932331           0.855782           0.976004               False  1.049115           0.013200              0.086711          False  0.750904           0.075422           False            NaN
+4   interval_calibration         a2_1_l2__n_sl  n_sl  calibration         133                 4400  0.977444           0.919902           0.997444               False  1.132803           0.019886              0.086711          False  0.564352           0.065385           False            NaN
+5  simultaneous_coverage      n_sl__joint_wald  n_sl        joint         133                 4400  0.962406           0.897219           0.991805               False       NaN                NaN                   NaN            NaN       NaN                NaN             NaN            NaN
+  scene  replicates  rows  max_abs_standardized_bias  min_se_ratio  max_se_ratio  min_coverage  joint_coverage       plug_in  plug_in_with_joint  below_extend  confirmed_legs
+0  n_sl         133     6                   0.107129       0.97566      1.132803      0.932331        0.962406  1.789120e-26        1.789108e-26          True               0
+{
+ "rows": 5,
+ "of": 37,
+ "paired_replicates": 133,
+ "c_hat": 0.5756396319045712,
+ "c_hat_lower": 0.36661568792705174,
+ "max_c_j": 0.7509042058198663,
+ "pooled_stop": false,
+ "row_stop": false,
+ "partial": true,
+ "family_pass": {
+  "calibration_and_joint": 1.789107632664435e-26
+ }
+}
