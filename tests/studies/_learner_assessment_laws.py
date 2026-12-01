@@ -347,10 +347,21 @@ def fit(
 
 
 def direct_row(
-    law: str, pipeline: str, n: int, seed: int, *, slope: float | None = None
+    law: str,
+    pipeline: str,
+    n: int,
+    seed: int,
+    *,
+    slope: float | None = None,
+    frame: pd.DataFrame | None = None,
 ) -> dict[str, float]:
-    """One direct-simulation draw: the fit's estimate and reported SE on a fresh sample."""
-    result = fit(law, pipeline, draw_law(law, n, seed, slope=slope), seed)
+    """One direct-simulation draw: the fit's estimate and reported SE on a fresh sample.
+
+    ``frame`` is the sample ``draw_law(law, n, seed, slope=slope)`` returns, when the caller
+    drew it already.
+    """
+    sample = draw_law(law, n, seed, slope=slope) if frame is None else frame
+    result = fit(law, pipeline, sample, seed)
     estimate = result["ate"]
     return {"psi": float(estimate.psi), "se": float(estimate.std_error)}
 
