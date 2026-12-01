@@ -80,7 +80,8 @@ the point TMLE, learned regimens at more than two nodes, and per-estimate few-cl
   on one law at n = 1,000, that the drift and the ladder compute what they claim. Neither is a test
   of a learner: the ladder rejects often on pipelines that work, so a rejection alone does not
   show that a learner fails.
-  ([#950](https://github.com/esbraun/cleverly-tmle/pull/950))
+  ([#950](https://github.com/esbraun/cleverly-tmle/pull/950),
+  [#964](https://github.com/esbraun/cleverly-tmle/pull/964))
 - `UngroupedResamplingWarning` fires when a fit passes unit or cluster codes and a part of the
   learner resamples internally (a `cv` parameter, a search, an early-stopping split, or a Super
   Learner's own folds) without receiving them.
