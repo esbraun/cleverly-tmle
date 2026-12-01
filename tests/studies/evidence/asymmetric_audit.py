@@ -203,6 +203,7 @@ CURRENT: dict[str, str] = {
     "refuter-calibration-longitudinal": "regenerated under the shipped intervals (Fix-7 part D)",
     "refuter-calibration-point": "regenerated under the shipped intervals (Fix-7 part D)",
     # R1: each row reads the ``riesz_tmle`` estimate's reported interval at its run.
+    "riesz-direct": "run under the shipped intervals (R1 declared run at 20e63ff9)",
     "riesz-point": "run under the shipped intervals (R1 declared run at 1c9b0202)",
     "riesz-regimen": "run under the shipped intervals (R1 declared run at a6f56b3a)",
     "riesz-weak-overlap": "run under the shipped intervals (R1 declared run at 8a03c449)",

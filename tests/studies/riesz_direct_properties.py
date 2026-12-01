@@ -400,11 +400,39 @@ PROPERTY_RULES: Final = (
     level_rule(),
 )
 
+#: The property differential's declared size (``docs/development/method-benchmarking.md``, "The
+#: property differential"): each cell capped at this many replicates, on
+#: :func:`differential_cells` only. Result-neutral: the study reads none of it.
+DIFFERENTIAL_BUDGET: Final[int] = 800
+
+
+def differential_cells() -> frozenset[str]:
+    """The ``family/cell`` names the differential reads: every gated group, one reported cell.
+
+    The summary reads every ladder cell (the shared rate rows and the representer slopes), the
+    five calibration cells, and R-additive's DL-na cell at n = 4,000 (the level control); the
+    other reported cells feed no verdict and are left out.
+    """
+    return frozenset(
+        {
+            *(
+                f"{family}/{name}"
+                for family, names in PROPERTY_CELLS.items()
+                if family != "reported"
+                for name in names
+            ),
+            f"reported/{study.cell('dl_na', 'R-additive', 'ate', study.CALIBRATION_N)}",
+        }
+    )
+
+
 __all__ = [
+    "DIFFERENTIAL_BUDGET",
     "FAILURE_BOUND",
     "PROPERTY_RULES",
     "PROPERTY_WITNESS",
     "REPLICATES",
+    "differential_cells",
     "generate_property_rows",
     "summarize_properties",
 ]
