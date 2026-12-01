@@ -304,6 +304,7 @@ weights and complete covariates. The end-of-study rows cover nodes 1 and 2 of th
 the same with a three-level node 2, and three nodes with complete data. The pre-node rows cover
 censoring before a declared node over three nodes, and over two on a law with continuous
 covariates. The last row covers a survival outcome.
+
 The key has engine `blip_tmle` and the family flag `blip_projection`; the family also holds the
 outcome kind, the missingness axis records an `eliminate=` fit, and the options record the
 declared nodes, whether a feature reads a time-varying covariate, and whether a unit is censored

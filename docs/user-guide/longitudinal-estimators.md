@@ -258,7 +258,9 @@ At each declared node $t$ it takes the effect of setting the node's treatment to
 of its reference, with earlier treatments as observed and later treatments at their reference.
 That effect can depend on the whole history. The estimator reports the best weighted linear
 summary of it in the features you declare, a weighted least-squares fit of the effect on the
-features. The intervals do not assume that the effect is linear in the features. They target
+features.
+
+The intervals do not assume that the effect is linear in the features. They target
 that summary asymptotically, under the identification, positivity and rate conditions of
 [the influence curve](../technical-reference/blip-projections.md#the-influence-curve). A
 [validation study](../technical-reference/method-evidence/blip-projection.md) measured that
@@ -309,7 +311,9 @@ after it, chosen with `horizons=`; on a survival or competing-risk outcome the s
 the units still event-free at the node. `eliminate=` prevents a competing cause, as `LTMLE`
 reads it. Censoring before a declared node is handled by a second targeting stage over the earlier nodes:
 `censoring_learner` fits the chance of staying in the study there, and `pseudo_learner` the
-regressions of the projection's terms. A cross-fitted fit of a yes/no outcome at the end of
+regressions of the projection's terms.
+
+A cross-fitted fit of a yes/no outcome at the end of
 study, with censoring after or before the node, or of a survival outcome, reads `supported` when
 it matches a setting the validation study checked; the study needed 16,000 rows for the intervals
 to reach their nominal coverage when units drop out before the node or the outcome is survival.
