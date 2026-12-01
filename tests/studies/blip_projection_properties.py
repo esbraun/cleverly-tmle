@@ -957,6 +957,85 @@ def run_paired_is(output: Path, *, n_jobs: int = STUDY_JOBS) -> pd.DataFrame:
     return readings
 
 
+def _oracle_row(replicate: int) -> list[dict[str, Any]]:
+    """N-sl's extended-pilot draw ``replicate`` refitted with law N's exact nuisances."""
+    frame = study.draw("n_sl", replicate, "extpilot")
+    seed = study.fit_seed("n_sl", replicate, "extpilot")
+    result = study.run_oracle_fit(frame, seed)
+    readers = PLAN.readers_of("n_sl", "extpilot")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return [
+            _row(reader, {"n_sl": result}, "", replicate=replicate, n=study.N, requested=0)
+            for reader in readers
+        ]
+
+
+def oracle_readings(learned: pd.DataFrame, oracle: pd.DataFrame) -> pd.DataFrame:
+    """Plan 5.5: N-sl's rows against the oracle's on the same draws and folds, per row.
+
+    Per coefficient: each fit's SE ratio (mean SE over its SD) and standardized bias (in its
+    own SD), the oracle's SD over N-sl's, the mean of N-sl's SE over the oracle's, and the
+    correlation of the two estimates; the joint row's coverage for both.
+    """
+    out = []
+    for cell, mine in learned.groupby("cell", sort=False):
+        theirs = oracle.loc[oracle["cell"] == cell].set_index("replicate")
+        mine = mine.set_index("replicate").loc[theirs.index]
+        row: dict[str, Any] = {"cell": cell, "replicates": len(mine)}
+        if cell.endswith("__joint_wald"):
+            row |= {
+                "coverage_learned": mine["covered"].mean(),
+                "coverage_oracle": theirs["covered"].mean(),
+            }
+        else:
+            for name, part in (("learned", mine), ("oracle", theirs)):
+                sd = float(part["estimate"].std(ddof=1))
+                row[f"se_ratio_{name}"] = float(part["std_error"].mean()) / sd
+                row[f"bias_sd_{name}"] = float((part["estimate"] - part["truth"]).mean()) / sd
+                row[f"coverage_{name}"] = float(part["covered"].mean())
+            row["sd_oracle_over_learned"] = float(
+                theirs["estimate"].std(ddof=1) / mine["estimate"].std(ddof=1)
+            )
+            row["se_learned_over_oracle"] = float((mine["std_error"] / theirs["std_error"]).mean())
+            row["correlation"] = float(np.corrcoef(mine["estimate"], theirs["estimate"])[0, 1])
+        out.append(row)
+    return pd.DataFrame(out)
+
+
+def run_oracle(learned_rows: Path, output: Path, *, n_jobs: int = STUDY_JOBS) -> pd.DataFrame:
+    """Plan 5.5's paired oracle diagnostic of N-sl, on its 2,000 extended-pilot draws.
+
+    Writes ``output/oracle-rows.csv.gz``, ``oracle.csv`` (:func:`oracle_readings` against
+    ``learned_rows``) and ``oracle-run.json``.
+    """
+    from joblib import Parallel, delayed
+
+    output.mkdir(parents=True, exist_ok=True)
+    started = time.perf_counter()
+    values = Parallel(n_jobs=n_jobs)(
+        delayed(_oracle_row)(replicate) for replicate in range(STAGE_REPLICATES["extpilot"])
+    )
+    seconds = time.perf_counter() - started
+    rows = pd.DataFrame([row for value in values for row in value])
+    rows.insert(0, "stage", "oracle")
+    _write_rows(rows, output / "oracle-rows.csv.gz")
+    readings = oracle_readings(pd.read_csv(learned_rows), rows)
+    readings.to_csv(output / "oracle.csv", index=False)
+    _write_run(
+        output,
+        "oracle",
+        {
+            "stage": "extpilot",
+            "scene": "n_sl",
+            "fit": "law_n_oracle",
+            "jobs": n_jobs,
+            "seconds": round(seconds, 1),
+        },
+    )
+    return readings
+
+
 def _size_row(scene: str, n: int, replicate: int) -> list[dict[str, Any]]:
     from tests.studies.evidence.seeds import stream_seed
 
@@ -1030,6 +1109,12 @@ def _main(argv: Sequence[str] | None = None) -> None:
         "--paired-is", action="store_true", help="fit P-cf on P-is's extended-pilot draws"
     )
     group.add_argument(
+        "--oracle",
+        type=Path,
+        metavar="LEARNED_ROWS",
+        help="refit N-sl's extended-pilot draws with law N's exact nuisances (plan 5.5)",
+    )
+    group.add_argument(
         "--size-diagnostic",
         nargs=3,
         metavar=("SCENE", "N", "DRAWS"),
@@ -1058,7 +1143,7 @@ def _main(argv: Sequence[str] | None = None) -> None:
             raise SystemExit(f"set {', '.join(unset)} to 1 before a pilot")
         if args.size_diagnostic:
             chosen = [args.size_diagnostic[0]]
-        elif args.paired_is:
+        elif args.paired_is or args.oracle:
             chosen = []
         else:
             chosen = list(args.scenes or study.CALIBRATION_SCENES)
@@ -1072,6 +1157,10 @@ def _main(argv: Sequence[str] | None = None) -> None:
         elif args.paired_is:
             with pd.option_context("display.width", 250, "display.max_columns", 30):
                 print(run_paired_is(args.output, n_jobs=args.jobs).to_string())
+            return
+        elif args.oracle:
+            with pd.option_context("display.width", 250, "display.max_columns", 30):
+                print(run_oracle(args.oracle, args.output, n_jobs=args.jobs).to_string())
             return
         else:
             readings, cells, stops = run_pilot(

@@ -389,6 +389,132 @@ def require_study_extra() -> None:
         )
 
 
+class LawNOracle(BaseEstimator):
+    """Law N's exact nuisance as a fixed learner: the paired oracle diagnostic of N-sl (plan 5.5).
+
+    A learner sees an unnamed design, so the oracle reads its role from its constructor and the
+    nuisance from the design's width, in the column orders the package builds on law N (checked
+    by the design test): treatment ``(W1, W2)`` for ``A1`` and ``(W1, W2, L2, A1)`` for ``A2``;
+    censoring ``(W1, W2, A1)`` for ``C1`` and ``(W1, W2, L2, A1, A2)`` for ``C2``; outcome
+    ``(W1, W2, L2)`` and ``(W1, W2, L2, A1)``, fitted among one regimen's followers; pseudo
+    ``(W1, W2)`` for node 1's time-1 regression and ``(W1, W2, A1)`` for stage B at node 2.
+
+    A regimen-stratified fit does not carry the regimen in its design, so the oracle looks its
+    training rows up in ``frame`` by ``W1`` (continuous, so unique) and reads the regimen from
+    their observed treatments, which every follower shares.  Stage B fits a component of
+    :math:`F` scaled by its fold's range; the oracle picks the component of
+    :func:`stage_b_target`'s :math:`F` whose affine map best fits the scaled targets on the
+    training rows (their ``L2`` looked up), and predicts that map of the exact regression.  A
+    diagnostic, not a gated fit: nothing of the gated run reads it.
+    """
+
+    def __init__(self, role: str = "treatment", frame: pd.DataFrame | None = None) -> None:
+        self.role = role
+        self.frame = frame
+
+    def _lookup(self, X: np.ndarray) -> pd.DataFrame:
+        assert self.frame is not None
+        index = pd.Index(self.frame["W1"].to_numpy(float))
+        position = index.get_indexer(X[:, 0])
+        if (position < 0).any():
+            raise ValueError("a design row's W1 is not in the oracle's frame")
+        return self.frame.iloc[position]
+
+    def _regimen(self, X: np.ndarray, column: str) -> float:
+        values = np.unique(self._lookup(X)[column].to_numpy(float))
+        if values.size != 1:
+            raise ValueError(f"the training rows do not share one {column}: {values}")
+        return float(values[0])
+
+    def fit(self, X: Any, y: Any, sample_weight: Any = None) -> LawNOracle:
+        X = np.asarray(X, dtype=float)
+        target = np.asarray(y, dtype=float).reshape(-1)
+        width = X.shape[1]
+        self.width_ = width
+        self.classes_ = np.array([0.0, 1.0])
+        if self.role == "outcome":
+            self.a2_ = self._regimen(X, "A2")
+            if width == 3:
+                self.a1_ = self._regimen(X, "A1")
+        elif self.role == "pseudo" and width == 2:
+            self.a1_ = self._regimen(X, "A1")
+        elif self.role == "pseudo" and width == 3:
+            rows = self._lookup(X)
+            w1, w2, a1, l2 = (rows[c].to_numpy(float) for c in ("W1", "W2", "A1", "L2"))
+            components = _law_n_f(w1, w2, a1, l2)
+            best = None
+            for j in range(components.shape[1]):
+                design = np.column_stack([np.ones_like(target), components[:, j]])
+                coef, *_ = np.linalg.lstsq(design, target, rcond=None)
+                sse = float(np.sum((design @ coef - target) ** 2))
+                if best is None or sse < best[0]:
+                    best = (sse, j, coef)
+            assert best is not None
+            _, self.component_, self.map_ = best
+        return self
+
+    def _mean(self, X: Any) -> np.ndarray:
+        law_n = laws.LAW_N
+        X = np.asarray(X, dtype=float)
+        w1, w2 = X[:, 0], X[:, 1]
+        role, width = self.role, X.shape[1]
+        if role == "treatment" and width == 2:
+            return np.asarray(law_n.a1(w1, w2))
+        if role == "treatment" and width == 4:
+            return np.asarray(law_n.a2(w1, w2, X[:, 3], X[:, 2]))
+        if role == "censoring" and width == 3:
+            return np.asarray(law_n.c1(w1, w2, X[:, 2]))
+        if role == "censoring" and width == 5:
+            return np.asarray(law_n.c2(w1, w2, X[:, 2], X[:, 4]))
+        if role == "outcome" and width == 3:
+            return np.asarray(law_n.y(w1, w2, self.a1_, X[:, 2], self.a2_))
+        if role == "outcome" and width == 4:
+            return np.asarray(law_n.y(w1, w2, X[:, 3], X[:, 2], self.a2_))
+        if role == "pseudo" and width == 2:
+            p = law_n.l2(w1, w2, self.a1_)
+            return np.asarray(
+                p * law_n.y(w1, w2, self.a1_, 1.0, 0.0)
+                + (1.0 - p) * law_n.y(w1, w2, self.a1_, 0.0, 0.0)
+            )
+        if role == "pseudo" and width == 3:
+            exact = stage_b_target(w1, w2, X[:, 2])[:, self.component_]
+            return np.asarray(self.map_[0] + self.map_[1] * exact)
+        raise ValueError(f"no law-N oracle for role {role!r} on a design of width {width}")
+
+    def predict(self, X: Any) -> np.ndarray:
+        return self._mean(X)
+
+    def predict_proba(self, X: Any) -> np.ndarray:
+        p = np.clip(self._mean(X), 0.0, 1.0)
+        return np.column_stack([1.0 - p, p])
+
+
+def run_oracle_fit(frame: pd.DataFrame, seed: int) -> Any:
+    """N-sl's fit of ``frame`` with :func:`oracle_learners` in place of the study Super Learner."""
+    from cleverly.longitudinal import BlipProjection
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return BlipProjection(
+            sorted(_features("N")),
+            features=_features("N"),
+            weights=_weights("N"),
+            weights_kind="known",
+            n_folds=LEARNED_FOLDS,
+            simultaneous=False,
+            random_state=seed,
+            **oracle_learners(frame),
+        ).fit(frame, **_columns("N"))
+
+
+def oracle_learners(frame: pd.DataFrame) -> dict[str, Any]:
+    """:class:`LawNOracle` for every nuisance of a law-N fit on ``frame``."""
+    return {
+        f"{role}_learner": LawNOracle(role, frame)
+        for role in ("outcome", "treatment", "censoring", "pseudo")
+    }
+
+
 def study_super_learner() -> dict[str, Any]:
     """Rev 6.1's study Super Learner for law N, with squared terms (review M3).
 
@@ -513,20 +639,26 @@ def stage_b_target(w1: Any, w2: Any, a1: Any) -> np.ndarray:
     """
     law_n = laws.LAW_N
     w1, w2, a1 = (np.asarray(x, dtype=float) for x in (w1, w2, a1))
-    weight = law_n.weight(w2)
-    upper = np.triu_indices(3)
     total = np.zeros((w1.size, 9))
     for l2 in (0.0, 1.0):
         p1 = law_n.l2(w1, w2, a1)
         mass = p1 if l2 else 1.0 - p1
-        gamma = law_n.y(w1, w2, a1, l2, 1.0) - law_n.y(w1, w2, a1, l2, 0.0)
-        phi = np.column_stack([np.ones_like(w1), np.full_like(w1, l2), a1])
-        outer = phi[:, :, None] * phi[:, None, :]
-        f = np.column_stack(
-            [weight[:, None] * phi * gamma[:, None], weight[:, None] * outer[:, upper[0], upper[1]]]
-        )
-        total += mass[:, None] * f
+        total += mass[:, None] * _law_n_f(w1, w2, a1, np.full_like(w1, l2))
     return total
+
+
+def _law_n_f(w1: Any, w2: Any, a1: Any, l2: Any) -> np.ndarray:
+    r"""Law N's node-2 :math:`F = (w\varphi\gamma_2, \mathrm{vech}(w\varphi\varphi^\top))`."""
+    law_n = laws.LAW_N
+    w1, w2, a1, l2 = (np.asarray(x, dtype=float) for x in (w1, w2, a1, l2))
+    weight = law_n.weight(w2)
+    upper = np.triu_indices(3)
+    gamma = law_n.y(w1, w2, a1, l2, 1.0) - law_n.y(w1, w2, a1, l2, 0.0)
+    phi = np.column_stack([np.ones_like(w1), l2, a1])
+    outer = phi[:, :, None] * phi[:, None, :]
+    return np.column_stack(
+        [weight[:, None] * phi * gamma[:, None], weight[:, None] * outer[:, upper[0], upper[1]]]
+    )
 
 
 def nuisance_errors(result: Any, frame: pd.DataFrame) -> dict[str, float]:

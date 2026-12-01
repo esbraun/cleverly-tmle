@@ -823,6 +823,31 @@ def _cheap_law_n_errors(swap: str) -> dict[str, float]:
     return study.nuisance_errors(result, frame)
 
 
+def test_the_law_n_oracle_reproduces_every_nuisance_exactly() -> None:
+    """Plan 5.5's paired oracle: on a law-N draw every nuisance column reads zero.
+
+    The oracle reads each nuisance from its design's width and, for a regimen's fit, from the
+    training rows' observed treatments; a column order or a regimen it misread would leave a
+    nonzero error here.
+    """
+    frame = laws.draw("N", 2_000, 13)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = BlipProjection(
+            [1, 2],
+            features=study._features("N"),
+            weights=study._weights("N"),
+            weights_kind="known",
+            n_folds=study.LEARNED_FOLDS,
+            simultaneous=False,
+            random_state=3,
+            **study.oracle_learners(frame),
+        ).fit(frame, **study._columns("N"))
+    errors = study.nuisance_errors(result, frame)
+    assert set(errors) == set(study.NUISANCE_COLUMNS)
+    assert max(errors.values()) < 1e-10
+
+
 def test_n_sl_nuisance_columns_read_the_node_they_name() -> None:
     """Re-review 2 major 1: every column is recorded, and each moves with its own nuisance.
 
