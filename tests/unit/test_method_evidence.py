@@ -1401,6 +1401,31 @@ class TestPublishedVerdicts:
                 f"{row.cell} publishes passed={row.passed} against its own reading"
             )
 
+        # ``learner-assessment-point`` (X130): each gated row reads a rule across cells (the
+        # ladder's separation and scaled identity, the tuning slope with its permutation
+        # control), so its verdict is recomputed from the committed rows by the study's own
+        # rule functions; every other row of those families is a reading that cannot fail.
+        learner = published["property"].isin({"learner_ladder", "learner_drift_tuning"})
+        if learner.any():
+            module = study.properties()
+            rows = read_rows(study.artifact("property-replicates.parquet"))
+            expected_learner = {
+                ("learner_ladder", "P-ins__top"): module.separation_holds(rows),
+                ("learner_ladder", "P-ok__scaled_top"): module.scaled_holds(rows),
+            }
+            reading = module.slope_readings(rows)
+            slope = bool(reading["passed"]) and float(reading["permuted_share"]) <= 0.10
+            for pipeline in ("P-slow", "P-ok"):
+                expected_learner["learner_drift_tuning", f"{pipeline}__tool"] = slope
+            for row in published.loc[learner].itertuples():
+                expected = expected_learner.get((row.property, row.cell), True)
+                assert row.role != "positive" or (row.property, row.cell) in expected_learner, (
+                    f"{row.cell} is gated by no rule this test recomputes"
+                )
+                assert bool(row.passed) is bool(expected), (
+                    f"{row.cell} publishes passed={row.passed} against its own rule"
+                )
+
         gain = published.loc[
             (published["property"] == "efficiency_gain")
             & published["role"].isin(["positive", "control"])
@@ -2578,6 +2603,10 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         # reaches 0.01 SE against its floor, and the necessity pair's plain interval below a
         # ceiling and widened interval above a floor.  Checked row by row below.
         "residual_witness",
+        # X130 Part A: the ladder's separation and scaled-SE identity, and the drift check's
+        # agreement with the study code.  Checked row by row below.
+        "learner_ladder",
+        "learner_drift_tuning",
         "residual_necessity",
         # X76 (c), the patience study: a stop share or a share of models without W1 against
         # its floor, and the paired greedy difference against 0.25 whole-path SDs.
@@ -2829,6 +2858,9 @@ DIAGNOSTIC_PROPERTIES = frozenset(
         "nuisance_error",
         "oracle_hessian",
         "stability",
+        # X130 Part A: the drift readings and the slow pipeline's direct simulation.
+        "learner_drift",
+        "learner_slow_status",
         # X33's bounded fits on the parameters the bounds do not gate, and the unbounded fits on
         # the same draws, each reported with no verdict.
         "reported_calibration",
@@ -5302,6 +5334,14 @@ NOT_ACCOUNTABLE_CLAUSES = frozenset(
         # ep-assessment: a lost replicate of a refit-based reading has no candidate value.
         ("calibration", "assessment reading"),
         ("risk_comparison", "assessment reading"),
+        # learner-assessment-point: each gated row reads a rule across cells, and a lost data
+        # set has no candidate value the study can defend.
+        ("learner_ladder", "separation of P-ins from P-ok at the top rung"),
+        ("learner_ladder", "scaled-SE arithmetic"),
+        (
+            "learner_drift_tuning",
+            "within-pipeline slope of the tool's Delta(1/2) on the study code's",
+        ),
     }
 )
 

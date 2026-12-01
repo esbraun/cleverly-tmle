@@ -15155,3 +15155,117 @@ def _rwt_cells() -> dict[tuple[str, str, str], tuple[str, str]]:
 
 
 STUDY_CELLS.update(_rwt_cells())
+
+
+#: ``learner-assessment-point`` (X130 Part A): the subsample ladder of ``refute`` and the
+#: training-size drift of ``diagnostics.learners()``, read on pipelines of known status.  The law,
+#: the pipelines and the cells are those of ``tests/studies/learner_assessment_point.py`` and
+#: ``tests/studies/_learner_assessment_laws.py``, which this module does not import.
+_LAP_SLUG = "learner-assessment-point"
+IMPLEMENTATIONS["cleverly-learner-assessment"] = (
+    "`cleverly` cross-fitted `TMLE` of pipeline P-ok (a degree-2 polynomial GLM and extremely "
+    "randomized trees in the outcome Super Learner, a pairwise-interaction logistic propensity), "
+    "the primary phase of the learner-assessment study: a sanity row on the law"
+)
+STUDY_SCENARIOS[(_LAP_SLUG, "L1")] = (
+    "law L1: four normal covariates and two fair coins, a nonlinear outcome with an effect that "
+    "varies with W1 and B2 and heteroscedastic noise, n = 1,000"
+)
+STUDY_ESTIMANDS[(_LAP_SLUG, "ate")] = "the average treatment effect, exactly 1.25 under L1"
+PROPERTIES.update(
+    {
+        "learner_ladder": (
+            "the subsample ladder of `refute` rejects on an in-sample pipeline whose SE falls "
+            "short of its spread, more often than on a pipeline known to work, and its reading "
+            "moves exactly with a rescaled SE"
+        ),
+        "learner_drift": (
+            "the training-size drift of `diagnostics.learners()` on pipelines of known status, "
+            "reported as a reading with no verdict"
+        ),
+        "learner_drift_tuning": (
+            "the drift check's Delta(1/2) agrees, data set by data set, with the study code's own "
+            "Delta(1/2) from refits on half the rows"
+        ),
+        "learner_slow_status": (
+            "the direct simulation of the slow pipeline P-slow at n = 1,000 and 4,000, reported "
+            "with no verdict"
+        ),
+    }
+)
+_LAP_REPORTED = "reported with no verdict"
+_LAP_PIPELINES = {
+    "P-ok": "P-ok, a cross-fitted TMLE known to work at n = 1,000",
+    "P-ins": "P-ins, an in-sample TMLE with a random-forest outcome, whose SE falls short",
+    "P-par": "P-par, a cross-fitted TMLE with the true outcome basis",
+    "P-mis": "P-mis, main-terms GLMs, biased",
+    "P-slow": "P-slow, a cross-fitted nearest-neighbour TMLE, consistent but slow",
+}
+STUDY_CELLS.update(
+    {
+        **{
+            (_LAP_SLUG, "learner_ladder", f"{pipeline}__{rung}"): (
+                f"{_LAP_PIPELINES[pipeline]}: the rejection rate of the subset test at the "
+                f"{fraction} rung (120 refits)",
+                _LAP_REPORTED,
+            )
+            for pipeline in ("P-ok", "P-ins", "P-par")
+            for rung, fraction in (("top", "0.7"), ("small", "0.2"))
+            if (pipeline, rung) != ("P-ins", "top")
+        },
+        (_LAP_SLUG, "learner_ladder", "P-ins__top"): (
+            f"{_LAP_PIPELINES['P-ins']}: the rejection rate of the subset test at the 0.7 rung "
+            "(120 refits)",
+            "rate at least 0.80, and its 95% Clopper-Pearson interval lies above P-ok's",
+        ),
+        (_LAP_SLUG, "learner_ladder", "P-ok__scaled_top"): (
+            f"{_LAP_PIPELINES['P-ok']}: the 0.7 rung's rho read again with the stored SE scaled "
+            "by 0.8",
+            "every rho moves by exactly 1.25 (relative tolerance 1e-9)",
+        ),
+        **{
+            (_LAP_SLUG, "learner_drift", f"{pipeline}__delta_half"): (
+                f"{_LAP_PIPELINES[pipeline]}: the drift check's Delta(1/2) in SE, and whether "
+                "its interval lies beyond 0.1",
+                _LAP_REPORTED,
+            )
+            for pipeline in ("P-slow", "P-ok", "P-mis")
+        },
+        **{
+            (_LAP_SLUG, "learner_drift", f"{pipeline}__base"): (
+                f"{_LAP_PIPELINES[pipeline]}: the base fit's ATE beside the drift reading",
+                _LAP_REPORTED,
+            )
+            for pipeline in ("P-slow", "P-ok")
+        },
+        (_LAP_SLUG, "learner_drift", "P-mis__blind_spot"): (
+            f"{_LAP_PIPELINES['P-mis']}: whether the drift record states that a model that "
+            "settles on the wrong answer does not drift",
+            _LAP_REPORTED,
+        ),
+        **{
+            (_LAP_SLUG, "learner_drift_tuning", f"{pipeline}__tool"): (
+                f"{_LAP_PIPELINES[pipeline]}: the drift check's Delta(1/2) on a tuning data set",
+                "the within-pipeline least-squares slope of the tool's Delta on the study code's "
+                "has a 95% HC1 interval above 0, and at most 10% of 200 within-pipeline "
+                "permutations pass the same rule",
+            )
+            for pipeline in ("P-slow", "P-ok")
+        },
+        **{
+            (_LAP_SLUG, "learner_drift_tuning", f"{pipeline}__study"): (
+                f"{_LAP_PIPELINES[pipeline]}: the study code's own Delta(1/2), the mean of 20 "
+                "half-share refits through the public fitting path",
+                _LAP_REPORTED,
+            )
+            for pipeline in ("P-slow", "P-ok")
+        },
+        **{
+            (_LAP_SLUG, "learner_slow_status", f"P-slow__n{n}"): (
+                f"{_LAP_PIPELINES['P-slow']}: its ATE and SE on 2,000 direct draws at n = {n:,}",
+                _LAP_REPORTED,
+            )
+            for n in (1000, 4000)
+        },
+    }
+)
