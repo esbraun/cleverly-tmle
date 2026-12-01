@@ -36,6 +36,7 @@ from scipy.stats import t as student_t
 from .._summary import Cell, Detail, Summary, SummaryTable, check_detail, note, vocabulary
 from ..exceptions import CapabilityError
 from ..learners._training_share import _TrainingShare
+from ..utils.frames import frame_from_dict
 from ..utils.random import resolve_assessment_seed
 from .simulation import ReplicationFailure
 
@@ -155,6 +156,8 @@ class LearnerAssessment:
     random_state : int or None
         The root seed the checks drew from: the one passed, else the fit's own, else one
         drawn and recorded here. Passing it again repeats the readings.
+    backend : str or None
+        The dataframe library :meth:`to_frame` returns by default: the fit's.
     """
 
     estimand: str
@@ -165,6 +168,7 @@ class LearnerAssessment:
     plan_only: bool = False
     log_scale: bool = False
     random_state: int | None = None
+    backend: str | None = None
 
     def __getitem__(self, name: str) -> LearnerCheck:
         """The check of this name.
@@ -189,16 +193,19 @@ class LearnerAssessment:
                 return check
         raise KeyError(name)
 
-    def to_frame(self) -> Any:
+    def to_frame(self, backend: str | None = None) -> Any:
         """One row per check, with its status, flag, refits and numbers.
+
+        Parameters
+        ----------
+        backend : str or None
+            The dataframe library, or ``None`` for the fit's.
 
         Returns
         -------
-        pandas.DataFrame
-            The checks.
+        DataFrame
+            The checks; a number one check does not report is missing in its row.
         """
-        import pandas as pd
-
         rows = []
         for check in self.checks:
             row: dict[str, Any] = {
@@ -210,7 +217,11 @@ class LearnerAssessment:
             }
             row.update(check.values)
             rows.append(row)
-        return pd.DataFrame(rows)
+        names = list(dict.fromkeys(name for row in rows for name in row))
+        return frame_from_dict(
+            {name: [row.get(name) for row in rows] for name in names},
+            backend=backend or self.backend,
+        )
 
     def summary(self, detail: Detail = "short") -> Summary:
         """A plain-language reading per check.
@@ -1264,6 +1275,7 @@ def learner_assessment(
         plan_only=plan_only,
         log_scale=getattr(original, "scale", "difference") == "ratio",
         random_state=seed,
+        backend=getattr(getattr(result, "data", None), "backend", None),
     )
 
 

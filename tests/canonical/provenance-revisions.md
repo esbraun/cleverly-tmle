@@ -728,6 +728,15 @@ primary `failures.csv`. So no bound decided any primary verdict, and a run at 0.
 same rows. The property phase's own bound, `property_failure_bound` 0.05, is a separate key and is
 unchanged.
 
+## The pending comparator's failure bound of `two-phase-tmle`
+
+The declared run at `40dab1b5` stated a primary `failure_bound` for `cleverly-two-phase-tmle`
+alone. RM39b2 (`tests/unit/test_failure_accounting.py`) has every registered study declare 0.01
+for each side, its pending comparator included, before that side's first run. The record and the
+manifest's `configuration.failure_bound` now also state 0.01 for `txshift`. The `txshift` side has
+not run, so the bound decides no committed verdict, and the run lost no primary replicate: the
+study commits no primary `failures.csv`. A run at the new configuration would write the same rows.
+
 ## The compact encoding of `few-cluster-floor-tmle`'s property rows
 
 The declared run at `a28732b7` wrote `property-replicates.parquet` as 105.4 MB (sha256
@@ -1116,6 +1125,31 @@ draw, fit, seed, cell or verdict reads a docstring.
 | `tests/studies/canonical_option_ratio_trim_hazard.py` | the module docstring says the study is registered |
 | `tests/studies/option_ratio_trim_hazard_pilot.py` | the module docstring says the pilot ran |
 
+## Registration edits of `replicate-weight-tmle` (X2 S1)
+
+The X2 S1 registration edited one Python module that the study's manifest records in
+`study_module_sha256`, after the declared run. The edit is result-neutral, and no recorded hash
+is rewritten. The run computed every verdict from the committed replicate rows against
+`study.TRUTHS`, and no draw, fit, seed, cell or verdict reads the declared cell's law object.
+
+| source | edit |
+| --- | --- |
+| `tests/studies/replicate_weight_tmle_properties.py` | `declared_cells` passes `dgp=CellLaw(cell.name)`, whose `truth()` returns `study.TRUTHS`, in place of `dgp=None`, so the shared truth and law-reuse checks can read each cell's truth |
+
+## The K-node port of `learned-regimen-ltmle`'s study code (X11 (b2)(1))
+
+X11 (b2)(1) generalised the learned regimen's Q-learning to K nodes, and two Python modules that
+`learned-regimen-ltmle`'s manifest records in `study_module_sha256` changed with it. Each edit is
+result-neutral, and no recorded hash is rewritten. The `fold_locality` control keeps the same
+rules: `_learn_in_fold` returns the same assignments and blips at two nodes, array for array
+(`tests/unit/test_longitudinal_learned_regimen_k.py`, W-K2), and the control never read the
+second-node blips it used to store.
+
+| source | edit |
+| --- | --- |
+| `tests/studies/_learned_regimen_law.py` | `_validation_fold_rules` builds `LearnedRules(branch_blips=())` in place of the removed `second_node_blips` field |
+| `tests/studies/learned_regimen_ltmle.py` | the `SUPPORT_ROWS` comment says more than two nodes is keyed apart under `learned-regimen-ltmle-three-node`, not refused |
+
 ## The classifier route's dose candidates and `mtp-density-tails` (Fix-18)
 
 Fix-18 gives the package default `SuperLearner` on the classifier ratio route two dose
@@ -1128,3 +1162,15 @@ classifier ratio, a point `TMLE` fit and a longitudinal `LTMLE` fit at this chan
 | source | edit |
 | --- | --- |
 | `tests/studies/mtp_density_tails_fits.py` | `default_stack` names `default_library("classification", random_state=0)`; the point and longitudinal default-route estimators pass `registered_treatment_learner`, the package default as resolved before the change, in place of `treatment_learner=None` |
+
+## The adaptive arm of `learned-regimen-ltmle-three-node` (X11 (b2)(1))
+
+The adaptive study `learned-regimen-ltmle-three-node-adaptive` shares the law module of
+`learned-regimen-ltmle-three-node`, whose manifest records it in `study_module_sha256`. The edit
+only adds: the sieve learners, the `adaptive` cell's learner lookup and the nuisance-error
+columns. Every cell of the committed run resolves to the same learners and calls, so it is
+result-neutral, and no recorded hash is rewritten.
+
+| source | edit |
+| --- | --- |
+| `tests/studies/_learned_regimen_k3_law.py` | adds `SieveLogistic`, `SieveRegression`, `ADAPTIVE`, `outcome_factory`, `nuisance_factory`, `true_follow_probability`, `weight_errors` and `WEIGHT_ERROR_COLUMNS`; `estimator` and `q_learning` read the node-3, treatment and censoring learners through the two factories, which return the committed learners for every cell outside `ADAPTIVE` |

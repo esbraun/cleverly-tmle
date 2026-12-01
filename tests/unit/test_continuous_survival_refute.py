@@ -599,7 +599,7 @@ def _placebo_row(fit: Any, share: tuple[float, float]) -> VerdictEvidence:
             estimand_kinds=frozenset({fit.estimand_kind}),
             outcome_families=frozenset({fit.outcome_family}),
             treatment_kinds=frozenset({fit.treatment_kind}),
-            learners=frozenset(fit.learners),
+            in_sample_adaptive=False,
             cross_fitting=frozenset({fit.cross_fitting}),
             inference=frozenset({fit.inference}),
             known_mechanism=frozenset({False}),

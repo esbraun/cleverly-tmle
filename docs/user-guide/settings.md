@@ -39,13 +39,17 @@ plus two dose candidates when it classifies a continuous dose's density ratio
 
 | setting | keyword | default | used on | what it changes |
 | --- | --- | --- | --- | --- |
-| `outcome_learner` | `outcome_learner` | `None` | point, over time, trial, dose curve | the model of the outcome given the treatment and the covariates; on a time to an event checked at set times, the model of the event (or, under `survival_model="hazard"`, of its hazard, the event's chance at each time among those at risk) |
-| `treatment_learner` | `treatment_learner` | `None` | point, over time, exact times, trial, dose curve | the model of who gets each treatment option, at each time over time |
+| `outcome_learner` | `outcome_learner` | `None` | point, over time, trial, dose curve, mediation | the model of the outcome given the treatment and the covariates; on a time to an event checked at set times, the model of the event (or, under `survival_model="hazard"`, of its hazard, the event's chance at each time among those at risk) |
+| `treatment_learner` | `treatment_learner` | `None` | point, over time, exact times, trial, dose curve, mediation | the model of who gets each treatment option, at each time over time |
 | `missingness_learner` | `missingness_learner` | `None` | point, trial | the model of whose outcome is observed, and of whose treatment is observed when a missing treatment is declared |
-| `intermediate_learner` | `intermediate_learner` | `None` | point | the model of the variable after treatment that a controlled direct effect holds fixed |
-| `pseudo_learner` | `pseudo_learner` | `None` | over time | the regression that works backward through the times, with a real-valued target |
+| `intermediate_learner` | `intermediate_learner` | `None` | point, mediation | the model of the variable after treatment that a controlled direct effect holds fixed, or of the mediator-outcome confounder of a mediation fit |
+| `pseudo_learner` | `pseudo_learner` | `None` | over time, mediation | the regression that works backward through the times, with a real-valued target; in a mediation fit, the regressions of its two intermediate targets on the treatment and covariates |
+| `mediated_treatment_learner` | `mediated_treatment_learner` | `None` | mediation | the model of who gets each treatment given the mediators and the covariates. `None` uses the treatment learner |
+| `mediated_intermediate_learner` | `mediated_intermediate_learner` | `None` | mediation | the model of the mediator-outcome confounder given the treatment, the mediators and the covariates. `None` uses the intermediate learner |
 | `censoring_learner` | `censoring_learner` | `None` | over time | the model of who stays in follow-up |
 | `competing_learner` | `competing_learner` | `None` | over time | the model of the competing event that `eliminate=` prevents. `None` uses the censoring learner |
+| `sampling_learner` | `sampling_learner` | `None` | point | the model of who entered the measured subsample of a two-phase cohort, from the columns recorded on everyone, fitted when no `sampling_probability=` is declared ([two-phase and case-control samples](data-design.md#two-phase-and-case-control-samples)) |
+| `phase_one_learner` | `phase_one_learner` | `None` | point | the model that predicts each unit's contribution to the estimate from the columns recorded on everyone, in a two-phase cohort |
 | `density_bins` | `density_bins` | `None` | point, over time, dose curve | the number of core bins of a continuous-dose density. `None` grows with the sample |
 | `ratio` | `ratio` | `None` | point, over time | how a dose policy's density ratio is estimated: `"density"` or `"classifier"`. `None` chooses per fit |
 | `screen_treatment` | `screen_treatment` | `False` | point | keep in the treatment model only the covariates that predict the outcome with the treatment held fixed |
@@ -72,9 +76,9 @@ Outer folds give each row a prediction from models trained without it (cross-fit
 
 | setting | keyword | default | used on | what it changes |
 | --- | --- | --- | --- | --- |
-| `enabled` | `cross_fit` | `True` | point, over time, exact times, trial, dose curve | whether each row's predictions come from models trained without that row |
-| `n_folds` | `n_folds` | `10` | point, over time, exact times, trial, dose curve | the number of outer folds |
-| `learner_folds` | `learner_folds` | `5` | point, over time, exact times, trial, dose curve | the folds a Super Learner uses inside each training set to weigh its candidates |
+| `enabled` | `cross_fit` | `True` | point, over time, exact times, trial, dose curve, mediation | whether each row's predictions come from models trained without that row |
+| `n_folds` | `n_folds` | `10` | point, over time, exact times, trial, dose curve, mediation | the number of outer folds |
+| `learner_folds` | `learner_folds` | `5` | point, over time, exact times, trial, dose curve, mediation | the folds a Super Learner uses inside each training set to weigh its candidates |
 | `repeats` | `repeats` | `1` | point, over time | independent fold draws, combined by their median; the value of a treatment rule learned from the data combines them by their mean |
 | `stratify_by` | `stratify_folds` | `'none'` | point | fold stratification, which no fit applies yet: a cross-fitted fit refuses any value but `"none"`, and an in-sample fit (`cross_fit=False`) ignores it |
 | `targeting_scheme` | `targeting_scheme` | `'pooled'` | point | one correction step over all folds (`"pooled"`), or one per fold (`"fold"`) |
@@ -94,14 +98,14 @@ bias left, toward zero.
 | --- | --- | --- | --- | --- |
 | `fluctuation` | `fluctuation` | `'logistic'` | point, dose curve | the form of the correction: `"logistic"` keeps predictions inside the outcome's range, `"linear"` does not |
 | `algorithm` | `targeting` | `'iterative'` | point, over time | repeat the correction until the score is near zero (`"iterative"`), or take small steps along one path (`"one_step"`) |
-| `g_bounds` | `g_bounds` | `'auto'` | point, over time, exact times, trial | the cap on extreme treatment probabilities. `"auto"` uses 5/(√n log n) for most quantities and 0.025 for the effect among the treated (ATT) or untreated (ATC); over time, (0.01, 1.0) |
-| `q_bounds` | `q_bounds` | `None` | point, over time, dose curve | the known range of a continuous outcome. A cross-fitted fit of a continuous outcome raises an error without it; give the range the outcome can logically take |
+| `g_bounds` | `g_bounds` | `'auto'` | point, over time, exact times, trial, mediation | the cap on extreme treatment probabilities. `"auto"` uses 5/(√n log n) for most quantities and 0.025 for the effect among the treated (ATT) or untreated (ATC); over time, (0.01, 1.0) |
+| `q_bounds` | `q_bounds` | `None` | point, over time, dose curve, mediation | the known range of a continuous outcome. A cross-fitted fit of a continuous outcome raises an error without it; give the range the outcome can logically take |
 | `nuisance_bound` | `nuisance_bound` | `0.01` | point | the smallest fitted chance of an observed outcome (and of the intermediate variable's level a direct effect fixes) |
-| `submodel_alpha` | `submodel_alpha` | `0.9995` | point, over time | how far inside the range the logistic correction keeps predictions. Not the interval's `alpha` |
+| `submodel_alpha` | `submodel_alpha` | `0.9995` | point, over time, mediation | how far inside the range the logistic correction keeps predictions. Not the interval's `alpha` |
 | `target_weights` | `target_weights` | `False` | point | whether observation weights enter the correction |
 | `step_size` | `step_size` | `0.001` | point, over time, exact times | the step of `algorithm="one_step"` |
 | `max_iter` | `max_iter` | `20` | point, over time, exact times | the most correction rounds |
-| `tol` | `tol` | `1e-10` | point, over time, exact times | the tolerance of the default stopping rule |
+| `tol` | `tol` | `1e-10` | point, over time, exact times, mediation | the tolerance of the default stopping rule |
 | `stopping` | `stopping` | `'relative'` | point, over time | the rule that decides the correction is done: `"relative"`, or the `tmle3` rules `"scaled_var"` and `"sample_size"` |
 | `step_bound` | `step_bound` | `None` | point, over time | the longest step of one round. `None` takes the full step |
 | `step_search` | `step_search` | `True` | point, over time | under `step_bound`, search for the best step length |
@@ -110,6 +114,7 @@ bias left, toward zero.
 | `isotonic` | `isotonic` | `False` | over time | keep the risk curve and its band from going down over time |
 | `ratio_trim` | `ratio_trim` | `None` | over time | trim per-time density ratios at this quantile. A trim that moves a ratio removes the interval |
 | `node_bounds` | `node_bounds` | `None` | over time | a declared outcome range at chosen times |
+| `sampling_bounds` | `sampling_bounds` | `None` | point | the smallest fitted or adjusted chance of entering the measured subsample of a two-phase cohort. `None` uses 5/(√n log n) at the cohort size |
 | `norm` | `norm` | `None` | exact times | how the correction weighs the estimates at the different times when it chooses its direction: by their covariance (`None`), their variances alone, or equally |
 
 [Targeting and bounds](methods-learners.md) describes the main choices, and
@@ -120,7 +125,7 @@ states their contracts.
 
 | setting | keyword | default | used on | what it changes |
 | --- | --- | --- | --- | --- |
-| `alpha` | `alpha` | `0.05` | point, over time, exact times, trial, dose curve | one minus the confidence level: `0.05` gives 95% intervals |
+| `alpha` | `alpha` | `0.05` | point, over time, exact times, trial, dose curve, mediation | one minus the confidence level: `0.05` gives 95% intervals |
 | `n_bootstrap` | `n_bootstrap` | `0` | point, over time, exact times | full-refit bootstrap replicates. `0` runs none; a positive count adds a bootstrap standard error and interval beside the usual interval |
 | `bootstrap_resampling` | `bootstrap_resampling` | `'auto'` | point, over time | resample rows (`"iid"`) or clusters (`"cluster"`). `"auto"` resamples clusters when the design declares them |
 | `simultaneous` | `simultaneous` | `None` | point, over time, exact times, dose curve | whether a fit with several estimates adds a band that covers all of them at once. `None` is the method's own choice |
@@ -131,6 +136,7 @@ states their contracts.
 | `bootstrap_interval` | `bootstrap_interval` | `'percentile'` | over time, exact times | the bootstrap interval: percentiles of the replicates, or bias-corrected and accelerated (`"bca"`) |
 | `variance` | `variance` | `None` | over time, exact times | the variance behind the intervals; `None` is the fit's own. [How every method reports uncertainty](../technical-reference/inference.md) lists the choices |
 | `cluster_variance` | `cluster_variance` | `'influence_curve'` | point, over time | the variance of a clustered fit: from each row's contribution, or refit once per left-out cluster (`"jackknife"`). Longitudinal TMLE takes `"jackknife"`, and point TMLE takes it when cross-fitted, without `cv_evaluation=True`, on at least 10 clusters; any other point fit refuses it |
+| `replicate_variance` | `replicate_variance` | `'linearized'` | point | the variance of a fit on a replicate-weight design (`replicates=`): the replicate columns applied to each row's contribution, or one refit per replicate column (`"refit"`, in-sample TMLE with GLM learners and at least 15 design degrees of freedom). [Replicate-weight designs](data-design.md#replicate-weight-designs) says when to choose each |
 
 With `simultaneous=None` a fit with several estimates adds the band. Over time, where they fit only
 an event outcome, DR-TMLE reports an interval for each estimate and no band, and collaborative TMLE
@@ -146,11 +152,11 @@ run.
 
 | setting | keyword | default | used on | what it changes |
 | --- | --- | --- | --- | --- |
-| `random_state` | `random_state` | `None` | point, over time, exact times, trial, dose curve | the seed of the folds, the learners and the resampling |
-| `run_id` | `run_id` | `None` | point, over time, exact times, trial, dose curve | a label of your own, stored with the result |
+| `random_state` | `random_state` | `None` | point, over time, exact times, trial, dose curve, mediation | the seed of the folds, the learners and the resampling |
+| `run_id` | `run_id` | `None` | point, over time, exact times, trial, dose curve, mediation | a label of your own, stored with the result |
 | `n_jobs` | `n_jobs` | `1` | point, over time, exact times, dose curve | the most parallel jobs the fit starts |
 | `max_memory_bytes` | `max_memory_bytes` | `None` | over time, exact times | the memory budget a fit checks before any model is fitted; `None` reads the free memory. It changes how a fit runs, never what it returns |
-| `keep_learners` | `keep_learners` | `False` | point, trial, dose curve | keep each fold's fitted model on the result as `result.fitted_learners`. It changes what the result holds, never what it reports; [keep the fitted models](methods-learners.md#keep-the-fitted-models) |
+| `keep_learners` | `keep_learners` | `False` | point, over time, trial, dose curve | keep each fold's fitted model on the result as `result.fitted_learners`. It changes what the result holds, never what it reports; [keep the fitted models](methods-learners.md#keep-the-fitted-models) |
 
 `n_jobs` does not set the threads each model uses inside a job;
 [`cleverly.learners.set_thread_limit`](../api/learners.md) does.

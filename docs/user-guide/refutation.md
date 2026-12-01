@@ -126,12 +126,16 @@ the noise column should leave unchanged. Compare each `mean` (or `SD`, for the s
 A placebo mean far from 0, or a spread ratio far from 1, each with a small p-value (say below 0.05),
 would point to a problem in the analysis. Then run the checks on [Check a fitted
 result](assessment.md), try other learners (the models you pass for the outcome and the treatment)
-or cross-fitting, and run the tests again. The `result` column prints `passed` or `failed` only
+or cross-fitting, and run the tests again.
+
+The `result` column prints `passed` or `failed` only
 where a simulation study or an exact reference backs that test for this kind of fit. Here none does,
 so each prints `no pass or fail` and you compare the numbers as above. The "Verdicts and evidence"
 part of [refutation operations](../technical-reference/validation-methods.md#refutation-operations)
 says which fits get a pass or fail, and [use the report in code](#use-the-report-in-code) covers
-`report.passed`.
+`report.passed`. A study ran only its own learners, but with cross-fitting it also covers yours,
+provided they predict well enough as the sample grows; no simulation checked that. A study whose
+simulated data had no missing outcomes does not cover a fit with them.
 
 ## Check against a known answer
 
@@ -459,7 +463,9 @@ column repeats the spread and is not a reference.
 
 The note under the report points to `subset`, which reads the spread against the standard error's
 own sampling reference. The test
-needs at least 2 draws, and a fit given its own fold assignment (`split_plan=`) refuses it.
+needs at least 2 draws, and a fit given its own fold assignment (`split_plan=`) refuses it. A fit
+on a survey with replicate weights (`replicates=`) refuses it too, because a row drawn twice would
+carry its replicate weights twice.
 
 ### More on measurement error
 
@@ -543,6 +549,13 @@ which fits get a pass or fail.
 | `sample_limit`, `sampling` | refute a random sample of people or clusters |
 | `random_state` | the seed of every draw |
 | `checkpoint`, `progress` | save each draw as it finishes, and report each one |
+
+### Refutation of a mediation fit
+
+`refute` does not run on a [mediation fit](mediation.md) yet. The placebo, common-cause and subset
+checks are written for a contrast of a set treatment, and a mediation result keeps no estimator to
+refit. Its row in `result.assess()` reads `unavailable` with that reason, and roadmap item
+[X82](../roadmap.md#x82-refutation-and-sensitivity-checks-for-every-estimator) part L tracks it.
 
 ### Refutation of a fit over time
 

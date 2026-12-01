@@ -1167,6 +1167,22 @@ class TestPrimaryBound:
         assert not failures.bound_consistent(other, record, failures_recorded=False)
         assert not failures.bound_consistent({}, record, failures_recorded=True)
 
+    def test_a_manifest_before_a_pending_comparator_run_may_omit_its_bound(self) -> None:
+        record = _record(
+            reference=None,
+            pending_reference="pending",
+            pending_reason="runs later",
+            failure_bound={"cleverly": 0.01, "pending": 0.01},
+        )
+        stated = {"failure_bound": {"cleverly": 0.01}}
+        assert failures.bound_consistent(stated, record, failures_recorded=True)
+        # Mutation controls: once the pending side is stated it must match, and the sides
+        # that ran must still match.
+        wrong = {"failure_bound": {"cleverly": 0.01, "pending": 0.02}}
+        assert not failures.bound_consistent(wrong, record, failures_recorded=True)
+        ran = {"failure_bound": {"cleverly": 0.02}}
+        assert not failures.bound_consistent(ran, record, failures_recorded=True)
+
     @staticmethod
     def _committed(tmp_path: Path, bounds: dict[str, float] | None, *groups: pd.DataFrame) -> Path:
         import json

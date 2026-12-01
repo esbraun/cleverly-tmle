@@ -201,8 +201,10 @@ def test_a_policy_fit_below_the_cluster_floor_reports_no_interval() -> None:
     estimate = result["ey_regimen[mix]"]
     assert estimate.n_clusters == 8
     # Eight clusters clear the in-sample LTMLE floor, which holds only for the always-versus-never
-    # contrast on one binary node; a policy arm mean keeps the default floor under its own label.
-    assert estimate.inference == "few_cluster_estimand_plugin"
+    # contrast on one binary node; no study measured a policy mean, so it reads 40 under its own
+    # label.
+    assert estimate.inference == "unmeasured_estimand_plugin"
+    assert estimate.estimand_floor == 40
 
 
 def test_a_policy_closing_over_a_lambda_saves_as_a_rule_lambda_does(tmp_path: Any) -> None:

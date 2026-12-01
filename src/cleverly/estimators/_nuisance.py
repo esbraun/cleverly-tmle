@@ -898,6 +898,10 @@ class NuisanceEstimates:
     #: (:class:`NodePredictions`); ``None`` on every other fit.  :attr:`outcome` then holds
     #: the observed-dose predictions and no arms.
     node_predictions: NodePredictions | None = None
+    #: The state a sampling design holds to retarget this fit and rebuild its curves, a
+    #: :class:`~cleverly.estimators.two_phase.TwoPhaseState` on a two-phase fit's second
+    #: pass, or ``None``.
+    design: Any = None
     #: The draw's fitted fold learners under ``keep_learners=True``
     #: (:class:`~cleverly.learners.kept.FittedLearners`); ``None`` when nothing was kept.
     fitted_learners: FittedLearners | None = None
@@ -1542,6 +1546,50 @@ class ConstantFit:
         """
         value = self.predict(X)
         return np.column_stack([1.0 - value, value])
+
+
+@dataclass(frozen=True)
+class ConstantClassFit:
+    """A fit of a categorical target that took one class on its training rows.
+
+    The maximum-likelihood probabilities put mass one on that class, so the fit predicts
+    ``probabilities`` everywhere and fits no learner: the categorical counterpart of
+    :class:`ConstantFit`.
+    """
+
+    probabilities: tuple[float, ...]
+
+    def predict(self, X: Any) -> IntArray:
+        """Predict the one class at every row.
+
+        Parameters
+        ----------
+        X : array-like
+            ``(m, p)`` rows.
+
+        Returns
+        -------
+        ndarray
+            ``(m,)`` class codes.
+        """
+        code = int(np.argmax(self.probabilities))
+        return np.full(np.asarray(X).shape[0], code, dtype=np.int64)
+
+    def predict_proba(self, X: Any) -> FloatArray:
+        """The probability of each class, in class-code order.
+
+        Parameters
+        ----------
+        X : array-like
+            ``(m, p)`` rows.
+
+        Returns
+        -------
+        ndarray
+            ``(m, K)``, every row ``probabilities``.
+        """
+        rows = np.asarray(X).shape[0]
+        return np.tile(np.asarray(self.probabilities, dtype=float), (rows, 1))
 
 
 def _companion_matrix(design: CompanionDesign, fold: int) -> FloatArray:
@@ -2638,6 +2686,13 @@ def fit_nuisances(
     groups = data.cluster
     recorded = data.treatment_recorded if data.has_missing_treatment else None
     fill = data.arm_codes[0] if recorded is not None else None
+    # A two-phase cohort (roadmap X7): every learner trains on the positive-weight rows of
+    # its training fold, the phase-two rows, and predicts on every row.  A zero weight alone
+    # does not keep a row out of a learner, which scales, bins and splits on every row it is
+    # handed.  Ordinary fits keep their rows, since zero weights are legal there.
+    phase_two = np.asarray(data.weights > 0.0) if data.two_phase is not None else None
+    train = phase_two if phase_two is not None else recorded
+    rows_all = np.ones(data.n, dtype=bool) if phase_two is None else phase_two
     if companion is not None:
         _check_companion(data, companion)
     vector = data.treatment_kind == "vector"
@@ -2663,7 +2718,7 @@ def fit_nuisances(
                 JointComponent(name, levels)
                 for name, levels in zip(data.component_names, data.component_levels, strict=True)
             ),
-            np.ones(data.n, dtype=bool),
+            rows_all,
             data.component_atoms,
             folds,
             ratio=policy_ratio,
@@ -2690,7 +2745,7 @@ def fit_nuisances(
         if data.dose_atoms and not vector:
             check_declared_atoms(
                 data.treatment,
-                np.ones(data.n, dtype=bool),
+                rows_all,
                 data.dose_atoms,
                 folds,
                 node=data.treatment_name,
@@ -2705,6 +2760,7 @@ def fit_nuisances(
                 reference=policy_reference,
                 n_jobs=n_jobs,
                 by_fold=policy_by_fold,
+                fit_mask=phase_two,
             )
     elif data.is_continuous_treatment:
         # A dose has no arms, so there is no P(A = a | W) to classify: the mechanism is a
@@ -2715,7 +2771,7 @@ def fit_nuisances(
         if data.dose_atoms:
             check_declared_atoms(
                 data.treatment,
-                np.ones(data.n, dtype=bool),
+                rows_all,
                 data.dose_atoms,
                 folds,
                 node=data.treatment_name,
@@ -2733,6 +2789,7 @@ def fit_nuisances(
                     groups=groups,
                     n_jobs=n_jobs,
                     support=declared_support_bounds(data),
+                    fit_mask=phase_two,
                 )
         else:
             with kept_as(nuisance="density", role="treatment_learner"):
@@ -2746,6 +2803,7 @@ def fit_nuisances(
                     support=declared_support_bounds(data),
                     groups=groups,
                     n_jobs=n_jobs,
+                    fit_mask=phase_two,
                 )
         diagnostics["density"] = density_diagnostics
         propensity = Propensity(np.zeros((data.n, 0)), ())
@@ -2838,7 +2896,7 @@ def fit_nuisances(
                 companion_designs={}
                 if companion is None
                 else {"g": companion.mechanism_covariates},
-                fit_mask=recorded,
+                fit_mask=train,
                 groups=groups,
                 clip=(0.0, 1.0),
                 classes=arms,
@@ -3063,7 +3121,7 @@ def fit_nuisances(
             pooled_reduce = functools.partial(
                 _pooled_rule_arm, arms=tuple(arms), levels=tuple(levels)
             )
-        outcome_fit_mask = data.observed if recorded is None else data.observed & recorded
+        outcome_fit_mask = data.observed if train is None else data.observed & train
         # A binary outcome whose training rows hold one value predicts that value there, as
         # the longitudinal recursion does (``ConstantFit``): one is the maximum-likelihood
         # probability of the value.  Cross-fitted, that is a training fold.  In sample it is a

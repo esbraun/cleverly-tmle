@@ -1,0 +1,146 @@
+{
+  "schema_version": 2,
+  "study": "Learned three-node regimens",
+  "slug": "learned-regimen-ltmle-three-node",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly-learned-regimen-ltmle-three-node",
+      "cleverly_version": "0.2.9",
+      "cleverly_commit": "ef8f2ea129a1f13d672d71bba8fcc84ce4052326",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.5.5",
+      "scipy": "1.18.1",
+      "pandas": "3.1.1",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "83aef5d141eef81dab3f8d6ada2cd29b513f15373809fed8887810270d15ab60"
+    },
+    "declared_stack": {
+      "versions": {
+        "python": "3.13.7",
+        "numpy": "2.4.6",
+        "scipy": "1.18.0",
+        "pandas": "3.0.5",
+        "scikit_learn": "1.9.0",
+        "joblib": "1.5.3"
+      },
+      "differences": {
+        "python": {
+          "declared": "3.13.7",
+          "ran": "3.13.14"
+        },
+        "numpy": {
+          "declared": "2.4.6",
+          "ran": "2.5.5"
+        },
+        "scipy": {
+          "declared": "1.18.0",
+          "ran": "1.18.1"
+        },
+        "pandas": {
+          "declared": "3.0.5",
+          "ran": "3.1.1"
+        },
+        "scikit_learn": {
+          "declared": "1.9.0",
+          "ran": "1.9.1"
+        },
+        "joblib": {
+          "declared": "1.5.3",
+          "ran": "1.6.0"
+        }
+      }
+    },
+    "reference": null
+  },
+  "configuration": {
+    "replicates": 1200,
+    "n": 3200,
+    "seed": 20271989,
+    "resampling_seed": 20271990,
+    "publication_policy": "gated",
+    "truth_varies_by_replicate": true,
+    "failure_bound": {
+      "cleverly-learned-regimen-ltmle-three-node": 0.01
+    },
+    "scenarios": {
+      "three_node": [
+        "ey_regimen[learned regimen]"
+      ]
+    },
+    "fit": "LTMLE(LearnedRegimen(), n_folds=10, random_state=<fold seed>, outcome_learner=<node 3>, pseudo_learner=<nodes 1 and 2>, treatment_learner=<logistic>, censoring_learner=<logistic>).fit(panel) at n = 3200; every other setting the constructor's default; repeats=1",
+    "rule": "per training fold, backward plug-in Q-learning stratified by the arm prefix: d3(a1, a2, h) = 1{Qbar3(a1, a2, 1, h) > Qbar3(a1, a2, 0, h)} per prefix, then d2(a1, h) and d1(w) from the regressions of the next node's value at its rule of the prefix; a tie to arm 0",
+    "learners": {
+      "node_3": "LogisticRegression(C=1e6, max_iter=1000) on (W1, W2, L2, L3): per stratum (A1, A2, A3) in the Q-learning, a correct model there; on the followers pooled over the strata, with no treatment column, in the estimator's own regression, an approximation",
+      "declared_nodes_1_2": "least squares on every monomial of degree 1 to 3 in the history, each binary column at power 1, per prefix and arm",
+      "squared_w1_nodes_1_2": "W1 squared, then the same basis and least squares",
+      "treatment_and_censoring": "LogisticRegression(C=1e6, max_iter=1000), main terms, correct at every node; coverage rests on them (JCI Cor 3)"
+    },
+    "law": "W1 ~ U(-1, 1), W2 ~ Bernoulli(0.5); logit g1 = 1.4 W1 - 0.3 W2; logit P(C1 = 1) = 2.5 + 0.3 W1; L2 ~ Bernoulli(expit(0.4 W1 + 0.3 W2 - 0.6 A1)); logit g2 = -0.2 + 0.5 L2 + 0.4 A1; logit P(C2 = 1) = 2.5 - 0.3 L2; L3 ~ Bernoulli(expit(-0.2 + 0.5 W1 + 0.6 L2 + 0.3 A1 - 0.5 A2)); logit g3 = -0.1 + 0.4 L3 + 0.4 A2; logit P(C3 = 1) = 2.5 - 0.2 L3; logit Qbar0 = -0.3 - 0.3 W1 - 0.2 W2 + 0.3 L2 + 0.3 L3 + a3 (-0.6 + 1.2 L3 + 1.9 W1 - 1.5 a2 + 1.5 a1) + a2 (0.3 + 1.2 L2 - 2.5 W1 - 0.9 a1) + a1 (-1.4 + 2.2 W1 + 1.7 W2)",
+    "cells": {
+      "declared": "the primary (three_node), interval_calibration three_node (SE x 0.80 and noise controls), targeting_necessity three_node and fold_locality",
+      "squared_w1": "conservative_coverage (SE x 0.80 coverage control) and targeting_necessity squared_w1_three_node"
+    },
+    "variance": "sum_i (Z_i - psi)^2 / (n (n - 1)) of the stacked curve centred at the estimate",
+    "truth": "per replication: refit each fold's backward Q-learning on the fit's training rows with scikit-learn alone, require all three rules to equal the stored fold rules on every row (rule L4), and integrate each fold's sequence over W1 piecewise by 24-point Gauss-Legendre between the rules' breakpoints, summing (W2, L2, L3) exactly; weight n_v / n. The validation_rows arm's truth is the value of its own rule sequences",
+    "exactness": "the harness rebuilds the stacked curve from the stored node steps and requires its variance to equal the reported one within a relative 1e-8",
+    "oracle_se": "sqrt(sum_v n_v Var D*(d_v)) / n at the fold rule sequences; descriptive",
+    "fold_seed": "stream_seed(record, 'fold_partition', 'primary', 'three_node', replicate)",
+    "property_failure_bound": 0.01,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.25,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "tests/studies/learned_regimen_ltmle_three_node.py": "1709be62f4e40e864de36d26ea91902bb4115d4b53c03c827c09054fc6edfe9b",
+    "tests/studies/learned_regimen_ltmle_three_node_properties.py": "926b34dd84a5793da6de6de829d3cbe55158143b03f53b893371033710fdd374",
+    "tests/studies/_learned_regimen_k3_law.py": "f56c4983d3747467291b88f7155bda98b6770f91f3a76194a864e435d4fbfc5d",
+    "tests/studies/_learned_regimen_k.py": "f5da586b05d7366d662272956c98814e70946406126e783091957a74efb75f7e",
+    "tests/studies/_learned_regimen_law.py": "ab8cba713f37539a297cce62a0e2440dfb0d9286a5a7d62d463788a0a9d11f64",
+    "tests/studies/_learned_rule_law.py": "e2db2a8cf5db1850c1d484f41fe2fd081a2ccf83c464abfcad0f093da840d7ab",
+    "src/cleverly/longitudinal/estimator.py": "a668ede38b6b5d3383a3dbf18bb4d0b9f25f14a5f37a22d534af2ebf4c61311a",
+    "src/cleverly/longitudinal/learned.py": "7c077100f4a4021905362b7dbc8931e1d4c01b6425d9d69a795effc0cc413f02",
+    "src/cleverly/longitudinal/sequential.py": "eff985db52164426b3652922b9a9c1a226f0ac7fab98b611755384ef30f2f252",
+    "src/cleverly/longitudinal/regimen.py": "7d1222eb7c65372049d631246906becface102b07990cb7aff15f8b5b3bb5447",
+    "src/cleverly/interventions/base.py": "bdb557b2b0ad67118899b4bcc2bc7882e1862a92eed31f77f69476f4fce95873",
+    "src/cleverly/_support.py": "81babfd6ccabb7d2057dcce9f70b4a8b8419cd0a4e18dbd74e9cdddce21c84fb",
+    "tests/studies/evidence/performance.py": "b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b",
+    "tests/studies/evidence/properties.py": "0983217d38df582900a498db61afd9f6c63a2758ed190abf415c0c91d95fc3ab",
+    "tests/studies/evidence/property_verdicts.py": "63b518d7ce679a9c11159b428eef036c277e6733ac341f1590ec76ba5cf2b376",
+    "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
+  },
+  "reference_sha256": {},
+  "sha256": {
+    "replicates.parquet": "0a613b177ef900fe19dbda66b619e5b34d08342cdddc73338e80f2835e6b1050",
+    "summary.csv": "943fa317c2f884da62998fab563793078309d1c4fef92d0a93d901a082c70c15",
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
+    "performance-tests.csv": "975d991f7f404c1498395e6b64b38af98c13f24379aa2a95e04ea53ae04c531b",
+    "property-replicates.parquet": "fe87e74160f5b5026af5ec98132ac3100f7d15bcc6e9432479609ec0644a3ded",
+    "properties.csv": "c0b2a4f531799bfbd4f7759bb032a2b5ce0bf30991e4b0aec62b2bcb21e28ef6",
+    "harness.csv.gz": "670a4797868748875c247d4c1092b7d859e8b7eacbf2b5c3ddcdf1548c4db32d"
+  }
+}

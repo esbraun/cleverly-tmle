@@ -279,6 +279,7 @@ def test_every_diagnostic_operation_covers_every_result_family() -> None:
         "continuous_survival",
         "continuous_longitudinal",
         "dose_response",
+        "mediation",
     }
     assert {item.result_family for item in ASSESSMENT_CAPABILITIES} == families
     for family in sorted(families):

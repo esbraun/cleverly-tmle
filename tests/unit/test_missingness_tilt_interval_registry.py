@@ -92,14 +92,14 @@ def test_each_study_fit_reads_licensed(scenario: str) -> None:
 @pytest.mark.parametrize(
     "change",
     [
-        {"learners": ("RandomForestClassifier()",)},
+        {"in_sample_adaptive": True},
         {"n": 999},
         {"cross_fitting": "folds=5"},
         {"arms": 3},
         {"outcome_family": "gaussian"},
         {"known_mechanism": True},
     ],
-    ids=["learner", "n", "folds", "arms", "family", "known mechanism"],
+    ids=["in-sample adaptive", "n", "folds", "arms", "family", "known mechanism"],
 )
 def test_a_configuration_outside_the_study_stays_descriptive(change: dict[str, object]) -> None:
     fit = fit_configuration(_fits()["in_sample"], "ate")

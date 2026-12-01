@@ -935,6 +935,10 @@ def nuisance_diagnostics(result: TMLEResult) -> NuisanceDiagnostics:
     # A declared missing treatment: the treatment and response models were fitted on the
     # rows whose treatment is recorded, so each is checked there, against the factor it is.
     recorded = data.treatment_recorded if data.has_missing_treatment else None
+    if data.two_phase is not None:
+        # A two-phase fit recorded the treatment and the phase-two covariates on phase two
+        # only, and its learners saw those rows only; the other rows hold fill values.
+        recorded = np.asarray(data.two_phase.phase_two, dtype=bool)
 
     recording = nuisance.treatment_observation
     if recording is not None and np.ndim(recording) == 2:
@@ -1082,6 +1086,7 @@ def nuisance_diagnostics(result: TMLEResult) -> NuisanceDiagnostics:
                 cluster=data.cluster,
             )
         )
+    models.extend(_design_reports(result, folds))
     spread_rows, spread_omission = _spread_rows(result)
     route = result.config.ratio_route
     evaluation: EvaluationBasis = "in_sample" if nuisance.folds.is_single else "out_of_fold"
@@ -1274,6 +1279,49 @@ def _learner_loss(diagnostics: Any) -> str | None:
     entries = diagnostics if isinstance(diagnostics, (list, tuple)) else [diagnostics]
     losses = {str(entry.loss) for entry in entries if getattr(entry, "names", None) is not None}
     return losses.pop() if len(losses) == 1 else None
+
+
+def _design_reports(result: TMLEResult, folds: IntArray) -> list[NuisanceModelReport]:
+    """The sampling model and the phase-one regressions of a two-phase fit.
+
+    The sampling model is checked on the rows not declared certain, against :math:`C`, at
+    its bounded value :math:`\\pi_n` before the tilt; each :math:`G_{n,j}` on the phase-two
+    rows not certain, against the basis curve it regressed.  Empty on any other fit.
+    """
+    state = getattr(result.nuisance, "design", None)
+    if result.data.two_phase is None or state is None:
+        return []
+    free = ~np.asarray(state.certain, dtype=bool)
+    reports: list[NuisanceModelReport] = []
+    if result.data.two_phase.sampling_probability is None and free.any():
+        reports.append(
+            _binary_report(
+                "sampling",
+                np.asarray(state.initial, dtype=float),
+                np.asarray(state.phase_two, dtype=float),
+                np.ones(result.data.n),
+                state.sampling_diagnostics,
+                folds=folds,
+                cluster=None,
+                mask=free,
+                inverse_weight_rows="label_one",
+            )
+        )
+    rows = np.asarray(state.phase_two, dtype=bool) & free
+    if rows.any():
+        for (name, index), column in zip(state.basis, range(len(state.basis)), strict=True):
+            label = name if index is None else f"{name}[{index}]"
+            reports.append(
+                _continuous_report(
+                    f"phase_one[{label}]",
+                    np.asarray(state.phase_one_fit, dtype=float)[:, column],
+                    np.asarray(state.targets, dtype=float)[:, column],
+                    np.ones(result.data.n),
+                    None,
+                    mask=rows,
+                )
+            )
+    return reports
 
 
 def _binary_report(

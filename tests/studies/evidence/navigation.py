@@ -132,7 +132,8 @@ def pinned_version(record: StudyRecord) -> str:
     str
         ``at <commit>`` when the manifest's ``comparator.metadata`` records
         ``<name>_commit``, else the version a declared ``Dockerfile`` asserts with
-        ``packageVersion``.
+        ``packageVersion``, else ``at <commit>`` of the source archive a declared
+        ``Dockerfile`` downloads (``<name>/archive/<commit>.tar.gz``).
 
     Raises
     ------
@@ -148,15 +149,52 @@ def pinned_version(record: StudyRecord) -> str:
     assertion = re.compile(
         r"packageVersion\('" + re.escape(str(record.pending_reference)) + r"'\)\)\s*==\s*'([^']+)'"
     )
+    archive = re.compile(
+        r"/" + re.escape(str(record.pending_reference)) + r"/archive/([0-9a-f]{7,40})\.tar\.gz"
+    )
     for source in sorted(sources):
         if Path(source).name != "Dockerfile":
             continue
-        match = assertion.search((ROOT / source).read_text(encoding="utf-8"))
+        text = (ROOT / source).read_text(encoding="utf-8")
+        match = assertion.search(text)
         if match:
-            return match.group(1)
+            return _build_argument(text, match.group(1))
+        match = archive.search(text)
+        if match:
+            return f"at `{match.group(1)[:7]}`"
     raise LookupError(
         f"{record.slug}: no recorded commit or declared image pins {record.pending_reference}"
     )
+
+
+def _build_argument(dockerfile: str, value: str) -> str:
+    """``value``, or the default of the build argument it names (``${NAME}`` and ``ARG NAME=v``).
+
+    Parameters
+    ----------
+    dockerfile : str
+        The text of the Dockerfile that asserts the version.
+    value : str
+        The asserted version, a literal or a ``${NAME}`` reference.
+
+    Returns
+    -------
+    str
+        The literal version.
+
+    Raises
+    ------
+    LookupError
+        If ``value`` names a build argument the Dockerfile gives no default.
+    """
+    reference = re.fullmatch(r"\$\{(\w+)\}", value)
+    if reference is None:
+        return value
+    name = reference.group(1)
+    default = re.search(rf"^ARG\s+{name}=(\S+)\s*$", dockerfile, flags=re.MULTILINE)
+    if default is None:
+        raise LookupError(f"the build argument {name} has no default")
+    return default.group(1)
 
 
 def render_pending(records: Sequence[StudyRecord]) -> list[str]:

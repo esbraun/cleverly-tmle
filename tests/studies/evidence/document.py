@@ -1134,6 +1134,15 @@ def measured(row: Any) -> str:
             f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
             f"SE ratio {render(float(row.se_ratio))}"
         )
+    if family == "submodel_witness":
+        # X5: a two-arm coverage witness, each arm read on its coverage interval.
+        return f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}"
+    if family == "calibration_reading":
+        # X5: a calibration row at a second size, reported with no verdict.
+        return (
+            f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
+            f"SE ratio {_interval(row.se_ratio_ci_lower, row.se_ratio_ci_upper)}"
+        )
     return f"SE ratio {_interval(row.se_ratio_ci_lower, row.se_ratio_ci_upper)}"
 
 
@@ -1246,6 +1255,12 @@ _BIAS_GATED = frozenset(
         "sample_misspecified",
         "tilt_misspecified",
         "both_misspecified",
+        # X7: the complete-case, unweighted and misweighted arms of the two-phase and
+        # case-control studies, each a control read against the full-data truth.
+        "design_bias",
+        # X5: the mediation robustness cells, gated and read, on the bias of each effect.
+        "mediation_robustness",
+        "mediation_robustness_reading",
     }
 )
 

@@ -847,6 +847,22 @@ def test_status_is_the_precedent_of_the_draws(monkeypatch: pytest.MonkeyPatch) -
     assert LEVEL_B not in result.simultaneous.bands
 
 
+def test_a_repeated_fit_reads_no_estimand_floor() -> None:
+    """A repeated fit is outside every floor family, so no estimate carries a floor.
+
+    At 20 clusters a plan other than always and never would read 40 on a single draw of the
+    cross-fitted family; the repeated fit keeps the default floor of its kind instead.
+    """
+    rows = _rows("ltmle").copy()
+    rows["cluster"] = np.arange(len(rows)) % 20
+    single = _quiet(support.ltmle_clustered, rows)
+    assert single.estimand_floors["ey_regimen[treat_if_l2]"] == 40
+    result = _quiet(support.ltmle_clustered, rows, repeats=3)
+    assert result.estimand_floors == {} and result.estimand_floor_reasons == {}
+    for draw in result.repeats:
+        assert all(e.estimand_floor is None for e in draw.estimates.values())
+
+
 def test_support_follows_the_precedent_status(monkeypatch: pytest.MonkeyPatch) -> None:
     """A restamped draw takes the support record of its precedent status.
 
@@ -1598,6 +1614,11 @@ KEYWORDS: dict[str, tuple[str, str, str | None]] = {
     "random_state": _witness("test_none_seed_draws_fresh_concrete_seeds"),
     "run_id": _witness(EACH_DRAW, "settings"),
     "n_jobs": _witness(EACH_DRAW, "settings"),
+    "keep_learners": (
+        "tests.unit.test_keep_learners_longitudinal",
+        "test_each_draw_of_a_repeated_tuned_fit_keeps_its_own_learners",
+        None,
+    ),
     "max_memory_bytes": _witness(EACH_DRAW, "settings"),
     "n_bootstrap": _witness("test_repeats_refuse_the_bootstrap"),
     "cluster_variance": _witness("test_repeats_refuse_the_cluster_jackknife"),
@@ -1664,8 +1685,8 @@ RESULT_SURFACE: dict[str, tuple[str, str, str | None]] = {
     "estimates": _witness("test_point_is_the_median_of_draws"),
     "bootstrap_band": _witness("test_repeats_refuse_the_bootstrap"),
     "fitted_learners": (
-        "tests.unit.test_keep_learners",
-        "test_the_longitudinal_family_refuses_until_a_later_release",
+        "tests.unit.test_keep_learners_longitudinal",
+        "test_each_draw_of_a_repeated_tuned_fit_keeps_its_own_learners",
         None,
     ),
     "restricted_horizons": (
@@ -1743,6 +1764,8 @@ RESULT_SURFACE: dict[str, tuple[str, str, str | None]] = {
     "get": _READERS,
     "incidence_total": _witness("test_incidence_total_applies_per_draw"),
     "inference_status": _witness("test_status_is_the_precedent_of_the_draws"),
+    "estimand_floors": _witness("test_a_repeated_fit_reads_no_estimand_floor"),
+    "estimand_floor_reasons": _witness("test_a_repeated_fit_reads_no_estimand_floor"),
     "influence_curves": _witness("test_influence_curves_are_the_combined_curves"),
     "items": _READERS,
     "keys": _READERS,
@@ -1804,6 +1827,12 @@ DATA_DECLARATIONS: dict[str, tuple[str, str, str | None]] = {
     "LongitudinalTreatment": _STUDY,
     "LongPanel": _witness("test_long_panel_repeats_reproduce_the_wide_fit"),
     "TimeToEvent": _witness("test_time_to_event_study_repeats_reach_the_engine"),
+    # A mediation design: MediationTMLE refuses repeated splits by name.
+    "MediatedTreatment": (
+        "tests.unit.test_mediation_refusals",
+        "test_repeated_splits_are_refused",
+        None,
+    ),
     # A point design: its only method refuses repeated splits by name.
     "TrialWithExternalData": (
         "tests.unit.test_atmle_refusals",

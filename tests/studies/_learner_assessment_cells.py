@@ -21,6 +21,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 import numpy as np
+import pandas as pd
 
 from tests.studies import _learner_assessment_laws as laws
 
@@ -43,11 +44,17 @@ def _quiet() -> warnings.catch_warnings:  # type: ignore[type-arg]
 
 
 def direct_sample(
-    law: str, pipeline: str, n: int, seed: int, *, slope: float | None = None
+    law: str,
+    pipeline: str,
+    n: int,
+    seed: int,
+    *,
+    slope: float | None = None,
+    frame: pd.DataFrame | None = None,
 ) -> dict[str, float]:
     """One direct-simulation draw: the estimate and reported SE on a fresh sample."""
     start = time.perf_counter()
-    row = laws.direct_row(law, pipeline, n, seed, slope=slope)
+    row = laws.direct_row(law, pipeline, n, seed, slope=slope, frame=frame)
     return {**row, "seconds": time.perf_counter() - start}
 
 
@@ -71,7 +78,9 @@ def _rung_readings(extras: tuple[tuple[str, float], ...]) -> dict[float, dict[st
     return rungs
 
 
-def subsample_sample(law: str, pipeline: str, n: int, seed: int) -> dict[str, Any]:
+def subsample_sample(
+    law: str, pipeline: str, n: int, seed: int, *, frame: pd.DataFrame | None = None
+) -> dict[str, Any]:
     """Cell 2 on one data set: the ladder's ``rho`` at each rung, and the scaled-SE check.
 
     The scaled-SE check reads the same refits: ``rho`` scales exactly with the reported SE, so
@@ -81,7 +90,7 @@ def subsample_sample(law: str, pipeline: str, n: int, seed: int) -> dict[str, An
     from cleverly.validation._readings import subset_reading
 
     start = time.perf_counter()
-    frame = laws.draw_law(law, n, seed)
+    frame = laws.draw_law(law, n, seed) if frame is None else frame
     result = laws.fit(law, pipeline, frame, seed)
     caught = _quiet()
     try:
@@ -114,14 +123,20 @@ def subsample_sample(law: str, pipeline: str, n: int, seed: int) -> dict[str, An
 
 
 def drift_sample(
-    law: str, pipeline: str, n: int, seed: int, *, tool_seed: int | None = None
+    law: str,
+    pipeline: str,
+    n: int,
+    seed: int,
+    *,
+    tool_seed: int | None = None,
+    frame: pd.DataFrame | None = None,
 ) -> dict[str, Any]:
     """Cell 3 on one data set: whether the drift check flags it, its readings, and the base fit.
 
     ``tool_seed`` is the check's ``random_state`` (the data set's seed when omitted).
     """
     start = time.perf_counter()
-    frame = laws.draw_law(law, n, seed)
+    frame = laws.draw_law(law, n, seed) if frame is None else frame
     result = laws.fit(law, pipeline, frame, seed)
     caught = _quiet()
     try:
@@ -149,7 +164,13 @@ def drift_sample(
 
 
 def study_delta(
-    law: str, pipeline: str, n: int, seed: int, share_seeds: Sequence[int]
+    law: str,
+    pipeline: str,
+    n: int,
+    seed: int,
+    share_seeds: Sequence[int],
+    *,
+    frame: pd.DataFrame | None = None,
 ) -> dict[str, Any]:
     """The study code's own ``Delta(1/2)`` on one data set (plan section 5, P-slow).
 
@@ -163,7 +184,7 @@ def study_delta(
     from cleverly.learners._training_share import _TrainingShare
 
     start = time.perf_counter()
-    frame = laws.draw_law(law, n, seed)
+    frame = laws.draw_law(law, n, seed) if frame is None else frame
     base = laws.fit(law, pipeline, frame, seed)[ESTIMAND]
     psi1, se = float(base.psi), float(base.plugin_std_error)
     binary = law == "L2"

@@ -24,7 +24,7 @@ FIT_METHODS = frozenset({"fit", "partial_fit", "fit_transform", "fit_predict"})
 _ESTIMATOR = "an estimator's or a study's fit, not a learner fit"
 _INSIDE = "inside a learner's own fit, which its kept outer learner holds"
 _SCREEN = "the screen's selection fit, held by the kept screened learner"
-_LONGITUDINAL = "the longitudinal family, which refuses keep_learners=True until K2"
+_DRIFT = "SurvivalDRTMLE's drift kernel smoother, which no learner field configures"
 _CONTINUOUS = "the continuous-time survival engine, which refuses keep_learners=True"
 _CHECK = "a post-fit tool or check, which keeps nothing"
 _GENERATOR = "a data generator, not a nuisance fit"
@@ -39,30 +39,32 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("cleverly.estimators.ep", "refit"): _CHECK,
     ("cleverly.estimators.tmle", "tmle"): _ESTIMATOR,
     ("cleverly.exposure_ranking", "rank_exposures"): "a ranking, which refuses keep_learners",
+    ("cleverly.study", "_estimate_mediation"): "a mediation fit, which refuses keep_learners",
     ("cleverly.interventions.fitted", "fit_policy"): "a FittedPolicy, part of the intervention",
     ("cleverly.learners.library", "fit"): _INSIDE,
     ("cleverly.learners.screeners", "build"): _SCREEN,
     ("cleverly.learners.screeners", "_lasso_screen"): _SCREEN,
     ("cleverly.learners.super_learner", "_fit_one_vs_rest"): _INSIDE,
-    ("cleverly.longitudinal.drift", "e_r"): _LONGITUDINAL,
-    ("cleverly.longitudinal.drift", "e_l"): _LONGITUDINAL,
-    ("cleverly.longitudinal.drift", "e_a"): _LONGITUDINAL,
-    ("cleverly.longitudinal.drift", "q"): _LONGITUDINAL,
-    ("cleverly.longitudinal.drift", "u"): _LONGITUDINAL,
-    ("cleverly.longitudinal.drift", "v"): _LONGITUDINAL,
-    ("cleverly.longitudinal.drift", "b"): _LONGITUDINAL,
-    ("cleverly.longitudinal.drift", "d"): _LONGITUDINAL,
-    ("cleverly.longitudinal.estimator", "refit"): _LONGITUDINAL,
-    ("cleverly.longitudinal.estimator", "_bootstrap_estimates"): _LONGITUDINAL,
-    ("cleverly.longitudinal.estimator", "fit"): _LONGITUDINAL,
-    ("cleverly.longitudinal.estimator", "ltmle"): _LONGITUDINAL,
-    ("cleverly.longitudinal.estimator", "sdr"): _LONGITUDINAL,
-    ("cleverly.longitudinal.estimator", "ipsi"): _LONGITUDINAL,
-    ("cleverly.longitudinal.estimator", "gcomp"): _LONGITUDINAL,
-    ("cleverly.longitudinal.estimator", "ipw"): _LONGITUDINAL,
-    ("cleverly.longitudinal.estimator", "gformula"): _LONGITUDINAL,
-    ("cleverly.longitudinal.gformula", "_fit_response"): _LONGITUDINAL,
-    ("cleverly.longitudinal.policy_variance", "_fit_variance_regression"): _LONGITUDINAL,
+    ("cleverly.longitudinal.drift", "b"): _DRIFT,
+    ("cleverly.longitudinal.drift", "d"): _DRIFT,
+    ("cleverly.longitudinal.drift", "e_a"): _DRIFT,
+    ("cleverly.longitudinal.drift", "e_l"): _DRIFT,
+    ("cleverly.longitudinal.drift", "e_r"): _DRIFT,
+    ("cleverly.longitudinal.drift", "q"): _DRIFT,
+    ("cleverly.longitudinal.drift", "u"): _DRIFT,
+    ("cleverly.longitudinal.drift", "v"): _DRIFT,
+    ("cleverly.longitudinal.estimator", "_bootstrap_estimates"): _ESTIMATOR,
+    ("cleverly.longitudinal.estimator", "fit"): _ESTIMATOR,
+    ("cleverly.longitudinal.estimator", "gcomp"): _ESTIMATOR,
+    ("cleverly.longitudinal.estimator", "gformula"): _ESTIMATOR,
+    ("cleverly.longitudinal.estimator", "ipsi"): _ESTIMATOR,
+    ("cleverly.longitudinal.estimator", "ipw"): _ESTIMATOR,
+    ("cleverly.longitudinal.estimator", "ltmle"): _ESTIMATOR,
+    ("cleverly.longitudinal.estimator", "refit"): _ESTIMATOR,
+    ("cleverly.longitudinal.estimator", "sdr"): _ESTIMATOR,
+    ("cleverly.longitudinal.policy_variance", "_fit_variance_regression"): (
+        "the policy-variance regression, which no learner field configures"
+    ),
     ("cleverly.longitudinal.structural", "refit"): _CHECK,
     ("cleverly.longitudinal.structural", "_nonparametric"): _CHECK,
     ("cleverly.longitudinal.structural", "snmm"): _ESTIMATOR,

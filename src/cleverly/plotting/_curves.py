@@ -398,8 +398,19 @@ def curve(
     """
     from ..effect_curves import EffectCurveResult
     from ..estimators.dose_response import DoseResponseResult
+    from ..estimators.mediation import MediationResult
     from ..longitudinal.estimator import LongitudinalResult
 
+    if isinstance(obj, MediationResult):
+        from .._refusal import RefusalReason
+        from ..exceptions import CapabilityError
+
+        raise CapabilityError(
+            "curve() draws a mean outcome over arms, doses or time; a mediation fit reports "
+            "three building blocks and their effects, which have no axis to draw along.",
+            reason=RefusalReason.INVALID_DECLARATION,
+            alternative="Draw the blocks and effects with forest().",
+        )
     if band is False:
         band = "none"
     rug_limit = _core.display_limit(max_rug_points, "max_rug_points", 0)

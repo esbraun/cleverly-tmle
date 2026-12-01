@@ -764,6 +764,10 @@ def registered() -> tuple[StudyRecord, ...]:
         STUDY as CANONICAL_WEIGHTED_LTMLE_CROSSFIT,
     )
     from tests.studies.canonical_weighted_tmle import STUDY as CANONICAL_WEIGHTED_TMLE
+    from tests.studies.case_control_known_prevalence import STUDY as CASE_CONTROL_KNOWN_PREVALENCE
+    from tests.studies.case_control_known_prevalence_small import (
+        STUDY as CASE_CONTROL_KNOWN_PREVALENCE_SMALL,
+    )
     from tests.studies.clustered_crossfit_ltmle import STUDY as CLUSTERED_CROSSFIT_LTMLE
     from tests.studies.clustered_few_cluster_tmle import STUDY as CLUSTERED_FEW_CLUSTER_TMLE
     from tests.studies.clustered_unequal_cvtmle import STUDY as CLUSTERED_UNEQUAL_CVTMLE
@@ -800,6 +804,12 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.fold_targeted_cvtmle import STUDY as FOLD_TARGETED_CVTMLE
     from tests.studies.known_score_att import STUDY as KNOWN_SCORE_ATT
     from tests.studies.learned_regimen_ltmle import STUDY as LEARNED_REGIMEN_LTMLE
+    from tests.studies.learned_regimen_ltmle_three_node import (
+        STUDY as LEARNED_REGIMEN_LTMLE_THREE_NODE,
+    )
+    from tests.studies.learned_regimen_ltmle_three_node_adaptive import (
+        STUDY as LEARNED_REGIMEN_LTMLE_THREE_NODE_ADAPTIVE,
+    )
     from tests.studies.learned_rule_arms import STUDY as LEARNED_RULE_ARMS
     from tests.studies.learned_rule_compositions import STUDY as LEARNED_RULE_COMPOSITIONS
     from tests.studies.learned_rule_contrast import STUDY as LEARNED_RULE_CONTRAST
@@ -823,6 +833,7 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.learned_rule_strata import STUDY as LEARNED_RULE_STRATA
     from tests.studies.longitudinal_repeated_crossfit import STUDY as LONGITUDINAL_REPEATED_CROSSFIT
     from tests.studies.marginal_bound_coverage import STUDY as MARGINAL_BOUND_LIMIT_COVERAGE
+    from tests.studies.mediation_static import STUDY as MEDIATION_STATIC
     from tests.studies.missingness_tilt_inference import STUDY as MISSINGNESS_TILT_INFERENCE
     from tests.studies.multi_arm_drtmle_foldwise import STUDY as MULTI_ARM_DRTMLE_FOLDWISE
     from tests.studies.omitted_variable_bound import STUDY as OMITTED_VARIABLE_BOUND_SE
@@ -844,6 +855,7 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.refuter_calibration_point import STUDY as REFUTER_CALIBRATION_POINT
     from tests.studies.refuter_sampled import STUDY as REFUTER_SAMPLED
     from tests.studies.repeated_crossfit import STUDY as REPEATED_CROSSFIT_TMLE
+    from tests.studies.replicate_weight_tmle import STUDY as REPLICATE_WEIGHT_TMLE
     from tests.studies.score_assessment import STUDY as SCORE_ASSESSMENT
     from tests.studies.score_assessment_compositions import (
         STUDY as SCORE_ASSESSMENT_COMPOSITIONS,
@@ -854,6 +866,8 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.survival_ctmle import STUDY as SURVIVAL_CTMLE
     from tests.studies.survival_dr_tmle import STUDY as SURVIVAL_DR_TMLE
     from tests.studies.targeting_curves import STUDY as TARGETING_CURVES
+    from tests.studies.two_phase_tmle import STUDY as TWO_PHASE_TMLE
+    from tests.studies.two_phase_tmle_small import STUDY as TWO_PHASE_TMLE_SMALL
     from tests.studies.variable_importance import STUDY as VARIABLE_IMPORTANCE
 
     return (
@@ -890,6 +904,7 @@ def registered() -> tuple[StudyRecord, ...]:
         CANONICAL_MAR_ARM_INDEXED_CVTMLE,
         CANONICAL_MAR_ATTRIBUTABLE,
         CANONICAL_CDE_TMLE,
+        MEDIATION_STATIC,
         CANONICAL_MAR_DRTMLE,
         CANONICAL_MULTI_ARM_MAR_DRTMLE,
         CANONICAL_COMPOSITE_DRTMLE,
@@ -910,6 +925,8 @@ def registered() -> tuple[StudyRecord, ...]:
         LEARNED_RULE_OPTIMAL_COMPOSITIONS,
         LEARNED_RULE_CONTRAST_COMPARATORS,
         LEARNED_REGIMEN_LTMLE,
+        LEARNED_REGIMEN_LTMLE_THREE_NODE,
+        LEARNED_REGIMEN_LTMLE_THREE_NODE_ADAPTIVE,
         CONDITIONAL_PROJECTION,
         PROJECTION_COMPOSITIONS,
         PROJECTION_EVIDENCE,
@@ -1045,4 +1062,9 @@ def registered() -> tuple[StudyRecord, ...]:
         FULL_REFIT_BOOTSTRAP,
         VARIABLE_IMPORTANCE,
         OPTION_RATIO_TRIM_HAZARD,
+        REPLICATE_WEIGHT_TMLE,
+        TWO_PHASE_TMLE,
+        TWO_PHASE_TMLE_SMALL,
+        CASE_CONTROL_KNOWN_PREVALENCE,
+        CASE_CONTROL_KNOWN_PREVALENCE_SMALL,
     )

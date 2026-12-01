@@ -713,21 +713,21 @@ or `not_applicable` for one request at run time, such as a refused parameter. "n
 the family has no row: its facade has no such call, so the call raises rather than reporting a
 status.
 
-| operation | `point` | `longitudinal` | `structural` | `augmented_trial` | `continuous_survival` | `continuous_longitudinal` | `effect_modification` | `dose_response` |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| methods | `tmle`, `collaborative_tmle`, `drtmle`, `adaptive_iptw` | `tmle`, `sdr`, `ipsi`, `gcomp`, `ipw`, `parametric_gformula` | `snmm` | `atmle` | `tmle` | `tmle` | `tmle`, `drtmle`, `collaborative_tmle`, `ep` | `tmle` |
-| `support` | runs | runs | unavailable | runs | runs | runs | runs | runs |
-| `nuisance_models` | runs | runs | unavailable | runs | runs | runs | runs | runs |
-| `score_equations` | runs | runs | not applicable | runs | runs | runs | runs | runs |
-| `corrections` | runs for `drtmle` | not applicable | not applicable | runs | not applicable | not applicable | not applicable | not applicable |
-| `truncation_curve` | runs | runs with `bounds=` | not applicable | unavailable | runs | unavailable | unavailable | not applicable |
-| `refute` | runs | runs | runs | unavailable | runs | unavailable | unavailable | unavailable |
-| `calibration` | not declared | not declared | not declared | not declared | not declared | not declared | runs | not declared |
-| `risk_comparison` | not declared | not declared | not declared | not declared | not declared | not declared | runs | not declared |
-| `stability` | not declared | not declared | not declared | not declared | not declared | not declared | runs | not declared |
-| `modifier_stability` | not declared | not declared | not declared | not declared | not declared | not declared | runs | not declared |
-| `targeting_curve` | not declared | not declared | not declared | not declared | not declared | not declared | runs | not declared |
-| `learners` | runs with `checks=` | unavailable | unavailable | unavailable | unavailable | unavailable | unavailable | unavailable |
+| operation | `point` | `longitudinal` | `structural` | `augmented_trial` | `continuous_survival` | `continuous_longitudinal` | `effect_modification` | `dose_response` | `mediation` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| methods | `tmle`, `collaborative_tmle`, `drtmle`, `adaptive_iptw` | `tmle`, `sdr`, `ipsi`, `gcomp`, `ipw`, `parametric_gformula` | `snmm` | `atmle` | `tmle` | `tmle` | `tmle`, `drtmle`, `collaborative_tmle`, `ep` | `tmle` | `tmle` |
+| `support` | runs | runs | unavailable | runs | runs | runs | runs | runs | runs |
+| `nuisance_models` | runs | runs | unavailable | runs | runs | runs | runs | runs | runs |
+| `score_equations` | runs | runs | not applicable | runs | runs | runs | runs | runs | runs |
+| `corrections` | runs for `drtmle` | not applicable | not applicable | runs | not applicable | not applicable | not applicable | not applicable | not applicable |
+| `truncation_curve` | runs | runs with `bounds=` | not applicable | unavailable | runs | unavailable | unavailable | not applicable | unavailable |
+| `refute` | runs | runs | runs | unavailable | runs | unavailable | unavailable | unavailable | unavailable |
+| `calibration` | not declared | not declared | not declared | not declared | not declared | not declared | runs | not declared | not declared |
+| `risk_comparison` | not declared | not declared | not declared | not declared | not declared | not declared | runs | not declared | not declared |
+| `stability` | not declared | not declared | not declared | not declared | not declared | not declared | runs | not declared | not declared |
+| `modifier_stability` | not declared | not declared | not declared | not declared | not declared | not declared | runs | not declared | not declared |
+| `targeting_curve` | not declared | not declared | not declared | not declared | not declared | not declared | runs | not declared | not declared |
+| `learners` | runs with `checks=` | unavailable | unavailable | unavailable | unavailable | unavailable | unavailable | unavailable | unavailable |
 
 The methods row lists the `method=` values of each family; in the `longitudinal` column `tmle` is
 `LTMLE`. A curve (`effect_modification`) rewrites three of its rows by the method that produced it
@@ -3186,12 +3186,11 @@ arm's own mechanism column, or the refitted mechanism moves the value.
 
 **Confidence limits.** The limits resolve through the evidence registry with the instrument
 `msm_bound_limit`. The rule is `continuous` or `binary`, followed by one feature per
-composition, in this order: `+custom_learners` (a continuous outcome with a caller-supplied
-learner), `+multi_arm`, `+conditional` (`att`, `atc`), `+ratio`, `+stratum`, `+weighted`,
+composition, in this order: `+multi_arm`, `+conditional` (`att`, `atc`), `+ratio`, `+stratum`, `+weighted`,
 `+missing_outcome`, `+refit_mechanism`, `+repeats` (more than one cross-fitting draw) and
 `+clustered`. Study [SH](method-evidence/marginal-bound-limit-coverage.md) registers the
 `continuous` and `binary` rows. Each row covers the ATE of a five-fold cross-fitted `TMLE` with
-the study's GLM nuisances, two arms, $n \ge 8000$ and at most 0.0025 adjustment columns per row.
+two arms, $n \ge 8000$ and at most 0.0025 adjustment columns per row.
 The `binary` row also needs at least 875 events and non-events in each arm. Every other fit prints
 its limits as descriptive.
 
@@ -3407,6 +3406,13 @@ Tan (2025) derives population sensitivity bounds for binary, static longitudinal
 no sample estimator for them. [F16](../roadmap.md#f16-longitudinal-sensitivity-bound-estimation)
 states the contracts that source leaves open.
 
+On a [replicate-weight design](replicate-weights.md), each limit reads the replicate variance of
+its bound or tilted point. A fit with `replicate_variance="refit"` reports no omitted-variable
+limit, marginal sensitivity limit, truncation-curve interval or tilt limit, and gives
+`inference_gap` instead, because each such limit would need one refit per replicate column at
+every point ([F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals)). The default
+linearized variance reports them.
+
 ## Refutation and simulation you run
 
 These fit new models. They cost what a fit costs, multiplied by the number of draws.
@@ -3436,6 +3442,11 @@ reading, and one note per test with its purpose, its conditions and its rung in 
 | `bootstrap_measurement_error` | bootstraps, perturbs declared adjustment variables, and refits; each copy of a unit keeps the unit's original fold | how far the estimate moves from the original; no verdict | stability under the declared measurement error |
 | `bootstrap_stability` | bootstraps units that keep their original folds and seeds, and refits | the spread, and the shift of the mean against the original fit; no verdict | how far the estimate moves under resampling |
 | `future_treatment` | fits a point-treatment TMLE of a declared control `C` on the longitudinal treatment at node `t + 1`, adjusted for the history | the control fit's own Wald test of the exact null, as for the negative-control outcome | the design: no unmeasured confounding of the later treatment, under the control conditions the negative-controls subsection below states |
+
+On a [replicate-weight design](replicate-weights.md), `bootstrap_measurement_error` and
+`bootstrap_stability` refuse with `invalid_declaration`. Each draws rows with replacement, and a
+duplicated row would carry its replicate weights twice, so the columns would no longer describe
+the design.
 
 The placebo reads an MSM coefficient of a point treatment against its value under the placebo
 law. The table names the two cases. The code reads the case from the realised design and weight
@@ -3827,7 +3838,7 @@ weighted arm-mean contrast, and the mean is not exactly 0, because a weighted me
 `tests/unit/test_adaptive_iptw_refute.py` holds these witnesses.
 
 The registry axis `method` reads `AdaptiveIPTW`, or `AdaptiveIPTW[one_step]` for the one-step
-form. The learner axis fingerprints the reduced-regression learner. A row for these fits waits on
+form. A row for these fits waits on
 the follow-up study SI, so every study-backed reading prints descriptively until then.
 
 #### Longitudinal refutation
@@ -4186,11 +4197,13 @@ control gives `|z| > 6`.
 A `StructuralNestedMean` result declares the `structural` assessment family. It keeps a copy of
 its settings, its one outer split, and its fit seed in `result.config.fit_seed`. An unseeded fit
 draws that seed once and uses it for the split and for every ensemble that inherits a seed.
-`refute()` runs the five tests below. The placebo, subset and negative-control rules print a
+
+`refute()` runs the five tests below. The placebo and negative-control rules print a
 verdict on a fit inside the SN1 scope of the
 [longitudinal refutation study](method-evidence/refuter-calibration-longitudinal.md). That scope
-is the regimen contrast, intercept-only blips fitted with GLM nuisances, five folds, two nodes, and
-$n \ge 1000$. Every other reading prints its numbers with `passed=None`.
+is the regimen contrast, intercept-only blips, five folds, two nodes, no censoring, and
+$n \ge 1000$. The cell ran GLM nuisances, and another learner is covered under the product-rate
+condition, which no cell measured. Every other reading prints its numbers with `passed=None`.
 
 | test | structural draw | reference |
 | --- | --- | --- |
@@ -4253,9 +4266,15 @@ tie, the first row in `VERDICT_EVIDENCE` order wins.
 | `L3` | an `L2` reading with a comparator or an external truth beside it |
 
 A verdict needs `L2` or above. A `CalibrationScope` has these axes: method, estimand kind, outcome
-family, treatment kind, learner fingerprints, cross-fitting, inference status, known mechanism, arm
-count, bounds on n, covariates per row, minimum event count, and cluster count. An unset axis
-covers every value.
+family, treatment kind, cross-fitting, inference status, known mechanism, arm count, bounds on n,
+covariates per row, minimum event count, and cluster count. Two flags restrict it further: whether
+the row covers an in-sample fit with a learner outside the Donsker classes
+(`in_sample_adaptive`), and whether it covers missing or censored data (`coarsened`: a missing outcome or treatment, or censoring). An
+unset axis covers every value.
+
+No axis pins a nuisance learner. A cross-fitted fit with another
+learner is covered under the product-rate condition, which no cell measured, and each row's
+sentence says so. The fit still records its learners' fingerprints.
 
 `passed` has three values. `RefutationResult.passed` is `False` when any test failed. It is `None`
 when any test is descriptive and none failed. It is `True` when every test passed. `bool(report)`
@@ -4266,10 +4285,10 @@ raises `TypeError` for `None`, so a descriptive report never reads as a pass.
 | `dummy_outcome`, `simulated_outcome` | bias band | `L2` on a point fit, at 400 draws or more |
 | `dummy_outcome`, `simulated_outcome` | standard-error ratio band and coverage band | `L2` on a point fit where the covariate part of the influence curve is zero, and at 400 draws or more. Not printed on a fit whose status withholds an interval |
 | `dummy_outcome`, `simulated_outcome` on a longitudinal fit | all three bands | descriptive until a registered study adds a row |
-| `placebo` on a longitudinal fit | t | `L2` on the seven configurations of the [longitudinal refutation study](method-evidence/refuter-calibration-longitudinal.md): `LTMLE`, `SDR`, `IPSI`, the three baselines and `StructuralNestedMean`, two nodes, GLM nuisances, $n \ge 1000$ |
+| `placebo` on a longitudinal fit | t | `L2` on the seven configurations of the [longitudinal refutation study](method-evidence/refuter-calibration-longitudinal.md): `LTMLE`, `SDR`, `IPSI`, the three baselines and `StructuralNestedMean`, two nodes, $n \ge 1000$; the cells ran GLM nuisances |
 | `subset` on a longitudinal fit | rho | descriptive. The same study registered it on all seven configurations, and the rows were withdrawn: its size there was 0.045 for `SDR`, but on another two-node law inside that configuration (nonlinear outcome regressions, treatment models correct through basis columns, $n = 2500$; a valid pipeline: bias 0.04 SD, SE ratio 0.96, coverage 0.946) it rejected 76 of 600 data sets (0.127) |
 | `negative_control_outcome` on a longitudinal fit | z | `L2` on the six end-of-study configurations of the same study, for a Gaussian control |
-| `placebo` on a point fit | t | `L2` on the six configurations of the [point refutation study](method-evidence/refuter-calibration-point.md): `TMLE` with GLM nuisances on a Gaussian and a binary outcome, `TMLE` with a depth-2 booster, greedy `CTMLE`, and `DRTMLE` with a declared and an estimated mechanism. Each covers the ATE of two arms, five folds and $n \ge 2000$ |
+| `placebo` on a point fit | t | `L2` on the configurations of the [point refutation study](method-evidence/refuter-calibration-point.md): `TMLE` on a Gaussian and a binary outcome, greedy `CTMLE`, and `DRTMLE` with a declared and an estimated mechanism. Each covers the ATE of two arms, five folds, every outcome recorded and $n \ge 2000$. The cells ran GLM nuisances, and on the binary outcome a depth-2 booster too; another learner is covered under the product-rate condition, which no cell measured |
 | `negative_control_outcome` on a point fit | z | `L2` on the T1, T2 and D1 configurations of the same study: `TMLE` with GLM nuisances on either outcome, and `DRTMLE` with a declared mechanism |
 | `subset` on a point fit | rho | descriptive. The same study registered it on T1, T2 and D1, and the rows were withdrawn: its size there was 0.025 to 0.045, but on another law inside T1's configuration (X130's law L1 with GLM nuisances on its basis columns, a valid pipeline: bias 0.008 SD, SE ratio 0.97, coverage 0.94) it rejected 165 of 1,200 data sets (0.14) at $n = 2000$ and 4000. No scope axis separates the two laws |
 | `placebo` with the band-rank draw | t | `L2` on the PJ1 and LJ1 configurations of the [band-rank placebo study](method-evidence/refuter-calibration-band.md): `TMLE` of the policy `up` on a covariate band, and `LTMLE` with three banded nodes. Each covers a classifier density ratio, five folds and $n \ge 2000$ |

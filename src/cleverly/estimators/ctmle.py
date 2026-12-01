@@ -744,6 +744,12 @@ PER_ARM_PARAMETRIC_OPTIONS: Final[dict[str, tuple[Callable[[Any], bool], str]]] 
         "with cross_fit=True, a fold count inside the fold-count cap (checked on the data)",
     ),
     "learner_folds": (_anything, "any value; the parametric learners have no inner folds"),
+    "sampling_learner": (_anything, "any value; read only by a two-phase fit, which CTMLE refuses"),
+    "phase_one_learner": (
+        _anything,
+        "any value; read only by a two-phase fit, which CTMLE refuses",
+    ),
+    "sampling_bounds": (_anything, "any value; read only by a two-phase fit, which CTMLE refuses"),
     "keep_learners": (_anything, "any value; keeping fitted learners changes no reported number"),
     "repeats": (
         lambda v: isinstance(v, int) and not isinstance(v, bool) and v >= 1,
@@ -753,6 +759,12 @@ PER_ARM_PARAMETRIC_OPTIONS: Final[dict[str, tuple[Callable[[Any], bool], str]]] 
         lambda v: v == "influence_curve",
         "cluster_variance='influence_curve'. The cluster jackknife of the stacked interval "
         "is not implemented",
+    ),
+    "replicate_variance": (
+        lambda v: v == "linearized",
+        "replicate_variance='linearized'. The replicate refit of the stacked interval is not "
+        "implemented, and a replicate design's PSU groups are clusters, which the stack "
+        "does not admit",
     ),
     "stratify_folds": (
         _anything,

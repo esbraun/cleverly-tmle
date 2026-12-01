@@ -1133,10 +1133,15 @@ class TestPublishedVerdicts:
         published = pd.read_csv(study.artifact("properties.csv"))
         columns = [name for name in published if name.startswith("efficiency_")]
         populated = bool(columns) and bool(published[columns].notna().any().any())
-        assert flagged == declared == populated, (
+        # A module may publish the ratio as a reading with no band, which it declares by name;
+        # it then claims no ratio and declares no band, and only the columns are populated.
+        readings = bool(getattr(study.properties(), "EFFICIENCY_COLUMNS_ARE_READINGS", False))
+        assert flagged == declared == (populated and not readings), (
             f"{study.slug} flags an exact efficiency ratio={flagged}, declares a band="
-            f"{declared} and publishes populated efficiency columns={populated}"
+            f"{declared} and publishes populated efficiency columns={populated} "
+            f"(as readings={readings})"
         )
+        assert not readings or populated, f"{study.slug} declares readings it does not publish"
 
     def test_no_property_row_publishes_another_row_s_verdict(self, study: StudyRecord) -> None:
         """The gate the performance table had and this one did not.
@@ -1863,6 +1868,39 @@ class TestPublishedVerdicts:
                     f"{row.cell} publishes passed={row.passed} against its own clause"
                 )
 
+        # ``replicate-weight-tmle``: restated from ``CONTROLS`` and the gates in the study
+        # module. No arm is reporting-only, so G0 reads the band on every positive.
+        replicate = published.loc[published["property"] == "replicate_variance"]
+        if not replicate.empty:
+            declared = study.runner()
+            margins = study.margins
+            low, high = margins.calibration_se_ratio
+            for row in replicate.itertuples():
+                arm = str(row.cell).split("__", 1)[1]
+                if row.role == property_verdicts.DIAGNOSTIC_ROLE:
+                    expected = True
+                elif row.role == "control" and arm == declared.UNWEIGHTED_ARM:
+                    floor = 2.0 * row.bias_margin
+                    expected = row.bias_ci_lower >= floor or row.bias_ci_upper <= -floor
+                elif row.role == "control":
+                    _, side, threshold = declared.CONTROLS[arm]
+                    expected = {
+                        "below": row.paired_se_ratio_ci_upper < threshold,
+                        "at_least": row.paired_se_ratio_ci_lower >= threshold,
+                        "above": row.paired_se_ratio_ci_lower > threshold,
+                    }[side]
+                else:
+                    assert str(row.cell) not in declared.G0_REPORTING_ONLY, row.cell
+                    expected = (
+                        low <= row.se_ratio_ci_lower
+                        and row.se_ratio_ci_upper <= high
+                        and row.coverage_ci_lower >= margins.coverage_floor
+                        and bool(row.bias_equivalent)
+                    )
+                assert bool(row.passed) is bool(expected), (
+                    f"{row.cell} publishes passed={row.passed} against its own clause"
+                )
+
         # ``mtp-density-tails``: restated from the declaration in ``regenerate.py``. A gated
         # ``ic_gap`` row at 2,000 reads its median against the law's bound, and at 20,000 its
         # largest gap against the law's bound and its median over the 2,000 median against the
@@ -2167,6 +2205,39 @@ class TestPublishedVerdicts:
             assert stability[population_sampling_columns].isna().all().all()
             _check_repeat_stability(study, stability)
 
+        # ``mediation-static``: a robustness positive answers to its bias equivalence, and a
+        # control to its discrimination on the side its limit declares.
+        signed = published.loc[published["property"] == "mediation_robustness"]
+        for row in signed.itertuples():
+            if row.role == "control":
+                side = study.properties().control_side(str(row.cell))
+                beyond = (
+                    row.bias_ci_lower > row.bias_margin
+                    if side > 0
+                    else row.bias_ci_upper < -row.bias_margin
+                )
+                expected = bool(row.bias_discriminated) and bool(beyond)
+            else:
+                expected = bool(row.bias_equivalent)
+            assert bool(row.passed) is expected, (
+                f"{row.cell} publishes passed={row.passed} against its own signed endpoint"
+            )
+        # ``mediation-static``: the shipped arm's coverage interval inside the band, and the
+        # mutation arm's outside it and below the shipped coverage.
+        witness = published.loc[published["property"] == "submodel_witness"]
+        if not witness.empty:
+            low, high = study.margins.calibration_coverage
+            shipped = float(witness.loc[witness["role"] == "positive", "coverage"].iloc[0])
+            for row in witness.itertuples():
+                inside = low <= row.coverage_ci_lower and row.coverage_ci_upper <= high
+                expected = (
+                    inside if row.role == "positive" else not inside and row.coverage < shipped
+                )
+                assert bool(row.passed) is bool(expected), (
+                    f"{row.cell} publishes passed={row.passed} against its own coverage endpoint"
+                )
+            assert bool(witness["property_passed"].all()) is bool(witness["passed"].all())
+
         overfitting = published.loc[published["property"] == "crossfit_overfitting"]
         if overfitting.empty:
             pytest.skip("study declares no cross-fit overfitting cells")
@@ -2307,6 +2378,9 @@ BIAS_GATED_PROPERTIES = frozenset(
         "tilt_misspecified",
         "target_reading_control",
         "both_misspecified",
+        # X7 (``two-phase-tmle``, ``case-control-known-prevalence``): an arm that ignores or
+        # misreads the sampling design, its bias interval outside the margin.
+        "design_bias",
     }
 )
 
@@ -2342,6 +2416,11 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         # and the variance-ratio lower end; a deflated control must fail that rule; the IID
         # control to its median ratio's upper end. Checked row by row below.
         "fold_variance_calibration",
+        # ``replicate-weight-tmle``: a positive row answers to G0 (its SE-ratio interval inside
+        # the calibration band), G1 (the all-draw coverage floor) and G2 (bias equivalence); a
+        # paired control to its paired SE-ratio interval on its declared side; the bias control
+        # to its bias interval beyond twice the margin. Checked row by row below.
+        "replicate_variance",
         # ``mtp-density-tails``: an ``ic_gap`` positive answers to its law's gap bounds and the
         # fall, each control to its one named clause; a ``cluster_warning`` row to its warned
         # draws against the C floor or the G and T ceiling. Checked row by row above.
@@ -2505,6 +2584,10 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         "patience_witness",
         "late_confounder_stop",
         "greedy_late_confounder",
+        # ``mediation-static``: a robustness control read on its declared side, and the
+        # two-arm coverage witness of the submodel.  Checked row by row above.
+        "mediation_robustness",
+        "submodel_witness",
     }
 )
 
@@ -2639,6 +2722,10 @@ SAME_DRAW_FAMILIES = {
     # forms on the calibration draws, so it reads the fits the calibration cells measure by
     # design. The pairing is what makes the ratio's interval narrow enough to gate.
     "known-score-att": (frozenset({"efficiency_gain", "interval_calibration"}),),
+    # ``mediation-static``: the necessity pair compares the targeted effects with the plug-in
+    # of the ``b3`` robustness fits on the same draws, as ``hazard-multinode``'s does.  No
+    # claim reads two verdicts jointly.
+    "mediation-static": (frozenset({"mediation_robustness", "targeting_necessity"}),),
 }
 
 #: Families that publish numbers and no verdict.  A third list rather than a third entry in
@@ -2779,6 +2866,10 @@ DIAGNOSTIC_PROPERTIES = frozenset(
         # larger-move law, reported with no verdict.
         "reported_levels",
         "reported_large_move",
+        # ``mediation-static``: the robustness cells read without a verdict, and the
+        # calibration readings of law S at n = 8000.
+        "mediation_robustness_reading",
+        "calibration_reading",
     }
 )
 
@@ -3090,6 +3181,11 @@ TRUTH_BOUND_ELSEWHERE: dict[str, str] = {
     "variable-importance": (
         "its FWER rows carry the level and its FDR rows q m0 / m, which no law integrates; "
         "tests/unit/test_variable_importance_design.py::"
+        "test_every_committed_property_truth_is_its_law_s_own binds every published row"
+    ),
+    "mediation-static": (
+        "one robustness fit writes a row for each effect, so a cell names no single estimand; "
+        "tests/unit/test_mediation_static_design.py::"
         "test_every_committed_property_truth_is_its_law_s_own binds every published row"
     ),
 }
@@ -5212,6 +5308,7 @@ NOT_ACCOUNTABLE_CLAUSES = frozenset(
 #: The property modules with no committed rows, which declare their cells but publish none.
 UNCOMMITTED_MODULES: tuple[str, ...] = (
     "tests.studies.mtp_density_tails_properties",
+    "tests.studies.replicate_weight_tmle_properties",
     "tests.studies.variable_importance_properties",
 )
 

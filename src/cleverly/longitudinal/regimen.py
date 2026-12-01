@@ -111,6 +111,8 @@ from ..interventions.tuning import (
     tuning_record,
     warn_tuning_edges,
 )
+from ..learners._keeping import held_out, inside_learner, kept_as
+from ..learners._keeping import in_sample as every_row
 from ..learners.crossfit import Folds
 from ._fit_cache import cached
 
@@ -533,7 +535,9 @@ class DynamicRegimen:
         levels = tuple(data.treatment_levels[time - 1])
         name = data.treatment_names[time - 1]
         try:
-            returned = node.density_fn(frame)
+            # A policy's own fits are part of the intervention: they keep nothing.
+            with inside_learner():
+                returned = node.density_fn(frame)
         except Exception as error:
             raise DataError(
                 f"{label} raised {type(error).__name__}: {error}. It is handed "
@@ -563,7 +567,9 @@ class DynamicRegimen:
         """One rule, called on its node's history frame and checked before it is used."""
         names = data.history_names(time)
         try:
-            returned = rule(data.history_frame(time))
+            # A rule's own fits are part of the intervention: they keep nothing.
+            with inside_learner():
+                returned = rule(data.history_frame(time))
         except Exception as error:
             raise DataError(
                 f"the rule at time {time} of regimen {self.label!r} raised "
@@ -1611,10 +1617,13 @@ def _resolve_tuned_plan(regimen: DynamicRegimen, data: LongitudinalData, folds: 
         tuner = cast(DoseQuantile | SupportBoundary, tuned.cap)
         doses, frame = sources[time, component]
         reachable = data.uncensored_through(time - 1) & data.event_free_through(time - 1)
-
-        fitted = _guarded(
-            regimen, time, frame, partial(fit_tuner, tuner, doses, frame, reachable, weights)
-        )
+        # Under ``keep_learners=True`` the tuner of every row is kept under the label
+        # ``"all"`` and each outer fold's under its fold.
+        key = {"regimen": regimen.label, "node": time, "component": component}
+        with kept_as(**key), every_row():
+            fitted = _guarded(
+                regimen, time, frame, partial(fit_tuner, tuner, doses, frame, reachable, weights)
+            )
         atoms = _tuned_atoms(data, time, component)
         moves = atom_moves(tuned, atoms)
         record = partial(tuning_record, policy=regimen.label, component=component, node=time)
@@ -1624,7 +1633,8 @@ def _resolve_tuned_plan(regimen: DynamicRegimen, data: LongitudinalData, folds: 
             for k, (train, _) in enumerate(folds):
                 rows = np.zeros(data.n, dtype=bool)
                 rows[train] = True
-                fold_fit = fit_tuner(tuner, doses, frame, reachable & rows, weights)
+                with kept_as(**key), held_out(k, folds):
+                    fold_fit = fit_tuner(tuner, doses, frame, reachable & rows, weights)
                 fold_fits.append(fold_fit)
                 if target == "fold_average":
                     records.append(

@@ -1,0 +1,150 @@
+{
+  "schema_version": 2,
+  "study": "The case-control TMLE with a known prevalence",
+  "slug": "case-control-known-prevalence",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly-case-control",
+      "cleverly_version": "0.2.9",
+      "cleverly_commit": "cf4e6f223448b1fdfc03bb251db8bc9d715c4bf1",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.5.4",
+      "scipy": "1.18.1",
+      "pandas": "3.1.1",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "83aef5d141eef81dab3f8d6ada2cd29b513f15373809fed8887810270d15ab60"
+    },
+    "reference": null
+  },
+  "configuration": {
+    "replicates": 1200,
+    "n": 2000,
+    "seed": 20271721,
+    "resampling_seed": 20271722,
+    "publication_policy": "gated",
+    "failure_bound": {
+      "cleverly-case-control": 0.01
+    },
+    "scenarios": {
+      "design_i_j1": [
+        "case_control: ey1",
+        "case_control: ey0",
+        "case_control: ate",
+        "case_control: rr"
+      ],
+      "design_i_j3": [
+        "case_control: ey1",
+        "case_control: ey0",
+        "case_control: ate",
+        "case_control: rr"
+      ],
+      "design_ii_j2": [
+        "case_control: ey1",
+        "case_control: ey0",
+        "case_control: ate",
+        "case_control: rr"
+      ]
+    },
+    "law": "W1 ~ N(0, 1), W2 ~ Bern(0.4), M = 1[W1 >= -0.5] + 1[W1 >= 0.5], A | W ~ Bern(expit(-0.3 + 0.5 W1 + 0.5 W2)), Y | A, W ~ Bern(expit(-3.7774692177 + 1.2 A + 1.2 W1 + 0.6 W2))",
+    "prevalence": 0.1,
+    "prevalence_given_match": {
+      "0": 0.0165408964,
+      "1": 0.0629902844,
+      "2": 0.2293917397
+    },
+    "designs": {
+      "design_i_j1": {
+        "kind": "I",
+        "controls_per_case": 1
+      },
+      "design_i_j3": {
+        "kind": "I",
+        "controls_per_case": 3
+      },
+      "design_ii_j2": {
+        "kind": "II",
+        "controls_per_case": 2
+      }
+    },
+    "cases": 2000,
+    "targets": [
+      "ey1",
+      "ey0",
+      "ate",
+      "rr"
+    ],
+    "truths": {
+      "ey1": 0.1350138744,
+      "ey0": 0.0518183493,
+      "ate": 0.0831955251,
+      "rr": 2.6055224871
+    },
+    "learners": "LogisticRegression(C=inf) for outcome and treatment, on W1, W2, M1, M2",
+    "arms": {
+      "I": [
+        "case_control",
+        "iid_rows",
+        "unweighted"
+      ],
+      "II": [
+        "case_control",
+        "own_weights_iid",
+        "design_i_weights"
+      ]
+    },
+    "fit_seed": "stream_seed(record, 'fit_seed', 'primary', design, replicate)",
+    "property_failure_bound": 0.01,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.25,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "tests/studies/case_control_known_prevalence.py": "ebcece054523c013714cb5df8ab3752fed81143f5df6ac2766e09eedd7c1b803",
+    "tests/studies/case_control_known_prevalence_properties.py": "02edf646dd9d7f8e343edddc25a752cea6879be92a93a626adff8d3adc3daeb4",
+    "tests/studies/case_control_known_prevalence_pilot.py": "01373c05ebff575b14a5075ec14f3b45cc57fe29a28d299505bdabaec0f6ea6a",
+    "tests/studies/_case_control_known_prevalence_law.py": "a80d409602011e81ed176d96c5e9f0eeab6eee9f036cb1ef8bf83793a063f1e8",
+    "tests/studies/mtp_study_tools.py": "f9efd36362fa7ff2f5adbaf15b8b9f86f3ac2dddb2393e1e4d25017ace33e7bc",
+    "src/cleverly/estimators/two_phase.py": "554c261ae989892614abd0bf50c57cfb07ca6772bff7c83e086c46c6ce128d4e",
+    "src/cleverly/estimators/tmle.py": "ffac6a66bd6efb1e7661965991c00b73fc9b0f9122f20de2132b9a101ac1b466",
+    "src/cleverly/inference/cluster.py": "2b2257fc1941ca4a4827a71abbe8d2db8bd9bca9e92ce2c5b19cb4b434dbd26f",
+    "src/cleverly/_support.py": "afe349fb7e6d425a7082796cb134e84bace85e9b5b917943d9d2919b57bc2ce8",
+    "tests/studies/evidence/performance.py": "b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b",
+    "tests/studies/evidence/properties.py": "0983217d38df582900a498db61afd9f6c63a2758ed190abf415c0c91d95fc3ab",
+    "tests/studies/evidence/property_verdicts.py": "91f9f50df353faf0e9024efbbe868bd0fcd277b4cb1bb1ded03a9fae7103d1f2",
+    "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
+  },
+  "reference_sha256": {},
+  "sha256": {
+    "replicates.parquet": "2780b9b0e736d75c85104c89143282beb64a4e310f04bfa1caa59e6b762cb296",
+    "summary.csv": "4773b8018c664f1ca78bb5156ce0fb6c64f2cc59e9c2d4c248e14db432d8ff17",
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
+    "performance-tests.csv": "953d7f36d8435201f0ce7f4ce144292fd49b0b984b0cffe7c316d768b50adcdf",
+    "property-replicates.parquet": "14af5449867b53e96bd5ebc4a602b8931eca74986b60484b48838320cc644f9d",
+    "properties.csv": "473aac5c98d8d64380bd6afb6db784aa90794fcd6a39d2b31eb61e40c978eeb8"
+  }
+}

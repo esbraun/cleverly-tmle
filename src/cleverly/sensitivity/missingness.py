@@ -168,6 +168,13 @@ def _refuse_adaptive_iptw(result: Any) -> Refusal | None:
     return None
 
 
+def _refuse_replicate_refit(result: Any) -> Refusal | None:
+    """Refuse a ``replicate_variance="refit"`` fit, whose tilted points have no refit."""
+    from ..inference.replicate import REFIT_LIMIT_REFUSAL, refit_fit
+
+    return REFIT_LIMIT_REFUSAL if refit_fit(result) else None
+
+
 def _refuse_learned_rule(result: Any) -> Refusal | None:
     """Refuse a learned-rule fit, for which no tilt was derived.
 
@@ -421,6 +428,7 @@ def _refuse_untiltable_parameters(result: Any) -> Refusal | None:
 _FIT_WIDE_TILT_RULES: tuple[tuple[str, Callable[[Any], Refusal | None]], ...] = (
     ("longitudinal", _refuse_longitudinal),
     ("adaptive_iptw", _refuse_adaptive_iptw),
+    ("replicate_refit", _refuse_replicate_refit),
     ("learned_rule", _refuse_learned_rule),
     ("missing_outcome", _refuse_complete_outcome),
     ("continuous", _refuse_continuous),
@@ -615,8 +623,9 @@ def _tilt_reading(result: TMLEResult, target: _TiltTarget, directed: bool) -> Re
     report), ``+cv_evaluation``, ``+repeats``, ``+weighted``, ``+estimated_weights``,
     ``+clustered``, ``+stratified``, ``+targeting_variant`` (any update rule other than the
     default iterative logistic one) and ``+arm_direction``.  A rule no registered study
-    covers reads descriptive.  Learners, sample size and a declared treatment mechanism are
-    axes of the registered row's scope, which :func:`resolve` reads from the fit.
+    covers reads descriptive.  Sample size, cross-fitting and a declared treatment mechanism
+    are axes of the registered row's scope, which :func:`resolve` reads from the fit; no axis
+    pins a learner, and an in-sample fit needs learners in the Donsker classes.
     """
     from ..validation._interpretation import fit_configuration, resolve
 
