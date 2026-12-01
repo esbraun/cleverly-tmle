@@ -424,11 +424,11 @@ binary theorem.
 `RieszTMLE` and `RieszLTMLE` (`method="riesz_tmle"`) estimate the registered targets through a
 Riesz-representer stage. An analytic fit whose twin is a shipped construction takes that
 construction's row, as [the support paragraph](riesz-tmle.md#catalog-refusals-and-evidence) says.
-Three of its four repeated-sampling studies are registered and passed every gated cell. The
-fourth, the direct-representer study `riesz-direct`, is running. No support row cites the three
-yet: the direct representer's row also needs `riesz-direct`, so every configuration without a
-shipped twin reads experimental until it is registered. The table gives each instrument and what
-it cannot see.
+Its four repeated-sampling studies are registered and passed every gated cell. Support rows
+`RZ01` to `RZ03` cite `riesz-point`, `riesz-direct` and `riesz-weak-overlap` for a cross-fitted
+point fit with the direct representer on the default dictionary and tuning. No row cites
+`riesz-regimen`, because a longitudinal key does not name the representer, so a regimen fit off
+its `LTMLE` twin reads experimental. The table gives each instrument and what it cannot see.
 
 | instrument | what it checks | what it cannot see |
 | --- | --- | --- |
@@ -438,7 +438,7 @@ it cannot see.
 | the registered [point union-model study](method-evidence/riesz-point.md) | the bias of the arm means, ATE, RR and OR when either the outcome GLM or the representer is wrong, analytic and direct, with both-wrong controls; the coverage floor with a wrong outcome GLM; control-variate calibration of both representers with a plug-in-only control; and the direct fit's separation from a dictionary that misses the representer. It has no comparator | other laws and dimensions, a learner other than the GLMs it fitted, the direct interval under a wrong outcome GLM, and weights, clusters, repeats or missing data |
 | the registered [regimen study](method-evidence/riesz-regimen.md) | the bias of two static regimen means, a dynamic regimen mean and the static contrast over two nodes with censoring, analytic and direct, with both-wrong controls, and control-variate calibration of both representers with a plug-in-only control. It has no comparator | longer horizons, survival or repeated outcomes, the direct arm under a wrong outcome GLM, and weights, clusters or repeats |
 | the registered [weak-overlap study](method-evidence/riesz-weak-overlap.md) | that `Tails.extreme` fires under severe overlap and stays quiet under moderate overlap for both representers, and the moderate-overlap coverage floor of the ATE. It has no comparator | coverage under weak or severe overlap, which it reports with no verdict, and other laws and sizes |
-| `riesz-direct`, declared and running | the direct representer's consistency, coverage and rate beside a sieve outcome fit | until its results are registered, anything: the direct representer's support row waits for it |
+| the registered [direct-representer study](method-evidence/riesz-direct.md) | the bias of the ATE on three laws and of a smooth policy mean at n = 1,000 to 4,000 beside the `FLEX` sieve outcome fit, control-variate calibration at n = 4,000 with a plug-in-only control, root-n contraction of the spread and the reported SE, and the learned representer's error level against an additive dictionary that misses it. It has no comparator | more than two continuous covariates, a capped or piecewise policy (reported), weights, clusters and repeats; and at these sizes its control-variate SE ratio sits below 1, from 0.949 to 0.987 |
 
 ## Targeting and fitting options
 

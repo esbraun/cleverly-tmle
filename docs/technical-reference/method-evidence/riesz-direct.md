@@ -166,8 +166,10 @@ Every primary verdict and every gated property cell passed, and both controls fa
 designed. The direct interval is calibrated on all four laws at n = 4,000. Its control-variate
 SE ratio sits below 1, from 0.949 on DL-mar to 0.987 on DL-mtp, and rises with n on every law,
 as the design's finite-sample shrinkage of a learned representer predicted. The ATE and the
-P-smooth mean are unbiased at every rung. The spread and the reported SE contract at the root-n
-rate. On law NA the learned representer's mean relative error is 0.13 and 0.16 for the two arms,
+P-smooth mean are unbiased at every rung, and the spread and the reported SE contract at the
+root-n rate.
+
+On law NA the learned representer's mean relative error is 0.13 and 0.16 for the two arms,
 against 0.27 and 0.32 for the additive dictionary that misses it. The representer error falls
 with n on every law, more slowly under P-cap, whose capped map the rate condition excludes.
 
@@ -226,9 +228,10 @@ from the committed results and checked at the precision printed.
 
 ## Support label
 
-The direct representer's support rows in `cleverly._support_rows` cite this study with
-[`riesz-point`](riesz-point.md), [`riesz-regimen`](riesz-regimen.md) and
-[`riesz-weak-overlap`](riesz-weak-overlap.md), as the
+Rows `RZ01` to `RZ03` of `cleverly._support_rows` cite this study: `RZ01` with
+[`riesz-point`](riesz-point.md) and [`riesz-weak-overlap`](riesz-weak-overlap.md) for the arm
+means, ATE, RR and OR of a binary outcome, `RZ02` for the arm mean with the outcome missing at
+random, and `RZ03` for a modified treatment policy of one covering piece, as the
 [support paragraph](../riesz-tmle.md#catalog-refusals-and-evidence) says. Supported means the
 estimator and the configuration passed a registered study. The interval assumes nuisance fits
 that meet the rate and product condition of the method page, and no learner is certified.

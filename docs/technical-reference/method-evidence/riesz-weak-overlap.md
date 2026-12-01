@@ -119,9 +119,9 @@ from the committed results and checked at the precision printed.
 
 ## Support label
 
-No row of `cleverly._support_rows` cites this study yet. It is evidence for the shipped flag and
-for the moderate-overlap interval, and the direct representer's support row, which also cites
-`riesz-direct`, waits for that study's results.
+Row `RZ01` of `cleverly._support_rows` cites this study, with [`riesz-point`](riesz-point.md) and
+[`riesz-direct`](riesz-direct.md), as evidence for the direct fit's moderate-overlap interval. The
+study is also the evidence for the shipped flag, which certifies no interval.
 
 ## Limits
 

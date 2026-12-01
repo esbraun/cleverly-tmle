@@ -375,10 +375,12 @@ from the committed results and checked at the precision printed.
 ## Support label
 
 An analytic fit of this configuration equals the shipped `TMLE` fit and takes its support row,
-as the [support paragraph](../riesz-tmle.md#catalog-refusals-and-evidence) says. No row of
-`cleverly._support_rows` cites this study yet. The direct representer's support row also cites
-`riesz-direct`, which is still running, so a direct fit reads `experimental` until that study's
-results are registered.
+as the [support paragraph](../riesz-tmle.md#catalog-refusals-and-evidence) says. Row `RZ01` of
+`cleverly._support_rows` cites this study, with [`riesz-direct`](riesz-direct.md) and
+[`riesz-weak-overlap`](riesz-weak-overlap.md), for the direct fit's arm means, ATE, RR and OR on
+the default dictionary and tuning. Supported means the estimator and the configuration passed a
+registered study; the interval assumes nuisance fits that meet the rate and product condition,
+and no learner is certified.
 
 ## Limits
 

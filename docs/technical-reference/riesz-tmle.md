@@ -259,22 +259,31 @@ numbers equal a shipped engine's takes that engine's support row: the covariate 
 `method="tmle"`, the weighted point fit equals `TMLE(target_weights=True)`, and the weighted
 regimen fit equals `LTMLE`.
 
-Three of the four studies are registered, and each passed every primary verdict and every gated
-property cell, with every control failing as designed.
+The four studies are registered, and each passed every primary verdict and every gated property
+cell, with every control failing as designed.
 
 | study | what it shows | verdict |
 | --- | --- | --- |
 | [`riesz-point`](method-evidence/riesz-point.md) | the arm means, ATE, RR and OR stay unbiased when either the outcome GLM or the representer is wrong, analytic and direct; the interval keeps its coverage floor with a wrong outcome GLM; both representers' intervals are calibrated, the direct SE slightly below the analytic one at n = 2,000; and a direct fit with a wrong outcome GLM stays well below the bias of a dictionary that misses the representer | 124/124 gated cells pass |
 | [`riesz-regimen`](method-evidence/riesz-regimen.md) | the static and dynamic regimen means and the contrast stay unbiased when either the node-2 outcome GLM or the node representers are wrong (the analytic arm), and both representers' intervals are calibrated with both halves right | 53/53 gated cells pass |
 | [`riesz-weak-overlap`](method-evidence/riesz-weak-overlap.md) | the shipped `Tails.extreme` flag fires under severe overlap and stays quiet under moderate overlap, and the interval keeps its coverage floor under moderate overlap | 8/8 gated cells pass |
-| `riesz-direct` | the direct representer's consistency, coverage and rate beside a sieve outcome fit | declared and running; not yet registered |
+| [`riesz-direct`](method-evidence/riesz-direct.md) | beside the `FLEX` sieve outcome fit, the direct fit's ATE on three laws and smooth-policy mean are unbiased at n = 1,000 to 4,000, its interval is calibrated at n = 4,000, its spread and reported SE contract at the root-n rate, and its learned representer's error stays below 0.20 where the default dictionary can approximate the truth | 32/32 gated cells pass |
 
-The correctly specified arms isolate the estimator. The studies fitted GLMs and a fixed sieve and
-record what ran; none certifies a learner. `riesz-regimen` makes no claim that a direct fit
-survives a wrong outcome regression: its D-Qwrong cells are reported with no verdict. No support
-row cites these studies yet. The direct representer's row also needs `riesz-direct`, so a direct
-fit, and any configuration without a shipped twin, reads experimental until that study is
-registered.
+The correctly specified arms isolate the estimator. The studies fitted GLMs and the `FLEX` sieve
+and record what ran; none certifies a learner. `riesz-regimen` makes no claim that a direct fit
+survives a wrong outcome regression: its D-Qwrong cells are reported with no verdict. The direct
+interval's control-variate SE ratio sits below 1 at these sizes and rises with n, the
+finite-sample shrinkage of a learned representer.
+
+Support rows `RZ01` to `RZ03` cover a cross-fitted, unweighted, unclustered point fit with one
+fold draw, the covariate submodel and the direct representer on the default dictionary and
+tuning: the arm means, ATE, RR and OR of a binary outcome (`riesz-point`, `riesz-direct`,
+`riesz-weak-overlap`), the binary arm mean with the outcome missing at random, and a modified
+treatment policy whose `policy_form` is `single_covering_piece`, on a continuous outcome with
+declared bounds (`riesz-direct`). Each row's condition is the
+support condition above. A regimen fit reads experimental unless it is the analytic weighted
+twin of `LTMLE`: a longitudinal key does not name the representer, its dictionary or its tuning,
+so no row cites `riesz-regimen`.
 
 The unit evidence is in `tests/unit/test_riesz_exact.py` (exact laws, Gateaux derivatives and
 remainders with both errors nonzero), `test_riesz_parity.py` (analytic parity with the shipped

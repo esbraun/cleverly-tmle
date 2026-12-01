@@ -287,9 +287,10 @@ from the committed results and checked at the precision printed.
 
 An analytic fit whose numbers equal a shipped engine's takes that engine's support row, as the
 [support paragraph](../riesz-tmle.md#catalog-refusals-and-evidence) says. No row of
-`cleverly._support_rows` cites this study yet. The direct representer's support row also cites
-`riesz-direct`, which is still running, so a direct fit reads `experimental` until that study's
-results are registered.
+`cleverly._support_rows` cites this study. A longitudinal support key does not name the
+representer, its dictionary or its tuning, so a row would also cover fits the study did not
+measure. Every regimen fit other than the analytic weighted twin of `LTMLE` reads
+`experimental`.
 
 ## Limits
 
