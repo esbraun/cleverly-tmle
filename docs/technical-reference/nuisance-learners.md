@@ -347,9 +347,10 @@ mediation) are refused as an implementation gap. Each check reads the learners t
 their effect on the estimate, in units of the fit's standard error, and states what it cannot
 show. None returns a verdict that a learner is adequate.
 
-The tools are experimental. The X130 study that measures how the subsample ladder and the drift
-read on adequate and inadequate pipelines is not registered yet, so the readings and their
-printed text may change.
+The registered [learner-assessment study](method-evidence/learner-assessment-point.md) confirms,
+on one law at $n = 1000$, that the drift and the subsample ladder compute what they claim. The
+ladder rejected at the 0.7 rung on 40% and 46% of data sets from two pipelines known to work, so
+its rejection is not a test at its nominal size, and no check gives a verdict on a learner.
 
 | check | measures | flag rule | blind to |
 | --- | --- | --- | --- |
