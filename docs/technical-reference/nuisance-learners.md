@@ -347,6 +347,11 @@ mediation) are refused as an implementation gap. Each check reads the learners t
 their effect on the estimate, in units of the fit's standard error, and states what it cannot
 show. None returns a verdict that a learner is adequate.
 
+The registered [learner-assessment study](method-evidence/learner-assessment-point.md) confirms,
+on one law at $n = 1000$, that the drift and the subsample ladder compute what they claim. The
+ladder rejected at the 0.7 rung on 40% and 46% of data sets from two pipelines known to work, so
+its rejection is not a test at its nominal size, and no check gives a verdict on a learner.
+
 | check | measures | flag rule | blind to |
 | --- | --- | --- | --- |
 | `calibration` | the calibration slope of each out-of-fold nuisance, with one intercept per fold | a Bonferroni interval over the tested models that lies above 0 and excludes 1, or lies wholly below 0 | a calibrated learner that is the wrong function of the covariates, or too slow |

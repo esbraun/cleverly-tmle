@@ -390,3 +390,27 @@ def test_separation_counts_upward_rejections_only() -> None:
     ins = rows["cell"] == "P-ins__top"
     rows.loc[ins, "estimate"] = 0.5  # rejections below 1 are not the failure P-ins shows
     assert not properties.separation_holds(rows)
+
+
+def drift_slope_witness_rows() -> list[pd.DataFrame]:
+    """The rows that bind the drift slope clause: the tool's readings, then their sign flipped.
+
+    ``clause-binding-reasons.csv`` names this function in the clause's ``unperturbed input``
+    reason: the differential's kinds move the tool's and the study code's ``Delta(1/2)`` alike,
+    so only rows built for it make the within-pipeline slope alone decide a verdict.
+    """
+    return [_synthetic_rows(), _synthetic_rows(flip_tool=True)]
+
+
+def test_the_drift_slope_clause_is_bound_by_its_witness_rows() -> None:
+    """On the witness frames the slope clause passes, then alone decides a failure, and the rule
+    agrees with the study on both, as the ``unperturbed input`` reason checks."""
+    from tests.studies.evidence import property_failures as pf
+
+    frames = drift_slope_witness_rows()
+    clause = "within-pipeline slope of the tool's Delta(1/2) on the study code's"
+    with pf.reduced(study.STUDY) as cheap:
+        assert pf.decides_both_ways(properties, cheap, frames, study.TUNING_FAMILY, clause) == []
+        # Mutation control: the passing frame alone binds nothing.
+        alone = pf.decides_both_ways(properties, cheap, frames[:1], study.TUNING_FAMILY, clause)
+    assert any("not both" in problem for problem in alone), alone
