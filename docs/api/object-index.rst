@@ -11,6 +11,9 @@ categorized API tables.
    cleverly.CausalStudy
    cleverly.StudyProtocol
    cleverly.PointTreatment
+   cleverly.CaseControl
+   cleverly.MediatedTreatment
+   cleverly.ReplicateDesign
    cleverly.TrialWithExternalData
    cleverly.LongitudinalTreatment
    cleverly.Repeated
@@ -27,6 +30,7 @@ categorized API tables.
    cleverly.CausalResult
    cleverly.estimators.TMLEResult
    cleverly.estimators.DoseResponseResult
+   cleverly.estimators.MediationResult
    cleverly.estimators.PairSupport
    cleverly.estimators.dose_response.DoseResponseSupportReport
    cleverly.estimators.dose_response.DoseResponseScoreReport
@@ -69,6 +73,9 @@ categorized API tables.
    cleverly.DoseResponseCurve
    cleverly.dose_response.DoseResponse
    cleverly.estimators.DoseResponseTMLE
+   cleverly.InterventionalMediation
+   cleverly.NaturalMediation
+   cleverly.estimators.MediationTMLE
    cleverly.msm.working_model_means
    cleverly.ConditionalContrast
    cleverly.bases.Modifiers
@@ -159,6 +166,7 @@ categorized API tables.
    cleverly.PositivityWarning
    cleverly.SparseInfluenceWarning
    cleverly.TuningEdgeWarning
+   cleverly.UngroupedResamplingWarning
    cleverly.VersionMismatchWarning
    cleverly.WeightingWarning
    cleverly.exceptions.Refusal
@@ -177,11 +185,12 @@ categorized API tables.
    cleverly.learners.default_library
    cleverly.learners.make_folds
    cleverly.learners.random_partition
+   cleverly.learners.kept.FittedLearners
+   cleverly.learners.kept.FoldFits
+   cleverly.learners.kept.LearnerKey
    cleverly.learners.thread_limit
    cleverly.learners.set_thread_limit
    cleverly.learners.get_thread_limit
-   cleverly.learners.torch.TorchMLPRegressor
-   cleverly.learners.torch.TorchMLPClassifier
    cleverly.learners.torch.ModuleSpec
    cleverly.learners.torch.TrainingData
    cleverly.learners.torch.TrainStep
@@ -282,6 +291,8 @@ categorized API tables.
    cleverly.validation.PlannedRefitTest
    cleverly.validation.RefutationCheckpoint
    cleverly.validation.RefutationProgress
+   cleverly.validation.LearnerAssessment
+   cleverly.validation.LearnerCheck
    cleverly.validation.CoverageStudy
    cleverly.validation.StudyResult
    cleverly.validation.ReplicationRecord

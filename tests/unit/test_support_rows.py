@@ -15,6 +15,8 @@ from dataclasses import replace
 from typing import Any
 
 import pytest
+from sklearn.ensemble import HistGradientBoostingClassifier
+from sklearn.linear_model import LogisticRegressionCV
 
 from cleverly._inference_status import CLUSTER_INTERVAL_FLOORS
 from cleverly._support import (
@@ -23,6 +25,7 @@ from cleverly._support import (
     SupportRow,
     classify,
     classify_key,
+    density_learner_family,
     point_key,
     regimen_kinds,
     registered_rows,
@@ -86,6 +89,8 @@ X76_POINT_ROW_OPTIONS: dict[str, dict[str, Any]] = {
     "T49.ctmle_oat": {"outcome_by_arm": False},
     "T53": {"outcome_by_arm": True},
     "T54": {"treatment_adjustment": True},
+    # replicate-weight-tmle fits one outcome regression per arm in every cell.
+    "T59": {"outcome_by_arm": True},
     "T52.scaled_var": {"stopping": "scaled_var"},
     "T52.sample_size": {"stopping": "sample_size"},
     "C12": {"patience": True},
@@ -473,11 +478,11 @@ class TestLongitudinalControls:
         ("row", "slug", "family", "other"),
         [
             ("G10.continuous", "longitudinal-mtp", "known", "adaptive"),
-            ("G10.continuous", "mtp-boundaries", "known", "parametric"),
+            ("G10.continuous", "mtp-boundaries", "known", "donsker"),
             ("G24.mtp.in_sample", "longitudinal-sdr", "known", "adaptive"),
             ("G41.ltmle", "mtp-tuning", "known", "adaptive"),
-            ("G40.tau2", "mtp-pricing", "parametric", "adaptive"),
-            ("G61.density", "hazard-mtp", "parametric", "adaptive"),
+            ("G40.tau2", "mtp-pricing", "donsker", "adaptive"),
+            ("G61.density", "hazard-mtp", "donsker", "adaptive"),
             ("G35.density", "vector-mtp", "known", "adaptive"),
         ],
     )
@@ -504,6 +509,21 @@ class TestLongitudinalControls:
             # The nearest row may tie with a neighbour; if it is this row, only options differ.
             assert moved.nearest is not None
             assert moved.nearest[0] != row or moved.nearest[1] == ("options",), moved.nearest
+
+    def test_a_penalized_density_lands_on_the_learned_density_row(self) -> None:
+        """X129: a ``LogisticRegressionCV`` density reads donsker, the family ``G40`` measured."""
+        built = self.observed("G40.tau2", "mtp-pricing")
+
+        def classified(learner: Any) -> Any:
+            options = tuple(
+                (name, density_learner_family(learner) if name == "density_learner_family" else v)
+                for name, v in built.key.options
+            )
+            return classify_key(replace(built.key, options=options), built.learners).row
+
+        assert classified(LogisticRegressionCV()).id == "G40.tau2"
+        booster = classified(HistGradientBoostingClassifier())
+        assert booster is None or booster.id != "G40.tau2"
 
     @pytest.mark.parametrize(
         ("row", "slug", "learner", "bins"),
@@ -571,6 +591,18 @@ class TestLongitudinalControls:
         assert result.row is None
         assert result.nearest is not None and result.nearest[1] == ("weighting",)
 
+    def test_replicate_weights_estimated_read_experimental(self) -> None:
+        """X2 S1 measured one estimated weighting only (post-stratification, cell P).
+
+        The key records ``weights_estimated=True`` alone, not the weighting that made the
+        weights or whether each replicate repeated it, so no ``T59`` row covers the flag.
+        """
+        built = self.observed("T59.linearized_stacked_brr")
+        assert built.key.weighting == "fixed"
+        result = classify_key(replace(built.key, weighting="estimated"), built.learners)
+        assert result.row is None
+        assert result.nearest == ("T59.linearized_stacked_brr", ("weighting",))
+
     def test_normalization_separates_the_two_ipw_rows(self) -> None:
         hajek = self.observed("G28.d2.ipw.hajek")
         ht = self.observed("G28.d2.ipw.horvitz_thompson")
@@ -631,8 +663,9 @@ class TestLongitudinalControls:
     )
     def test_an_x33_option_leaves_a_default_row(self, name: str, value: Any) -> None:
         # Each option moves a default fit off its row. A stopping rule on the G01 key lands on
-        # its own G55 row (study option-stopping-ltmle); every other move matches no row,
-        # because the option rows pin keys or learners these fits do not carry.
+        # its own G55 row (study option-stopping-ltmle), and a ratio trim on its G56 row (study
+        # option-ratio-trim), which names no learner (X129); every other move matches no row,
+        # because the option rows pin keys these fits do not carry.
         for row in ("G01", "G14.survival"):
             built = self.observed(row)
             assert classify_key(built.key, built.learners).row.id == row  # type: ignore[union-attr]
@@ -640,6 +673,8 @@ class TestLongitudinalControls:
             moved = classify_key(replace(built.key, options=options), built.learners).row
             if name == "stopping" and row == "G01":
                 assert moved is not None and moved.id == f"G55.{value}.end_of_study"
+            elif name == "ratio_trim" and row == "G01":
+                assert moved is not None and moved.id == "G56.ltmle.in_sample"
             else:
                 assert moved is None
 

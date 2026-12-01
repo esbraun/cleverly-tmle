@@ -50,11 +50,14 @@ PRECEDENCE = (
     "adaptive_baseline_plugin",
     "no_cluster_variance_plugin",
     "few_cluster_plugin",
+    "unmeasured_estimand_plugin",
     "few_cluster_estimand_plugin",
     "low_dose_support_plugin",
     "constant_node_plugin",
     "stack_failure_plugin",
     "jackknife_refit_plugin",
+    "replicate_refit_plugin",
+    "replicate_refit_floor_plugin",
     "constant_arm_cell_plugin",
     "out_of_range_plugin",
     "working_model_projection",
@@ -64,10 +67,12 @@ PRECEDENCE = (
 #: 2026-10-15 keeps the other labelled statuses point-only. The adaptive TMLE of a trial
 #: with external data (X90) shows its working-model projection interval. An estimate of a
 #: measured few-cluster family other than its measured contrast shows its interval as the
-#: few-cluster status does (X54 post-run ruling 2, R1).
+#: few-cluster status does (X54 post-run ruling 2, R1), and so does an estimate no study
+#: measured below 40 clusters (X54 (l)).
 SHOWN = (
     "estimated_weight_plugin",
     "few_cluster_plugin",
+    "unmeasured_estimand_plugin",
     "few_cluster_estimand_plugin",
     "low_dose_support_plugin",
     "working_model_projection",
@@ -333,9 +338,8 @@ class TestTheFewClusterThreshold:
         point = _inference_status.DEFAULT_POINT_INTERVAL_CLUSTERS
         longitudinal = _inference_status.DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS
         assert table.endswith(
-            "every other estimate of a point-treatment fit, and every other point-treatment fit, "
-            f"{point}, every other estimate of a longitudinal fit, and every other longitudinal "
-            f"fit, {longitudinal}"
+            f"every other point-treatment fit, {point}, every other longitudinal fit, "
+            f"{longitudinal}"
         )
         for family, contrast in _inference_status.MEASURED_CONTRASTS.items():
             floor = _inference_status.CLUSTER_INTERVAL_FLOORS[family]
@@ -350,68 +354,50 @@ class TestTheFewClusterThreshold:
         assert f"fewer than {threshold}" in _inference_status.T_REFERENCE_NOTE
         assert f"fewer than {threshold}" in _inference_status.NO_T_REFERENCE_BANDS
 
-    def test_every_arm_mean_floor_is_a_measured_count_of_a_measured_family(self) -> None:
-        """X54 (k): an arm-mean floor belongs to a floor family, lies in [its contrast floor,
-        40], and names the two arm means of a point family or the two static plans of an
-        ``LTMLE`` family on its measured design. The map ships empty until the arm-mean studies
-        register."""
+    def test_every_estimand_floor_is_a_measured_count_of_a_measured_family(self) -> None:
+        """X54 (l) test 6: an estimate-kind floor belongs to a floor family, lies in [its
+        contrast floor, 40], names a kind of its fit kind, and an ``LTMLE`` key names a measured
+        design. A follow-share bound belongs to a key with an entry."""
         status = _inference_status
-        assert frozenset({"ey0", "ey1"}) == status.ARM_MEAN_POINT_ESTIMANDS
-        for family, floor in status.ARM_MEAN_INTERVAL_FLOORS.items():
-            assert family in status.CLUSTER_INTERVAL_FLOORS
-            if family.startswith("ltmle"):
-                assert family in status.MEASURED_LONGITUDINAL_DESIGNS
-            assert status.CLUSTER_INTERVAL_FLOORS[family] <= floor
-            assert floor <= status.FEW_CLUSTER_THRESHOLD
-        for family in (*status.CLUSTER_INTERVAL_FLOORS, None):
-            for longitudinal in (False, True):
-                default = (
-                    status.DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS
-                    if longitudinal
-                    else status.DEFAULT_POINT_INTERVAL_CLUSTERS
-                )
-                assert (
-                    status.estimand_interval_floor(
-                        family, arm_mean=False, longitudinal=longitudinal
-                    )
-                    == default
-                )
-                arm = status.estimand_interval_floor(
-                    family, arm_mean=True, longitudinal=longitudinal
-                )
-                assert arm == status.ARM_MEAN_INTERVAL_FLOORS.get(family, default)
+        families = status.CLUSTER_INTERVAL_FLOORS
+        for (family, kind), floor in status.POINT_ESTIMAND_FLOORS.items():
+            assert not family.startswith("ltmle") and family in families
+            assert kind in status.POINT_ESTIMAND_KINDS
+            assert families[family] <= floor <= status.FEW_CLUSTER_THRESHOLD
+        for (family, design, kind), floor in status.LONGITUDINAL_ESTIMAND_FLOORS.items():
+            assert family.startswith("ltmle") and family in families
+            assert design in status.MEASURED_DESIGNS
+            assert kind in status.LONGITUDINAL_ESTIMAND_KINDS
+            assert families[family] <= floor <= status.FEW_CLUSTER_THRESHOLD
+        entries = {*status.POINT_ESTIMAND_FLOORS, *status.LONGITUDINAL_ESTIMAND_FLOORS}
+        assert set(status.MEASURED_FOLLOW_SHARES) <= entries
+        assert set(status.MEASURED_SHIFT_BOUNDS) <= {
+            key for key in status.POINT_ESTIMAND_FLOORS if key[1].startswith("shift")
+        }
 
-    def test_the_floor_table_prints_an_arm_mean_floor_off_the_default(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """X54 (k): the table adds a family's arm-mean floor after its contrast floor where it
-        differs from the default, below or above it, and prints nothing for an entry at the
-        default or a family without one. The shipped reason holds the shipped table."""
-        names = _inference_status.FLOOR_FAMILY_NAMES
-        shipped = _inference_status.floor_table()
-        assert ("for its two arm means" in shipped) == any(
-            floor
-            != (
-                _inference_status.DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS
-                if family.startswith("ltmle")
-                else _inference_status.DEFAULT_POINT_INTERVAL_CLUSTERS
+    def test_an_unmeasured_configuration_reads_the_default_floor(self) -> None:
+        """A fit outside the floor families keeps the default floor of its kind and the
+        measured-estimate status, so its fit status alone applies."""
+        status = _inference_status
+        for longitudinal, default in (
+            (False, status.DEFAULT_POINT_INTERVAL_CLUSTERS),
+            (True, status.DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS),
+        ):
+            assert status.estimand_interval_floor(None, None, longitudinal=longitudinal) == (
+                default,
+                status.FEW_CLUSTER_ESTIMAND_STATUS,
+                None,
             )
-            for family, floor in _inference_status.ARM_MEAN_INTERVAL_FLOORS.items()
-        )
-        monkeypatch.setattr(
-            _inference_status,
-            "ARM_MEAN_INTERVAL_FLOORS",
-            MappingProxyType({"tmle_in_sample": 8, "tmle_stacked": 10, "ltmle_in_sample": 25}),
-        )
-        table = _inference_status.floor_table()
-        floors = _inference_status.CLUSTER_INTERVAL_FLOORS
-        in_sample = f"{names['tmle_in_sample']} {floors['tmle_in_sample']}"
-        lowered = f"{names['tmle_in_sample']} 8 for its two arm means"
-        assert lowered in table and table.index(in_sample) < table.index(lowered)
-        assert f"{names['ltmle_in_sample']} 25 for its two arm means" in table
-        assert f"{names['tmle_stacked']} 10 for its two arm means" not in table
-        assert table.count("for its two arm means") == 2
-        assert table.endswith(shipped.split(", ")[-1])
+
+    def test_the_floor_table_names_the_estimate_tables(self) -> None:
+        """X54 (l): the table prints each family's contrast floor, then names the per-estimate
+        tables and the floor of an estimate without an entry. The shipped reason holds it."""
+        shipped = _inference_status.floor_table()
+        names = _inference_status.FLOOR_FAMILY_NAMES
+        for family, floor in _inference_status.CLUSTER_INTERVAL_FLOORS.items():
+            assert f"{names[family]} {floor}" in shipped
+        assert "POINT_ESTIMAND_FLOORS and LONGITUDINAL_ESTIMAND_FLOORS" in shipped
+        assert f"without an entry, {_inference_status.FEW_CLUSTER_THRESHOLD}" in shipped
         assert f"The floors by fit are: {shipped}." in STATUS_RECORDS["few_cluster_plugin"].reason
 
     @pytest.mark.parametrize(

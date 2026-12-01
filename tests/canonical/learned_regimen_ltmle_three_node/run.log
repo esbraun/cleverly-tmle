@@ -1,0 +1,29 @@
+=== learned-regimen-ltmle-three-node declared run
+command: /home/user/cleverly-tmle/.venv/bin/python /home/user/cleverly-tmle/tests/canonical/learned_regimen_ltmle_three_node/regenerate.py --output /root/b2run-2 --jobs 4
+commit: ef8f2ea129a1f13d672d71bba8fcc84ce4052326; upstream ef8f2ea129a1f13d672d71bba8fcc84ce4052326
+clean tree: True
+cleverly 0.2.9 from /home/user/cleverly-tmle/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.5; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 117, sha256 817b1aabfa101f5866a8712ffda079243b52e42d729e1dec72d2254f3e4fd654
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-11-30T03:18:48+00:00
+note: warning: python is 3.13.14, not the declared 3.13.7
+note: warning: numpy is 2.5.5, not the declared 2.4.6
+note: warning: scipy is 1.18.1, not the declared 1.18.0
+note: warning: pandas is 3.1.1, not the declared 3.0.5
+note: warning: scikit_learn is 1.9.1, not the declared 1.9.0
+note: warning: joblib is 1.6.0, not the declared 1.5.3
+note: resumed from /root/.cache/cleverly/runs/learned-regimen-ltmle-three-node/e6d55d426c8a, reused the Python phase
+finished: 2026-11-30T06:44:39+00:00
+wall seconds: 12351.1
+exit code: 0
+sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
+sha256 harness.csv.gz: 670a4797868748875c247d4c1092b7d859e8b7eacbf2b5c3ddcdf1548c4db32d
+sha256 manifest.json: e0780b8ebc4f8f626174c46de02c971800951fbeb7af1e10f3d25110957adfa8
+sha256 performance-tests.csv: 975d991f7f404c1498395e6b64b38af98c13f24379aa2a95e04ea53ae04c531b
+sha256 properties.csv: c0b2a4f531799bfbd4f7759bb032a2b5ce0bf30991e4b0aec62b2bcb21e28ef6
+sha256 property-replicates.parquet: fe87e74160f5b5026af5ec98132ac3100f7d15bcc6e9432479609ec0644a3ded
+sha256 replicates.parquet: 0a613b177ef900fe19dbda66b619e5b34d08342cdddc73338e80f2835e6b1050
+sha256 summary.csv: 943fa317c2f884da62998fab563793078309d1c4fef92d0a93d901a082c70c15
+

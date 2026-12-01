@@ -53,7 +53,10 @@ from ..inference.multiplier import (
     SimultaneousBands,
     simultaneous_bands,
 )
+from ..learners._keeping import check_keep_learners, keeps_learners
+from ..learners._keeping import draw as keeping_draw
 from ..learners.density import ConditionalDensity, bin_edges, default_density_bins
+from ..learners.kept import FittedLearners
 from ..provenance import record
 from ..utils.bounds import OutcomeScaler
 from ..utils.frames import frame_from_dict
@@ -65,6 +68,7 @@ from ._nuisance import (
     fit_nuisances,
     plan_nuisances,
 )
+from .two_phase import refuse_design_estimator
 
 __all__ = [
     "DOSE_RESPONSE_BAND_MEASURED",
@@ -446,6 +450,9 @@ class DoseResponseResult:
     parameter_keys : dict
         The structured identity of each pair's estimate, keyed by its name, on a fit through
         :class:`~cleverly.CausalStudy`; empty on a direct fit.
+    fitted_learners : FittedLearners or None
+        Each fold's fitted nuisance learners under ``keep_learners=True``
+        (:class:`~cleverly.learners.kept.FittedLearners`), else ``None``.
     """
 
     curve: DoseResponse
@@ -463,6 +470,7 @@ class DoseResponseResult:
     identified_effect: Any = field(default=None, repr=False, compare=False)
     method: Any = field(default=None, compare=False)
     parameter_keys: dict[str, Any] = field(default_factory=dict, compare=False)
+    fitted_learners: FittedLearners | None = field(default=None, repr=False, compare=False)
     #: Assessment results keyed by operation and normalized arguments. ``init=False``, so a
     #: mapping handed to the constructor by ``dataclasses.replace`` cannot answer for
     #: another fit.
@@ -1027,6 +1035,17 @@ def _refuse_unsupported(data: CausalData) -> None:
             "density between its values. Fit the levels as arms with TMLE instead.",
             reason=RefusalReason.INVALID_DECLARATION,
         )
+    if data.replicates is not None:
+        raise CapabilityError(
+            "a dose-response curve does not yet support a replicate design: the design's PSUs "
+            "are its clusters, and its pointwise intervals and band would need the package's "
+            "few-cluster rule on the design's degrees of freedom (roadmap X95).",
+            reason=RefusalReason.IMPLEMENTATION_GAP,
+            alternative=(
+                "Fit the dose at chosen levels with TMLE(policies=...), which reads replicates=."
+            ),
+            roadmap="X95",
+        )
     if data.cluster is not None:
         raise CapabilityError(
             "a dose-response curve does not yet support clustered rows: its intervals and "
@@ -1315,6 +1334,10 @@ class DoseResponseTMLE:
         A number replaces that rule by the tiled pass's prediction against this budget.
     run_id : str or None
         A label the result's provenance records.
+    keep_learners : bool, default=False
+        Keep each fold's fitted nuisance learner on the result, as
+        ``result.fitted_learners`` (:class:`~cleverly.learners.kept.FittedLearners`).
+        Keeping changes no reported number.
     """
 
     def __init__(
@@ -1337,6 +1360,7 @@ class DoseResponseTMLE:
         n_jobs: int = 1,
         max_memory_bytes: int | None = None,
         run_id: str | None = None,
+        keep_learners: bool = False,
     ) -> None:
         if not isinstance(curve, DoseResponse):
             raise DataError("curve must be a cleverly.dose_response.DoseResponse")
@@ -1359,6 +1383,7 @@ class DoseResponseTMLE:
         self.n_jobs = n_jobs
         self.max_memory_bytes = check_max_memory_bytes(max_memory_bytes)
         self.run_id = run_id
+        self.keep_learners = check_keep_learners(keep_learners)
 
     def _engine(self) -> Any:
         from .tmle import TMLE
@@ -1375,6 +1400,7 @@ class DoseResponseTMLE:
             n_jobs=self.n_jobs,
         )
 
+    @keeps_learners
     def fit(
         self,
         data: Any,
@@ -1523,6 +1549,7 @@ class DoseResponseTMLE:
             strata=strata,
             treatment_kind=None if isinstance(data, CausalData) else "continuous",
         )
+        refuse_design_estimator(prepared)
         dose_response_preflight(prepared, self.curve)
         if self.cross_fit:
             engine._refuse_unbounded_cross_fitted_scale(prepared)
@@ -1554,20 +1581,21 @@ class DoseResponseTMLE:
         folds = engine._folds(data, self.random_state)
         scaler = engine._scaler(data)
         outcome_task = "classification" if data.family == "binomial" else "regression"
-        nuisance = fit_nuisances(
-            data,
-            outcome_learner=engine._resolve_learner(self.outcome_learner, task=outcome_task),
-            treatment_learner=engine._resolve_learner(
-                self.treatment_learner, task="classification"
-            ),
-            missingness_learner=None,
-            intermediate_learner=None,
-            folds=folds,
-            scaler=scaler,
-            density_bins=n_bins,
-            dose_nodes=tuple(float(dose) for dose in nodes),
-            n_jobs=self.n_jobs,
-        )
+        with keeping_draw(folds, self) as kept:
+            nuisance = fit_nuisances(
+                data,
+                outcome_learner=engine._resolve_learner(self.outcome_learner, task=outcome_task),
+                treatment_learner=engine._resolve_learner(
+                    self.treatment_learner, task="classification"
+                ),
+                missingness_learner=None,
+                intermediate_learner=None,
+                folds=folds,
+                scaler=scaler,
+                density_bins=n_bins,
+                dose_nodes=tuple(float(dose) for dose in nodes),
+                n_jobs=self.n_jobs,
+            )
         density = nuisance.density
         if not isinstance(density, ConditionalDensity) or not np.allclose(density.edges, edges):
             raise RuntimeError(
@@ -1648,6 +1676,7 @@ class DoseResponseTMLE:
                 learner_diagnostics=nuisance.diagnostics.get("outcome"),
                 constant_folds=tuple(nuisance.outcome_constant_folds),
             ),
+            fitted_learners=None if kept is None else kept.learners,
             warnings=tuple(notes),
             backend=data.backend,
             provenance=record(data, folds, random_state=self.random_state, run_id=self.run_id),

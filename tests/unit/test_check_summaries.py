@@ -245,10 +245,9 @@ AXIS_WORDS = (
     ("node count ", "time points"),
     ("placebo draw ", "shuffled treatment"),
     ("rule learner ", "rule"),
-    ("intermediate learner ", "intermediate"),
     ("weighted ", "weighted"),
     ("targeting scheme ", "targeting scheme"),
-    ("learner ", "learner"),
+    ("in-sample learner ", "Donsker"),
     ("n = ", "rows"),
     ("covariates per row ", "covariates"),
     ("minimum event count ", "events"),
@@ -292,13 +291,18 @@ def _scopes() -> list[CalibrationScope]:
         {"cross_fitting": "off", "inference": "estimated_mechanism_plugin"},
         {"inference": "few_cluster_plugin", "clusters": 4},
         {"known_mechanism": True, "outcome_family": "binomial", "n": 10_000_000},
-        {"estimand_kind": "arm:rr", "arms": 3, "learners": ("forest",), "treatment_kind": "dose"},
+        {
+            "estimand_kind": "arm:rr",
+            "arms": 3,
+            "in_sample_adaptive": True,
+            "treatment_kind": "dose",
+        },
         {"replicates": 7, "nodes": 3, "placebo_draw": "markov", "min_event_count": 2},
         {"covariates_per_row": 0.9},
         # A fit with no variance rule is not named on that axis, so one case sets a rule.
         {"variance": "influence_curve", "causes": 1, "event_share": 0.1},
         # The axes of the learned-rule ovb_limit rows (X11 (n2)).
-        {"rule_learner": "blip:LinearRegression()", "intermediate_learner": "forest"},
+        {"rule_learner": "blip:LinearRegression()"},
         {"weighted": True, "targeting": "fold", "strength": 0.9},
     ],
 )

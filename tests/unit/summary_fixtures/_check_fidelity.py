@@ -580,7 +580,13 @@ _PROBABILITY_KEYS = {
     "calib. slope": "calibration_slope",
     "slope SE": "calibration_slope_se",
 }
-_REGRESSION_KEYS = {"R2": "r2", "MSE": "mse", "regression slope": "regression_slope"}
+_REGRESSION_KEYS = {
+    "R2": "r2",
+    "MSE": "mse",
+    "regression slope": "regression_slope",
+    "calib. slope": "calibration_slope",
+    "slope SE": "calibration_slope_se",
+}
 
 
 def _model_words(name: str) -> str:

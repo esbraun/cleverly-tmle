@@ -41,8 +41,9 @@ probability and read at the vector the branch assigns with the component set
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from functools import partial
 from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
@@ -82,6 +83,7 @@ from ..interventions.tuning import (
     tuning_record,
     warn_tuning_edges,
 )
+from ..learners._keeping import held_out, in_sample, kept_as, not_kept
 
 if TYPE_CHECKING:
     from ..data import CausalData
@@ -711,6 +713,23 @@ def unpreviewed_point_checks(*, fitted: bool = False, tuned: bool = True) -> tup
     )
 
 
+def _kept(
+    fit: Callable[[], FittedTuner],
+    name: str,
+    component: str | None,
+    cell: str | None,
+    fold: int | None,
+    folds: Folds,
+) -> FittedTuner:
+    """Run a tuner fit under its kept-learner key: on every row, or without ``fold``."""
+    with kept_as(regimen=name, component=component, stratum=cell):
+        if fold is None:
+            with in_sample():
+                return fit()
+        with held_out(fold, folds):
+            return fit()
+
+
 def _fitted(
     policy: object,
     source: _Source,
@@ -801,22 +820,24 @@ def in_sample_policies(policies: Sequence[object], data: CausalData) -> tuple[ob
     cells = _cells(data)
     for policy in policies:
         maps = tuned_maps(policy)
-        fits = [
-            _joined(
-                [
-                    _fitted(
-                        policy,
-                        _source(policy, component, data),
-                        cast(DoseQuantile | SupportBoundary, tuned.cap),
-                        data,
-                        rows,
-                    )
-                    for _, rows in cells
-                ],
-                data,
-            )
-            for component, tuned, _ in maps
-        ]
+        # A preflight check: the fit's own tuners are fitted again in each draw.
+        with not_kept("tuned cap preflight"):
+            fits = [
+                _joined(
+                    [
+                        _fitted(
+                            policy,
+                            _source(policy, component, data),
+                            cast(DoseQuantile | SupportBoundary, tuned.cap),
+                            data,
+                            rows,
+                        )
+                        for _, rows in cells
+                    ],
+                    data,
+                )
+                for component, tuned, _ in maps
+            ]
         out.append(_at(policy, maps, fits))
     return tuple(out)
 
@@ -987,18 +1008,37 @@ def resolve_point_policies(
         # Per map, the tuner of each cell: every row, or each baseline stratum's rows
         # (X75 part (b)), and the same on each fold's training rows.
         cell_fits = [
-            tuple(_fitted(policy, source, tuner, data, rows) for _, rows in cells)
-            for source, tuner in zip(sources, tuners, strict=True)
+            tuple(
+                _kept(
+                    partial(_fitted, policy, source, tuner, data, rows),
+                    name,
+                    component,
+                    cell,
+                    None,
+                    folds,
+                )
+                for cell, rows in cells
+            )
+            for (component, _, _), source, tuner in zip(maps, sources, tuners, strict=True)
         ]
         fold_cells = [
             [
                 tuple(
-                    fit_tuner(tuner, source.dose, source.frame, rows & train, data.weights)
-                    for _, rows in cells
+                    _kept(
+                        partial(
+                            fit_tuner, tuner, source.dose, source.frame, rows & train, data.weights
+                        ),
+                        name,
+                        component,
+                        cell,
+                        k,
+                        folds,
+                    )
+                    for cell, rows in cells
                 )
-                for train in trains
+                for k, train in enumerate(trains)
             ]
-            for source, tuner in zip(sources, tuners, strict=True)
+            for (component, _, _), source, tuner in zip(maps, sources, tuners, strict=True)
         ]
         fitted = [_joined(own, data) for own in cell_fits]
         fits = [tuple(_joined(own, data) for own in folds_of) for folds_of in fold_cells]

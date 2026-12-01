@@ -423,10 +423,17 @@ FAMILIES: dict[str, Callable[[], Any]] = {
     # The known-score ATT and ATC on a declared mechanism (X35): the same result class, whose
     # ATT and ATC carry a different plug-in and influence curve.
     "point_tmle_known_score": sweep.fit_known_score,
+    # The sampling designs (X7): a cohort with a phase-two subsample, and a case-control sample.
+    "point_tmle_two_phase": sweep.fit_tmle_two_phase,
+    "point_tmle_case_control": sweep.fit_tmle_case_control,
     # X54 part (h): a t-tier clustered fit with an adaptive outcome learner, whose key carries
     # adaptive_nuisance. The qualifier moves the support label alone, so every plot of a point
     # fit draws or refuses as it does without it.
     "point_tmle_adaptive_nuisance": sweep.fit_clustered_adaptive,
+    # X2: a replicate-weight design, under the linearized and the refitted replicate variance.
+    # The interval plots read the replicate interval; the nuisance plots are unchanged.
+    "point_tmle_replicate": sweep.fit_replicate_brr,
+    "point_tmle_replicate_refit": sweep.fit_replicate_brr_refit,
     # The same qualifier on a cross-fitted clustered LTMLE at 20 clusters (row G07).
     "ltmle_adaptive_nuisance": sweep.fit_clustered_ltmle_adaptive,
     "ltmle_repeats": _ltmle_repeats,
@@ -457,6 +464,8 @@ FAMILIES: dict[str, Callable[[], Any]] = {
     "dose_response": _dose_response,
     # X123 (b): the same curve fitted through CausalStudy, which draws as a direct fit does.
     "dose_response_study": sweep.fit_dose_response_study,
+    # X5: the static interventional mediation effects, fitted through CausalStudy.
+    "mediation_interventional": sweep.fit_mediation_interventional,
     "structural_nested_mean": _structural_nested_mean,
     # The P1 PR 1 compositions of the conditional-contrast projection, and the EP rule with a
     # declared sieve or final learner: the capability sweep's own fits.
@@ -522,6 +531,9 @@ FAMILIES: dict[str, Callable[[], Any]] = {
     # few_cluster_estimand_plugin; each plot draws or refuses as on an ordinary fit.
     "point_tmle_floor_mixed": sweep.fit_floor_mixed_tmle,
     "ltmle_floor_mixed": sweep.fit_floor_mixed_ltmle,
+    # X81 (a): a declared-mechanism AdaptiveIPTW fit over three cross-fitting draws. Each
+    # estimate is the median of the draws; the other plots read draw 0's nuisances.
+    "adaptive_iptw_repeats": sweep.fit_iptw_repeats_known,
 }
 
 #: Public result classes that are not fits of one estimand, with the plot or fit that covers
@@ -593,6 +605,22 @@ _MTP_EXPECTED: dict[str, dict[str, str]] = {
     },
 }
 
+#: The plots of a two-phase or case-control fit (X7), which the two design families share.
+#: Both sweep fits pass explicit single-fit learners in every slot, the design learners
+#: included, so no nuisance model holds learner risks.
+_DESIGN_EXPECTED: dict[str, str] = {
+    "forest": "draws",
+    "curve": "draws",
+    "influence": "draws",
+    "overlap": "draws",
+    "weights": "CapabilityError: weights() draws the cumulative inverse-probability",
+    "balance": "draws",
+    "learners": "ValueError: no nuisance model here was",
+    "calibration": "draws",
+    "repeats": "ValueError: this fit has one cross-fitting",
+    "bootstrap": "ValueError: this fit holds no bootstrap",
+}
+
 #: The X75 kinds: a point fit reads as the shift shape, and its response or intermediate
 #: classifier has a calibration plot; a panel fit's linear learners report no probability, and
 #: the repeated fit has a repeats plot.
@@ -615,9 +643,25 @@ _TUNED_EXPECTED: dict[str, dict[str, str]] = {
     "ltmle_tuned_repeats": {**_TUNED_PANEL, "repeats": "draws"},
 }
 
+#: The outcomes of an ordinary point TMLE fit, shared by the families that plot as one.
+_POINT_OUTCOMES: dict[str, str] = {
+    "forest": "draws",
+    "curve": "draws",
+    "influence": "draws",
+    "overlap": "draws",
+    "weights": "CapabilityError: weights() draws the cumulative inverse-probability",
+    "balance": "draws",
+    "learners": "ValueError: no nuisance model here was",
+    "calibration": "draws",
+    "repeats": "ValueError: this fit has one cross-fitting",
+    "bootstrap": "ValueError: this fit holds no bootstrap",
+}
+
 #: The pinned outcome of each plot on each family: "draws", the roadmap id a refusal
 #: names, or the refusal's class and first five words.
 EXPECTED: dict[str, dict[str, str]] = {
+    "point_tmle_two_phase": _DESIGN_EXPECTED,
+    "point_tmle_case_control": _DESIGN_EXPECTED,
     "point_tmle_floor_mixed": {
         "forest": "draws",
         "curve": "draws",
@@ -630,6 +674,10 @@ EXPECTED: dict[str, dict[str, str]] = {
         "repeats": "ValueError: this fit has one cross-fitting",
         "bootstrap": "ValueError: this fit holds no bootstrap",
     },
+    # X2: forest and curve draw the replicate interval; every other plot reads the nuisance
+    # fits or the full-sample weights, so both routes draw or refuse as an ordinary point fit.
+    "point_tmle_replicate": _POINT_OUTCOMES,
+    "point_tmle_replicate_refit": _POINT_OUTCOMES,
     "ltmle_floor_mixed": {
         "forest": "draws",
         "curve": "CapabilityError: this fit has one end-of-study",
@@ -1064,6 +1112,18 @@ EXPECTED: dict[str, dict[str, str]] = {
         "repeats": "CapabilityError: repeats() draws the estimate of",
         "bootstrap": "ValueError: this fit holds no bootstrap",
     },
+    "mediation_interventional": {
+        "forest": "draws",
+        "curve": "CapabilityError: curve() draws a mean outcome",
+        "influence": "draws",
+        "overlap": "draws",
+        "weights": "CapabilityError: weights() draws the cumulative inverse-probability",
+        "balance": "CapabilityError: covariate_balance weighs the covariates by",
+        "learners": "ValueError: no nuisance model here was",
+        "calibration": "draws",
+        "repeats": "CapabilityError: repeats() draws the estimate of",
+        "bootstrap": "ValueError: this fit holds no bootstrap",
+    },
     "structural_nested_mean": {
         "forest": "draws",
         "curve": "TypeError: curve() draws a longitudinal fit,",
@@ -1384,6 +1444,18 @@ EXPECTED: dict[str, dict[str, str]] = {
         "repeats": "ValueError: this fit has one cross-fitting",
         "bootstrap": "ValueError: this fit holds no bootstrap",
     },
+    "adaptive_iptw_repeats": {
+        "forest": "draws",
+        "curve": "draws",
+        "influence": "draws",
+        "overlap": "draws",
+        "weights": "CapabilityError: weights() draws the cumulative inverse-probability",
+        "balance": "draws",
+        "learners": "ValueError: no nuisance model here was",
+        "calibration": "draws",
+        "repeats": "draws",
+        "bootstrap": "ValueError: this fit holds no bootstrap",
+    },
     **{name: _MTP_EXPECTED[name.split("/")[1]] for name in mtp_route_kinds.FITS},
     **{name: _TUNED_EXPECTED[name] for name in tuned_kinds.FITS},
 }
@@ -1584,12 +1656,12 @@ def test_every_public_result_class_has_a_family_or_a_reason(fits: Any) -> None:
     assert not covered & set(NOT_FITS)
 
 
-@pytest.mark.parametrize("kind", [*sweep.KINDS, *sweep.torch_kind_params()])
+@pytest.mark.parametrize("kind", list(sweep.KINDS))
 def test_no_plot_crashes_on_a_capability_sweep_kind(kind: str) -> None:
     """Every fit kind of the capability sweep: each plot draws or refuses, never crashes."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        result = sweep.ALL_KINDS[kind].build()
+        result = sweep.KINDS[kind].build()
     for plot in PLOTS:
         outcome(plot, result)
 
@@ -1698,6 +1770,28 @@ def test_repeats_draws_each_longitudinal_draw(fits: Any) -> None:
     ]
     assert any(value == pytest.approx(reported) for value in flat)
     plt.close(fig)
+
+
+@_SHARED
+def test_repeats_draws_each_adaptive_iptw_draw(fits: Any) -> None:
+    """X81 (a): one point per draw and the median line, on the median's own scale."""
+    result = fits("adaptive_iptw_repeats")
+    for name in ("ate", "ey1"):
+        wanted = [float(draw.psi[name]) for draw in result.repeats]
+        # The draws differ, so a reader that repeats one draw cannot pass.
+        assert len(set(wanted)) == len(wanted) == 3
+        fig = plotting.repeats(result, name=name)
+        drawn = [line for line in fig.axes[0].get_lines() if line.get_marker() == "o"]
+        assert np.asarray(drawn[0].get_xdata(), dtype=float).tolist() == pytest.approx(wanted)
+        reported = float(result.estimates[name].psi)
+        assert reported == float(np.median(wanted))
+        flat = [
+            float(np.asarray(line.get_xdata(), dtype=float)[0])
+            for line in fig.axes[0].get_lines()
+            if np.ptp(np.asarray(line.get_xdata(), dtype=float)) == 0
+        ]
+        assert any(value == pytest.approx(reported) for value in flat)
+        plt.close(fig)
 
 
 @_SHARED

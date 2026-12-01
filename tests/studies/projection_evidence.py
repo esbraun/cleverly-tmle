@@ -429,6 +429,9 @@ class SplineIntermediate(LogisticRegression):
     features holds it up to the spline's approximation of ``sin(pi W3)``.
     """
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def __init__(self, max_iter: int = 2_000) -> None:
         super().__init__(max_iter=max_iter)
 
@@ -452,6 +455,9 @@ class PooledSpline(LogisticRegression):
 
     A pooled fit (``outcome_by_arm=False``) reads ``[A, W1, W2, W3]``.
     """
+
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
 
     def __init__(self, max_iter: int = 4_000) -> None:
         super().__init__(max_iter=max_iter)
@@ -481,6 +487,9 @@ class DeclaredDirectOutcome(ClassifierMixin, BaseEstimator):
     exact.
     """
 
+    #: The law's exact function, not a fit (X129).
+    cleverly_learner_family = "known"
+
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> DeclaredDirectOutcome:
         self.classes_ = np.array([0.0, 1.0])
         return self
@@ -495,6 +504,9 @@ class DeclaredDirectOutcome(ClassifierMixin, BaseEstimator):
 class TruePropensity(ClassifierMixin, BaseEstimator):
     """The true ``g(1 | W)`` of ``cde_obs``; reads ``[W1, W2, W3]``."""
 
+    #: The law's exact function, not a fit (X129).
+    cleverly_learner_family = "known"
+
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> TruePropensity:
         self.classes_ = np.array([0.0, 1.0])
         return self
@@ -506,6 +518,9 @@ class TruePropensity(ClassifierMixin, BaseEstimator):
 
 class TrueIntermediate(ClassifierMixin, BaseEstimator):
     """The true ``q_1(a, W)`` of ``cde_obs``; reads ``[A, W1, W2, W3]``."""
+
+    #: The law's exact function, not a fit (X129).
+    cleverly_learner_family = "known"
 
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> TrueIntermediate:
         self.classes_ = np.array([0.0, 1.0])

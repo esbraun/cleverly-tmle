@@ -58,7 +58,7 @@ def _fit(treatment_learner: Any) -> Any:
     [
         (None, "adaptive"),
         (HistGradientBoostingClassifier(), "adaptive"),
-        (LogisticRegression(), "parametric"),
+        (LogisticRegression(), "donsker"),
         (_KnownDensity(), "known"),
         (_OtherMarker(), "adaptive"),
     ],
@@ -78,7 +78,7 @@ def test_a_known_density_reads_supported() -> None:
     ("learner", "family"),
     [
         (HistGradientBoostingClassifier(max_depth=2, max_iter=50, random_state=0), "adaptive"),
-        (LogisticRegression(max_iter=1000), "parametric"),
+        (LogisticRegression(max_iter=1000), "donsker"),
     ],
 )
 def test_a_learned_density_reads_experimental_beside_t21(learner: Any, family: str) -> None:

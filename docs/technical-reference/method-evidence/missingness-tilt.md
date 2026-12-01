@@ -176,8 +176,9 @@ calibration positive.
 
 Every row covers binary outcomes only: its scope names the outcome family `binomial`, so the
 tilt interval of a continuous outcome reads descriptive. Every row also requires `TMLE`, two
-arms, influence-curve inference, no declared treatment mechanism, $n \ge 1000$, and the declared
-GLM learners above, matched by their fingerprints. No row covers `atc`, `or` or `paf`, so their intervals read descriptive.
+arms, influence-curve inference, no declared treatment mechanism, $n \ge 1000$, and learners in
+the Donsker classes when the fit is in sample. Another learner is covered under the product-rate
+condition, which no cell measured. No row covers `atc`, `or` or `paf`, so their intervals read descriptive.
 
 ## Measured values
 
@@ -234,7 +235,7 @@ from the committed results and checked at the precision printed.
 | limitation | what it means for use |
 | --- | --- |
 | There is no cross-implementation evidence | No published implementation reports the targeted tilt. The row rests on the truth tests and the property cells |
-| Correctly specified GLM learners only | The tilted parameter is not doubly robust in $\bar{Q}$, so a flexible or misspecified outcome regression moves the target even with a correct $g$ and $\pi$. A fit with other learners reads descriptive |
+| Correctly specified GLM learners only | The tilted parameter is not doubly robust in $\bar{Q}$, so a flexible or misspecified outcome regression moves the target even with a correct $g$ and $\pi$. A row covers another learner under the product-rate condition, which needs a consistent $\bar{Q}$, and no cell measured it |
 | One law, $n \ge 1000$ | A smaller fit reads descriptive. The law has two covariates and a rare binary outcome |
 | Binary outcomes only | Every row's scope names the outcome family `binomial`. The tilt interval of a continuous outcome (`+continuous`) reads descriptive |
 | Binary treatment only | A multi-arm fit (`+multi_arm`) is covered by no row |

@@ -35,6 +35,7 @@ __all__ = [
     "RefusalReason",
     "SparseInfluenceWarning",
     "TuningEdgeWarning",
+    "UngroupedResamplingWarning",
     "VersionMismatchWarning",
     "WeightingWarning",
     "inference_refusal",
@@ -243,6 +244,21 @@ class InSampleLearnerWarning(UserWarning):
     learner of fixed form gives that, and an adaptive learner fitted on every row need not.
     Cross-fitting removes the condition, and it estimates the cross-fitted learned-rule
     value, a different target.  The fit runs and reads experimental.
+    """
+
+
+class UngroupedResamplingWarning(UserWarning):
+    """A learner splits the sample internally, and the fit's groups do not reach it.
+
+    A clustered fit, and the stacked design of the classifier ratio route, route unit or
+    cluster codes to every learner whose ``fit`` names ``groups``.  A learner that
+    resamples internally (a ``cv`` parameter, a grid or randomized search, a validation
+    split for early stopping, a Super Learner's own folds) and does not receive them splits
+    a cluster across its inner training and validation rows.  Its selection then scores on
+    rows correlated with its training rows.  The outer folds stay grouped, so the estimate
+    and its interval keep their splitting; what degrades is the learner's own tuning.  Use
+    a fixed penalty, or the library's :class:`~cleverly.learners.SuperLearner`, whose folds
+    take the groups.
     """
 
 

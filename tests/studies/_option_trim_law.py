@@ -281,6 +281,9 @@ def newton_logistic(design: np.ndarray, target: np.ndarray, weight: np.ndarray) 
 class Logistic(BaseEstimator, ClassifierMixin):
     """The study's mechanism learner: unpenalized logistic maximum likelihood by Newton."""
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def fit(self, design: Any, target: Any, sample_weight: Any = None) -> Logistic:
         y = np.asarray(target, dtype=float)
         weight = np.ones(len(y)) if sample_weight is None else np.asarray(sample_weight, float)
@@ -299,6 +302,9 @@ class DropFirst(BaseEstimator, RegressorMixin):
 
     At node 1 the design holds ``W`` alone, so the regression is an intercept.
     """
+
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
 
     def fit(self, design: Any, target: Any, sample_weight: Any = None) -> DropFirst:
         x = np.asarray(design, dtype=float)

@@ -26,7 +26,10 @@ cannot tell apart, and the caller names one with ``mechanism_law=``:
 ``"target"``
     The declared probabilities are the mechanism of the tilted law: randomization before
     sampling, as in a case-cohort subsample of a trial, or weights that read the covariates
-    only.  The fit divides by them, and the remainder is zero as above.
+    only.  The fit divides by them, and the remainder is zero as above.  A case-cohort
+    subsample drawn from a recorded cohort is better declared as a two-phase design
+    (``phase_two=``, :mod:`cleverly.estimators.two_phase`), which admits this reading and
+    credits the unmeasured rows in the interval.
 ``"sample"``
     The declared probabilities hold in the rows as drawn, and the weights may read the
     treatment.  The fit estimates the tilted mechanism as

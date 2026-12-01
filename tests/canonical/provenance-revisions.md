@@ -330,6 +330,24 @@ Remove the row when you regenerate the study. No test parses this table.
 | `continuous-survival-bootstrap` | `tests/studies/continuous_survival_bootstrap.py` | `f5918886c0e965176bda4d4687c9887a6249ac1836fd0a2613f0df9b4989f428` | `c5b6d99d3a1bd697712d3e1564a8bf6ced7fb2f30e82aa791214ff5cab8a734e` | result-neutral: the registration adds `account_failures`, which returns an empty audit frame, and two docstring sentences. No draw, fit, seed or published table reads it; only the accounting of a lost fit does, and "The recounted hook accounting of `continuous-survival-bootstrap`" records what it changed |
 | `continuous-survival-bootstrap` | `tests/studies/canonical_stratified_incremental_msm.py` | `c53a6365f91e03ab6876c36624e6034390a0510288f4eac0c5a186bf96b98f04` | `1f01201cc69d136589dc721ebdec747a50349db537aafdc9d7eb190a14818afd` | result-neutral: the merge of main renames the record's `anchor` string. The study imports the module only through `tests/studies/continuous_survival.py` and calls nothing in it |
 | `continuous-survival-bootstrap` | `tests/discrete_law.py` | `71a2e5d3c64d0018c2615e4f5b26568edc70ce6d9cce5f1495484f55a80675af` | `60f51afac1ae331d4243795d81360440232bcd11c9502403f320e09097c5e48e` | result-neutral: the merge of main adds the natural course beside the learned rule (`NATURAL_COURSE_LABEL` and its truth branch). The study imports the module only through `tests/studies/continuous_survival.py` and draws from its own continuous-time law |
+| `learner-assessment-point` | `tests/studies/learner_assessment_point.py` | `2653d989d8a51e207f3e0ca6e158ab8f31ce040c34aa08ca0fb685c9ca753fd0` | `9c8739aaf5530af5518271f6d2b9e458c8b40a82638be4383e6dc5e404366a3f` | result-neutral: #963 adds `property_sample`, and `ladder_set`, `drift_set`, `study_set` and `status_draw` take the drawn `frame=`, so the property loop draws outside the fit (F5). The frame is `draw_law(LAW, n, sample_seed(...))`, the same call with the same seed the helpers made inside; a status key's estimate and SE are equal on both paths |
+| `learner-assessment-point` | `tests/studies/learner_assessment_point_properties.py` | `c5f598692ace4c0cd5cc7486154815d2520ed142cfe5f56569f95c0f2e58d318` | `5df96a778865411f3805807cbd5e0a52ac1a22d8924a8ac46d7d31ec7618a8ff` | result-neutral: #963 passes `draw=_draw` to `fit_properties`, and each row builder takes the drawn frame; the keys, cells, seeds and fits are unchanged |
+| `learner-assessment-point` | `tests/studies/_learner_assessment_cells.py` | `44cca57c1edc0f5050c9416b56254387a1e41c632601ef9fb601d7645ab14637` | `ab95aa10b25a8680d12fdfd5f3e111ee20cd5325433353679dc7eedcad485427` | result-neutral: #963 gives `subsample_sample`, `drift_sample`, `study_delta` and `direct_sample` an optional `frame=`; without it they draw exactly as before |
+| `learner-assessment-point` | `tests/studies/_learner_assessment_laws.py` | `b2d97a870295e5b8a3bfaa4bbec1f61f58dc1caa4c2783ada40e383bd491d9b8` | `987d6e0bc850b1149c3dc451de8cbfb289a6b0de864864e404d1b8ee5fff1b83` | result-neutral: #963 gives `direct_row` an optional `frame=`; without it it draws exactly as before |
+| `learner-assessment-point` | `tests/studies/evidence/property_verdicts.py` | `63b518d7ce679a9c11159b428eef036c277e6733ac341f1590ec76ba5cf2b376` | `2dae02fc93085d20e20f954b148f1e4c0f5dd4d173f56c7e958ec89b13950490` | result-neutral for this study: the X5 commits on main move the `interval_calibration` SE-ratio columns into `ratio_columns` and add the mediation families' verdicts. This study has no `interval_calibration` or mediation cell, and the fast tier's recomputation of its summary from the committed rows reproduces `properties.csv` |
+
+## The learner-assessment-point checkpoint reuse
+
+`learner-assessment-point` fitted every primary and property key at commit `5a646ef0`. That run
+stopped at `write_manifest`, because its configuration block carried the key `n`, which the
+record also owns. `27b00fcb` renamed the key to `property_n` and changes nothing else:
+`git diff 5a646ef0 27b00fcb` is that one line of `tests/studies/learner_assessment_point.py`, and
+only `write_manifest` reads `CONFIGURATION`. The resume key covers the code, so the rerun at
+`27b00fcb` started in a new scratch directory. The runner copied the 1,000 primary and 5,350
+property checkpoints of the `5a646ef0` scratch into it, and the rerun reused all of them
+(`run.log`: "reused the Python phase") and refit nothing. The manifest records `27b00fcb`. The
+draws and fits are those of `5a646ef0`, whose modules have the same bytes as `27b00fcb`'s except
+that line.
 
 ## The two band-t-reference runs
 
@@ -728,6 +746,15 @@ primary `failures.csv`. So no bound decided any primary verdict, and a run at 0.
 same rows. The property phase's own bound, `property_failure_bound` 0.05, is a separate key and is
 unchanged.
 
+## The pending comparator's failure bound of `two-phase-tmle`
+
+The declared run at `40dab1b5` stated a primary `failure_bound` for `cleverly-two-phase-tmle`
+alone. RM39b2 (`tests/unit/test_failure_accounting.py`) has every registered study declare 0.01
+for each side, its pending comparator included, before that side's first run. The record and the
+manifest's `configuration.failure_bound` now also state 0.01 for `txshift`. The `txshift` side has
+not run, so the bound decides no committed verdict, and the run lost no primary replicate: the
+study commits no primary `failures.csv`. A run at the new configuration would write the same rows.
+
 ## The compact encoding of `few-cluster-floor-tmle`'s property rows
 
 The declared run at `a28732b7` wrote `property-replicates.parquet` as 105.4 MB (sha256
@@ -1115,3 +1142,53 @@ draw, fit, seed, cell or verdict reads a docstring.
 | `tests/studies/option_ratio_trim_hazard_properties.py` | `share_name` carries the trim quantile, so the declared truths of the 0.95 and 0.99 share cells no longer overwrite one another |
 | `tests/studies/canonical_option_ratio_trim_hazard.py` | the module docstring says the study is registered |
 | `tests/studies/option_ratio_trim_hazard_pilot.py` | the module docstring says the pilot ran |
+
+## Registration edits of `replicate-weight-tmle` (X2 S1)
+
+The X2 S1 registration edited one Python module that the study's manifest records in
+`study_module_sha256`, after the declared run. The edit is result-neutral, and no recorded hash
+is rewritten. The run computed every verdict from the committed replicate rows against
+`study.TRUTHS`, and no draw, fit, seed, cell or verdict reads the declared cell's law object.
+
+| source | edit |
+| --- | --- |
+| `tests/studies/replicate_weight_tmle_properties.py` | `declared_cells` passes `dgp=CellLaw(cell.name)`, whose `truth()` returns `study.TRUTHS`, in place of `dgp=None`, so the shared truth and law-reuse checks can read each cell's truth |
+
+## The K-node port of `learned-regimen-ltmle`'s study code (X11 (b2)(1))
+
+X11 (b2)(1) generalised the learned regimen's Q-learning to K nodes, and two Python modules that
+`learned-regimen-ltmle`'s manifest records in `study_module_sha256` changed with it. Each edit is
+result-neutral, and no recorded hash is rewritten. The `fold_locality` control keeps the same
+rules: `_learn_in_fold` returns the same assignments and blips at two nodes, array for array
+(`tests/unit/test_longitudinal_learned_regimen_k.py`, W-K2), and the control never read the
+second-node blips it used to store.
+
+| source | edit |
+| --- | --- |
+| `tests/studies/_learned_regimen_law.py` | `_validation_fold_rules` builds `LearnedRules(branch_blips=())` in place of the removed `second_node_blips` field |
+| `tests/studies/learned_regimen_ltmle.py` | the `SUPPORT_ROWS` comment says more than two nodes is keyed apart under `learned-regimen-ltmle-three-node`, not refused |
+
+## The classifier route's dose candidates and `mtp-density-tails` (Fix-18)
+
+Fix-18 gives the package default `SuperLearner` on the classifier ratio route two dose
+second-order candidates and a unit-grouped lasso. That move applies only to an ensemble whose
+`library` is `None`. `mtp-density-tails` ran its classifier cells on that default, so the study
+now names the library it ran with explicitly. The edit is result-neutral: on one frame, the
+classifier ratio, a point `TMLE` fit and a longitudinal `LTMLE` fit at this change equal those at
+`main` before it, digit for digit. No recorded hash is rewritten.
+
+| source | edit |
+| --- | --- |
+| `tests/studies/mtp_density_tails_fits.py` | `default_stack` names `default_library("classification", random_state=0)`; the point and longitudinal default-route estimators pass `registered_treatment_learner`, the package default as resolved before the change, in place of `treatment_learner=None` |
+
+## The adaptive arm of `learned-regimen-ltmle-three-node` (X11 (b2)(1))
+
+The adaptive study `learned-regimen-ltmle-three-node-adaptive` shares the law module of
+`learned-regimen-ltmle-three-node`, whose manifest records it in `study_module_sha256`. The edit
+only adds: the sieve learners, the `adaptive` cell's learner lookup and the nuisance-error
+columns. Every cell of the committed run resolves to the same learners and calls, so it is
+result-neutral, and no recorded hash is rewritten.
+
+| source | edit |
+| --- | --- |
+| `tests/studies/_learned_regimen_k3_law.py` | adds `SieveLogistic`, `SieveRegression`, `ADAPTIVE`, `outcome_factory`, `nuisance_factory`, `true_follow_probability`, `weight_errors` and `WEIGHT_ERROR_COLUMNS`; `estimator` and `q_learning` read the node-3, treatment and censoring learners through the two factories, which return the committed learners for every cell outside `ADAPTIVE` |

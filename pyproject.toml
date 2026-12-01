@@ -49,7 +49,7 @@ pandas = ["pandas>=1.5"]
 polars = ["polars>=0.20"]
 plot = ["matplotlib>=3.7"]
 all = ["cleverly[pandas,polars,plot]"]
-# The neural-network learners of `cleverly.learners.torch`. Not in `all` or `dev`: on Linux the
+# The PyTorch training core of `cleverly.learners.torch`. Not in `all` or `dev`: on Linux the
 # PyPI wheel pulls the CUDA runtime, several GB that every CI job would install. The `torch` CI
 # job installs the CPU wheel and runs the `torch`-marked tests.
 torch = ["torch>=2.2"]

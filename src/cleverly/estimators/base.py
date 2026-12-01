@@ -62,6 +62,8 @@ from ..inference.multiplier import SimultaneousBands
 from ..inference.results import (
     RatioKind,
     RepeatSpread,
+    estimand_floor_reasons,
+    estimand_floors,
     estimate_covariance,
     estimate_curves,
     median_covariance,
@@ -92,6 +94,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
         SensitivityFacade,
         ValidationReport,
     )
+    from ..learners.kept import FittedLearners
     from ..validation.score import ScoreCheck
     from .ctmle import CTMLEDerivativeFit, CTMLEOutcomeAdaptiveFit, CTMLESelection
 
@@ -651,6 +654,15 @@ class TMLEResult:
         return self.repeats[0].nuisance
 
     @property
+    def fitted_learners(self) -> FittedLearners | None:
+        """The first draw's fitted fold learners under ``keep_learners=True``, else ``None``.
+
+        Each draw's are on :attr:`repeats` (``result.repeats[r].nuisance.fitted_learners``);
+        see :mod:`cleverly.learners.kept`.
+        """
+        return self.repeats[0].nuisance.fitted_learners
+
+    @property
     def fluctuations(self) -> dict[str, Fluctuation]:
         """The first draw's solved fluctuations, keyed by target group.
 
@@ -664,6 +676,24 @@ class TMLEResult:
     def nuisances(self) -> tuple[NuisanceEstimates, ...]:
         """Every draw's nuisance predictions, in fit order."""
         return tuple(repeat.nuisance for repeat in self.repeats)
+
+    @property
+    def estimand_floors(self) -> dict[str, int]:
+        """Each estimate's own few-cluster floor, keyed by name.
+
+        The cluster count below which the estimate reads its few-cluster label: the measured
+        floor of its kind, or 40 when no study measured it (X54 (l)). Empty for an unclustered
+        fit. :attr:`estimand_floor_reasons` says why an estimate reads 40.
+        """
+        return estimand_floors(self.estimates)
+
+    @property
+    def estimand_floor_reasons(self) -> dict[str, str]:
+        """Why each estimate without a measured floor reads 40, keyed by name.
+
+        One of :data:`~cleverly._inference_status.UNMEASURED_REASONS` per such estimate.
+        """
+        return estimand_floor_reasons(self.estimates)
 
     @property
     def n_repeats(self) -> int:
@@ -1719,6 +1749,7 @@ class TMLEResult:
                 [np.asarray(self.estimates[name].influence_curve) for name in names]
             ),
             cluster=self.data.cluster,
+            replicate=any(self.estimates[name].replicate is not None for name in names),
             reference_df=minimum_reference_df([self.estimates[name] for name in names]),
             rule_widened=any(self.estimates[name].rule_widened for name in names),
             outcome_family=(

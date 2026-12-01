@@ -22,7 +22,7 @@ NARRATION_SOURCES: dict[str, dict[str, str]] = {
 
 #: The refit cells the rule derives from this notebook today, in notebook order.  A change here is
 #: a change in what the fast gate skips, so it shows in the diff of the pull request that causes it.
-REFIT_CELLS = ("benchmarks", "simulated-confounding", "bootstrap")
+REFIT_CELLS = ("benchmarks", "simulated-confounding", "bootstrap", "zipper")
 
 #: Decimals the prose writes that no output prints, each with how it follows from one.
 UNPRINTED_DECIMALS: dict[str, str] = {}
@@ -286,13 +286,13 @@ def check(namespace: dict[str, Any]) -> None:
     _check_learners(namespace)
     _check_visits(namespace)
     _check_exact(namespace)
-    _check_zipper(namespace)
 
 
 def check_refits(namespace: dict[str, Any]) -> None:
     """The offer drivers pass the floor; the invented confounder never reverses the estimate; the
-    bootstrap spreads a little wider."""
+    bootstrap spreads a little wider; the zipper's intervals miss below the truth."""
     _check_bootstrap(namespace)
+    _check_zipper(namespace)
     floor = namespace["robustness"]["rv"]
     std_error = namespace["result"]["ate"].std_error
     psi = namespace["result"]["ate"].psi

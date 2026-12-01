@@ -50,6 +50,34 @@ The independent evidence still checks the target, each changed mathematical term
 statistical property. The [roadmap's eligibility rules](roadmap.md#eligibility) apply this
 standard to method entry. *Reconsider when* the project owner changes the acceptance policy.
 
+### Support labels do not track nuisance learners
+
+A support row, its label rule and its limits speak to an estimator, its configuration and its own
+parts. None certifies, pins, refuses or singles out a nuisance learner class or its settings, the
+default library included. A study measured with one learner on one law
+says nothing about that learner on a user's law, because the rate condition depends on the learner,
+the law and the sample size together.
+
+Three principles follow. Users bring their own nuisance estimators. Users
+own the validation of those estimators. The library provides the tools that validation needs
+(diagnostics, refutation, plasmode and coverage studies; learner-assessment tools are planned), and
+validates the estimators and their own parts.
+
+A learner read in the support code is allowed only in three forms. It may be a condition of the
+estimator's theorem: a Donsker class for an in-sample fit, read from the learner's class or a
+declared marker, or a parametric score that a stacked variance needs. It may mark a regime that no
+theorem covers, as the few-cluster tier does. Or it may read a part of the estimator itself, such
+as the binned density and its bins, the classifier ratio or a joint learner path, or an estimator
+that takes only fixed nuisances.
+
+A learner failure a study measured goes in that row's limits and
+on the method's page as information, never as a gate. A new or regenerated estimator study fits a
+correctly specified arm and, where its claim covers adaptive fits, an adaptive arm whose learner
+reaches the rate on the study's law, with its nuisance error reported. Neither arm is a learner
+study, and no arm's learner reaches a support key or a label.
+[Nuisance learners](technical-reference/nuisance-learners.md#what-the-checks-do-not-establish)
+states how each read applies. *Reconsider when* the project owner changes this policy.
+
 ### Option defaults keep the shipped code path
 
 A targeting or fitting option defaults to the value that runs the code that existed before the
@@ -206,9 +234,10 @@ on draws that did not do the selecting.
 
 Identification is complete before nuisance fitting. Unsupported estimand/design/provider/method
 combinations fail at that boundary with a capability reason; a placeholder may not produce an
-estimate for graph, Riesz, EP, front-door, IV, mediation, or transport behavior that has not been
-implemented and evidenced. *Reconsider when* the corresponding work package supplies its
-functional, method artifacts, persistence, and independent evidence.
+estimate for graph, Riesz, EP, front-door, IV, or transport behavior, or for a mediation
+composition beyond the static effects, that has not been implemented and evidenced. *Reconsider
+when* the corresponding work package supplies its functional, method artifacts, persistence, and
+independent evidence.
 
 A conditional effect is a parameter only through a working model fixed before the fit. The
 modifiers of a `ConditionalContrast` are adjustment columns, and the domains, levels and knots of
@@ -750,9 +779,10 @@ matrix, and attaches the trim to the mechanism. Every reader of the cumulative p
 `num / bound(num / R~)`, a truncation replay included. On a row whose ratios the trim never
 moved, that value is the untrimmed one, so a trim never changes a row it does not move.
 `tests/unit/test_longitudinal_ratio_trim.py` pins the composition at an upper bound below one.
-The support rows `G56` cover the trimmed point only, with `LinearRegression` outcome and
-pseudo-outcome regressions, because the trim removes double robustness on the trimmed share;
-their limit says so and that no interval is given (F30).
+The support rows `G56` cover the trimmed point only, because the trim removes double robustness
+on the trimmed share; their limit says so and that no interval is given (F30). They name no
+learner: the study measured `LinearRegression` outcome and pseudo-outcome regressions on a law
+where they are correct, and the limit states that too.
 
 The hazard path is the second reader. `trimmed_level_weights` in
 `cleverly.longitudinal.ratio_trim` caps every per-node factor of the hazard clever weight at the

@@ -14,8 +14,10 @@ from __future__ import annotations
 import copy
 import functools
 import gc
+import json
 import pickle
 import re
+import subprocess
 import sys
 import tracemalloc
 import warnings
@@ -511,7 +513,29 @@ def test_dropping_arrays_from_the_count_fails_the_lower_bound(
 
 
 def test_the_count_of_a_filled_cache_is_at_most_twice_what_clearing_it_releases() -> None:
-    """The over-count from arrays the answers share with the fit stays within a factor of two."""
+    """The over-count from arrays the answers share with the fit stays within a factor of two.
+
+    The release is measured in a fresh interpreter. Clearing frees only what nothing else in
+    the process shares, and a worker that has filled other results first shares more of it: in
+    one process the ratio was 1.87 alone and 1.94 with two other filled copies alive, and CI's
+    3.11 workers read 2.01 (2026-11-29). A fresh process reads the cache's own release.
+    """
+    completed = subprocess.run(
+        [sys.executable, "-c", f"import {__name__} as module; module._print_release()"],
+        cwd=Path(__file__).resolve().parents[2],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr[-4000:]
+    counted, released, report = json.loads(completed.stdout.strip().splitlines()[-1])
+    # Clearing a filled cache frees its answers, so a release of nothing means nothing was read.
+    assert released > 0, report
+    assert counted <= 2 * released, report
+
+
+def _print_release() -> None:
+    """Fill one result, clear its cache and print the count, the release and the report."""
     tracemalloc.start()
     try:
         result, _ = _filled(_QUICK)
@@ -526,15 +550,14 @@ def test_the_count_of_a_filled_cache_is_at_most_twice_what_clearing_it_releases(
         end = tracemalloc.take_snapshot()
     finally:
         tracemalloc.stop()
-    assert counted <= 2 * (before - after), _release_report(counted, start, end)
+    print(json.dumps([counted, before - after, _release_report(counted, start, end)]))
 
 
 def _release_report(counted: int, start: tracemalloc.Snapshot, end: tracemalloc.Snapshot) -> str:
     """What clearing freed and what was allocated meanwhile, by site, for a failure message.
 
-    The check fails on 3.11 in CI alone (2026-11-29, a ratio of 2.01 where a local run of the
-    same locked versions gives 1.87). The traced totals cannot say whether the cache freed less
-    or something allocated during the window; the sites can.
+    The traced totals cannot say whether the cache freed less or something allocated during
+    the window; the sites can.
     """
     diff = end.compare_to(start, "lineno")
     freed = [d for d in diff if d.size_diff < 0]
@@ -824,6 +847,14 @@ _SAFE = {
     ("sensitivity/simulated_confounding.py", "SeedSequence([root_seed"): "list seed",
     ("sensitivity/simulated_confounding.py", "default_rng(latent_seed)"): "spawned int",
     ("learners/crossfit.py", "RandomState(seed)"): "seed validated as an integer",
+    ("learners/crossfit.py", "RandomState(int(seed))"): (
+        "psu_balanced_folds takes an int seed; its caller TMLE._folds resolves None through "
+        "_fresh_seed, which marks the fresh entropy"
+    ),
+    (
+        "learners/torch/_core.py",
+        "SeedSequence(seed).generate_state",
+    ): "seed from resolve_seed, an int",
     ("learners/crossfit.py", "SeedSequence(self.random_state)"): "only when random_state is set",
     ("targeting_curves.py", "default_rng([0 if random_state"): "list seed",
     ("inference/bootstrap.py", "default_rng(draw.sequence)"): "spawned sequence",
@@ -843,6 +874,12 @@ _SAFE = {
         "constant: the noise frame's columns only, for counting"
     ),
     ("validation/refute.py", "default_rng(seed)"): "child seed from the resolved root",
+    ("validation/_learner_assessment.py", "default_rng(seed)"): (
+        "resolve_assessment_seed's root or its child ints"
+    ),
+    ("learners/_training_share.py", "default_rng(int(self.seed))"): (
+        "the share draw's int seed, set by the drift check"
+    ),
     ("validation/refute.py", "np.random.default_rng(seed), observed"): "child seed",
     ("longitudinal/structural.py", "SeedSequence([int(random_state)"): "list seed",
     ("longitudinal/frequency.py", "default_rng(0)"): "constant",
@@ -965,6 +1002,7 @@ _DIRECT_FITS = {
     "estimators/tmle.py": (1, "fit time"),
     "interventions/fitted.py": (1, "fit time: the user's fit, one call per outer fold"),
     "interventions/tuning.py": (2, "fit time"),
+    "learners/library.py": (2, "inside a library learner's own fit: its inner model"),
     "learners/screeners.py": (1, "fit time and refit rows, the screen inside a nuisance fit"),
     "learners/super_learner.py": (1, "inside fit_learner's own learner"),
     "longitudinal/drift.py": (8, "fit time"),
@@ -975,7 +1013,7 @@ _DIRECT_FITS = {
     "sensitivity/_simulated_confounding_longitudinal.py": (1, "simulated_confounding, a refit"),
     "sensitivity/_simulated_confounding_survival.py": (2, "simulated_confounding, a refit"),
     "sensitivity/simulated_confounding.py": (3, "simulated_confounding, a refit"),
-    "study.py": (6, "fit time"),
+    "study.py": (7, "fit time, including the mediation fit"),
     "survival/cox.py": (2, "fit time and the refit truncation curve"),
     "survival/engine.py": (3, "fit time and the refit truncation curve"),
     "survival/_longitudinal_nuisance.py": (6, "fit time; the engine refuses every refit"),

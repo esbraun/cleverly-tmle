@@ -88,8 +88,9 @@ for who is in the trial, and each prediction for a row comes from models trained
 row. The trial-membership model uses the treatment learner unless you pass
 `AdaptiveTMLEMethod(source_learner=...)`.
 
-Simple learners are for trying the workflow, so report a fit with flexible learners, such as
-gradient boosting or the default library. Main-terms learners give each covariate one straight-line
+The learners are yours to choose and check
+([choosing and checking learners](methods-learners.md#choosing-and-checking-learners)). For
+information about what can go wrong: main-terms learners give each covariate one straight-line
 term, as `LinearRegression` does. In a simulation by
 [Karim (2026)](https://arxiv.org/abs/2607.02787), their 95% intervals missed the effect far too
 often when trial enrollment depended on the covariates and the external rows differed in a large,

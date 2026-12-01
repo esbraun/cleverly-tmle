@@ -853,12 +853,15 @@ class TestTheSurfaces:
         outcome = report["outcome"]
 
         assert "regression_slope" in outcome.metrics
-        assert "calibration_slope" not in outcome.metrics
-        assert "calibration_slope_se" not in outcome.metrics
+        # The outcome regression carries the least-squares calibration slope with one
+        # intercept per fold. In sample, a least-squares fit of its own predictions has slope 1
+        # exactly, and an in-sample fit tests no model.
+        assert outcome.metrics["calibration_slope"] == pytest.approx(1.0, abs=1e-8)
+        assert report._calibration_tested == ()
         frame_out = report.to_frame()
         row = frame_out.loc[frame_out["model"] == "outcome"].iloc[0]
         assert row["regression_slope"] == pytest.approx(outcome.metrics["regression_slope"])
-        assert np.isnan(row["calibration_slope"])
+        assert row["calibration_slope"] == pytest.approx(outcome.metrics["calibration_slope"])
 
     def test_w13_the_summary_states_the_basis_of_the_slope(self) -> None:
         crossed = _fit(_law(600, 2, (1.0, -0.5), seed=5), _logistic(), seed=5)

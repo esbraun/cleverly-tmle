@@ -132,6 +132,7 @@ from ..fluctuation._score import (
 )
 from ..fluctuation.iterative import TargetingFailure, _line_step, _Visited
 from ..interventions.policy import declares_fitted
+from ..learners._keeping import kept_as
 from ..learners.crossfit import Folds
 from ..msm import ProjectionFit, solve_projection
 from ._fit_cache import frozen
@@ -1484,20 +1485,26 @@ def fit_hazards(
                 predictions = None
             else:
                 constant: list[int] = []
-                predictions, fold_diagnostics = cross_fit_predictions(
-                    learner,
-                    design,
-                    target,
-                    data.weights,
-                    folds,
-                    task="classification",
-                    predict_designs=predict,
-                    fit_mask=rows,
-                    groups=data.cluster,
-                    clip=(0.0, 1.0),
-                    n_jobs=n_jobs,
-                    constant_folds=constant,
-                )
+                with kept_as(
+                    nuisance="hazard",
+                    role="outcome_learner",
+                    node=time,
+                    cause=(data.cause_labels or (None,))[cause],
+                ):
+                    predictions, fold_diagnostics = cross_fit_predictions(
+                        learner,
+                        design,
+                        target,
+                        data.weights,
+                        folds,
+                        task="classification",
+                        predict_designs=predict,
+                        fit_mask=rows,
+                        groups=data.cluster,
+                        clip=(0.0, 1.0),
+                        n_jobs=n_jobs,
+                        constant_folds=constant,
+                    )
                 node_diagnostics[cause] = tuple(fold_diagnostics)
                 rho = (
                     np.column_stack([predictions[key] for key in level_keys])
@@ -1708,19 +1715,24 @@ def _fit_pooled_hazards(
             rho = np.zeros((n, n_times, len(levels)))
         else:
             # Node-major stacking, as stacked_design orders its blocks.
-            predictions, fold_diagnostics = cross_fit_predictions(
-                learner,
-                designs[observed_key],
-                target.T.reshape(-1),
-                weights,
-                stacked_folds,
-                task="classification",
-                predict_designs=designs,
-                fit_mask=rows.T.reshape(-1),
-                groups=groups,
-                clip=(0.0, 1.0),
-                n_jobs=n_jobs,
-            )
+            with kept_as(
+                nuisance="hazard",
+                role="outcome_learner",
+                cause=(data.cause_labels or (None,))[cause],
+            ):
+                predictions, fold_diagnostics = cross_fit_predictions(
+                    learner,
+                    designs[observed_key],
+                    target.T.reshape(-1),
+                    weights,
+                    stacked_folds,
+                    task="classification",
+                    predict_designs=designs,
+                    fit_mask=rows.T.reshape(-1),
+                    groups=groups,
+                    clip=(0.0, 1.0),
+                    n_jobs=n_jobs,
+                )
             by_cause[cause] = tuple(fold_diagnostics)
             rho = np.stack(
                 [

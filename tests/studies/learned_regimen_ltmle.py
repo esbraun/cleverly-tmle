@@ -142,8 +142,9 @@ PROPERTY_CELLS = {
 #: ``ratio_trim=``, an uncensored panel or a known mechanism (admitted experimental and keyed
 #: apart), a stopping rule (admitted experimental through its fit condition, with G47's key), nor
 #: a misspecified treatment or censoring model: no cell measures them. Every refused
-#: composition of the implementation (more than two nodes, ``repeats > 1``, ``n_folds=1``,
-#: ``weights=``, ``id=``, a selector as the node-1 regression, ...) stays refused. A red cell is
+#: composition of the implementation (``repeats > 1``, ``n_folds=1``, ``weights=``, ``id=``, a
+#: selector as the node-1 regression, ...) stays refused; more than two nodes is keyed apart
+#: (``learned-regimen-ltmle-three-node``). A red cell is
 #: diagnosed before any route is chosen; with no defect found it is published red under
 #: ``reporting`` with an owner row, and the row is not added.
 SUPPORT_ROWS = {

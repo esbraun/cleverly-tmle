@@ -217,6 +217,9 @@ EFFICIENCY_SD: dict[str, float] = {
 class InterceptOnly(BaseEstimator):
     """A regression that ignores its design: the weighted mean of the target."""
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> InterceptOnly:
         target = np.asarray(y, dtype=float).reshape(-1)
         weights = np.ones_like(target) if sample_weight is None else np.asarray(sample_weight)
@@ -234,6 +237,9 @@ class InterceptOnly(BaseEstimator):
 
 class MarginalProbabilities(BaseEstimator):
     """A mechanism that ignores its design: the weighted class shares."""
+
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
 
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> MarginalProbabilities:
         target = np.asarray(y, dtype=float).reshape(-1)

@@ -773,6 +773,7 @@ def score_check(result: TMLEResult, *, tolerance: float = DEFAULT_TOLERANCE) -> 
     rows.extend(
         _correction_rows(corrections, n_repeats=result.n_repeats, ruled=_ruled_reduction(result))
     )
+    rows.extend(_sampling_tilt_rows(result, float(reference_se)))
 
     for name, estimate in result.estimates.items():
         if rule != "relative":
@@ -814,6 +815,37 @@ def score_check(result: TMLEResult, *, tolerance: float = DEFAULT_TOLERANCE) -> 
         alpha_sig=result.config.alpha_sig,
         natural_course=getattr(result.extra.get("learned_rule"), "natural_course", None),
     )
+
+
+def _sampling_tilt_rows(result: TMLEResult, reference_se: float) -> list[ScoreCheckRow]:
+    """The sampling-tilt equations of a two-phase fit, one row per equation.
+
+    The constant direction and one direction per basis curve, each held to the tilt's own
+    stopping rule :math:`\\hat\\sigma_j / (\\sqrt n \\log n)`.  Empty on any other fit.
+    """
+    record = result.extra.get("two_phase")
+    if record is None:
+        return []
+    labels = ["constant"] + [
+        name if index is None else f"{name}[{index}]" for name, index in record["basis"]
+    ]
+    return [
+        ScoreCheckRow(
+            name=f"sampling tilt ({label})",
+            kind="sampling tilt",
+            score=abs(float(score)),
+            threshold=float(bar),
+            std_error=reference_se,
+            passed=bool(abs(score) <= bar),
+            converged=True,
+            n_iter=int(record["tilt_steps"]),
+            method="logistic",
+            stopping="sampling tilt",
+        )
+        for label, score, bar in zip(
+            labels, record["tilt_scores"], record["tilt_tolerances"], strict=True
+        )
+    ]
 
 
 def _declared_rule(result: TMLEResult) -> str:

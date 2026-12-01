@@ -1,0 +1,21 @@
+=== case-control-known-prevalence-small declared run
+command: /home/user/cleverly-tmle/.venv/bin/python /home/user/cleverly-tmle/tests/canonical/case_control_known_prevalence_small/regenerate.py --output /root/x7-case_control_known_prevalence_small-run-1 --jobs 4
+commit: 914d8b49403ce5eb2b6bbeb7b01294db5cfbf5e9; upstream 914d8b49403ce5eb2b6bbeb7b01294db5cfbf5e9
+clean tree: True
+cleverly 0.2.9 from /home/user/cleverly-tmle/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.4; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 117, sha256 bb9eb63db07dc0b627f7b98803baea54f200738789af9d71a5472283fef5aafc
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-11-30T02:19:50+00:00
+finished: 2026-11-30T02:20:36+00:00
+wall seconds: 46.1
+exit code: 0
+sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
+sha256 manifest.json: 99c985d64773fe73c2f904f0290483fedcc54e54e66a836e2713132f155a6399
+sha256 performance-tests.csv: 323facf52e470074c62f4fa82a700e9d4d35ff3f0a0ba446bbcf5b3aac91e5aa
+sha256 properties.csv: f9941c012c9d4382c92fe56bb4f353058b90d77dd321c10ee9db895b180b293a
+sha256 property-replicates.parquet: dd8a47681fd2920201f8b0d2016db74dbd4c45f019231350e31532ea17bde3d8
+sha256 replicates.parquet: af7359701298ca43d6fc6f79555777fe4e24da6726b3b6c1643735fe797b4b82
+sha256 summary.csv: 7ce3989401e20739367c7b3eced855e793634d644ecbc90b62d5ad80cfd7406c
+

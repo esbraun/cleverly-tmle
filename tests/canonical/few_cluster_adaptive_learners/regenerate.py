@@ -7,8 +7,8 @@ predicted reds (coverage 0.9425, 0.9437 and 0.9430), and the primary passes. No 
 takes an ``adaptive_nuisance`` shortfall, and no row is red. The red readings, their owners and
 the shortfall table that the routes below name were coded for a red row; with none, they were
 removed at registration, and the routes stay here as the record of the declaration. The study
-is evidence of the support rows ``T11.stacked`` and ``G07``
-(:data:`cleverly._support_rows.ADAPTIVE_LEARNER_CELLS`), and its page is
+licenses no support row under X129; its readings are information in the limits of
+``T11.stacked`` and ``G07`` (:data:`cleverly._support_rows.ADAPTIVE_LEARNER_NOTES`), and its page is
 ``docs/technical-reference/method-evidence/few-cluster-adaptive-learners.md``.
 
 The 400-draw pilot of :mod:`tests.studies.few_cluster_adaptive_pilot` is committed as

@@ -1,0 +1,145 @@
+{
+  "schema_version": 2,
+  "study": "Learned three-node regimens with adaptive nuisances",
+  "slug": "learned-regimen-ltmle-three-node-adaptive",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly-learned-regimen-ltmle-three-node-adaptive",
+      "cleverly_version": "0.2.9",
+      "cleverly_commit": "13038353caf633a47216b0e0e72f1421c230369d",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.5.5",
+      "scipy": "1.18.1",
+      "pandas": "3.1.1",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "67f4c0650207f8534e5618bc232167044f36dd52bbc87de51d70575a2ffed819"
+    },
+    "declared_stack": {
+      "versions": {
+        "python": "3.13.7",
+        "numpy": "2.4.6",
+        "scipy": "1.18.0",
+        "pandas": "3.0.5",
+        "scikit_learn": "1.9.0",
+        "joblib": "1.5.3"
+      },
+      "differences": {
+        "python": {
+          "declared": "3.13.7",
+          "ran": "3.13.14"
+        },
+        "numpy": {
+          "declared": "2.4.6",
+          "ran": "2.5.5"
+        },
+        "scipy": {
+          "declared": "1.18.0",
+          "ran": "1.18.1"
+        },
+        "pandas": {
+          "declared": "3.0.5",
+          "ran": "3.1.1"
+        },
+        "scikit_learn": {
+          "declared": "1.9.0",
+          "ran": "1.9.1"
+        },
+        "joblib": {
+          "declared": "1.5.3",
+          "ran": "1.6.0"
+        }
+      }
+    },
+    "reference": null
+  },
+  "configuration": {
+    "replicates": 1200,
+    "n": 3200,
+    "seed": 20272021,
+    "resampling_seed": 20272022,
+    "publication_policy": "gated",
+    "truth_varies_by_replicate": true,
+    "failure_bound": {
+      "cleverly-learned-regimen-ltmle-three-node-adaptive": 0.01
+    },
+    "scenarios": {
+      "adaptive_three_node": [
+        "ey_regimen[learned regimen]"
+      ]
+    },
+    "fit": "LTMLE(LearnedRegimen(), n_folds=10, random_state=<fold seed>, outcome_learner=SieveLogistic(), pseudo_learner=SieveRegression(), treatment_learner=SieveLogistic(), censoring_learner=SieveLogistic()).fit(panel) at n = 3200; every other setting the constructor's default; repeats=1",
+    "rule": "per training fold, backward plug-in Q-learning stratified by the arm prefix, as in learned-regimen-ltmle-three-node; a tie to arm 0",
+    "learners": {
+      "sieve": "each continuous column (W1) a cubic regression spline in the truncated-power basis with floor(m ** 0.2) interior knots at the quantiles of the m fitting rows; columns standardized",
+      "node_3_treatment_censoring": "SieveLogistic: the spline, each binary column and each product of two binary columns, logistic with C = 1e3; a one-class fit predicts its share",
+      "nodes_1_2": "SieveRegression: the spline crossed with every product of the binary columns (a spline per cell of the binary history), ridge with alpha = 1e-3"
+    },
+    "law": "learned-regimen-ltmle-three-node's (three_node)",
+    "cells": {
+      "adaptive": "the primary (adaptive_three_node), interval_calibration adaptive_three_node"
+    },
+    "variance": "sum_i (Z_i - psi)^2 / (n (n - 1)) of the stacked curve centred at the estimate",
+    "truth": "per replication: refit each fold's backward Q-learning on the fit's training rows with the same sieves, require all three rules to equal the stored fold rules on every row (rule L4), and integrate each fold's sequence as learned-regimen-ltmle-three-node does",
+    "exactness": "the harness rebuilds the stacked curve from the stored node steps and requires its variance to equal the reported one within a relative 1e-8",
+    "nuisance_error": "weight_log_rmse_k: the root mean square over the rows that followed their fold's rules and stayed observed through node k of log(fitted / true) probability of doing so",
+    "oracle_se": "sqrt(sum_v n_v Var D*(d_v)) / n at the fold rule sequences; descriptive",
+    "fold_seed": "stream_seed(record, 'fold_partition', 'primary', 'adaptive_three_node', replicate)",
+    "property_failure_bound": 0.01,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.25,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "tests/studies/learned_regimen_ltmle_three_node_adaptive.py": "99c9ae87d76a57ce225e54d45dae6e1428b6bd04cc69b35cc87199e67e36d87a",
+    "tests/studies/learned_regimen_ltmle_three_node_adaptive_properties.py": "c15ecfac4ea77765a2ff0290c7fd54b3f0e7fdd885790baebb421c21e675ed06",
+    "tests/studies/_learned_regimen_k3_law.py": "abc4215b4f18c79f01d786bddfc2d9ea5e56bcdaf6fcd14e8188980d3402dc4b",
+    "tests/studies/_learned_regimen_k.py": "f5da586b05d7366d662272956c98814e70946406126e783091957a74efb75f7e",
+    "tests/studies/_learned_regimen_law.py": "ab8cba713f37539a297cce62a0e2440dfb0d9286a5a7d62d463788a0a9d11f64",
+    "tests/studies/_learned_rule_law.py": "e2db2a8cf5db1850c1d484f41fe2fd081a2ccf83c464abfcad0f093da840d7ab",
+    "src/cleverly/longitudinal/estimator.py": "bfe3030b43f660ef9d06c482d545394c7d9f7e2067aecc9d11240fcee061ca25",
+    "src/cleverly/longitudinal/learned.py": "7c077100f4a4021905362b7dbc8931e1d4c01b6425d9d69a795effc0cc413f02",
+    "src/cleverly/longitudinal/sequential.py": "fcef975318caa2dd6961f468027b2e9ad8bfcdcf53285a65ee0aa67b2da9b7a1",
+    "src/cleverly/longitudinal/regimen.py": "7d1222eb7c65372049d631246906becface102b07990cb7aff15f8b5b3bb5447",
+    "src/cleverly/interventions/base.py": "bdb557b2b0ad67118899b4bcc2bc7882e1862a92eed31f77f69476f4fce95873",
+    "src/cleverly/_support.py": "081eef57345222d4967085bc4f2be943667572675a878507c5381d59f8d2b1d6",
+    "tests/studies/evidence/performance.py": "b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b",
+    "tests/studies/evidence/properties.py": "6af4115fb5cc0ce093eb74778f96152f9b23382f220978eebfc93061be280da3",
+    "tests/studies/evidence/property_verdicts.py": "63b518d7ce679a9c11159b428eef036c277e6733ac341f1590ec76ba5cf2b376",
+    "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
+  },
+  "reference_sha256": {},
+  "sha256": {
+    "replicates.parquet": "47a46af6f5004e0bc5a9adcbb5171ac3fbca66cca91202627f75cb028ead4f70",
+    "summary.csv": "74bf572e1db07acb2bed808ff7d49008692a89d0071358f589a2c95ac58b83e9",
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
+    "performance-tests.csv": "eb0c8b8625a6fd6f7a1b57e813860df0d0628f62a7dc1a43768f70bcf4177e5e",
+    "property-replicates.parquet": "8e2b091807e8afe24c7456813816c4fa9a70321426f52c3c3a0dfc51e6c6fe8f",
+    "properties.csv": "89f41a72742077e0894c919a87f9769e6f67a6b980ce25e67f9c80086f803df6",
+    "harness.csv.gz": "30c599e6d1660d1b2c085de1812ed43c57bc92e6691a5cac4225c81889f6702c"
+  }
+}

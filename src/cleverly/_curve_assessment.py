@@ -406,8 +406,11 @@ def stability_refusal(curve: Any) -> Refusal | None:
 def _targeting_ate(fit: Any, estimator: Any, seed: int) -> tuple[Any, Refusal | None]:
     """The ATE estimator of the targeting curve's evaluation rows, or why it is refused."""
     from .estimators import TMLE
+    from .inference.replicate import TARGETING_CURVE_REFUSAL
     from .targeting_curves import TARGETING_REPEATS_REFUSAL, check_targeting_settings
 
+    if getattr(fit.data, "replicates", None) is not None:
+        return None, TARGETING_CURVE_REFUSAL
     spec = fit.nuisance.effect_modification
     kwargs = _ate_kwargs(estimator, reference=float(spec.pair[1]), seed=seed)
     if int(kwargs.get("repeats", 1)) > 1:
@@ -431,8 +434,8 @@ def targeting_curve_refusal(curve: Any) -> Refusal | None:
     Returns
     -------
     Refusal or None
-        The record when the producing fit repeats its cross-fitting split, or carries a
-        fluctuation setting the curve's ATE fit would drop.
+        The record when the producing fit repeats its cross-fitting split, declares replicate
+        weights, or carries a fluctuation setting the curve's ATE fit would drop.
     """
     estimator = _estimator_of(curve)
     if estimator is None:
@@ -1202,6 +1205,8 @@ def _ate_kwargs(estimator: Any, *, reference: float, seed: int) -> dict[str, Any
             "effect_modification": None,
             "split_plan": None,
             "random_state": seed,
+            # A check's fit keeps nothing: the result's learners are the reported fit's.
+            "keep_learners": False,
         }
     )
     return kwargs

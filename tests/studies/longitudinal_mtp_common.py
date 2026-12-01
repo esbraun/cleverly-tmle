@@ -538,6 +538,9 @@ class OracleDoseHazard(BaseEstimator):
 class CorrectOutcome(BaseEstimator):
     """The final node's correctly specified logistic model, ``[W, L2, A1, A2, A2^2]``."""
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> CorrectOutcome:
         self.model_ = QuasiBinomialGLM().fit(self._design(X), y, sample_weight=sample_weight)
         self.classes_ = np.array([0.0, 1.0])
@@ -564,6 +567,9 @@ class RichPseudo(BaseEstimator):
     policy's threshold, fitted by least squares, approximates it to well below the sampling
     error at the study's sizes.
     """
+
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
 
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> RichPseudo:
         self.model_ = LinearRegression().fit(self._design(X), y, sample_weight=sample_weight)
@@ -682,6 +688,9 @@ class OracleLogOdds(BaseEstimator):
     label : str
         The plan whose node ratio is the feature.
     """
+
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
 
     #: Reads the stacked design by position, so it takes the design without the policy's
     #: step columns (``classifier_ratio(steps=)``).

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import dataclasses
+import re
+from collections.abc import Iterable
 from pathlib import Path
 
 import pandas as pd
@@ -12,16 +14,19 @@ import pytest
 
 from tests.studies import few_cluster_arm_means as arm_means
 from tests.studies import few_cluster_arm_means_properties as arm_means_properties
-from tests.studies.evidence import verification
+from tests.studies.evidence import registry, verification
 from tests.studies.evidence.manifest import read_rows
 
 #: A ladder of six counts, ``a6`` to ``a11``, in groups of two arms: one gated, one reported.
 LADDER = (6, 7, 8, 9, 10, 11)
 
 
-def _budget(floor: int, *, window: int = 1, stride: int = 3) -> verification.VerificationBudget:
+def _budget(
+    floor: int, *, below: int = 1, above: int = 1, stride: int = 3
+) -> verification.VerificationBudget:
     return verification.VerificationBudget(
-        window=window,
+        below=below,
+        above=above,
         stride=stride,
         place=lambda cell: ("a", int(cell.split("_")[0].removeprefix("a"))),
         ladders=lambda: {"a": LADDER},
@@ -59,7 +64,7 @@ def _counts(cells: frozenset[tuple[str, str]]) -> set[int]:
 def test_the_floor_s_window_is_kept_in_whole_groups() -> None:
     published, groups = _published()
     cells = verification.select(published, groups, _budget(8, stride=10**6))
-    # 8 is at position 2, so the window of one keeps 7, 8 and 9; the stride keeps the first rest.
+    # 8 is at position 2, so one count each side keeps 7, 8 and 9; the stride keeps the first rest.
     assert _counts(cells) == {6, 7, 8, 9}
     assert ("fam", "a8_d") in cells, "a reported arm of a kept group is kept with it"
 
@@ -70,23 +75,24 @@ def test_a_floor_above_the_ladder_keeps_its_top() -> None:
     assert _counts(cells) == {6, 11}
 
 
-def test_a_red_cell_is_kept_wherever_it_is() -> None:
-    published, groups = _published(red=frozenset({"a6_g"}))
-    cells = verification.select(published, groups, _budget(11, stride=10**6))
-    # 10 and 11 by the window, 6 for its red cell, and 7, the first of the rest, by the stride.
-    assert _counts(cells) == {6, 7, 10, 11}
+def test_a_red_cell_is_kept_at_or_above_the_floor_and_not_under_the_window() -> None:
+    published, groups = _published(red=frozenset({"a7_g", "a10_g"}))
+    cells = verification.select(published, groups, _budget(9, above=0, stride=10**6))
+    # 8 and 9 by the window, 10 for its red cell, and 6, the first of the rest, by the stride.
+    # 7 is red under the window: it says only that the floor is above 7, which 8 decides.
+    assert _counts(cells) == {6, 8, 9, 10}
 
 
 def test_the_stride_takes_every_kth_remaining_group() -> None:
     published, groups = _published()
-    cells = verification.select(published, groups, _budget(11, window=0, stride=2))
+    cells = verification.select(published, groups, _budget(11, below=0, above=0, stride=2))
     # 11 is kept; of 6, 7, 8, 9, 10 the stride keeps 6, 8 and 10.
     assert _counts(cells) == {6, 8, 10, 11}
 
 
 def test_a_reported_cell_alone_is_never_kept_for_itself() -> None:
     published, _ = _published()
-    cells = verification.select(published, {"fam": ()}, _budget(11, window=0, stride=10**6))
+    cells = verification.select(published, {"fam": ()}, _budget(11, below=0, above=0, stride=10**6))
     assert ("fam", "a11_g") in cells
     assert ("fam", "a11_d") not in cells
 
@@ -105,7 +111,8 @@ def test_the_arm_means_stride_reaches_every_fit_estimand_law_and_count() -> None
     )
     budget = dataclasses.replace(
         verification.VERIFICATION_BUDGETS["few-cluster-arm-means"],
-        window=-1,
+        below=-1,
+        above=-1,
         floors=lambda published: dict.fromkeys(arm_means.LADDERS, 0),
     )
     kept = verification.select(published, arm_means_properties.PROPERTY_GROUPS, budget)
@@ -118,6 +125,46 @@ def test_the_arm_means_stride_reaches_every_fit_estimand_law_and_count() -> None
         published, arm_means_properties.PROPERTY_GROUPS, dataclasses.replace(budget, stride=9)
     )
     assert len({arm_means.parse(cell)[1] for _, cell in nine}) < len({key[1] for key in parsed})
+
+
+def test_without_a_floor_every_red_cell_and_the_stride_are_kept() -> None:
+    published, _ = _published(red=frozenset({"a7_g", "a10_g"}))
+    cells = verification.select(published, {}, verification.VerificationBudget(stride=5))
+    # Cells alone, in the published order: the stride keeps the 1st, 6th and 11th.
+    strided = {("fam", "a6_g"), ("fam", "a8_d"), ("fam", "a11_g")}
+    assert cells == strided | {("fam", "a7_g"), ("fam", "a10_g")}
+
+
+def test_a_floor_window_needs_all_three_of_its_parts() -> None:
+    with pytest.raises(ValueError, match="place, ladders and floors"):
+        verification.VerificationBudget(stride=3, floors=lambda published: {})
+
+
+def test_the_omitted_variable_stride_reaches_every_scenario_parameter_bound_and_kind() -> None:
+    """Of the committed cells, all read green, the stride alone reaches each axis."""
+    (study,) = [
+        record
+        for record in registry.registered()
+        if record.slug == "omitted-variable-bound-plugin-se"
+    ]
+    published = pd.read_csv(study.artifact("properties.csv")).assign(
+        passed=True, property_passed=True
+    )
+    pattern = re.compile(
+        r"(?P<scenario>.+)_(?P<parameter>at[cet])(_\dv\d)?_(?P<bound>lower|upper)__(?P<kind>.+)"
+    )
+
+    def axes(cells: Iterable[str]) -> dict[str, set[str]]:
+        found = [pattern.fullmatch(cell) for cell in cells]
+        assert all(found)
+        return {axis: {match[axis] for match in found if match} for axis in pattern.groupindex}
+
+    budget = verification.VERIFICATION_BUDGETS[study.slug]
+    kept = verification.select(published, {}, budget)
+    assert axes(cell for _, cell in kept) == axes(published["cell"])
+    # Mutation: a stride of 10, a scenario's cell count, keeps one position of each scenario.
+    ten = verification.select(published, {}, dataclasses.replace(budget, stride=10))
+    assert len(axes(cell for _, cell in ten)["kind"]) == 1
 
 
 def _rows() -> pa.Table:

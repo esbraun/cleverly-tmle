@@ -259,7 +259,11 @@ previous reader had is not a citation; a page number is.
   to the projection coefficients of a repeated point-treatment `ConditionalContrast` fit
   ([repeated splits](technical-reference/conditional-effects.md#repeated-splits)).
   There the licence is the per-draw expansion of each single-draw estimator, and Corollary 3.3 is
-  the DML analogue.
+  the DML analogue. `AdaptiveIPTW` applies the scalar rule to a repeated cross-fitted fit
+  ([repeated splits](technical-reference/adaptive-iptw.md#repeated-splits)), where the licence is
+  the per-draw expansion under a known mechanism and the median's bound by the largest per-draw
+  remainder. The paper prints Corollary 3.3 without a proof (arXiv v6), so the package cites it
+  as a statement, not as a proof it reuses.
 
   The arXiv v7 manuscript, [arXiv:1608.00060](https://arxiv.org/abs/1608.00060), gives the split
   in Definitions 3.1 and 3.2, pages 23–24. Each says "Take a K-fold random partition" of the indices,
@@ -981,6 +985,41 @@ article as the copy this project read.
   TMLE with a pooled fluctuation. Its strata are survey sampling strata, and (C2) excludes
   treatment strata. It does not derive a longitudinal sequential estimator. The preprint is
   unrefereed.
+- Kolenikov (2010), [*Resampling variance estimation for complex survey data*](https://doi.org/10.1177/1536867X1001000201),
+  *The Stata Journal* 10(2):165–199, DOI 10.1177/1536867X1001000201. Read first-hand. Section 2
+  gives the with-replacement stratified variance of a total over PSU totals, with no
+  finite-population correction. Section 3 gives the BRR, Fay, jackknife and Rao-Wu bootstrap
+  forms, and Section 3.4 states that they coincide for a linear statistic. Section 3.3 names
+  $n-L$ "the design degrees of freedom". Cited by
+  [replicate weights](technical-reference/replicate-weights.md).
+- Krewski & Rao (1981), [*Inference from stratified samples: properties of the linearization,
+  jackknife and balanced repeated replication methods*](https://doi.org/10.1214/aos/1176345580),
+  *The Annals of Statistics* 9(5):1010–1019, DOI 10.1214/aos/1176345580. Read first-hand. Page
+  1013 reduces each replicate form to the usual estimator in the linear case. Theorems 3.3 to 3.5
+  give consistency of the linearization, jackknife and BRR variances for a smooth function of
+  means, with each replicate recomputed, with-replacement PSUs and bounded stratum sizes, as the
+  number of strata grows. Cited by [replicate weights](technical-reference/replicate-weights.md).
+- Judkins (1990), *Fay's method for variance estimation*, *Journal of Official Statistics*
+  6(3):223–239. Read first-hand. Page 225 gives Fay's factors $2-k$ and $k$ and the variance
+  $\frac{1}{(1-k)^2}\frac1T\sum_t(\hat\theta_t-\hat\theta)^2$. Section 2 shows that it equals the
+  usual estimator in the linear case, and page 224 asks that every weighting stage be redone in
+  each replicate. Cited by [replicate weights](technical-reference/replicate-weights.md).
+- Fay (1989), *Theory and application of replicate weighting for variance calculations*,
+  *Proceedings of the Survey Research Methods Section, American Statistical Association*,
+  212–217. Read first-hand. Equation (3.1) gives the Fay form. Page 214 defines the "algebraic
+  degrees of freedom" as the number of non-zero eigenvalues of the variance's quadratic form.
+  Cited by [replicate weights](technical-reference/replicate-weights.md).
+- Rao (1994), *Resampling methods for complex surveys*, *Proceedings of the Survey Research
+  Methods Section, American Statistical Association*, 35–39. Read first-hand. Result 1 shows that
+  Fay's variance equals the usual estimator in the linear case for every perturbation. Section 3
+  asks that calibration and post-stratification be recomputed in every replicate. Page 36 states
+  that a with-replacement treatment of a without-replacement first stage over-estimates the
+  variance. Cited by [replicate weights](technical-reference/replicate-weights.md).
+- Ash (2014), *Using successive difference replication for estimating variances*, *Survey
+  Methodology* 40(1). Read first-hand in Sections 1 and 2.1. Theorem 1 gives the
+  successive-difference factors for systematic samples. The sections read give no consistency
+  result, which is why the `"successive-difference"` and `"ACS"` types are refused. Cited by
+  [replicate weights](technical-reference/replicate-weights.md).
 - Nugent, Kakande, Chamie et al. (2024), [*Causal Inference in Randomized Trials with Partial
   Clustering*](https://arxiv.org/abs/2406.04505v2), arXiv:2406.04505v2. Section 2.3 groups
   splits by independent cluster and aggregates cluster influence curves for a participant-weighted
@@ -2415,6 +2454,17 @@ sizes only the cluster sum is the delta-method variance of the row mean
   Its measurement-error control flow supplies secondary implementation evidence. The package
   does not copy its dtype check, categorical probability reuse, or shared simulation seed. The
   source locator is an implementation reference and not acceptance evidence.
+- Franklin, Schneeweiss, Polinski & Rassen (2014), [*Plasmode simulation for the evaluation of
+  pharmacoepidemiologic methods in complex healthcare databases*](https://doi.org/10.1016/j.csda.2013.10.018),
+  *Computational Statistics & Data Analysis* 72:219-226. Read in the author manuscript,
+  PMC3935334. Sections 2 to 2.6 keep the covariates and exposure and simulate outcomes with a set
+  effect; Section 4 says the conclusions are specific to the source cohort. It is the design of
+  `plasmode`.
+- Politis & Romano (1994), [*Large sample confidence regions based on subsamples under minimal
+  assumptions*](https://doi.org/10.1214/aos/1176325770), *Annals of Statistics* 22(4):2031-2050.
+  Theorem 2.1 (pages 2033-2034) makes subsampling valid given a limit law at a known rate with
+  `b -> infinity` and `b / n -> 0`; Remark 2.1 says `b` of order `n` does not work in general. The
+  small rung of the subsample ladder is sized by it.
 
 ## Neural-network learners
 
@@ -2424,24 +2474,8 @@ sizes only the cluster sum is the delta-method variance of the row mean
   exact empirical-risk minimizer over a ReLU network class of growing width and depth, for
   least-squares and logistic losses; Theorem 3 turns it into the conditions of the average
   treatment effect and the policy value. The proof uses the minimizer's optimality, so it does
-  not cover a network trained by Adam with early stopping, which is what
-  `cleverly.learners.torch` fits. Its class is ReLU networks, so it does not cover the default
-  SiLU activation of those perceptrons either.
-- Elfwing, Uchibe & Doya (2018), [*Sigmoid-weighted linear units for neural network function approximation in reinforcement learning*](https://doi.org/10.1016/j.neunet.2017.12.012),
-  *Neural Networks* 107:3–11, DOI 10.1016/j.neunet.2017.12.012. Cited for the definition of the
-  SiLU activation $x\,\sigma(x)$, the default of `TorchMLPRegressor` and `TorchMLPClassifier`;
-  not read first-hand for this entry.
-- Kang & Schafer (2007), [*Demystifying double robustness: a comparison of alternative strategies for estimating a population mean from incomplete data*](https://doi.org/10.1214/07-STS227),
-  *Statistical Science* 22(4):523–539, DOI 10.1214/07-STS227. Read first-hand in
-  [arXiv:0804.2958v1](https://arxiv.org/abs/0804.2958). Section 1.4 draws four standard normal
-  covariates $z_1, \dots, z_4$ and gives the analyst the transformed covariates
-  $x_1 = e^{z_1/2}$, $x_2 = z_2/(1 + e^{z_1}) + 10$, $x_3 = (z_1 z_3/25 + 0.6)^3$ and
-  $x_4 = (z_2 + z_4 + 20)^2$. That transformed-covariate law is one of the three development laws
-  on which the perceptrons' defaults were chosen.
-- Kvamme & Borgan (2021), [*Continuous and discrete-time survival prediction with neural networks*](https://doi.org/10.1007/s10985-021-09532-6),
-  *Lifetime Data Analysis* 27:710–736, DOI 10.1007/s10985-021-09532-6. Read first-hand. Section
-  2.2 and Section 4.1 train each network with a held-out validation set and stop when its loss
-  rises, the early stopping the package's perceptrons use.
+  not cover a network trained by a stochastic optimizer with early stopping. The package ships no
+  network learner; the entry states what a user-supplied network's interval can lean on.
 
 ## Simulation studies
 
@@ -2738,13 +2772,17 @@ implementation provenance and the origin of the one-step form.
   Locators: Theorem 1, "Negligibility of second order terms", pp. 5-6, where the foot of p. 5
   defines $Q_{r,0,n}$ and the second of the three displays at the top of p. 6 states the condition
   (WP302 numbers no equations); the worked super learner example, pp. 4-7; Section 2.1, p. 7; the
-  proof preamble, p. 26; Lemma 1, p. 27; Lemma 2, pp. 27-28. Three defects are recorded. The
-  influence curve prints the term $H_0 (A - g_0)$ with a plus sign on p. 6 and again in
+  proof preamble, p. 26; Lemma 1, p. 27; Lemma 2, p. 28; the remark after Theorem 1, p. 6, the
+  paper's only positivity condition, which the truncation curve reads. Five defects are recorded.
+  The influence curve prints the term $H_0 (A - g_0)$ with a plus sign on p. 6 and again in
   Section 2.1. The proof, p. 26, and the efficient influence function of p. 7 give a minus sign,
   and the package uses minus. The gloss on p. 6 says that the second and third conditions again
   need $g_n$ at rate $o(n^{-1/4})$, which is false for the second condition. The claim of
   Section 2.1 that a correct parametric model in the library satisfies all the conditions is false
-  when $Q_0 \ne Q_{r,0}$.
+  when $Q_0 \ne Q_{r,0}$. Two print errors change no formula: the proof of Lemma 1 writes
+  $(\bar g_0 - \bar g^*_n)$ where its statement needs $(\bar g^*_n - \bar g_0)$, and the
+  remainder $R_{1,n}$ of Lemma 2 has the estimator $\bar Q^r_n$ where the identity needs
+  $\bar Q^r_{0,n}$.
 - van der Laan (2014), *Int. J. Biostat.* 10(1):29-57, the published version of WP302. The article
   is unread. This repository cites no locator from it.
 - Williamson, Forbes and White (2014), *Statistics in Medicine*, DOI 10.1002/sim.5991. Section 3.3:
@@ -2801,6 +2839,32 @@ general](#targeted-learning-in-general).
   arXiv:1507.00747v3, with its appendix. Their smoothed curve weights by the marginal dose density, and
   their interval covers that smoothed curve. Appendix 8 leaves a band over a continuum of doses to
   future work. npcausal `ctseff` implements the estimator. The package uses it as a comparator only.
+
+## Mediation effects (`MediationTMLE`)
+
+[Mediation effects](technical-reference/mediation.md) cites these sources.
+
+- Díaz, Hejazi, Rudolph & van der Laan (2021), [*Non-parametric efficient causal mediation with
+  intermediate confounders*](https://doi.org/10.1093/biomet/asaa085), *Biometrika* 108(3):627–641,
+  DOI 10.1093/biomet/asaa085. Read first-hand in arXiv:1912.09936v2, main text and supplement; the
+  published text could not be read, so every locator is an arXiv locator. Section 2 defines the
+  interventional effects and their identification, terms (12) to (14) give the efficient influence
+  function for a binary intermediate confounder, Section 4.2 the cross-fitted TMLE, and Theorem 3
+  its asymptotics. The typeset supplement Theorem 4 remainder is wrong: its third term carries
+  the weight $g(a')/g_1(a^*)$ in place of $g(a^*)/g_1(a^*)$, and it omits a product of the $g$ and
+  $q$ errors. Exact enumeration on a finite law gives the corrected form
+  (`tests/unit/test_remainder_mediation.py`), and the configuration "$(b, u, v)$ right" of
+  supplement Lemma 2(i) is not robust when $g$ and $q$ are both wrong. A correction follows at
+  *Biometrika* 111(2):723–726, DOI [10.1093/biomet/asae009](https://doi.org/10.1093/biomet/asae009);
+  it was not read, and no claim of this package rests on it.
+- Tchetgen Tchetgen & Shpitser (2012), [*Semiparametric theory for causal mediation analysis:
+  efficiency bounds, multiple robustness and sensitivity analysis*](https://doi.org/10.1214/12-AOS990),
+  *Annals of Statistics* 40(3):1816–1845, DOI 10.1214/12-AOS990. Read first-hand in the published
+  typesetting (arXiv:1210.4654v1). Section 2.1 identifies the natural effects under sequential
+  ignorability, a cross-world condition, and, citing Avin, Shpitser and Pearl (2005), states that
+  they are not identified when an exposure-induced confounder of the mediator and outcome exists,
+  even an observed one. Theorem 1 gives the efficient influence function, which equals the
+  interventional one of Díaz et al. with the confounder removed.
 
 ## The TWINS example
 
@@ -2903,16 +2967,7 @@ support a shipped claim. Each item states the remaining source work.
   reports no sampling inference for any bound. Cited by future investigation
   [F16](roadmap.md#f16-longitudinal-sensitivity-bound-estimation), which states the missing
   contracts.
-- Rust & Rao (1996), [*Variance estimation for complex surveys using replication
-  techniques*](https://doi.org/10.1177/096228029600500305), *Statistical Methods in Medical
-  Research* 5(3):283–310, DOI 10.1177/096228029600500305. The paper reviews jackknife, balanced
-  repeated replication, and bootstrap variance methods. Cited by roadmap item X2.
 
-- Díaz, Hejazi, Rudolph & van der Laan (2021), [*Non-parametric efficient causal mediation with
-  intermediate confounders*](https://doi.org/10.1093/biomet/asaa085), *Biometrika* 108(3):627–641,
-  DOI 10.1093/biomet/asaa085. A correction follows at *Biometrika* 111(2):723–726, DOI
-  [10.1093/biomet/asae009](https://doi.org/10.1093/biomet/asae009). Read the correction with the
-  paper. Cited by roadmap item X5.
 - Rytgaard, Gerds & van der Laan (2022), [*Continuous-time targeted minimum loss-based estimation
   of intervention-specific mean outcomes*](https://doi.org/10.1214/21-AOS2114), *Annals of
   Statistics* 50(5):2469–2491, DOI 10.1214/21-AOS2114. The hazard fit with a treatment at several
@@ -2935,11 +2990,24 @@ support a shipped claim. Each item states the remaining source work.
 - Hejazi, van der Laan, Janes, Gilbert & Benkeser (2021), [*Efficient nonparametric inference on
   the effects of stochastic interventions under two-phase sampling, with applications to vaccine
   efficacy trials*](https://doi.org/10.1111/biom.13375), *Biometrics* 77(4):1241–1253, DOI
-  10.1111/biom.13375. Cited by roadmap item X7.
+  10.1111/biom.13375. Sections 2.3 and 3.2.2 give the two-phase influence curve and the augmented
+  TMLE that `estimators/two_phase.py` implements. Cited by roadmap item X7.
 - van der Laan (2008), [*Estimation Based on Case-Control Designs with Known Prevalence
   Probability*](https://doi.org/10.2202/1557-4679.1114), *International Journal of Biostatistics*
-  4(1), Article 17, DOI 10.2202/1557-4679.1114. Cited by roadmap item X7 for the case-control
-  weighting that `TMLE.jl` implements.
+  4(1), Article 17, DOI 10.2202/1557-4679.1114. Definition 1 gives the weights and the
+  Appendix the term of an estimated prevalence that `estimators/two_phase.py` implements, and
+  `TMLE.jl` implements the same weighting. Cited by roadmap item X7.
+- Rose & van der Laan (2008), [*Simple Optimal Weighting of Cases and Controls in Case-Control
+  Studies*](https://doi.org/10.2202/1557-4679.1115), *International Journal of Biostatistics* 4(1),
+  Article 19, DOI 10.2202/1557-4679.1115. Section 3.1 applies the case-control weights in every
+  fit, and Section 3.2.6 gives the variance over case sets. Cited by the case-control design of
+  `estimators/two_phase.py`.
+- Rose & van der Laan (2011), [*A Targeted Maximum Likelihood Estimator for Two-Stage
+  Designs*](https://doi.org/10.2202/1557-4679.1217), *International Journal of Biostatistics* 7(1),
+  Article 17, DOI 10.2202/1557-4679.1217. Section 3.2 gives the inverse-probability-weighted
+  TMLE for a general phase-one $V$, and Section 3.2.1 the efficient influence curve and the
+  iterated update of the sampling mechanism. Cited by the two-phase design of
+  `estimators/two_phase.py`.
 
 The [hard-stop review](technical-reference/hard-stop-review.md) read the sources below. Each entry
 gives the version whose locators the review used. A review entry supports a roadmap verdict and
@@ -3010,10 +3078,17 @@ not a shipped claim.
   interventions on the mediator, and it does not estimate separable effects. Recorded here
   because earlier versions of these pages cited it as the separable-effects estimator.
 - Hejazi, Rudolph, van der Laan & Díaz (2023), [*Nonparametric causal mediation analysis for
-  stochastic interventional (in)direct effects*](https://arxiv.org/abs/2009.06203v4),
-  *Biostatistics*, DOI 10.1093/biostatistics/kxac002. Read in arXiv:2009.06203v4. Lemma 3 and
-  Theorems 3 and 4 give the identification and the efficient estimation of incremental mediation
-  effects. Cited by roadmap item X5.
+  stochastic interventional (in)direct effects*](https://doi.org/10.1093/biostatistics/kxac002),
+  *Biostatistics* 24(3):686–707, DOI 10.1093/biostatistics/kxac002. Read first-hand in the
+  published text and its supplement, and in arXiv:2009.06203v4; a side-by-side read of the two found
+  no difference of substance. Theorem 2.1 identifies the incremental (IPSI) mediation effects under
+  Assumptions A2 to A6, Section 2.3, with A3 the mediator positivity. Theorem 3.1 with Lemma 3.4
+  gives the efficient influence function of a binary treatment, and Theorems 4.1 and 4.2 the
+  one-step and TMLE under conditions C1, C2 and C4. The g-tilt covariates of supplement S4 leave
+  out the $g$ score of $\theta_{1,0}$. Its sign, natural course minus intervention, is the negative
+  of the one `cleverly` uses for its incremental effects. Cited by roadmap item
+  [X5](roadmap.md#x5-natural-and-interventional-mediation-effects), which holds the unshipped
+  incremental effects.
 - Fava (2026), [*Cross-fitting under nonregularity: normality and inference via
   locality*](https://arxiv.org/abs/2610.02944v1), arXiv:2610.02944v1. The result covers an IPW
   score with a known propensity only. Cited by future investigation

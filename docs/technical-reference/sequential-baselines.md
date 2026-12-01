@@ -145,7 +145,7 @@ for the baselines.
 | `reference=`, `horizons=` | the reference regimen of the contrasts and the reported horizons, as for [`LTMLE`](longitudinal-tmle.md#variations) | the same |
 | `alpha_sig=`, `simultaneous=`, `n_multiplier=`, `multiplier_kind=`, `band_scale=`, `band_reference=` | the interval level and the simultaneous band, which is on by default, as for `LTMLE` | the same |
 | `n_bootstrap=`, `bootstrap_resampling=` | the full-refit bootstrap above | the same |
-| `learner_folds=`, `n_jobs=`, `random_state=`, `run_id=` | the inner Super Learner split, the worker count, the seed and the run label, as for `LTMLE` | the same |
+| `learner_folds=`, `n_jobs=`, `random_state=`, `run_id=`, `keep_learners=` | the inner Super Learner split, the worker count, the seed, the run label and whether the fitted models are kept ([fitted learners on the result](nuisance-learners.md#fitted-learners-on-the-result)), as for `LTMLE` | the same |
 | `node_bounds=` | `MethodConfigurationError` with code `invalid_declaration` | the same |
 | `variance="policy_weighted"` | `CapabilityError` with code `invalid_declaration` | the same |
 | `bootstrap_interval="bca"`, `msm=`, `ratio_trim=`, `hazard_pooling="pooled"`, `repeats` above 1 | `CapabilityError` with code `api_redirection` | the same |

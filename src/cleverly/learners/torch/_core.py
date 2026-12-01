@@ -1,4 +1,4 @@
-"""The training core shared by the PyTorch learners.
+"""The PyTorch training core (roadmap X94 part (a)).
 
 PyTorch is an optional dependency (``pip install cleverly[torch]``).  Nothing here imports it at
 module level, so :mod:`cleverly.learners.torch` imports, documents and pickles without it; the
@@ -31,8 +31,11 @@ fits a learner once per fold and each fold needs objects built for that fit
 (:func:`live_torch_object`, :func:`check_fresh_module`).  User code that draws from torch's global
 generator runs inside :func:`user_random`, which forks that generator and seeds the fork, so a
 hooked fit is still a function of its data and seed and leaves the caller's state alone.  With no
-hook set, :func:`train` runs the loop it ran before the hooks existed, with the same torch calls
-in the same order.
+hook set, :func:`train` runs plain AdamW mini-batch steps.
+
+No estimator in the package fits a learner built on this core yet.  The Deep LTMLE joint learner
+(roadmap X94 part (c)) is to be the first; until then ``tests/unit/_torch_core_learner.py`` is
+the learner the tests drive it through.
 """
 
 from __future__ import annotations
@@ -919,9 +922,8 @@ def train(
 ) -> TrainingRecord:
     """Fit ``module`` by AdamW, or the optimizer a hook builds, with early stopping.
 
-    With no hook set this is the loop the learners ran before the hooks existed: ``AdamW``,
-    ``randperm(generator=)``, ``zero_grad(set_to_none=True)``, ``backward`` and ``step``, in
-    that order.
+    With no hook set each epoch shuffles the training rows with ``randperm(generator=)`` and
+    each mini-batch runs ``zero_grad(set_to_none=True)``, ``backward`` and an ``AdamW`` step.
 
     Parameters
     ----------

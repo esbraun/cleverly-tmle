@@ -1,0 +1,22 @@
+=== mediation-static declared run
+command: /home/user/cleverly-tmle/.venv/bin/python /home/user/cleverly-tmle/tests/canonical/mediation_static/regenerate.py --output /root/x5-run/out-2 --jobs 4
+commit: d5d7a4ccda2c60e6d09be248bb16e585d6584a90; upstream d5d7a4ccda2c60e6d09be248bb16e585d6584a90
+clean tree: True
+cleverly 0.2.9 from /home/user/cleverly-tmle/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.4; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 133, sha256 4bd170e82f55bc1acbb55c7298b5f1ae9657da253a7cc8e41ee252f4bdd67d32
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-11-30T06:51:57+00:00
+note: resumed from /root/.cache/cleverly/runs/mediation-static/5420baa1e667, reused the Python phase
+finished: 2026-11-30T06:54:51+00:00
+wall seconds: 174.3
+exit code: 0
+sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
+sha256 manifest.json: d4285b94420445bbac7cfb6064da3afc8d4b9a180326f78542bc364137171d8d
+sha256 performance-tests.csv: e98f9644d2cefa769ee1145d14fe1872d38a037611165b9079e0b759fb720222
+sha256 properties.csv: cdad6259c21e88b087895aadff680c2d8561b010109cab29d2ae3d013e40f88f
+sha256 property-replicates.parquet: 2709f433f56ab4df2ba16331800116a1334625b3b499c6830e05fac0636bd61d
+sha256 replicates.parquet: 4aafdda67a0e0ff312d24f427b832274ad03cbe10f0ef41a80acc1307bd0a912
+sha256 summary.csv: 671282fa9ee0412a5149b7b28e777b0aa204d0eb197e91cd70f1e7f9bd51872d
+

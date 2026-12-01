@@ -141,6 +141,7 @@ The test fails on four states.
 | [`X16-plugin-variance`](../../roadmap.md#red-cell-owners) | 1 | C-TMLE candidate sequences |
 | [`mtp-longitudinal-limits`](../../roadmap.md#red-cell-owners) | 1 | longitudinal modified treatment policies |
 | [`X54-cluster-floor`](../../roadmap.md#red-cell-owners) | 87 | the clustered interval floor of point TMLE and in-sample LTMLE, the clustered interval floor of stacked cross-fitted TMLE |
+| [`X54-estimand-floor`](../../roadmap.md#red-cell-owners) | 198 | the clustered interval floor of the arm means, the clustered interval floor of the cross-fitted LTMLE regimen means |
 | [`mtp-point-calibration`](../../roadmap.md#red-cell-owners) | 1 | ordinary point modified treatment policies |
 | [`X19-competing-calibration`](../../roadmap.md#red-cell-owners) | 1 | longitudinal incremental propensity-score interventions under dropout |
 | [`X13-finite-sample`](../../roadmap.md#red-cell-owners) | 2 | point-treatment survival, cross-fitted point-treatment survival |
@@ -657,6 +658,7 @@ row. A move to `gated` is a separate registry decision.
 | [repeated cross-fitted longitudinal TMLE, SDR and IPSI](repeated-cross-fitted-longitudinal.md) | 89 | 0 |
 | [outcome-adaptive point-treatment C-TMLE](outcome-adaptive-point-treatment-c-tmle.md) | 29 | 0 |
 | [Projection methods (DR-TMLE, per-arm C-TMLE)](projection-methods.md) | 22 | 0 |
+| [learner-assessment readings](learner-assessment-point.md) | 5 | 0 |
 | [collaborative TMLE of a risk curve](survival-ctmle.md) | 14 | 0 |
 | [Stopping rules on point TMLE](option-stopping-point.md) | 32 | 0 |
 | [treatment-mechanism covariates on point TMLE](option-treatment-adjustment.md) | 12 | 0 |
@@ -687,6 +689,7 @@ row. A move to `gated` is a separate registry decision.
 | [node bounds on survival fits](survival-node-bounds.md) | 51 | 0 |
 | [Adaptive-propensity IPTW against drtmle](adaptive-iptw-pairing.md) | 282 | 0 |
 | [Cross-fitted adaptive-propensity IPTW regimes with missing data](adaptive-iptw-regime-missing-crossfit.md) | 9 | 0 |
+| [Adaptive-propensity IPTW over repeated cross-fitting splits](adaptive-iptw-repeats.md) | 27 | 0 |
 | [TMLE on a declared known treatment mechanism](known-treatment-mechanism.md) | 57 | 0 |
 | [DR-TMLE on a declared known treatment mechanism](known-mechanism-dr-tmle.md) | 55 | 0 |
 | [known-score ATT and ATC on point TMLE](known-score-att.md) | 38 | 0 |
@@ -701,4 +704,6 @@ row. A move to `gated` is a separate registry decision.
 | [sampled refutation verdict rules](refuter-sampled.md) | 40 | 0 |
 | [held-out cell of the per-estimate t reference band](band-t-reference-held-out.md) | 10 | 0 |
 | [Ratio trimming on the hazard LTMLE](option-ratio-trim-hazard.md) | 17 | 0 |
+| [The augmented two-phase TMLE at n = 1,000](two-phase-tmle-small.md) | 8 | 0 |
+| [The case-control TMLE with a known prevalence at 500 cases](case-control-known-prevalence-small.md) | 12 | 0 |
 <!-- /generated -->

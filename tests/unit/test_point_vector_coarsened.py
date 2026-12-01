@@ -203,8 +203,8 @@ def test_mc1_a_missingness_design_without_the_flag_is_caught(
         monkeypatch,
         [
             (
-                "            missingness_design,\n            data.observed.astype(float),",
-                "            missingness_design[:, 1:],\n            data.observed.astype(float),",
+                "                missingness_design,\n                data.observed.astype(float),",
+                "                missingness_design[:, 1:],\n                data.observed.astype(float),",
             ),
             (
                 "predict_designs=_mechanism_designs(data, arms, policy_set, missingness_design),",
@@ -224,9 +224,9 @@ def test_mc2_an_intermediate_design_without_the_dose_is_caught(
         monkeypatch,
         [
             (
-                "            intermediate_design,\n            data.intermediate,",
-                "            np.delete(intermediate_design, 1, axis=1),\n"
-                "            data.intermediate,",
+                "                intermediate_design,\n                data.intermediate,",
+                "                np.delete(intermediate_design, 1, axis=1),\n"
+                "                data.intermediate,",
             ),
             (
                 "predict_designs=_mechanism_designs(data, arms, policy_set, intermediate_design),",

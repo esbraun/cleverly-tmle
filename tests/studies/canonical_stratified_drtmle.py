@@ -234,6 +234,9 @@ class PaperOutcome(BaseEstimator, ClassifierMixin):
         Whether the GLM carries ``W12``.
     """
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def __init__(self, correct: bool = True) -> None:
         self.correct = correct
 

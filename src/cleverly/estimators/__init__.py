@@ -27,6 +27,7 @@ from .ctmle import (
 from .dose_response import DoseResponseResult, DoseResponseTMLE, PairSupport
 from .drtmle import DRTMLE, ReducedFit
 from .iptw import AdaptiveIPTW, AdaptiveIPTWFit
+from .mediation import MediationResult, MediationTMLE
 from .tmle import TMLE, tmle
 
 __all__ = [
@@ -47,6 +48,8 @@ __all__ = [
     "DoseResponseResult",
     "DoseResponseTMLE",
     "LogisticPlugin",
+    "MediationResult",
+    "MediationTMLE",
     "NuisanceEstimates",
     "PairSupport",
     "PropensityArrays",

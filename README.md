@@ -19,7 +19,11 @@ strong a missing confounder would have to be to change the result. Read the **[d
 ## Key features
 
 - One-time treatments: average effects for everyone, the treated, or the untreated, as a
-  difference, risk ratio, or odds ratio, with missing outcomes and treatments handled.
+  difference, risk ratio, or odds ratio, with missing outcomes and treatments handled. A cohort
+  whose costly columns were measured on a subsample, or a sample of cases and controls with a
+  known prevalence, is declared as such.
+- Direct and indirect effects: the part of a one-time treatment's effect that runs through a
+  mediator, and the rest, as interventional or natural effects.
 - Effects that vary with baseline columns such as age: declared curves with intervals, or a
   flexible curve (the EP learner) without them.
 - Policies: treating by a rule, following a learned rule, raising the chance of treatment, or
@@ -46,7 +50,6 @@ method with its source papers and evidence.
 ```bash
 python -m pip install cleverly          # Python 3.11 or newer
 python -m pip install "cleverly[all]"   # adds pandas, polars, and plotting
-python -m pip install "cleverly[torch]" # adds PyTorch, for the neural-network learners
 ```
 
 The [installation guide](https://esbraun.github.io/cleverly-tmle/getting-started/installation.html)
