@@ -162,7 +162,7 @@ STUDY = StudyRecord(
 
 CONFIGURATION = {
     "law": LAW,
-    "n": N,
+    "property_n": N,
     "folds": laws.N_FOLDS,
     "ladder": list(cells.LADDER),
     "ladder_refits": cells.LADDER_REFITS,
