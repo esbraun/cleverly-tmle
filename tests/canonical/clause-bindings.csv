@@ -963,6 +963,8 @@ learned-weighted-tmle,root_n_and_efficiency,se ratio sanity,se_high
 learned-weighted-tmle,root_n_rate,slope in root-n band,contract
 learned-weighted-tmle,type_i_error,coverage floor,coverage/0.5
 learned-weighted-tmle,type_i_error,rejection ceiling,rejection/0.1
+learner-assessment-point,learner_ladder,scaled-SE arithmetic,affine
+learner-assessment-point,learner_ladder,separation of P-ins from P-ok at the top rung,se_high
 long-horizon-categorical-ltmle,categorical_probability_necessity,bias discriminated,pair_collapse
 long-horizon-categorical-ltmle,categorical_probability_necessity,bias equivalent,bias
 long-horizon-categorical-ltmle,censoring_necessity,bias discriminated,pair_collapse
