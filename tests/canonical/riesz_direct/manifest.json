@@ -1,0 +1,139 @@
+{
+  "schema_version": 2,
+  "study": "Riesz TMLE direct representer beside a sieve outcome fit",
+  "slug": "riesz-direct",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly-riesz-direct",
+      "cleverly_version": "0.2.9",
+      "cleverly_commit": "20e63ff9153182bd370a6fbf0dbba57287b1cc9e",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.5.5",
+      "scipy": "1.18.1",
+      "pandas": "3.1.1",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "83aef5d141eef81dab3f8d6ada2cd29b513f15373809fed8887810270d15ab60"
+    },
+    "reference": null
+  },
+  "configuration": {
+    "replicates": 1200,
+    "n": 4000,
+    "seed": 20261473,
+    "resampling_seed": 20261474,
+    "publication_policy": "gated",
+    "failure_bound": {
+      "cleverly-riesz-direct": 0.01
+    },
+    "scenarios": {
+      "dl_point_n4000": [
+        "ate"
+      ]
+    },
+    "laws": "DL-point, DL-mar, DL-mtp, DL-na (tests/studies/_riesz_laws.py)",
+    "estimator": "RieszTMLE (method='riesz_tmle'), n_folds=10, random_state=<fit seed>",
+    "outcome_learner": "FLEX (tests/studies/_riesz_flex.py): tensor cubic B-splines of the ECDF-transformed continuous columns, k(m) = max(0, floor(m^(1/5)) - 3) interior knots on the outer training size m, crossed with the arm and the W3 cells, summed loss + (1e-3/2)||b||^2",
+    "arms": {
+      "D-sieve": {
+        "dictionary": "default",
+        "tuning": "theorem"
+      },
+      "R-additive": {
+        "dictionary": "additive",
+        "tuning": "theorem"
+      },
+      "C-fixed": {
+        "dictionary": "main",
+        "tuning": "theorem"
+      },
+      "D-appendix": {
+        "dictionary": "default",
+        "tuning": "appendix"
+      }
+    },
+    "ladder": [
+      1000,
+      2000,
+      4000
+    ],
+    "dose_q_bounds": [
+      -7.0,
+      11.0
+    ],
+    "truths": {
+      "dl_point": {
+        "ate": 0.15333322132231642
+      },
+      "dl_mar": {
+        "ate": 0.15333322132231642
+      },
+      "dl_mtp": {
+        "smooth": 1.6313914332515504
+      },
+      "dl_na": {
+        "ate": 0.16400501931632405
+      }
+    },
+    "property_failure_bound": 0.01,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.25,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "tests/studies/riesz_direct.py": "956f756bd4b324affe39144ad9e23d88a62163100d8adf5e42914dc7779f156f",
+    "tests/studies/riesz_direct_properties.py": "8d3f184a247de79f6e44d6e14142233a9a4fdb0cd3acbc58c0dfad2d11bd93ff",
+    "tests/studies/riesz_direct_pilot.py": "b45f77f4ccd96260044c5a0caeea901c91a1f17d39dc3c8cf771019b7c7aea77",
+    "tests/studies/riesz_study_tools.py": "5d6b8ce33cdadb2baf727b6b13e3edce656154055bbfccb14c908b33a2de0595",
+    "tests/studies/riesz_sizing.py": "7dac3e4d9ba3f56252464c28c3ac618ba0083e2642af5e0f94af10368a65b0f3",
+    "tests/studies/mtp_study_tools.py": "b7bb5aefd466fbc69bd490ca2f8043c1b7654d209f0cdb54d5a3e8953cc903b9",
+    "tests/studies/_riesz_laws.py": "2b3a87a11620eb4ede6fb5b67419df2a5666975b22aa503f91c389acf2589e08",
+    "tests/studies/_riesz_flex.py": "fc7612c585e6a27a70de3b3207d874687e9925a315229d86080adb1c12c56825",
+    "src/cleverly/riesz/engine.py": "aa7662fcc9f1316ad5370331c0bea386d47da41b69ef995b244b5a4c5ec7e944",
+    "src/cleverly/riesz/direct.py": "560565b734f29b1b1b7c7d6250eba3d2a8398ba0a549b2f28f15d22b541af388",
+    "src/cleverly/riesz/dictionary.py": "be23918b45444ac75d0a4754893f50b156a39a78fb8d156e6193ba9240e938af",
+    "src/cleverly/riesz/min_distance.py": "04f7cc11af1a3bc49ae3f915c31bed54b8bb7bb3c01fc13ca52c30039bf8a417",
+    "src/cleverly/riesz/targeting.py": "abd0ce6a5733b10cb5a4d178e8f6d030bf532384b476846220d1791b837755d7",
+    "src/cleverly/riesz/representers.py": "e8ab4e56ee12185b5fa2194333454f88321b919b001cd70690ebbce2e1e60ced",
+    "src/cleverly/riesz/result.py": "85c9a668bc47073558c688060a103e20fe14f5063699d3ccee5a414c5459419a",
+    "src/cleverly/estimators/tmle.py": "14e31cb29362b1a86d9ce48f175980a7376766c685ee236ad98ae9f6c43ff4a6",
+    "src/cleverly/interventions/policy.py": "d337c7ecd65b1634dd24bbf443a3ce32fd7f64dd81d1a0ad3e81426d8fb961e0",
+    "tests/studies/evidence/performance.py": "b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b",
+    "tests/studies/evidence/properties.py": "0983217d38df582900a498db61afd9f6c63a2758ed190abf415c0c91d95fc3ab",
+    "tests/studies/evidence/property_verdicts.py": "91f9f50df353faf0e9024efbbe868bd0fcd277b4cb1bb1ded03a9fae7103d1f2",
+    "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
+  },
+  "reference_sha256": {},
+  "sha256": {
+    "replicates.parquet": "5b60584a8716dd65e570c4f2106d31bf91775434b3d2cd07fccace23717cd7ef",
+    "summary.csv": "abe3dce6b98a29c0d3bc05fc57aac1517ffee6c6d174e301c8f778e3063a2b3d",
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
+    "performance-tests.csv": "0fe4abae4ea594ff49d6a4f1c1e8c02107b271cfbaef7b57c5bbbbe6968420ea",
+    "property-replicates.parquet": "682a54102298776c90e803f23671951c84468aeacd8aca06db726e686a7e5716",
+    "properties.csv": "a2514e1ec97bdb73e609a3e5dd1e88f03eed224a5f2bc75336dd75676590c259"
+  }
+}
