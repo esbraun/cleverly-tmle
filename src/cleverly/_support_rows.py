@@ -6153,6 +6153,178 @@ def _structural_rows() -> list[SupportRow]:
     ]
 
 
+def _blip_cells(scene: str) -> list[str]:
+    """The gated cells of ``blip-projection`` that license the key of one scene.
+
+    Each scene's calibration rows and its joint Wald row. The bias and robustness controls,
+    the curve control, the structural comparison and the in-sample cell P-is license no key.
+    """
+    return [*_BLIP_CALIBRATION[scene], f"simultaneous_coverage/{scene}__joint_wald"]
+
+
+#: The calibration cells of each gated scene of ``blip-projection``, as its
+#: ``properties.csv`` names them (``tests/studies/blip_projection.py``, ``READERS``).
+_BLIP_CALIBRATION: Final[Mapping[str, tuple[str, ...]]] = {
+    "p_cf": tuple(
+        f"interval_calibration/{label}__p_cf"
+        for label in ("a1_1_intercept", "a1_1_w", "a2_1_a1", "a2_1_intercept", "a2_1_l2")
+    ),
+    "k_cf": tuple(
+        f"interval_calibration/{label}__k_cf"
+        for label in (
+            "a1_1_intercept",
+            "a1_1_w",
+            "a2_1_a1",
+            "a2_1_intercept",
+            "a2_1_l2",
+            "a2_2_a1",
+            "a2_2_intercept",
+            "a2_2_l2",
+        )
+    ),
+    "s_cf": tuple(
+        f"interval_calibration/{label}__s_cf"
+        for label in (
+            "a1_1_intercept",
+            "a1_1_w",
+            "a2_1_a1",
+            "a2_1_intercept",
+            "a2_1_l2",
+            "a3_1_intercept",
+            "a3_1_l3",
+        )
+    ),
+    "q_cf": tuple(
+        f"interval_calibration/{label}__q_cf"
+        for label in (
+            "a1_1_intercept",
+            "a1_1_w",
+            "a2_1_a1",
+            "a2_1_intercept",
+            "a2_1_l2",
+            "a3_1_intercept",
+            "a3_1_l3",
+        )
+    ),
+    "v_cf": tuple(
+        f"interval_calibration/{label}__v_cf"
+        for label in (
+            "a1_1_intercept_t3",
+            "a1_1_w_t3",
+            "a2_1_a1_t3",
+            "a2_1_intercept_t3",
+            "a2_1_l2_t3",
+        )
+    ),
+    "n_sl": tuple(
+        f"interval_calibration/{label}__n_sl"
+        for label in ("a1_1_intercept", "a1_1_w2", "a2_1_a1", "a2_1_intercept", "a2_1_l2")
+    ),
+}
+
+
+def _blip_rows() -> tuple[SupportRow, ...]:
+    """The rows of the blip projection (``G66``): one per key the gated cells of the study fit.
+
+    Every gated fit of ``blip-projection`` is cross-fitted on a binary end-of-study or survival
+    outcome, with the saturated ``CellMeans`` outcome learner and main-terms ``GLM`` mechanisms,
+    except N-sl, which fits the study Super Learner on law N. The keys follow the fits the
+    declared run made: P-cf, K-cf and S-cf (end of study, censoring at or after each node),
+    Q-cf and N-sl (censoring before a declared node, so stage B), and V-cf (survival). The study
+    fits no simultaneous band, so each row licenses the point and the Wald interval.
+
+    No row names a learner (X129). N-sl measures one adaptive learner on law N, which passed.
+    The in-sample fit P-is is a reporting cell, so the in-sample key has no row and reads
+    experimental.
+    """
+    study = ("blip-projection",)
+    common = (
+        "Measured on binary outcomes over two or three binary nodes (one node of three levels "
+        "in law K), with known projection weights 1 + 0.5 W and complete covariates. Other "
+        "outcome types, competing risks, repeated outcomes, eliminate=, clusters and "
+        "observation weights have exact-law evidence only.",
+        "The fixed-learner cells fit the saturated cell-means outcome and the exact main-terms "
+        "GLM mechanisms. The cross-fitted interval needs nuisance fits that meet the rate "
+        "condition, which the analyst checks; N-sl measured one Super Learner with a CatBoost "
+        "member on law N at n = 4,000, which passed.",
+    )
+    in_sample = (
+        "The in-sample configuration reads experimental. The in-sample cell-means fit P-is "
+        "under-reads its SE by 3.0-3.5% at n = 4,000 against the cross-fitted SE of the same "
+        "draw, so it is a reporting cell. Its exit is an in-sample variance correction.",
+    )
+    pre_node = (
+        "The interval evidence of the three-node law Q is at n = 16,000. At n = 4,000, with "
+        "about 80% of units retained at node 1, the joint Wald coverage was 0.9325 and the SE "
+        "ratios 0.964-1.032 on 2,000 draws, the node-2 intercept's empirical SD 7% above the "
+        "exact efficient SD. The shortfall is a finite-sample term and closes with n.",
+    )
+    survival = (
+        "The interval evidence is at n = 16,000. At n = 4,000, with about 1,700 units at risk "
+        "at node 3 over 64 saturated history cells, the joint Wald coverage was 0.927 and the "
+        "SE ratios 0.968-1.012 on 2,000 draws. The shortfall is a finite-sample variance term "
+        "of small cells under large inverse weights, and it closes with n.",
+    )
+
+    def row(
+        row_id: str,
+        scenes: tuple[str, ...],
+        *,
+        outcome_kind: str = "end_of_study",
+        treatment: tuple[str, ...] = ("2", "2", "2"),
+        missing: tuple[str, ...] = ("censoring",),
+        nodes: tuple[int, ...] = (1, 2),
+        pre_node_censoring: bool = False,
+        extra: tuple[str, ...] = (),
+    ) -> SupportRow:
+        key = SupportKey(
+            kind="longitudinal",
+            engine=("blip_tmle",),
+            family=frozenset((outcome_kind, "blip_projection")),
+            outcome=("binomial",),
+            missing=missing,
+            treatment=treatment,
+            weighting="none",
+            splitting=("cross_fitted",),
+            dependence="iid",
+            qualifiers=frozenset(),
+            options=(
+                ("nodes", nodes),
+                ("covariate_features", True),
+                ("pre_node_censoring", pre_node_censoring),
+                ("markov_order", False),
+            ),
+        )
+        cells = tuple(cell for scene in scenes for cell in _blip_cells(scene))
+        return SupportRow(row_id, key, _LONG_WALD, study, cells, None, (*common, *extra))
+
+    return (
+        row("G66.end_of_study.two_nodes", ("p_cf",), extra=in_sample),
+        row("G66.end_of_study.categorical", ("k_cf",), treatment=("2", "3", "2"), extra=in_sample),
+        row(
+            "G66.end_of_study.three_nodes",
+            ("s_cf",),
+            missing=("complete",),
+            nodes=(1, 2, 3),
+            extra=in_sample,
+        ),
+        row(
+            "G66.pre_node_censoring.three_nodes",
+            ("q_cf",),
+            nodes=(1, 2, 3),
+            pre_node_censoring=True,
+            extra=pre_node,
+        ),
+        row(
+            "G66.pre_node_censoring.two_nodes",
+            ("n_sl",),
+            treatment=("2", "2"),
+            pre_node_censoring=True,
+        ),
+        row("G66.survival", ("v_cf",), outcome_kind="survival", extra=survival),
+    )
+
+
 def _long_options(normalization: str) -> tuple[tuple[str, Any], ...]:
     return (
         ("normalization", normalization),
@@ -7534,6 +7706,7 @@ LONGITUDINAL_ROWS: Final[tuple[SupportRow, ...]] = _with_shortfalls(
         *_x76_trim_rows(),
         *_x80_trim_hazard_rows(),
         *_x76_markov_rows(),
+        *_blip_rows(),
     )
 )
 
@@ -7544,6 +7717,11 @@ LONGITUDINAL_ROWS: Final[tuple[SupportRow, ...]] = _with_shortfalls(
 #: estimate cannot license a configuration, so it is not the evidence of a row. A study of an
 #: engine that no support key reads is the other case: its reason names what a row would need.
 EXEMPT_STUDIES: Final[Mapping[str, str]] = {
+    "blip-projection-ladder": (
+        "It reports the size ladder of the learned blip-projection cell N-sl at n = 1,000 and "
+        "2,000 under the reporting policy, beside N-sl at n = 4,000. It gates no verdict, so it "
+        "licenses no estimate; G66 rests on blip-projection."
+    ),
     "omitted-variable-bound-plugin-se": (
         "It measures the interval of the plug-in omitted-variable limits, for a treatment "
         "mechanism that is a LogisticRegression or is declared known, and never the Wald "
@@ -7870,6 +8048,11 @@ FAMILY_THEORY: Final[Mapping[str, TheoryAnchor]] = {
         "structural nested mean model (`StructuralNestedMean`)",
         "tests/discrete_law_structural.py",
         "tests/unit/test_structural_nested_mean.py",
+    ),
+    "blip_projection": _anchor(
+        "blip projection (`BlipProjection`)",
+        "tests/discrete_law_blip.py",
+        "tests/unit/test_blip_projection_exact.py",
     ),
     "end_of_study": _anchor(
         "end-of-study, static and dynamic regimens",

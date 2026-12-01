@@ -199,6 +199,8 @@ CURRENT: dict[str, str] = {
     "b778e4dd)",
     "point-mtp-tuning": "run under the shipped intervals (X75 S2 declared run at 5d2b0b2)",
     "mtp-tuning-extensions": "run under the shipped intervals (X75 S1 declared run at 7f21017)",
+    "blip-projection": "run under the shipped intervals (X99 declared run at 08459dcf)",
+    "blip-projection-ladder": "run under the shipped intervals (X99 declared run at 08459dcf)",
     "learned-rule-ovb-limits": "run under the shipped intervals (X11 (n2) declared run at "
     "80da1a41)",
     # Regenerated in full at 0.2.9 with the sanity phase at 1,000 replications (Fix-7 part D).

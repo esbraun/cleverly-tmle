@@ -260,8 +260,10 @@ That effect can depend on the whole history. The estimator reports the best weig
 summary of it in the features you declare, a weighted least-squares fit of the effect on the
 features. The intervals do not assume that the effect is linear in the features. They target
 that summary asymptotically, under the identification, positivity and rate conditions of
-[the influence curve](../technical-reference/blip-projections.md#the-influence-curve); no study
-has measured their coverage yet.
+[the influence curve](../technical-reference/blip-projections.md#the-influence-curve). A
+[validation study](../technical-reference/method-evidence/blip-projection.md) measured that
+coverage on simulated data with known answers: for a nominal 95% interval, the cross-fitted
+intervals covered between 0.92 and 0.98 of the time in every setting it gates.
 
 ```python
 from cleverly.datasets import make_longitudinal
@@ -307,8 +309,13 @@ after it, chosen with `horizons=`; on a survival or competing-risk outcome the s
 the units still event-free at the node. `eliminate=` prevents a competing cause, as `LTMLE`
 reads it. Censoring before a declared node is handled by a second targeting stage over the earlier nodes:
 `censoring_learner` fits the chance of staying in the study there, and `pseudo_learner` the
-regressions of the projection's terms. No validation study covers it yet, so every row reads
-`experimental`.
+regressions of the projection's terms. A cross-fitted fit of a yes/no outcome at the end of
+study, with censoring after or before the node, or of a survival outcome, reads `supported` when
+it matches a setting the validation study checked; the study needed 16,000 rows for the intervals
+to reach their nominal coverage when units drop out before the node or the outcome is survival.
+An in-sample fit, a competing-risk or repeated outcome, `eliminate=`, clusters and observation
+weights read `experimental`. [Status](../technical-reference/blip-projections.md#status) lists the
+settings.
 [Blip projections](../technical-reference/blip-projections.md) gives the estimand, the curve and
 each refusal.
 

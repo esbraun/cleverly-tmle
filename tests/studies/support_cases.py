@@ -38,6 +38,7 @@ from sklearn.linear_model import LogisticRegression
 from cleverly._support import (
     Classification,
     SupportKey,
+    blip_key,
     classify,
     classify_key,
     longitudinal_key,
@@ -166,6 +167,7 @@ def capture(run: Callable[[], Any]) -> Observed:
     """
     longitudinal = importlib.import_module("cleverly.longitudinal.estimator")
     structural = importlib.import_module("cleverly.longitudinal.structural")
+    blip = importlib.import_module("cleverly.longitudinal.blip")
     point = importlib.import_module("cleverly.estimators.tmle")
 
     def at_longitudinal(estimator: Any, data: Any, **settings: Any) -> None:
@@ -175,6 +177,10 @@ def capture(run: Callable[[], Any]) -> Observed:
     def at_structural(estimator: Any, data: Any, **settings: Any) -> None:
         settings.pop("source", None)
         raise _Reached(Observed(*structural_key(estimator, data, **settings)))
+
+    def at_blip(estimator: Any, data: Any, **settings: Any) -> None:
+        settings.pop("source", None)
+        raise _Reached(Observed(*blip_key(estimator, data, **settings)))
 
     def at_point(
         estimator: Any, data: Any, estimands: Any, *, source: str = "", conditions: Any = ()
@@ -186,6 +192,7 @@ def capture(run: Callable[[], Any]) -> Observed:
         with (
             mock.patch.object(longitudinal, "classify_longitudinal_fit", at_longitudinal),
             mock.patch.object(structural, "classify_structural_fit", at_structural),
+            mock.patch.object(blip, "classify_blip_fit", at_blip),
             mock.patch.object(point, "classify_point_fit", at_point),
         ):
             try:
@@ -1911,6 +1918,26 @@ def _long_cases() -> tuple[RowCase, ...]:
             scenario,
             2000,
             lambda study, frame, scenario=scenario: study.fit(study.SETUP_OF[scenario], frame),
+        )
+
+    # The blip projection (X99): the fit of each gated scene, on a small draw of its law.
+    for row, scene in (
+        ("G66.end_of_study.two_nodes", "p_cf"),
+        ("G66.end_of_study.categorical", "k_cf"),
+        ("G66.end_of_study.three_nodes", "s_cf"),
+        ("G66.pre_node_censoring.three_nodes", "q_cf"),
+        ("G66.pre_node_censoring.two_nodes", "n_sl"),
+        ("G66.survival", "v_cf"),
+    ):
+        observed(
+            row,
+            "blip-projection",
+            scene,
+            "blip_projection.py:1017",
+            lambda study, scene=scene: study.laws.draw(study.SCENES[scene].law, 400, 0),
+            lambda study, frame, scene=scene: study.run_fit(
+                study.FITS[scene], study.SCENES[scene].law, frame, 0
+            ),
         )
 
     # The IS and cross-fitted fits of ``SDR``: the runner's scenarios and the property cells.

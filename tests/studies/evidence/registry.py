@@ -602,6 +602,8 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.asymmetric_wald import STUDY as ASYMMETRIC_WALD
     from tests.studies.band_t_reference import STUDY as BAND_T_REFERENCE
     from tests.studies.band_t_reference_held_out import STUDY as BAND_T_REFERENCE_HELD_OUT
+    from tests.studies.blip_projection import STUDY as BLIP_PROJECTION
+    from tests.studies.blip_projection_ladder import STUDY as BLIP_PROJECTION_LADDER
     from tests.studies.boundary_node_ltmle import STUDY as BOUNDARY_NODE_LTMLE
     from tests.studies.calibration_slope_warning import STUDY as CALIBRATION_SLOPE_WARNING
     from tests.studies.canonical_adaptive_iptw import STUDY as ADAPTIVE_IPTW
@@ -1021,6 +1023,8 @@ def registered() -> tuple[StudyRecord, ...]:
         KNOWN_SAMPLE_WEIGHTS,
         SEQUENTIAL_BASELINES,
         STRUCTURAL_NESTED_MEAN,
+        BLIP_PROJECTION,
+        BLIP_PROJECTION_LADDER,
         PARAMETRIC_GFORMULA,
         CTMLE_OAT_PER_ARM,
         CTMLE_OAT_PER_ARM_PARAMETRIC,

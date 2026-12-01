@@ -1,6 +1,8 @@
 r"""Declared evidence for :class:`~cleverly.longitudinal.BlipProjection` (X99, plan rev 6.6, 5).
 
-**Status: declared 2026-12-01, not run.**  The declaration commit follows the pilot path of
+**Status: run and registered 2026-12-01.**  The declared run at ``08459dcf`` passed every gated
+row on four cloud runners (``tests/canonical/blip_projection/``), with no failed fit.  The
+declaration commit follows the pilot path of
 plan 5.4, read over all 37 gated rows: no step-3 leg is confirmed and neither step-4 stop fires
 (``tests/studies/blip_projection_pilot/declaration-reading/``), and N-sl's paired oracle
 diagnostic reads as N-sl does (``blip_projection_pilot/nsl-cloud/oracle.csv``).  Two design
@@ -10,8 +12,8 @@ a reporting cell (:data:`REPORTING_CALIBRATION`), and the size rule declares Q-c
 seed moves.  This module declares every scene and cell of plan section 5.3,
 the fit each cell runs and the reading of each row; :mod:`tests.studies.blip_projection_properties`
 writes the rows, reads the verdicts and runs the pilots, and
-``tests/canonical/blip_projection/regenerate.py`` is the declared run.  The study joins
-:func:`~tests.studies.evidence.registry.registered` only with its run.
+``tests/canonical/blip_projection/regenerate.py`` is the declared run.  The study is in
+:func:`~tests.studies.evidence.registry.registered`.
 ``tests/unit/test_blip_projection_design.py`` recomputes every number the plan quotes from
 :mod:`tests.studies.blip_projection_laws` and :mod:`tests.studies.blip_projection_sizing`.
 
@@ -1391,6 +1393,20 @@ class WaldLaw:
         return {"wald": 0.0}
 
 
+@dataclass(frozen=True)
+class PairedLaw:
+    """A paired difference's law: its rows record the difference of two fits against zero."""
+
+    scene: str
+
+    @property
+    def name(self) -> str:
+        return f"blip_projection__{self.scene}"
+
+    def truth(self) -> dict[str, float]:
+        return dict.fromkeys(scene_truths(self.scene), 0.0)
+
+
 def declared_cells(
     readers: Sequence[Reader] | None = None, record: StudyRecord | None = None
 ) -> tuple[PropertyCell, ...]:
@@ -1403,7 +1419,13 @@ def declared_cells(
             PropertyCell(
                 property=reader.family,
                 cell=reader.cell,
-                dgp=WaldLaw(reader.scene) if wald else DeclaredLaw(reader.scene),
+                dgp=(
+                    WaldLaw(reader.scene)
+                    if wald
+                    else PairedLaw(reader.scene)
+                    if reader.kind == "paired"
+                    else DeclaredLaw(reader.scene)
+                ),
                 outcome_learner=lambda: None,
                 treatment_learner=lambda: None,
                 n=scene.n,
@@ -1474,11 +1496,11 @@ RED_READING: dict[str, str] = {
 PRIMARY_SCENARIO = "p_crossfit"
 
 STUDY = StudyRecord(
-    name="Blip projection",
+    name="Longitudinal blip projection",
     slug=SLUG,
     artifacts=ROOT / "tests" / "canonical" / "blip_projection",
     document="docs/technical-reference/method-evidence/blip-projection.md",
-    anchor="blip-projection",
+    anchor="longitudinal-blip-projection",
     scenarios={PRIMARY_SCENARIO: keys_of("p_cf")},
     replicates=PRIMARY_REPLICATES,
     n=N,

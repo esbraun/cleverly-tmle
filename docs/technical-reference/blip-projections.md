@@ -12,7 +12,8 @@ The estimator assumes no model for the blip: the coefficients are a summary of i
 intervals do not assume that the blip is linear in the features. They target the summary
 asymptotically, under the conditions of [Identification](#identification), positivity among them,
 and the rate conditions after and before the node in [The influence curve](#the-influence-curve);
-no validation study has measured their coverage yet. `StructuralNestedMean` reports the same
+the [blip projection study](method-evidence/blip-projection.md) measures their coverage
+([Status](#status)). `StructuralNestedMean` reports the same
 coefficients only when its linear blip model holds.
 
 | question | estimator | what it assumes |
@@ -296,12 +297,26 @@ The overlap, weight, learner and calibration plots redirect to `result.node_fit(
 
 ## Status
 
-No validation study covers a blip projection yet, so every coefficient and band reads
-`experimental` under a support key with engine `blip_tmle` and the family flag `blip_projection`.
-The family also holds the outcome kind (end-of-study, survival, competing or repeated), and the
-missingness axis records an `eliminate=` fit. The key's options record the declared nodes,
-whether a feature reads a time-varying covariate, and whether a unit is censored before a
-declared node.
+The registered, gated [blip projection study](method-evidence/blip-projection.md) passes all 75
+of its gated cells, and the support rows `G66` cite it. A fit reads `supported` when its key
+matches one of them. Each row is a cross-fitted fit of a binary outcome with known projection
+weights and complete covariates. The end-of-study rows cover nodes 1 and 2 of three binary nodes,
+the same with a three-level node 2, and three nodes with complete data. The pre-node rows cover
+censoring before a declared node over three nodes, and over two on a law with continuous
+covariates. The last row covers a survival outcome.
+The key has engine `blip_tmle` and the family flag `blip_projection`; the family also holds the
+outcome kind, the missingness axis records an `eliminate=` fit, and the options record the
+declared nodes, whether a feature reads a time-varying covariate, and whether a unit is censored
+before a declared node. No row names a learner: the cross-fitted interval needs nuisance fits
+that meet the rate condition, which the analyst checks.
+
+Each row states what the study found. The interval evidence with censoring before the node and
+on a survival outcome is at $n$ = 16,000. At $n$ = 4,000, on 2,000 pilot draws, the joint Wald
+coverage was 0.9325 on law Q and 0.927 on law V, a finite-sample shortfall that closes with $n$.
+An in-sample fit reads `experimental`: on law P it under-reads its SE by 3.0 to 3.5% at
+$n$ = 4,000 against the cross-fitted SE of the same draw, so the study reports that cell
+without a verdict. Competing risks, repeated outcomes, `eliminate=`, clusters, observation
+weights and other outcome types have exact-law evidence only and read `experimental`.
 
 ## Validation
 

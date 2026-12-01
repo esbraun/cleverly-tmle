@@ -14388,3 +14388,188 @@ STUDY_CELLS.update(
         },
     }
 )
+
+
+# ------------------------------------------------------------------ blip-projection (X99)
+#: The scenes of ``blip-projection`` and its ladder, mirrored from
+#: ``tests.studies.blip_projection.SCENES``, which this module cannot import.
+_BP_SCENES = {
+    "p_cf": "law P (three binary nodes, censoring at or after each declared node), the "
+    "saturated outcome and main-terms GLM mechanisms, ten folds, n = 4,000",
+    "p_is": "law P with the same learners fitted in sample (one fold), n = 4,000",
+    "q_cf": "law Q (censoring before nodes 2 and 3, so the pre-node stage B), the saturated "
+    "fits, ten folds, n = 16,000",
+    "k_cf": "law K (node 2 of three levels), the saturated fits, ten folds, n = 4,000",
+    "s_cf": "law S (three nodes, complete data, the blip in the span of its features), the "
+    "saturated fits, ten folds, n = 4,000",
+    "snm_s": "StructuralNestedMean on the draws of law S",
+    "v_cf": "law V (survival, the risk at node 3), the saturated fits, ten folds, n = 16,000",
+    "n_sl": "law N (continuous covariates), the study Super Learner with a CatBoost member for "
+    "every nuisance, five folds, n = 4,000",
+    "d_q": "law P with intercept-only outcome regressions and correct mechanisms",
+    "d_g": "law P with the correct outcome and an intercept-only treatment mechanism",
+    "d_pi": "law Q, nodes 2 and 3, with an intercept-only node-1 retention",
+    "d_r": "law Q, nodes 2 and 3, with intercept-only stage-B regressions",
+    "c_pre": "law Q, node 2, with stage B on complete cases (the mutation M9)",
+    "c_v": "law P, node 2, with stage A fitted on the features alone (the mutation M3)",
+    "c_untargeted": "law P, node 2, D-Q's learners with no fluctuation at any node",
+    "p0_paired": "law P0 (the blip outside the span of its features), the paired "
+    "BlipProjection fit",
+    "l_2000": "law N, N-sl's fit at n = 2,000",
+}
+_BP_FEATURES = {
+    "intercept": "intercept",
+    "w": "coefficient of W",
+    "w2": "coefficient of W2",
+    "a1": "coefficient of A1",
+    "l2": "coefficient of L2",
+    "l3": "coefficient of L3",
+}
+_BP_LABEL = re.compile(r"^a(?P<node>\d)_(?P<level>\d)_(?P<feature>[a-z0-9]+?)(?P<t3>_t3)?$")
+
+
+def _bp_coefficient(label: str) -> str:
+    match = _BP_LABEL.match(label)
+    if match is None:
+        raise Undescribed(f"no blip-projection coefficient {label!r}")
+    words = (
+        f"node-{match.group('node')} blip projection at level {match.group('level')}, "
+        f"{_BP_FEATURES[match.group('feature')]}"
+    )
+    return words + (", risk at node 3" if match.group("t3") else "")
+
+
+_BP_CALIBRATION = "SE-ratio interval inside 0.93-1.07 and exact coverage interval inside 0.92-0.98"
+_BP_REPORTED = "reported only"
+_BP_CELLS: dict[tuple[str, str], tuple[str, str]] = {}
+for _slug, _family, _cell in (
+    ("blip-projection", "bias", "a1_1_intercept__d_g"),
+    ("blip-projection", "bias", "a1_1_intercept__d_q"),
+    ("blip-projection", "bias", "a1_1_w__d_g"),
+    ("blip-projection", "bias", "a1_1_w__d_q"),
+    ("blip-projection", "bias", "a2_1_a1__c_pre"),
+    ("blip-projection", "bias", "a2_1_a1__c_untargeted"),
+    ("blip-projection", "bias", "a2_1_a1__d_g"),
+    ("blip-projection", "bias", "a2_1_a1__d_q"),
+    ("blip-projection", "bias", "a2_1_a1__p0_paired"),
+    ("blip-projection", "bias", "a2_1_intercept__c_pre"),
+    ("blip-projection", "bias", "a2_1_intercept__c_untargeted"),
+    ("blip-projection", "bias", "a2_1_intercept__c_v"),
+    ("blip-projection", "bias", "a2_1_intercept__p0_paired"),
+    ("blip-projection", "bias", "a2_1_l2__c_untargeted"),
+    ("blip-projection", "bias", "a2_1_l2__d_g"),
+    ("blip-projection", "bias", "a2_1_l2__d_pi"),
+    ("blip-projection", "bias", "a2_1_l2__d_q"),
+    ("blip-projection", "bias", "a2_1_l2__d_r"),
+    ("blip-projection", "bias", "a2_1_l2__p0_paired"),
+    ("blip-projection", "bias", "a3_1_intercept__d_pi"),
+    ("blip-projection", "bias", "a3_1_intercept__d_r"),
+    ("blip-projection", "bias", "a3_1_l3__d_pi"),
+    ("blip-projection", "bias", "a3_1_l3__d_r"),
+):
+    _label, _scene = _cell.split("__")
+    _control = _scene.startswith("c_")
+    _BP_CELLS[_family, _cell] = (
+        f"{_bp_coefficient(_label)}: {_BP_SCENES[_scene]}",
+        "99% bias interval lies outside 0.10 SD"
+        if _control
+        else "99% bias interval inside 0.10 SD",
+    )
+for _cell in (
+    "a2_1_a1__d_pi",
+    "a2_1_a1__d_r",
+    "a2_1_intercept__d_g",
+    "a2_1_intercept__d_pi",
+    "a2_1_intercept__d_q",
+    "a2_1_intercept__d_r",
+):
+    _label, _scene = _cell.split("__")
+    _BP_CELLS["double_robustness", _cell] = (
+        f"{_bp_coefficient(_label)}: {_BP_SCENES[_scene]}",
+        "99% bias interval inside 0.10 SD, SE ratio between 0.1 and 10",
+    )
+for _scene, _labels in (
+    ("p_cf", ("a1_1_intercept", "a1_1_w", "a2_1_a1", "a2_1_intercept", "a2_1_l2")),
+    ("p_is", ("a1_1_intercept", "a1_1_w", "a2_1_a1", "a2_1_intercept", "a2_1_l2")),
+    ("k_cf", ("a1_1_intercept", "a1_1_w", "a2_1_a1", "a2_1_intercept", "a2_1_l2", "a2_2_a1")),
+    ("k_cf", ("a2_2_intercept", "a2_2_l2")),
+    (
+        "s_cf",
+        ("a1_1_intercept", "a1_1_w", "a2_1_a1", "a2_1_intercept", "a2_1_l2", "a3_1_intercept"),
+    ),
+    ("s_cf", ("a3_1_l3",)),
+    (
+        "snm_s",
+        ("a1_1_intercept", "a1_1_w", "a2_1_a1", "a2_1_intercept", "a2_1_l2", "a3_1_intercept"),
+    ),
+    ("snm_s", ("a3_1_l3",)),
+    (
+        "q_cf",
+        ("a1_1_intercept", "a1_1_w", "a2_1_a1", "a2_1_intercept", "a2_1_l2", "a3_1_intercept"),
+    ),
+    ("q_cf", ("a3_1_l3",)),
+    ("v_cf", ("a1_1_intercept_t3", "a1_1_w_t3", "a2_1_a1_t3", "a2_1_intercept_t3")),
+    ("v_cf", ("a2_1_l2_t3",)),
+    ("n_sl", ("a1_1_intercept", "a1_1_w2", "a2_1_a1", "a2_1_intercept", "a2_1_l2")),
+):
+    _reported = _scene in {"p_is", "snm_s"}
+    for _label in _labels:
+        _BP_CELLS["interval_calibration", f"{_label}__{_scene}"] = (
+            f"{_bp_coefficient(_label)}: {_BP_SCENES[_scene]}",
+            _BP_REPORTED if _reported else _BP_CALIBRATION,
+        )
+for _label in ("a2_1_a1", "a2_1_intercept", "a2_1_l2"):
+    _BP_CELLS["interval_calibration", f"{_label}__c_later__term_dropped_control"] = (
+        f"{_bp_coefficient(_label)}: law P with the influence curve missing its later-node "
+        "terms (the mutation M4)",
+        "the SE-ratio interval must fall below the calibration band",
+    )
+for _scene in ("p_cf", "p_is", "q_cf", "k_cf", "s_cf", "v_cf", "n_sl"):
+    _BP_CELLS["simultaneous_coverage", f"{_scene}__joint_wald"] = (
+        f"the joint Wald test of every coefficient of {_BP_SCENES[_scene]}",
+        _BP_REPORTED if _scene == "p_is" else "exact joint coverage interval inside 0.92-0.98",
+    )
+for _label in ("a1_1_intercept", "a1_1_w", "a2_1_a1", "a2_1_intercept", "a2_1_l2"):
+    _BP_CELLS["structural_comparison", f"{_label}__snm_s_paired"] = (
+        f"{_bp_coefficient(_label)}: StructuralNestedMean minus BlipProjection on the same "
+        "draws of law S",
+        _BP_REPORTED,
+    )
+for _label in ("a3_1_intercept", "a3_1_l3"):
+    _BP_CELLS["structural_comparison", f"{_label}__snm_s_paired"] = (
+        f"{_bp_coefficient(_label)}: StructuralNestedMean minus BlipProjection on the same "
+        "draws of law S",
+        _BP_REPORTED,
+    )
+for _label in ("a2_1_a1", "a2_1_intercept", "a2_1_l2"):
+    _BP_CELLS["structural_comparison", f"{_label}__snm_p0"] = (
+        f"{_bp_coefficient(_label)}: StructuralNestedMean on law P0, where the blip is outside "
+        "the span of its features, against the projection's truth",
+        _BP_REPORTED,
+    )
+for (_family, _cell), _words in _BP_CELLS.items():
+    STUDY_CELLS["blip-projection", _family, _cell] = _words
+for _label in ("a1_1_intercept", "a1_1_w2", "a2_1_a1", "a2_1_intercept", "a2_1_l2"):
+    STUDY_CELLS["blip-projection-ladder", "interval_calibration", f"{_label}__l_2000"] = (
+        f"{_bp_coefficient(_label)}: {_BP_SCENES['l_2000']}",
+        _BP_REPORTED,
+    )
+PROPERTIES["structural_comparison"] = (
+    "StructuralNestedMean beside the blip projection: the same coefficients where the blip is "
+    "in the span of the features, and where it is not"
+)
+STUDY_SCENARIOS["blip-projection", "p_crossfit"] = _BP_SCENES["p_cf"]
+STUDY_SCENARIOS["blip-projection-ladder", "l_1000"] = "law N, N-sl's fit at n = 1,000"
+for _slug, _estimands in (
+    ("blip-projection", (("A1", "intercept"), ("A1", "W"), ("A2", "intercept"), ("A2", "L2"))),
+    ("blip-projection", (("A2", "A1"),)),
+    (
+        "blip-projection-ladder",
+        (("A1", "intercept"), ("A1", "W2"), ("A2", "intercept"), ("A2", "L2"), ("A2", "A1")),
+    ),
+):
+    for _node, _feature in _estimands:
+        _words = _BP_FEATURES[_feature.lower()]
+        STUDY_ESTIMANDS[_slug, f"blip_projection[{_node}:1.0:{_feature}]"] = (
+            f"node-{_node[1]} blip projection at level 1, {_words}"
+        )

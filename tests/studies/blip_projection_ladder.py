@@ -42,11 +42,11 @@ READERS = main.LADDER_READERS
 PROPERTY_CELLS = main.property_cells(READERS)
 
 STUDY = StudyRecord(
-    name="Blip projection: the learned cell's size ladder",
+    name="Longitudinal blip projection: the learned cell's size ladder",
     slug=SLUG,
     artifacts=ROOT / "tests" / "canonical" / "blip_projection_ladder",
-    document="docs/technical-reference/method-evidence/blip-projection.md",
-    anchor="the-learned-cells-size-ladder",
+    document="docs/technical-reference/method-evidence/blip-projection-ladder.md",
+    anchor="longitudinal-blip-projection-the-learned-cells-size-ladder",
     scenarios={PRIMARY_SCENARIO: main.keys_of(PRIMARY_SCENARIO)},
     # At R = 1,000 a 0.10 SD bias verdict passes an exact estimator with 0.44: the primary is
     # read for its numbers, not judged (review minor 5).
