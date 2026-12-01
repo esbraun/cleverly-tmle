@@ -1567,6 +1567,14 @@ repeated-crossfit-tmle,root_n_and_efficiency,se ratio sanity,se_high
 repeated-crossfit-tmle,root_n_rate,slope in root-n band,contract
 repeated-crossfit-tmle,type_i_error,coverage floor,coverage/0.5
 repeated-crossfit-tmle,type_i_error,rejection ceiling,rejection/0.1
+riesz-direct,interval_calibration,control-variate ratio below the band,pair_collapse
+riesz-direct,interval_calibration,control-variate ratio in calibration band,coverage/0.96
+riesz-direct,interval_calibration,coverage in calibration band,none
+riesz-direct,ladder_bias,bias equivalent,bias
+riesz-direct,oracle_condition,oracle condition,extra|oracle|interval_calibration|dl_mar__D-sieve_ate_n4000__declared|scale
+riesz-direct,representer_level,representer level,extra|representer_error_a|root_n_and_efficiency|dl_na__D-sieve_ate_n4000|scale
+riesz-direct,root_n_and_efficiency,bias equivalent,bias
+riesz-direct,root_n_rate,slope in root-n band,none
 riesz-point,coverage_floor,coverage floor,se_low
 riesz-point,interval_calibration,control-variate ratio below the band,pair_collapse
 riesz-point,interval_calibration,control-variate ratio in calibration band,affine
