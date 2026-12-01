@@ -1119,6 +1119,19 @@ draws (one SHA-256 over every refit's estimates), identical refit failure record
 bit-identical published rows. Replicate 0's rows also equal the committed Windows rows to within
 3e-16. Replicate 27 withholds its bootstrap at both commits, with the same 9 failed refits of 500.
 
+## Main merged into `continuous-survival-bootstrap-cross-fitted` after its run
+
+The declared run of `continuous-survival-bootstrap-cross-fitted` ran at `9a480a64`. Its
+registration branch is main at `1dce53c1`, which among other changes edited the continuous-time
+engine (`src/cleverly/survival/`, including X129's learner-family reading) and
+`src/cleverly/inference/sparse.py`, which the manifest does not record. The evidence: replicates 0
+and 171 of `b2_cross_fitted`, refitted on Linux through the study's own `_draw` and `_replicate`
+at `9a480a64` and at `1dce53c1`, give bit-identical published rows (every estimate, standard
+error, percentile, BCa and Wald limit, coverage flag and targeting reading; only the recorded
+seconds differ). Replicate 0's rows also equal the committed Windows rows to within 2e-16.
+Replicate 171 withholds its bootstrap at both commits, with the same 6 failed refits of 500 as
+the committed `failures.csv`.
+
 ## Shared seed roots recorded in study docstrings
 
 `tests/unit/test_study_seed_roots.py` lists every seed root that two studies, pilots or helpers
