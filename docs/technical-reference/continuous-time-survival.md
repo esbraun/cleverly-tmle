@@ -175,7 +175,9 @@ accepted steps, at `2 * max_iter` rejected ones, or at a step below $10^{-8}$, w
 
 Two departures from `concrete` 1.0.5 are deliberate. Each arm's hazard is tilted for every unit,
 as the source's submodel tilts the hazard function; `concrete` tilts only the units whose received
-arm is the target's arm, which a mutation test shows is not doubly robust. And a step that would
+arm is the target's arm, which a mutation test shows is not doubly robust, and which the
+[`concrete` comparator phase](method-evidence/continuous-time-survival.md#the-concrete-comparator-phase)
+confirms against `concrete` itself. And a step that would
 take some unit's survival at the grid's end below $10^{-8}$, or below the initial fit's smallest
 survival there when that is lower, holds that (unit, arm) pair
 still for that step and tries the step again; the pair moves on the next step. The record's

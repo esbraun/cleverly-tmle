@@ -7,9 +7,10 @@ baseline treatment, and the difference between the arms, at the median and upper
 observed event times. [Continuous-time survival and competing risks](../continuous-time-survival.md) states the
 estimator, its path and its stopping rule.
 
-No maintained package implements this construction, so no canonical implementation is compared.
-R `concrete` 1.0.5 implements an earlier form and is archived; the X6 roadmap item records why it
-is not used. The study rests on exact truths and on repeated-sampling properties.
+No maintained package implements this construction, so the study's verdicts rest on exact truths
+and on repeated-sampling properties. R `concrete` 1.0.5, archived, implements an earlier form that
+tilts only each unit's received arm. A [comparator phase](#the-concrete-comparator-phase) pairs it
+with `cleverly` on the same draws and gates nothing in the study's grid.
 
 The record was regenerated at commit 01c425bd under the default switched variance, which raises
 the influence-curve variance to the predictable variation where the curve is sparse
@@ -125,6 +126,45 @@ rule, and the floor shares. Every primary fit met the rule, in 3.2 steps on aver
 most. The share of (unit, arm) pairs held still for a step because the step would have taken
 their survival below the floor averaged 0.14%.
 
+## The `concrete` comparator phase
+
+`tests/studies/continuous_survival_concrete.py` pairs `cleverly` with `concrete` 1.0.5, installed
+from the CRAN archive tarball checked against its SHA-256 (`tests/canonical/concrete/Dockerfile`),
+on the base law at n = 1,000, 500 draws per cell. `concrete` builds every hazard's baseline from the
+treatment-only Cox model at $Z = 0$ (`getHazEstimate.R`) whatever model it selects, so its initial
+hazards are not those of the selected model. The parity cell mirrors that construction on the
+`cleverly` side (`ConcreteCoxHazard`); the other two cells use `cleverly`'s own Breslow hazards
+(`CoxHazard`). Its three
+readings are its own and never enter the grid above. The declared run at commit 9e9f99b9 is in
+`tests/canonical/continuous_survival_concrete/`.
+
+| cell | `cleverly` | `concrete` | reading |
+| --- | --- | --- | --- |
+| `p1_parity` | `tilt="factual"`, in sample, Euclidean norm, `concrete`'s stopping rule and hazards | Cox with treatment interactions, main-terms censoring, `SL.glm` | gated: each target's untargeted plug-in in `concrete`'s form agrees with `concrete`'s own within 1e-5 on every paired draw. Largest difference 8.3e-6 on 495 draws: pass |
+| `p2_correct` | the registered default fit | a library that holds the truth (its fitted hazards do not, from the treatment-only baselines) | reported only |
+| `p3_hazard_wrong` | the default (`tilt="all"`) and the factual tilt, both with the event hazards on the treatment alone | the same wrong hazards | gated: `concrete`'s standardized bias on the treated arm's cause-1 risk at $t = 1.12$ lies above 0.2 (one-sided 95% bound 1.82: pass), and the default fit's within it (bound 0.089: pass) |
+
+The targeted estimates of the parity cell are reported, not gated, because the two walks differ in
+form: survival as $\exp(-\Lambda)$ against the product limit, the risk accumulated after the jump
+against before, an exponential tilt against the multinomial-logistic one, and a step that halves
+and never regrows. Over the 494 draws where both walks converged, the median of each draw's largest
+difference across the 18 targets is 1.7e-3 and the largest is 0.027; 60% of draws agree within
+2e-3 and 99.6% within 1e-2 (`agreement.csv`). The plug-ins in each side's own form already differ
+by a median of 1.9e-3, so at the median the forms, not the walks, carry the gap; the tail comes
+from the walks, since no plug-in differs by more than 6.0e-3. The mean standard
+errors agree within 0.6% on every target (`parity.csv`).
+
+With the event hazards wrong and the treatment model right, the default fit covered 0.902 to 0.968
+with standardized bias at most 0.079 across the 18 targets, while `concrete` and `cleverly`'s
+factual tilt kept the same bias, standardized up to 4.7, and covered as little as 0.008 and 0.010.
+This is the factual-tilt mutation control of `tests/unit/test_continuous_survival.py` seen from
+outside, and consistent with the theory: the factual tilt is not doubly robust, and the all-unit tilt
+removed the bias of a wrong hazard. On the correct law the default fit covered 0.928
+to 0.970; `concrete`, from its treatment-only baselines, covered 0.261 to 0.986 with standardized
+bias up to 1.81 (`performance.csv`, `paired.csv`). Nine of 1,500 `concrete` fits stopped on its own
+"IC overflow" refusal (five in `p1_parity`, two in each other cell; `failures.csv`), leaving at
+least 495 paired draws per cell against the declared minimum of 450. `cleverly` lost no fit.
+
 ## Sizing
 
 Every size was fixed before the run from the pilot in `tests/studies/continuous_survival_pilot.py`,
@@ -200,11 +240,13 @@ from the committed results and checked at the precision printed.
 | in-sample fits | coverage was 0.927 to 0.954 at the gated times and 0.919 to 0.962 at the early time (reported, not gated). The label of an in-sample fit rests on the [switched-variance study](continuous-survival-variance.md)'s gated in-sample cell instead, which passed at 0.937 to 0.951: two causes, no restricted horizon, from 1,000 units |
 | near-violations of positivity | `positivity_4k` covered as little as 0.36; check the treatment probabilities before trusting an interval |
 | a binary baseline treatment and baseline covariates | other treatments and time-varying covariates are refused |
-| no comparator | no maintained implementation of this construction was located |
+| no maintained comparator | the archived `concrete` 1.0.5 is paired in a [phase](#the-concrete-comparator-phase) that gates nothing in the grid; no maintained implementation of this construction was located |
 
 ## Reproduction
 
 `tests/canonical/continuous_survival/regenerate.py` regenerates the study and states the run
-form. It runs no reference process, because the study has no comparator. The manifest records the
+form. It runs no reference process. The `concrete` phase runs separately, in R, with
+`python -m tests.canonical.continuous_survival_concrete.run_phase`, whose docstring gives the
+commands. The manifest records the
 seeds, the margins, the estimator configuration and the source and result hashes, and the run log
 records the commit, the clean tree and the wall time.
