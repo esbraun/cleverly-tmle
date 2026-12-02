@@ -38,6 +38,7 @@ from cleverly._planned_fits import PlannedFits
 from cleverly.learners import GLM
 from cleverly.learners import library as library_module
 from cleverly.survival import CoxHazard
+from tests.unit._torch_support import walkable
 
 #: Fits per label, across every clone.  Reset by :func:`reset`.
 COUNTS: Counter[str] = Counter()
@@ -507,6 +508,8 @@ def package_classes() -> tuple[type, ...]:
 
     found: dict[str, type] = {}
     for info in pkgutil.walk_packages(cleverly.__path__, "cleverly."):
+        if not walkable(info.name):
+            continue
         module = importlib.import_module(info.name)
         for value in vars(module).values():
             if inspect.isclass(value) and value.__module__ == module.__name__:

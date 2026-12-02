@@ -1433,6 +1433,16 @@ def memory_budget_refusal(estimator: str, verb: str = "runs") -> Refusal:
 #: :meth:`TMLEMethod.with_overrides` raises for it. ``tests.unit.test_method_engine_options``
 #: checks that every engine parameter is either translated, set by the study, or listed here.
 ENGINE_ONLY: Mapping[str, Refusal] = {
+    "joint_learner": Refusal(
+        RefusalReason.API_REDIRECTION,
+        "joint_learner= replaces every sequential regression and unset mechanism of an LTMLE "
+        "fit with one Deep LTMLE network per fold. No method object carries it, and its fits "
+        "read experimental.",
+        alternative=(
+            "Fit the estimator: LTMLE(regimens, joint_learner=TDTransformer()).fit(frame, ...), "
+            "with TDTransformer from cleverly.learners.torch."
+        ),
+    ),
     "restricted_horizons": Refusal(
         RefusalReason.API_REDIRECTION,
         "restricted_horizons= declares restricted means, which are targets of the estimand, not "

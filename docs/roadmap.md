@@ -149,7 +149,7 @@ The readiness labels are defined under
 
 | item | tier | readiness | depends on |
 | --- | --- | --- | --- |
-| [X94](#x94-pytorch-training-core-and-deep-ltmle) PyTorch training core and Deep LTMLE | 5 | published support for targeting from a network's initial fit; no theorem that a network meets the rate conditions, so an interval rests on cross-fitting and the stated rate assumption. The package ships no network nuisance learner: part (a), the training core, is accepted on unit tests, part (b) is dropped, and only part (c) registers a study, for the joint-learner row | the shipped [learner library](technical-reference/nuisance-learners.md) and `LTMLE` per-node targeting |
+| [X94](#x94-pytorch-training-core-and-deep-ltmle) PyTorch training core and Deep LTMLE | 5 | published support for targeting from a network's initial fit; no theorem that a network meets the rate conditions, so an interval rests on cross-fitting and the stated rate assumption. The package ships no network nuisance learner: part (a), the training core, is accepted on unit tests, part (b) is dropped, and part (c)'s study measured the joint fit's interval as conservative, so its fits read experimental. `keep_learners` on the refusing compositions stays open | the shipped [learner library](technical-reference/nuisance-learners.md) and `LTMLE` per-node targeting |
 | [X130](#x130-learner-assessment-tools) Learner-assessment tools | 5 | Part A ships: a published source for subsampling; the drift bound is this item's derivation. The learned plasmode was withdrawn from Part A after a pilot and needs a redesign (A3). Parts B to D extend the tools to further families | the shipped `refute` tests and `nuisance_diagnostics` |
 
 ### Riesz representers
@@ -1510,10 +1510,14 @@ initial fit, and the shipped targeting step makes the estimate.
 | --- | --- | --- |
 | (a) | the shared PyTorch training core (`cleverly.learners.torch`): one-seed fits that leave the caller's generator and thread count alone, early stopping on training rows only, and the access hooks with their refusals. It ships no learner | unit tests that drive the core through a test-only regressor (`tests/unit/test_torch_core.py`): fixed-seed reproducibility on CPU, weights, early stopping, out-of-fold fits, the access hooks and pickling. No study is registered |
 | (b) | dropped (owner decision, 2026-11-30): the package ships no hazard network for `survival_model="hazard"`, and a user brings their own hazard learner | none |
-| (c) | the Deep LTMLE joint learner: one decoder-only transformer whose heads give every node's treatment mechanism and sequential mean, trained with a temporal-difference loss on the core of part (a). Shirakawa, Li, Wu, Qiu, Li, Zhao, Iso and van der Laan (2024), PMLR 235, Algorithm 1 and equations (11) to (17) | targeting starts from the network's per-node fits with no re-regression, which solves the efficient influence function equation (Lemma 4.4, Algorithm 3), so the shipped per-node step needs no common fluctuation. The paper fits without cross-fitting and states no theorem that the transformer meets the remainder conditions (Theorems C.1 and C.2), and its coverage on the complex survival law falls to 0.78 at 30 periods (Table 1, 100 replications). An interval ships only for cross-fitted fits that pass the reduced registered study `deep-ltmle-crossfit` at T = 5, which registers the joint-learner row |
+| (c) | the Deep LTMLE joint learner: one decoder-only transformer whose heads give every node's treatment mechanism and sequential mean, trained with a temporal-difference loss on the core of part (a). Shirakawa, Li, Wu, Qiu, Li, Zhao, Iso and van der Laan (2024), PMLR 235, Algorithm 1 and equations (11) to (17) | targeting starts from the network's per-node fits with no re-regression, which solves the efficient influence function equation (Lemma 4.4, Algorithm 3), so the shipped per-node step needs no common fluctuation. The paper fits without cross-fitting and states no theorem that the transformer meets the remainder conditions (Theorems C.1 and C.2), and its coverage on the complex survival law falls to 0.78 at 30 periods (Table 1, 100 replications). The reduced study `deep-ltmle-crossfit` at T = 5 measured the cross-fitted joint fit's interval as conservative (SE ratio 1.08 to 1.16, coverage 0.954 to 0.964 over 1,600 draws), beyond the conservative reading a row accepts, so no row registers and joint fits read experimental |
 
 Part (a) ships the core ([neural-network learners](technical-reference/nuisance-learners.md#neural-network-learners)).
-Part (c) remains.
+Part (c)'s code ships, `LTMLE(joint_learner=TDTransformer(...))`, with every row of its fits
+marked experimental
+([the Deep LTMLE joint learner](technical-reference/longitudinal-tmle.md#the-deep-ltmle-joint-learner)).
+Its study measured the interval as conservative, so the fits stay experimental. What stays open
+under X94 is `keep_learners` on the compositions that refuse it, listed below.
 
 The source covers one cause, discrete time and binary treatment with static or precomputed rules
 (Section 6). Competing risks and a visit process under part (c) are outside it and stay refused. A
@@ -1524,9 +1528,9 @@ The estimator-wide option `keep_learners=True` keeps every fold's fitted learner
 It ships for the point-treatment estimators, adaptive TMLE, EP, `DoseResponseTMLE`,
 `StructuralNestedMean` and the longitudinal estimators (`LTMLE`, `SDR`, `IPSI`, the sequential
 baselines, the parametric g-formula, `SurvivalCTMLE` and `SurvivalDRTMLE`), whose keys name the
-node, regimen, horizon and cause. `CTMLE`, the continuous-time survival engine and
-`rank_exposures` refuse it. The joint learner of part (c) is filed with the same machinery when
-it ships.
+node, regimen, horizon and cause. `CTMLE`, the continuous-time survival engine,
+`MediationTMLE` and `rank_exposures` refuse it. The joint learner of part (c) files its fold networks with the same
+machinery, under `"joint"`.
 
 ### X130. Learner-assessment tools
 

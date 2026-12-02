@@ -814,6 +814,7 @@ settings stand, such as the in-sample point-TMLE cluster jackknife and the polic
 | a value outside a field's domain; `bootstrap_interval="bca"` with `n_bootstrap=0`; `cluster_variance="jackknife"` with `n_bootstrap` or `variance="policy_weighted"`; an empty hazard library | construction | `MethodConfigurationError`, `invalid_declaration` | the declaration names no fit |
 | `restricted_horizons=` in `with_overrides` or `estimate()` | method configuration | `MethodConfigurationError`, `api_redirection` | restricted means are targets of the estimand, not a method setting. The alternative declares them on the estimand, `RegimeMean(regimens, horizons=..., restricted_horizons=(tau,))` or `RegimeContrast(..., restricted_horizons=(tau,))`, then reads `result.rmst(arm, tau)` or `result.rmtl(arm, tau, cause)` |
 | `tilt=` in `with_overrides` or `estimate()` | method configuration | `MethodConfigurationError`, `invalid_declaration` | `tilt="factual"` is a mutation control that loses double robustness |
+| `joint_learner=` in `with_overrides` or `estimate()` | method configuration | `MethodConfigurationError`, `api_redirection` | no method object carries the [Deep LTMLE joint learner](longitudinal-tmle.md#the-deep-ltmle-joint-learner), whose fits read experimental. The alternative fits the estimator, `LTMLE(regimens, joint_learner=TDTransformer())` |
 
 ### Kept fold learners
 
@@ -913,6 +914,36 @@ and a drift correction whose logistic submodel has no finite maximum (`Longitudi
 | `RMST_REFUSAL` | `inference_gap` | X62 | SurvivalDRTMLE reports no restricted mean. | Fit LTMLE(restricted_horizons=(tau,)) for the restricted means. |
 | `TRUNCATION_REFUSAL` | `implementation_gap` | X62 | A SurvivalDRTMLE result has no truncation curve. | Fit SurvivalDRTMLE at each bound for a curve. |
 | `REPLAY_REFUSAL` | `implementation_gap` | X62 | This replay reruns the reductions and the drift loop of a SurvivalDRTMLE result, and no study measures it. | No call in this package answers this request. |
+
+### The Deep LTMLE joint learner
+
+[The Deep LTMLE joint learner](longitudinal-tmle.md#the-deep-ltmle-joint-learner) states the
+construction. The source covers one cause, discrete time and a binary treatment (Shirakawa et al.
+2024, Section 6), and its heads fit neither a hazard, a projection, a bound nor a tilt. Every row
+below raises before any learner, except the probe, which runs after each fold's training. A
+`joint_learner` attribute set after construction meets the same checks at `fit()`.
+`tests/unit/test_joint_seam.py` and `tests/unit/test_torch_joint_learner.py` pin them.
+
+| trigger | type and code | message, or what is missing |
+| --- | --- | --- |
+| `joint_learner=` that is not a `TDTransformer` itself, a subclass included | `TypeError` | the joint path needs the package's own module contract and its causality probe |
+| `outcome_learner=` or `pseudo_learner=` beside `joint_learner=` | `MethodConfigurationError`, `invalid_declaration` | the joint learner fits every node's sequential mean |
+| `survival_model="hazard"`, `hazard_pooling="pooled"`, `msm=`, `node_bounds=` or `ratio_trim=` | `CapabilityError`, `api_redirection` | each changes what the initial fit or the weights are, which the joint learner does not fit; use `outcome_learner=` |
+| `joint_learner=` on `SDR`, `IPSI`, `SequentialGComputation`, `SequentialIPW` or `ParametricGFormula` | `CapabilityError`, `api_redirection` | the joint learner replaces the untargeted iterated-mean recursion of `LTMLE` and nothing else; these fit their own regressions or models. Use `LTMLE(joint_learner=...)` |
+| `joint_learner=` on a subclass of `LTMLE`, such as `SurvivalCTMLE` or your own | `CapabilityError`, `api_redirection` | `LTMLE` itself, not a subclass, takes it: the joint path and its support row are stated for `LTMLE`'s own fit, which a subclass may change |
+| a `module=` factory whose module at the rebuild does not take the trained weights | `RuntimeError` | the factory must build the same architecture on every call with the same `spec` and `generator` |
+| `cluster_variance="jackknife"` on a joint fit | `CapabilityError`, `inference_gap` | the cluster jackknife covers GLM-like refits only, not the network ([F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals)). Use the default `cluster_variance="influence_curve"` |
+| two or more causes, an eliminated competing event, or a `Separable` regimen | `api_redirection` | the source is defined for one cause |
+| a repeated outcome | `api_redirection` | the token layout carries a survival or end-of-follow-up outcome, not an outcome in the history of later nodes |
+| a Markov order, or a learned regimen | `api_redirection` | each changes the regressions the shipped recursion fits, which the joint learner does not |
+| a treatment node that is not binary | `api_redirection` | the treatment heads are binary |
+| declared probabilities read in the weighted sample | `api_redirection` | the fit would estimate a tilt of each with that node's learner; declare them for the target population or use `outcome_learner=` |
+| a known stochastic policy, a modified treatment policy, a tilt, or a tuned cap | `api_redirection` | every unit follows a stochastic policy, so the training target needs one counterfactual pass per node, which is not built. Static arms and deterministic rules are supported |
+| a live `torch.nn.Module`, optimizer or scheduler in `module=`, `optimizer=` or `lr_scheduler=`, or a hook that is not callable | `TypeError` | each fold needs a new object built from that fold's seed and rows; pass a factory |
+| a `module=` factory that returns one module twice | `ValueError` | a cached module would carry one fold's training into the next |
+| `train_fn=` beside `param_groups=`, `optimizer=`, `lr_scheduler=`, `train_step=`, `keep_optimizer_state=True` or `lr_scheduler_interval="step"`; `optimizer=` beside a non-default `lr=` or `weight_decay=`; a `predict_batch_size` that is not a positive integer | `ValueError` | the other setting would be ignored |
+| a `train_fn` that returns anything but a `TrainingRecord` or `None`, or a module that returns anything but `JointHeads` of the declared shapes | `TypeError` or `ValueError` | the learner reads the heads at fixed positions |
+| a trained module whose output at a read position moves when a later token or its mask changes, whose output for a unit depends on the other units of its batch, or that is not finite | `ValueError` | the causality probe: a head that reads its own target, or another held-out unit, breaks the construction |
 
 ### Eliminated competing events
 
