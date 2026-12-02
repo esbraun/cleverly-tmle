@@ -118,7 +118,7 @@ the modules of the `once` tier.
 
 | tier | what it checks | where it runs |
 | --- | --- | --- |
-| `every` | the library's behavior, which can differ between Python versions | 3.11, 3.12 and 3.13 |
+| `every` | the library's behavior, which can differ between Python versions | 3.11 and 3.13 on a pull request, and 3.12 as well on every push to `main` |
 | `once` | committed study artifacts and their recomputed verdicts, study declarations, documents | 3.13, the default interpreter, with the locked versions |
 
 A new module that imports study code (`tests.studies` or `tests.canonical`) must join a list in

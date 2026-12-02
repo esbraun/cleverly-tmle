@@ -507,6 +507,23 @@ def test_hazard_targeting_fits_a_policy_on_a_vector_with_a_dose() -> None:
 #: The functions allowed to read ``.treatment[...]`` or call ``is_continuous_node``, each
 #: because it dispatches on the node kind first or reads another object's ``treatment``.
 _DISPATCHING: dict[tuple[str, str], str] = {
+    ("learners/torch/transformer.py", "PanelTokens.subset"): (
+        "the joint learner's token block, not a node slot"
+    ),
+    ("learners/torch/transformer.py", "_at"): "a joint network's treatment head, not a node slot",
+    ("learners/torch/transformer.py", "TDTransformer.predict_panel"): (
+        "a joint network's treatment head, not a node slot"
+    ),
+    ("learners/torch/transformer.py", "TDTransformer.joint_loss.loss"): (
+        "a joint network's treatment head, not a node slot"
+    ),
+    ("longitudinal/joint.py", "panel_tokens"): (
+        "after its own refusal of every node that is not a binary categorical node"
+    ),
+    ("longitudinal/sequential.py", "fit_mechanism"): (
+        "the joint heads' supplied factors, keyed by node; refuse_joint_data admits only "
+        "binary categorical nodes"
+    ),
     ("data/causal_data.py", "CausalData.treated_fraction"): "point CausalData",
     ("data/causal_data.py", "CausalData.subset"): "point CausalData",
     ("data/causal_data.py", "RowDesign.rows"): "a counterfactual block, not a node slot",
@@ -577,6 +594,9 @@ _DISPATCHING: dict[tuple[str, str], str] = {
     ("longitudinal/regimen.py", "_resolve_mtp_node"): "mixed branch first",
     ("longitudinal/sdr.py", "node_factors"): "fitted factors",
     ("longitudinal/sequential.py", "Mechanism._cumulative_with_unbounded"): "fitted factors",
+    ("riesz/longitudinal.py", "analytic_regimen_representer"): (
+        "fitted factors, after the Riesz regimen row refuses a continuous or mixed node"
+    ),
     ("longitudinal/sequential.py", "_policy_block"): "mixed branch first",
     ("longitudinal/sequential.py", "node_ratios"): "fitted factors",
     ("study.py", "LongPanel._check_prepared"): (

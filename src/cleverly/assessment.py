@@ -349,8 +349,11 @@ class AssessmentCapability:
 
 #: The fitted methods each result family declares by default.
 _FAMILY_METHODS: dict[str, tuple[str, ...]] = {
-    "point": ("tmle", "collaborative_tmle", "drtmle"),
-    "longitudinal": ("tmle", "sdr", "ipsi", "gcomp", "ipw", "parametric_gformula"),
+    # A riesz_tmle fit declares the operations its family's methods share; the operations
+    # that read a mechanism or a replay its adapter lacks carry the Riesz records
+    # (:mod:`cleverly.riesz.assessment`, plan 6.2).
+    "point": ("tmle", "collaborative_tmle", "drtmle", "riesz_tmle"),
+    "longitudinal": ("tmle", "sdr", "ipsi", "gcomp", "ipw", "parametric_gformula", "riesz_tmle"),
     "structural": ("snmm",),
     AUGMENTED_TRIAL_FAMILY: ("atmle",),
     # DR-TMLE fits a difference-scale projection, and the per-arm outcome-adaptive C-TMLE a
@@ -481,7 +484,7 @@ def _evalue_record(scale: str | None, constant_only: bool) -> Refusal:
 #: The fitted methods that declare a point-treatment operation by default, and the same
 #: methods with AdaptiveIPTW, which declares the operations it supports one by one.
 POINT_METHODS = ("tmle", "collaborative_tmle", "drtmle")
-POINT_METHODS_WITH_IPTW = (*POINT_METHODS, "adaptive_iptw")
+POINT_METHODS_WITH_IPTW = (*POINT_METHODS, "adaptive_iptw", "riesz_tmle")
 
 #: The refusal of ``refute`` on an effect curve (R-curve-refute of the P1 PR 3 plan): the fit
 #: that produced the curve is what a refutation refits.  This is the static row's record; a
@@ -1688,6 +1691,8 @@ def _family_capabilities(result: Any) -> tuple[AssessmentCapability, ...]:
         else row
         for row in rows
     )
+    if family in ("point", "longitudinal"):
+        rows = _riesz_rows(result, rows)
     from .sensitivity.positivity import refits_reduced_regressions
 
     if refits_reduced_regressions(result):
@@ -1716,6 +1721,36 @@ def _family_capabilities(result: Any) -> tuple[AssessmentCapability, ...]:
             for row in rows
         )
     return rows
+
+
+def _riesz_rows(
+    result: Any, rows: tuple[AssessmentCapability, ...]
+) -> tuple[AssessmentCapability, ...]:
+    """The support and truncation rows of a ``riesz_tmle`` fit carry the Riesz records.
+
+    A learned representer fits no mechanism, so the support report, which tabulates one,
+    redirects to the representer report; no Riesz fit has a truncation curve (plan 6.2).
+    The calls raise the same records.
+    """
+    from .riesz.assessment import propensity_refusal, truncation_refusal
+
+    records = {
+        "support": propensity_refusal(result),
+        "truncation_curve": truncation_refusal(result),
+    }
+    resolved = []
+    for row in rows:
+        record = records.get(row.operation)
+        if record is None:
+            resolved.append(row)
+            continue
+        status = (
+            AssessmentStatus.NOT_APPLICABLE
+            if record.reason is RefusalReason.API_REDIRECTION
+            else AssessmentStatus.UNAVAILABLE
+        )
+        resolved.append(replace(row, available=False, status=status, refusal=record))
+    return tuple(resolved)
 
 
 class _AbsentReport(Enum):

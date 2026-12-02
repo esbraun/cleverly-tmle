@@ -273,6 +273,24 @@ def declared_rule_withheld() -> Any:
     )
 
 
+@functools.cache
+def riesz_direct() -> Any:
+    """``method="riesz_tmle"``: the direct representer's fit, a ``RieszResult``."""
+    from cleverly import ATE, CausalStudy, PointTreatment
+
+    frame = make_binary_outcome(n=300, seed=1)[0]
+    covariates = tuple(name for name in frame.columns if name not in ("Y", "A"))
+    study = CausalStudy(
+        frame, design=PointTreatment(outcome="Y", treatment="A", adjustment=covariates)
+    )
+    return study.identify(ATE()).estimate(
+        method="riesz_tmle",
+        outcome_learner=LogisticRegression(max_iter=1000),
+        n_folds=2,
+        random_state=0,
+    )
+
+
 FIXTURES: dict[str, Callable[[], Any]] = {
     "canonical": canonical,
     "single_ate": single_ate,
@@ -294,4 +312,5 @@ FIXTURES: dict[str, Callable[[], Any]] = {
     "missing_outcome": missing_outcome,
     "direct_effect": direct_effect,
     "declared_rule_withheld": declared_rule_withheld,
+    "riesz_direct": riesz_direct,
 }

@@ -1227,3 +1227,19 @@ manifests record were edited, and neither edit reaches a seed, a fit or a verdic
 The two unhashed runners `tests/canonical/ep_cate/hte3_ep_runner.R` and
 `tests/canonical/ep_crr/hte3_crr_runner.R` were deleted with them. No manifest recorded either
 file, and `tests/canonical/hte3_ep/hte3_ep_runner.R` replaces both.
+
+## Wald quantiles reused across summaries (CI time, 2026-12-02)
+
+The property differential summarizes every cell once per perturbation, and the two Wald studies
+spent about 40% of each summary in `scipy.stats.t.ppf` on degrees-of-freedom arrays that most
+perturbations leave unchanged. Three modules that study manifests record were edited, and no edit
+reaches a seed, a fit or a verdict:
+
+| source | edit |
+| --- | --- |
+| `tests/studies/evidence/inference.py` | adds `wald_quantiles`, which keeps the quantiles of each `(level, degrees-of-freedom array)` it computed and returns a copy of them for an equal array. The quantile is elementwise and the kept array is the same call's output on equal input, so every value is the direct computation's bit for bit (`tests/unit/test_evidence_property_helpers.py::test_a_reused_wald_quantile_is_the_direct_computation_bit_for_bit`) |
+| `tests/studies/asymmetric_wald_properties.py` | `_quantile` returns `wald_quantiles(df, alpha=alpha)`, the expression it evaluated before |
+| `tests/studies/small_sample_wald.py` | `vector_interval` reads its quantile from `wald_quantiles`, the same expression |
+
+The fast tier recomputed both studies' published verdicts from their committed rows after the
+edit and matched them.

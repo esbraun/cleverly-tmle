@@ -179,12 +179,16 @@ def test_refit_plan_counts_the_fits_of_one_refit(kind: str) -> None:
     if plan.exact:
         assert realized == plan.total_candidate_fits, (dict(counts), plan.total_candidate_fits)
     else:
-        # A fitted policy's row counts calls of the user's ``fit``, which no base estimator
-        # makes (X75 part (e)), so the estimator rows alone hold one candidate per fit.
-        calls = sum(row.fits for row in plan.rows if row.role == "fitted policy")
-        assert plan.total_fits - calls == plan.total_candidate_fits
-        low, high = plan.min_fits - calls, plan.total_fits - calls
-        assert low <= realized <= high, (low, realized)
+        # Two kinds of row count fits no learner hook sees: a direct Riesz fit's representer
+        # row counts minimum-distance Lasso solves, and a fitted policy's row counts calls of
+        # the user's ``fit`` (X75 part (e)). The other rows hold one candidate per fit.
+        uncounted = [row for row in plan.rows if row.fits and not row.candidate_fits]
+        assert all(row.role in {"representer", "fitted policy"} for row in uncounted), uncounted
+        rows = [row for row in plan.rows if row not in uncounted]
+        most = sum(row.fits for row in rows)
+        fewest = sum(row.fits if row.min_fits is None else row.min_fits for row in rows)
+        assert most == sum(row.candidate_fits for row in rows)
+        assert fewest <= realized <= most, (fewest, realized)
 
 
 def test_an_unseeded_fit_refits_its_recorded_draws() -> None:

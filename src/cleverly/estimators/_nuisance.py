@@ -369,7 +369,8 @@ class UnfittedPropensity(Propensity):
     because that target must not read a treatment mechanism. :meth:`arm` and
     :meth:`truncate` refuse directly,
     and :meth:`Propensity.bounded` refuses through :meth:`truncate`, so one override
-    covers both truncating accessors.
+    covers both truncating accessors. A value with no arm, the direct Riesz fit of a
+    continuous dose, holds no number to misuse, so it truncates to its empty array.
     """
 
     def _unfitted(self) -> ValueError:
@@ -383,6 +384,8 @@ class UnfittedPropensity(Propensity):
         raise self._unfitted()
 
     def truncate(self, bounds: tuple[float, float]) -> Truncation:
+        if self.values.shape[1] == 0:
+            return super().truncate(bounds)
         raise self._unfitted()
 
 
@@ -898,6 +901,11 @@ class NuisanceEstimates:
     #: (:class:`NodePredictions`); ``None`` on every other fit.  :attr:`outcome` then holds
     #: the observed-dose predictions and no arms.
     node_predictions: NodePredictions | None = None
+    #: The direct Riesz representer of every member of a ``method="riesz_tmle"`` fit with
+    #: ``DirectRiesz`` (:class:`cleverly.riesz.direct.DirectRepresenter`), learned out of fold
+    #: on the same folds; ``None`` on every other fit. Such a fit leaves the treatment
+    #: mechanism unfitted, and its targeting reads this instead.
+    riesz: Any = None
     #: The state a sampling design holds to retarget this fit and rebuild its curves, a
     #: :class:`~cleverly.estimators.two_phase.TwoPhaseState` on a two-phase fit's second
     #: pass, or ``None``.
@@ -2546,6 +2554,7 @@ def fit_nuisances(
     n_jobs: int = 1,
     fit_treatment: bool = True,
     fit_treatment_observation: bool = True,
+    fit_missingness: bool = True,
     policy_by_fold: Sequence[Sequence[Policy]] | None = None,
     probe_doses: Mapping[str, FloatArray] | None = None,
     outcome_by_arm: bool = False,
@@ -2572,7 +2581,15 @@ def fit_nuisances(
     estimators and the no-treatment-mechanism path used by a missing-outcome natural-course
     target. It is intentionally internal: the returned propensity is an
     :class:`UnfittedPropensity`, whose values are ``NaN`` and whose accessors raise. A
-    collaborative caller must replace it; a natural-course caller must avoid it.
+    collaborative caller must replace it; a natural-course caller must avoid it. On a scalar
+    dose without atoms, the path fits no density: the policies are evaluated at the doses they
+    assign, with NaN ratios, for the direct Riesz engine, which learns the representer itself
+    and fills them.
+
+    ``fit_missingness=False`` fits no outcome observation model on data with a missing
+    outcome, and leaves :attr:`NuisanceEstimates.missingness` ``None``. The direct Riesz
+    engine asks for it: its representer carries the observation indicator and is learned
+    without a mechanism.
 
     ``fit_outcome=False`` is the outcome-free path of :class:`~cleverly.estimators.iptw.
     AdaptiveIPTW`, which weights the observed outcomes and fits only the treatment mechanism
@@ -2696,10 +2713,22 @@ def fit_nuisances(
     if companion is not None:
         _check_companion(data, companion)
     vector = data.treatment_kind == "vector"
-    if not fit_treatment and (data.is_continuous_treatment or incremental or companion is not None):
+    # The direct Riesz engine fits no dose density: its policies are evaluated at their
+    # doses only, and it learns the representer itself.
+    unfitted_dose = (
+        not fit_treatment
+        and data.is_continuous_treatment
+        and not vector
+        and bool(policies)
+        and not data.dose_atoms
+    )
+    if not fit_treatment and (
+        (data.is_continuous_treatment and not unfitted_dose) or incremental or companion is not None
+    ):
         raise ValueError(
-            "fit_treatment=False only supports discrete point-treatment nuisances without "
-            "incremental interventions or companion evaluation"
+            "fit_treatment=False only supports discrete point-treatment nuisances, or the "
+            "policies of a scalar dose without atoms, without incremental interventions or "
+            "companion evaluation"
         )
 
     # --- treatment mechanism -------------------------------------------------
@@ -2723,7 +2752,14 @@ def fit_nuisances(
             folds,
             ratio=policy_ratio,
         )
-    if vector and policy_ratio != "classifier":
+    if unfitted_dose:
+        # The doses each policy assigns, with NaN ratios that the caller fills, and no
+        # mechanism: the never-fitted value whose accessors raise.
+        propensity: Propensity = UnfittedPropensity(np.zeros((data.n, 0)), ())
+        policy_set = PolicySet.evaluate(
+            tuple(policies), data, reference=policy_reference, mechanism=False
+        )
+    elif vector and policy_ratio != "classifier":
         # The density route at a vector treatment: the chain rule over the components, and
         # each policy's induced density by its preimages (interventions.joint_density).
         propensity = Propensity(np.zeros((data.n, 0)), ())
@@ -2974,7 +3010,7 @@ def fit_nuisances(
 
     # --- missingness mechanism ----------------------------------------------
     missingness = None
-    if data.has_missing_outcome:
+    if data.has_missing_outcome and fit_missingness:
         if missingness_learner is None:
             raise ValueError(
                 "the data has missing outcomes but no missingness_learner was supplied"
@@ -3354,6 +3390,7 @@ def plan_nuisances(
     density_bins: int | None = None,
     fit_treatment: bool = True,
     fit_treatment_observation: bool = True,
+    fit_missingness: bool = True,
     outcome_by_arm: bool = False,
     fit_outcome: bool = True,
     seed_fixed: bool = True,
@@ -3398,6 +3435,8 @@ def plan_nuisances(
     fit_treatment : bool
         As :func:`fit_nuisances`.
     fit_treatment_observation : bool
+        As :func:`fit_nuisances`.
+    fit_missingness : bool
         As :func:`fit_nuisances`.
     outcome_by_arm : bool
         As :func:`fit_nuisances`.
@@ -3469,7 +3508,17 @@ def plan_nuisances(
             folds,
             ratio=policy_ratio,
         )
-    if vector and policy_ratio != "classifier":
+    # The direct Riesz engine fits no dose density or policy ratio (``fit_nuisances``).
+    unfitted_dose = (
+        not fit_treatment
+        and data.is_continuous_treatment
+        and not vector
+        and has_policies
+        and not data.dose_atoms
+    )
+    if unfitted_dose:
+        pass
+    elif vector and policy_ratio != "classifier":
         out.extend(
             PlannedRole("treatment_learner", what, count, False)
             for what, count in plan_vector_treatment(
@@ -3601,7 +3650,7 @@ def plan_nuisances(
                 False,
             )
         )
-    if data.has_missing_outcome:
+    if data.has_missing_outcome and fit_missingness:
         assert missingness_learner is not None
         out.append(
             PlannedRole(
