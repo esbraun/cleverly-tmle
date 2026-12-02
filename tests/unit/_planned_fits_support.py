@@ -472,13 +472,14 @@ def engine_classes() -> set[type]:
     """The engines the study dispatches to, and every subclass of one loaded."""
     from cleverly.estimators.dose_response import DoseResponseTMLE
     from cleverly.estimators.ep import EPEstimator
+    from cleverly.estimators.mediation import MediationTMLE
     from cleverly.estimators.tmle import TMLE
     from cleverly.longitudinal.estimator import _SequentialEstimator
     from cleverly.survival.engine import ContinuousSurvivalTMLE
 
     package_classes()  # every module imported, so every subclass is loaded
     found = _subclasses(TMLE) | _subclasses(_SequentialEstimator)
-    return found | {EPEstimator, ContinuousSurvivalTMLE, DoseResponseTMLE}
+    return found | {EPEstimator, ContinuousSurvivalTMLE, DoseResponseTMLE, MediationTMLE}
 
 
 def standalone_engines() -> set[type]:

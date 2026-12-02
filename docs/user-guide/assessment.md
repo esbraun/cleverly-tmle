@@ -307,7 +307,9 @@ predictions (each row's prediction from a model trained without it), expressed a
 logarithm of chance over one minus chance), with a separate intercept for each fold, and reads its
 slope. A slope below 1 means the predictions are more extreme than the observed rates; a slope above
 1 means they are more moderate. The report tests the slope of each model that predicts a
-probability, and names the treatment model `propensity`. The [calibration-slope
+probability, and names the treatment model `propensity`. For a continuous outcome it also tests
+the outcome model, with an ordinary least-squares fit of the outcome on the predictions in place of
+the logistic one. The [calibration-slope
 rule](../technical-reference/validation-methods.md#calibration-slope-rule) gives the statistic and
 its standard error.
 
@@ -372,6 +374,9 @@ records it on the returned row.
 On a fit with a cap tuned from the data, `result.diagnostics.tuning()` reports the cap each fold
 chose and how close it sits to the edge cases the [policies guide](policies.md) names. Like
 `influence()`, it is a direct call outside `run_all()`.
+`result.diagnostics.learners(checks=...)` checks the prediction models through refits of the
+estimate. The combined report lists it as deferred, because its cost depends on the checks you
+choose ([choosing and checking learners](methods-learners.md#choosing-and-checking-learners)).
 
 ### More on the combined report
 
@@ -461,6 +466,17 @@ arguments, and names the direct call. The other checks still run.
 Structural errors still stop the report. Examples are an invalid argument name, an unknown `refute`
 test, and a malformed `benchmark` request. An empty `covariates`, an indicator column of an encoded
 covariate, and an unknown covariate are malformed. A direct call raises the same error.
+
+### Checks of a mediation fit
+
+`result.validate()` on a [mediation fit](mediation.md) runs three checks: the support label, the
+score equations of every correction step, and the out-of-fold models of the treatment, the
+confounder and the outcome, and of the treatment and the confounder given the mediators. It does
+not check the `pseudo_learner` regressions. `covariate_balance` refuses the fit, because its rows
+are weighted by three models together and no balance under those weights is built. The truncation
+curve and the refutation tests are not available for it yet, and the report says so on each row.
+`result.inner_codes` counts, for each correction step, the codes its inner solver recorded, such as
+`singular_hessian` for an ill-conditioned step; a recorded code never ends the fit.
 
 ### Balance when treatment repeats over time
 

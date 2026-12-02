@@ -246,8 +246,13 @@ AREAS: tuple[Area, ...] = (
     ),
     _area(
         "observation weights and their variance",
-        (S + "data/weighting.py", S + "data/_weight_summary.py"),
-        (TR + "inference.md",),
+        (
+            S + "data/weighting.py",
+            S + "data/_weight_summary.py",
+            S + "data/replicates.py",
+            S + "inference/replicate.py",
+        ),
+        (TR + "inference.md", TR + "replicate-weights.md"),
         see=(UG + "assessment.md", EX + "sampling-weights.ipynb"),
     ),
     _area(
@@ -296,7 +301,12 @@ AREAS: tuple[Area, ...] = (
     ),
     _area(
         "inference statuses and intervals",
-        (S + "_inference_status.py", S + "inference/*"),
+        (
+            S + "_inference_status.py",
+            S + "inference/*",
+            S + "estimators/_estimand_kinds.py",
+            S + "longitudinal/_estimand_kinds.py",
+        ),
         (TR + "inference.md",),
         see=(UG + "inference.md",),
         guards=("tests/unit/test_inference_status_registry.py",),
@@ -333,6 +343,7 @@ AREAS: tuple[Area, ...] = (
             S + "estimators/_strata.py",
             S + "estimators/composite.py",
             S + "estimators/direct_effect.py",
+            S + "estimators/two_phase.py",
             S + "_pooled_targeting.py",
             S + "targets/*",
         ),
@@ -405,6 +416,19 @@ AREAS: tuple[Area, ...] = (
         ),
         (TR + "dose-response.md",),
         see=(EX + "dose-response.ipynb",),
+    ),
+    _area(
+        "mediation effects",
+        (
+            S + "data/mediation_data.py",
+            S + "estimators/mediation.py",
+            S + "estimators/_mediation_nuisance.py",
+            S + "estimators/_mediation_targeting.py",
+            S + "estimators/_mediation_summary.py",
+            S + "estimators/_mediation_assessment.py",
+        ),
+        (TR + "mediation.md", UG + "mediation.md"),
+        see=(TR + "method-evidence/mediation-effects.md",),
     ),
     _area(
         "conditional effects and the EP learner",
@@ -591,6 +615,17 @@ AREAS: tuple[Area, ...] = (
             S + "validation/_planned_refits.py",
         ),
         (UG + "refutation.md",),
+        see=(TR + "validation-methods.md", API + "sensitivity-validation.md"),
+    ),
+    _area(
+        "learner assessment",
+        (
+            S + "validation/_learner_assessment.py",
+            S + "validation/_learner_refusals.py",
+            S + "validation/_subsample_ladder.py",
+            S + "learners/_training_share.py",
+        ),
+        (UG + "methods-learners.md", UG + "refutation.md"),
         see=(TR + "validation-methods.md", API + "sensitivity-validation.md"),
     ),
     _area(

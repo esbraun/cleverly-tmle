@@ -19,6 +19,7 @@ from cleverly.data import CausalData
 from tests.studies.evidence import property_failures as pf
 from tests.studies.evidence.inference import (
     Interval,
+    clopper_pearson,
     percentile_interval,
     standardized_bias_verdict,
 )
@@ -398,35 +399,10 @@ def apply_shared_verdicts(
     calibration = summary["property"] == "interval_calibration"
     groups = cell_groups(rows, "interval_calibration")
     for cell in sorted(summary.loc[calibration, "cell"]):
-        group = groups[cell]
-        bound = None if efficiency_bounds is None else efficiency_bounds[cell.split("__", 1)[0]]
-        intervals = ratio_intervals(
-            group,
-            replicates=margins.bootstrap_replicates,
-            confidence_level=margins.confidence_level,
-            seed=stream_seed(record, "interval_calibration", cell),
-            bound=bound,
-            truth_varies=varies,
+        ratio = ratio_columns(
+            summary, groups[cell], record, "interval_calibration", cell, efficiency_bounds
         )
-        ratio = intervals["se_ratio"]
         mask = calibration & (summary["cell"] == cell)
-        summary.loc[mask, "se_ratio_ci_lower"] = ratio.low
-        summary.loc[mask, "se_ratio_ci_upper"] = ratio.high
-        if bound is not None:
-            scale = float(np.sqrt(int(group["n"].iloc[0]))) / bound
-            spread = (
-                float(np.std(spread_values(group, truth_varies=True), ddof=1))
-                if varies
-                else float(group["estimate"].std(ddof=1))
-            )
-            for kind, point in (
-                ("empirical", spread * scale),
-                ("reported", float(group["std_error"].mean() * scale)),
-            ):
-                interval = intervals[f"efficiency_{kind}"]
-                summary.loc[mask, f"efficiency_{kind}_ratio"] = point
-                summary.loc[mask, f"efficiency_{kind}_ci_lower"] = interval.low
-                summary.loc[mask, f"efficiency_{kind}_ci_upper"] = interval.high
         row = summary.loc[mask].iloc[0]
         coverage = Interval(float(row["coverage_ci_lower"]), float(row["coverage_ci_upper"]))
         # Two-sided, and both halves needed.  A reported standard error inflated by a
@@ -1244,6 +1220,194 @@ def se_ratio_leaves_band(
     raise ValueError(f"unknown side {side!r}; expected 'below' or 'above'")
 
 
+def ratio_columns(
+    summary: pd.DataFrame,
+    group: pd.DataFrame,
+    record: StudyRecord,
+    family: str,
+    cell: str,
+    efficiency_bounds: Mapping[str, float] | None,
+) -> Interval:
+    """Write one cell's SE-ratio interval, and its efficiency columns when it has a bound.
+
+    The intervals of :func:`~tests.studies.evidence.properties.ratio_intervals`, on the stream
+    ``(family, cell)``.  ``group`` is the cell's rows, from one :func:`cell_groups` of the
+    family, so a caller that reads every cell groups the rows once.  The bound is keyed by the
+    cell's stem, before its first ``__``.
+
+    Returns
+    -------
+    Interval
+        The cell's SE-ratio interval.
+    """
+    margins = record.margins
+    varies = record.truth_varies_by_replicate
+    bound = None if efficiency_bounds is None else efficiency_bounds[cell.split("__", 1)[0]]
+    intervals = ratio_intervals(
+        group,
+        replicates=margins.bootstrap_replicates,
+        confidence_level=margins.confidence_level,
+        seed=stream_seed(record, family, cell),
+        bound=bound,
+        truth_varies=varies,
+    )
+    ratio = intervals["se_ratio"]
+    mask = (summary["property"] == family) & (summary["cell"] == cell)
+    summary.loc[mask, "se_ratio_ci_lower"] = ratio.low
+    summary.loc[mask, "se_ratio_ci_upper"] = ratio.high
+    if bound is not None:
+        scale = float(np.sqrt(int(group["n"].iloc[0]))) / bound
+        spread = (
+            float(np.std(spread_values(group, truth_varies=True), ddof=1))
+            if varies
+            else float(group["estimate"].std(ddof=1))
+        )
+        for kind, point in (
+            ("empirical", spread * scale),
+            ("reported", float(group["std_error"].mean() * scale)),
+        ):
+            interval = intervals[f"efficiency_{kind}"]
+            summary.loc[mask, f"efficiency_{kind}_ratio"] = point
+            summary.loc[mask, f"efficiency_{kind}_ci_lower"] = interval.low
+            summary.loc[mask, f"efficiency_{kind}_ci_upper"] = interval.high
+    return ratio
+
+
+#: The readings of a calibration row, in the order :func:`calibration_reading` tries them.
+CALIBRATION_READINGS = ("calibrated", "conservative", "finite_sample", "defect_suspect")
+
+
+def calibration_reading(
+    ratio: Interval,
+    coverage: Interval,
+    *,
+    se_band: tuple[float, float],
+    coverage_band: tuple[float, float],
+    nominal: float,
+) -> str:
+    """Read a calibration row from its SE-ratio and coverage intervals.
+
+    In order: ``calibrated`` when both intervals lie inside their bands; ``conservative`` when
+    the SE-ratio interval lies wholly above 1 with its lower end at or below the band's upper
+    end, and the coverage interval's lower end is at or above the band's lower end (an SE too
+    large by up to about the band's width, whose interval covers at least the floor);
+    ``finite_sample`` when the SE-ratio interval contains 1 and the coverage interval reaches
+    ``nominal``, which is a finite-sample red only if its diagnosis finds no defect; and
+    otherwise ``defect_suspect``.
+
+    Parameters
+    ----------
+    ratio, coverage : Interval
+        The row's SE-ratio and exact coverage intervals.
+    se_band, coverage_band : tuple of float
+        The calibration bands.
+    nominal : float
+        The intervals' nominal coverage.
+
+    Returns
+    -------
+    str
+        One of :data:`CALIBRATION_READINGS`.
+    """
+    if ratio.within(*se_band) and coverage.within(*coverage_band):
+        return "calibrated"
+    if 1.0 < ratio.low <= se_band[1] and coverage.low >= coverage_band[0]:
+        return "conservative"
+    if ratio.low <= 1.0 <= ratio.high and coverage.high >= nominal:
+        return "finite_sample"
+    return "defect_suspect"
+
+
+def calibration_reading_verdicts(
+    summary: pd.DataFrame,
+    rows: pd.DataFrame,
+    record: StudyRecord,
+    *,
+    positive_suffix: str,
+    families: Sequence[str],
+    efficiency_bounds: Mapping[str, float] | None = None,
+) -> None:
+    """Write the gated rows' ``calibration_reading``, and the reading families' SE ratios.
+
+    A gated row is an ``interval_calibration`` row whose cell ends in ``positive_suffix``; its
+    verdict stays the band rule's, and the reading says which of
+    :data:`CALIBRATION_READINGS` a red row is.  The coverage interval is read at both extreme
+    splits of the row's lost draws (none of them covered, and all), and the row publishes the
+    later of the two readings in :data:`CALIBRATION_READINGS` order, so a loss can never move a
+    row to a more convenient reading.  Each row of ``families`` gets its SE-ratio interval
+    (:func:`ratio_columns`), which :func:`apply_shared_verdicts` writes only for the calibration
+    family; it has no colour, so its reading stays missing (``NaN``, as the committed table
+    reads it back), as on every other row.  The reading families are published by
+    :func:`reported_verdicts`.
+    """
+    margins = record.margins
+    if "calibration_reading" not in summary.columns:
+        summary["calibration_reading"] = pd.Series(
+            [np.nan] * len(summary), dtype=object, index=summary.index
+        )
+    else:
+        summary["calibration_reading"] = summary["calibration_reading"].astype(object)
+    for family in families:
+        groups = cell_groups(rows, family)
+        for index in summary.index[summary["property"] == family]:
+            cell = str(summary.loc[index, "cell"])
+            ratio_columns(summary, groups[cell], record, family, cell, efficiency_bounds)
+    gated = (summary["property"] == "interval_calibration") & summary["cell"].astype(
+        str
+    ).str.endswith(f"__{positive_suffix}")
+    for index in summary.index[gated]:
+        summary.at[index, "calibration_reading"] = least_favourable_reading(
+            summary_interval(summary, index, "se_ratio"),
+            survivors=int(summary.loc[index, "replicates"]),
+            covered=round(
+                float(summary.loc[index, "coverage"]) * int(summary.loc[index, "replicates"])
+            ),
+            lost=int(summary.loc[index, "failed_replicates"]),
+            margins=margins,
+        )
+
+
+def least_favourable_reading(
+    ratio: Interval, *, survivors: int, covered: int, lost: int, margins: Margins
+) -> str:
+    """The later reading of a gated row over the two extreme splits of its lost draws.
+
+    The reading is not monotone in the covered count: as coverage rises, a row whose SE-ratio
+    interval is inside its band reads defect suspect, then calibrated, then finite-sample or
+    conservative.  But each reading's region is an interval of the count (conservative and
+    finite-sample are closed upward, calibrated is a middle interval), so the largest
+    :data:`CALIBRATION_READINGS` index over the splits falls at one end, and the two extremes
+    bound every split.
+
+    Parameters
+    ----------
+    ratio : Interval
+        The row's SE-ratio interval.
+    survivors, covered, lost : int
+        The surviving draws, how many of them covered, and the lost draws.
+    margins : Margins
+        The study's margins.
+
+    Returns
+    -------
+    str
+        One of :data:`CALIBRATION_READINGS`.
+    """
+    readings = [
+        calibration_reading(
+            ratio,
+            clopper_pearson(
+                covered + j, survivors + lost, confidence_level=margins.confidence_level
+            ),
+            se_band=margins.calibration_se_ratio,
+            coverage_band=margins.calibration_coverage,
+            nominal=1.0 - margins.alpha,
+        )
+        for j in sorted({0, lost})
+    ]
+    return max(readings, key=CALIBRATION_READINGS.index)
+
+
 def calibration_verdicts(
     summary: pd.DataFrame,
     *,
@@ -1323,6 +1487,139 @@ def calibration_verdicts(
         else:
             raise ValueError(f"unknown calibration cell kind {kind!r}")
         summary.loc[index, "passed"] = bool(passed)
+
+
+def coverage_witness_verdicts(summary: pd.DataFrame, *, family: str, margins: Margins) -> None:
+    """A two-arm coverage witness: the shipped arm inside the band, the mutation arm not.
+
+    A witness family pairs a shipped estimator with a deliberate mutation of one step, both
+    read on the same draws and fits.  The ``positive`` row (the shipped arm) passes when its
+    exact coverage interval lies inside ``margins.calibration_coverage``; the ``control`` row
+    (the mutation arm) passes when its interval does not and its coverage is below the shipped
+    arm's, so an arm that over-covers is not read as the mutation's failure.  The family's
+    joint verdict needs both rows.
+
+    It is not a :data:`COVERAGE_CONTROLS` entry.  Those controls are directional: the interval
+    must lie wholly below the band floor, so a study too small to resolve the direction cannot
+    pass them, and an arm whose coverage sits just under the floor (0.91 against 0.92, say)
+    clears it with low probability at any affordable R.  The reading "not inside the band" is
+    sound only when the same draws also put the shipped arm inside it, which shows the study
+    resolves the band; so the two rows form one claim, never a control on its own.
+
+    Parameters
+    ----------
+    summary : pandas.DataFrame
+        The cell summary, which this writes ``passed`` and ``property_passed`` on.
+    family : str
+        The witness property.
+    margins : Margins
+        The study's margins, for the calibration coverage band.
+    """
+    mask = summary["property"] == family
+    if not mask.any():
+        return
+    low, high = margins.calibration_coverage
+    roles = set(summary.loc[mask, "role"])
+    if roles != {"positive", "control"}:
+        raise ValueError(f"{family} needs one positive and one control arm; got {sorted(roles)}")
+    shipped = float(summary.loc[mask & (summary["role"] == "positive"), "coverage"].iloc[0])
+    for index in summary.index[mask]:
+        inside = summary_interval(summary, index, "coverage").within(low, high)
+        positive = summary.loc[index, "role"] == "positive"
+        below = float(summary.loc[index, "coverage"]) < shipped
+        summary.loc[index, "passed"] = bool(inside if positive else not inside and below)
+    summary.loc[mask, "property_passed"] = bool(summary.loc[mask, "passed"].all())
+
+
+def coverage_witness_rule(family: str) -> pf.FamilyRule:
+    """The rule of :func:`coverage_witness_verdicts` for ``family``.
+
+    Parameters
+    ----------
+    family : str
+        The witness property.
+
+    Returns
+    -------
+    FamilyRule
+        One S2 clause per arm, sharing the pair's joint verdict, and the control's clause that
+        its coverage lies below the shipped arm's.
+    """
+
+    def band(ctx: pf.Context) -> tuple[float, float]:
+        return ctx.margins.calibration_coverage
+
+    def not_inside(ctx: pf.Context, row: pd.Series, iv: Interval) -> pf.Judged:
+        low, high = band(ctx)
+        return pf.Judged(max(low - iv.low, iv.high - high), not iv.within(low, high))
+
+    def shipped_row(ctx: pf.Context) -> pd.Series:
+        summary = ctx.summary
+        mask = (summary["property"] == family) & (summary["role"] == "positive")
+        return summary.loc[mask].iloc[0]
+
+    def shipped_cell(ctx: pf.Context, row: pd.Series) -> list[tuple[str, str]]:
+        return [(family, str(shipped_row(ctx)["cell"]))]
+
+    def compare(ctx: pf.Context, coverage: float) -> pf.Judged:
+        shipped = float(shipped_row(ctx)["coverage"])
+        return pf.Judged(shipped - coverage, bool(coverage < shipped))
+
+    def below_shipped(ctx: pf.Context, row: pd.Series) -> pf.Judged:
+        return compare(ctx, float(row["coverage"]))
+
+    def below_candidates(ctx: pf.Context, row: pd.Series) -> list[tuple[str, pf.Judged]]:
+        # Each split of the control's lost replicates, against each split of the shipped arm's.
+        # The comparison is monotone in the shipped arm's split, so its two extremes suffice.
+        survivors = int(row["replicates"])
+        hits = round(float(row["coverage"]) * survivors)
+        k = ctx.k(row)
+        reference = shipped_row(ctx)
+        shipped_survivors = int(reference["replicates"])
+        shipped_hits = round(float(reference["coverage"]) * shipped_survivors)
+        shipped_k = ctx.k(reference)
+        out = []
+        for i in sorted({0, shipped_k}):
+            shipped = (shipped_hits + i) / (shipped_survivors + shipped_k)
+            suffix = f"; shipped i={i} covered" if shipped_k else ""
+            for j in range(k + 1):
+                coverage = (hits + j) / (survivors + k)
+                out.append(
+                    (
+                        f"j={j} covered{suffix}",
+                        pf.Judged(shipped - coverage, bool(coverage < shipped)),
+                    )
+                )
+        return out
+
+    return pf.FamilyRule(
+        families=frozenset({family}),
+        shared="coverage_witness_verdicts",
+        clauses=(
+            pf.proportion_clause(
+                "shipped coverage in calibration band",
+                statistic="S2",
+                judge=pf.band_judge(band),
+                applies=pf.roles("positive"),
+            ),
+            pf.proportion_clause(
+                "mutation coverage not in calibration band",
+                statistic="S2",
+                judge=not_inside,
+                applies=pf.roles("control"),
+            ),
+            pf.Clause(
+                "mutation coverage below shipped coverage",
+                "S2",
+                pf.roles("control"),
+                below_shipped,
+                below_candidates,
+                imputation=pf.SUPPORT,
+                reads=shipped_cell,
+            ),
+        ),
+        group="pair",
+    )
 
 
 @dataclass(frozen=True)

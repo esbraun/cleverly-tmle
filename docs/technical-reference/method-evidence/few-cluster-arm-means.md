@@ -10,7 +10,7 @@ study also checks that each family's shipped ATE floor transfers to the package'
 truncation. It is part (k) of X54.
 
 No other implementation computes these intervals at these counts, so the study has no comparator.
-The publication policy is `reporting`. The arm-mean floors it ships in `ARM_MEAN_INTERVAL_FLOORS`:
+The publication policy is `reporting`. The arm-mean floors it ships, the `arm_mean` entries of `POINT_ESTIMAND_FLOORS` and the `arm_mean_always_never` entries of `LONGITUDINAL_ESTIMAND_FLOORS`:
 
 | family | contrast floor | default | arm-mean floor | route |
 | --- | --- | --- | --- | --- |

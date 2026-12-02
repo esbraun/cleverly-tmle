@@ -156,6 +156,10 @@ def share_fact(data: Any) -> tuple[str, str]:
     if data.is_continuous_treatment:
         dose = np.asarray(data.treatment, dtype=float)
         recorded = np.isfinite(dose)
+        record = getattr(data, "two_phase", None)
+        if record is not None:
+            # Off phase two the dose is a fill value, not a recorded dose (X7).
+            recorded &= np.asarray(record.phase_two, dtype=bool)
         mean = float(np.average(dose[recorded], weights=data.weights[recorded]))
         low, high = float(dose[recorded].min()), float(dose[recorded].max())
         return vocabulary.DOSE + weighted, f"mean {mean:.4g}, range [{low:.3g}, {high:.3g}]"
@@ -178,6 +182,72 @@ def clusters_fact(data: Any) -> str | None:
     return f"{count} ({name})" if name else count
 
 
+def sampling_design_fact(data: Any) -> str | None:
+    """The sampling design a container declares, before any fit, or ``None`` without one.
+
+    A two-phase cohort states its cohort and phase-two counts, its certain rows and whether
+    the sampling probability is declared or left to the fit; a case-control sample states its
+    cases, controls and prevalence, and a matched one its sets (X7).
+
+    Parameters
+    ----------
+    data : CausalData
+        The data.
+
+    Returns
+    -------
+    str or None
+        The fact, or ``None`` on data without a sampling design.
+    """
+    record = getattr(data, "two_phase", None)
+    if record is not None:
+        certain = int(np.count_nonzero(record.certain))
+        route = "fitted" if record.sampling_probability is None else "declared"
+        return (
+            f"two-phase; cohort {count_text(data.n)}, phase two {count_text(record.n_phase_two)}"
+            + (f", {count_text(certain)} certain" if certain else "")
+            + f"; sampling probability {route}"
+        )
+    case_control = getattr(data, "case_control", None)
+    if case_control is None:
+        return None
+    cases = int(np.count_nonzero(np.asarray(data.outcome, dtype=float) == 1.0))
+    if case_control.design == "matched":
+        sets = count_text(int(np.unique(data.cluster).size))
+        return f"matched case-control; {sets} sets, {count_text(cases)} cases"
+    se = case_control.prevalence_se
+    return (
+        f"case-control; {count_text(cases)} cases, {count_text(data.n - cases)} controls; "
+        f"prevalence {case_control.prevalence:.3g}" + (f" (SE {se:.3g})" if se else "")
+    )
+
+
+def design_weights_name(data: Any) -> str | None:
+    """The name of the weights a sampling design builds, or ``None`` without a design.
+
+    Before the fit a two-phase cohort's weights are ``C / pi`` with ``pi`` declared, or
+    ``C`` alone until the fit estimates it; the fit's own weights are ``C / pi*``.
+
+    Parameters
+    ----------
+    data : CausalData
+        The data.
+
+    Returns
+    -------
+    str or None
+        The name, or ``None`` on data without a sampling design.
+    """
+    record = getattr(data, "two_phase", None)
+    if record is not None:
+        if record.sampling_probability is None:
+            return "two-phase design weights, C / pi with pi fitted by the fit"
+        return "two-phase design weights, C / pi"
+    if getattr(data, "case_control", None) is not None:
+        return "case-control design weights"
+    return None
+
+
 def weights_facts(data: Any) -> list[tuple[str, str]]:
     """The Weights fact, the column and whether it is estimated, and the effective sample
     size of the weights; empty without weights."""
@@ -185,7 +255,8 @@ def weights_facts(data: Any) -> list[tuple[str, str]]:
         return []
     report = data.weight_report()
     kind = " (estimated)" if report.estimated else ""
+    name = design_weights_name(data) or report.name or "weights"
     return [
-        (vocabulary.WEIGHTS, f"{report.name or 'weights'}{kind}"),
+        (vocabulary.WEIGHTS, f"{name}{kind}"),
         (vocabulary.EFFECTIVE_SAMPLE_SIZE, f"{report.effective_n:,.0f}"),
     ]

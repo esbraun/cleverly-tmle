@@ -381,14 +381,137 @@ scikit-learn's `fit` and `predict` (or `predict_proba`) methods works in any slo
 `SuperLearner` library, including one that wraps a PyTorch model. Give it a seed so the fit
 repeats, and fit with cross-fitting (the default: `cross_fit=True` on a point estimator, `n_folds`
 of 2 or more on `LTMLE`). An in-sample fit, which trains and predicts on the same rows, has no
-theory behind its interval when a learner as flexible as a network is in it, so that interval reads
-`experimental` ([what the checks do not establish](../technical-reference/nuisance-learners.md#what-the-checks-do-not-establish)).
+theory behind its interval when a learner as flexible as a network is in it
+([choosing and checking learners](#choosing-and-checking-learners)).
+
+With clusters (`id=`), the fit hands the cluster codes to each model whose `fit` accepts a
+`groups` argument, so the model's own tuning folds keep a cluster together. A model that tunes
+itself on folds of its own and cannot take the codes splits clusters in that tuning. Examples are
+`LassoCV`, `RidgeCV`, `LogisticRegressionCV`, a grid search, or a boosted model that stops early on
+a held-out part. The fit then warns with `UngroupedResamplingWarning` and names the model. The
+estimate and its interval keep grouped folds, but the model's tuning is less reliable. Fix a penalty
+yourself, or pass a `SuperLearner`, whose folds take the codes
+([nuisance learners](../technical-reference/nuisance-learners.md#what-a-learner-must-provide)).
 
 Outcome regressions need predictions on the outcome's mean scale. Binary treatment and censoring
 mechanisms need probability predictions. Continuous treatment policies use a conditional density
 model. `cleverly` validates learner task compatibility and sample-weight support. A
 `SuperLearner` passed without `task=` takes the task of a classification slot, so in a
 treatment slot it fits class probabilities at any number of arms.
+
+A two-phase cohort has two more slots, read by the point TMLE alone: `sampling_learner`, a
+classifier of who entered the measured subsample, and `phase_one_learner`, a regression on the
+columns recorded for everyone. Both fit without observation weights, and the outcome and
+treatment learners of a sampling design must accept them
+([two-phase and case-control samples](data-design.md#two-phase-and-case-control-samples)).
+
+A [mediation fit](mediation.md) reads six slots: `outcome_learner`, `treatment_learner`,
+`intermediate_learner`, `mediated_treatment_learner`, `mediated_intermediate_learner` and
+`pseudo_learner`, which must accept a real-valued target. You pick and validate each of them,
+`pseudo_learner` included; that page says which checks the package runs on them.
+
+## Choosing and checking learners
+
+Three rules divide the work between you and the package. You bring the learners: any
+scikit-learn-compatible model fits any slot ([learner choices](#learner-choices)), and the default
+library is only a starting point. You own their validation: whether your learners fit your data
+well enough depends on your data, so no study the package ran can settle it. The package gives you
+the tools to check them, listed below.
+
+The package validates the method. Its simulation studies show that an estimator's interval covers
+the truth when the outcome and treatment models are good enough. So a `supported` label says the
+method passed its study for a fit set up like yours. It does not say that your learners are good
+enough ([support label](reading-output.md#read-the-support-label)). The learner changes the label
+only where the theory needs a property of the learner, such as a simple enough model when you fit
+and predict on the same rows, or where no theory covers the setup, such as fewer than 40 clusters
+([few clusters](../technical-reference/inference.md#few-clusters)).
+
+"Good enough" has a precise meaning. The interval assumes that the errors of the outcome model and
+the treatment model shrink fast enough that their product vanishes faster than one over the square
+root of the number of rows. A flexible learner can get there when the true shapes are smooth or
+simple enough for it and there are enough rows, and a main-terms regression gets there only when
+its straight-line terms are the true shape. No check on
+one data set proves the condition holds
+([what the checks do not establish](../technical-reference/nuisance-learners.md#what-the-checks-do-not-establish)).
+
+Cross-fitting is the default because it removes a second condition. A model fitted and scored on the
+same rows can memorize them, and the interval then needs the model to come from a simple enough
+family, which a forest or a boosted tree does not. With cross-fitting each row's prediction comes
+from models that never saw it. With `cross_fit=False` and a flexible learner the estimate reads
+`experimental`, its interval is still shown, and the reason says to cross-fit; a cross-fitted
+continuous outcome then needs `q_bounds`.
+
+Before you report, check your learners on your data with these tools:
+
+- `result.diagnostics.learners()` runs the learner checks: calibration, the overfit gap,
+  training-size drift, learner swaps and the subsample ladder
+  ([run the learner checks](#run-the-learner-checks)).
+- `result.diagnostics.nuisance_models()` shows each model's error (out of fold on a cross-fitted
+  fit, in sample otherwise), the calibration of the treatment model and the Super Learner's weights
+  ([read a calibration-slope finding](assessment.md#read-a-calibration-slope-finding)).
+- `result.diagnostics.refute(tests=("plasmode",))`, where the fit allows it
+  ([which fits](refutation.md#which-fits-take-a-generated-outcome)), simulates data that resample
+  your covariates, with a known effect, reruns your analysis on each draw and reports bias, the
+  standard-error ratio and coverage. Its simulated outcome follows a simple declared shape, so a
+  learner that fails on your real outcome can still pass it; a failure is the stronger signal
+  ([refutation](refutation.md#check-against-a-known-answer)).
+- `CoverageStudy` runs your analysis on a simulation you write, so you can make it as hard as your
+  data ([run a coverage study of your own setup](inference.md#run-a-coverage-study-of-your-own-setup)).
+- Refit with a second learner or library and see whether the estimate moves by more than its
+  standard error.
+
+Where the package's own studies found a learner failing on their laws, the technical reference
+says so beside the method, as information. It is not a rule the label applies to your fit.
+
+### Run the learner checks
+
+The learner checks are readings, not tests. A simulation study confirms that they compute what
+they claim, but the subsample ladder often rejects pipelines that work, so a rejection alone does
+not show that a learner fails
+([the study](../technical-reference/method-evidence/learner-assessment-point.md)).
+
+`result.diagnostics.learners()` reads your learners through their effect on the estimate. It
+runs on a point-treatment TMLE fit of a yes-or-no or categorical treatment, collaborative and
+DR-TMLE included. Other methods refuse it and name the TMLE fit to use instead, and a continuous
+dose refuses it until a later release.
+
+```python
+from cleverly import ModelSpec, TMLEMethod
+
+tmle = effect.estimate(
+    method=TMLEMethod(
+        models=ModelSpec(
+            outcome_learner=LogisticRegression(max_iter=1000),
+            treatment_learner=LogisticRegression(max_iter=1000),
+        )
+    ),
+    random_state=3,
+)
+report = tmle.diagnostics.learners(checks=("calibration", "overfit_gap"), random_state=0)
+gap = report["overfit_gap"].values
+plan = tmle.diagnostics.learners(plan_only=True)  # counts the refits of the default checks
+```
+
+`report.summary()` prints each check with what it measured, what it would show if the learners
+were not good enough, and what it cannot show. No check says that a learner is adequate. The
+checks refit the model, so their cost is counted in refits; `plan_only=True` returns that count
+without fitting.
+
+| check | what it reads | refits | what it cannot show |
+| --- | --- | --- | --- |
+| `"calibration"` | whether each model's out-of-fold predictions are too extreme or too moderate (a calibration slope of 1) | none | a calibrated model can still be the wrong function of the covariates |
+| `"overfit_gap"` | the estimate and each model's error with in-sample instead of cross-fitted predictions, or the reverse | 1 | a small gap does not show the cross-fitted estimate is unbiased |
+| `"drift"` | how far the estimate moves when every model trains on a half or a quarter of its rows; a large move means the models are still learning at this sample size | 10 to 80, stopping once the move is measured to 0.05 standard errors, plus 1 when the fit set no `random_state` | a model that settles on the wrong answer does not drift |
+| `"swaps"` | how far the estimate moves when you swap in other learners, against its own spread across seeds | 3 per learner set, plus 3 | which learner is right |
+| `"subsample"` | whether the reported standard error matches the scatter of refits on random subsets of the rows, at 70% and at a small share | 120 per subset size | bias |
+
+The first four run by default. `checks="all"` adds the expensive one, the subset ladder of the
+[refutation tests](refutation.md#run-the-default-checks). `alternatives=` chooses the swaps. A single learner replaces both nuisance learners, so it must
+suit both tasks (`GLM()` does); a mapping by role swaps each one, as in
+`alternatives={"forest": {"outcome": RandomForestRegressor(), "treatment": RandomForestClassifier()}}`.
+Without it the check swaps to the default library and to `GLM` where they differ from yours. A combined report (`result.assess()`) lists these checks but leaves them unrun until you
+call `learners()` with `checks=`. [Learners as nuisance models](../technical-reference/nuisance-learners.md)
+states what each check assumes and which checks have a flag rule.
 
 ## One network for every time point
 

@@ -1,0 +1,540 @@
+{
+  "schema_version": 2,
+  "study": "Survey replicate-weight variances of the point TMLE",
+  "slug": "replicate-weight-tmle",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly",
+      "cleverly_version": "0.2.9",
+      "cleverly_commit": "9e1de8e96a1dbe5cb4aea1ea4a414abefc8d50cc",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.5.4",
+      "scipy": "1.18.1",
+      "pandas": "3.1.1",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "83aef5d141eef81dab3f8d6ada2cd29b513f15373809fed8887810270d15ab60"
+    },
+    "reference": null,
+    "shards": [
+      {
+        "shard": "1/2",
+        "commit": "9e1de8e96a1dbe5cb4aea1ea4a414abefc8d50cc",
+        "seconds": 23185.9,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev",
+            "openblas 0.3.34.106.0"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+        }
+      },
+      {
+        "shard": "2/2",
+        "commit": "9e1de8e96a1dbe5cb4aea1ea4a414abefc8d50cc",
+        "seconds": 24712.6,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev",
+            "openblas 0.3.34.106.0"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+        }
+      }
+    ]
+  },
+  "configuration": {
+    "replicates": 1000,
+    "n": 1240,
+    "seed": 20260201,
+    "resampling_seed": 2026020101,
+    "publication_policy": "gated",
+    "failure_bound": {
+      "cleverly": 0.01
+    },
+    "scenarios": {
+      "a31_linearized_brr": [
+        "ey0",
+        "ey1",
+        "ate"
+      ]
+    },
+    "estimator": "TMLE",
+    "law": {
+      "levers": {
+        "alpha": 2.0,
+        "sigma_c": 1.2,
+        "gamma": 0.8
+      },
+      "beta": 1.0,
+      "tau0": 1.0,
+      "units_per_psu": 200,
+      "sampled_per_psu": 20,
+      "q_bound": 26.4
+    },
+    "configurations": {
+      "A": "in sample; the correctly specified linear outcome regression per arm and logistic treatment model",
+      "A_mis": "A with the outcome regression omitting W1 (a declared parametric model)",
+      "B": "cross-fitted, n_folds=5 reduced to min(5, n_h) within strata; a fixed ensemble that the arm does not certify; q_bounds=(-B, B)",
+      "UW": "A without weights or replicates"
+    },
+    "cells": {
+      "A15": {
+        "layout": "stratified",
+        "strata": 15,
+        "psus_per_stratum": 2,
+        "n": 600,
+        "design_df": 15,
+        "config": "A",
+        "folds": null,
+        "arms": {
+          "linearized_brr": "positive",
+          "linearized_fay": "positive",
+          "linearized_jkn": "positive",
+          "linearized_bootstrap": "positive",
+          "refit_brr": "positive",
+          "refit_fay": "positive",
+          "refit_jkn": "positive"
+        },
+        "replicates": 12000,
+        "strata_declared": true,
+        "post_stratified": false
+      },
+      "A31": {
+        "layout": "stratified",
+        "strata": 31,
+        "psus_per_stratum": 2,
+        "n": 1240,
+        "design_df": 31,
+        "config": "A",
+        "folds": null,
+        "arms": {
+          "linearized_brr": "positive",
+          "linearized_fay": "positive",
+          "linearized_jkn": "positive",
+          "linearized_bootstrap": "positive",
+          "refit_brr": "positive",
+          "refit_fay": "positive",
+          "refit_jkn": "positive",
+          "iid_control": "control",
+          "cluster_ic_witness": "control",
+          "fay_with_brr_constants": "control",
+          "fay_with_one_minus_rho": "control",
+          "jkn_with_jk1_constants": "control"
+        },
+        "replicates": 6000,
+        "strata_declared": true,
+        "post_stratified": false
+      },
+      "A63": {
+        "layout": "stratified",
+        "strata": 63,
+        "psus_per_stratum": 2,
+        "n": 2520,
+        "design_df": 63,
+        "config": "A",
+        "folds": null,
+        "arms": {
+          "linearized_brr": "positive",
+          "linearized_fay": "positive",
+          "linearized_jkn": "positive",
+          "linearized_bootstrap": "positive",
+          "refit_brr": "positive",
+          "refit_fay": "positive",
+          "refit_jkn": "positive"
+        },
+        "replicates": 5600,
+        "strata_declared": true,
+        "post_stratified": false
+      },
+      "B15": {
+        "layout": "stratified",
+        "strata": 15,
+        "psus_per_stratum": 2,
+        "n": 600,
+        "design_df": 15,
+        "config": "B",
+        "folds": 2,
+        "arms": {
+          "linearized_brr": "positive",
+          "linearized_fay": "positive",
+          "linearized_jkn": "positive",
+          "linearized_bootstrap": "positive"
+        },
+        "replicates": 11200,
+        "strata_declared": true,
+        "post_stratified": false
+      },
+      "B31": {
+        "layout": "stratified",
+        "strata": 31,
+        "psus_per_stratum": 2,
+        "n": 1240,
+        "design_df": 31,
+        "config": "B",
+        "folds": 2,
+        "arms": {
+          "linearized_brr": "positive",
+          "linearized_fay": "positive",
+          "linearized_jkn": "positive",
+          "linearized_bootstrap": "positive",
+          "iid_control": "control",
+          "cluster_ic_witness": "control",
+          "fay_with_brr_constants": "control",
+          "fay_with_one_minus_rho": "control",
+          "jkn_with_jk1_constants": "control"
+        },
+        "replicates": 5600,
+        "strata_declared": true,
+        "post_stratified": false
+      },
+      "B63": {
+        "layout": "stratified",
+        "strata": 63,
+        "psus_per_stratum": 2,
+        "n": 2520,
+        "design_df": 63,
+        "config": "B",
+        "folds": 2,
+        "arms": {
+          "linearized_brr": "positive",
+          "linearized_fay": "positive",
+          "linearized_jkn": "positive",
+          "linearized_bootstrap": "positive"
+        },
+        "replicates": 5600,
+        "strata_declared": true,
+        "post_stratified": false
+      },
+      "A31m": {
+        "layout": "stratified",
+        "strata": 31,
+        "psus_per_stratum": 2,
+        "n": 1240,
+        "design_df": 31,
+        "config": "A_mis",
+        "folds": null,
+        "arms": {
+          "refit_brr": "positive",
+          "refit_fay": "positive",
+          "refit_jkn": "positive",
+          "linearized_under_misspecification": "control"
+        },
+        "replicates": 11600,
+        "strata_declared": true,
+        "post_stratified": false
+      },
+      "S3": {
+        "layout": "stratified",
+        "strata": 10,
+        "psus_per_stratum": 3,
+        "n": 600,
+        "design_df": 20,
+        "config": "B",
+        "folds": 3,
+        "arms": {
+          "linearized_jkn": "positive",
+          "linearized_bootstrap": "positive"
+        },
+        "replicates": 8000,
+        "strata_declared": true,
+        "post_stratified": false
+      },
+      "U": {
+        "layout": "unstratified",
+        "strata": 1,
+        "psus_per_stratum": 31,
+        "n": 620,
+        "design_df": 30,
+        "config": "B",
+        "folds": 5,
+        "arms": {
+          "linearized_jk1": "positive",
+          "linearized_bootstrap": "positive"
+        },
+        "replicates": 5600,
+        "strata_declared": true,
+        "post_stratified": false
+      },
+      "P": {
+        "layout": "stratified",
+        "strata": 31,
+        "psus_per_stratum": 2,
+        "n": 1240,
+        "design_df": 31,
+        "config": "B",
+        "folds": 2,
+        "arms": {
+          "linearized_brr": "positive",
+          "p_not_recalibrated": "control"
+        },
+        "replicates": 5600,
+        "strata_declared": true,
+        "post_stratified": true
+      },
+      "R0": {
+        "layout": "stratified",
+        "strata": 31,
+        "psus_per_stratum": 2,
+        "n": 1240,
+        "design_df": 31,
+        "config": "B",
+        "folds": 5,
+        "arms": {
+          "linearized_brr": "diagnostic",
+          "linearized_jkn": "diagnostic"
+        },
+        "replicates": 3200,
+        "strata_declared": false,
+        "post_stratified": false
+      },
+      "UW": {
+        "layout": "stratified",
+        "strata": 31,
+        "psus_per_stratum": 2,
+        "n": 1240,
+        "design_df": 31,
+        "config": "UW",
+        "folds": null,
+        "arms": {
+          "unweighted_bias_control": "control"
+        },
+        "replicates": 2000,
+        "strata_declared": true,
+        "post_stratified": false
+      }
+    },
+    "controls": {
+      "iid_control": [
+        "linearized_brr",
+        "below",
+        0.8
+      ],
+      "cluster_ic_witness": [
+        "linearized_brr",
+        "at_least",
+        1.05
+      ],
+      "fay_with_brr_constants": [
+        "linearized_fay",
+        "below",
+        0.8
+      ],
+      "fay_with_one_minus_rho": [
+        "linearized_fay",
+        "below",
+        0.8
+      ],
+      "jkn_with_jk1_constants": [
+        "linearized_jkn",
+        "above",
+        1.2
+      ],
+      "p_not_recalibrated": [
+        "linearized_brr",
+        "above",
+        1.2
+      ],
+      "linearized_under_misspecification": [
+        "refit_brr",
+        "above",
+        1.2
+      ]
+    },
+    "fay_rho": 0.5,
+    "bootstrap_replicates": 200,
+    "withheld_rate": 0.015,
+    "sized_replicates": {
+      "A15": 12000,
+      "A31": 6000,
+      "A63": 5600,
+      "B15": 11200,
+      "B31": 5600,
+      "B63": 5600,
+      "A31m": 11600,
+      "S3": 8000,
+      "U": 5600,
+      "P": 5600
+    },
+    "cell_target": 0.9,
+    "family_false_red_ceiling": 0.1,
+    "oracle_draws": 160000,
+    "identities": {
+      "rows": {
+        "linearized_fay": "linearized_brr",
+        "linearized_jkn": "linearized_brr"
+      },
+      "where": "cells of two PSUs per declared stratum: A15-A63, B15-B63 (published, not counted as separate measurements)",
+      "arithmetic_witnesses": [
+        "fay_with_brr_constants",
+        "fay_with_one_minus_rho",
+        "jkn_with_jk1_constants"
+      ],
+      "constant_evidence": "the package's replicate-constant tests (test_replicate_weights t1 to t4) and this study's closed-form design test, not these rows"
+    },
+    "pilot_cpu_hours": 17.4,
+    "pilot_plan": {
+      "A15": {
+        "linearized": 4000
+      },
+      "A31": {
+        "linearized": 4000
+      },
+      "A63": {
+        "linearized": 4000
+      },
+      "A31m": {
+        "linearized": 40000,
+        "refit_brr": 2000,
+        "refit_fay": 2000,
+        "refit_jkn": 2000
+      },
+      "B15": {
+        "linearized": 1600
+      },
+      "B31": {
+        "linearized": 1600
+      },
+      "B63": {
+        "linearized": 1600
+      },
+      "S3": {
+        "linearized": 1600
+      },
+      "U": {
+        "linearized": 1600
+      },
+      "P": {
+        "linearized": 1600
+      }
+    },
+    "pilot_route": {
+      "statuses": "each gated cell is diagnose (a fit factor's 99% interval wholly outside its class allowance), else extend (an arm's centre SE above EXTENSION_SE_TOLERANCE times its cell's planned SE, with a part below its extension cap, whether or not the cell is sized), else sized (it meets the sizing rule), else power_fallback (it misses the rule at R_CAP or at its shard's work ceiling with every fit factor inside its allowance)",
+      "extend": "an extend cell's parts are refitted on the same pilot stream from their fitted count, doubling it (--extend DIR --cells CELL), never past EXTENSION_FACTOR_CAP times the planned draws; the merged rows are one draw sequence per part and are analysed again",
+      "diagnose": "a diagnose cell stops the declaration: no declared run starts, and the cell is a defect suspect until a diagnosis finds the defect (fixed under a fresh declaration) or finds none, when the declaration states that arm's G0 row as reporting-only with its designed pass, or raises R_CAP for it with the budget stated",
+      "power_fallback": "a power_fallback cell runs at its sized count with its G0 gate kept as a gate; the declaration and the report state its designed predictive pass and the family's false-red chance with it, and its red G0 row is read by RED_READING's power_fallback clause; in a fallback cell, each counted arm whose own designed pass is below POWER_FALLBACK_FLOOR (and that arm's identity rows) has its G0 row reporting-only from the start (G0_REPORTING_ONLY): only G0's inside-the-band requirement is waived, and the row is still red, a defect suspect, when its SE-ratio interval lies wholly outside [oracle (1 - a), oracle (1 + a)] or wholly outside [0.93, 1.07]; the arm runs at its cell's count, and the family's false red is stated without those arms' G0",
+      "shards": "if the sized counts carry a shard past ONE_RUNNER_WORK_CEILING (the first sizing stage alone can), SHARD_PLAN is rebalanced by cell before the brief, or SHARDS grows by one when no rebalance fits; neither moves a count or a seed, and no cell falls back for it",
+      "merge": "every extension is fitted and merged before SIZED_REPLICATES is set from the pilot; the sizing is then fixed before the primary or the property phase starts, no pilot row is read after a declared row is, and the property stream is never a pilot's"
+    },
+    "fit_allowances": {
+      "in_sample": 0.025,
+      "misspecified_refit": 0.04,
+      "cross_fit": 0.025
+    },
+    "planned_centre_ses": {
+      "A15": 0.004,
+      "A31": 0.004,
+      "A63": 0.004,
+      "A31m": 0.004,
+      "B15": 0.006,
+      "B31": 0.006,
+      "B63": 0.006,
+      "S3": 0.006,
+      "U": 0.006,
+      "P": 0.006
+    },
+    "extension_se_tolerance": 1.25,
+    "r_cap": 60000,
+    "one_runner_work_ceiling": 90.0,
+    "shards": 2,
+    "shard_plan": {
+      "A63": 1,
+      "B63": 1,
+      "U": 1,
+      "R0": 1,
+      "A15": 2,
+      "A31": 2,
+      "A31m": 2,
+      "B15": 2,
+      "B31": 2,
+      "S3": 2,
+      "P": 2,
+      "UW": 2
+    },
+    "power_fallback_passes": {},
+    "stated_family_false_red": null,
+    "power_fallback_floor": 0.5,
+    "g0_reporting_only": {},
+    "pilot_files": {
+      "pilot-centres.csv": "22a75d1ab4cff7f796771fc1562ca4ecf151ee17fa0199e560d95750e10798fd",
+      "pilot-levers.csv": "54de7f4037165ef76183a8bdc575aa86bd3700407d2ab7ecedfacaf6364b077c",
+      "pilot-oracle-moments.csv": "845532fa4f33c6d123e7ff6704a18951f5b0c1aacad3077a36e13f882eb00c22",
+      "pilot-oracle.csv": "012d0f18617e97510750f1a7ffba70b30f281ba1a381ff729d2ae09954930744",
+      "pilot-plan.csv": "c305af5eb7c4884950c4f4c132585b74a8366cdc150c055b29b930a366de3ccf",
+      "pilot-rows.csv.gz": "1281b4c8db9e44198cd4d3ea85a0e81352dd23b42194a39242c67a797b6720cc",
+      "pilot-run.json": "a9ff9ba0530dcc24ce6592f886c8ed84d87ce978eb479225ce329dbdf2920e3f",
+      "pilot-sizing.csv": "ad72f7de5fcc30372fbdfa972e32e356d9e271e72db4cfc778eeb9a5c3602dc3",
+      "pilot-summary.csv": "a4da821028d99835f07a21e23ef935de682f9f511c441662c39940a9a99e00ec",
+      "pilot-timing.csv": "c0d59bf76895aade274eab978be3e72900648fc96cc3c9acedd2c3d8cae40c29",
+      "pilot-withheld.csv": "b3e0cf01666625c0bae8b5faf21c8ba5926f5cecf056dfe215bacde4a2e34777"
+    },
+    "primary_replicates": 1000,
+    "budget_cpu_hours": 62.0,
+    "red_reading": {
+      "g0": "a red G0 row is a finite-sample red only when the 99% interval of its SE ratio meets [oracle (1 - a), oracle (1 + a)], with oracle the layout and type's oracle ratio and a its arm class's declared fit allowance, the upper end of its exact coverage interval is at or above 0.95, and the diagnosis finds no defect; it then goes to reporting with an owner row in the roadmap's Red-cell owners table",
+      "power_fallback": "a red G0 row of a cell the pilot routed to power_fallback (pilot-sizing.csv) that is a finite-sample red by the g0 clause (its SE-ratio interval meets [oracle (1 - a), oracle (1 + a)], its exact coverage interval's upper end is at or above 0.95, and its diagnosis finds no defect) is a power-shortfall red: it goes to reporting with its designed predictive pass stated and is not a defect suspect; an interval wholly above or below that band stays a defect suspect, and the df_floor clause reads the row as it reads any other",
+      "reporting_only": "a reporting-only positive (G0_REPORTING_ONLY) is red, and a defect suspect, when its SE-ratio interval lies wholly outside [oracle (1 - a), oracle (1 + a)] or wholly outside [0.93, 1.07] (g0_defect), or when G1 or G2 fails; an interval that is not inside the band but meets both is reported with its designed pass, and the df_floor clause reads the row's intervals as it reads any other",
+      "df_floor": "a red df-15 row that is a calibration failure (its SE-ratio interval wholly below 0.93, or wholly below the reference's lower 99% bound oracle (1 - a) - 2.576 se_oracle, or the lower end of its exact coverage interval below 0.90), with green df-31 and df-63 rows of the same arm, sets REPLICATE_DF_FLOOR to 31, a declared outcome with no rerun; no green row, and no red df-15 row that is not a calibration failure, moves the floor",
+      "refit": "a red (R) arm with green (L) arms on the same cell, and no defect found, withdraws that type's (R) row and keeps the route experimental for it",
+      "refit_misspecified": "a red (R) arm on A31m, which has no (L) positive, with green (L) arms on A31 (the same layout under the correct outcome) and no defect found, withdraws that type's (R) row under a misspecified outcome and keeps the route experimental for it there",
+      "control": "a red control, or any other red row, is a defect suspect",
+      "fixed": "no margin, sample size, replicate count, law, lever, learner, fold count, seed, allowance or reference moves after a verdict is seen"
+    },
+    "reference": "none at this declaration: the R survey 4.5 comparator of the variance arithmetic is a later, non-blocking X2 PR, which declares it pending with its runner",
+    "property_failure_bound": 0.01,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.25,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "tests/studies/replicate_weight_tmle.py": "d84415ca3b37dbcdb6a780e72906a4f3104e0a660dce20995e5ba6e6bdc51ccc",
+    "tests/studies/replicate_weight_tmle_properties.py": "eb9f038938c01f87124dffc89a9241eac73db47f86eecd7a1930eadee95aecf7",
+    "tests/studies/replicate_weight_laws.py": "31886264a7a050ab81a8264418edee455e148e3626f03d140ba60c0e9eac6ab3",
+    "tests/studies/replicate_weight_designs.py": "904a11bc6161bfb5ee5eaa4bf98d06430a00eaa38aeaf67f5af4f4c5230e5f16",
+    "tests/studies/point_study_helpers.py": "f374431920b1cc358a99413d5738174e000a46ded1c1d8b183cb282fadeddbbd",
+    "src/cleverly/data/replicates.py": "dc36371195fad5c744bf3c848b99e5bd2235b0c8f2389a9253bcbc76051f3c83",
+    "src/cleverly/inference/replicate.py": "e79e121e08c07601af00fa34909b7dbfca61f942dbb7429797cd90eb2669b465",
+    "src/cleverly/inference/cluster.py": "2b2257fc1941ca4a4827a71abbe8d2db8bd9bca9e92ce2c5b19cb4b434dbd26f",
+    "src/cleverly/inference/multiplier.py": "d637da30c938a63c01874f82744796f4fb3c19ccb771fa8a78a215804aa33fe3",
+    "src/cleverly/estimators/tmle.py": "58ce7de42c95bb665921a3cd1de531ff6283295d06a473c156305f29f8f51737",
+    "tests/studies/evidence/inference.py": "a7218e074c494502f360a31e68a0f64f0f447fd6f70967a559270b177b2df18d",
+    "tests/studies/evidence/properties.py": "0983217d38df582900a498db61afd9f6c63a2758ed190abf415c0c91d95fc3ab",
+    "tests/studies/evidence/property_verdicts.py": "63b518d7ce679a9c11159b428eef036c277e6733ac341f1590ec76ba5cf2b376",
+    "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
+  },
+  "reference_sha256": {},
+  "sha256": {
+    "replicates.parquet": "508a066cfa43bc0a7992ed72adc130b1226e1bd24c0b084aab1347e07172fb74",
+    "summary.csv": "ab5ed0431a3535e50247f5000838b923efcf5154fc46b53b9953fc2379dcfffe",
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
+    "performance-tests.csv": "0b87b8eceff9cfced984aa7b7f3a8381b36fb76679662b4453bd162a2cfaea2b",
+    "property-replicates.parquet": "9a62d35f8672cb526f128cff4b9ba5e164b12f4dcf4dd82a97c5cba9197a8926",
+    "properties.csv": "ae158b055f16ab36c54bdb9d399498d162cc58299756a31379328c1a79b16e42"
+  }
+}

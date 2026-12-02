@@ -132,7 +132,8 @@ No bootstrap interval of `ContinuousSurvivalTMLE` reads `supported`
 BCa intervals rest on the bootstrap delta method for a Hadamard-differentiable map, whose
 conditions are not yet read first-hand. This study measures the interval on one law and leaves the
 label to that reading. The cross-fitted fit is measured by the reported record
-`continuous-survival-bootstrap-cross-fitted`, which has not finished running. No theorem covers it.
+[`continuous-survival-bootstrap-cross-fitted`](continuous-survival-bootstrap-cross-fitted.md),
+which gates nothing. No theorem covers it.
 
 ## Red-cell route
 
@@ -195,7 +196,7 @@ from the committed results and checked at the precision printed.
 | limit | what it means for use |
 | --- | --- |
 | one law | the base law at n = 1,000, two causes and a binary treatment |
-| in-sample fits only | the default cross-fitted fit is a separate, reported record |
+| in-sample fits only | the default cross-fitted fit is a [separate, reported record](continuous-survival-bootstrap-cross-fitted.md) |
 | 500 refits per fit | fewer refits add Monte Carlo noise to each interval's limits |
 | the label stays experimental | the bootstrap delta method's conditions are not yet read first-hand |
 | the studentized band | no study measures it |

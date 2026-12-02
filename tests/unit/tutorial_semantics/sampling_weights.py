@@ -269,11 +269,13 @@ def check_refits(namespace: dict[str, Any]) -> None:
     for test in tests.values():
         assert test.passed is None
         assert test.original == pytest.approx(weighted.psi)
-    # The reading's reasons the verdicts are withheld: no study covers the noise column, and the
-    # studies of the other two do not cover an in-sample fit with these learners.
+    # The reading's reasons the verdicts are withheld: no study covers the noise column, the
+    # subset check is a reading on every point fit, and the placebo's study does not cover an
+    # in-sample fit with these learners.
     assert tests["random_common_cause"].evidence == "No study covers this test."
-    for name in ("placebo", "subset"):
-        assert "no out-of-fold predictions" in tests[name].evidence, tests[name].evidence
+    assert tests["subset"].evidence.startswith("This check is a reading here")
+    placebo = tests["placebo"].evidence
+    assert "no out-of-fold predictions" in placebo, placebo
     assert abs(float(np.mean(tests["placebo"].values))) < 3 * weighted.std_error
     # "the noise column does not move it"
     noise = tests["random_common_cause"]

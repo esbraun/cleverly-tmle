@@ -460,7 +460,10 @@ class TestEveryEstimateCarriesItsReference:
             # An LTMLE fit needs 20 clusters for an interval, so its kinds read 22 clusters.
         clusters = 22 if kind.startswith("LTMLE") else 12
         result = SWEEP[kind](clusters)
-        assert result.inference_status == "influence_curve"
+        # An estimate no study measured below 40 clusters shows its interval under the
+        # unmeasured label (X54 (l)); the reference is the same.
+        assert result.inference_status in ("influence_curve", "unmeasured_estimand_plugin")
+        assert all(estimate.supplies_inference for estimate in result.estimates.values())
         assert result.estimates
         assert set(reference_dfs(result).values()) == {clusters - 2}, reference_dfs(result)
         report = getattr(result, "cv_targeting", None)
@@ -764,7 +767,7 @@ class TestTheLongitudinalDerivedEstimates:
         ],
     )
     def test_the_in_sample_longitudinal_floor(self, clusters: int, status: str) -> None:
-        # The family floor holds on its measured design alone (MEASURED_LONGITUDINAL_DESIGNS).
+        # The family floor holds on its measured design alone (IN_SAMPLE_LTMLE_DESIGN, CROSS_FITTED_LTMLE_DESIGN).
         result = fit_one_node(clusters)
         assert result.inference_status == status
         assert set(reference_dfs(result).values()) == {clusters - 2}
@@ -888,6 +891,9 @@ ALLOWED = {
     "longitudinal/gformula.py": "an inverse-CDF draw of a Gaussian covariate, not an interval",
     "sensitivity/simulated_confounding.py": "a latent perturbation threshold",
     "longitudinal/_memory_guard.py": "a measured worker-share ratio that happens to read 1.96",
+    "validation/_learner_assessment.py": (
+        "the drift flag's power at a stated drift, a normal tail probability, not an interval"
+    ),
     "exposure_ranking.py": (
         "the step-down max-T statistic, the normal quantile of each row's own p-value, which "
         "refuses a row on a t reference"

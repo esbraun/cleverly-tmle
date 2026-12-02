@@ -392,16 +392,16 @@ def _check_refutation(namespace: dict[str, Any]) -> None:
     tests = {test.name: test for test in refutation.tests}
     assert set(tests) == {"placebo", "subset", "random_common_cause"}
     for test in tests.values():
-        # "No check prints a verdict": no registry row covers a boosted fit with missing outcomes.
+        # "No check prints a verdict": no registry row covers a fit with missing outcomes.
         assert test.passed is None and test.rung == "L0"
         assert len(test.values) == 20 and test.original == pytest.approx(original)
     assert refutation.passed is None
     report = " ".join(refutation.summary(detail="full").section(vocabulary.SECTION_COMPARED).lines)
-    # The full summary names the nearest registered row, a TMLE row with GLM nuisances, and the
-    # learner on which this fit differs.  Nonzero witness: the first registered row is a
+    # The full summary names the nearest registered row, a TMLE row that recorded every outcome,
+    # and the axis on which this fit differs.  Nonzero witness: the first registered row is a
     # longitudinal one.
     assert "The nearest fits studied: method TMLE," in report and "LTMLE" not in report
-    assert "Where this fit differs, it has a learner outside those studied" in report
+    assert "Where this fit differs, it has missing or censored data" in report
     # "The verdict column reads descriptive".
     assert set(refutation.to_frame()["verdict"]) == {"descriptive"}
     # The placebo reading: "+0.0009203 ... spread 0.006121 ... t +0.6724 (p = 0.509) ... 0.9123".

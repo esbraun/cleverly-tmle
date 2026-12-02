@@ -540,7 +540,7 @@ class TestTheClusteredProjection:
 
     @pytest.mark.parametrize(
         ("clusters", "status", "df"),
-        [(5, "few_cluster_plugin", 3), (20, "influence_curve", 18)],
+        [(5, "few_cluster_plugin", 3), (20, "unmeasured_estimand_plugin", 18)],
     )
     def test_a_few_cluster_heterogeneity_test_reads_the_hotelling_reference(
         self, clusters: int, status: str, df: int

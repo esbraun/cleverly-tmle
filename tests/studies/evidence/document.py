@@ -1134,6 +1134,44 @@ def measured(row: Any) -> str:
             f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
             f"SE ratio {render(float(row.se_ratio))}"
         )
+    if family == "submodel_witness":
+        # X5: a two-arm coverage witness, each arm read on its coverage interval.
+        return f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}"
+    if family in {"learner_ladder", "learner_drift", "learner_drift_tuning"}:
+        # ``learner-assessment-point`` (X130): a reading's mean beside the share of data sets
+        # that reject (the ladder) or lie beyond tau (drift), with its 99% interval.  A base
+        # fit prints its bias and coverage; the tuning rows' rule reads both cells together.
+        cell = str(row.cell)
+        if cell.endswith("__base"):
+            return (
+                f"bias {_interval(row.bias_ci_lower, row.bias_ci_upper)}, "
+                f"coverage {render(float(row.coverage))}"
+            )
+        if cell.endswith("__blind_spot"):
+            return f"stated on a share {render(float(row.mean_estimate))} of data sets"
+        if cell.endswith("__scaled_top"):
+            return f"mean rho {render(float(row.mean_estimate))}"
+        if family == "learner_drift_tuning":
+            return f"mean Delta(1/2) {render(float(row.mean_estimate))} SE"
+        share = "rejection rate" if family == "learner_ladder" else "share beyond 0.1"
+        mean = "mean rho" if family == "learner_ladder" else "mean Delta(1/2)"
+        return (
+            f"{share} {render(float(row.rejection_rate))}, 99% interval "
+            f"{_interval(row.rejection_ci_lower, row.rejection_ci_upper)}, "
+            f"{mean} {render(float(row.mean_estimate))}"
+        )
+    if family == "learner_slow_status":
+        # P-slow's direct simulation, reported with no verdict.
+        return (
+            f"bias {_interval(row.bias_ci_lower, row.bias_ci_upper)}, "
+            f"coverage {render(float(row.coverage))}, SE ratio {render(float(row.se_ratio))}"
+        )
+    if family == "calibration_reading":
+        # X5: a calibration row at a second size, reported with no verdict.
+        return (
+            f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
+            f"SE ratio {_interval(row.se_ratio_ci_lower, row.se_ratio_ci_upper)}"
+        )
     return f"SE ratio {_interval(row.se_ratio_ci_lower, row.se_ratio_ci_upper)}"
 
 
@@ -1246,6 +1284,12 @@ _BIAS_GATED = frozenset(
         "sample_misspecified",
         "tilt_misspecified",
         "both_misspecified",
+        # X7: the complete-case, unweighted and misweighted arms of the two-phase and
+        # case-control studies, each a control read against the full-data truth.
+        "design_bias",
+        # X5: the mediation robustness cells, gated and read, on the bias of each effect.
+        "mediation_robustness",
+        "mediation_robustness_reading",
     }
 )
 

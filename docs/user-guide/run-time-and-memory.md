@@ -52,6 +52,8 @@ row labelled by its candidate ([rank candidate exposures](rank-exposures.md)).
 `result.diagnostics.planned_refits(...)`, called with the arguments you would pass to `refute()`,
 counts the refits a refutation would make ([count the
 refits](refutation.md#count-the-refits-before-a-long-test)).
+`result.diagnostics.learners(plan_only=True)` counts the refits of the learner checks the same
+way ([choosing and checking learners](methods-learners.md#choosing-and-checking-learners)).
 
 ## Fit less
 
@@ -153,3 +155,7 @@ Two kinds of run repeat a full fit many times and can save each one as it finish
 
 A refutation run over a ranking of candidate exposures saves each candidate's draws in its own
 subfolder of the checkpoint folder.
+
+The learner checks of `result.diagnostics.learners()` take no checkpoint. The subsample
+ladder (a tuple `subset_fraction`: 120 refits per rung, so 240 from 800 units) cannot resume yet: it has no
+checkpoint until roadmap item X130 (A2).

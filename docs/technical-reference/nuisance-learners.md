@@ -20,15 +20,24 @@ a Super Learner's cross-validation. The cluster codes reach only a `fit` that na
 (`fit_learner`, `supports_sample_weight` and `accepts_groups` in
 `src/cleverly/learners/_fitting.py`).
 
-The classifier ratio route stacks each unit's observed and policy rows, and its inner folds must
-keep a unit's copies together. Every Super Learner fit records whether it received codes
-(`SuperLearner.grouped_`). After each fit the route warns when a fitted Super Learner inside the
-classifier received none, as behind a wrapper whose `fit` takes `*args, **kwargs`. It also warns
-for a classifier, or a candidate of a Super Learner's own library, that cross-validates
-internally and whose `fit` takes no `groups`, such as a bare `LogisticRegressionCV`. The estimate
-is still defined, but those folds score candidates on rows correlated with their training rows
-(`_warn_ungrouped_ensemble` and `_warn_ungrouped_cv` in `src/cleverly/learners/density_ratio.py`;
-tests in `tests/unit/test_ratio_dose_candidates.py`).
+A fit that splits by cluster, and the classifier ratio route, which stacks each unit's observed
+and policy rows, pass unit or cluster codes to every learner whose `fit` names `groups`. A learner
+that resamples internally without them splits a cluster across its inner folds. That learner has a
+`cv` parameter, is a grid or randomized search, holds out an early-stopping split, or is a Super
+Learner. The fit then warns with `UngroupedResamplingWarning`, naming the learner and where it sits.
+The walk enters pipelines, a Super Learner's library, and the learner-valued parameters of any
+wrapper. A wrapper whose `fit` names `groups` is trusted, and a Super Learner
+withholds the codes from a candidate whose `fit` does not name them.
+
+The warning also fires for an object with no `get_params`, whose contents cannot be read, and after
+the fit for a Super Learner that a `*args, **kwargs` wrapper fitted without the codes
+(`SuperLearner.grouped_`). The outer folds stay grouped, so the estimate and its interval keep
+their splitting. What degrades is the learner's own tuning: its folds score candidates on rows
+correlated with their training rows. `RidgeCV`, `LassoCV` and `LogisticRegressionCV` warn in a
+clustered fit, and a grouped `cv` does not help, because their `fit` cannot receive the codes. Use
+a fixed penalty or the library's `SuperLearner` (`ungrouped_resamplers` and `fit_learner` in
+`src/cleverly/learners/_fitting.py`; tests in `tests/unit/test_ungrouped_resampling.py` and
+`tests/unit/test_ratio_dose_candidates.py`). The package default library is not read.
 
 When an estimator carries a seed, every `random_state` of the learner that is `None`, at any depth
 of `get_params(deep=True)`, takes that seed on a clone, and an explicit seed is kept
@@ -297,7 +306,7 @@ in bytes.
 
 The option is refused (`MethodConfigurationError`, reason `IMPLEMENTATION_GAP`) where the fit
 cannot yet keep its learners: `CTMLE`, whose collaborative search fits on selection splits of
-its own; the continuous-time survival engine; and `rank_exposures`. The
+its own; the continuous-time survival engine; a mediation fit; and `rank_exposures`. The
 [scope and refusals](scope-and-refusals.md) page lists the texts.
 
 ## The checks that exist
@@ -330,11 +339,67 @@ its own; the continuous-time survival engine; and `rank_exposures`. The
 calibration and Super Learner weights of one fit's nuisances. It describes that fit and makes no
 repeated-sampling claim.
 
+## Checks of one fit's learners
+
+The user brings the nuisance learners and owns their validation. The package keeps no list of
+certified or failed learners, and a support label never reads the learner beyond the family rules
+below. `result.diagnostics.learners()` (`src/cleverly/validation/_learner_assessment.py`) is the
+tool for that validation on a point-treatment `TMLE`, `CTMLE` or `DRTMLE` fit of an arm-coded treatment; a continuous dose waits for Part B of X130. A fit of another method is refused with its TMLE
+counterpart named, and the families that X130's later parts cover (longitudinal, augmented
+trials, effect modification, continuous-time survival and longitudinal, dose response and
+mediation) are refused as an implementation gap. Each check reads the learners through
+their effect on the estimate, in units of the fit's standard error, and states what it cannot
+show. None returns a verdict that a learner is adequate.
+
+The registered [learner-assessment study](method-evidence/learner-assessment-point.md) confirms,
+on one law at $n = 1000$, that the drift and the subsample ladder compute what they claim. The
+ladder rejected at the 0.7 rung on 40% and 46% of data sets from two pipelines known to work, so
+its rejection is not a test at its nominal size, and no check gives a verdict on a learner.
+
+| check | measures | flag rule | blind to |
+| --- | --- | --- | --- |
+| `calibration` | the calibration slope of each out-of-fold nuisance, with one intercept per fold | a Bonferroni interval over the tested models that lies above 0 and excludes 1, or lies wholly below 0 | a calibrated learner that is the wrong function of the covariates, or too slow |
+| `overfit_gap` | one refit with the other evaluation (in sample if the fit is cross-fitted, and the reverse): the estimate gap and each nuisance's in-sample to out-of-fold risk ratio | none; descriptive | bias of the cross-fitted estimate |
+| `drift` | $\Delta(f)$, the mean change of the estimate when every learner trains on a random share $f \in \{1/2, 1/4\}$ of its training rows, on the fit's own folds and seeds. Draws start at 5 per share and stop at a 95% half-width of 0.05 SE or 40 draws | none; a reading: $\Delta(1/2)$ and $\Delta(1/4)$ with their 95% intervals, and the extrapolation | a learner that converges to the wrong function |
+| `swaps` | the shift and SE ratio of each alternative learner set over 3 seeds, against the fit's own set at the same seeds | none; descriptive | which learner is right |
+| `subsample` | the `subset` refutation at fraction 0.7 and a small fraction $b/n$, $b = \max(200, \lceil n^{2/3} \rceil)$ when $4b \le n$, 120 draws each | none: a ladder is a reading, because the scatter ratio varies across data sets enough that a valid pipeline is often rejected; each rung's ratio, interval and p-value are printed | bias |
+
+Under a power-law remainder $R(m) \propto m^{-b}$ with $b \le 1$, the vanishing part of the
+remainder at $n$ is at least $\Delta(1/2)$, so a $\Delta(1/2)$ interval wholly beyond 0.1 SE
+suggests that part is at least 0.1 SE. The check gives no verdict. The interval is conditional on
+the data and folds, so it reads this data set's drift, whose sign can differ from the trend across
+data sets, and a fit whose SE is too small moves it beyond 0.1 SE more readily. The reading also
+prints the extrapolation $\Delta(1/2)/(\sqrt{2}-1)$, the remainder at the rate $n^{-1/2}$.
+Clustered fits subsample clusters.
+
+The drift was planned as a flag at $\tau = 0.1$ SE, with its rates to be fixed by the X130 study on
+a slow pipeline and an adequate one. At every declared setting of the slow pipeline, the flag
+fired on 61% to 75% of 200 data sets, short of the 87% the plan required, and up to a third of
+the flags were on the side opposite to the trend. No flag rate could be stated, so the check ships
+as a reading. The X130 study records how $\Delta(1/2)$ spreads on the slow
+and adequate pipelines. A learned plasmode, which would refit the pipeline on draws from a law
+learned from the data, was withdrawn from this part: a pilot showed it reading a misspecified
+pipeline as adequate on a binary-outcome law, and X130 plans its redesign.
+
 ## What the checks do not establish
 
-The unit tests above establish that each learner computes what its construction states. The
-studies measure estimators on their own laws with their own learners. Neither kind certifies a
-learner on a user's law.
+The library validates estimators, not nuisance learners. The analyst brings the nuisance learners,
+owns their validation, and checks them with the library's tools: the [nuisance model
+quality](validation-methods.md#nuisance-model-quality) report, the generated-outcome and plasmode
+refutations, and `CoverageStudy` on a law like the data. The unit tests above establish that each
+learner the library ships computes what its construction states. The studies measure estimators on
+their own laws with their own learners, and a learner failure one of them measured is stated beside
+the method as information. Neither kind certifies a learner on a user's law, because the rate
+condition below depends on the learner, the law and the sample size together ([support labels do not
+track nuisance
+learners](../architecture-invariants.md#support-labels-do-not-track-nuisance-learners)).
+
+A learner read in the support code takes one of three forms, none of them a certificate. It is a
+condition of the estimator's theorem (the Donsker class of an in-sample fit, read from the class or
+a declared marker; the parametric score a stacked variance needs, as on the `G29` parametric
+g-formula rows), a regime that no rate theorem covers (the few-cluster tier), or a part of the
+estimator itself (the binned density and its bins, the classifier ratio, a joint learner path). The
+paragraphs below state each one.
 
 No check shows that a learner meets the rate an influence-curve interval needs: that the product
 of the $L_2(P_0)$ errors of the outcome regression and the treatment mechanism is $o_P(n^{-1/2})$.
@@ -367,13 +432,20 @@ reads whether the class is `donsker` (`donsker()`), and the stacked-score sites 
 it is `parametric` (`learner_family`): the cluster jackknife, `AdaptiveIPTW` and the `G29` rows,
 whose interval comes from finite-dimensional estimating equations.
 
+A `supported` label therefore states that a row covers the fit's configuration, not that its
+learners meet the rate condition. The reason of a supported interval read from a support row says
+so, and names `result.assess()` as the check (`RATE_CONDITION_SENTENCE` in
+`src/cleverly/_support.py`). A supported point estimate, which has no interval, carries the row
+sentence alone. The survival, dose-response, effect-curve and exposure-ranking labels write their
+own reasons, without the sentence.
+
 The support label applies the Donsker condition to every in-sample fit, on every dependence tier
-(X129, B2). A point or longitudinal key whose splitting is in sample, and one of whose learners
-does not read `donsker`, carries the soft qualifier `in_sample_adaptive`. The fit keeps its row,
-its point estimate keeps the row's label, and each interval kind reads experimental with its
-interval shown. The reason names the remedy: cross-fit, which on a point fit with a continuous
-outcome also needs `q_bounds`, or declare `cleverly_learner_family = "donsker"` on a class the
-analyst has shown to be Donsker.
+(X129, B2). A point or longitudinal key whose splitting is in sample, and one of whose learners does
+not read `donsker`, carries the soft qualifier `in_sample_adaptive`. The fit keeps its row, and
+every estimate that shows an interval reads experimental with the interval shown; only an estimate
+whose interval is withheld (kind `point`) keeps the row's label. The reason names the remedy:
+cross-fit, which on a point fit with a continuous outcome also needs `q_bounds`, or declare
+`cleverly_learner_family = "donsker"` on a class the analyst has shown to be Donsker.
 
 The learners read are the outcome and treatment learners, the missingness and intermediate
 learners a fit uses, and the reduced regressions of a `DRTMLE` or `AdaptiveIPTW` fit, an unset one

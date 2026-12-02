@@ -40,6 +40,7 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("cleverly.estimators.ep", "refit"): _CHECK,
     ("cleverly.estimators.tmle", "tmle"): _ESTIMATOR,
     ("cleverly.exposure_ranking", "rank_exposures"): "a ranking, which refuses keep_learners",
+    ("cleverly.study", "_estimate_mediation"): "a mediation fit, which refuses keep_learners",
     ("cleverly.interventions.fitted", "fit_policy"): "a FittedPolicy, part of the intervention",
     ("cleverly.learners.library", "fit"): _INSIDE,
     ("cleverly.learners.screeners", "build"): _SCREEN,

@@ -25,6 +25,7 @@ MAP_ROWS: dict[str, str] = {
     "Counterfactual means; ATE; risk and odds ratios; multi-arm contrasts": "What would the average outcome be if everyone got each option (each arm), and how do the options compare?",
     "ATT and ATC": "What was the effect among the people who got the treatment, or among those who did not?",
     "Known treatment mechanism": "The chance of treatment was set by design, as in a randomized trial. Can the analysis use it?",
+    "Two-phase and case-control samples": "Only a sample chosen by design was fully measured: a subsample of a cohort, or cases and controls drawn separately",
     "Natural-course mean, PAR, and PAF": "How much of the outcome would go away if no one were exposed?",
     "Missing outcomes and controlled direct effects": "Some outcomes are missing, or you want the effect with a later variable held at one value (a controlled direct effect)",
     "Deterministic and dynamic regimes": 'What if everyone followed a rule, such as "treat when the score is above 5"?',
@@ -61,10 +62,12 @@ MAP_ROWS: dict[str, str] = {
     "Adaptive-propensity IPTW": "Can I estimate with treatment weights alone (IPTW), with no outcome model?",
     "Adaptive TMLE for a trial with external data": "Can outside rows, such as a registry, sharpen a small trial's estimate, correcting for how they differ?",
     "Smoothed dose-response curve": "How does the average outcome change across a range of doses?",
+    "Static interventional and natural mediation effects": "How much of the effect runs through a later variable (a mediator), and how much does not?",
     "Cross-fitting and CV-TMLE": "How are the models trained out of fold, and when are the folds reused?",
     "Nuisance learners": "How do I use my own scikit-learn models?",
     "Targeting and fitting options": "How does the correction step stop, and which other fitting options exist?",
     "Inference, diagnostics, and sensitivity": "How are intervals, bands, diagnostics and sensitivity analyses computed?",
+    "Survey replicate-weight variances": "My survey publishes replicate weight columns. Can the interval use them?",
 }
 
 

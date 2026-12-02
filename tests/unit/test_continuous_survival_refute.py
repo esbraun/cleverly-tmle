@@ -599,7 +599,7 @@ def _placebo_row(fit: Any, share: tuple[float, float]) -> VerdictEvidence:
             estimand_kinds=frozenset({fit.estimand_kind}),
             outcome_families=frozenset({fit.outcome_family}),
             treatment_kinds=frozenset({fit.treatment_kind}),
-            learners=frozenset(fit.learners),
+            in_sample_adaptive=False,
             cross_fitting=frozenset({fit.cross_fitting}),
             inference=frozenset({fit.inference}),
             known_mechanism=frozenset({False}),
@@ -860,3 +860,21 @@ def test_t12_the_free_function_and_the_plot_read_the_curve() -> None:
     pd.testing.assert_frame_equal(frame, curve.to_frame())
     figure = plotting.sensitivity(curve)
     assert len(figure.axes) == 2
+
+
+def test_t10_a_covering_row_keeps_the_subset_verdict(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The continuous-time survival path is the one place a subset test still prints a pass or
+    # fail (X130 plan 2.2): the point and longitudinal rows were withdrawn, this one was not.
+    from dataclasses import replace
+
+    result = _in_sample()
+    fit = continuous_survival_configuration(result, RD)
+    share = float(fit.event_share)
+    row = _placebo_row(fit, (share - 0.01, share + 0.01))
+    subset = replace(
+        row, instrument="subset", rule="rho", scope=replace(row.scope, placebo_draws=None)
+    )
+    monkeypatch.setattr(interpretation, "VERDICT_EVIDENCE", (subset,))
+    report = refute(_fresh(result), estimand=RD, tests=("subset",), n_replicates=3)
+    assert report["subset"].passed is not None
+    assert report["subset"].withheld == ""

@@ -1,0 +1,28 @@
+=== learned-regimen-ltmle-three-node-adaptive declared run
+command: /home/user/cleverly-tmle/.venv/bin/python /home/user/cleverly-tmle/tests/canonical/learned_regimen_ltmle_three_node_adaptive/regenerate.py --output /root/b2arun-1 --jobs 4
+commit: 13038353caf633a47216b0e0e72f1421c230369d; upstream 13038353caf633a47216b0e0e72f1421c230369d
+clean tree: True
+cleverly 0.2.9 from /home/user/cleverly-tmle/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.5; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 117, sha256 817b1aabfa101f5866a8712ffda079243b52e42d729e1dec72d2254f3e4fd654
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-11-30T11:42:46+00:00
+note: warning: python is 3.13.14, not the declared 3.13.7
+note: warning: numpy is 2.5.5, not the declared 2.4.6
+note: warning: scipy is 1.18.1, not the declared 1.18.0
+note: warning: pandas is 3.1.1, not the declared 3.0.5
+note: warning: scikit_learn is 1.9.1, not the declared 1.9.0
+note: warning: joblib is 1.6.0, not the declared 1.5.3
+finished: 2026-11-30T14:20:52+00:00
+wall seconds: 9486.5
+exit code: 0
+sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
+sha256 harness.csv.gz: 30c599e6d1660d1b2c085de1812ed43c57bc92e6691a5cac4225c81889f6702c
+sha256 manifest.json: eb4318fcafc0c096f124cb6c5bf8cbaf464d12aa0f9c70fb5a5495733832f799
+sha256 performance-tests.csv: eb0c8b8625a6fd6f7a1b57e813860df0d0628f62a7dc1a43768f70bcf4177e5e
+sha256 properties.csv: 89f41a72742077e0894c919a87f9769e6f67a6b980ce25e67f9c80086f803df6
+sha256 property-replicates.parquet: 8e2b091807e8afe24c7456813816c4fa9a70321426f52c3c3a0dfc51e6c6fe8f
+sha256 replicates.parquet: 47a46af6f5004e0bc5a9adcbb5171ac3fbca66cca91202627f75cb028ead4f70
+sha256 summary.csv: 74bf572e1db07acb2bed808ff7d49008692a89d0071358f589a2c95ac58b83e9
+

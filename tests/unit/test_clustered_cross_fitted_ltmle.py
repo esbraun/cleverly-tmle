@@ -39,6 +39,7 @@ from cleverly._inference_status import (
     FEW_CLUSTER_THRESHOLD,
     NO_T_REFERENCE_BANDS,
     STATUS_RECORDS,
+    UNMEASURED_ESTIMAND_STATUS,
 )
 from cleverly._support import Support
 from cleverly.datasets import make_longitudinal_competing
@@ -503,6 +504,10 @@ def _msm(clusters: int, **settings: Any) -> Any:
     )
 
 
+#: The kinds whose every estimate no floor study measured below 40 clusters.
+_UNMEASURED_KINDS = frozenset(
+    {"end of study, categorical", "survival", "competing risks", "msm_regimen"}
+)
 KINDS = {
     "end of study, static and dynamic": _end_of_study,
     "end of study, categorical": _categorical,
@@ -568,7 +573,12 @@ class TestEveryTargetKind:
             result = KINDS[kind](clusters)
         assert result.folds.origin.scheme == "grouped"
         assert_whole_clusters(result.folds, result.data.cluster)
-        assert result.inference_status == "influence_curve"
+        # Below 40 clusters a design no floor study measured reads 40 under the unmeasured
+        # label on every estimate, which the fit then reports; the measured designs keep theirs.
+        unmeasured = clusters < FEW_CLUSTER_THRESHOLD and kind in _UNMEASURED_KINDS
+        assert result.inference_status == (
+            UNMEASURED_ESTIMAND_STATUS if unmeasured else "influence_curve"
+        )
         everything = {**result.estimates, **derived(result)}
         assert_cluster_summed(everything, result.data.cluster)
         count = positive_mass_clusters(result)

@@ -19,19 +19,22 @@ row's links say which.
 ## One treatment decision
 
 These rows take a `PointTreatment` design: one treatment, chosen once, and an outcome measured
-afterwards. The trend and learned-rule rows also apply to a treatment that repeats.
+afterwards. The mediation row takes a `MediatedTreatment` design, which also names the mediators.
+The trend and learned-rule rows also apply to a treatment that repeats.
 
 | question you ask | what to ask for | where to read |
 | --- | --- | --- |
 | What would the average outcome be if everyone got each option (each arm), and how do the options compare? | `CounterfactualMean`, `ATE`, `RiskRatio`, `OddsRatio`, and multi-arm contrasts | [estimands](estimands.md), "Arm-indexed questions"; [theory](../technical-reference/point-treatment-tmle.md#counterfactual-means-and-arm-contrasts) |
 | What was the effect among the people who got the treatment, or among those who did not? | `ATT`, `ATC` | [estimands](estimands.md), "Arm-indexed questions"; [theory](../technical-reference/point-treatment-tmle.md#conditional-population-effects) |
 | The chance of treatment was set by design, as in a randomized trial. Can the analysis use it? | declare `treatment_probabilities=` on the design | [describe the data](data-design.md), "Point treatment"; [theory](../technical-reference/point-treatment-tmle.md#known-treatment-mechanism) |
+| Only a sample chosen by design was fully measured: a subsample of a cohort, or cases and controls drawn separately | `phase_two=`, `phase_one=` and `sampling_probability=` on the design; `case_control=CaseControl(...)` | [describe the data](data-design.md), "Two-phase and case-control samples"; [theory](../technical-reference/point-treatment-tmle.md#two-phase-and-case-control-samples) |
 | How much of the outcome would go away if no one were exposed? | `NaturalCourseMean`, `PopulationAttributableRisk`, `PopulationAttributableFraction` | [estimands](estimands.md), "Arm-indexed questions"; [theory](../technical-reference/point-treatment-tmle.md#population-interventions) |
 | Some outcomes are missing, or you want the effect with a later variable held at one value (a controlled direct effect) | `missingness=` on the design; `ControlledDirectEffect` with `intermediate=` | [describe the data](data-design.md), "Missing outcomes and missing treatments"; [estimands](estimands.md), "Controlled direct effects"; [theory](../technical-reference/point-treatment-tmle.md#missing-outcomes-and-controlled-direct-effects) |
+| How much of the effect runs through a later variable (a mediator), and how much does not? | `InterventionalMediation` or `NaturalMediation` on a `MediatedTreatment` design | [direct and indirect effects](mediation.md); [evidence](../technical-reference/method-evidence/mediation-effects.md) |
 | What if everyone followed a rule, such as "treat when the score is above 5"? | `RegimeMean`, `RegimeContrast` with a plan: `Static` (treat everyone, or no one) or `Rule` | [estimands](estimands.md), "Known regimes"; [theory](../technical-reference/point-treatment-tmle.md#known-regimes) |
 | What if treatment were assigned at random with chances I choose? | `RegimeMean`, `RegimeContrast` with a `Stochastic` plan | [estimands](estimands.md), "Known regimes"; [theory](../technical-reference/point-treatment-tmle.md#known-regimes) |
 | How does the average outcome trend across options, or across plans over time, summarized by a line or curve? | `MSMProjection`, a marginal structural model (a line or curve across the options) | [estimands](estimands.md), "Marginal structural models"; [analyses over time](longitudinal.md), "Longitudinal MSM projections"; [theory](../technical-reference/msm-projections.md) |
-| How well would a treatment rule learned from these data work, and how does it compare with a fixed plan? | `LearnedRuleValue`, `OptimalRuleValue` (the best possible rule), `LearnedRuleContrast`, `OptimalRuleContrast`; for a rule learned over two treatment times, `LTMLE(regimens=LearnedRegimen())`, called directly | [estimands](estimands.md), "Learned treatment rules"; [analyses over time](longitudinal.md), "Declare a dynamic rule"; [theory](../technical-reference/point-treatment-tmle.md#learned-rules) |
+| How well would a treatment rule learned from these data work, and how does it compare with a fixed plan? | `LearnedRuleValue`, `OptimalRuleValue` (the best possible rule), `LearnedRuleContrast`, `OptimalRuleContrast`; for rules learned over two or more treatment times, `LTMLE(regimens=LearnedRegimen())`, called directly | [estimands](estimands.md), "Learned treatment rules"; [analyses over time](longitudinal.md), "Declare a dynamic rule"; [theory](../technical-reference/point-treatment-tmle.md#learned-rules) |
 
 ## Changing a dose or the odds of treatment
 
@@ -118,6 +121,7 @@ readmission, prevents it.
 | How are the models trained out of fold, and when are the folds reused? | `CrossFitting` | [methods and learners](methods-learners.md), "Two fold layers"; [theory](../technical-reference/cv-tmle.md) |
 | How does the correction step stop, and which other fitting options exist? | `Targeting`, `ModelSpec` | [settings reference](settings.md); [theory](../technical-reference/point-treatment-tmle.md#stopping-rules-step-bound-and-best-iterate) |
 | How are intervals, bands, diagnostics and sensitivity analyses computed? | `Inference`; `result.diagnostics`, `result.sensitivity` | [results](results-assessment.md), [checks](assessment.md) and [sensitivity](sensitivity.md); [theory](../technical-reference/inference.md) |
+| My survey publishes replicate weight columns. Can the interval use them? | `replicates=ReplicateDesign(...)`, `Inference(replicate_variance=)` | [study design](data-design.md#replicate-weight-designs); [theory](../technical-reference/replicate-weights.md) |
 | How long will a fit take, and how do I make it faster or fit in memory? | `planned_fits`, `n_jobs`, `set_thread_limit`, `max_memory_bytes`, `RefutationCheckpoint` | [run time and memory](run-time-and-memory.md) |
 | How far does the evidence for analyses over time reach, in number of treatment times? | studies cover three to five times; a fit no study covers is marked experimental | [analyses over time](longitudinal.md); [theory](../technical-reference/longitudinal-tmle.md) |
 
@@ -141,8 +145,8 @@ Do not switch to a similarly named estimand to get around a refusal unless it is
 
 ## What is not implemented
 
-Natural and interventional mediation effects, the part of an effect that runs through a later
-variable, are roadmap item [X5](../roadmap.md); controlled direct and separable effects ship.
+Mediation effects under a change in the odds of treatment, rather than a set treatment, are
+roadmap item [X5](../roadmap.md); the interventional and natural effects of a set treatment ship.
 Learning an estimate's weights directly, without a treatment model (the Riesz representer), is
 roadmap items R1 and R2; `effect.available_methods()` lists `riesz_tmle` as unavailable. Effects
 found from a causal graph alone, front-door adjustment, instrumental variables (a variable that

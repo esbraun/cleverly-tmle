@@ -792,6 +792,9 @@ def _t_rows() -> tuple[SupportRow, ...]:
             limits=[
                 "The study measures 30 clusters of 34 rows in 10 folds, with 20 degrees of "
                 "freedom.",
+                "One law at one count sets no floor: below 40 clusters the learned-rule value "
+                "reads unmeasured_estimand_plugin, so a fit at 30 clusters reads experimental "
+                "until the X54 learned-rule cells set its floor.",
                 equal_sizes,
             ],
         )
@@ -4308,6 +4311,99 @@ def _known_sample_weights_point_rows() -> tuple[SupportRow, ...]:
     )
 
 
+#: The (L) and (R) cells of ``replicate-weight-tmle`` (X2 S1) by splitting and type, as the
+#: property family ``replicate_variance`` names them. The bootstrap at 15 strata (A15, B15)
+#: passed too, but its design df is below :data:`REPLICATE_DF_FLOOR`, so the fit reads
+#: ``replicate_below_floor`` and no row covers it.
+_REPLICATE_CELLS: Final[Mapping[tuple[str, str, str], tuple[str, ...]]] = {
+    ("linearized", "in_sample", "BRR"): ("A15", "A31", "A63"),
+    ("linearized", "in_sample", "Fay"): ("A15", "A31", "A63"),
+    ("linearized", "in_sample", "JKn"): ("A15", "A31", "A63"),
+    ("linearized", "in_sample", "bootstrap"): ("A31", "A63"),
+    ("linearized", "stacked", "BRR"): ("B15", "B31", "B63"),
+    ("linearized", "stacked", "Fay"): ("B15", "B31", "B63"),
+    ("linearized", "stacked", "JKn"): ("B15", "B31", "B63", "S3"),
+    ("linearized", "stacked", "bootstrap"): ("B31", "B63", "S3", "U"),
+    ("linearized", "stacked", "JK1"): ("U",),
+    ("refit", "in_sample", "BRR"): ("A15", "A31", "A63", "A31m"),
+    ("refit", "in_sample", "Fay"): ("A15", "A31", "A63", "A31m"),
+    ("refit", "in_sample", "JKn"): ("A15", "A31", "A63", "A31m"),
+}
+
+#: The limit of every ``T59`` row.
+_REPLICATE_LIMIT = (
+    "One two-stage survey law (a continuous outcome, a binary treatment, PSUs of 20 rows, "
+    "two PSUs per stratum at 15, 31 and 63 strata, three per stratum at 10, and one "
+    "unstratified layout of 31 PSUs), the arm means and the ATE, with the outcome regression "
+    "fitted per arm. Every gated cell passed: the SE ratio's 99% interval lies inside "
+    "[0.93, 1.07] and the all-draw coverage's lower end above 0.90 at t on the design df, "
+    "over 5,600 to 12,000 draws a cell. The in-sample cells used correctly specified GLMs, "
+    "and the refit cells also an outcome regression that omits a confounder (A31m). Design "
+    "df below REPLICATE_DF_FLOOR (15), including the bootstrap at 15 strata, reads "
+    "replicate_below_floor and stays experimental. Binary outcomes, missing data, other "
+    "estimands and a cross-fitted refit rest on the exact-law tests alone. Every row has fixed "
+    "weights; a fit with weights_estimated=True reads experimental. No comparator: the R "
+    "survey 4.5 comparison of the variance arithmetic is pending."
+)
+
+#: The extra limit of the in-sample ``T59`` JKn rows: their cells have two PSUs per stratum.
+_REPLICATE_JKN_IN_SAMPLE_LIMIT = (
+    "In sample, JKn was measured only at two PSUs per stratum (A15, A31, A63, A31m), where it "
+    "rescales the half-sample arithmetic; JKn with three or more PSUs per stratum was measured "
+    "cross-fitted only (S3)."
+)
+
+# No ``T59`` row covers estimated weights (``weights_estimated=True``), which read
+# experimental through the nearest row's differing ``weighting`` axis. The study measured one
+# estimated weighting, post-stratification with every BRR replicate recalibrated (cell P), and
+# its control without recalibration read a paired SE ratio of 1.61. The support key records
+# only the flag, not which weighting made the weights or whether each replicate repeated it.
+# Rao (1994), Section 3, recomputes post-stratification and GREG calibration weights in every
+# replicate, and Judkins (1990), p. 224, asks that every stage of weighting be repeated in each
+# replicate. Neither gives a result for raking or for nonresponse-model weights, so a row keyed
+# on the flag would claim more than the sources and the study support.
+
+
+def _replicate_point_rows() -> tuple[SupportRow, ...]:
+    """Replicate-weight variances of point TMLE (X2 S1): ``T59``.
+
+    The rows key the configuration only: the splitting (``in_sample`` or ``stacked``), the
+    route (``replicate_variance``), the replicate type and the weighting. No row names a
+    learner class (X129). An in-sample (L) fit whose nuisances are not Donsker, and an (R) fit
+    whose nuisances are not all parametric, meet the package's own conditions and read
+    experimental there. The rows were added because every declared verdict of
+    ``replicate-weight-tmle`` passed: 3 of 3 primary tests and the 56 property rows of family
+    ``replicate_variance``, with no failed fit (``tests/canonical/replicate_weight_tmle``).
+    """
+    rows: list[SupportRow] = []
+    for (route, splitting, kind), cells in _REPLICATE_CELLS.items():
+        rows.append(
+            point_row(
+                f"T59.{route}_{splitting}_{kind.lower()}",
+                ["replicate-weight-tmle"],
+                families=("P1",),
+                outcome=CONTINUOUS if splitting == "in_sample" else BOUNDED,
+                weighting="fixed",
+                splitting=(splitting,),
+                dependence="replicate",
+                options={
+                    "outcome_by_arm": True,
+                    "replicate_type": kind,
+                    "replicate_variance": route,
+                },
+                kinds=_WALD_T,
+                cells=[f"replicate_variance/{cell}__{route}_{kind.lower()}" for cell in cells],
+                limits=[_REPLICATE_LIMIT]
+                + (
+                    [_REPLICATE_JKN_IN_SAMPLE_LIMIT]
+                    if (splitting, kind) == ("in_sample", "JKn")
+                    else []
+                ),
+            )
+        )
+    return tuple(rows)
+
+
 #: The limit of every ``T55`` row (study ``known-score-att``).
 _KNOWN_SCORE_LIMIT = (
     "Measured with the treatment mechanism declared by column and equal to the law's. A "
@@ -4380,6 +4476,124 @@ def _x35_known_score_rows() -> tuple[SupportRow, ...]:
     )
 
 
+#: What each ``T-two-phase-tmle`` row states beyond its key: the family's law (study
+#: ``two-phase-tmle``, X7 S1).
+_TWO_PHASE_FAMILY_LIMITS: Final[Mapping[str, str]] = {
+    "shift": (
+        "Measured at a cohort of n = 4,000 on one law (Hejazi et al. 2021's covariates, normal "
+        "dose and logistic outcome; cases oversampled, phase-two share 0.30, smallest sampling "
+        "probability about 0.04) for the mean under an additive shift of +0.5, with a logistic "
+        "outcome model correct for the law, the known dose density on 320 bins, and a "
+        "phase-one regression that is a degree-2 least-squares pipeline "
+        "(make_pipeline(PolynomialFeatures(2), LinearRegression())). A learned dose density is "
+        "not covered."
+    ),
+    "case_cohort": (
+        "Measured at a cohort of n = 4,000 on one case-cohort law (prevalence 0.15, every case "
+        "sampled, controls sampled at a mean rate of 0.25 on a phase-one covariate, a "
+        "confounder recorded on phase two only) for the ATE, with logistic outcome and "
+        "treatment models correct for the law, and a phase-one regression that is a degree-2 "
+        "least-squares pipeline (make_pipeline(PolynomialFeatures(2), LinearRegression()))."
+    ),
+}
+#: What each ``T-two-phase-tmle`` row states of its sampling route.
+_TWO_PHASE_ROUTE_LIMITS: Final[Mapping[str, str]] = {
+    "declared": "The sampling probability is declared (sampling_probability=).",
+    "fitted": (
+        "The sampling probability is fitted. The study measured two sampling learners on the "
+        "phase-one variables and the outcome: an unpenalized LogisticRegression, correct for "
+        "the design, and a regularized HistGradientBoostingClassifier (max_depth 2, learning "
+        "rate 0.05, 200 iterations, l2 1.0). The booster arm exercises the estimator with an "
+        "adaptive learner and certifies no learner class or settings. The interval assumes a "
+        "sampling fit that meets the rate condition, which the analyst checks for the learner "
+        "chosen."
+    ),
+}
+#: The augmented arms of ``two-phase-tmle`` that measured each sampling route.
+_TWO_PHASE_ROUTE_ARMS: Final[Mapping[str, tuple[str, ...]]] = {
+    "declared": ("declared",),
+    "fitted": ("parametric", "booster"),
+}
+
+
+def _two_phase_rows() -> tuple[SupportRow, ...]:
+    """The augmented two-phase TMLE (``T-two-phase-tmle``, study ``two-phase-tmle``, X7 S1).
+
+    One row per family and sampling route, keyed on the two-phase weighting, a binary outcome,
+    in-sample fitting and ``sampling`` (``"declared"`` or ``"fitted"``); on the shift family the
+    density route with the known density, on the case-cohort family a binary treatment. No row
+    names a learner class (X129). ``tests/unit/test_two_phase_tmle_design.py`` checks these rows
+    against the study's declared ``support_rows``.
+    """
+    keys: dict[str, dict[str, Any]] = {
+        "shift": {
+            "families": ("P7",),
+            "treatment": ("continuous",),
+            "options": {"ratio": "density", "density_learner_family": "known"},
+        },
+        "case_cohort": {"families": ("P1",), "treatment": ("binary",)},
+    }
+    rows = []
+    for family in ("shift", "case_cohort"):
+        for route, arms in _TWO_PHASE_ROUTE_ARMS.items():
+            key = keys[family]
+            rows.append(
+                point_row(
+                    f"T-two-phase-tmle.{family.replace('_', '-')}.{route}",
+                    ["two-phase-tmle"],
+                    outcome=BINARY,
+                    weighting="two_phase",
+                    cells=[f"augmented_{arm}_{family}" for arm in arms],
+                    limits=[_TWO_PHASE_FAMILY_LIMITS[family], _TWO_PHASE_ROUTE_LIMITS[route]],
+                    **{**key, "options": {**key.get("options", {}), "sampling": route}},
+                )
+            )
+    return tuple(rows)
+
+
+#: The limit of both ``T-case-control`` rows (study ``case-control-known-prevalence``, X7 S2).
+_CASE_CONTROL_LIMITS: Final[str] = (
+    "Measured on one logistic population (prevalence 0.10, a binary treatment, two "
+    "covariates, a three-level band of one of them as the matching variable) at 2,000 cases, "
+    "for the arm means, the ATE and the risk ratio, with logistic outcome and treatment "
+    "models on the covariates and the band's indicators, and a prevalence declared exactly "
+    "(prevalence_se = 0). Design I at one and three controls per case, design II at two "
+    "controls matched per case. An estimated prevalence (prevalence_se > 0) is not measured "
+    "here."
+)
+
+
+def _case_control_rows() -> tuple[SupportRow, ...]:
+    """The case-control TMLE at a known prevalence (``T-case-control``, X7 S2).
+
+    Design I (independent rows) and design II (matched sets, clustered), each keyed on the
+    case-control weighting with a binary outcome and treatment and on a prevalence declared
+    exactly (``prevalence="declared"``): a fit with ``prevalence_se`` above 0 reads experimental.
+    ``tests/unit/test_case_control_known_prevalence_design.py`` checks these rows against the
+    study's declared ``support_rows``.
+    """
+    targets = ("ey1", "ey0", "ate", "rr")
+
+    def row(kind: str, dependence: str, designs: tuple[str, ...]) -> SupportRow:
+        return point_row(
+            f"T-case-control.design-{kind.lower()}",
+            ["case-control-known-prevalence"],
+            families=("P1", "P2"),
+            outcome=BINARY,
+            treatment=("binary",),
+            weighting="case_control",
+            dependence=dependence,
+            options={"prevalence": "declared"},
+            cells=[f"case_control_{design}_{t}" for design in designs for t in targets],
+            limits=[_CASE_CONTROL_LIMITS],
+        )
+
+    return (
+        row("I", "iid", ("design_i_j1", "design_i_j3")),
+        row("II", "clustered", ("design_ii_j2",)),
+    )
+
+
 POINT_ROWS: Final[tuple[SupportRow, ...]] = _with_shortfalls(
     (
         *_t_rows(),
@@ -4396,6 +4610,9 @@ POINT_ROWS: Final[tuple[SupportRow, ...]] = _with_shortfalls(
         *_x76_adjustment_rows(),
         *_known_sample_weights_point_rows(),
         *_x35_known_score_rows(),
+        *_replicate_point_rows(),
+        *_two_phase_rows(),
+        *_case_control_rows(),
     )
 )
 
@@ -6545,8 +6762,9 @@ def _long_horizon_rows() -> tuple[SupportRow, ...]:
 #: the sequential baselines (``G28``), the parametric g-formula (``G29``), repeated-outcome
 #: ``IPSI`` (``G37``), the continuous-dose price and tuned-cap rows (``G39`` to ``G41``), the
 #: structural nested mean model (``G42``), the categorical tilt (``G43``) and the long-horizon
-#: studies of ``LTMLE`` and ``SDR`` at three to five decisions (``G46``) and the learned two-node
-#: regimen (``G47``), the eliminated competing event (``G48``), separable effects (``G49``),
+#: studies of ``LTMLE`` and ``SDR`` at three to five decisions (``G46``) and the learned regimens
+#: at two and three nodes (``G47``, ``G66``), the eliminated competing event (``G48``), separable
+#: effects (``G49``),
 #: collaborative TMLE of a risk curve (``G50``), the drift-corrected survival TMLE (``G51``),
 #: the working model over the hazard curve (``G60``), a modified treatment policy on the
 #: hazard path (``G61``), hazards with a treatment at several nodes (``G62``) and hazards with
@@ -6554,14 +6772,21 @@ def _long_horizon_rows() -> tuple[SupportRow, ...]:
 #: (``G63``).
 #:
 def _learned_regimen_rows() -> tuple[SupportRow, ...]:
-    """The learned two-node regimen of ``learned-regimen-ltmle`` (X11 (b), X11 PR K): ``G47``.
+    """The learned regimens of ``learned-regimen-ltmle`` (X11 (b), X11 PR K): ``G47`` at two nodes,
+    and of ``learned-regimen-ltmle-three-node`` (X11 (b2)(1)): ``G66`` at three.
 
     The row keys the regimen kind ``learned`` on the cross-fitted censored two-node fit with
     every option at its default. It was added because every declared verdict passed: the
     primary tests (bias leg, coverage floor, SE sanity), ``interval_calibration`` (the positive
     and both controls), ``conservative_coverage`` (the positive and its control),
     ``targeting_necessity`` (both labels) and ``fold_locality``. The numbers are the committed
-    results (``tests/canonical/learned_regimen_ltmle``).
+    results (``tests/canonical/learned_regimen_ltmle``). ``G66`` was added on the same rule, every
+    declared verdict of the three-node study passing, and its numbers are that study's committed
+    results (``tests/canonical/learned_regimen_ltmle_three_node``). Its evidence also holds
+    ``learned-regimen-ltmle-three-node-adaptive``, the same fit with every nuisance a data-adaptive
+    sieve, added on the same rule (its primary tests and ``interval_calibration``, the positive and
+    both controls, passing); its numbers are that study's committed results
+    (``tests/canonical/learned_regimen_ltmle_three_node_adaptive``).
     """
     return (
         long_row(
@@ -6601,8 +6826,77 @@ def _learned_regimen_rows() -> tuple[SupportRow, ...]:
                 "A continuous outcome with q_bounds=, declared node bounds, ratio_trim=, an "
                 "uncensored panel and a known mechanism are keyed apart and read experimental; a "
                 "stopping rule is keyed apart and reads experimental. More than two "
-                "nodes, repeats above 1, n_folds=1, weights and clusters refuse. No comparator: "
+                "nodes are keyed apart (G66 at three); repeats above 1, n_folds=1, weights and "
+                "clusters refuse. "
+                "No comparator: "
                 "no maintained package fits a learned two-node regimen by cross-validated TMLE.",
+            ],
+        ),
+        long_row(
+            "G66",
+            ["learned-regimen-ltmle-three-node", "learned-regimen-ltmle-three-node-adaptive"],
+            regimens=("learned",),
+            splitting=("cross_fitted",),
+            treatment=("2", "2", "2"),
+            cells=["three_node", "squared_w1_three_node", "adaptive_three_node"],
+            # Roadmap: X11 (b2)(1).
+            limits=[
+                "The interval targets the stacked value of the fit's own learned rule "
+                "sequences, sum_v (n_v / n) Psi_{d_nv}(P_0), not the value of the optimal "
+                "sequence.",
+                "The study measures one law at n = 3,200 with ten folds, three binary treatment "
+                "nodes, censoring at each node and an end-of-study binary outcome. Neither n nor "
+                "the fold count is in the key, so another n, another fold count or another "
+                "three-node law reads supported and rests on the theory alone. Four or more "
+                "nodes match no row and read experimental.",
+                "In the parent study's cells the treatment and censoring models are correct "
+                "main-terms logistic models, and coverage rests on them: the curve omits the "
+                "treatment mechanism's term and is conservative when they are correct. A "
+                "misspecified treatment or censoring model is not measured. The rules were "
+                "learned with a cubic basis at nodes 1 and 2 and a logistic regression at node "
+                "3; these are the learners the pass was measured with, not a claim about any "
+                "other learner.",
+                "The adaptive study fits every nuisance with a sieve whose basis grows with the "
+                "fitting rows: a logistic sieve (splines in W1, binary main terms and pairwise "
+                "products) for the node-3 regression and the treatment and censoring models, a "
+                "ridge sieve (splines in W1 crossed with the binary products) at nodes 1 and 2. "
+                "The logistic sieve's class contains the law's treatment and censoring "
+                "mechanisms, so its error is near-parametric with a larger constant: the median "
+                "log error of the cumulative treatment-and-censoring weight is 0.040, 0.089 and "
+                "0.142 at nodes 1 to 3, against 0.024, 0.052 and 0.077 for the correct "
+                "parametric models. The estimator's own outcome regressions are approximations "
+                "there, since their targets jump where the fold rules switch. Its calibration "
+                "positive reads SE ratio 0.966 (99% interval 0.947 to 0.986) and coverage 0.946 "
+                "(8,400 draws); the reported interval holds the truth above it on 3.3% of draws "
+                "and below it on 2.1%, and the identity-scale Wald interval would cover 0.940 "
+                "(2.1% above, 3.9% below). Its primary cell reads coverage 0.953 and SE ratio "
+                "1.026 (1,200 draws), and the calibration controls read SE ratios 0.773 and "
+                "0.734. These are the learners the pass was measured with: the interval is not "
+                "shown calibrated for adaptive learners in general, and a treatment or censoring "
+                "learner that is not a likelihood sieve over a class holding the truth (a forest "
+                "or a booster) was not measured.",
+                "The primary cell reads coverage 0.943 and SE ratio 0.997 (1,200 draws). The "
+                "calibration positive reads SE ratio 1.000 (99% interval 0.978 to 1.022) and "
+                "coverage 0.954 (7,200 draws), and its controls read SE ratios 0.800 and 0.734.",
+                "Every fit raises SparseInfluenceWarning (Kish size about 25 to 60 at n = "
+                "3,200; influence-curve kurtosis about 90 and skewness about -8). The validated "
+                "interval is the reported range-logit one; an identity-scale or one-sided use "
+                "of the SE is not covered. The calibration positive misses below on 2.6% and "
+                "above on 2.0% of draws; the identity-scale Wald interval would miss on 1.4% and "
+                "4.0%. The SE x 0.80 controls read the symmetric Wald interval.",
+                "A misspecified pseudo-outcome learner on (W1^2, W2) at nodes 1 and 2, with g "
+                "correct, claims coverage only: coverage 0.943 over 4,800 draws, against a "
+                "control at 0.871.",
+                "Targeting removes the plug-in's bias for that misspecified learner (a limit "
+                "bias, untargeted bias 0.114) and for the declared learners (a finite-sample "
+                "bias at n = 3,200, untargeted bias 0.017).",
+                "A learner whose limit rule has no margin gives a non-regular target, and its "
+                "interval under-covers; no cell measures that regime. The fold-locality control "
+                "(rules learned on the rows that evaluate them) reads bias 0.120, so the "
+                "instrument resolves in-sample rule learning.",
+                "The compositions keyed apart at two nodes are keyed apart here too and read "
+                "experimental or refuse alike. No comparator: no maintained package fits a "
+                "learned multi-node regimen by cross-validated TMLE.",
             ],
         ),
     )
@@ -7511,10 +7805,12 @@ def _x76_markov_rows() -> tuple[SupportRow, ...]:
     )
 
 
-#: A learned two-node regimen (``LearnedRegimen``, X11 (b)) keys the regimen kind ``learned``.
-#: The row ``G47`` of the ``learned-regimen-ltmle`` study covers the cross-fitted censored
-#: two-node fit with every option at its default; every other composition of that kind matches
-#: no row and reads experimental.
+#: A learned regimen (``LearnedRegimen``, X11 (b) and (b2)) keys the regimen kind ``learned``,
+#: and its node count is the length of the treatment axis. The row ``G47`` of the
+#: ``learned-regimen-ltmle`` study covers the cross-fitted censored two-node fit with every
+#: option at its default, and ``G66`` of ``learned-regimen-ltmle-three-node`` the same fit at
+#: three nodes; every other composition of that kind, four or more nodes included, matches no
+#: row and reads experimental.
 LONGITUDINAL_ROWS: Final[tuple[SupportRow, ...]] = _with_shortfalls(
     (
         *_long_rows(),
@@ -7545,6 +7841,12 @@ LONGITUDINAL_ROWS: Final[tuple[SupportRow, ...]] = _with_shortfalls(
 #: estimate cannot license a configuration, so it is not the evidence of a row. A study of an
 #: engine that no support key reads is the other case: its reason names what a row would need.
 EXEMPT_STUDIES: Final[Mapping[str, str]] = {
+    "learner-assessment-point": (
+        "It validates two readings of a user's own learners, the subsample ladder of refute and "
+        "the training-size drift of diagnostics.learners(), and checks that each computes what "
+        "it claims. The readings give no verdict and no support row reads a learner (X129), so "
+        "it licenses no row."
+    ),
     "few-cluster-adaptive-learners": (
         "It measures the clustered interval of stacked TMLE and cross-fitted LTMLE with the "
         "default learner library below 40 clusters, and every gated cell passes. No support "
@@ -7595,7 +7897,8 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
     ),
     "few-cluster-arm-means": (
         "It measures the clustered intervals of the two arm means of point TMLE, DR-TMLE and "
-        "in-sample LTMLE to set ARM_MEAN_INTERVAL_FLOORS, which the t-tier rows read for an arm "
+        "in-sample LTMLE to set their entries in POINT_ESTIMAND_FLOORS and "
+        "LONGITUDINAL_ESTIMAND_FLOORS, which the t-tier rows read for an arm "
         "mean. Its red rows, held by X54-estimand-floor, are cells below a family's arm-mean "
         "floor, IID controls on an ATE law that cannot show the cluster effect, and transfer "
         "checks below the shipped contrast floor. No support row was declared before the run, "
@@ -7603,7 +7906,8 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
     ),
     "few-cluster-arm-means-cross-fitted-ltmle": (
         "It measures the clustered intervals of the always-treat and never-treat means of "
-        "cross-fitted LTMLE to set ARM_MEAN_INTERVAL_FLOORS['ltmle_cross_fitted'], which the "
+        "cross-fitted LTMLE to set its arm_mean_always_never entry in "
+        "LONGITUDINAL_ESTIMAND_FLOORS, which the "
         "t-tier rows read for those means. Its red rows, held by X54-estimand-floor, are cells "
         "below the arm-mean floor. No support row was declared before the run, so the study "
         "licenses none and moves no label."
@@ -7693,6 +7997,12 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "reading of a fit and no fit of a point row. The missingness_tilt_interval instrument, "
         "not a support row, records the configurations the study licenses."
     ),
+    "mediation-static": (
+        "It measures the static interventional and natural mediation effects of MediationTMLE, "
+        "fitted directly or through CausalStudy, which is no Target and no fit of a point row. "
+        "cleverly.estimators.mediation.MEDIATION_MEASURED, not a support row, records the "
+        "configurations the study licenses, and mediation_support reads it."
+    ),
     "dose-response-npcausal": (
         "It compares the kernel-smoothed dose-response curve of DoseResponseTMLE with npcausal "
         "ctseff, which is no Target and no fit of a point row. Each pair's interval takes its "
@@ -7779,6 +8089,13 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "classify. cleverly.survival.result.continuous_bootstrap_support, not a support row, "
         "labels every bootstrap interval of the engine."
     ),
+    "continuous-survival-bootstrap-cross-fitted": (
+        "It reports the full-refit bootstrap interval of the default, cross-fitted "
+        "ContinuousSurvivalTMLE fit with no verdict, which no support key reads: the "
+        "continuous-time fit has no node structure to classify. "
+        "cleverly.survival.result.continuous_bootstrap_support, not a support row, labels every "
+        "bootstrap interval of the engine."
+    ),
     "continuous-survival-variance": (
         "It measures the default switched variance of ContinuousSurvivalTMLE, which no support "
         "key reads: the continuous-time fit has no node structure to classify. "
@@ -7789,6 +8106,17 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "It pairs the gate study's fits with R drtmle replicate by replicate, has no property "
         "cell, and licenses no configuration. The gate study adaptive-iptw is the evidence of "
         "the AI rows."
+    ),
+    "two-phase-tmle-small": (
+        "It publishes the two-phase-tmle law, arms and primary reading at n = 1,000 under the "
+        "reporting policy, has no property cell, and licenses no configuration. The gated "
+        "record two-phase-tmle is the evidence of the T-two-phase-tmle rows."
+    ),
+    "case-control-known-prevalence-small": (
+        "It publishes the case-control-known-prevalence law, designs and primary reading at 500 "
+        "cases under the reporting policy, has no property cell, and licenses no configuration. "
+        "The gated record case-control-known-prevalence is the evidence of the T-case-control "
+        "rows."
     ),
     "variable-importance": (
         "It measures the step-down max-T adjustment of rank_exposures, a joint claim over "
@@ -7941,14 +8269,16 @@ FAMILY_THEORY: Final[Mapping[str, TheoryAnchor]] = {
         "tests/discrete_law_point_survival.py",
         "tests/unit/test_separable_effects_law.py",
     ),
-    # X11 (b): with each fold's rule pair held fixed the learned fit is the known
-    # ``DynamicRegimen`` fit bit for bit, so the dynamic-rule oracle covers it fold by fold.
+    # X11 (b), (b2): with each fold's rules held fixed the learned fit is the known
+    # ``DynamicRegimen`` fit bit for bit, so the dynamic-rule oracle covers it fold by fold at
+    # two nodes; at three the K-node witnesses tie it to the known fit and a longhand.
     "learned": _anchor(
-        "a learned two-node regimen (`LearnedRegimen`), the stacked value "
+        "a learned regimen (`LearnedRegimen`) at two or more nodes, the stacked value "
         "$\\sum_v (n_v/n)\\Psi_{d_{nv}}$",
         "tests/discrete_law_longitudinal.py",
         "tests/unit/test_influence_gateaux_longitudinal.py",
         "tests/unit/test_longitudinal_learned_regimen.py",
+        "tests/unit/test_longitudinal_learned_regimen_k.py",
     ),
 }
 

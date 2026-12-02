@@ -18,6 +18,7 @@ import pytest
 from cleverly.datasets import navigation_protocol
 from cleverly.datasets.synthetic import nonlinear_bounded_dgp
 from cleverly.inference import median_estimates
+from cleverly.validation.nuisance import _critical_value
 from tests.documents import ROOT
 from tests.unit.tutorial_semantics import (
     EXAMPLES,
@@ -199,19 +200,24 @@ def check(namespace: dict[str, Any]) -> None:
     assert _teams_spanned(ignoring, teams) == 5
     assert list(namespace["team_comparison"]["folds one team spans"]) == [5, 1]
 
-    # Check the fit: no attention row; slope 0.9611 near 1; no unit truncated; the treated arm has
-    # the smaller ratio (82.5%); the fitted share below 0.1 (0.0063) is under the law's 1.9%; the
+    # Check the fit: the models need attention for the outcome slope "0.96, interval 0.94 to
+    # 0.99"; the treatment slope 0.9611 is near 1; no unit truncated; the treated arm has the
+    # smaller ratio (82.5%); the fitted share below 0.1 (0.0063) is under the law's 1.9%; the
     # in-sample minimum ratio (89.6%) exceeds the cross-fitted one.
     assessment = namespace["assessment"]
-    assert tuple(assessment.attention) == ()
+    assert tuple(item.name for item in assessment.attention) == ("nuisance_models",)
+    outcome = namespace["nuisance"]["outcome"].metrics
+    half = _critical_value(len(namespace["nuisance"]._calibration_tested))
+    half *= outcome["calibration_slope_se"]
+    assert round(outcome["calibration_slope"], 2) == 0.96
+    assert round(outcome["calibration_slope"] - half, 2) == 0.94
+    assert round(outcome["calibration_slope"] + half, 2) == 0.99
     assert assessment.validation["score_equations"].status.value == "passed"
     nuisance = assessment.report("nuisance_models")
     assert nuisance is namespace["nuisance"]
     assert assessment.report("score_equations") is namespace["scores"]
     assert 0.9 < nuisance["propensity"].metrics["calibration_slope"] < 1.1
-    assert "The models show no problem these metrics can detect." in stored_output(
-        NOTEBOOK, "assessment"
-    )
+    assert "1 finding about the models; see the warnings." in stored_output(NOTEBOOK, "assessment")
     support = namespace["support"]
     assert assessment.report("support") is support
     assert 0.0 < support.propensity_quantiles["overall"][0.0] < 0.05
@@ -405,12 +411,8 @@ def check_refits(namespace: dict[str, Any]) -> None:
     se = cross_fitted["ate"].std_error
     tests = {test.name: test for test in namespace["fold_check"].tests}
     assert list(tests) == ["placebo", "random_common_cause", "subset"]
-    # "no simulation study backs ... subset for boosted models and 5 refits": the nearest
-    # calibration row differs on the learner and the replicate count.
-    assert (
-        "This fit differs on replicate count 5 and learner HistGradientBoostingRegressor"
-        in tests["subset"].scope_sentence
-    )
+    # "the subset check is a reading on every point fit"
+    assert "The subset test gives no verdict on this fit." in tests["subset"].scope_sentence
     extras = dict(tests["random_common_cause"].extras)
     assert round(extras["spread across seeds with no noise column (SE units)"], 4) == 0.2008
     for test in tests.values():
@@ -433,11 +435,8 @@ def check_refits(namespace: dict[str, Any]) -> None:
     # of a standard error": the refits keep the folds, and a typical refit moves 0.25 to 0.4 SE.
     assert np.std(shift, ddof=1) > 0.2008
     assert 0.25 < float(np.sqrt(np.mean(shift**2))) < 0.4
-    # "the studies of the other two use other outcomes and models with 20 refits"
-    assert (
-        "This fit differs on replicate count 5 and learner HistGradientBoostingRegressor"
-        in tests["placebo"].scope_sentence
-    )
+    # "the placebo's study used 20 refits where this check runs 5": no row pins a learner (X129).
+    assert tests["placebo"].scope_sentence.endswith("This fit differs on replicate count 5.")
     # Subset: "rho is 0.9358, near 1".  The reference is the sampling SD of a 2100-of-3000
     # subsample, so it scales the reported SE by sqrt((n/m - 1) n/(n - 1)).
     scatter = float(np.std(tests["subset"].values, ddof=1))

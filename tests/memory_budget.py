@@ -109,6 +109,8 @@ HEAVY: dict[str, int] = {
     "tests/unit/test_method_evidence.py::TestPublishedVerdicts::"
     "test_paper_property_verdicts_are_recomputed_from_the_replication_rows"
     "[few-cluster-arm-means-cross-fitted-ltmle]": 1551,
+    # The S1 design test's exact quadrature readings of both families.
+    "tests/unit/test_two_phase_tmle_design.py::test_the_exact_readings": 1717,
     "tests/unit/test_mtp_pricing_design.py::test_the_derived_controls_expected_ratio[dose_quantile]": (
         1561
     ),

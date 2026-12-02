@@ -924,7 +924,9 @@ STAMPED = {
 #: ``finish``); a sensitivity tilt is a sensitivity quantity; ``ratio_estimates`` has no caller;
 #: a continuous-time risk reads no outcome column, and its ``bounds`` alone put its interval on
 #: the logit scale, for the baseline engine and for the continuous-time longitudinal TMLE alike.
+#: A mediation block keeps the normal reference its ``mediation-static`` calibration validated.
 LEFT_NONE = {
+    ("src/cleverly/estimators/mediation.py", "_result"),
     ("src/cleverly/estimators/dose_response.py", "_target"),
     ("src/cleverly/targets/base.py", "finish"),
     ("src/cleverly/targets/base.py", "finish_unscaled"),
@@ -943,6 +945,9 @@ DERIVED = {
     # The fold-evaluated estimate takes the family of the whole-sample estimate of its name
     # (``_carry_cell_status``).
     ("src/cleverly/estimators/tmle.py", "_average_over_folds"),
+    # A two-phase estimate rebuilt at its augmented or reweighted curve keeps the family, the
+    # status and the bounds of the second pass's estimate of the same name.
+    ("src/cleverly/estimators/two_phase.py", "_rebuilt"),
 }
 
 
