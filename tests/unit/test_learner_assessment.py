@@ -810,3 +810,33 @@ def test_a_band_reading_has_three_places() -> None:
     assert _band_sentence(sentence, outside) == "the bias lies outside its equivalence band"
     below = reading(-0.56, -0.36)
     assert _band_place(below) == "outside"
+
+
+def test_a_fit_that_reports_no_estimate_is_refused_with_a_reason() -> None:
+    """A one-policy contrast reports no estimate, and the checks name that, not an IndexError."""
+    from cleverly import ModifiedTreatmentPolicyEffect
+    from cleverly.interventions import Shift
+
+    rng = np.random.default_rng(4)
+    frame = pd.DataFrame({"W": rng.standard_normal(200)})
+    frame["A"] = 0.5 * frame["W"] + rng.standard_normal(200)
+    frame["Y"] = frame["A"] + frame["W"] + rng.standard_normal(200)
+    study = CausalStudy(
+        frame,
+        design=PointTreatment(
+            outcome="Y", treatment="A", adjustment=("W",), treatment_kind="continuous"
+        ),
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = study.estimate(
+            ModifiedTreatmentPolicyEffect([Shift(0.5, cap=None)]),
+            outcome_learner=LinearRegression(),
+            treatment_learner=LogisticRegression(max_iter=1000),
+            ratio="density",
+            q_bounds=(-20.0, 20.0),
+            random_state=3,
+        )
+    assert not result.estimates
+    with pytest.raises(ValueError, match="the fit reports no estimate"):
+        result.diagnostics.learners(checks=("calibration",))

@@ -1991,6 +1991,15 @@ def learner_assessment(
         if value is not None and check not in requested:
             raise ValueError(f"{keyword} applies to the {check!r} check, which was not requested")
     aliases = list(result.estimates)
+    if not aliases:
+        # Every check reads the learners through their effect on an estimate, so a fit that
+        # reports none (such as a one-policy contrast, which has no second policy to compare)
+        # has nothing for them to read.
+        raise ValueError(
+            "the fit reports no estimate, so the learner checks have no estimate to read; "
+            "request an estimand the fit reports, for example the policy means of "
+            "ModifiedTreatmentPolicy in place of a one-policy ModifiedTreatmentPolicyEffect"
+        )
     if estimand is None:
         estimand = aliases[0]
     elif estimand not in result.estimates:
