@@ -50,7 +50,8 @@ $$
 
 which lies inside $(0, 1)$ and is not symmetric about $\hat\psi$. It is the map of the default
 simultaneous band, `band_scale="logit"` ([The band scale](#the-band-scale)), so that band's slice
-contains the pointwise interval whenever its critical value is at least $z_{1-\alpha/2}$. A band
+contains the pointwise interval whenever its critical value is at least $z_{1-\alpha/2}$ (at least
+the $t$ quantile for an estimate that reads the curve's $t$, below). A band
 with `band_scale="identity"` is symmetric and need not contain it. The test of a null $h$
 maps $h$ through $f$, and a null on or outside $(0, 1)$ has p-value 0; the default null 0 of a
 level is such a null. `interval_scale` is `"range_logit"` on these estimates, the frame carries it,
@@ -1211,6 +1212,7 @@ difference (`"mover"`) has two half-widths that differ:
 | a `"skew_t"` member (its band is on the identity scale) | contains it only when $\hat c \ge t + \lvert\hat a\rvert K$; otherwise not nested | the same, with $c_j$ |
 | a `"mover"` difference under `band_scale="identity"` | contains it only when $\hat c\,\widehat{se}$ reaches both MOVER half-widths; otherwise not nested | the same, with $c_j$ |
 | bounded binary-outcome mean or difference under `band_scale="logit"` | not nested: the band sits on the range-logit scale | not nested |
+| a member with `curve_t_reference` (a continuous-time survival risk or difference) | contains it only when $\hat c \ge t_{\max(\nu, 5)}$, on the member's own scale; otherwise not nested | the same, with $c_j$ |
 
 $\hat c \ge 1.96$ is not guaranteed for a multiplier quantile. The smallest $\hat c$ on the
 committed red-cell fits is 2.25. An effect curve reports both objects:

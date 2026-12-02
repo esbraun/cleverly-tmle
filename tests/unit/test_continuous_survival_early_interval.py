@@ -18,7 +18,7 @@ import pytest
 from scipy.stats import norm
 from scipy.stats import t as student_t
 
-from cleverly.inference import interval_reference, make_estimate, satterthwaite_df
+from cleverly.inference import Transform, interval_reference, make_estimate, satterthwaite_df
 from cleverly.survival import result as survival_result
 from tests.unit.test_continuous_longitudinal import _fit as longitudinal_fit
 from tests.unit.test_continuous_longitudinal import simulate_ct
@@ -43,8 +43,8 @@ def _df(estimate: Any) -> float:
     return max(nu, 5.0)
 
 
-def _logit_t(psi: float, se: float, df: float) -> tuple[float, float]:
-    q = student_t.ppf(1 - ALPHA / 2, df)
+def _logit_t(psi: float, se: float, df: float, alpha: float = ALPHA) -> tuple[float, float]:
+    q = student_t.ppf(1 - alpha / 2, df)
     centre = math.log(psi / (1 - psi))
     half = q * se / (psi * (1 - psi))
     return 1 / (1 + math.exp(-(centre - half))), 1 / (1 + math.exp(-(centre + half)))
@@ -224,8 +224,13 @@ def test_reporting_names_the_t(fits: tuple[Any, Any]) -> None:
     switched, _ = fits
     estimate = min(_risks(switched), key=lambda e: e.effective_df)
     assert estimate.to_dict()["effective_df"] == pytest.approx(estimate.effective_df)
+    table = switched.summary().tables[0]
+    assert "df" in table.columns
+    names = [cell.text for cell in table.column(table.columns[0])]
+    df_cells = [cell.text for cell in table.column("df")]
+    shown = dict(zip(names, df_cells, strict=True))
+    assert shown[estimate.name] == f"{estimate.effective_df:.1f}"
     text = str(switched.summary())
-    assert "df" in text
     assert "t distribution whose degrees of freedom" in " ".join(text.split())
     full = " ".join(str(estimate.wald_test().summary(detail="full")).split())
     assert "a t distribution with" in full
@@ -240,3 +245,61 @@ def test_a_longitudinal_result_never_takes_the_flag() -> None:
     names = [n for n in fit.estimates if n.startswith("cif_regimen")]
     derived = fit.contrast(lambda x: x[0] - x[1], names[:2], scale="difference")
     assert not derived.curve_t_reference
+
+
+def test_a_contrast_on_the_influence_curve_path_reads_the_stored_difference(
+    fits: tuple[Any, Any],
+) -> None:
+    """A difference of two risks that read MOVER before the t reads the identity t, exactly as
+    the stored difference does."""
+    _, fit = fits
+    name = next(n for n in fit.estimates if n.startswith("ate_regimen"))
+    cause, time = name.split(", ", 1)[1].rstrip("]").split(" @ ")
+    treated = f"cif_regimen[1, {cause} @ {time}]"
+    control = f"cif_regimen[0, {cause} @ {time}]"
+    if treated not in fit.estimates:
+        treated, control = (
+            f"cif_regimen[treated, {cause} @ {time}]",
+            f"cif_regimen[control, {cause} @ {time}]",
+        )
+    derived = fit.contrast(lambda x: x[0] - x[1], [treated, control], scale="difference")
+    stored = fit.estimates[name]
+    assert derived.interval_scale == "identity"
+    assert derived.psi == pytest.approx(stored.psi, abs=1e-12)
+    assert derived.ci == pytest.approx(stored.ci, abs=1e-10)
+    assert replace(derived, curve_t_reference=False).interval_scale == "mover"
+
+
+def test_a_transformed_contrast_keeps_the_t_and_a_ratio_scale_clears_it(
+    fits: tuple[Any, Any],
+) -> None:
+    switched, _ = fits
+    risk = _risks(switched)[0]
+    logit = switched.contrast(lambda x: x[0], [risk.name], transform=Transform.logit())
+    assert logit.curve_t_reference
+    assert logit.ci == pytest.approx(risk.ci, abs=1e-10)
+    names = [e.name for e in _risks(switched)[:2]]
+    quotient = switched.contrast(lambda x: x[0] / x[1], names, scale="level")
+    assert quotient.curve_t_reference
+    assert not switched.contrast(lambda x: x[0] / x[1], names, scale="ratio").curve_t_reference
+
+
+def test_a_risk_moved_outside_its_range_is_refused_and_keeps_its_df(
+    fits: tuple[Any, Any],
+) -> None:
+    """Outside (0, 1) a risk takes the out-of-range status, which reports no interval, so the
+    identity fallback is never shown; the reference still names the curve's df."""
+    switched, _ = fits
+    estimate = min(_risks(switched), key=lambda e: e.effective_df)
+    moved = interval_reference(estimate, psi=1.2)
+    assert moved.df == pytest.approx(estimate.effective_df, rel=1e-12)
+    assert np.isnan(moved.lower) and np.isnan(moved.upper)
+
+
+def test_interval_reference_reads_the_t_at_another_level(fits: tuple[Any, Any]) -> None:
+    switched, _ = fits
+    estimate = min(_risks(switched), key=lambda e: e.effective_df)
+    shipped = interval_reference(estimate, level=0.8)
+    expected = _logit_t(estimate.psi, estimate.std_error, estimate.effective_df, alpha=0.2)
+    assert shipped.df == pytest.approx(estimate.effective_df, rel=1e-12)
+    assert (shipped.lower, shipped.upper) == pytest.approx(expected, abs=1e-12)

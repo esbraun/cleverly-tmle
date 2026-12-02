@@ -407,7 +407,7 @@ def estimates_table(
                 ),
             )
         )
-    if curve_t:
+    if curve_t and df_column:
         notes.append(
             note(
                 "curve_t",

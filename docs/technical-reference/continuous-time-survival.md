@@ -306,21 +306,32 @@ $f^{-1}(f(\hat\psi) \pm t_{\nu,1-\alpha/2}\,\widehat{se}\,f'(\hat\psi))$ with $f
 and a difference is $\hat d \pm t_{\nu,1-\alpha/2}\,\widehat{se}$. The standard error, switched
 or not, is unchanged, and the test reads the same reference, so it inverts the interval.
 `estimate.curve_t_reference` is `True`, `effective_df` holds $\nu$, the frame carries it, and
-`summary()` shows a df column with a note. Where the curve is sparse $\nu$ is close to $2/r^2$ in the
-relative standard deviation $r$ above, so the interval widens only where few rows carry the curve, mostly the treated
-arm's rarer cause at the first quartile. At $\nu > 10^4$ it equals the normal interval to six
-decimals.
+`summary()` shows a df column with a note. $\nu$ equals $2/r^2$, with $r$ the relative standard
+deviation above, whenever no term of the curve is exactly 0, so the widening $t_\nu / z$ is
+largest where few rows carry the curve, mostly the treated arm's rarer cause at the first
+quartile. It widens every interval a little (about 3% at $\nu = 40$), and at $\nu > 10^4$ the
+interval equals the normal one to six decimals.
 
 The rule is an empirical widening indexed by sparsity. It is not derived from the law of the
-studentized estimate, and no mechanism is claimed for it: with the true standard deviation the
-identity interval covers, so the shortfall is the correlation between the estimate and its
-standard error, and the $t$ at the curve's df answers that only through its link to sparsity.
-`contrast()` of risks keeps the reference on both variance paths. `ratio()`, `rmtl()`, `rmst()`,
-a contrast with `scale="ratio"` or a `transform`, and the stored ratios and restricted means keep
-the normal reference until `cleverly.survival.result.CURVE_T_FUNCTIONALS` turns them on. A
-clustered estimate keeps its cluster reference, and the longitudinal estimators never take the
-flag. `tests/unit/test_continuous_survival_early_interval.py` checks each interval against the
-formula by hand and carries a nonzero witness, the width ratio $t_{\nu}/z$ at the sparsest risk.
+studentized estimate, and no mechanism is claimed for it. Where the first-quartile interval falls
+short, the estimate and its standard error move together (correlation 0.68 to 0.77 at treated
+cause 2 in the five cells of the switched-variance study, `variance-rows.csv.gz`), and the $t$ at
+the curve's df answers that only through its link to sparsity. `contrast()` of risks keeps the
+reference on both variance paths, a transformed contrast on its transformed scale, whatever
+function it computes. A difference of two risks that would have read MOVER on the
+influence-curve path reads the identity $t$, as the stored difference does. `ratio()`, `rmtl()`,
+`rmst()`, a contrast with `scale="ratio"`, and the stored ratios and restricted means keep the
+normal reference until `cleverly.survival.result.CURVE_T_FUNCTIONALS` turns them on. A clustered
+estimate keeps its cluster reference, and the longitudinal estimators never take the flag.
+`tests/unit/test_continuous_survival_early_interval.py` checks each interval against the formula
+by hand and carries a nonzero witness, the width ratio $t_{\nu}/z$ at the sparsest risk.
+
+The sup-t band keeps its own critical value $\hat c$, so it contains a risk's or a difference's
+pointwise interval only when $\hat c \ge t_{\nu, 1-\alpha/2}$; at $\nu = 5$ that is 2.57, and a
+band with a smaller $\hat c$ is not nested in the pointwise interval at that row
+([the band's containment](inference.md#the-band-scale)). The coverages quoted on this page from
+committed records were measured under the normal reference; the records regenerate under the $t$
+with the study of [X6 (a2)](../roadmap.md#x6-continuous-time-survival-and-competing-risks).
 
 ### The full-refit bootstrap
 

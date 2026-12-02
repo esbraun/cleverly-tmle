@@ -280,8 +280,7 @@ def wald_summary(test: WaldTest, detail: Detail) -> Summary:
         reference = (
             "the normal distribution"
             if test.reference_df is None
-            else f"a t distribution with {reference_text(test.reference_df)[3:-3]} degrees of "
-            "freedom"
+            else f"a t distribution with {test.reference_df} degrees of freedom"
         )
         if test.interval_scale in ("mover", "skew_t"):
             lines = [

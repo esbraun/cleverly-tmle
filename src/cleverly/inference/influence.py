@@ -1235,8 +1235,9 @@ class ParameterEstimate:
         Whether an unclustered estimate with no :attr:`reference_df` reads a Student t at
         ``max(small_sample_df, 5)`` on the scale it already uses (range-logit, identity, log
         or a transform). The interval stays symmetric on that scale, so the test is the Wald
-        test with that reference and :attr:`interval_scale` keeps its name. A continuous-time
-        survival risk and difference declare it.
+        test with that reference and :attr:`interval_scale` keeps its name. A difference of
+        two means that would read the MOVER interval reads the identity t instead, as a
+        stored difference does. A continuous-time survival risk and difference declare it.
 
     Attributes
     ----------
@@ -1415,7 +1416,8 @@ class ParameterEstimate:
         """The degrees of freedom the small-sample reference rule assigns this estimate.
 
         :attr:`reference_df` on a clustered estimate. On an unclustered one,
-        ``max(small_sample_df, 5)`` when :attr:`outcome_family` is ``"gaussian"``, and
+        ``max(small_sample_df, 5)`` when it declares :attr:`curve_t_reference` (its interval
+        and test then read that t) or when :attr:`outcome_family` is ``"gaussian"``, and
         ``None``, the normal reference, otherwise: for a binary outcome and for an estimate
         whose family is not recorded alike. The skew-widened interval of an unclustered
         estimate of a continuous outcome reads it (:attr:`interval_scale` ``"skew_t"``).
@@ -1468,11 +1470,12 @@ class ParameterEstimate:
         """The range-logit map of a bounded unclustered mean, or ``None``.
 
         An unclustered estimate with :attr:`bounds` ``(0, 1)``, or finite bounds under
-        :attr:`range_interval`, the ``"level"`` scale and no :attr:`transform` forms its
-        interval and test on the logit scale with the normal reference. A difference keeps the
-        identity scale, and a clustered estimate keeps its reference. An estimate with a
-        Student t reference keeps it too, which covers singleton clusters: their count equals
-        :attr:`n`, but a stratum with few of them reads a t.
+        :attr:`range_interval`, the ``"level"`` scale and no :attr:`transform` forms its interval
+        and test on the logit scale with the normal reference, or with the t of
+        :attr:`curve_t_reference` when it declares one. A difference keeps the identity scale, and a
+        clustered estimate keeps its reference. An estimate with a Student t reference keeps it too,
+        which covers singleton clusters: their count equals :attr:`n`, but a stratum with few of
+        them reads a t.
         """
         if (
             self.transform is not None
@@ -1490,11 +1493,12 @@ class ParameterEstimate:
     def _mover_arms(self) -> tuple[ParameterEstimate, ParameterEstimate] | None:
         """The two bounded means MOVER reads, or ``None`` when the interval is not MOVER's.
 
-        A bounded unclustered difference (:attr:`bounds` ``(-1, 1)``, the ``"difference"``
-        scale, no transform and no t reference) with :attr:`components` whose two means each
-        take the range-logit interval, lie inside ``(0, 1)``, show their interval, and differ
-        by :attr:`psi` (to ``1e-9``). Anything else, including a copy whose components no
-        longer match it, keeps the identity interval.
+        A bounded unclustered difference (:attr:`bounds` ``(-1, 1)``, the ``"difference"`` scale, no
+        transform, no t reference and no :attr:`curve_t_reference`, whose difference reads the
+        identity t as a stored difference does) with :attr:`components` whose two means each take
+        the range-logit interval, lie inside ``(0, 1)``, show their interval, and differ by
+        :attr:`psi` (to ``1e-9``). Anything else, including a copy whose components no longer match
+        it, keeps the identity interval.
         """
         parts = self.components
         if (
@@ -1524,15 +1528,16 @@ class ParameterEstimate:
     def _skew_reference(self) -> tuple[float, float] | None:
         """``(df, acceleration)`` of the skew-widened interval, or ``None`` when it does not apply.
 
-        An unclustered estimate of a continuous outcome with no transform, no t reference and
-        a scale other than a ratio, whose :attr:`effective_df` and :attr:`acceleration` are
-        known. An estimate that also takes the range-logit scale keeps it, as
-        :attr:`interval_scale` reads the range-logit scale first: no builder sets
-        :attr:`bounds` on a continuous outcome, but a copy made with ``dataclasses.replace``
-        can, and its interval, test and scale then agree.
+        An unclustered estimate of a continuous outcome with no transform, no t reference (nor
+        :attr:`curve_t_reference`) and a scale other than a ratio, whose :attr:`effective_df` and
+        :attr:`acceleration` are known. An estimate that also takes the range-logit scale keeps it,
+        as :attr:`interval_scale` reads the range-logit scale first: no builder sets :attr:`bounds`
+        on a continuous outcome, but a copy made with ``dataclasses.replace`` can, and its interval,
+        test and scale then agree.
         """
         if (
             self.transform is not None
+            or self.curve_t_reference
             or self._range_scale() is not None
             or self.scale == "ratio"
             or self.outcome_family != "gaussian"
@@ -1753,7 +1758,8 @@ class ParameterEstimate:
 
         Under a status of :data:`~cleverly._inference_status.UNREPORTED_INTERVAL_STATUSES` it
         is ``(nan, nan)``. On a bounded unclustered mean (:meth:`_range_scale`) it is the
-        interval on the logit scale, mapped back, with the normal reference; the remaining
+        interval on the logit scale, mapped back, with the normal reference (the t of
+        :attr:`curve_t_reference` when declared); the remaining
         score enters that scale as ``abs(score) * f'(psi)``, the delta-method image of the
         level-scale margin under the same slope that carries the standard error. The check
         that the estimate lies inside its range runs first, so the map is never evaluated at
@@ -1884,7 +1890,8 @@ class ParameterEstimate:
         null lies outside the widened interval. On the asymmetric intervals
         (:attr:`interval_scale` ``"mover"`` and ``"skew_t"``) the p-value inverts the interval
         itself, so it is at most ``alpha`` exactly when the null lies outside the level
-        ``1 - alpha`` interval.
+        ``1 - alpha`` interval. An estimate with :attr:`curve_t_reference` reads the same t as
+        its interval, so the test inverts that interval too.
         """
         reported, mapped = self._null_inference_value(null)
         scale = self._test_scale()
@@ -2924,7 +2931,8 @@ def make_estimate(
         Whether a level estimate with finite ``bounds`` forms its interval on the logit of its
         position in them (:attr:`ParameterEstimate.range_interval`).
     curve_t_reference : bool, default=False
-        Whether the interval reads a Student t at the curve's moment degrees of freedom
+        Whether the interval and test read a Student t at ``max(small_sample_df, 5)``, the
+        curve's moment degrees of freedom floored at 5
         (:attr:`ParameterEstimate.curve_t_reference`).
     predictable_variance : float or None, default=None
         The estimate's predictable variation on its inference scale, under the

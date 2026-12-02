@@ -1410,9 +1410,10 @@ class _TargetedRisks:
         support = combine_support(
             [self._contrast_support, *(self.estimates[key].support for key in names)]
         )
-        if scale == "ratio" or transform is not None:
-            # A ratio or a transformed contrast reads the curve's t only once X6 (a2) has
-            # measured ratios (CURVE_T_FUNCTIONALS).
+        if scale == "ratio":
+            # A ratio on the log scale reads the curve's t only once X6 (a2) has measured
+            # ratios (CURVE_T_FUNCTIONALS). Any other contrast of risks keeps the t of its
+            # inputs, a transformed one on the transformed scale as ``transform_estimate`` does.
             return replace(derived, support=support, curve_t_reference=_functional_t(derived))
         return replace(derived, support=support)
 
@@ -1757,7 +1758,11 @@ class ContinuousSurvivalResult(_TargetedRisks, Mapping[str, ParameterEstimate]):
         the variance is :math:`h^\\top \\hat\\Sigma_{pv} h` with :math:`h` the function's gradient
         over the targeted levels, raised over the influence-curve variance as for a stored
         estimate, with the switch read on the derived curve.  No registered study measures such
-        a function, so the result reads ``experimental``.
+        a function, so the result reads ``experimental``.  The interval reads the t of its
+        inputs' curves (:attr:`~cleverly.inference.ParameterEstimate.curve_t_reference`) when
+        every input reads it, whatever function it computes, a transformed contrast on its
+        transformed scale; only ``scale="ratio"`` keeps the normal reference until ratios are
+        measured.
 
         Parameters
         ----------
