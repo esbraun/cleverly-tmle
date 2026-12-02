@@ -179,6 +179,8 @@ no longer imports. Remove the row when you regenerate the study.
 | `mtp-tuning-extensions` | `tests/discrete_law_longitudinal_multivalue.py` | result-neutral: the study imports it only through `tests/studies/categorical_longitudinal_common.py`, and no fit, draw, truth or verdict of the study reads it: it holds a categorical discrete law this study never draws. The module list omitted it, so the manifest records no hash for it |
 | `eliminated-competing-events` | `tests/studies/eliminated_competing_reference.py` | result-neutral: it builds the pending R `lmtp` comparator's inputs (X91), and only `reference_sample` calls it. No subject fit, draw, truth or verdict of the committed run reads it: a declared run of the Python record and the property phase never call `reference_sample`. The module did not exist at the run, so the manifest records no hash for it; the reference-only run records it under `generated_with.reference.input_module_sha256` |
 | `eliminated-competing-events` | `tests/studies/canonical_ltmle_crossfit.py` | result-neutral: the study imports only the four `lmtp` pin constants (`LMTP_VERSION`, `LMTP_SOURCE_COMMIT`, `LMTP_TARBALL_SHA256`, `R_BASE_IMAGE`) for the pending comparator's `REFERENCE_METADATA`. No subject fit, draw, truth or verdict reads them. The module list omitted it at the run, so the manifest records no hash for it |
+| `two-phase-tmle` | `tests/studies/two_phase_txshift_reference.py` | result-neutral: it builds the pending R `txshift` comparator's inputs (X7 study S3), and only `reference_sample` calls it. No subject fit, draw, truth or verdict of the committed run reads it: a declared run of the Python record and the property phase never call `reference_sample`. The module did not exist at the run, so the manifest records no hash for it; the reference-only run records it under `generated_with.reference.input_module_sha256` |
+| `two-phase-tmle-small` | `tests/studies/two_phase_txshift_reference.py` | result-neutral: it builds the pending R `txshift` comparator's inputs (X7 study S3), and only `reference_sample` calls it. No subject fit, draw, truth or verdict of the committed run reads it: a declared run of this reporting record (which imports it only through `tests/studies/two_phase_tmle.py`) and the property phase never call `reference_sample`. The module did not exist at the run, so the manifest records no hash for it; the reference-only run records it under `generated_with.reference.input_module_sha256` |
 
 ## Descriptive manifest text
 
@@ -1291,3 +1293,13 @@ reason, metadata, and the digests of the declared sources: `lmtp_crossfit/Docker
 block describes no committed result; the subject rows, the property files and every recorded
 artifact hash are unchanged. The reference-only run writes the manifest's reference provenance
 from the bytes it runs.
+
+## The pending `txshift` comparator of `two-phase-tmle` (X7 study S3)
+
+The record was registered with `txshift` 0.3.8 as a pending comparator whose image and runner
+were placeholders. X7 study S3 replaced them: `txshift/Dockerfile` now installs `txshift` 0.4.0
+from its hashed CRAN tarball, and `txshift/run_txshift.R` pairs the shift family's
+`augmented_declared` and `augmented_parametric` arms through `txshift`'s external routes. The
+manifest's pending `comparator` block took the new reason, metadata and digests of the declared
+sources. No reference process ran, so the block describes no committed result; the subject rows,
+the property files and every recorded artifact hash are unchanged.

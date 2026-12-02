@@ -10,9 +10,9 @@ Each draw fits the sampling probability three ways, declared, fitted by the corr
 and fitted by a shallow booster, beside a reweighted fit that skips the augmentation and a
 complete-case fit that ignores the design.
 
-**Comparator runs pending.** R `txshift` 0.3.8 implements the two-phase correction of a shift. Its
-comparison is a separate pairing study on the shift family at n = 1,000 with GLM nuisances on
-both sides (X7 study S3), which has not run. The evidence below rests on accuracy against the
+**Comparator runs pending.** R `txshift` 0.4.0 implements the two-phase correction of a shift. It
+pairs with the shift family's declared and parametric arms on this study's own draws, a
+reference-only run on the local R queue (X7 study S3) that has not run. The evidence below rests on accuracy against the
 known truth and on the property cells. A zero-row equivalence artifact records the absence of a
 comparator run.
 
@@ -66,9 +66,10 @@ because the comparator study has not run. `equivalence.csv` records no row.
 
 | item | state |
 | --- | --- |
-| comparator | R `txshift` 0.3.8, on the declared image in `tests/canonical/txshift/` |
-| reason pending | the pairing study (X7 study S3) runs on the local R queue and registers in a later change |
-| where it runs | the shift family's law at n = 1,000, with GLM nuisances on both sides and its own `cleverly` fits; no row of this study is its subject |
+| comparator | R `txshift` 0.4.0, on the declared image in `tests/canonical/txshift/` |
+| reason pending | the reference-only run (X7 study S3) runs on the local R queue and registers in a later change |
+| where it runs | the 1,200 shift draws of this study at n = 4,000, re-drawn from their seeds; `txshift` reads the arm's bounded sampling probability, the law's dose density, the same outcome model and the same phase-one basis ([inputs](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/two_phase_txshift_reference.py)), and stops after one pass of its loop, whose later passes rescale the outcome fit by its own range |
+| subject cells | `augmented_declared` and `augmented_parametric` on the shift family; the case-cohort family has no `txshift` analogue |
 | paired cell of the grid | 0/0 external comparisons, with the pending label |
 
 A method merges on its Python evidence, and the comparator study follows
@@ -254,7 +255,7 @@ module, which the design test recomputes.
 
 | limitation | what it means for use |
 | --- | --- |
-| The comparator run is pending | R `txshift` 0.3.8 on the shift family is its own pairing study, not yet run. The rows rest on accuracy against the known truth and on the property cells |
+| The comparator run is pending | R `txshift` 0.4.0 on the shift family's declared and parametric arms has not run. The rows rest on accuracy against the known truth and on the property cells |
 | One law per family and one size | Each family is one law at n = 4,000. The [reporting record at n = 1,000](two-phase-tmle-small.md) publishes the primary reading at the smaller size. The support key holds neither law nor size, so another two-phase fit with the same keys reads `supported` on this evidence |
 | Correct outcome and treatment models | The outcome and treatment models were correct for the law in every arm, and the shift family used the law's dose density. A learned dose density on a two-phase fit is not covered |
 | No learner is certified | The fitted-route rows name no learner. The study measured a correct logistic $\pi$ and one regularized booster; the interval assumes a sampling fit that meets the rate condition, which the analyst checks for the learner chosen |

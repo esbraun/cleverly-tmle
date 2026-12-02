@@ -137,7 +137,7 @@ Declared in the record, generated from `pending_reference`:
 | [censored continuous-treatment modified policies](mtp-pricing-censored.md) | `lmtp` 1.5.4 | none named; see [Comparisons](../../roadmap.md#comparisons) | its truth tests and 2 property cells, published under the `reporting` policy |
 | [longitudinal incremental propensity-score interventions](longitudinal-incremental-interventions.md) | `npcausal` at `56a5ac1` | none named; see [Comparisons](../../roadmap.md#comparisons) | its truth tests and 9 property cells, published under the `gated` policy |
 | [adaptive-propensity IPTW](adaptive-iptw.md) | `drtmle` 1.1.2 | ran in the [Adaptive-propensity IPTW against drtmle](adaptive-iptw-pairing.md) study | its truth tests and 7 property cells, published under the `reporting` policy |
-| [The augmented two-phase TMLE](two-phase-tmle.md) | `txshift` 0.3.8 | none named; see [Comparisons](../../roadmap.md#comparisons) | its truth tests and 2 property cells, published under the `gated` policy |
+| [The augmented two-phase TMLE](two-phase-tmle.md) | `txshift` 0.4.0 | none named; see [Comparisons](../../roadmap.md#comparisons) | its truth tests and 2 property cells, published under the `gated` policy |
 <!-- /generated -->
 
 Declared on the page or in a separate record, kept by hand:

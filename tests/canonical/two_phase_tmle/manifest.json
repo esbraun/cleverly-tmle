@@ -158,11 +158,16 @@
   "comparator": {
     "status": "pending",
     "implementation": "txshift",
-    "reason": "txshift 0.3.8 on the shift family is its own pairing study (X7 study S3), at n = 1,000 with GLM nuisances on both sides and its own cleverly fits; it runs on the local queue, blocks nothing, and lands in a later change.",
-    "metadata": {},
+    "reason": "R txshift 0.4.0 on the shift family's augmented_declared and augmented_parametric arms (X7 study S3), a reference-only run on the local queue; it blocks nothing and lands in a later change.",
+    "metadata": {
+      "txshift_version": "0.4.0",
+      "txshift_tarball_sha256": "b7d06e0dafcc0aecfececf70a794421d76968290d061453b43f25f737d15bc90",
+      "r_base_image": "rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c",
+      "reference_construction": "txshift tmle, max_iter=0, eif_reg_type='glm', ipcw_efficiency=TRUE; external sampling probability (the arm's bounded pi), external law dose density (scaled past est_Hn's floor), glm outcome Y ~ A + W1 + W2 + W3, V = the distinct degree-2 columns of (W1, W2, W3, Y)"
+    },
     "declared_sources_sha256": {
-      "tests/canonical/txshift/Dockerfile": "a38db59a7b897db5a28ad7c60092e3736b31f679670435fa7fb967034174df17",
-      "tests/canonical/txshift/run_txshift.R": "bbed99a8533a70f5b6e2611be2ff2cae8496148d28e762de478aafed5f5aa007",
+      "tests/canonical/txshift/Dockerfile": "19d87099c4df6d0a001666b72c858a448d0017107e379e1ca019f54863108468",
+      "tests/canonical/txshift/run_txshift.R": "8036166adade5c89f6909f062c1e14e235af0c8822279927782a75c2d464cb02",
       "tests/canonical/study_harness.R": "ef78795459f0d41a7e112435bee900b1a982b39044a6d44b66be0fb599664b51"
     }
   }

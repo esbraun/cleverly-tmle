@@ -729,7 +729,7 @@ def test_the_gated_record_declares_the_txshift_sources() -> None:
 
     reference = regenerate.REFERENCE
     assert reference.runner_root is not None and reference.build_context is not None
-    assert reference.runner == "txshift/run_txshift.R" and reference.image.endswith(":0.3.8")
+    assert reference.runner == "txshift/run_txshift.R" and reference.image.endswith(":0.4.0")
     for path in (reference.runner_root / reference.runner, reference.build_context / "Dockerfile"):
         assert path.exists(), path
     assert "txshift" in study.STUDY.pending_reason and "S3" in study.STUDY.pending_reason

@@ -111,10 +111,12 @@ Section 5 (:mod:`tests.studies.mtp_study_tools`, "Sizing at target, and the pilo
   augmented arm's empirical SD over :data:`EFFICIENT_SD` against its predicted 1.000; neither
   gates anything.
 
-The comparator is ``txshift`` on the shift family, pending. It is its own pairing study (X7
-study S3), on the shift family's law at n = 1,000 with GLM nuisances on both sides and its own
-cleverly fits, following the ``adaptive-iptw`` / ``adaptive-iptw-pairing`` precedent; no row of
-this record is its subject. It runs locally and blocks nothing.
+The comparator is R ``txshift`` 0.4.0 on the shift family, pending (X7 study S3): a reference-only
+run re-draws each of the 1,200 shift draws from its seed and pairs txshift's augmented TMLE with
+the ``augmented_declared`` and ``augmented_parametric`` arms, on the same sampling probability,
+dose density, outcome model and phase-one basis
+(:mod:`tests.studies.two_phase_txshift_reference`). The record's matching-implementation margins
+carry the verdict; the per-draw agreement is reported. It runs locally and blocks nothing.
 """
 
 from __future__ import annotations
@@ -127,7 +129,9 @@ import pandas as pd
 
 from tests.parallel import STUDY_JOBS
 from tests.studies import _two_phase_tmle_law as law
+from tests.studies import two_phase_txshift_reference as reference_
 from tests.studies.evidence import replication
+from tests.studies.evidence.parity import ReferenceSample
 from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
 from tests.studies.evidence.schema import REPLICATE_COLUMNS, reported_inference
 from tests.studies.evidence.seeds import draw_replicate, replicate_seed, stream_seed
@@ -345,9 +349,9 @@ STUDY = StudyRecord(
     reference=None,
     pending_reference="txshift",
     pending_reason=(
-        "txshift 0.3.8 on the shift family is its own pairing study (X7 study S3), at n = 1,000 "
-        "with GLM nuisances on both sides and its own cleverly fits; it runs on the local queue, "
-        "blocks nothing, and lands in a later change."
+        "R txshift 0.4.0 on the shift family's augmented_declared and augmented_parametric "
+        "arms (X7 study S3), a reference-only run on the local queue; it blocks nothing and "
+        "lands in a later change."
     ),
     comparison="matching implementation",
     # The pending txshift side takes its bound before its first run (RM39b2).
@@ -510,3 +514,34 @@ def extra_artifacts(rows: pd.DataFrame) -> dict[str, Any]:
             ["scenario", "replicate", "estimand"], ignore_index=True
         )
     }
+
+
+#: The pending txshift comparator's run (X7 study S3): every shift draw, two arms.
+COMPARATOR_DECLARATION: dict[str, Any] = {
+    "reference_replicates": {"shift": PRIMARY_REPLICATES},
+    "reference_scenarios": {
+        "shift": tuple(label(arm, reference_.FAMILY) for arm in reference_.ARMS)
+    },
+}
+#: The comparator's declared environment: no mutation (the smoke's controls set one).
+REFERENCE_ENVIRONMENT = reference_.ENVIRONMENT
+#: The comparator's pins, for the manifest's ``generated_with.reference`` block.
+REFERENCE_METADATA = {
+    "txshift_version": "0.4.0",
+    "txshift_tarball_sha256": "b7d06e0dafcc0aecfececf70a794421d76968290d061453b43f25f737d15bc90",
+    "r_base_image": (
+        "rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c"
+    ),
+    "reference_construction": (
+        "txshift tmle, max_iter=0, eif_reg_type='glm', ipcw_efficiency=TRUE; external sampling "
+        "probability (the arm's bounded pi), external law dose density (scaled past est_Hn's "
+        "floor), glm outcome Y ~ A + W1 + W2 + W3, V = the distinct degree-2 columns of "
+        "(W1, W2, W3, Y)"
+    ),
+}
+
+
+def reference_sample(scenario: str, n: int, replicate: int) -> ReferenceSample:
+    """The R ``txshift`` input of one paired replicate, from this record's seed stream."""
+    labels = tuple(label(arm, reference_.FAMILY) for arm in reference_.ARMS)
+    return reference_.sample(STUDY, scenario, n, replicate, labels)
