@@ -40,11 +40,11 @@ from tests.studies import few_cluster_point_laws as laws
 from tests.studies.evidence.seeds import stream_seed
 
 #: The committed pilot tables (in ``STUDY.artifacts``).
-CELLS: Final[str] = "pilot-cells.csv"
+CELLS: Final[str] = "pilot-cells.csv.gz"
 TIMING: Final[str] = "pilot-timing.csv"
 FOLLOW: Final[str] = "pilot-follow.csv"
 WITNESS: Final[str] = "pilot-witness.csv"
-DATA: Final[str] = "pilot-data-readings.csv"
+DATA: Final[str] = "pilot-data-readings.csv.gz"
 SIZING: Final[str] = "pilot-sizing.csv"
 CLAUSE_ONE: Final[str] = "pilot-clause-one.csv"
 STEPS: Final[str] = "pilot-dose-steps.csv"
@@ -493,7 +493,7 @@ def primary_pick(cells: pd.DataFrame) -> int:
             & (cells["option"] == "plain")
             & (cells["law"] == study.PRIMARY_LAW)
             & (cells["clusters"] == clusters)
-            & (cells["estimate_cell"].str.split("-", n=2).str[2] == study.PRIMARY_ESTIMAND)
+            & (estimand_of(cells["estimate_cell"]) == study.PRIMARY_ESTIMAND)
         ].iloc[0]
         if floor.predictive_g1(int(row.hits), int(row.draws), study.PRIMARY_REPLICATES) >= 0.90:
             return clusters
