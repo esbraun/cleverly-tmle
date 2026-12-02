@@ -5602,7 +5602,7 @@ class TestPropertyDifferential:
         workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
         job = workflow.split("\n  tests:", 1)[1].split("\n  # ", 1)[0]
         assert "CLEVERLY_TEST_TIER: ${{ matrix.tier }}" in job
-        assert 'python-version: "3.13", resolution: locked, tier: once' in job
+        assert '"python-version": "3.13", "resolution": "locked", "tier": "once"' in job
 
     def test_each_binding_witness_names_what_exists(self) -> None:
         job = self._job()

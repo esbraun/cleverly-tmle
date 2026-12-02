@@ -74,6 +74,7 @@ from tests.studies import stratified_alternating_law as alternating
 from tests.studies import stratified_incremental_msm_properties as msm_properties
 from tests.studies import stratified_law as l1
 from tests.studies.evidence import replication
+from tests.studies.evidence.inference import wald_quantiles
 from tests.studies.evidence.properties import SMALL_SAMPLE_COLUMNS, small_sample_columns
 from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
 from tests.studies.evidence.schema import REPLICATE_COLUMNS, reported_inference
@@ -199,12 +200,8 @@ def vector_interval(
     psi = np.asarray(psi, dtype=float)
     se = np.asarray(std_error, dtype=float)
     df = np.asarray(df, dtype=float)
+    quantile = wald_quantiles(df, alpha=alpha)
     with np.errstate(invalid="ignore", divide="ignore"):
-        quantile = np.where(
-            np.isinf(df),
-            stats.norm.ppf(1.0 - alpha / 2.0),
-            stats.t.ppf(1.0 - alpha / 2.0, np.where(np.isinf(df), 1.0, df)),
-        )
         if not logit:
             return psi - quantile * se, psi + quantile * se
         a, b = np.asarray(low, dtype=float), np.asarray(high, dtype=float)
