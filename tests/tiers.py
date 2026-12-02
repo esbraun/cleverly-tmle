@@ -114,6 +114,7 @@ ONCE: frozenset[str] = frozenset(
         "drtmle_one_wrong_design",
         "econml_dynamic_dml_runner",
         "eliminated_competing_events_design",
+        "eliminated_competing_reference",
         "ep_assessment_design",
         "ep_cate_design",
         "ep_crr_design",
