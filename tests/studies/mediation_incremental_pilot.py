@@ -845,6 +845,15 @@ def classify(
             failed, total = other[other_key]
             other[other_key] = (max(0, failed - recovered.get(other_key, 0)), total)
     every = {**refused, **other}
+    # 5.1 never promotes a reading; 5.4 asks the declaration to record a g reading cell whose
+    # pilot bound reaches 0.377 on some effect.
+    g_bound = sorted(
+        (row.law, row.cell, row.label)
+        for row in effects.itertuples(index=False)
+        if row.cell in study.READING[row.law]
+        and sizing.is_g_cell(row.cell)
+        and abs(row.mean) - shared.Z95 / np.sqrt(row.draws) >= shared.MUST_FAIL_BOUND
+    )
     tables = [fits] + ([gslow] if gslow is not None and not gslow.empty else [])
     nonfinite = sorted(
         {
@@ -862,7 +871,14 @@ def classify(
             if getattr(row, "refused_crash", 0)
         }
     )
-    needed_passes = [v for k, v in (passes_needed or {}).items() if recovered.get(k)]
+    # A raised cap is declared only where the recovery is what brings a key within 0.005.
+    needed_passes = [
+        passes
+        for key, passes in (passes_needed or {}).items()
+        if key in every
+        and recovered.get(key)
+        and (every[key][0] + recovered[key]) / every[key][1] > shared.SHARE_LIMIT
+    ]
     return {
         "share": share,
         "extended_share": later,
@@ -875,6 +891,7 @@ def classify(
         **replays,
         "nonfinite": nonfinite,
         "crashed": crashed,
+        "g_readings_above_bound": g_bound,
         "extended_incomplete": short,
         "declared_cap": max(needed_passes) if needed_passes else CAP,
     }
@@ -937,8 +954,23 @@ def _calibration_outcome(
                     replicates,
                 )
             confirmed, refused = decision.confirmed, decision.refused
+    records: dict[str, Any] = {}
+    if replicates is not None:
+        coverages = final["coverage"].to_numpy()
+        records = {
+            # 5.4: the run's defect-suspect region at its R (at c = 0.572), and the coverage
+            # leg's family pass at the rows' screened coverages: the designed chance that no
+            # row reads a coverage defect suspect.
+            "region": shared.refusal_bounds(shared.C_PLAN, replicates),
+            "coverage_family_pass": float(
+                np.prod(
+                    [sizing.coverage_row_pass(round(float(p), 6), replicates) for p in coverages]
+                )
+            ),
+        }
     return {
         "calibration_replicates": replicates,
+        "calibration_records": records,
         "calibration_flags": [_calibration_key(name) for name in confirmed],
         "calibration_refused": [_calibration_key(name) for name in refused],
         "calibration_owed": owed,

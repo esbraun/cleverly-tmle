@@ -168,9 +168,31 @@ CONTROL_LIMITS = {
         "b3+plug_in": (-0.39, 0.53, 0.01, 3.27, -4.11, 0.01),
     },
 }
-#: Each row the pilots flag, confirm or demote, with its diagnosis, set by the declaration
-#: commit (plan 5.1, 5.6); empty before the pilot.
-DIAGNOSED: dict[tuple[str, str, str], str] = {}
+#: The ipsi-1 pilot's diagnoses (plan 5.1, 5.6; rows/X5/progress.md, 2026-12-02).
+_Q_REMAINDER = (
+    "Finite-n second-order remainder of the wrong q, no defect: the limit is 0.00, and the "
+    "gap to the truth cell on the same draws halves with each fourfold n (S q1 te[2] -0.31,"
+    " -0.14, -0.07 own SD and q2 te[2] +0.35, +0.15, +0.08 at n = 500, 2000, 8000; "
+    "rows/X5/pilots/ipsi-1/qscale.txt), so it is O(1/n) and leaves the root-n theory "
+    "intact."
+)
+_SE_FINITE = (
+    "Finite-sample spread, no defect: the IC SE estimates the efficient SD (SE ratio times "
+    "own/eff is 1.00 to 1.01 on the engine pilot), while the n = 2000 SD exceeds it by 5 to"
+    " 8% on S de and ie (S0 does not), and the SE ratio rises toward 1 with n on the slow-g"
+    " pilot's truth cell (0.90 to 0.94 at n = 500, 0.97 to 1.00 at n = 8000). The run reads"
+    " the rows by 5.1's conservative reading; none lies in the defect-suspect region."
+)
+#: Each row the pilots flag, confirm or demote, with its diagnosis (plan 5.1, 5.6).
+DIAGNOSED: dict[tuple[str, str, str], str] = {
+    ("S", "q1", "te_ipsi[odds x2]"): _Q_REMAINDER,
+    ("S", "q2", "te_ipsi[odds x0.5]"): _Q_REMAINDER,
+    ("S", "q1+h1", "te_ipsi[odds x2]"): _Q_REMAINDER,
+    ("S", "truth", "de_ipsi[odds x0.5]"): _SE_FINITE,
+    ("S", "truth", "de_ipsi[odds x2]"): _SE_FINITE,
+    ("S", "truth", "ie_ipsi[odds x0.5]"): _SE_FINITE,
+    ("S", "truth", "ie_ipsi[odds x2]"): _SE_FINITE,
+}
 
 # ----------------------------------------------------------------------- the slow-g ladder
 
