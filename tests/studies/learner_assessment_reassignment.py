@@ -1,42 +1,88 @@
 """Declared design of the X130 Part A3 study of the ``reassignment`` check (not yet registered).
 
-The subject is the fail-only verdict of :func:`cleverly.validation.refute`'s ``reassignment`` test (and of
-``result.diagnostics.learners()``'s check of that name): on each sample it reads bias, SE ratio and
-coverage against the exact truth of a law built from the sample, and reports a confident fail or
-nothing. The study checks, on known laws, that the verdict fails a pipeline known to be wrong and
-rarely fails a valid one (X130 plan A3, rev A3-6, sections 6 and 8, plans repository). It follows
-the pilot, which passed every gate for both outcome types, and re-reads the same pipelines at the
-sizes and sample counts section 8 declares.
+The subject is the fail-only verdict of :func:`cleverly.validation.refute`'s ``reassignment``
+test (and of ``result.diagnostics.learners()``'s check of that name): on each sample it reads
+bias, SE ratio and coverage against the exact truth of a law built from the sample, and reports a
+confident fail or nothing. The study checks, on known laws, that the verdict fails a pipeline
+known to be wrong and rarely fails a valid one (X130 plan A3, rev A3-6, sections 6 and 8, plans
+repository). It follows the pilot, whose per-sample rows and gates are committed under
+``tests/canonical/reassignment_pilot``, and re-reads the same pipelines at larger counts.
 
 **The laws.** L1 (continuous) and L2 (binary, ``c1 = 0.5``), from
 :mod:`tests.studies._learner_assessment_laws`, unchanged.
 
-**The pipelines.** P-mis, P-ins and P-ok are the declared ones. P-qg is P-par's outcome learner on
-L1's basis with P-mis's main-terms propensity. P-ok2 is P-ok's outcome Super Learner with a depth-2
-booster propensity (continuous witness). P-ok3 adds P-qg's outcome learner to P-ok2's Super Learner
-(binary witness, class-holding); P-ok4 is P-ok's outcome Super Learner with an early-stopping
-booster propensity (binary witness, flexible on both sides).
+**The pipelines.** P-mis and P-ins are the declared ones. P-qg is P-par's outcome learner on
+L1's basis with P-mis's main-terms propensity. P-ok2 is P-ok's outcome Super Learner with a
+depth-2, 100-round booster propensity. P-ok3 adds P-qg's outcome learner to P-ok2's Super Learner
+(class-holding). P-ok4 is P-ok's outcome Super Learner with an early-stopping booster propensity
+(flexible on both sides). P-ok is not declared (:data:`OMISSIONS`).
 
-**Cells.** Each arm reads one sample per index from its own seed block, the tool as shipped
+**Cells.** Each arm reads one sample per index from its own seed block, with the tool as shipped
 (``ReassignmentLaw()`` defaults, ``R = 400``):
 
 - R1, continuous verdicts, L1 at ``n = 1000`` and ``4000``: P-mis (G1, G4), P-qg (G3, c2) and
-  P-ok2 (G2), with the false-alarm caps recomputed from the binomial for each count.
+  P-ok2 (G2). At ``n = 4000`` P-ok4 is a second witness (G2), so that the continuous size claim
+  there does not rest on P-qg alone if P-ok2 does not enter.
 - R2, binary verdicts, L2 at ``n = 4000``: P-mis (B1, B4), P-ok3 and P-ok4 (B2), P-qg (B3). L2 at
-  ``n = 1000`` gates P-qg (B5); P-mis there, and both at ``n = 2000``, are printed.
-- R3, the SE-ratio verdict: P-ins on L1 at ``n = 1000`` (S6), with the witnesses' and P-qg's
-  SE-ratio counts.
+  ``n = 1000`` gates P-qg (B5). P-mis there, and both at ``n = 2000``, are printed.
+- R3, the SE-ratio verdict: P-ins on L1 at ``n = 1000`` (S6). A binary P-ins arm is not declared
+  (:data:`OMISSIONS`).
 - R4, controls: (c1) P-mis read with the generated propensity forced to cross-fitted main terms,
-  on every gated cell, must fail its detection rules; (c2) P-qg's R1 fits read without the
+  on every gated P-mis cell, must fail its detection rules; (c2) P-qg's R1 fits read without the
   withheld variance must exceed the false-alarm cap.
 
-**Entry.** Before any arm at L1 ``n = 4000``, direct simulations (``R = 2000``) of P-ok2, P-qg and
-P-mis there. A witness enters when its bias and coverage intervals lie inside the bands; one that
-does not enter has its arm withheld and its claim narrowed (Q7). P-mis's entry gives G4's
-reference at that size. The other cells' entries are the pilot's (:data:`RECORDED_ENTRIES`).
+**What a false alarm is (F2).** A false-alarm gate counts the samples on which the user would
+see ``passed is False``: any of the three readings wholly outside its band. An SE-ratio reading
+is left out only for a witness whose entry shows its true SE ratio outside the band, where a fail
+is correct. The rules read each place from its interval and not from ``carries``: the run
+measures the verdict over the scope it will register, which is wider than the pilot rows'
+(binomial ``n >= 4000`` with at least 554 events). Each row's ``passed`` as shipped is printed
+beside the count.
 
-**Red reading.** A red rule is a defect suspect until diagnosed. No threshold, count, law,
-pipeline or seed moves after a verdict is seen; a fix re-runs under a fresh declaration.
+**Withheld and failed samples (F3, F8).** A sample with a failed refit has every verdict withheld
+by the tool, and a sample whose task raised is recorded with ``status: "error"``. Both count
+against the claim: as a fail in a false-alarm gate, as a miss in a detection gate and in S6, and
+as a hit in c1. In c2 an error row has no plain reading and is not a fail. Every arm prints both
+counts. An error row is final: a retry needs a fresh declaration.
+
+**Caps and the family-wise level (F9, F11).** Each rule reads its cap and minimum from its arm's
+declared count, and gives ``passed=None`` with ``"incomplete: k of N"`` unless the indices present
+are exactly ``range(count)``. The nine false-alarm gates (G2 and G3 at both sizes, G2's second
+witness at 4000, both B2 witnesses, B3 and B5) must all pass with probability at least
+:data:`FAMILY_LEVEL` when every valid pipeline false-alarms at :data:`FALSE_ALARM_RATE` per
+sample, so each cap is the smallest with ``P(Binomial(count, rate) <= cap) >= 0.95 ** (1/9)``:
+5 of 80 and 7 of 120. Their one-sided 95% CP upper bounds at the cap are 0.127 and 0.107.
+P(all nine gates pass), from :func:`family_wise_pass`:
+
+=========================  ======  ======  ======  ======
+per-sample false-alarm      0.01    0.02    0.03    0.05
+=========================  ======  ======  ======  ======
+P(all nine gates pass)      0.999   0.962   0.752   0.096
+continuous (five gates)     0.999   0.978   0.852   0.275
+binary (four gates)         1.000   0.983   0.882   0.348
+=========================  ======  ======  ======  ======
+
+The pilot read no false alarm in any witness arm. Detection needs 21 of 30 (CP lower 0.506): at
+the pilot's L2 rate of 28 of 30 it passes with probability above 0.9999. S6 needs 21 of 30 P-ins
+readings below the band: at a true rate of 0.9 (the pilot read 10 of 10) it passes with
+probability 0.9995. A cap still rejects a bad witness: at a 10% false-alarm rate a count of 80
+exceeds 5 with probability 0.82, and a count of 120 exceeds 7 with probability 0.92.
+
+**When a rule fails (F11).** :data:`CONSEQUENCES` names, for each rule, the verdict rows it takes
+away and what the docs then claim, and :func:`claims` names the witnesses each type's size claim
+rests on. A red rule is a defect suspect until diagnosed. No threshold, count, law, pipeline or
+seed moves after a verdict is seen; a fix re-runs under a fresh declaration.
+
+**Entry.** Before any arm at L1 ``n = 4000``, direct simulations (``R = 2000``) of P-ok2, P-ok4,
+P-qg and P-mis there, and of P-mis on L2 at ``n = 2000``. A witness enters when its bias and
+coverage intervals lie inside the bands; one that does not enter has its arm withheld and its
+claim narrowed (Q7). An entry with an error chunk does not enter. P-mis's entries give G4's
+reference at 4000 and the printed detection fraction at L2 ``n = 2000``. The other cells' entries
+are the pilot's (:data:`RECORDED_ENTRIES`).
+
+**Provenance (F12).** ``run`` writes ``manifest.json`` first: the library commit, the package
+versions, the module hashes, the command and the CPU count. A resume whose provenance differs
+stops.
 
 Run (after the design review)::
 
@@ -51,14 +97,19 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.metadata
 import json
 import math
 import os
+import platform
+import subprocess
+import sys
 import time
 import warnings
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -68,6 +119,7 @@ from scipy import stats
 from cleverly.validation._readings import EquivalenceBands, band_readings
 from tests.studies import _learner_assessment_laws as laws
 from tests.studies._learner_assessment_rules import clopper_pearson_bounds, direct_status
+from tests.studies.evidence.registry import ROOT
 
 #: The study's seed root. Every declared sample, entry draw and refit seed derives from it.
 SEED = 20271306
@@ -77,13 +129,12 @@ SLOPE = 0.5
 DRAWS = 400
 ENTRY_DRAWS = 2_000
 ENTRY_CHUNK = 100
-#: The false-alarm rate at which each cap passes with at least :data:`CAP_LEVEL`.
-CAP_RATE = 0.03
-CAP_LEVEL = 0.9
-#: Detection: at least this many right-signed confident fails of P-mis's 30.
-DETECT_MIN: Mapping[int, int] = {30: 21}
-#: S6: at least this many of P-ins's 30 SE-ratio readings wholly below the band.
-S6_MIN = 21
+#: The per-sample false-alarm rate at which every false-alarm gate must pass together with at
+#: least :data:`FAMILY_LEVEL`.
+FALSE_ALARM_RATE = 0.02
+FAMILY_LEVEL = 0.95
+#: Detection and S6 need at least this share of their arm's declared count (21 of 30).
+DETECT_SHARE = 0.7
 BANDS = EquivalenceBands()
 
 #: Each band as an interval, for the entry rule.
@@ -92,10 +143,35 @@ BANDS_FOR: Mapping[str, tuple[float, float]] = {
     "se_ratio": (BANDS.se_ratio[0], BANDS.se_ratio[1]),
     "coverage": (BANDS.coverage[0], BANDS.coverage[1]),
 }
+READINGS = ("bias", "se_ratio", "coverage")
 
 DECLARED = "declared"
 SMOKE = "smoke"
 STREAMS = (DECLARED, SMOKE)
+
+#: Seed ranges that earlier X130 runs used as plain integers: sketches and phase 0 (below
+#: 1,000,000, for example 501 to 512 and 610,000 to 610,199), review 2 (8,100,000 to 8,100,600),
+#: and the pilot's streams and probes (9,100,000 to 9,999,999). No declared seed falls in one.
+PRIOR_SEED_RANGES: tuple[tuple[int, int], ...] = (
+    (0, 1_000_000),
+    (8_100_000, 8_100_601),
+    (9_100_000, 10_000_000),
+)
+
+#: Plan-level choices the study does not take, with the reason (F10, F19).
+OMISSIONS: Mapping[str, str] = {
+    "P-ok": (
+        "not declared: its 'yours' is the always-chosen pairwise member, so the blind note covers "
+        "every sample and its bias reading cannot see its outcome model; the pilot printed it "
+        "(C-P-ok), and the unit tests check the blind note's wiring. Plan section 8's P-ok "
+        "fidelity line is therefore not printed."
+    ),
+    "binary P-ins": (
+        "not declared: S6 licenses the binary SE-ratio verdict from the continuous P-ins arm "
+        "only. A printed P-ins arm on L2 at n = 4000 would give binary SE-short detection a "
+        "reading; it is a plan-level choice left to the plan."
+    ),
+}
 
 
 # ---- pipelines ---------------------------------------------------------------------------------
@@ -203,21 +279,26 @@ def _arm(law: str, n: int, pipeline: str, count: int, *, mode: str = "selected")
     return Arm(f"{cell}-{pipeline}{suffix}", law, n, pipeline, block, count, mode)
 
 
+#: A witness arm's count, and a P-qg arm's (P-qg is cheap, so it buys the family its slack).
+WITNESS_COUNT = 80
+QG_COUNT = 120
+
 ARMS: tuple[Arm, ...] = (
     # R1, continuous verdicts
     _arm("L1", 1_000, "P-mis", 30),
-    _arm("L1", 1_000, "P-qg", 60),
-    _arm("L1", 1_000, "P-ok2", 80),
+    _arm("L1", 1_000, "P-qg", QG_COUNT),
+    _arm("L1", 1_000, "P-ok2", WITNESS_COUNT),
     _arm("L1", 4_000, "P-mis", 30),
-    _arm("L1", 4_000, "P-qg", 60),
-    _arm("L1", 4_000, "P-ok2", 40),
-    # R2, binary verdicts at the gated size, and the printed sizes
+    _arm("L1", 4_000, "P-qg", QG_COUNT),
+    _arm("L1", 4_000, "P-ok2", WITNESS_COUNT),
+    _arm("L1", 4_000, "P-ok4", WITNESS_COUNT),
+    # R2, binary verdicts at the gated sizes, and the printed size
     _arm("L2", 4_000, "P-mis", 30),
-    _arm("L2", 4_000, "P-qg", 60),
-    _arm("L2", 4_000, "P-ok3", 80),
-    _arm("L2", 4_000, "P-ok4", 80),
+    _arm("L2", 4_000, "P-qg", QG_COUNT),
+    _arm("L2", 4_000, "P-ok3", WITNESS_COUNT),
+    _arm("L2", 4_000, "P-ok4", WITNESS_COUNT),
     _arm("L2", 1_000, "P-mis", 30),
-    _arm("L2", 1_000, "P-qg", 30),
+    _arm("L2", 1_000, "P-qg", QG_COUNT),
     _arm("L2", 2_000, "P-mis", 30),
     _arm("L2", 2_000, "P-qg", 30),
     # R3, the SE-ratio verdict
@@ -254,17 +335,20 @@ class Entry:
         return f"entry-{self.law}-{self.n}-{self.pipeline}"
 
 
-#: Entries this study runs first (Q7): the L1 ``n = 4000`` witness and false-alarm pipeline, and
-#: P-mis's true bias there for G4.
+#: Entries this study runs first (Q7): the L1 ``n = 4000`` witnesses and false-alarm pipeline,
+#: P-mis's true bias there for G4, and P-mis's true bias on L2 at ``n = 2000`` for the printed
+#: detection fraction.
 ENTRIES: tuple[Entry, ...] = (
     Entry("L1", 4_000, "P-ok2"),
+    Entry("L1", 4_000, "P-ok4"),
     Entry("L1", 4_000, "P-qg"),
     Entry("L1", 4_000, "P-mis"),
+    Entry("L2", 2_000, "P-mis"),
 )
 
 #: The pilot's recorded entries (``R = 2000``): ``(pipeline, law, n) -> (bias, SE-ratio lower,
 #: SE-ratio upper)``, bias in SD units. Each entered; the SE-ratio interval decides whether the
-#: pipeline's SE-ratio count enters S6. P-mis's biases are phase 0's.
+#: pipeline's SE-ratio fails count as false alarms. P-mis's biases are phase 0's.
 RECORDED_ENTRIES: Mapping[tuple[str, str, int], tuple[float, float, float]] = {
     ("P-ok2", "L1", 1_000): (0.116, 0.941, 1.002),
     ("P-qg", "L1", 1_000): (-0.046, 0.907, 0.967),
@@ -274,15 +358,11 @@ RECORDED_ENTRIES: Mapping[tuple[str, str, int], tuple[float, float, float]] = {
     ("P-qg", "L2", 1_000): (-0.002, 0.896, 0.954),
 }
 #: P-mis's true bias (SD) where it is known before the run (phase 0).
-PMIS_BIAS: Mapping[tuple[str, int], float] = {("L1", 1_000): 1.62, ("L2", 4_000): 1.19}
-
-
-def false_alarm_cap(count: int, rate: float = CAP_RATE, level: float = CAP_LEVEL) -> int:
-    """The smallest cap ``c`` at which ``P(Binomial(count, rate) <= c) >= level``."""
-    cap = 0
-    while stats.binom.cdf(cap, count, rate) < level:
-        cap += 1
-    return cap
+PMIS_BIAS: Mapping[tuple[str, int], float] = {
+    ("L1", 1_000): 1.62,
+    ("L2", 1_000): 0.68,
+    ("L2", 4_000): 1.19,
+}
 
 
 @dataclass(frozen=True)
@@ -296,12 +376,15 @@ class Rule:
     kind : str
         ``"detect"``, ``"keep"``, ``"false_alarm"``, ``"se_ratio"``, ``"c1"`` or ``"c2"``.
     arms : tuple of str
-        The arms it reads.
+        The arms it reads; the first is the one it gates.
+    family : str
+        The outcome family whose verdict rows it bears on, or ``"both"``.
     """
 
     name: str
     kind: str
     arms: tuple[str, ...]
+    family: str
 
 
 def _rules() -> tuple[Rule, ...]:
@@ -309,46 +392,108 @@ def _rules() -> tuple[Rule, ...]:
     for n in (1_000, 4_000):
         cell = f"L1-{n}"
         rules += [
-            Rule(f"G1 {cell}", "detect", (f"{cell}-P-mis",)),
-            Rule(f"G2 {cell}", "false_alarm", (f"{cell}-P-ok2",)),
-            Rule(f"G3 {cell}", "false_alarm", (f"{cell}-P-qg",)),
-            Rule(f"G4 {cell}", "keep", (f"{cell}-P-mis",)),
-            Rule(f"c1 {cell}", "c1", (f"{cell}-P-mis-main",)),
-            Rule(f"c2 {cell}", "c2", (f"{cell}-P-qg",)),
+            Rule(f"G1 {cell}", "detect", (f"{cell}-P-mis",), "gaussian"),
+            Rule(f"G2 {cell}", "false_alarm", (f"{cell}-P-ok2",), "gaussian"),
+        ]
+        if n == 4_000:
+            rules.append(Rule(f"G2 {cell} P-ok4", "false_alarm", (f"{cell}-P-ok4",), "gaussian"))
+        rules += [
+            Rule(f"G3 {cell}", "false_alarm", (f"{cell}-P-qg",), "gaussian"),
+            Rule(f"G4 {cell}", "keep", (f"{cell}-P-mis",), "gaussian"),
+            Rule(f"c1 {cell}", "c1", (f"{cell}-P-mis-main",), "gaussian"),
+            Rule(f"c2 {cell}", "c2", (f"{cell}-P-qg",), "gaussian"),
         ]
     rules += [
-        Rule("B1 L2-4000", "detect", ("L2-4000-P-mis",)),
-        Rule("B2 L2-4000 P-ok3", "false_alarm", ("L2-4000-P-ok3",)),
-        Rule("B2 L2-4000 P-ok4", "false_alarm", ("L2-4000-P-ok4",)),
-        Rule("B3 L2-4000", "false_alarm", ("L2-4000-P-qg",)),
-        Rule("B4 L2-4000", "keep", ("L2-4000-P-mis",)),
-        Rule("B5 L2-1000", "false_alarm", ("L2-1000-P-qg",)),
-        Rule("c1 L2-4000", "c1", ("L2-4000-P-mis-main",)),
-        Rule(
-            "S6",
-            "se_ratio",
-            (
-                "L1-1000-P-ins",
-                "L1-1000-P-ok2",
-                "L1-4000-P-ok2",
-                "L1-1000-P-qg",
-                "L1-4000-P-qg",
-                "L2-4000-P-ok3",
-                "L2-4000-P-ok4",
-                "L2-4000-P-qg",
-            ),
-        ),
+        Rule("B1 L2-4000", "detect", ("L2-4000-P-mis",), "binomial"),
+        Rule("B2 L2-4000 P-ok3", "false_alarm", ("L2-4000-P-ok3",), "binomial"),
+        Rule("B2 L2-4000 P-ok4", "false_alarm", ("L2-4000-P-ok4",), "binomial"),
+        Rule("B3 L2-4000", "false_alarm", ("L2-4000-P-qg",), "binomial"),
+        Rule("B4 L2-4000", "keep", ("L2-4000-P-mis",), "binomial"),
+        Rule("B5 L2-1000", "false_alarm", ("L2-1000-P-qg",), "binomial"),
+        Rule("c1 L2-4000", "c1", ("L2-4000-P-mis-main",), "binomial"),
+        Rule("S6", "se_ratio", ("L1-1000-P-ins",), "both"),
     ]
     return tuple(rules)
 
 
 RULES: tuple[Rule, ...] = _rules()
+RULES_BY_NAME: Mapping[str, Rule] = {rule.name: rule for rule in RULES}
+FALSE_ALARM_RULES: tuple[Rule, ...] = tuple(rule for rule in RULES if rule.kind == "false_alarm")
+#: Each false-alarm cap's own pass level, so that all of them pass with :data:`FAMILY_LEVEL`.
+GATE_LEVEL = FAMILY_LEVEL ** (1.0 / len(FALSE_ALARM_RULES))
 
-#: Measured seconds per fit (plan A3 section 6's CPU estimate and cell B's restart), with P-ok2
-#: on L1 at ``n = 4000`` assumed at 3 s, as section 8 states. The smoke re-measures them.
+
+def false_alarm_cap(count: int, rate: float = FALSE_ALARM_RATE, level: float = GATE_LEVEL) -> int:
+    """The smallest cap ``c`` at which ``P(Binomial(count, rate) <= c) >= level``."""
+    cap = 0
+    while stats.binom.cdf(cap, count, rate) < level:
+        cap += 1
+    return cap
+
+
+def detect_minimum(count: int) -> int:
+    """The fewest hits of ``count`` that detection and S6 accept (21 of 30)."""
+    return math.ceil(DETECT_SHARE * count - 1e-9)
+
+
+def family_wise_pass(rate: float, family: str | None = None) -> float:
+    """P(every false-alarm gate passes) when each valid pipeline false-alarms at ``rate``.
+
+    The arms are independent samples, so this is the product of each gate's binomial pass
+    probability at its declared count and cap. ``family`` restricts it to one type's gates.
+    """
+    probability = 1.0
+    for rule in FALSE_ALARM_RULES:
+        if family is not None and rule.family != family:
+            continue
+        count = ARMS_BY_NAME[rule.arms[0]].count
+        probability *= float(stats.binom.cdf(false_alarm_cap(count), count, rate))
+    return probability
+
+
+def _consequences() -> dict[str, str]:
+    words = {"gaussian": "continuous", "binomial": "binary"}
+    out: dict[str, str] = {}
+    for rule in RULES:
+        kind = words.get(rule.family, "")
+        if rule.kind == "false_alarm":
+            out[rule.name] = (
+                f"withdraws the {kind} bias_band, se_ratio_band and coverage_band rows: the "
+                f"user-visible false-fail rate of {rule.arms[0]} is not controlled, and the docs "
+                f"quote no {kind} false-alarm share"
+            )
+        elif rule.kind == "detect":
+            out[rule.name] = (
+                f"withdraws the {kind} bias_band and coverage_band rows, which then lack a power "
+                f"cell that held, and the docs claim no {kind} detection"
+            )
+        elif rule.kind == "keep":
+            out[rule.name] = (
+                f"withdraws no row; the docs quote no mean-reading fraction for {rule.arms[0]}"
+            )
+        elif rule.kind == "se_ratio":
+            out[rule.name] = (
+                "withdraws the se_ratio_band rows of both types, and the docs claim no SE-ratio "
+                "detection"
+            )
+        else:
+            out[rule.name] = (
+                f"voids the {kind} study: the control did not show its effect, so no {kind} "
+                "row is registered and the design returns to review (plan section 6)"
+            )
+    return out
+
+
+#: What each rule's failure takes away (F11).
+CONSEQUENCES: Mapping[str, str] = _consequences()
+
+#: Measured seconds per fit (plan A3 section 6's CPU estimate and cell B's restart). P-ok2 and
+#: P-ok4 on L1 at ``n = 4000`` are assumed at 3 s, as section 8 states for P-ok2. The smoke
+#: re-measures them.
 FIT_SECONDS: Mapping[tuple[str, str, int], float] = {
     ("P-ok2", "L1", 1_000): 1.9,
     ("P-ok2", "L1", 4_000): 3.0,
+    ("P-ok4", "L1", 4_000): 3.0,
     ("P-ok3", "L2", 4_000): 2.05,
     ("P-ok4", "L2", 4_000): 2.16,
     ("P-ins", "L1", 1_000): 1.0,
@@ -388,11 +533,24 @@ def budget(
 # ---- seeds -------------------------------------------------------------------------------------
 
 
+def _prior(seed: int) -> bool:
+    return any(low <= seed < high for low, high in PRIOR_SEED_RANGES)
+
+
 def _seed(*labels: str | int) -> int:
-    joined = "\x1f".join(str(label) for label in labels)
-    digest = hashlib.blake2b(joined.encode("utf-8"), digest_size=8).digest()
-    sequence = np.random.SeedSequence(entropy=SEED, spawn_key=(int.from_bytes(digest, "big"),))
-    return int(sequence.generate_state(1)[0] % (2**31 - 1))
+    # A hash that lands in an earlier run's integer range is re-drawn with a counter, so no
+    # declared sample can repeat a sketch, phase 0, review or pilot sample.
+    attempt = 0
+    while True:
+        joined = "\x1f".join(
+            str(label) for label in (*labels, *(("retry", attempt) * bool(attempt)))
+        )
+        digest = hashlib.blake2b(joined.encode("utf-8"), digest_size=8).digest()
+        sequence = np.random.SeedSequence(entropy=SEED, spawn_key=(int.from_bytes(digest, "big"),))
+        seed = int(sequence.generate_state(1)[0] % (2**31 - 1))
+        if not _prior(seed):
+            return seed
+        attempt += 1
 
 
 def sample_seed(block: str, index: int, stream: str = DECLARED) -> int:
@@ -412,6 +570,10 @@ def entry_seed(entry: Entry, draw: int, stream: str = DECLARED) -> int:
 
 # ---- fitting and reading -----------------------------------------------------------------------
 
+#: Pipelines whose outcome learner is a Super Learner: their user fits keep the fold learners so
+#: the ensemble weights can be printed (rev A3-6, m5). Keeping them leaves the estimate unchanged.
+SUPER_LEARNER_PIPELINES = frozenset({"P-ok2", "P-ok3", "P-ok4"})
+
 
 def fit(law: str, pipeline: str, frame: Any, seed: int) -> Any:
     """The pipeline's ATE fit, with the options of :func:`_learner_assessment_laws.fit`."""
@@ -426,6 +588,8 @@ def fit(law: str, pipeline: str, frame: Any, seed: int) -> Any:
         options["n_folds"] = laws.N_FOLDS
     if not binary:
         options["q_bounds"] = laws.Q_BOUNDS
+    if pipeline in SUPER_LEARNER_PIPELINES:
+        options["keep_learners"] = True
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return (
@@ -433,6 +597,16 @@ def fit(law: str, pipeline: str, frame: Any, seed: int) -> Any:
             .identify(ATE())
             .estimate(outcome_learner=outcome, treatment_learner=treatment, **options)
         )
+
+
+def sl_weights(result: Any) -> dict[str, float] | None:
+    """The outcome Super Learner's weights, averaged over the cross-fitting folds, or ``None``."""
+    kept = getattr(result, "fitted_learners", None)
+    if kept is None:
+        return None
+    folds = kept["outcome"]
+    per = [folds[key].weights for key in folds]
+    return {name: float(np.mean([weights[name] for weights in per])) for name in per[0]}
 
 
 def reassignment_law(mode: str) -> Any:
@@ -470,6 +644,7 @@ def read_test(test: Any) -> dict[str, Any]:
     plain = band_readings(list(values), list(errors), float(test.declared_effect), BANDS)
     extras = {name: float(value) for name, value in test.extras}
     return {
+        "status": "ok",
         "passed": test.passed,
         "fail_only": bool(test.fail_only),
         "draws": int(values.size),
@@ -501,6 +676,7 @@ def run_sample(arm: Arm, index: int, stream: str = DECLARED, draws: int = DRAWS)
             random_state=seed,
         )
     row = {"arm": arm.name, "index": index, **read_test(report.tests[0])}
+    row["sl_weights"] = sl_weights(result)
     row["cpu_seconds"] = time.process_time() - start
     return row
 
@@ -518,44 +694,83 @@ def run_entry(entry: Entry, chunk: int, stream: str = DECLARED) -> dict[str, Any
     return {
         "entry": entry.name,
         "chunk": chunk,
+        "status": "ok",
         "psi": psi,
         "se": se,
         "cpu_seconds": time.process_time() - start,
     }
 
 
+def _error(identity: dict[str, Any], error: BaseException) -> dict[str, Any]:
+    return {
+        **identity,
+        "status": "error",
+        "error_type": type(error).__name__,
+        "message": str(error)[:2000],
+    }
+
+
+def guarded_sample(arm: Arm, index: int) -> dict[str, Any]:
+    """:func:`run_sample`, with an exception recorded as an error row (F8)."""
+    try:
+        return run_sample(arm, index)
+    except Exception as error:  # every failure becomes a counted row
+        return _error({"arm": arm.name, "index": index}, error)
+
+
+def guarded_entry(entry: Entry, chunk: int) -> dict[str, Any]:
+    """:func:`run_entry`, with an exception recorded as an error row (F8)."""
+    try:
+        return run_entry(entry, chunk)
+    except Exception as error:  # every failure becomes a counted row
+        return _error({"entry": entry.name, "chunk": chunk}, error)
+
+
 # ---- rules -------------------------------------------------------------------------------------
 
 
+def errored(row: Mapping[str, Any]) -> bool:
+    """A task that raised: its row holds no readings."""
+    return row.get("status", "ok") != "ok"
+
+
+def withheld(row: Mapping[str, Any]) -> bool:
+    """A sample the tool gives no verdict on: an error row, or one with a failed refit (F3)."""
+    return errored(row) or int(row.get("failed_refits", 0)) > 0
+
+
+def outside(row: Mapping[str, Any], name: str, *, plain: bool = False) -> bool:
+    """Reading ``name`` wholly outside its band, from its interval."""
+    if errored(row):
+        return False
+    return bool(row["plain" if plain else "shipped"][name]["outside"])
+
+
 def confident_fail(row: Mapping[str, Any], *, plain: bool = False) -> bool:
-    """A bias or coverage reading wholly outside its band; as shipped, only where it carries."""
-    readings = row["plain" if plain else "shipped"]
-    return any(
-        readings[name]["outside"] and (plain or readings[name]["carries"])
-        for name in ("bias", "coverage")
-    )
+    """A bias or coverage reading wholly outside its band."""
+    return any(outside(row, name, plain=plain) for name in ("bias", "coverage"))
+
+
+def user_fail(row: Mapping[str, Any], *, se_ratio: bool = True) -> bool:
+    """What the user sees as ``passed is False`` (F2); ``se_ratio=False`` drops that reading."""
+    names = READINGS if se_ratio else ("bias", "coverage")
+    return any(outside(row, name) for name in names)
 
 
 def right_signed(row: Mapping[str, Any]) -> bool:
     """A confident fail in P-mis's direction: bias above its band or coverage below it."""
-    shipped = row["shipped"]
-    bias, coverage = shipped["bias"], shipped["coverage"]
-    return bool(
-        (bias["carries"] and bias["lower"] > bias["band"][1])
-        or (coverage["carries"] and coverage["upper"] < coverage["band"][0])
-    )
-
-
-def se_ratio_fail(row: Mapping[str, Any]) -> bool:
-    """The SE-ratio reading as shipped, wholly outside its band."""
-    reading = row["shipped"]["se_ratio"]
-    return bool(reading["carries"] and reading["outside"])
+    if errored(row):
+        return False
+    bias, coverage = row["shipped"]["bias"], row["shipped"]["coverage"]
+    return bool(bias["lower"] > bias["band"][1] or coverage["upper"] < coverage["band"][0])
 
 
 def se_ratio_below(row: Mapping[str, Any]) -> bool:
-    """The SE-ratio reading as shipped, wholly below its band (P-ins's direction)."""
+    """The SE-ratio reading wholly below its band (P-ins's direction)."""
+    if errored(row):
+        return False
     reading = row["shipped"]["se_ratio"]
-    return bool(reading["carries"] and reading["upper"] < reading["band"][0])
+    return bool(reading["upper"] < reading["band"][0])
 
 
 def mean_interval(values: Sequence[float]) -> tuple[float, float, float]:
@@ -587,118 +802,284 @@ def _cell_of(arm_name: str) -> tuple[str, int, str]:
     return arm.law, arm.n, arm.pipeline
 
 
-def verdicts(
-    rows: Mapping[str, Sequence[Mapping[str, Any]]], entries: Mapping[str, Mapping[str, Any]]
-) -> dict[str, dict[str, Any]]:
-    """Each rule's outcome from the arms' rows and the entries' statuses.
-
-    ``rows`` maps an arm's name to its sample rows; ``entries`` maps an entry's name to
-    :func:`entry_status`. An arm whose witness did not enter, or with no rows, gives its rule
-    ``passed=None`` and the reason.
-    """
-    out: dict[str, dict[str, Any]] = {}
-    for rule in RULES:
-        arm = rule.arms[0]
-        law, n, pipeline = _cell_of(arm)
-        sample = list(rows.get(arm, ()))
-        if rule.kind == "se_ratio":
-            out[rule.name] = _s6(rows, entries)
-            continue
-        if not sample:
-            out[rule.name] = {"passed": None, "reason": "not run"}
-            continue
-        entry = entries.get(Entry(law, n, pipeline).name)
-        if rule.kind == "false_alarm" and entry is not None and not entry["enters"]:
-            out[rule.name] = {"passed": None, "reason": f"{pipeline} did not enter at n = {n}"}
-            continue
-        count = len(sample)
-        if rule.kind in ("detect", "c1"):
-            hits = sum(right_signed(row) for row in sample)
-            mean_reference = _pmis_bias(law, n, entries)
-            means = mean_interval([row["shipped"]["bias"]["estimate"] for row in sample])
-            detect = hits >= DETECT_MIN[count]
-            keep = mean_reference is not None and means[1] >= mean_reference / 3.0
-            shown = {"hits": hits, "of": count, "cp": clopper_pearson_bounds(hits, count)}
-            shown |= {"mean_bias": means, "reference": mean_reference}
-            if rule.kind == "detect":
-                shown["passed"] = detect
-            else:
-                shown["passed"] = not detect and not keep  # c1 shows its effect by failing both
-            out[rule.name] = shown
-        elif rule.kind == "keep":
-            mean_reference = _pmis_bias(law, n, entries)
-            means = mean_interval([row["shipped"]["bias"]["estimate"] for row in sample])
-            out[rule.name] = {
-                "mean_bias": means,
-                "reference": mean_reference,
-                "passed": None if mean_reference is None else means[1] >= mean_reference / 3.0,
-            }
-        elif rule.kind == "false_alarm":
-            fails = sum(confident_fail(row) for row in sample)
-            cap = false_alarm_cap(count)
-            out[rule.name] = {
-                "fails": fails,
-                "of": count,
-                "cap": cap,
-                "cp": clopper_pearson_bounds(fails, count),
-                "passed": fails <= cap,
-            }
-        elif rule.kind == "c2":
-            fails = sum(confident_fail(row, plain=True) for row in sample)
-            cap = false_alarm_cap(count)
-            out[rule.name] = {"plain_fails": fails, "of": count, "cap": cap, "passed": fails > cap}
-    return out
+def incomplete(arm_name: str, sample: Sequence[Mapping[str, Any]]) -> str | None:
+    """``"incomplete: k of N"`` unless the rows' indices are exactly ``range(count)`` (F9)."""
+    count = ARMS_BY_NAME[arm_name].count
+    indices = sorted(int(row["index"]) for row in sample)
+    if indices == list(range(count)):
+        return None
+    duplicates = len(indices) - len(set(indices))
+    extra = f", {duplicates} duplicated" if duplicates else ""
+    return f"incomplete: {len(set(indices) & set(range(count)))} of {count}{extra}"
 
 
 def _pmis_bias(law: str, n: int, entries: Mapping[str, Mapping[str, Any]]) -> float | None:
     if (law, n) in PMIS_BIAS:
         return PMIS_BIAS[(law, n)]
     entry = entries.get(Entry(law, n, "P-mis").name)
-    return None if entry is None else float(entry["bias"])
+    if entry is None or entry.get("bias") is None:
+        return None
+    return float(entry["bias"])
 
 
-def _s6_counted(arm_name: str, entries: Mapping[str, Mapping[str, Any]]) -> bool | None:
+def se_ratio_counted(arm_name: str, entries: Mapping[str, Mapping[str, Any]]) -> bool:
+    """Whether the arm's SE-ratio fails are false alarms: its true SE ratio is inside the band.
+
+    Unknown counts as inside, the conservative choice.
+    """
     law, n, pipeline = _cell_of(arm_name)
     entry = entries.get(Entry(law, n, pipeline).name)
-    if entry is not None:
-        if not entry["enters"]:
-            return None
+    if entry is not None and entry.get("se_ratio") is not None:
         lower, upper = entry["se_ratio"]
     elif (pipeline, law, n) in RECORDED_ENTRIES:
         _, lower, upper = RECORDED_ENTRIES[(pipeline, law, n)]
     else:
-        return None
+        return True
     return bool(BANDS.se_ratio[0] < lower and upper < BANDS.se_ratio[1])
 
 
-def _s6(
+def _keep_bias(row: Mapping[str, Any]) -> float:
+    # An error row has no reading; it enters the keep mean at zero, against the claim.
+    return 0.0 if errored(row) else float(row["shipped"]["bias"]["estimate"])
+
+
+def verdicts(
+    rows: Mapping[str, Sequence[Mapping[str, Any]]], entries: Mapping[str, Mapping[str, Any]]
+) -> dict[str, dict[str, Any]]:
+    """Each rule's outcome from the arms' rows and the entries' statuses.
+
+    ``rows`` maps an arm's name to its sample rows; ``entries`` maps an entry's name to
+    :func:`entry_status`. Every cap and minimum comes from the arm's declared count. An arm that
+    is incomplete, or whose witness did not enter, gives its rule ``passed=None`` and the reason.
+    """
+    out: dict[str, dict[str, Any]] = {}
+    for rule in RULES:
+        arm = rule.arms[0]
+        law, n, pipeline = _cell_of(arm)
+        count = ARMS_BY_NAME[arm].count
+        sample = list(rows.get(arm, ()))
+        entry = entries.get(Entry(law, n, pipeline).name)
+        if rule.kind == "false_alarm" and entry is not None and not entry["enters"]:
+            out[rule.name] = {"passed": None, "reason": f"{pipeline} did not enter at n = {n}"}
+            continue
+        if not sample:
+            out[rule.name] = {"passed": None, "reason": "not run"}
+            continue
+        reason = incomplete(arm, sample)
+        if reason is not None:
+            out[rule.name] = {"passed": None, "reason": reason}
+            continue
+        held = sum(withheld(row) for row in sample)
+        errors = sum(errored(row) for row in sample)
+        shown: dict[str, Any] = {"of": count, "withheld": held, "errors": errors}
+        if rule.kind in ("detect", "c1"):
+            # A withheld sample is a miss for detection and a hit for c1: against the claim.
+            hits = sum(
+                (right_signed(row) and not withheld(row))
+                if rule.kind == "detect"
+                else (right_signed(row) or withheld(row))
+                for row in sample
+            )
+            minimum = detect_minimum(count)
+            reference = _pmis_bias(law, n, entries)
+            means = mean_interval([_keep_bias(row) for row in sample])
+            detect = hits >= minimum
+            keep = reference is not None and means[1] >= reference / 3.0
+            shown |= {"hits": hits, "minimum": minimum, "cp": clopper_pearson_bounds(hits, count)}
+            shown |= {"mean_bias": means, "reference": reference}
+            shown["passed"] = detect if rule.kind == "detect" else not detect and not keep
+        elif rule.kind == "keep":
+            reference = _pmis_bias(law, n, entries)
+            means = mean_interval([_keep_bias(row) for row in sample])
+            shown |= {"mean_bias": means, "reference": reference}
+            shown["passed"] = None if reference is None else bool(means[1] >= reference / 3.0)
+            if reference is None:
+                shown["reason"] = f"no P-mis reference at {law} n = {n}"
+        elif rule.kind == "false_alarm":
+            counted = se_ratio_counted(arm, entries)
+            fails = sum(user_fail(row, se_ratio=counted) or withheld(row) for row in sample)
+            cap = false_alarm_cap(count)
+            shown |= {
+                "fails": fails,
+                "cap": cap,
+                "se_ratio_counted": counted,
+                "cp": clopper_pearson_bounds(fails, count),
+                "passed": fails <= cap,
+            }
+        elif rule.kind == "c2":
+            fails = sum(confident_fail(row, plain=True) for row in sample)
+            cap = false_alarm_cap(count)
+            shown |= {"plain_fails": fails, "cap": cap, "passed": fails > cap}
+        elif rule.kind == "se_ratio":
+            below = sum(se_ratio_below(row) and not withheld(row) for row in sample)
+            minimum = detect_minimum(count)
+            shown |= {"below": below, "minimum": minimum, "passed": below >= minimum}
+        out[rule.name] = shown
+    return out
+
+
+def claims(shown: Mapping[str, Mapping[str, Any]]) -> dict[str, str]:
+    """The line naming the witnesses each type's size claim rests on, as the pilot's B2 did."""
+    out: dict[str, str] = {}
+    for family, word in (("gaussian", "continuous"), ("binomial", "binary")):
+        rests, missing, failed = [], [], []
+        for rule in FALSE_ALARM_RULES:
+            if rule.family != family:
+                continue
+            verdict = shown.get(rule.name, {})
+            if verdict.get("passed") is True:
+                rests.append(rule.arms[0])
+            elif verdict.get("passed") is False:
+                failed.append(rule.arms[0])
+            else:
+                missing.append(f"{rule.arms[0]} ({verdict.get('reason', 'not run')})")
+        if failed:
+            line = f"no {word} size claim: {', '.join(failed)} exceeded its cap"
+        elif not rests:
+            line = f"no {word} size claim: no false-alarm gate passed"
+        else:
+            line = f"the {word} size claim rests on {', '.join(rests)}"
+        if missing:
+            line += f"; withheld: {', '.join(missing)}"
+        out[word] = line
+    return out
+
+
+def printed(
     rows: Mapping[str, Sequence[Mapping[str, Any]]], entries: Mapping[str, Mapping[str, Any]]
 ) -> dict[str, Any]:
-    ins = list(rows.get("L1-1000-P-ins", ()))
-    if not ins:
-        return {"passed": None, "reason": "P-ins not run"}
-    below = sum(se_ratio_below(row) for row in ins)
+    """Every number plan section 8 prints and the docs may quote, with no rule (F10)."""
+    out: dict[str, Any] = {"omissions": dict(OMISSIONS)}
     counts: dict[str, dict[str, Any]] = {}
-    within = True
-    for arm in RULES[-1].arms[1:]:
-        sample = list(rows.get(arm, ()))
-        counted = _s6_counted(arm, entries)
-        if not sample or counted is None:
+    for arm in ARMS:
+        sample = list(rows.get(arm.name, ()))
+        if not sample:
             continue
-        fails = sum(se_ratio_fail(row) for row in sample)
-        cap = false_alarm_cap(len(sample))
-        counts[arm] = {"fails": fails, "cap": cap, "counted": counted}
-        if counted:
-            within = within and fails <= cap
-    return {
-        "below": below,
-        "of": len(ins),
-        "counts": counts,
-        "passed": below >= S6_MIN and within,
+        counted = se_ratio_counted(arm.name, entries)
+        counts[arm.name] = {
+            "rows": len(sample),
+            "passed_false_as_shipped": sum(row.get("passed") is False for row in sample),
+            "user_fails": sum(user_fail(row, se_ratio=counted) for row in sample),
+            "bias_or_coverage_fails": sum(confident_fail(row) for row in sample),
+            "se_ratio_fails": sum(outside(row, "se_ratio") for row in sample),
+            "plain_fails": sum(confident_fail(row, plain=True) for row in sample),
+            "withheld": sum(withheld(row) for row in sample),
+            "errors": sum(errored(row) for row in sample),
+            "failed_refits": sum(int(row.get("failed_refits", 0)) for row in sample),
+            "carrying_samples": sum(
+                not errored(row) and all(r["carries"] for r in row["shipped"].values())
+                for row in sample
+            ),
+        }
+    out["counts"] = counts
+
+    # P-mis: detection share and mean-reading fraction in every cell, L2 by size.
+    detection: dict[str, Any] = {}
+    for arm in ARMS:
+        if arm.pipeline != "P-mis" or arm.mode != "selected" or arm.name not in rows:
+            continue
+        sample = [row for row in rows[arm.name] if not errored(row)]
+        if len(sample) < 2:
+            continue
+        hits = sum(right_signed(row) and not withheld(row) for row in rows[arm.name])
+        reference = _pmis_bias(arm.law, arm.n, entries)
+        bias = [row["shipped"]["bias"]["estimate"] for row in sample]
+        detection[arm.name] = {
+            "n": arm.n,
+            "hits": hits,
+            "of": len(rows[arm.name]),
+            "cp": clopper_pearson_bounds(hits, len(rows[arm.name])),
+            "mean_bias": mean_interval(bias),
+            "reference": reference,
+            "mean_fraction": None
+            if reference is None
+            else mean_interval([value / reference for value in bias]),
+        }
+    out["detection"] = detection
+
+    # The reference-effect correlation on L2, for P-mis and P-qg at each size.
+    correlation: dict[str, float | None] = {}
+    for arm in ARMS:
+        if arm.law != "L2" or arm.mode != "selected" or arm.pipeline not in ("P-mis", "P-qg"):
+            continue
+        sample = [row for row in rows.get(arm.name, ()) if not errored(row)]
+        if len(sample) < 3:
+            continue
+        effects = [
+            row["extras"]["reference mean, arm 1"] - row["extras"]["reference mean, arm 0"]
+            for row in sample
+        ]
+        bias = [row["shipped"]["bias"]["estimate"] for row in sample]
+        if np.std(effects) == 0.0 or np.std(bias) == 0.0:
+            correlation[arm.name] = None  # undefined: one side does not vary
+            continue
+        correlation[arm.name] = float(np.corrcoef(effects, bias)[0, 1])
+    out["reference_correlation"] = correlation
+
+    # P-qg's drift with n on L2: its mean bias reading at each size, and 4000 less 1000.
+    drift: dict[str, Any] = {}
+    means: dict[int, tuple[float, float]] = {}
+    for n in (1_000, 2_000, 4_000):
+        sample = [row for row in rows.get(f"L2-{n}-P-qg", ()) if not errored(row)]
+        if len(sample) < 2:
+            continue
+        values = np.asarray([row["shipped"]["bias"]["estimate"] for row in sample], dtype=float)
+        drift[f"n{n}"] = mean_interval(values.tolist())
+        means[n] = (float(values.mean()), float(values.var(ddof=1) / values.size))
+    if 1_000 in means and 4_000 in means:
+        difference = means[4_000][0] - means[1_000][0]
+        half = 1.959963984540054 * math.sqrt(means[4_000][1] + means[1_000][1])
+        drift["difference"] = (difference, difference - half, difference + half)
+    out["pqg_drift_L2"] = drift
+
+    # Fidelity: each false-alarm arm's mean bias reading against its entry's bias.
+    fidelity: dict[str, Any] = {}
+    for rule in FALSE_ALARM_RULES:
+        name = rule.arms[0]
+        law, n, pipeline = _cell_of(name)
+        sample = [row for row in rows.get(name, ()) if not errored(row)]
+        if len(sample) < 2:
+            continue
+        entry = entries.get(Entry(law, n, pipeline).name)
+        if entry is not None:
+            truth = entry.get("bias")
+        else:
+            truth = RECORDED_ENTRIES.get((pipeline, law, n), (None, None, None))[0]
+        fidelity[name] = {
+            "mean_bias": mean_interval([row["shipped"]["bias"]["estimate"] for row in sample]),
+            "entry_bias": truth,
+        }
+    out["fidelity"] = fidelity
+
+    # Each Super Learner witness's mean ensemble weights over its user fits.
+    weights: dict[str, dict[str, float]] = {}
+    for arm in ARMS:
+        recorded = [row["sl_weights"] for row in rows.get(arm.name, ()) if row.get("sl_weights")]
+        if recorded:
+            weights[arm.name] = {
+                name: float(np.mean([item[name] for item in recorded])) for name in recorded[0]
+            }
+    out["sl_weights"] = weights
+
+    # The SE-ratio fails of every arm whose SE ratio is a false alarm, beside S6.
+    out["se_ratio"] = {
+        name: {"fails": shown["se_ratio_fails"], "counted": se_ratio_counted(name, entries)}
+        for name, shown in counts.items()
+        if ARMS_BY_NAME[name].pipeline not in ("P-mis", "P-ins")
     }
+    return out
 
 
 # ---- the runner --------------------------------------------------------------------------------
+
+MANIFEST = "manifest.json"
+#: The study code a run depends on, hashed into its manifest beside the library's own tree.
+STUDY_MODULES: tuple[str, ...] = (
+    "tests/studies/learner_assessment_reassignment.py",
+    "tests/studies/_learner_assessment_laws.py",
+    "tests/studies/_learner_assessment_rules.py",
+)
+PACKAGES = ("numpy", "scipy", "scikit-learn", "pandas", "threadpoolctl")
 
 
 def _pin_threads() -> None:
@@ -709,10 +1090,105 @@ def _pin_threads() -> None:
     threadpool_limits(1)
 
 
-def _done(path: Path, key: str) -> set[int]:
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _git(*arguments: str) -> str:
+    try:
+        completed = subprocess.run(
+            ["git", *arguments], cwd=ROOT, capture_output=True, text=True, check=True
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return "unknown"
+    return completed.stdout.strip()
+
+
+def provenance() -> dict[str, Any]:
+    """What a run's results depend on: commit, versions and hashes (F12)."""
+    library = hashlib.sha256()
+    for path in sorted((ROOT / "src" / "cleverly").rglob("*.py")):
+        library.update(path.relative_to(ROOT).as_posix().encode("utf-8"))
+        library.update(path.read_bytes())
+    versions = {"python": platform.python_version()}
+    for package in (*PACKAGES, "cleverly"):
+        try:
+            versions[package] = importlib.metadata.version(package)
+        except importlib.metadata.PackageNotFoundError:
+            versions[package] = "absent"
+    return {
+        "commit": _git("rev-parse", "HEAD"),
+        "dirty": _git("status", "--porcelain", "--", "src", "tests/studies") != "",
+        "versions": versions,
+        "library_sha256": library.hexdigest(),
+        "module_sha256": {name: _sha256(ROOT / name) for name in STUDY_MODULES},
+    }
+
+
+def write_manifest(out: Path, jobs: int, argv: Sequence[str]) -> dict[str, Any]:
+    """Write or extend ``out/manifest.json``; stop if a resume's provenance differs."""
+    record = provenance()
+    session = {
+        "started": datetime.now(UTC).isoformat(timespec="seconds"),
+        "command": list(argv),
+        "jobs": jobs,
+        "cpus": os.cpu_count(),
+    }
+    path = out / MANIFEST
+    if path.exists():
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+        if manifest["provenance"] != record:
+            changed = sorted(
+                key for key in record if manifest["provenance"].get(key) != record[key]
+            )
+            raise SystemExit(
+                f"{path} records a different provenance ({', '.join(changed)}); resume only "
+                "under the code and versions that started the run, or start a fresh directory"
+            )
+        manifest["sessions"].append(session)
+    else:
+        manifest = {"study": "learner-assessment-reassignment", "provenance": record}
+        manifest["sessions"] = [session]
+    path.write_text(json.dumps(manifest, indent=1) + "\n", encoding="utf-8")
+    return manifest
+
+
+def _repair(path: Path) -> None:
+    """Drop a last line a kill cut short, so appended rows start on their own line (F8)."""
     if not path.exists():
-        return set()
-    return {json.loads(line)[key] for line in path.read_text().splitlines() if line.strip()}
+        return
+    data = path.read_bytes()
+    if data and not data.endswith(b"\n"):
+        path.write_bytes(data[: data.rfind(b"\n") + 1])
+
+
+def _read(path: Path) -> list[dict[str, Any]]:
+    """The rows of a JSONL file, skipping a cut last line; a bad earlier line still raises."""
+    if not path.exists():
+        return []
+    lines = path.read_text(encoding="utf-8").splitlines()
+    rows = []
+    for position, line in enumerate(lines):
+        if not line.strip():
+            continue
+        try:
+            rows.append(json.loads(line))
+        except json.JSONDecodeError:
+            if position == len(lines) - 1:
+                break
+            raise
+    return rows
+
+
+def _done(path: Path, key: str) -> set[int]:
+    return {int(row[key]) for row in _read(path)}
+
+
+def _append(path: Path, row: Mapping[str, Any]) -> None:
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(row) + "\n")
+        handle.flush()
+        os.fsync(handle.fileno())
 
 
 def _run_tasks(
@@ -721,23 +1197,27 @@ def _run_tasks(
     with ProcessPoolExecutor(max_workers=jobs, initializer=_pin_threads) as pool:
         futures = {pool.submit(function, *args): out for function, args, out in tasks}
         for future in as_completed(futures):
-            row = future.result()
-            with futures[future].open("a") as handle:
-                handle.write(json.dumps(row) + "\n")
-
-
-def _read(path: Path) -> list[dict[str, Any]]:
-    if not path.exists():
-        return []
-    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+            _append(futures[future], future.result())
 
 
 def entry_statuses(out: Path) -> dict[str, dict[str, Any]]:
-    """Each completed entry's :func:`entry_status`, from its chunks under ``out``."""
+    """Each completed entry's :func:`entry_status`, from its chunks under ``out``.
+
+    An entry with an error chunk does not enter, and has no bias or SE ratio.
+    """
     statuses = {}
     for entry in ENTRIES:
         chunks = _read(out / f"{entry.name}.jsonl")
-        if len(chunks) * ENTRY_CHUNK < ENTRY_DRAWS:
+        if {int(chunk["chunk"]) for chunk in chunks} != set(range(ENTRY_DRAWS // ENTRY_CHUNK)):
+            continue
+        failed = [chunk for chunk in chunks if chunk.get("status", "ok") != "ok"]
+        if failed:
+            statuses[entry.name] = {
+                "bias": None,
+                "se_ratio": None,
+                "enters": False,
+                "error": f"{len(failed)} chunk(s) raised {failed[0]['error_type']}",
+            }
             continue
         psi = [x for chunk in chunks for x in chunk["psi"]]
         se = [x for chunk in chunks for x in chunk["se"]]
@@ -746,15 +1226,40 @@ def entry_statuses(out: Path) -> dict[str, dict[str, Any]]:
     return statuses
 
 
-def run(out: Path, jobs: int) -> None:
-    """Run the entries, then every arm whose witness entered; resumable."""
+def summarize(out: Path) -> dict[str, Any]:
+    """The verdicts, claims, consequences and printed numbers of the rows under ``out``."""
+    statuses = entry_statuses(out)
+    rows = {arm.name: _read(out / f"{arm.name}.jsonl") for arm in ARMS}
+    shown = verdicts(rows, statuses)
+    return {
+        "entries": statuses,
+        "rules": shown,
+        "claims": claims(shown),
+        "consequences": {
+            name: CONSEQUENCES[name]
+            for name, verdict in shown.items()
+            if verdict["passed"] is False
+        },
+        "family_wise": {
+            "rate": FALSE_ALARM_RATE,
+            "level": FAMILY_LEVEL,
+            "probability": family_wise_pass(FALSE_ALARM_RATE),
+        },
+        "printed": printed(rows, statuses),
+    }
+
+
+def run(out: Path, jobs: int, argv: Sequence[str] = ()) -> None:
+    """Run the entries, then every arm whose witness entered; resumable and crash-safe."""
     out.mkdir(parents=True, exist_ok=True)
+    write_manifest(out, jobs, argv)
     tasks: list[tuple[Callable[..., dict[str, Any]], tuple[Any, ...], Path]] = []
     for entry in ENTRIES:
         path = out / f"{entry.name}.jsonl"
+        _repair(path)
         done = _done(path, "chunk")
         tasks += [
-            (run_entry, (entry, chunk), path)
+            (guarded_entry, (entry, chunk), path)
             for chunk in range(ENTRY_DRAWS // ENTRY_CHUNK)
             if chunk not in done
         ]
@@ -766,15 +1271,13 @@ def run(out: Path, jobs: int) -> None:
         if status is not None and not status["enters"] and arm.pipeline != "P-mis":
             continue
         path = out / f"{arm.name}.jsonl"
+        _repair(path)
         done = _done(path, "index")
         tasks += [
-            (run_sample, (arm, index), path) for index in range(arm.count) if index not in done
+            (guarded_sample, (arm, index), path) for index in range(arm.count) if index not in done
         ]
     _run_tasks(tasks, jobs)
-    summary = verdicts({arm.name: _read(out / f"{arm.name}.jsonl") for arm in ARMS}, statuses)
-    (out / "verdicts.json").write_text(
-        json.dumps({"entries": statuses, "rules": summary}, indent=1)
-    )
+    (out / "verdicts.json").write_text(json.dumps(summarize(out), indent=1) + "\n")
 
 
 def smoke(draws: int = 10) -> dict[str, Any]:
@@ -818,7 +1321,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     arguments = parser.parse_args(argv)
     _pin_threads()
     if arguments.command == "run":
-        run(arguments.out, arguments.jobs)
+        run(arguments.out, arguments.jobs, list(sys.argv if argv is None else argv))
         return
     result = smoke(arguments.draws)
     for name, row in result["rows"].items():
@@ -828,6 +1331,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         print("per fit", key, f"{seconds:.3f}s")
     for n, seconds in result["overhead"].items():
         print("per-sample overhead", n, f"{seconds:.1f}s")
+    print("family-wise pass at the declared rate:", round(family_wise_pass(FALSE_ALARM_RATE), 3))
     print("budget at declared seconds (CPU-h):", round(budget()["total"], 1))
     at_measured = budget(result["measured"], result["overhead"])
     print("budget at measured seconds (CPU-h):", round(at_measured["total"], 1))
