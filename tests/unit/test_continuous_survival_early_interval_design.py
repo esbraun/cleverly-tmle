@@ -1,0 +1,289 @@
+"""The declaration of ``continuous-survival-early-interval`` (X6 (a2)): laws, cells and readings.
+
+The readings run on synthetic rows whose statistic is drawn from a t at each row's df, so the t
+interval covers 0.95 by construction and the normal one under-covers where the df is small: the
+ship rule must ship, every control must behave, and a mutated candidate (its critical values
+shuffled within the family, the placebo) must not ship.
+"""
+
+from __future__ import annotations
+
+from dataclasses import replace
+
+import numpy as np
+import pandas as pd
+import pytest
+from scipy import integrate
+
+from tests.studies import continuous_survival_early_interval as study
+from tests.studies import continuous_survival_early_interval_law as laws
+from tests.studies import continuous_survival_early_interval_pilot as pilot
+from tests.studies import continuous_survival_early_interval_readings as readings
+from tests.studies import continuous_survival_functionals_law as functionals_law
+from tests.studies import continuous_survival_law as base
+
+BOOT = 400
+
+
+# ---------------------------------------------------------------------------- the laws
+
+
+def test_the_base_law_reproduces_the_registered_truths() -> None:
+    law = laws.LAWS["base"]
+    for code in (1, 2):
+        assert law.risk(1, code, 1.12) == pytest.approx(base.risk(1, code, 1.12), rel=1e-12)
+        sd = law.efficiency_sd(code, 1.12)
+        assert sd == pytest.approx(base.efficiency_sd(code, 1.12), rel=1e-10)
+        assert law.restricted(0, code, 2.32) == pytest.approx(
+            functionals_law.restricted(0, code, 2.32), rel=1e-10
+        )
+    assert law.restricted(1, None, 2.32) == pytest.approx(
+        functionals_law.restricted(1, None, 2.32), rel=1e-10
+    )
+
+
+def test_the_weibull_risk_is_the_hazard_integral() -> None:
+    """A nonzero witness of the shape: :math:`F_j(t) = \\int_0^t h_j(u) S(u)\\,du` by quadrature."""
+    law = laws.LAWS["weibull_admin"]
+    x1, x2, x3, z, t = 1.0, 0.0, 0.3, 1, 0.36
+    h1, h2 = (float(v) for v in law.rates(np.array(x1), np.array(x2), np.array(x3), z))
+    k = law.shape
+
+    def density(u: float) -> float:
+        return h2 * k * u ** (k - 1.0) * np.exp(-(h1 + h2) * u**k)
+
+    direct, _ = integrate.quad(density, 0.0, t, limit=200)
+    closed = h2 / (h1 + h2) * (1.0 - np.exp(-(h1 + h2) * t**k))
+    assert direct == pytest.approx(closed, rel=1e-8)
+    assert law.risk(1, 2, t) != pytest.approx(replace(law, shape=1.0).risk(1, 2, t), rel=1e-2)
+
+
+def test_the_administrative_censoring_moves_the_bound_only_after_it_starts() -> None:
+    """A nonzero witness of the censoring term: no change before 0.4, a larger bound after."""
+    law = laws.LAWS["weibull_admin"]
+    t, k = 0.36, law.shape
+    sd = law.efficiency_sd(2, t, nodes=200)
+    flat = replace(law, admin=None).efficiency_sd(2, t, nodes=200)
+    # The administrative censoring starts at 0.4 > t: it cannot move the bound before t.
+    assert sd == pytest.approx(flat, rel=1e-12)
+    later = law.efficiency_sd(2, 0.77, nodes=200)
+    assert later["treated"] > replace(law, admin=None).efficiency_sd(2, 0.77, nodes=200)["treated"]
+    assert k < 1.0
+
+
+def test_the_censoring_survival_reads_both_parts() -> None:
+    law = laws.LAWS["weibull_admin"]
+    u = np.array([0.2, 1.0, 2.6])
+    expected = np.exp(-base.CENSORING_RATE * u) * np.clip((2.5 - u) / 2.1, 0.0, 1.0)
+    assert law.censoring_survival(u) == pytest.approx(expected, rel=1e-14)
+
+
+def test_every_target_has_a_kind_and_a_time() -> None:
+    for name in ("rare_cause1", "weibull_admin", "base", "heavier_weights"):
+        truths = laws.all_truths(name)
+        assert len(truths) == 51
+        kinds = pd.Series([laws.kind(key) for key in truths]).value_counts().to_dict()
+        assert kinds == {"risk": 12, "difference": 6, "ratio": 6, "rmtl": 18, "rmst": 9}
+        assert {laws.time_index(name, key) for key in truths} == {0, 1, 2}
+        assert len(laws.first_quartile(name)) == 6
+        assert len(study.functionals(name)) == study.FUNCTIONAL_COUNT
+
+
+@pytest.mark.parametrize(
+    ("name", "declared"),
+    [("rare_cause1", laws.RARE_TIMES), ("weibull_admin", laws.WEIBULL_TIMES)],
+)
+def test_the_target_times_are_the_laws_quartiles(name: str, declared: tuple[float, ...]) -> None:
+    assert laws.LAWS[name].event_time_quartiles() == declared
+
+
+# ---------------------------------------------------------------------------- the cells
+
+
+def test_the_cells_and_their_roles() -> None:
+    assert study.GATED_CELLS == (
+        "w1_rare_cause1",
+        "w2_weibull_admin",
+        "w3_base_4k",
+        "w4_rare_half_n",
+    )
+    assert study.STUDY.reported_scenarios == {"w5_heavier_weights"}
+    for cell, (law, _) in study.CELLS.items():
+        assert len(study.ESTIMANDS[cell]) == 12
+        assert not set(study.ESTIMANDS[cell]) & set(laws.first_quartile(law))
+    assert study.CELLS["w4_rare_half_n"][0] == study.CELLS["w1_rare_cause1"][0]
+    assert study.STUDY.scenario_n == {"w3_base_4k": 4_000, "w4_rare_half_n": 500}
+
+
+def test_the_seeds_are_distinct() -> None:
+    assert len({study.SEED, study.RESAMPLING_SEED, readings.PLACEBO_SEED}) == 3
+
+
+def test_the_coverage_control_rows_are_first_quartile_risks() -> None:
+    for cell, name in readings.COVERAGE_CONTROL_ROWS:
+        law = study.CELLS[cell][0]
+        assert name in laws.first_quartile(law)
+        assert laws.kind(name) == "risk"
+
+
+# --------------------------------------------------------------------- synthetic rows
+
+
+def _synthetic(fits: int = 1_500, seed: int = 0) -> pd.DataFrame:
+    """Long rows of every cell whose statistic is t at its row's df, so the t covers 0.95."""
+    rng = np.random.default_rng(seed)
+    parts = []
+    for cell, (law, _) in study.CELLS.items():
+        truths = laws.all_truths(law)
+        for position, (name, truth) in enumerate(truths.items()):
+            early = laws.time_index(law, name) == 0
+            centre = 6.0 if early and position % 3 == 0 else 60.0
+            df = np.maximum(centre * rng.gamma(8.0, 1.0 / 8.0, size=fits), 5.0)
+            statistic = rng.standard_t(df)
+            se = np.full(fits, 0.01)
+            parts.append(
+                pd.DataFrame(
+                    {
+                        "scenario": cell,
+                        "replicate": np.arange(fits),
+                        "estimand": name,
+                        "truth": truth,
+                        "estimate": truth + 0.01 * rng.normal(size=fits),
+                        "std_error": se,
+                        "ic_std_error": se,
+                        "curve_df": df,
+                        "statistic": statistic,
+                    }
+                )
+            )
+    return readings.annotate(pd.concat(parts, ignore_index=True))
+
+
+@pytest.fixture(scope="module")
+def synthetic() -> pd.DataFrame:
+    return _synthetic()
+
+
+def _declared(long: pd.DataFrame) -> dict[str, object]:
+    control = pilot.harm_control(long)
+    return {
+        "comparator_factor": pilot.comparator_factor(long),
+        "harm_row": control["row"],
+        "harm_factor": control["factor"],
+    }
+
+
+def test_the_placebo_permutes_the_t_within_the_family(synthetic: pd.DataFrame) -> None:
+    q = readings.t_quantile(synthetic["curve_df"].to_numpy())
+    placebo = readings.placebo_quantiles(synthetic)
+    family = readings.benefit_family(synthetic).to_numpy()
+    assert np.sort(placebo[family]) == pytest.approx(np.sort(q[family]), abs=0)
+    assert placebo[~family] == pytest.approx(q[~family], abs=0)
+    assert not np.array_equal(placebo[family], q[family])
+
+
+def test_the_comparator_factor_matches_the_t_mean_width(synthetic: pd.DataFrame) -> None:
+    long = synthetic
+    factor = pilot.comparator_factor(long)
+    family = long.loc[readings.benefit_family(long)]
+    hand = np.mean(readings.t_quantile(family["curve_df"].to_numpy())) / study.Z
+    assert factor == pytest.approx(hand, rel=1e-14)
+    assert factor > 1.0
+
+
+def test_the_harm_control_puts_its_row_at_0995(synthetic: pd.DataFrame) -> None:
+    control = pilot.harm_control(synthetic)
+    assert control["control_hits"] / control["fits"] >= 0.995
+    assert control["control_hits"] / control["fits"] < 0.997
+    assert control["factor"] > 1.0
+    assert 0.0 <= pilot.harm_control_power(control, 4_000) <= 1.0
+
+
+def test_the_t_ships_where_it_is_exact_and_every_control_behaves(
+    synthetic: pd.DataFrame, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    declared = _declared(synthetic)
+    monkeypatch.setattr(study, "COMPARATOR_FACTOR", declared["comparator_factor"])
+    monkeypatch.setattr(study, "HARM_ROW", declared["harm_row"])
+    monkeypatch.setattr(study, "HARM_FACTOR", declared["harm_factor"])
+    monkeypatch.setattr(study, "FUNCTIONAL_POWER_OK", True)
+    variants = readings.variant_readings(synthetic, replicates=BOOT)
+    rule = readings.ship_rule(synthetic, variants, replicates=BOOT).set_index("reading")
+    assert rule.loc["benefit_comparator", "passed"]
+    assert rule.loc["benefit_shipped", "passed"]
+    assert rule.loc["placebo_fails_benefit", "role"] == "reported"
+    assert rule.loc["placebo_beaten", "passed"]
+    assert rule.loc["placebo_beaten", "role"] == "rule"
+    assert rule.loc["coverage_control", "passed"]
+    assert rule.loc["global_110_control", "passed"]
+    assert rule.loc["ships", "passed"]
+    assert rule.loc["instrument_ok", "passed"], rule
+
+
+def test_a_shuffled_candidate_does_not_ship(synthetic: pd.DataFrame) -> None:
+    """The mutation: the candidate's df shuffled within the family keeps its widths and loses
+    its allocation.  It still beats the constant comparator (the Jensen gain of spread widths),
+    so the clause that must stop it is ``placebo_beaten``, and it does."""
+    mutated = synthetic.copy()
+    family = readings.benefit_family(mutated).to_numpy()
+    rng = np.random.default_rng(9)
+    mutated.loc[family, "curve_df"] = rng.permutation(mutated.loc[family, "curve_df"].to_numpy())
+    declared = _declared(mutated)
+    families = readings._families(mutated)
+    draws = readings.family_draws(
+        mutated,
+        families["benefit"],
+        {
+            "comparator": readings.gap("comparator", "t"),
+            "placebo": readings.gap("placebo", "t"),
+        },
+        replicates=BOOT,
+        seed=1,
+        declared=declared,
+    )
+    assert np.quantile(draws["comparator"], 0.005) > 0.0
+    assert np.quantile(draws["placebo"], 0.005) <= 0.0
+    exact = readings.family_draws(
+        synthetic,
+        readings._families(synthetic)["benefit"],
+        {"placebo": readings.gap("placebo", "t")},
+        replicates=BOOT,
+        seed=1,
+        declared=_declared(synthetic),
+    )
+    assert np.quantile(exact["placebo"], 0.005) > 0.0
+
+
+def test_the_share_floor_reads_every_first_quartile_row(
+    synthetic: pd.DataFrame, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    declared = _declared(synthetic)
+    variants = readings.variant_readings(synthetic, replicates=BOOT, **declared)
+    floor = readings.share_floor(variants)
+    assert len(floor) == 6 * len(study.GATED_CELLS)
+    assert set(floor["share_floor"]) <= {0.25, 0.40}
+    calibrated = floor.assign(
+        se_ratio_low=0.97, se_ratio_high=1.03, coverage_low=0.93, coverage_high=0.97
+    )
+    assert readings.calibration_pass(calibrated).all()
+    conservative = calibrated.assign(coverage_low=0.981, coverage_high=0.99)
+    assert not readings.calibration_pass(conservative).any()
+
+
+def test_pseudo_run_power_grows_with_the_count(synthetic: pd.DataFrame) -> None:
+    declared = _declared(synthetic)
+    small = pilot.pseudo_run_power(synthetic, "benefit_shipped", 400, declared)
+    large = pilot.pseudo_run_power(synthetic, "benefit_shipped", 4_000, declared)
+    assert large >= small
+    assert large > 0.9
+
+
+def test_a_declared_run_is_refused_until_the_pilot_is_committed() -> None:
+    from tests.canonical.continuous_survival_early_interval import regenerate
+
+    if pilot.OUTPUT.exists():
+        pytest.skip("the pilot is committed; the declaration test reads it")
+    assert regenerate.pilot_refusals() == [
+        f"{pilot.OUTPUT.name} is not committed; run the pilot first"
+    ]
+    assert study.PRIMARY_REPLICATES == study.PENDING_REPLICATES

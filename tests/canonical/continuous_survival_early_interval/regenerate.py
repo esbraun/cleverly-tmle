@@ -1,0 +1,103 @@
+"""Regenerate the continuous-survival-early-interval evidence (X6 (a2)) under the declared run form.
+
+A declared run passes ``--output`` (an empty scratch directory outside the repository) and
+optionally ``--jobs`` and ``--fresh``, and nothing else (:mod:`tests.canonical.declared_run`).
+The record has no comparator, so the run starts no container.  The laws, cells, learners, sizes,
+rules and controls are those of :mod:`tests.studies.continuous_survival_early_interval` and its
+readings module, declared from X6 plan-a2 rev 5, section 4, and checked by
+``tests/unit/test_continuous_survival_early_interval_design.py``.
+
+Merge condition.  PR A2 merges only after this study's committed readings pass the ship rule
+(``ship-rule.csv``: ``ships`` true and ``instrument_ok`` true).  If the rule fails, the t does
+not ship: ``ContinuousSurvivalResult`` goes back to the normal reference, and the record moves to
+``reporting``.  ``CURVE_T_FUNCTIONALS`` equals the committed ``functionals`` verdict; the design
+test ties the two.
+
+Pilot.  ``python -m tests.studies.continuous_survival_early_interval_pilot --jobs N`` draws 1,000
+fits per cell on its own stream and writes ``continuous_survival_early_interval_pilot.parquet``
+(:mod:`tests.studies.continuous_survival_early_interval_pilot` states each reading).  This script
+refuses a declared run until that file is committed and agrees with the declaration
+(:func:`pilot_refusals`): ``COMPARATOR_FACTOR``, ``HARM_ROW``, ``HARM_FACTOR``,
+``FUNCTIONAL_POWER_OK`` and ``PRIMARY_REPLICATES`` equal the pilot's readings, the count is at
+most the cap of 8,000 (a count above it, or a benefit clause or control that cannot reach power
+0.90 by it, stops the declaration and goes back to the plan; the run is never truncated), and no
+gated cell's pilot predicts, with posterior predictive probability above 0.10, more lost fits
+than the failure accounting allows.
+
+Cells.  ``w1_rare_cause1``, ``w2_weibull_admin``, ``w3_base_4k`` and ``w4_rare_half_n`` are gated
+cells; ``w5_heavier_weights`` is reported (``REPORTED_CELLS``): the held-out heavy-weight law,
+outside the candidate's scope, whose rows carry no verdict, feed no clause, and whose failure
+share is published and gates nothing.
+
+Red-cell readings (declared before any run).  The record is ``gated``: every median and
+upper-quartile risk and difference of every gated cell is a merge gate under the primary rule on
+the shipped (t) interval.  A red primary row is read as ``guide/studies.md`` says: a finite-sample
+red only when its SE-ratio interval contains 1, its coverage is consistent with 0.95 and the
+diagnosis finds no defect; any other red row is a defect suspect, diagnosed, fixed and rerun under
+a fresh declaration.  An instrument check that fails (the placebo passing the benefit clause or
+not beaten by the t, the coverage control passing, the harm control not firing, the global 1.10
+factor not firing the later-row clause) voids the run.  The share floor falls to 0.25 only if
+every gated first-quartile risk and difference passes the calibration rule (``share-floor.csv``);
+otherwise it stays at 0.40.  No cell is re-sized, re-drawn or downgraded after a verdict is seen;
+a replication that raises is never redrawn.
+"""
+
+import sys
+from pathlib import Path
+
+from tests.canonical.declared_run import run
+from tests.studies import (
+    continuous_survival_early_interval,
+    continuous_survival_early_interval_pilot,
+    continuous_survival_early_interval_properties,
+)
+
+
+def pilot_refusals() -> list[str]:
+    """What the committed pilot says the declaration must change, or that it is missing."""
+    study = continuous_survival_early_interval
+    pilot = continuous_survival_early_interval_pilot
+    rows = pilot.read()
+    if rows.empty:
+        return [f"{pilot.OUTPUT.name} is not committed; run the pilot first"]
+    long = pilot.long_rows(rows)
+    out = []
+    factor = pilot.comparator_factor(long)
+    if study.COMPARATOR_FACTOR is None or abs(factor - study.COMPARATOR_FACTOR) > 1e-12:
+        out.append(f"the pilot sets COMPARATOR_FACTOR = {factor!r}")
+    control = pilot.harm_control(long)
+    if control["row"] != study.HARM_ROW:
+        out.append(f"the pilot sets HARM_ROW = {control['row']!r}")
+    if study.HARM_FACTOR is None or abs(control["factor"] - study.HARM_FACTOR) > 1e-12:
+        out.append(f"the pilot sets HARM_FACTOR = {control['factor']!r}")
+    count, functionals_ok, _ = pilot.primary_count(long)
+    if not count:
+        out.append("a benefit clause or control cannot reach power 0.90 by the cap; stop")
+    elif count != study.PRIMARY_REPLICATES:
+        out.append(
+            f"the pilot sets {count} primary replicates and the record declares "
+            f"{study.PRIMARY_REPLICATES}"
+        )
+    if functionals_ok != study.FUNCTIONAL_POWER_OK:
+        out.append(f"the pilot sets FUNCTIONAL_POWER_OK = {functionals_ok}")
+    if count:
+        out.extend(pilot.failure_refusals(rows, count))
+    return out
+
+
+def refuse_undeclared() -> None:
+    """Refuse a declared run until the committed pilot agrees with the declaration."""
+    if any(argument.startswith("--replicates") for argument in sys.argv[1:]):
+        return  # a smoke run
+    reasons = pilot_refusals()
+    if reasons:
+        raise SystemExit("refused: " + "; ".join(reasons))
+
+
+if __name__ == "__main__":
+    refuse_undeclared()
+    run(
+        continuous_survival_early_interval,
+        continuous_survival_early_interval_properties,
+        here=Path(__file__).resolve().parent,
+    )

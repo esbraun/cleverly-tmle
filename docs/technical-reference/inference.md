@@ -66,6 +66,13 @@ standard error and curve stay in time units
 ([continuous-time survival](continuous-time-survival.md)). Every other estimate with bounds
 other than $(0, 1)$ keeps the identity interval.
 
+A risk of `ContinuousSurvivalTMLE` keeps this scale but replaces $z_{1-\alpha/2}$ with the
+Student $t$ quantile at $\max(\nu, 5)$ degrees of freedom, $\nu$ the moment df of its own
+influence curve (`satterthwaite_df`), and a risk difference does the same on the identity scale.
+`curve_t_reference` marks these estimates, `effective_df` holds the df, and the test reads the
+same reference. A ratio and a restricted mean keep the normal reference
+([the $t$ reference](continuous-time-survival.md#the-t-reference)).
+
 A bounded difference of two such means of one fit, $\hat d = \hat\psi_1 - \hat\psi_0$ with
 `bounds` $(-1, 1)$, unclustered, forms its interval by correlated MOVER from the two means' logit
 intervals $(l_j, u_j)$. With $r$ the correlation of the two estimates,

@@ -188,7 +188,8 @@ still for that step and tries the step again; the pair moves on the next step. T
 Each interval is a Wald interval. A risk is a mean bounded by 0 and 1, so its interval is formed
 on the logit scale and mapped back, as for every unclustered bounded mean ([small-sample
 scale](inference.md#small-sample-scale)). A risk difference uses the difference of the two curves
-on its own scale, and a risk ratio is built on the log scale. The study's committed rows were
+on its own scale, and a risk ratio is built on the log scale. Every risk and risk difference reads
+a Student $t$ reference rather than the normal one ([the $t$ reference](#the-t-reference)). The study's committed rows were
 written under the identity interval of a risk. On the same estimates and standard errors the logit
 interval moves no group's coverage by more than 0.008 and changes no verdict
 (`tests/canonical/interval-audit-screen.csv`).
@@ -289,6 +290,37 @@ The weights bound the product $\hat\pi(a \mid L) \hat S_c(u^- \mid a, L)$ for bo
 never $\hat\pi$ alone, and `weight_floor` records that bound as resolved. `arm` holds each row's
 received arm, `0` for the reference arm and `1` for the treated arm. No estimate reads these
 arrays.
+
+### The t reference
+
+Every risk and every risk difference, at every target time and on both variance paths, takes its
+critical value from a Student $t$ with
+
+$$
+\nu = \max\!\left(\frac{2\,(\sum_i u_i^2)^2}{\sum_i (u_i^2 - \overline{u^2})^2},\; 5\right)
+$$
+
+degrees of freedom, where $u_i$ are the centred non-zero terms of the estimate's own influence
+curve (`satterthwaite_df`, stored as `small_sample_df`). The interval keeps its scale: a risk is
+$f^{-1}(f(\hat\psi) \pm t_{\nu,1-\alpha/2}\,\widehat{se}\,f'(\hat\psi))$ with $f$ the logit,
+and a difference is $\hat d \pm t_{\nu,1-\alpha/2}\,\widehat{se}$. The standard error, switched
+or not, is unchanged, and the test reads the same reference, so it inverts the interval.
+`estimate.curve_t_reference` is `True`, `effective_df` holds $\nu$, the frame carries it, and
+`summary()` shows a df column with a note. Where the curve is sparse $\nu$ is close to $2/r^2$ in the
+relative standard deviation $r$ above, so the interval widens only where few rows carry the curve, mostly the treated
+arm's rarer cause at the first quartile. At $\nu > 10^4$ it equals the normal interval to six
+decimals.
+
+The rule is an empirical widening indexed by sparsity. It is not derived from the law of the
+studentized estimate, and no mechanism is claimed for it: with the true standard deviation the
+identity interval covers, so the shortfall is the correlation between the estimate and its
+standard error, and the $t$ at the curve's df answers that only through its link to sparsity.
+`contrast()` of risks keeps the reference on both variance paths. `ratio()`, `rmtl()`, `rmst()`,
+a contrast with `scale="ratio"` or a `transform`, and the stored ratios and restricted means keep
+the normal reference until `cleverly.survival.result.CURVE_T_FUNCTIONALS` turns them on. A
+clustered estimate keeps its cluster reference, and the longitudinal estimators never take the
+flag. `tests/unit/test_continuous_survival_early_interval.py` checks each interval against the
+formula by hand and carries a nonzero witness, the width ratio $t_{\nu}/z$ at the sparsest risk.
 
 ### The full-refit bootstrap
 
