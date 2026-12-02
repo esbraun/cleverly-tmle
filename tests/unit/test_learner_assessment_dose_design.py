@@ -726,3 +726,137 @@ def test_the_tail_warning_reading_is_the_library_s_rule() -> None:
         by_label = {row["label"]: row["value"] for row in out}
         assert by_label["tail_warning[+0.5]"] == warned
         assert by_label["warning_printed"] == warned
+
+
+# ---- the supplement's record (review B4, S2; lands with the artifacts) ------------------------
+
+SUPPLEMENT_FILES = ("readings.parquet", "rows.parquet", "summary.csv", "replay.csv")
+
+
+def _sha256(path: Any) -> str:
+    import hashlib
+
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def supplement_findings(directory: Any, artifacts: Any = None) -> list[str]:
+    """Each way a supplement record departs from the committed declared run.
+
+    The manifest's hashes must match its files and its baseline the committed rows; the replay
+    must hold every committed row of the coverage and balance families with no miss; and each
+    replayed key's recorded flags must be the committed row's ``rejected`` (review B4, N1).
+    """
+    import json
+
+    from tests.studies import learner_assessment_dose_supplement as supplement
+    from tests.studies.evidence.manifest import read_rows
+
+    artifacts = study.STUDY.artifacts if artifacts is None else artifacts
+    manifest = json.loads((directory / "manifest.json").read_text())
+    findings = []
+    for name in SUPPLEMENT_FILES:
+        if manifest["sha256"].get(name) != _sha256(directory / name):
+            findings.append(f"{name}: hash differs from the manifest")
+    for name in ("property-replicates.parquet", "manifest.json"):
+        if manifest["baseline"].get(name) != _sha256(artifacts / name):
+            findings.append(f"baseline {name}: not the committed file")
+    committed = read_rows(artifacts / "property-replicates.parquet")
+    families = {family for family, _ in supplement.REPLAYED}
+    committed = committed.loc[committed["property"].isin(families)]
+    if manifest["replay_misses"] != 0:
+        findings.append(f"replay_misses is {manifest['replay_misses']}")
+    if manifest["replayed_rows"] != len(committed):
+        findings.append(f"replayed_rows {manifest['replayed_rows']} != {len(committed)} committed")
+    replay = pd.read_csv(directory / "replay.csv")
+    if len(replay) != sum(supplement.REPLAYED.values()) or replay["misses"].any():
+        findings.append("replay.csv does not hold every replayed key with no miss")
+    readings = read_rows(directory / "readings.parquet")
+    flags = readings.loc[(readings["label"] == "flagged") & (readings["n"] == study.N)]
+    cell_of = {"density": "coverage", "ratio_balance": "balance"}
+    rejected = {
+        (str(r.property), str(r.cell), int(r.replicate)): int(r.rejected)
+        for r in committed.itertuples()
+    }
+    for r in flags.itertuples():
+        cell = f"{r.pipeline}__{cell_of[str(r.check)]}"
+        if rejected.get((str(r.family), cell, int(r.replicate))) != int(r.value):
+            findings.append(f"{r.family}/{cell} {r.replicate}: recorded flag is not the row's")
+    return findings
+
+
+@pytest.mark.skipif(
+    not (study.STUDY.artifacts / "supplement" / "manifest.json").exists(),
+    reason="the declared supplement has not run yet; its registration removes this skip",
+)
+def test_the_supplement_record_replays_the_committed_run() -> None:
+    assert supplement_findings(study.STUDY.artifacts / "supplement") == []
+
+
+def test_a_departing_supplement_record_is_found(tmp_path: Any) -> None:
+    # A synthetic record built from the committed rows, then broken on purpose.
+    import json
+    import shutil
+
+    from tests.studies import learner_assessment_dose_supplement as supplement
+    from tests.studies.evidence.manifest import write_rows
+
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    for name in ("property-replicates.parquet", "manifest.json"):
+        shutil.copyfile(study.STUDY.artifacts / name, artifacts / name)
+    committed = supplement.committed_rows()
+    tool = committed.loc[committed["cell"].str.endswith(("__coverage", "__balance"))]
+    readings = pd.DataFrame(
+        {
+            "family": tool["property"],
+            "pipeline": tool["cell"].str.split("__").str[0],
+            "replicate": tool["replicate"],
+            "n": study.N,
+            "check": tool["cell"]
+            .str.endswith("__coverage")
+            .map({True: "density", False: "ratio_balance"}),
+            "label": "flagged",
+            "value": tool["rejected"].astype(float),
+        }
+    )
+    record = tmp_path / "supplement"
+    record.mkdir()
+
+    def write(readings: pd.DataFrame, misses: int = 0, rows: int = len(committed)) -> None:
+        write_rows(readings, record / "readings.parquet")
+        write_rows(pd.DataFrame({"cell": ["x"]}), record / "rows.parquet")
+        (record / "summary.csv").write_text("pipeline\n")
+        replay = pd.DataFrame(
+            [
+                {"family": f, "pipeline": p, "replicate": i, "misses": 0}
+                for (f, p), total in supplement.REPLAYED.items()
+                for i in range(total)
+            ]
+        )
+        replay.to_csv(record / "replay.csv", index=False)
+        manifest = {
+            "baseline": {
+                n: _sha256(artifacts / n) for n in ("property-replicates.parquet", "manifest.json")
+            },
+            "replay_misses": misses,
+            "replayed_rows": rows,
+            "sha256": {n: _sha256(record / n) for n in SUPPLEMENT_FILES},
+        }
+        (record / "manifest.json").write_text(json.dumps(manifest))
+
+    write(readings)
+    assert supplement_findings(record, artifacts) == []
+    flipped = readings.copy()
+    flipped.iloc[0, flipped.columns.get_loc("value")] = 1.0 - flipped.iloc[0]["value"]
+    write(flipped)
+    assert any("recorded flag" in f for f in supplement_findings(record, artifacts))
+    write(readings, misses=1)
+    assert any("replay_misses" in f for f in supplement_findings(record, artifacts))
+    write(readings, rows=len(committed) - 1)
+    assert any("replayed_rows" in f for f in supplement_findings(record, artifacts))
+    write(readings)
+    (record / "summary.csv").write_text("pipeline\nedited\n")
+    assert any("summary.csv" in f for f in supplement_findings(record, artifacts))
+    write(readings)
+    (artifacts / "manifest.json").write_text("{}")
+    assert any("baseline manifest.json" in f for f in supplement_findings(record, artifacts))
