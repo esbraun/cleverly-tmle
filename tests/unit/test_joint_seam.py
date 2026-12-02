@@ -606,3 +606,23 @@ def test_the_torch_module_list_is_complete() -> None:
                 parts = path.relative_to(root.parent).with_suffix("").parts
                 found.add(".".join(parts[:-1] if parts[-1] == "__init__" else parts))
     assert found == set(TORCH_MODULES)
+
+
+@pytest.mark.torch
+def test_each_draw_of_a_repeated_fit_trains_its_own_networks() -> None:
+    """``repeats=2``: each draw splits its own folds and trains one network per fold on them,
+    so the draws' networks and estimates differ, and the result reports both draws."""
+    from tests.unit._torch_support import import_torch
+
+    import_torch()
+    learner = TDTransformer(d_model=8, n_heads=2, n_layers=1, d_ff=16, max_epochs=3, random_state=0)
+    fit = LTMLE(
+        REGIMENS, n_folds=2, horizons=HORIZONS, joint_learner=learner, repeats=2, random_state=7
+    ).fit(simulate(400, n_nodes=NODES, seed=2), **fit_kwargs(NODES))
+    assert fit.n_repeats == 2
+    first, second = fit.repeats
+    assert first.joint is not None and second.joint is not None
+    assert len(first.joint.networks) == len(second.joint.networks) == 2
+    assert first.seed != second.seed
+    key = next(iter(first.estimates))
+    assert first.estimates[key].psi != second.estimates[key].psi
