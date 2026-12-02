@@ -18,7 +18,6 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
-from scipy import stats
 from scipy.special import expit
 from sklearn.linear_model import LinearRegression, LogisticRegression
 from sklearn.pipeline import Pipeline
@@ -26,17 +25,15 @@ from sklearn.pipeline import Pipeline
 from cleverly.data import CausalData
 from cleverly.estimators import TMLE
 from cleverly.exceptions import CapabilityError, RefusalReason
-from cleverly.interventions import JointPolicy, ModifiedPolicy, Shift
+from cleverly.interventions import JointPolicy, Shift
 from cleverly.learners import _training_share
 from cleverly.learners._fitting import fit_learner
 from cleverly.learners._training_share import FORWARDED_DECLARATIONS, _TrainingShare
 from cleverly.validation import _learner_assessment as la
 from cleverly.validation import planned_refits, refute
-from cleverly.validation import _density_checks as dc
 from cleverly.validation._learner_assessment import (
     _fit_seed,
     _frozen_options,
-    _predictions,
     _refit,
     _shared_estimator,
     learner_assessment,
@@ -695,7 +692,7 @@ def test_t4_a_screened_pipeline_receives_units_at_its_final_step() -> None:
     class _Recording(_TrainingShare):
         def fit(
             self, X: Any, y: Any, sample_weight: Any = None, groups: Any = None, units: Any = None
-        ) -> Any:  # noqa: E501
+        ) -> Any:
             received["units"] = units
             return super().fit(X, y, sample_weight, groups, units)
 
