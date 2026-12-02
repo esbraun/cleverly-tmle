@@ -3,7 +3,7 @@
 The declared run computed three readings of cells B1 and B2 that plan-B 5.3 declared printed, and
 its row builders dropped them: the tail-index warning on every fitted ratio, the coverage test's
 local tests, and the PIT histogram. This supplement measures them without moving a committed
-byte, in the pattern of :mod:`tests.studies.evidence.band_rerun`:
+byte, in the pattern of the band study's finite-sample targeted rerun:
 
 - **Replay.** Every committed key of the coverage family (Q-ok and Q-drop) and the balance
   family (Q-ratio-ok, Q-ratio-mis and Q-ratio-int), 1,000 keys, is refitted on its committed
@@ -60,7 +60,7 @@ REPLAYED: Mapping[tuple[str, str], int] = {
 LARGE_PIPELINE = "Q-ok"
 LARGE_N = 4_000
 LARGE_SETS = 200
-#: Declared before any fit, as ``band_rerun.REPLAY_TOLERANCE``.
+#: Declared before any fit, as the band study's targeted rerun declares its replay tolerance.
 REPLAY_TOLERANCE = 1e-9
 EXACT_FIELDS = (
     "property",
