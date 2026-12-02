@@ -846,7 +846,7 @@ def run_shard(
     resumable checkpoint of a key), then run the registered summary on the key's complete rows
     and write to ``output/<label>/``: ``properties.csv``, ``property-failure-accounting.csv``,
     ``property-failures.csv`` (when a fit was lost), ``property-moments.parquet``,
-    ``property-audit-rows.parquet`` and, on the pilot stream, ``pilot-draws.parquet``. A key
+    ``property-audit-rows.parquet`` (on the pilot stream ``pilot-draws.parquet`` in its place). A key
     whose ``output/<label>/done`` exists is skipped, so a stopped shard resumes. The scratch
     rows of a finished key are deleted. Returns the shard's key labels.
     """
@@ -882,9 +882,13 @@ def run_shard(
         if records is not None:
             write_csv(records, here / "property-failures.csv")
         key_moments(rows, audit=audit).to_parquet(here / "property-moments.parquet", index=False)
-        audit_rows(rows, below=audit).to_parquet(here / "property-audit-rows.parquet", index=False)
         if stream == "pilot":
+            # The pilot keeps no audit block; test 13 reads its compact per-draw file.
             pilot_draws(rows).to_parquet(here / "pilot-draws.parquet", index=False)
+        else:
+            audit_rows(rows, below=audit).to_parquet(
+                here / "property-audit-rows.parquet", index=False
+            )
         fits = rows.assign(fit=rows["cell"].str.split("-", n=1).str[0])
         cpu = float(fits.drop_duplicates(["fit", "replicate"])["cpu_seconds"].sum())
         pd.DataFrame(
