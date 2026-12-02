@@ -728,7 +728,7 @@ def test_the_tail_warning_reading_is_the_library_s_rule() -> None:
         assert by_label["warning_printed"] == warned
 
 
-# ---- the supplement's record (review B4, S2; lands with the artifacts) ------------------------
+# ---- the supplement's record (review B4, S2) ---------------------------------------------------
 
 SUPPLEMENT_FILES = ("readings.parquet", "rows.parquet", "summary.csv", "replay.csv")
 
@@ -784,10 +784,6 @@ def supplement_findings(directory: Any, artifacts: Any = None) -> list[str]:
     return findings
 
 
-@pytest.mark.skipif(
-    not (study.STUDY.artifacts / "supplement" / "manifest.json").exists(),
-    reason="the declared supplement has not run yet; its registration removes this skip",
-)
 def test_the_supplement_record_replays_the_committed_run() -> None:
     assert supplement_findings(study.STUDY.artifacts / "supplement") == []
 

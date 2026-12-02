@@ -35,7 +35,8 @@ A declared supplement (`supplement.py`, design in
 on their committed seeds. It publishes nothing unless every committed row reproduces. It then
 records the readings the declared run dropped: the tail-index warning on each fitted ratio, the
 local coverage tests and the PIT histogram. It also fits Q-ok's coverage cell at `n = 4000` on its
-own seed stream. Its record goes to `supplement/` (about 0.4 CPU-hours):
+own seed stream. Its record is in `supplement/`, from a run at `a91d4f5a` that reproduced all
+2,000 committed rows (459 s of wall time on 4 cores, about 0.5 CPU-hours):
 
 ```powershell
 uv run --extra dev python -m tests.canonical.learner_assessment_dose.supplement --output <scratch> --jobs 4
