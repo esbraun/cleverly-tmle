@@ -1172,6 +1172,14 @@ def measured(row: Any) -> str:
             f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
             f"SE ratio {_interval(row.se_ratio_ci_lower, row.se_ratio_ci_upper)}"
         )
+    if family == "slow_g_coverage":
+        # X5 (IPSI): a slow-g rung, gated on its coverage's lower end or read; its bias is
+        # published beside it against the rung's limit.
+        return (
+            f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
+            f"SE ratio {render(float(row.se_ratio))}, "
+            f"bias {_interval(row.bias_ci_lower, row.bias_ci_upper)}"
+        )
     return f"SE ratio {_interval(row.se_ratio_ci_lower, row.se_ratio_ci_upper)}"
 
 
@@ -1290,6 +1298,9 @@ _BIAS_GATED = frozenset(
         # X5: the mediation robustness cells, gated and read, on the bias of each effect.
         "mediation_robustness",
         "mediation_robustness_reading",
+        # X5 (IPSI): the untilted treatment-model control and its readings, on the same bias.
+        "g_targeting_necessity",
+        "g_targeting_necessity_reading",
     }
 )
 

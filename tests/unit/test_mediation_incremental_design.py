@@ -12,6 +12,7 @@ differs from the plug-in on a sample.
 from __future__ import annotations
 
 import functools
+import importlib
 
 import numpy as np
 import pandas as pd
@@ -23,6 +24,7 @@ from tests.studies import _mediation_incremental_law as law
 from tests.studies import _mediation_static_law as static
 from tests.studies import mediation_incremental as incremental
 from tests.studies import mediation_incremental_btilt as btilt
+from tests.studies.evidence.registry import StudyRecord
 
 pytestmark = pytest.mark.xdist_group("mediation_incremental_design")
 
@@ -1101,3 +1103,84 @@ def test_the_route_is_declared_with_its_owner_and_mechanism() -> None:
         assert phrase in route
     assert incremental.ROUTE_OWNER == "X5-ipsi-finite-se"
     assert incremental.CALIBRATION_READING_REPLICATES == 4_000
+
+
+# ----------------------------------------------------------------- the committed truths
+
+#: The shared truth-binding tolerances of ``test_mediation_static_design``.
+TRUTH_RELATIVE_TOLERANCE = 1e-12
+TRUTH_ABSOLUTE_FLOOR = 1e-15
+
+
+def _replicate_truths(record: StudyRecord) -> pd.DataFrame:
+    return pd.read_parquet(
+        record.artifact("property-replicates.parquet"), columns=["property", "cell", "truth"]
+    )
+
+
+def _truth_findings(rows: pd.DataFrame) -> list[str]:
+    """Every committed replicate truth that is not its law's quadrature value.
+
+    The rows are grouped by ``(property, cell)``, and each cell must carry one truth on every
+    row.  A cell is ``<law>_<short>__<suffix>`` or ``<law>_<cell>__<short>``, with ``<short>``
+    a label of :data:`~tests.studies.mediation_incremental.SHORT`: the part after the law's
+    name when it is a label, and the suffix otherwise.  The ``g`` tilt's paired displacement
+    is written with truth 0.
+    """
+    findings = []
+    for (prop, cell), selected in rows.groupby(["property", "cell"], sort=True):
+        distinct = selected["truth"].unique()
+        if len(distinct) != 1:
+            findings.append(f"{prop}/{cell} carries {len(distinct)} truths across its rows")
+            continue
+        head, suffix = str(cell).split("__", 1)
+        name = next(
+            name
+            for name in sorted(law.LAWS, key=len, reverse=True)
+            if head == name or head.startswith(f"{name}_")
+        )
+        rest = head[len(name) + 1 :]
+        short = rest if rest in incremental.ENGINE else suffix
+        if short not in incremental.ENGINE:
+            findings.append(f"{prop}/{cell} names no parameter of law {name}")
+            continue
+        expected = (
+            0.0 if suffix == "displacement" else incremental.truths(name)[incremental.ENGINE[short]]
+        )
+        published = float(distinct[0])
+        if not np.isclose(
+            published, expected, rtol=TRUTH_RELATIVE_TOLERANCE, atol=TRUTH_ABSOLUTE_FLOOR
+        ):
+            findings.append(f"{prop}/{cell} publishes {published!r}, law {expected!r}")
+    return findings
+
+
+@pytest.mark.parametrize("module", ["mediation_incremental", "mediation_incremental_slow_g"])
+def test_every_committed_property_truth_is_its_law_s_own(module: str) -> None:
+    """Every replicate row's truth is the quadrature's, read back through the cell names.
+
+    The shared truth-binding test reads ``dgp.truth()[estimand]``, which a mediation cell
+    does not have (one robustness or rung fit writes a row for each effect), so this test binds
+    the truths instead, row by row and at the shared tolerance.
+    """
+    record = importlib.import_module(f"tests.studies.{module}").STUDY
+    assert _truth_findings(_replicate_truths(record)) == []
+
+
+def test_a_perturbed_committed_truth_is_found() -> None:
+    """The deliberate-mutation controls of the binding: one row's truth moved by 1e-9
+    relative splits its cell, and the whole cell moved is found against the law."""
+    rows = _replicate_truths(incremental.STUDY)
+    cell = rows["cell"] == "S_ie_x2__correctly_specified"
+    one = rows.copy()
+    one.loc[one.index[cell][0], "truth"] *= 1.0 + 1e-9
+    assert _truth_findings(one) == [
+        "interval_calibration/S_ie_x2__correctly_specified carries 2 truths across its rows"
+    ]
+    whole = rows.copy()
+    whole.loc[cell, "truth"] *= 1.0 + 1e-9
+    moved = float(whole.loc[cell, "truth"].iloc[0])
+    expected = incremental.truths("S")["ie_ipsi[odds x2]"]
+    assert _truth_findings(whole) == [
+        f"interval_calibration/S_ie_x2__correctly_specified publishes {moved!r}, law {expected!r}"
+    ]

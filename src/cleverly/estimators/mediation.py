@@ -33,10 +33,11 @@ Evidence: the exact-law tests ``tests/unit/test_influence_gateaux_mediation.py``
 Gateaux derivative of the functional), ``tests/unit/test_remainder_mediation.py`` (the corrected
 second-order remainder and the robustness table), and ``tests/unit/test_mediation_exact.py``,
 ``test_mediation_targeting.py`` and ``test_mediation_crossfit.py`` (the engine on the finite law,
-the solved scores and the fold rule).  The registered ``mediation-static`` study measures the
-configurations of :data:`MEDIATION_MEASURED` on the scales of :data:`MEDIATION_MEASURED_SCALES`,
-which read ``supported`` when cross-fitted with two arms (:func:`mediation_support`); every other
-configuration reads ``experimental``, the natural effects on the ratio scale included.
+the solved scores and the fold rule).  The registered ``mediation-static`` and
+``mediation-incremental`` studies measure the configurations of :data:`MEDIATION_MEASURED` on the
+scales of :data:`MEDIATION_MEASURED_SCALES`, which read ``supported`` when cross-fitted with two
+arms (:func:`mediation_support`); every other configuration reads ``experimental``, the natural
+effects on the ratio scale and the incremental effects of a continuous outcome included.
 
 Robustness (plan X5 2.4, pinned on the finite law): the estimate is consistent when any one of
 ``g``, ``q``, ``h``, ``r``, ``b`` and the pseudo-regressions is wrong, and under the pairs
@@ -105,20 +106,24 @@ Functional = Literal["interventional", "natural", "incremental"]
 #: The configurations a registered study measures, keyed by ``(functional, outcome)``, each with
 #: the study that measures it.  ``mediation-static`` measures the interventional effects of a
 #: binary outcome (laws S and Sv), of a bounded continuous outcome (law S-cont) and the natural
-#: effects of a binary outcome (law S0), each cross-fitted with two arms.  The natural effects
-#: of a continuous outcome read experimental.
+#: effects of a binary outcome (law S0); ``mediation-incremental`` measures the incremental
+#: effects of a binary outcome (laws S and S0).  Each is cross-fitted with two arms.  The natural
+#: and incremental effects of a continuous outcome read experimental.
 MEDIATION_MEASURED: Final[Mapping[tuple[str, str], str]] = {
     ("interventional", "binary"): "mediation-static",
     ("interventional", "continuous"): "mediation-static",
     ("natural", "binary"): "mediation-static",
+    ("incremental", "binary"): "mediation-incremental",
 }
 
 #: The scales a registered study measures for each functional's effects.  Law S calibrates the
 #: interventional effects on both scales; law S0 has no ratio row, so the natural effects on the
-#: ratio scale read experimental even where the blocks they divide are measured.
+#: ratio scale read experimental even where the blocks they divide are measured.  Incremental
+#: effects are reported on the difference scale only.
 MEDIATION_MEASURED_SCALES: Final[Mapping[str, frozenset[str]]] = {
     "interventional": frozenset({"difference", "ratio"}),
     "natural": frozenset({"difference"}),
+    "incremental": frozenset({"difference"}),
 }
 
 #: The effect names of each functional, in the order direct, indirect, total.
@@ -229,16 +234,12 @@ def mediation_support(
     'supported'
     """
     reasons: list[str] = []
-    if functional == "incremental":
-        reasons.append("No registered study measures incremental mediation effects yet.")
-    elif (functional, outcome) not in MEDIATION_MEASURED:
+    if (functional, outcome) not in MEDIATION_MEASURED:
         reasons.append(
             f"No registered study measures {functional} mediation effects of a {outcome} "
             "outcome yet."
         )
-    if functional != "incremental" and scale not in MEDIATION_MEASURED_SCALES.get(
-        functional, frozenset()
-    ):
+    if scale not in MEDIATION_MEASURED_SCALES.get(functional, frozenset()):
         reasons.append(
             f"No registered study measures {functional} mediation effects on the {scale} "
             f"scale: no {functional}-effect law has a {scale} calibration row."

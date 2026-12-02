@@ -837,6 +837,8 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.learner_assessment_point import STUDY as LEARNER_ASSESSMENT_POINT
     from tests.studies.longitudinal_repeated_crossfit import STUDY as LONGITUDINAL_REPEATED_CROSSFIT
     from tests.studies.marginal_bound_coverage import STUDY as MARGINAL_BOUND_LIMIT_COVERAGE
+    from tests.studies.mediation_incremental import STUDY as MEDIATION_INCREMENTAL
+    from tests.studies.mediation_incremental_slow_g import STUDY as MEDIATION_INCREMENTAL_SLOW_G
     from tests.studies.mediation_static import STUDY as MEDIATION_STATIC
     from tests.studies.missingness_tilt_inference import STUDY as MISSINGNESS_TILT_INFERENCE
     from tests.studies.multi_arm_drtmle_foldwise import STUDY as MULTI_ARM_DRTMLE_FOLDWISE
@@ -909,6 +911,8 @@ def registered() -> tuple[StudyRecord, ...]:
         CANONICAL_MAR_ATTRIBUTABLE,
         CANONICAL_CDE_TMLE,
         MEDIATION_STATIC,
+        MEDIATION_INCREMENTAL,
+        MEDIATION_INCREMENTAL_SLOW_G,
         CANONICAL_MAR_DRTMLE,
         CANONICAL_MULTI_ARM_MAR_DRTMLE,
         CANONICAL_COMPOSITE_DRTMLE,

@@ -1211,3 +1211,15 @@ result-neutral, and no recorded hash is rewritten.
 | source | edit |
 | --- | --- |
 | `tests/studies/_learned_regimen_k3_law.py` | adds `SieveLogistic`, `SieveRegression`, `ADAPTIVE`, `outcome_factory`, `nuisance_factory`, `true_follow_probability`, `weight_errors` and `WEIGHT_ERROR_COLUMNS`; `estimator` and `q_learning` read the node-3, treatment and censoring learners through the two factories, which return the committed learners for every cell outside `ADAPTIVE` |
+
+## The registration of the incremental mediation studies (X5)
+
+Registering `mediation-incremental` and `mediation-incremental-slow-g` changed three Python
+modules that both manifests record in `study_module_sha256`. Each edit is result-neutral, and no
+recorded hash is rewritten: no fit, draw, seed, cell or verdict reads the edited lines.
+
+| source | edit |
+| --- | --- |
+| `tests/studies/mediation_incremental.py` | the record's `document` names the study's own page, `incremental-mediation-effects.md`, in place of the static study's page; the section anchor is unchanged |
+| `tests/studies/mediation_incremental_slow_g.py` | the record's `document` names `incremental-mediation-effects-slow-g.md`; the section anchor is unchanged |
+| `src/cleverly/estimators/mediation.py` | `MEDIATION_MEASURED` and `MEDIATION_MEASURED_SCALES` gain the incremental entries, so `mediation_support` reads `supported` for a cross-fitted, two-arm incremental fit of a binary outcome; the support label is metadata on each estimate, and the estimates, standard errors and influence curves do not read it |

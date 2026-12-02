@@ -8003,6 +8003,17 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "cleverly.estimators.mediation.MEDIATION_MEASURED, not a support row, records the "
         "configurations the study licenses, and mediation_support reads it."
     ),
+    "mediation-incremental": (
+        "It measures the incremental (IPSI) mediation effects of MediationTMLE, fitted directly "
+        "or through CausalStudy, which is no Target and no fit of a point row. "
+        "cleverly.estimators.mediation.MEDIATION_MEASURED, not a support row, records the "
+        "configurations the study licenses, and mediation_support reads it."
+    ),
+    "mediation-incremental-slow-g": (
+        "It publishes the incremental mediation effects of MediationTMLE under a slowly learned "
+        "treatment model under the reporting policy and licenses no configuration. The gated "
+        "record mediation-incremental is the evidence of the incremental mediation support."
+    ),
     "dose-response-npcausal": (
         "It compares the kernel-smoothed dose-response curve of DoseResponseTMLE with npcausal "
         "ctseff, which is no Target and no fit of a point row. Each pair's interval takes its "
