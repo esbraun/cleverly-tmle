@@ -133,7 +133,10 @@ scale, with only the constant unpenalized. The penalty is the largest one attain
 cross-validated R-loss risk over a 100-point grid (`learner_folds` inner folds). Where the search
 stalls short of the optimality conditions, cyclic coordinate descent continues from it, and the
 quadratic is solved exactly on its support and signs. Coordinate descent converges on this convex
-objective from any start ([Tseng 2001](../references.md)). The solver checks the
+objective from any start ([Tseng 2001](../references.md)). When the support has one near-null
+direction, as a near-duplicate pair of columns gives it, the exact solve is also tried without each
+column on that direction, because descent along it moves by steps the size of the optimality
+residual and does not arrive in practice. The solver checks the
 Karush-Kuhn-Tucker conditions and raises `CapabilityError` with a smaller-basis alternative if
 they still fail.
 
