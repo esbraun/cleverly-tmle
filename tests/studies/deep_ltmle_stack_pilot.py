@@ -3,9 +3,9 @@ r"""The pilot of ``deep-ltmle-stack`` (X94 part D, study S-d), and its timing sm
 The pilot fits every arm of :data:`~tests.studies.deep_ltmle_stack.ARMS` on fresh draws at
 n = 2,000 from the stream ``stream_seed(STUDY, "pilot", "sample", r)``, under S-d's own slug, so
 no draw is S-c's or the exploration screen's.  It writes one row per draw, arm and target:
-estimate, SE, interval, coverage, seconds, the fit's warnings by kind, ``q_error`` (the arm's own
-stitched initial against ``law_q``), on a stacked arm the mean network ``weight``, and on a
-network arm's configuration the heads' ``g_error`` and ``c_error``.
+estimate, SE, interval, coverage, seconds, the fit's warnings by kind, and the per-node nuisance
+readings of :mod:`tests.studies.deep_ltmle_stack` (``q_n<t>``, ``w_n<t>``, the three held-out
+risks, ``gcum_n<t>``).
 
 **Where it writes** (:data:`PILOT_HOME`), as S-c's pilot: ``pilot/n2000/part-r<first>.csv.gz``,
 one part per :data:`CHUNK` draws, each refused on read unless it holds exactly its own draws, and
@@ -16,15 +16,23 @@ declared run's thread guard.
 
 * **Mutation gates.**  Each control (XS1, XS2, XS3) against JS, by target: the paired shift's
   99% lower bound and its power at ``R``; a target is shift-gated at power 0.99 in the pilot's
-  sign.  XS2's expected direction is toward JI: the report gives, per target, whether the sign
-  of ``XS2 - JS`` matches that of ``JI - JS``.  XS3 is gated only where its shift is powered;
+  sign.  XS2 has no declared direction (the worse candidate differs by node); the report gives,
+  per target, whether ``XS2 - JS`` has the sign of ``JI - JS`` and of ``JS0 - JS``.  XS3 is gated
+  only where its shift is powered;
   otherwise its target stays the unit test of the selection target
   (``tests/unit/test_joint_stack.py``).
 * **Sizing.**  The twelve gated calibration rows (JS and KS at six targets) by S-c's rule:
   arm-pooled when the first 400 draws screen in, otherwise at target with the plug-in screen,
   extension to 1,600 draws, and ``diagnose`` where a row's 99% SE-ratio interval excludes 1.
-  The declaration then states JS's measured SE ratio and bias and chooses, on that evidence,
-  between the two-sided band and the guide's conservative reading (plan-d section 5, M12).
+  The family also holds the twelve gated bias cells (``standardized_bias_verdict``, 99% interval
+  inside +-0.25 SD) at their pilot plug-in; a failing bias cell extends, and at 1,600 draws is
+  diagnosed when confirmed beyond 0.21 SD.
+* **JS's two readings** (:func:`js_readings`).  The two-sided band, the guide's conservative
+  reading and the gap between them, per target at ``R``, with the pre-stated trigger of the
+  conservative reading and the ``R`` it would need.  The declaration chooses on that evidence
+  (plan-d section 5, M12).
+* **Selection and remainder** (:func:`q_readings`, :func:`remainder_readings`).  The paired
+  ``JS / min(JI, JS0)`` and ``JS - JI`` Q-error readings, and ``JS - KS``.
 
 ``python -m tests.studies.deep_ltmle_stack_pilot --draws 400 --jobs N`` runs the pilot;
 ``--start 400 --draws 1200`` extends it; ``--time K`` times ``K`` draws.
@@ -44,6 +52,7 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+from scipy.stats import norm
 
 from cleverly.utils.parallel import map_parallel
 from tests.studies import deep_ltmle_crossfit as base
@@ -63,6 +72,12 @@ PILOT_HOME = STUDY.artifacts / "pilot"
 PROVENANCE = base_pilot.PROVENANCE
 ROWS_PER_DRAW = len(study.ARMS) * len(study.TARGETS)
 NUISANCE_COLUMNS = ("q_error", "weight", "g_error", "c_error")
+#: The standardized-bias margin of the gated rows (``Margins.standardized_bias``).
+BIAS_MARGIN = STUDY.margins.standardized_bias
+#: The paired Q-error reading's non-inferiority ratio (``Margins.rmse_noninferiority``).
+Q_RATIO = STUDY.margins.rmse_noninferiority
+#: A gated bias whose 99% interval lies beyond this many SD is confirmed off.
+BIAS_CONFIRMED = 0.21
 
 # The generic pieces of S-c's pilot, used unchanged.
 upper_coverage = base_pilot.upper_coverage
@@ -111,8 +126,16 @@ def timed_fits(
     return fits, seconds, counts, dict(cache)
 
 
+#: The per-node reading columns of a row: ``<name>_n<t>`` at nodes 1 to 5.
+NODES = range(1, base.N_NODES + 1)
+
+
+def _node_columns(prefix: str, values: Sequence[float] | None) -> dict[str, float]:
+    return {f"{prefix}_n{t}": (np.nan if values is None else float(values[t - 1])) for t in NODES}
+
+
 def draw_rows(replicate: int, n: int = study.PRIMARY_N) -> list[dict]:
-    """One pilot draw's rows: each arm at each target."""
+    """One pilot draw's rows: each arm at each target, with the per-node readings."""
     frame = base.sample(n, pilot_seed(replicate))
     fits, seconds, counts, cache = timed_fits(frame, pilot_fit_seed(replicate))
     law, noise = study.law_reference(frame, law_seed(replicate))
@@ -121,8 +144,10 @@ def draw_rows(replicate: int, n: int = study.PRIMARY_N) -> list[dict]:
     for arm, result in fits.items():
         failed = isinstance(result, str)
         q_error = {} if failed else study.initial_errors(result, law, noise)
-        weight = {} if failed else study.stack_weights(result)
+        stack = {} if failed else study.stack_readings(result)
         configuration = study.ARMS[arm].network
+        reads_heads = study.NETWORK_ARMS[configuration] == arm and configuration in heads
+        head = heads[configuration] if reads_heads else None
         for target, estimand in study.TARGETS.items():
             truth = study.TRUTH[estimand]
             if failed:
@@ -131,29 +156,38 @@ def draw_rows(replicate: int, n: int = study.PRIMARY_N) -> list[dict]:
                 estimate = result[estimand]
                 psi, se = float(estimate.psi), float(estimate.std_error)
                 low, high = (float(value) for value in estimate.ci)
-            reads_heads = study.NETWORK_ARMS[configuration] == arm and configuration in heads
-            rows.append(
-                {
-                    "replicate": replicate,
-                    "n": n,
-                    "arm": arm,
-                    "target": target,
-                    "truth": truth,
-                    "estimate": psi,
-                    "std_error": se,
-                    "ci_lower": low,
-                    "ci_upper": high,
-                    "covered": np.nan if failed else int(low <= truth <= high),
-                    "error": result if failed else "",
-                    "seconds": seconds[arm],
-                    **counts[arm],
-                    "q_error": q_error.get(target, np.nan),
-                    "weight": weight.get(target, np.nan),
-                    "g_error": heads[configuration]["g_error"] if reads_heads else np.nan,
-                    "c_error": heads[configuration]["c_error"] if reads_heads else np.nan,
-                }
-            )
+            q = q_error.get(target)
+            readings = stack.get(target, {})
+            row = {
+                "replicate": replicate,
+                "n": n,
+                "arm": arm,
+                "target": target,
+                "truth": truth,
+                "estimate": psi,
+                "std_error": se,
+                "ci_lower": low,
+                "ci_upper": high,
+                "covered": np.nan if failed else int(low <= truth <= high),
+                "error": result if failed else "",
+                "seconds": seconds[arm],
+                **counts[arm],
+                "q_error": np.nan if q is None else q[0],
+                "weight": readings.get("weights", [np.nan])[0],
+                "g_error": np.nan if head is None else head["g_error"],
+                "c_error": np.nan if head is None else head["c_error"],
+                **_node_columns("q", None if q is None else q[1:]),
+                **_node_columns("gcum", None if head is None else head["g_cumulative"]),
+            }
+            for name, prefix in zip(study.STACK_READINGS, STACK_PREFIXES, strict=True):
+                values = readings.get(name)
+                row.update(_node_columns(prefix, None if values is None else values[1:]))
+            rows.append(row)
     return rows
+
+
+#: The column prefixes of :data:`~tests.studies.deep_ltmle_stack.STACK_READINGS`.
+STACK_PREFIXES = ("w", "risk_network", "risk_recursion", "risk_stacked")
 
 
 # ------------------------------------------------------------------------------------ parts
@@ -257,8 +291,9 @@ def _guard(root: Path | None, n: int) -> None:
 
 def select_gates(rows: pd.DataFrame, replicates: int) -> pd.DataFrame:
     """Each control and target: the paired shift against JS, its power at ``replicates``, the
-    coverage bound, whether shift and coverage are gated, and (XS2) whether the shift points
-    toward JI."""
+    coverage bound, whether shift and coverage are gated, and whether the shift points the way
+    JI or JS0 lies from JS (reported only: which candidate is the worse one varies by node, so
+    XS2 has no declared direction)."""
     wide = rows.pivot_table(index=["replicate", "target"], columns="arm", values="estimate")
     out = []
     for arm, host in study.CONTROL_BASE.items():
@@ -269,6 +304,7 @@ def select_gates(rows: pd.DataFrame, replicates: int) -> pd.DataFrame:
             sd = float(paired.std(ddof=1))
             bound = max(abs(mean) - Z * sd / np.sqrt(draws), 0.0)
             toward = (wide["JI"] - wide[host]).xs(target, level="target").dropna()
+            alone = (wide["JS0"] - wide[host]).xs(target, level="target").dropna()
             arm_rows = rows[(rows["arm"] == arm) & (rows["target"] == target)]
             arm_rows = arm_rows[arm_rows["estimate"].notna()]
             covered = int(arm_rows["covered"].sum())
@@ -289,6 +325,7 @@ def select_gates(rows: pd.DataFrame, replicates: int) -> pd.DataFrame:
                     "shift_sign": int(np.sign(mean)),
                     "shift_gated": powered,
                     "toward_ji": bool(np.sign(mean) == np.sign(float(toward.mean()))),
+                    "toward_js0": bool(np.sign(mean) == np.sign(float(alone.mean()))),
                     "coverage": coverage,
                     "coverage_upper": upper,
                     "coverage_pass": coverage_pass(coverage, replicates),
@@ -323,10 +360,61 @@ def at_target_replicates(rows: int = 2 * len(study.TARGETS)) -> int:
     return base_pilot.at_target_replicates(rows)
 
 
+def bias_pass(bias: Any, replicates: int, margin: float = BIAS_MARGIN) -> np.ndarray:
+    """The probability that a cell of true standardized bias ``bias`` passes
+    ``standardized_bias_verdict`` at ``replicates``: its 99% interval inside ``+-margin`` SD.
+
+    The standardized mean error over ``R`` draws has SD about ``1 / sqrt(R)``.
+    """
+    bias = np.asarray(bias, dtype=float)
+    spread = 1.0 / np.sqrt(replicates)
+    edge = margin - Z * spread
+    if edge <= 0:
+        return np.zeros_like(bias)
+    return np.asarray(norm.cdf((edge - bias) / spread) - norm.cdf((-edge - bias) / spread))
+
+
+def conservative_pass(rho: Any, replicates: int) -> np.ndarray:
+    """The probability that a cell of true SE ratio ``rho`` reads *conservative* at
+    ``replicates`` (guide/studies.md): the 99% interval of its SE ratio wholly above 1 with its
+    lower end at or below 1.07.  The coverage clause is not modelled; the coverage of a
+    conservative interval sits above nominal."""
+    rho = np.asarray(rho, dtype=float)
+    sigma = tools.C_FIT / np.sqrt(2.0 * replicates)
+    return np.asarray(
+        norm.cdf((rho - 1.0 - Z * sigma) / sigma)
+        - norm.cdf((rho - 1.0 - tools.HALF - Z * sigma) / sigma)
+    )
+
+
+def both_pass(rho: Any, replicates: int) -> np.ndarray:
+    """The probability that a cell of true SE ratio ``rho`` passes the two-sided band *and*
+    reads conservative at ``replicates``.
+
+    With ``s`` the ratio's SD, the band passes for an estimate in ``1 +- (0.07 - Z s)`` and the
+    conservative reading for one in ``(1 + Z s, 1.07 + Z s]``; they overlap on
+    ``(1 + Z s, 1.07 - Z s)`` when that is not empty.
+    """
+    rho = np.asarray(rho, dtype=float)
+    sigma = tools.C_FIT / np.sqrt(2.0 * replicates)
+    low, high = 1.0 + Z * sigma, 1.0 + tools.HALF - Z * sigma
+    if high <= low:
+        return np.zeros_like(rho)
+    return np.asarray(norm.cdf((high - rho) / sigma) - norm.cdf((low - rho) / sigma))
+
+
+def _gated_bias(rows: pd.DataFrame) -> np.ndarray:
+    ratios = se_ratios(rows)
+    return ratios[ratios["arm"].isin(study.GATED_ARMS)]["standardized_bias"].to_numpy()
+
+
 def _family(rows: pd.DataFrame, replicates: int, cells: Sequence[float]) -> tuple[float, Any]:
+    """The family product at ``replicates``: the calibration ``cells``, the twelve gated bias
+    cells at their pilot plug-in, and the gated X coverage controls."""
     chosen = select_gates(rows, replicates)
     chosen = chosen[chosen["gated"]]
-    return float(np.prod(cells) * np.prod(chosen["coverage_pass"])), chosen
+    biases = bias_pass(_gated_bias(rows), replicates)
+    return float(np.prod(cells) * np.prod(biases) * np.prod(chosen["coverage_pass"])), chosen
 
 
 def sizing(rows: pd.DataFrame) -> dict[str, Any]:
@@ -370,8 +458,24 @@ def sizing(rows: pd.DataFrame) -> dict[str, Any]:
             if family >= tools.FAMILY_TARGET:
                 found = (replicates, cells, float(np.prod(cells)), family, chosen)
                 break
+    bias = gated["standardized_bias"].to_numpy()
+    bias_plug_in = bias_pass(bias, found[0] if found else tools.R_MAX)
+    bias_failing = [
+        (row.arm, row.target)
+        for row, value in zip(gated.itertuples(), bias_plug_in, strict=True)
+        if value < tools.CELL_TARGET
+    ]
+    # A bias cell is confirmed off when its 99% interval lies beyond 0.21 SD, where a pass at
+    # any R is unlikely (the margin less the half-width at the at-target R).
+    bias_confirmed = bool(np.any(np.abs(bias) - Z / np.sqrt(draws) > BIAS_CONFIRMED))
+    out |= {
+        "bias_plug_in": [float(value) for value in bias_plug_in],
+        "bias_failing": bias_failing,
+        "bias_confirmed": bias_confirmed,
+    }
     if found is None:
-        return {**out, "status": "diagnose", "R": None}
+        status = "extend" if draws < study.EXTENSION_DRAWS else "diagnose"
+        return {**out, "status": status, "R": None}
     replicates, cells, calibration, family, chosen = found
     plug_in = tools.cell_pass(values, replicates, tools.C_FIT)
     screen = [
@@ -385,12 +489,13 @@ def sizing(rows: pd.DataFrame) -> dict[str, Any]:
         for i, row in enumerate(gated.itertuples())
     ]
     failing = [entry for entry in screen if entry["plug_in_pass"] < tools.CELL_TARGET]
-    if pooled_ok or not failing:
+    if (pooled_ok or not failing) and not bias_failing:
         status = "declare"
     elif draws < study.EXTENSION_DRAWS:
         status = "extend"
     else:
-        status = "diagnose" if any(entry["confirmed"] for entry in failing) else "declare"
+        confirmed = any(entry["confirmed"] for entry in failing) or bias_confirmed
+        status = "diagnose" if confirmed else "declare"
     return {
         **out,
         "status": status,
@@ -403,6 +508,113 @@ def sizing(rows: pd.DataFrame) -> dict[str, Any]:
         "plug_in": screen,
         "plug_in_failing": [(entry["arm"], entry["target"]) for entry in failing],
     }
+
+
+def js_readings(rows: pd.DataFrame, replicates: int) -> dict[str, Any]:
+    """JS's two readings at ``replicates`` (plan-d section 5, M12; review S-d finding 2).
+
+    Per JS target: the pilot SE ratio, the plug-in chance of the two-sided band and of the
+    conservative reading, and of neither (the gap between them; the two overlap, see
+    :func:`both_pass`).  Also how often ``R`` reads a
+    true 1.10 as conservative, whether the pre-stated trigger of the conservative reading holds
+    (every JS ratio above 1, some JS two-sided plug-in below 0.90, every KS two-sided plug-in at
+    least 0.90; the diagnosis that finds no defect is the declaration's), and the smallest ``R``
+    at which the family with JS read conservatively reaches 0.95.  KS keeps the two-sided band.
+    """
+    ratios = se_ratios(rows).set_index(["arm", "target"])
+    js = np.array([ratios.loc[("JS", target), "se_ratio"] for target in study.TARGETS])
+    ks = np.array([ratios.loc[("KS", target), "se_ratio"] for target in study.TARGETS])
+
+    def table(replicates: int) -> dict[str, Any]:
+        two = tools.cell_pass(js, replicates, tools.C_FIT)
+        conservative = conservative_pass(js, replicates)
+        return {
+            "two_sided": [float(v) for v in two],
+            "conservative": [float(v) for v in conservative],
+            "gap": [float(v) for v in 1.0 - two - conservative + both_pass(js, replicates)],
+        }
+
+    ks_two = tools.cell_pass(ks, replicates, tools.C_FIT)
+    at = table(replicates)
+    trigger = bool(
+        (js > 1.0).all()
+        and min(at["two_sided"]) < tools.CELL_TARGET
+        and (ks_two >= tools.CELL_TARGET).all()
+    )
+    conservative_r = None
+    for size in range(replicates, tools.R_MAX + 1, tools.R_STEP):
+        cells = [
+            *tools.cell_pass(ks, size, tools.C_FIT),
+            *conservative_pass(js, size),
+        ]
+        family, _ = _family(rows, size, cells)
+        if family >= tools.FAMILY_TARGET and min(cells) >= tools.CELL_TARGET:
+            conservative_r = size
+            break
+    return {
+        "R": replicates,
+        "targets": list(study.TARGETS),
+        "se_ratio": [float(v) for v in js],
+        **at,
+        "true_1_10_reads_conservative": float(conservative_pass(np.array([1.10]), replicates)[0]),
+        "ks_two_sided": [float(v) for v in ks_two],
+        "conservative_trigger": trigger,
+        "conservative_R": conservative_r,
+    }
+
+
+def q_readings(rows: pd.DataFrame) -> list[dict[str, Any]]:
+    """The paired per-draw Q-error reading (review S-d finding 3), per target.
+
+    ``JS / min(JI, JS0)``, each draw's stacked initial against the better candidate: its mean
+    and 99% upper bound, non-inferior when the bound is at most :data:`Q_RATIO`; and
+    ``JS - JI``, better than the network alone when its 99% upper bound is below 0.  JSn's
+    ratio to JI is reported beside them.
+    """
+    wide = rows.pivot_table(index=["replicate", "target"], columns="arm", values="q_error")
+    out = []
+    for target in study.TARGETS:
+        cell = wide.xs(target, level="target").dropna(subset=["JS", "JI", "JS0"])
+        ratio = cell["JS"] / np.minimum(cell["JI"], cell["JS0"])
+        better = cell["JS"] - cell["JI"]
+        count = len(cell)
+        ratio_upper = float(ratio.mean() + Z * ratio.std(ddof=1) / np.sqrt(count))
+        better_upper = float(better.mean() + Z * better.std(ddof=1) / np.sqrt(count))
+        out.append(
+            {
+                "target": target,
+                "draws": count,
+                "ratio_to_best": float(ratio.mean()),
+                "ratio_upper": ratio_upper,
+                "non_inferior": bool(ratio_upper <= Q_RATIO),
+                "minus_ji": float(better.mean()),
+                "minus_ji_upper": better_upper,
+                "better_than_ji": bool(better_upper < 0.0),
+                "jsn_to_ji": float((cell["JSn"] / cell["JI"]).mean()) if "JSn" in cell else None,
+            }
+        )
+    return out
+
+
+def remainder_readings(rows: pd.DataFrame) -> list[dict[str, Any]]:
+    """JS - KS by target: the same stacked initial with the estimated and the true mechanism,
+    so its mean is JS's remainder.  A biased KS points at a construction defect; a clean KS
+    with ``JS - KS`` near JS's bias points at a learner miss."""
+    wide = rows.pivot_table(index=["replicate", "target"], columns="arm", values="estimate")
+    ratios = se_ratios(rows).set_index(["arm", "target"])
+    out = []
+    for target in study.TARGETS:
+        paired = (wide["JS"] - wide["KS"]).xs(target, level="target").dropna()
+        out.append(
+            {
+                "target": target,
+                "js_minus_ks": float(paired.mean()),
+                "mcse": float(paired.std(ddof=1) / np.sqrt(len(paired))),
+                "js_bias": float(ratios.loc[("JS", target), "bias"]),
+                "ks_bias": float(ratios.loc[("KS", target), "bias"]),
+            }
+        )
+    return out
 
 
 def declare(rows: pd.DataFrame) -> dict[str, Any]:
@@ -421,6 +633,9 @@ def declare(rows: pd.DataFrame) -> dict[str, Any]:
         "gates": gates.to_dict(orient="records"),
         "arms": se_ratios(rows).to_dict(orient="records"),
         "seconds": rows.groupby("arm")["seconds"].mean().to_dict(),
+        "js_readings": js_readings(rows, replicates),
+        "q_readings": q_readings(rows),
+        "remainder": remainder_readings(rows),
     }
     if size["status"] == "declare":
         report["declared_replicates"] = size["R"]

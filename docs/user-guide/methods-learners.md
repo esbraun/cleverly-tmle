@@ -638,7 +638,10 @@ point, the network's predictions with those of the usual chain of regressions fi
 `outcome_learner`, which may be any learner or a `SuperLearner`. The blend weight is chosen on the
 people each fold held out, so a better chain earns more weight and a worse one less. A stacked fit
 needs at least two folds, and it fits the chain of regressions in every fold besides the network,
-so pass an explicit learner: the default library costs far more than a regression. Its results
+so pass an explicit learner: the default library costs far more than a regression. On one core,
+with five folds and five time points, the chain took about 1 second with a quadratic logistic
+regression at 2,000 and at 8,000 people, against 6 and 15 minutes with the default library, while
+the five-network ensemble took about 11 minutes at 2,000 people. Its results
 are also experimental until its simulation study registers, and
 `result.diagnostics.nuisance_models().stacks` records each time point's weight and held-out
 losses.

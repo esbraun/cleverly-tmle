@@ -26,7 +26,7 @@ class TestTheArms:
         assert study.GATED_ARMS == ("JS", "KS")
         assert study.CONTROL_BASE == {"XS1": "JS", "XS2": "JS", "XS3": "JS"}
         reporting = {label for label, arm in study.ARMS.items() if arm.role == "reporting"}
-        assert reporting == {"J", "JI", "JS0", "JSm"}
+        assert reporting == {"J", "JI", "JS0", "JSm", "JSn"}
 
     def test_each_arm_differs_from_js_in_one_setting(self) -> None:
         host = study.ARMS["JS"]
@@ -34,6 +34,7 @@ class TestTheArms:
         expected = {
             "JS0": {"weight"},
             "JSm": {"library"},
+            "JSn": {"library"},
             "KS": {"declared"},
             "XS1": {"mutation"},
             "XS2": {"mutation"},
@@ -63,13 +64,22 @@ class TestTheArms:
 
 class TestTheStreams:
     def test_the_streams_are_disjoint_from_s_c_and_the_screen(self) -> None:
-        mine = {pilot.pilot_seed(r) for r in range(400)} | {
-            pilot.pilot_fit_seed(r) for r in range(400)
-        }
-        theirs = {base_pilot.pilot_seed(r) for r in range(1_600)}
-        theirs |= {base_pilot.pilot_fit_seed(r) for r in range(1_600)}
+        from tests.studies.evidence.seeds import stream_seed
+
+        draws = range(study.EXTENSION_DRAWS)
+        timing = range(20)
+        mine = {pilot.pilot_seed(r) for r in draws} | {pilot.pilot_fit_seed(r) for r in draws}
+        mine |= {pilot.law_seed(r) for r in draws}
+        mine |= {stream_seed(pilot.STUDY, "timing", "sample", r) for r in timing}
+        mine |= {stream_seed(pilot.STUDY, "timing", "fit", r) % (2**31 - 1) for r in timing}
+        sc_draws = range(base.EXTENSION_DRAWS + 10_000 + len(timing))
+        theirs = {base_pilot.pilot_seed(r) for r in sc_draws}
+        theirs |= {base_pilot.pilot_fit_seed(r) for r in sc_draws}
+        theirs |= {base.fit_seed(r) for r in range(base.AT_TARGET_REPLICATES * 2)}
+        theirs |= {base.TRUTH_SEED}
         screen = set(range(7_740_000, 7_742_000))
         assert not mine & theirs and not mine & screen
+        assert len(mine) == 3 * len(draws) + 2 * len(timing)
         assert study.SEED != base.SEED
 
     def test_an_unsized_study_has_no_declared_run(self) -> None:
@@ -144,12 +154,30 @@ class TestTheControls:
             assert getattr(joint_module, name) is value
 
 
+#: Each arm's mean initial Q error in the synthetic rows: the stack below both candidates.
+Q_ERROR = {"JS": 0.08, "KS": 0.08, "JI": 0.10, "JS0": 0.12, "JSn": 0.11}
+
+
 def _synthetic_rows(
-    draws: int, shift: float, x_coverage: float, *, ratio: float = 1.0, toward: float = 0.0
+    draws: int,
+    shift: float,
+    x_coverage: float,
+    *,
+    ratio: float = 1.0,
+    toward: float = 0.0,
+    js_ratio: float | None = None,
+    js_bias: float = 0.0,
 ) -> pd.DataFrame:
-    """Pilot rows with JS and KS at SE ratio ``ratio``, each control shifted from JS by
-    ``shift``, and JI shifted from JS by ``toward``."""
+    """Pilot rows with JS and KS at SE ratio ``ratio`` (JS at ``js_ratio`` when given), JS
+    shifted from the truth by ``js_bias`` SD, each control shifted from JS by ``shift``, and JI
+    shifted from JS by ``toward``."""
     rng = np.random.default_rng(3)
+
+    def scale(arm: str) -> float:
+        if arm == "JS" and js_ratio is not None:
+            return js_ratio
+        return ratio if arm in study.GATED_ARMS else 1.0
+
     rows = []
     for replicate in range(draws):
         common = rng.normal(size=len(study.TARGETS))
@@ -163,6 +191,8 @@ def _synthetic_rows(
                     estimate += shift + 1e-4 * rng.normal()
                 if arm == "JI":
                     estimate += toward + 1e-4 * rng.normal()
+                if arm == "JS":
+                    estimate += js_bias * se
                 covered = (
                     int(rng.uniform() < x_coverage)
                     if arm in study.CONTROL_ARMS
@@ -176,9 +206,10 @@ def _synthetic_rows(
                         "target": target,
                         "truth": truth,
                         "estimate": estimate,
-                        "std_error": se * ratio if arm in study.GATED_ARMS else se,
+                        "std_error": se * scale(arm),
                         "covered": covered,
                         "seconds": 1.0,
+                        "q_error": Q_ERROR.get(arm, 0.2) * (1.0 + 0.05 * rng.normal()),
                     }
                 )
     return pd.DataFrame(rows)
@@ -218,3 +249,67 @@ class TestThePilotReading:
         rows.loc[rows["arm"] == "JS", "estimate"] += 0.01
         ratios = pilot.se_ratios(rows).set_index(["arm", "target"])
         assert (ratios.loc["JS", "standardized_bias"] > 0.3).all()
+
+    def test_a_biased_gated_row_extends_then_is_diagnosed(self) -> None:
+        early = pilot.declare(_synthetic_rows(400, 0.05, 0.3, js_bias=0.35))
+        assert early["status"] == "extend"
+        assert {arm for arm, _ in early["sizing"]["bias_failing"]} == {"JS"}
+        late = pilot.declare(_synthetic_rows(study.EXTENSION_DRAWS, 0.05, 0.3, js_bias=0.35))
+        assert late["status"] == "diagnose" and late["sizing"]["bias_confirmed"]
+
+
+class TestTheReadings:
+    def test_bias_pass_brackets_the_margin(self) -> None:
+        at, near = pilot.bias_pass(np.array([0.0, pilot.BIAS_MARGIN]), 3_600)
+        assert at > 0.99 and near < 0.5
+        assert pilot.bias_pass(np.array([0.0]), 4)[0] == 0.0
+
+    def test_conservative_pass_reads_a_ratio_above_one(self) -> None:
+        none, mild, wide = pilot.conservative_pass(np.array([1.0, 1.04, 1.30]), 3_600)
+        assert none < 0.01 and mild > 0.5 and wide < 0.01
+
+    def test_a_js_ratio_of_1_05_fires_the_conservative_trigger(self) -> None:
+        rows = _synthetic_rows(1_600, 0.05, 0.3, js_ratio=1.06)
+        # KS calibrated exactly, so the trigger's KS clause holds whatever the draw noise.
+        ratios = pilot.se_ratios(rows).set_index(["arm", "target"])["se_ratio"]
+        ks = rows["arm"] == "KS"
+        rows.loc[ks, "std_error"] /= rows.loc[ks, "target"].map(ratios.loc["KS"])
+        reading = pilot.js_readings(rows, 3_600)
+        assert reading["conservative_trigger"]
+        assert min(reading["two_sided"]) < 0.90 and min(reading["conservative"]) > 0.5
+        assert reading["conservative_R"] is not None
+        gap = np.array(reading["gap"])
+        assert ((gap >= -1e-12) & (gap <= 1.0)).all()
+
+    def test_the_two_readings_overlap_only_on_a_narrow_band(self) -> None:
+        rho = np.linspace(0.9, 1.2, 61)
+        for replicates in (1_600, 3_600, 10_000):
+            two = pilot.tools.cell_pass(rho, replicates, pilot.tools.C_FIT)
+            either = two + pilot.conservative_pass(rho, replicates)
+            union = either - pilot.both_pass(rho, replicates)
+            assert (union <= 1.0 + 1e-12).all() and (union >= two - 1e-12).all()
+
+    def test_a_calibrated_js_does_not_fire_the_trigger(self) -> None:
+        reading = pilot.js_readings(_synthetic_rows(1_600, 0.05, 0.3), 3_600)
+        assert not reading["conservative_trigger"]
+
+    def test_the_q_reading_sees_the_stack_below_both_candidates(self) -> None:
+        for entry in pilot.q_readings(_synthetic_rows(400, 0.05, 0.3)):
+            assert entry["non_inferior"] and entry["better_than_ji"]
+            assert entry["ratio_to_best"] == pytest.approx(0.8, abs=0.02)
+            assert entry["jsn_to_ji"] == pytest.approx(1.1, abs=0.02)
+
+    def test_the_q_reading_flags_a_stack_worse_than_its_best_candidate(self) -> None:
+        rows = _synthetic_rows(400, 0.05, 0.3)
+        rows.loc[rows["arm"] == "JS", "q_error"] *= 1.5
+        for entry in pilot.q_readings(rows):
+            assert not entry["non_inferior"] and not entry["better_than_ji"]
+
+    def test_the_remainder_reading_is_the_paired_js_minus_ks(self) -> None:
+        rows = _synthetic_rows(400, 0.05, 0.3)
+        rows.loc[rows["arm"] == "JS", "estimate"] += 0.004
+        for entry in pilot.remainder_readings(rows):
+            assert entry["js_minus_ks"] == pytest.approx(0.004, abs=3 * entry["mcse"] + 1e-3)
+            assert entry["js_bias"] - entry["ks_bias"] == pytest.approx(
+                entry["js_minus_ks"], abs=1e-12
+            )

@@ -29,9 +29,11 @@ JI     reporting  ``TDTransformer.full_path_ensemble()``, network-only initial
 JS     gated      JI with ``joint_initial="stack"`` and ``S`` = :func:`stack_library`
 JS0    reporting  JS with the weight fixed at 0: ``S`` alone with the network's mechanism
 JSm    reporting  JS with a main-terms ``S`` in the whole history, worse than the network
+JSn    reporting  JS with ``S`` on ``(W, L_{t-1}, L_t)``: a library that is not the law's own
+                  Markov set
 KS     gated      JS with the true treatment and retention probabilities declared: the
-                  remainder is zero whatever the initial, so it witnesses a stacking or
-                  stitching error that breaks the regimen form
+                  remainder is zero whatever the initial, so its SE calibration holds under
+                  a known mechanism and JS - KS reads JS's remainder
 XS1    control    JS with node ``t + 1``'s stacked initial read as node ``t``'s
 XS2    control    JS with each node's weight forced to the candidate of larger held-out risk
 XS3    control    JS with each weight chosen against the network's own one-step target
@@ -42,9 +44,15 @@ module attributes inside this harness, never in ``src/``.
 
 **Per-draw nuisance readings.**  Each arm's row carries ``q_error``, the RMSE of the arm's own
 stitched initial (``result.repeats[0].joint.stitched``) against ``law_q`` on the target's cells
-(S-c's pooling), and on a stacked arm ``weight``, the mean network weight over those cells'
-nodes.  Network arms also carry the heads' ``g_error`` and ``c_error``.  A learner miss is so
-told apart from a construction defect.
+(S-c's pooling), and ``q_n1`` to ``q_n5`` by node.  A stacked arm adds its network weight
+(``weight``, and ``w_n<t>``) and the held-out risks of the network, the recursion and the stack
+by node (``risk_network_n<t>``, ``risk_recursion_n<t>``, ``risk_stacked_n<t>``).  Network arms
+carry the heads' ``g_error`` and ``c_error``, and ``gcum_n<t>``, the RMSE of the cumulative
+inverse weight to node ``t``.  The remainder reading (``JS - KS``) and these columns tell a
+learner miss from a construction defect, node by node.
+
+**Limit.**  The declared ``S`` reads the law's own Markov set ``(W, L_t)``; JSn shows what a
+library outside it does.  A user's library is the user's: the study measures the construction.
 """
 
 from __future__ import annotations
@@ -108,6 +116,7 @@ ARMS: dict[str, Arm] = {
         Arm("JS", "gated", "ensemble", "stack", "poly2", description="stacked initial"),
         Arm("JS0", "reporting", "ensemble", "stack", "poly2", weight=0.0, description="S alone"),
         Arm("JSm", "reporting", "ensemble", "stack", "main", description="main-terms S"),
+        Arm("JSn", "reporting", "ensemble", "stack", "poly2prev", description="S on L_t-1 too"),
         Arm("KS", "gated", "ensemble", "stack", "poly2", declared=True, description="true g"),
         Arm(
             "XS1",
@@ -208,8 +217,18 @@ def node_and_baseline(x: np.ndarray) -> np.ndarray:
     return np.asarray(x)[:, [0, 1, 2, -1]]
 
 
+def node_previous_and_baseline(x: np.ndarray) -> np.ndarray:
+    """:func:`node_and_baseline` plus the previous node's covariate ``L_{t-1}`` from node 2 on."""
+    x = np.asarray(x)
+    return x[:, [0, 1, 2, -2, -1]] if x.shape[1] > 4 else x[:, [0, 1, 2, -1]]
+
+
 def stack_library(name: str) -> Any:
-    """The recursion's learner: ``"poly2"``, the declared ``S``; ``"main"``, JSm's.
+    """The recursion's learner: ``"poly2"``, the declared ``S``; ``"poly2prev"``, JSn's;
+    ``"main"``, JSm's.
+
+    ``poly2`` conditions on exactly the set ``law_q`` conditions on, the law's Markov set, so it
+    can be near-exact; the row's limits say so, and JSn's library is not that set.
 
     ``poly2`` is a quasibinomial GLM on the degree-2 basis of :func:`node_and_baseline`.  The
     exploration screen (plans ``rows/X94/sd-screen.md``) found the same basis over the whole
@@ -218,6 +237,13 @@ def stack_library(name: str) -> Any:
     if name == "poly2":
         return make_pipeline(
             FunctionTransformer(node_and_baseline),
+            PolynomialFeatures(2, include_bias=False),
+            StandardScaler(),
+            QuasiBinomialGLM(),
+        )
+    if name == "poly2prev":
+        return make_pipeline(
+            FunctionTransformer(node_previous_and_baseline),
             PolynomialFeatures(2, include_bias=False),
             StandardScaler(),
             QuasiBinomialGLM(),
@@ -258,8 +284,8 @@ def mutated(name: str | None, weight: float | None = None) -> Iterator[None]:
       point of largest held-out risk: on a loss convex in ``w``, the endpoint of the worse
       candidate.  The record's risks are negated with it.
     * ``one_step_target`` (XS3) makes the common target at node ``t < k`` read the network's
-      own node-``t + 1`` initial in place of the stacked one.  The stacked cell's
-      ``regression_target`` is composed the same way under it.
+      own node-``t + 1`` initial in place of the stacked one, in the selection loop only; the
+      stacked cell's ``regression_target`` keeps the stacked composition.
     * ``weight`` fixes the grid to that one value (JS0's ``0``).
     """
     saved = {
@@ -288,9 +314,13 @@ def mutated(name: str | None, weight: float | None = None) -> Iterator[None]:
                 data: Any, plan: Any, horizon: int, network: Any, *args: Any, **kwargs: Any
             ) -> Any:
                 masks = plan.masks(data)
+                calls = [0]
 
                 def target(data: Any, carried: Any, time: int, cause: Any) -> Any:
-                    if time < horizon:
+                    # The first ``horizon`` calls are the selection loop (horizon .. 1); the
+                    # ``regression_target`` loop after it keeps the stacked composition.
+                    calls[0] += 1
+                    if time < horizon and calls[0] <= horizon:
                         carried = np.where(masks.at_risk(time + 1), network.initial[time + 1], 0.5)
                     return compose(data, carried, time, cause)
 
@@ -366,8 +396,9 @@ def _cells(target: str) -> tuple[list[int], int]:
     return [list(REGIMENS).index(label) for label in labels], HORIZONS.index(horizon)
 
 
-def initial_errors(result: Any, law: np.ndarray, noise: np.ndarray) -> dict[str, float]:
-    """Per target, the RMSE of the arm's stitched initial against ``law_q`` on its cells.
+def initial_errors(result: Any, law: np.ndarray, noise: np.ndarray) -> dict[str, list[float]]:
+    """Per target, the RMSE of the arm's stitched initial against ``law_q``: pooled over the
+    target's cells (entry 0) and at each node ``1 .. 5`` (entries 1 to 5, NaN past the horizon).
 
     Each row's Monte Carlo variance is subtracted from its squared error, as in
     :func:`tests.studies.deep_ltmle_crossfit.nuisance_errors`.
@@ -383,44 +414,64 @@ def initial_errors(result: Any, law: np.ndarray, noise: np.ndarray) -> dict[str,
     out = {}
     for target in TARGETS:
         regimens, h = _cells(target)
-        value = float(np.nanmean(squared[regimens, h]))
-        out[target] = float(np.sqrt(max(value, 0.0)))
+        cells = squared[regimens, h]
+        values = [_rmse(cells)]
+        for t in range(base.N_NODES):
+            values.append(_rmse(cells[..., t]) if t < HORIZONS[h] else float("nan"))
+        out[target] = values
     return out
 
 
-def stack_weights(result: Any) -> dict[str, float]:
-    """Per target, the mean network weight over its cells' nodes; NaN off a stacked fit."""
+def _rmse(squared: np.ndarray) -> float:
+    if not np.isfinite(squared).any():
+        return float("nan")
+    return float(np.sqrt(max(float(np.nanmean(squared)), 0.0)))
+
+
+#: The stack record's per-node readings a row carries.
+STACK_READINGS = ("weights", "network_risk", "recursion_risk", "stacked_risk")
+
+
+def stack_readings(result: Any) -> dict[str, dict[str, list[float]]]:
+    """Per target and reading of :data:`STACK_READINGS`, the mean over the target's regimens,
+    pooled over nodes (entry 0) and at each node ``1 .. 5``; all NaN off a stacked fit."""
     stacks = result.repeats[0].joint.stacks
-    out = {}
+    out: dict[str, dict[str, list[float]]] = {}
     for target in TARGETS:
         regimens, h = _cells(target)
-        values = [
-            weight
-            for r in regimens
-            for weight in stacks.get((list(REGIMENS)[r], HORIZONS[h]), _EMPTY).weights.values()
-        ]
-        out[target] = float(np.mean(values)) if values else float("nan")
+        keys = [(list(REGIMENS)[r], HORIZONS[h]) for r in regimens]
+        records = [stacks[key] for key in keys if key in stacks]
+        out[target] = {}
+        for name in STACK_READINGS:
+            by_node = [
+                [float(getattr(record, name).get(t, np.nan)) for record in records]
+                for t in range(1, base.N_NODES + 1)
+            ]
+            pooled = [value for values in by_node for value in values]
+            out[target][name] = [_mean(pooled)] + [_mean(values) for values in by_node]
     return out
 
 
-@dataclass(frozen=True)
-class _Empty:
-    weights: Mapping[int, float]
+def _mean(values: list[float]) -> float:
+    finite = [value for value in values if np.isfinite(value)]
+    return float(np.mean(finite)) if finite else float("nan")
 
 
-_EMPTY = _Empty({})
+def network_errors(frame: pd.DataFrame, cache: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+    """The heads' errors of each network configuration the draw trained.
 
-
-def network_errors(frame: pd.DataFrame, cache: Mapping[str, Any]) -> dict[str, dict[str, float]]:
-    """The heads' ``g_error`` and ``c_error`` of each network configuration the draw trained.
-
-    As :func:`tests.studies.deep_ltmle_crossfit.nuisance_errors`: the treatment head against
-    ``_g`` and the censoring head against ``1 - _c`` on every row that reaches its node.  A
-    cache entry is matched to its configuration by its member count.
+    As :func:`tests.studies.deep_ltmle_crossfit.nuisance_errors`: ``g_error``, the treatment head
+    against ``_g``, and ``c_error``, the censoring head against ``1 - _c``, on every row that
+    reaches its node; and ``g_cumulative``, by node, the RMSE of the cumulative product
+    :math:`\\hat g_{1:t}` of the observed arms' probabilities against the law's, on the rows
+    that reach node ``t``.  A cache entry is matched to its configuration by its member count.
     """
     reached = ~np.isnan(frame[COLUMNS["treatment"]].to_numpy())
+    arms = frame[COLUMNS["treatment"]].to_numpy()
+    truth = frame[base.TRUE_G].to_numpy()
+    true_cum = np.cumprod(np.where(reached, np.where(arms == 1, truth, 1.0 - truth), 1.0), axis=1)
     n = len(frame)
-    out: dict[str, dict[str, float]] = {}
+    out: dict[str, dict[str, Any]] = {}
     for fitted in cache.values():
         treatment = np.full((n, base.N_NODES), np.nan)
         censoring = np.full((n, base.N_NODES), np.nan)
@@ -428,11 +479,16 @@ def network_errors(frame: pd.DataFrame, cache: Mapping[str, Any]) -> dict[str, d
             treatment[test] = predictions.treatment
             censoring[test] = predictions.censoring
         members = 1 + len(getattr(fitted[0][2], "members_", ()))
-        g = (treatment - frame[base.TRUE_G].to_numpy())[reached]
+        g = (treatment - truth)[reached]
         c = (censoring - (1.0 - frame[base.RETENTION].to_numpy()))[reached]
+        fitted_arm = np.where(reached, np.where(arms == 1, treatment, 1.0 - treatment), 1.0)
+        gap = np.cumprod(fitted_arm, axis=1) - true_cum
         out["ensemble" if members > 1 else "canonical"] = {
             "g_error": float(np.sqrt(np.mean(g**2))),
             "c_error": float(np.sqrt(np.mean(c**2))),
+            "g_cumulative": [
+                float(np.sqrt(np.mean(gap[reached[:, t], t] ** 2))) for t in range(base.N_NODES)
+            ],
         }
     return out
 
