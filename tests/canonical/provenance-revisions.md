@@ -1211,3 +1211,14 @@ result-neutral, and no recorded hash is rewritten.
 | source | edit |
 | --- | --- |
 | `tests/studies/_learned_regimen_k3_law.py` | adds `SieveLogistic`, `SieveRegression`, `ADAPTIVE`, `outcome_factory`, `nuisance_factory`, `true_follow_probability`, `weight_errors` and `WEIGHT_ERROR_COLUMNS`; `estimator` and `q_learning` read the node-3, treatment and censoring learners through the two factories, which return the committed learners for every cell outside `ADAPTIVE` |
+
+## The S2 law beside the S1 law in `replicate_weight_laws.py` (X2 PR 2)
+
+`replicate-weight-tmle` (S1) records `tests/studies/replicate_weight_laws.py` in its manifest.
+X2 PR 2 adds the law of study S2 (`replicate-weight-ltmle`) to the same module. The edit only
+adds: S1's constants, law class and draw are unchanged, and every S1 cell resolves to the same
+code. It is result-neutral, and no recorded hash is rewritten.
+
+| source | edit |
+| --- | --- |
+| `tests/studies/replicate_weight_laws.py` | adds `S2_C_V`, `S2_C_S`, `S2_STRATA`, `S2_PER_STRATUM`, `S2_SAMPLED`, `S2_BASELINE`, the `S2Law` dataclass and `S2_LAW` |

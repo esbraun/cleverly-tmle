@@ -1912,13 +1912,16 @@ numbers the object already holds and never draws an interval or band the fit did
 The figure carries no notes: `cleverly.plotting.notes(fig)` gives the reason for a withheld
 interval and says when a result is experimental.
 
-Three requests stay open, and each refusal names this item:
+Four requests stay open, and each refusal names this item:
 
 - the truncation curve of a longitudinal fit, whose limits bound a cumulative probability;
 - a targeting curve fitted with `target_weights=True` or a declared stopping rule. The curve's
   fluctuation carries one weight column under the relative stopping test only.
 - a targeting curve on an ATE fit with `targeting_scheme="fold"` or `cv_evaluation=True`. The
   curve fits one pooled fluctuation over every evaluation row.
+- a targeting curve on a replicate-weight design (`replicates=`). Its intervals and band come
+  from half-sample draws of the independent units, which would resample the PSU groups without
+  the design strata or the replicate columns.
 
 The `grf` comparator runs of the targeting-curve study are pending. The red cell of that study,
 the conservative paired TOC(0.1) row, is owned by `X92-paired-conservative`. The area estimates

@@ -175,7 +175,7 @@ TARGETING_CURVE_REFUSAL: Final[Refusal] = Refusal(
         "Assess the score on data without replicates=, or report the replicate-weight "
         "interval of the ATE and of the group effects fitted as their own estimands."
     ),
-    roadmap="X2",
+    roadmap="X92",
 )
 
 #: ``replicate_variance="refit"`` on data that declare no replicate design.

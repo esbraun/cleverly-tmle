@@ -612,6 +612,12 @@ every row's contribution to the estimate, which costs no refit. `"refit"` fits t
 again under each column. Its theory needs regression-model nuisances (a fixed number of
 parameters) fitted in sample and at least 15 degrees of freedom, so it refuses other fits.
 
+The same declaration works on the longitudinal and survival designs (`LongitudinalTreatment`,
+`LongPanel` and a binned `TimeToEvent`), where `LTMLE`, `SDR` and `IPSI` read it. Each replicate
+column must hold one value per person. The refit there runs only on `LTMLE`, in sample, with
+regression models in every role
+([longitudinal fits](../technical-reference/replicate-weights.md#longitudinal-and-survival-fits)).
+
 The two agree when every regression model is right. Choose `"refit"` when you fit in sample with
 regression models that may be wrong, because only the refit counts the uncertainty those models
 add. Keep the default for cross-fitted or machine-learning fits

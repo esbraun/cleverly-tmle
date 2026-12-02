@@ -859,7 +859,10 @@ $\nu=(1/\text{df}+1/(R-1))^{-1}$. A df below 1 withholds the fit's intervals
 reports the same quadratic form of the refitted estimates. It takes the cluster jackknife's learner
 rule (GLM learners or a declared mechanism) and refuses cross-fitting, `n_bootstrap`, the
 constructions the jackknife refuses, and a design df below `REPLICATE_DF_FLOOR`. A refit that
-raises gives `"replicate_refit_plugin"`.
+raises gives `"replicate_refit_plugin"`. On `LTMLE` the refit takes the same learner rule on every
+role, in sample, with no df floor; `LTMLE`, `SDR` and `IPSI` read the linearized form from their
+stored curves ([longitudinal fits](replicate-weights.md#longitudinal-and-survival-fits)). A ratio
+or contrast of replicate estimates reads the replicate records of its inputs under either route.
 
 The operator does not re-centre a curve, so $t_0$ is the score the targeting left unsolved. A
 converged fit bounds it: with $\tau_j$ the threshold of score column $j$ (the declared rule's, or
@@ -867,8 +870,11 @@ the tolerance times the column's score scale under `stopping="relative"`) and $\
 estimate's gradient in the column means, $|t_0|\le\tau=\sum_j|\lambda_j|\tau_j$. A ratio and a
 derived contrast take $\lambda$ from the exact linear map of their curves onto the columns'. The
 fit warns, naming the estimate, when $|t_0|>1.01\,\tau$, which means the stamped curve is not the
-estimate's (T2b and T13). A fit stopped at `max_iter`, a fold-targeted fit under a declared rule
-and a doubly-robust fit are not checked. Under a declared rule the remaining score still widens
+estimate's (T2b and T13).
+
+A fit stopped at `max_iter`, a fold-targeted fit under a declared rule
+and a doubly-robust fit are not checked. A longitudinal fit takes the bound from each regimen's
+node scores ([longitudinal fits](replicate-weights.md#longitudinal-and-survival-fits)). Under a declared rule the remaining score still widens
 each interval, and that widening adds to the replicate half-width.
 
 `simultaneous_bands()` on replicate estimates draws $Z=B^\top\xi$ with $\xi\sim N(0,I_R)$, where

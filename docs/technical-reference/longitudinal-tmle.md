@@ -2874,6 +2874,24 @@ $t$ reference at 20 and 30 clusters, and all 8 scored cells pass.
 two-decision program at 100 teams, and compares its interval with the fit that leaves `cluster=`
 out.
 
+### Replicate-weight designs
+
+A container with `replicates=` (`LongitudinalData.from_frame`, `from_long_panel`,
+`from_time_to_event`, or the `LongitudinalTreatment`, `LongPanel` and binned `TimeToEvent`
+designs) gives its PSU groups to the fit as clusters for the outer split and the support key.
+The variance is the replicate design's, never the cluster rule above.
+
+| part | rule |
+| --- | --- |
+| linearized (default) | each draw's estimates are stamped with the replicate variance of their stored curves before the median over repeats; contrasts, ratios, restricted means, working-model coefficients and competing-risk totals read the same records |
+| refit | in-sample `LTMLE` with parametric roles refits the first draw once per replicate column, on the full fit's split and seed; a refit whose node has no follower under the column's weights, or that raises, withholds the interval of each estimate that reads it (`"replicate_refit_plugin"`) |
+| reference and bands | a Student $t$ reference on the design df, whatever the PSU count, so no default band |
+| centring | a linearized fit warns when an estimate's curve mean exceeds the bound its targeting's stopping rule implies |
+| folds | whole PSUs, dealt within each stratum under `strata=`; a stratified type (BRR, Fay, JKn) without `strata=`, or a declared split that misses the balance, reads experimental ([cross-fitting by whole PSUs](replicate-weights.md#cross-fitting-by-whole-psus)) |
+
+[Replicate weights](replicate-weights.md#longitudinal-and-survival-fits) gives the derivation,
+the conditions and the refusals.
+
 ## The sequentially doubly robust estimator
 
 `SDR` estimates the same parameters as `LTMLE` with the sequentially doubly robust estimator of
