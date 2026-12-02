@@ -30,6 +30,12 @@ def test_declared_cells_cover_every_fit_of_the_grid():
     assert len(cells) == 22_673
 
 
+def test_the_property_run_packs_every_key_by_its_pilot_timing():
+    costs = study.pilot_costs()
+    assert set(costs) == set(study.keys())
+    assert all(cost > 0 for cost in costs.values())
+
+
 def test_every_key_lands_in_exactly_one_shard():
     costs = study.probe_costs()
     for shards in (1, 16, 160):

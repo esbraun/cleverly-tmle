@@ -861,6 +861,20 @@ def declared_estimands(fit: str, option: str, name: str, clusters: int) -> froze
     return _declared_estimands().get((fit, option, name, clusters), frozenset())
 
 
+def pilot_costs() -> dict[tuple[str, str, int], float]:
+    """Each key's pilot CPU seconds per replicate (``pilot-timing.csv``), which packs the
+    property run's shards (plan 5.7). Refuses a key the pilot did not time."""
+    table = pd.read_csv(STUDY.artifacts / "pilot-timing.csv")
+    measured = {
+        (str(r.law), str(r.option), int(r.clusters)): float(r.cpu_seconds) / int(r.replicates)
+        for r in table.itertuples()
+    }
+    missing = sorted(set(keys()) - set(measured))
+    if missing:
+        raise KeyError(f"{len(missing)} keys have no pilot timing, e.g. {missing[:3]}")
+    return {key: measured[key] for key in keys()}
+
+
 def declared_cells() -> pd.DataFrame:
     """:data:`CELLS` as a frame."""
     from pathlib import Path
@@ -1473,7 +1487,7 @@ def main() -> None:
         return
     if args.scratch is None:
         parser.error("--scratch is required")
-    costs = None
+    costs = pilot_costs() if args.stream == "property" else None
     if args.keys is not None:
         listed = pd.read_csv(args.keys)
         known = probe_costs()
