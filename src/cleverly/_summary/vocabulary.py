@@ -5395,7 +5395,10 @@ BLIP_PROJECTION_CONSTRUCTION: Final = (
 BLIP_NODE_FITS: Final = "Each node's own fit is result.node_fit(t)."
 
 BLIP_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
-    {"blip_projection": "note", "blip_at_risk": "note"}
+    {
+        "blip_projection": "note",
+        "blip_at_risk": "note",
+    }
 )
 NOTE_CODES = MappingProxyType({**NOTE_CODES, **BLIP_NOTE_CODES})
 
