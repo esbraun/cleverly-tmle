@@ -912,6 +912,7 @@ and a drift correction whose logistic submodel has no finite maximum (`Longitudi
 | `POINT_SETTINGS_REFUSAL` | `invalid_declaration` |  | SurvivalDRTMLE does not take the reduced-regression settings of point DRTMLE (reduction=, reduced_outcome_learner=, reduced_treatment_learner=, reduced_mechanism_residual_learner=, reduced_crossfit=, update_order=, evaluation=). |  |
 | `RANDOMIZED_REFUSAL` | `api_redirection` |  | SurvivalDRTMLE reads a known treatment mechanism from the design, not from randomized=. | Declare treatment_probabilities= on the TimeToEvent design. |
 | `WEIGHTS_REFUSAL` | `implementation_gap` | X62 | SurvivalDRTMLE does not take observation weights. | Fit LTMLE(survival_model='hazard') for the hazard TMLE without the drift correction. |
+| `REPLICATES_REFUSAL` | `implementation_gap` | X62 | SurvivalDRTMLE does not take a replicate-weight design (replicates=). | Fit LTMLE on the same design; it takes replicates= on binned survival. |
 | `BOOTSTRAP_REFUSAL` | `implementation_gap` | X62 | SurvivalDRTMLE draws no bootstrap and no repeated split. | Fit with repeats=1 and n_bootstrap=0; the interval is the influence-curve one. |
 | `RMST_REFUSAL` | `inference_gap` | X62 | SurvivalDRTMLE reports no restricted mean. | Fit LTMLE(restricted_horizons=(tau,)) for the restricted means. |
 | `TRUNCATION_REFUSAL` | `implementation_gap` | X62 | A SurvivalDRTMLE result has no truncation curve. | Fit SurvivalDRTMLE at each bound for a curve. |

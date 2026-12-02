@@ -1625,6 +1625,12 @@ repeated-crossfit-tmle,root_n_and_efficiency,se ratio sanity,se_high
 repeated-crossfit-tmle,root_n_rate,slope in root-n band,contract
 repeated-crossfit-tmle,type_i_error,coverage floor,coverage/0.5
 repeated-crossfit-tmle,type_i_error,rejection ceiling,rejection/0.1
+replicate-weight-ltmle,replicate_variance,G0 shown se ratio in calibration band,se_high
+replicate-weight-ltmle,replicate_variance,G1 coverage floor,contract
+replicate-weight-ltmle,replicate_variance,G2 bias equivalent,bias
+replicate-weight-ltmle,replicate_variance,paired cluster ic witness se ratio at least 1.1,pair_collapse
+replicate-weight-ltmle,replicate_variance,paired iid control se ratio below 0.8,pair_collapse
+replicate-weight-ltmle,replicate_variance,paired jkn with jk1 constants se ratio above 1.2,pair_collapse
 replicate-weight-tmle,replicate_variance,G0 shown se ratio in calibration band,none
 replicate-weight-tmle,replicate_variance,G1 coverage floor,coverage/0.5
 replicate-weight-tmle,replicate_variance,G2 bias equivalent,bias
