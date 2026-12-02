@@ -150,7 +150,8 @@ def test_every_arm_and_cause_expects_seven_events_by_the_first_quartile(cell: st
 
 
 def test_the_seeds_are_distinct() -> None:
-    assert len({study.SEED, study.RESAMPLING_SEED, readings.PLACEBO_SEED}) == 3
+    placebo = {readings.placebo_seed(), readings.placebo_seed(by_time=True)}
+    assert len({study.SEED, study.RESAMPLING_SEED, *placebo}) == 4
 
 
 def test_the_coverage_control_rows_are_first_quartile_risks() -> None:
@@ -268,36 +269,28 @@ def test_the_t_ships_where_it_is_exact_and_every_control_behaves(
 
 def test_a_shuffled_candidate_does_not_ship(synthetic: pd.DataFrame) -> None:
     """The mutation: the candidate's df shuffled within the family keeps its widths and loses
-    its allocation.  It still beats the constant comparator (the Jensen gain of spread widths),
-    so the clause that must stop it is ``placebo_beaten``, and it does."""
+    its allocation, and ``placebo_beaten`` stops it (on :math:`E` it also beat the constant
+    comparator, through the Jensen gain of spread widths)."""
     mutated = synthetic.copy()
     family = readings.benefit_family(mutated).to_numpy()
     rng = np.random.default_rng(9)
     mutated.loc[family, "curve_df"] = rng.permutation(mutated.loc[family, "curve_df"].to_numpy())
     declared = _declared(mutated)
-    families = readings._families(mutated)
-    draws = readings.family_draws(
-        mutated,
-        families["benefit"],
-        {
-            "comparator": readings.gap("comparator", "t"),
-            "placebo": readings.gap("placebo", "t"),
-        },
-        replicates=BOOT,
-        seed=1,
-        declared=declared,
-    )
-    assert np.quantile(draws["comparator"], 0.005) > 0.0
-    assert np.quantile(draws["placebo"], 0.005) <= 0.0
-    exact = readings.family_draws(
-        synthetic,
-        readings._families(synthetic)["benefit"],
-        {"placebo": readings.gap("placebo", "t")},
-        replicates=BOOT,
-        seed=1,
-        declared=_declared(synthetic),
-    )
-    assert np.quantile(exact["placebo"], 0.005) > 0.0
+    statistics = {
+        "comparator": readings.msd_gap("comparator", "t"),
+        "placebo": readings.msd_gap("placebo", "t"),
+    }
+
+    def lower(long: pd.DataFrame, chosen: dict[str, object]) -> dict[str, float]:
+        family = readings._families(long)["benefit"]
+        point = readings.family_point(long, family, statistics, chosen)
+        draws = readings.family_draws(
+            long, family, statistics, replicates=BOOT, seed=1, declared=chosen
+        )
+        return {k: point[k] - readings.Z995 * float(np.std(draws[k], ddof=1)) for k in draws}
+
+    assert lower(mutated, declared)["placebo"] <= 0.0
+    assert lower(synthetic, _declared(synthetic))["placebo"] > 0.0
 
 
 def test_the_share_floor_reads_every_first_quartile_row(
@@ -316,20 +309,61 @@ def test_the_share_floor_reads_every_first_quartile_row(
     assert not readings.calibration_pass(conservative).any()
 
 
-def test_the_clause_power_grows_with_the_count(
+def test_the_debiased_deviation_reads_the_same_target_at_every_count(
+    synthetic: pd.DataFrame,
+) -> None:
+    """:math:`D` is unbiased for the rows' squared deviation at any count, so pseudo-runs of two
+    counts centre on the same value, and their spread falls with the count."""
+    family = readings._families(synthetic)["benefit"]
+    declared = _declared(synthetic)
+    statistics = {"d": readings.msd_gap("shipped", "t")}
+    means, spreads = [], []
+    for size in (500, 4_000):
+        draws = readings.family_draws(
+            synthetic,
+            family,
+            statistics,
+            replicates=BOOT,
+            seed=4,
+            sample_size=size,
+            declared=declared,
+        )
+        means.append(float(draws["d"].mean()))
+        spreads.append(float(np.std(draws["d"], ddof=1)))
+    assert abs(means[0] - means[1]) < 4.0 * spreads[0] / np.sqrt(BOOT)
+    assert spreads[1] < spreads[0] / 2.0
+
+
+def test_the_pilot_sizes_a_correct_t_and_its_run_is_not_void(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """End to end on rows where the t is exact: the ladder finds a count, every control fires
+    with probability 0.975 there, and the rule ships with probability 0.90."""
+    monkeypatch.setattr(pilot, "PSEUDO_RUNS", BOOT)
+    monkeypatch.setattr(pilot, "PILOT_BOOTSTRAP", BOOT)
+    long = _synthetic(fits=1_000, seed=3)
+    count, _, ladder = pilot.primary_count(long)
+    assert count, ladder.attrs["binding"]
+    row = ladder.set_index("replicates").loc[count]
+    assert row["void"] <= 0.05 + 1e-12
+    assert row["ships"] >= pilot.POWER
+    assert ladder["coverage_control"].min() >= pilot.CONTROL_POWER
+
+
+def test_the_later_row_harm_clause_fires_on_a_widened_t(
     synthetic: pd.DataFrame, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(pilot, "PILOT_BOOTSTRAP", BOOT)
-    table = pilot.effects(synthetic)
-    assert (table.loc[list(pilot.RULE_CLAUSES), "lower"] > 0.0).all(), table
-    assert (table["spread"] > 0.0).all()
-    for clause in table.index:
-        ladder = [pilot.clause_power(table.loc[clause], n) for n in (400, 1_600, 6_400)]
-        assert ladder == sorted(ladder), (clause, ladder)
-    assert pilot.clause_power(table.loc["benefit_shipped"], 8_000) > 0.9
-    # An excess clause read at 0 has at least the power it has at its upper bound.
-    row = table.loc["functionals_excess"]
-    assert pilot.clause_power(row, 1_600, at=0.0) >= pilot.clause_power(row, 1_600)
+    """The mutation: the t's later rows read df 5, so they over-cover against a shipped
+    interval at 0.95, and the margin clause must fail."""
+    widened = synthetic.copy()
+    later = readings._families(widened)["later"].to_numpy()
+    widened.loc[later, "statistic"] = np.random.default_rng(5).normal(size=int(later.sum()))
+    widened.loc[later, "curve_df"] = 5.0
+    for name, value in _declared(widened).items():
+        monkeypatch.setattr(study, name.upper(), value)
+    clauses = readings.clause_readings(widened, replicates=BOOT).set_index("clause")
+    assert not clauses.loc["harm_later", "passed"]
+    assert clauses.loc["harm_later", "low"] > readings.HARM_EXCESS
 
 
 # ------------------------------------------------------------------- a real fit
@@ -387,6 +421,38 @@ def test_the_committed_interval_rows_recompute_from_the_replicates() -> None:
         check_dtype=False,
         rtol=1e-12,
     )
+
+
+def test_the_committed_readings_follow_from_the_committed_rows() -> None:
+    long_path = CANONICAL / study.INTERVAL_ROWS_FILE
+    if not long_path.exists():
+        assert study.STUDY.slug not in {record.slug for record in registry.registered()}
+        pytest.skip("the primary rows are not committed yet")
+    long = readings.annotate(
+        pd.read_csv(long_path).drop(columns=["kind", "time_index", "gated_cell"])
+    )
+    variants = readings.variant_readings(long)
+    rebuilt = {
+        study.VARIANTS_FILE: variants,
+        study.SHIP_FILE: readings.ship_rule(long, variants),
+        study.FLOOR_FILE: readings.share_floor(variants),
+    }
+    for name, frame in rebuilt.items():
+        committed = pd.read_csv(CANONICAL / name)
+        pd.testing.assert_frame_equal(
+            frame.reset_index(drop=True)[committed.columns],
+            committed,
+            check_dtype=False,
+            rtol=1e-12,
+        )
+
+
+def test_the_committed_pilot_agrees_with_the_declaration() -> None:
+    from tests.canonical.continuous_survival_early_interval import regenerate
+
+    if not pilot.OUTPUT.exists():
+        pytest.skip("the pilot is not committed yet")
+    assert regenerate.pilot_refusals() == []
 
 
 def test_a_declared_run_is_refused_until_the_pilot_is_committed() -> None:

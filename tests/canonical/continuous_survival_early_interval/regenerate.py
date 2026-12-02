@@ -57,9 +57,18 @@ Changes from plan-a2 rev 5, declared before any run (plan-a2 rev 6 records them)
 * W1's cause-1 shift is 1.8 below the base (not 2.4) and W4 reads its own law, 1.0 below the base,
   at 500 units, so every arm and cause expects at least seven observed events by the first quartile
   (the rev 5 laws lost about 2.5% of fits to an arm without an early event);
-* the count is the smallest multiple of 400 at which every rule clause reaches power 0.90, read
-  analytically from the pilot's effect bounds and bootstrap spreads, the controls reach 0.975, the
-  share-floor family passes with 0.95 and the shared primary rule is met;
+* the clauses that need a gain above 0 read the debiased mean squared deviation :math:`D` by its
+  point and bootstrap standard error, and the harm margins keep :math:`E`: :math:`E` of a row at
+  0.95 is about the size of the gains tested and changes with the count, :math:`D` does not;
+* the count is the smallest multiple of 400 from 1,200 to the cap at which the rule passes jointly
+  with probability 0.90 at each clause's sizing gain (the larger of its declared gain, from the
+  fits that chose the candidate, and the pilot's one-sided 90% lower bound), read on pseudo-runs
+  of the count resampled from the pilot; the controls reach 0.975; the share-floor family passes
+  with 0.95; and the shared primary rule is met;
+* the coverage control shrinks the standard error to 0.70 (not 0.85, at which a correct t's
+  shrunken coverage sits within the pilot's noise of the clause's edge) and reads W1 at control
+  cause 1, the sparse arm under the new law (not treated cause 1); the harm control's row is the
+  gated later row whose shipped pilot coverage is nearest 0.95 (not the highest);
 * the skew-widened t of plan-a2 4.1 is dropped: the curve's t on the shipped scale is the only
   candidate.
 """
@@ -92,9 +101,9 @@ def pilot_refusals() -> list[str]:
         out.append(f"the pilot sets HARM_ROW = {control['row']!r}")
     if study.HARM_FACTOR is None or abs(control["factor"] - study.HARM_FACTOR) > 1e-12:
         out.append(f"the pilot sets HARM_FACTOR = {control['factor']!r}")
-    count, functionals_ok, _ = pilot.primary_count(long)
+    count, functionals_ok, ladder = pilot.primary_count(long)
     if not count:
-        out.append("a benefit clause or control cannot reach power 0.90 by the cap; stop")
+        out.append(f"no count up to the cap meets {ladder.attrs['binding']}; stop")
     elif count != study.PRIMARY_REPLICATES:
         out.append(
             f"the pilot sets {count} primary replicates and the record declares "

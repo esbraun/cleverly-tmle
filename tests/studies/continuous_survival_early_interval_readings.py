@@ -12,14 +12,14 @@ for :math:`q` on the same fits (X6 plan-a2 rev 5, section 4, declared before any
 * ``comparator``: :math:`q = k z_{0.975}`, :math:`k` the pilot's mean :math:`t_\nu / z` over the
   benefit family (every gated risk and difference at all three times;
   :data:`~tests.studies.continuous_survival_early_interval.COMPARATOR_FACTOR`);
-* ``placebo``: the t's critical values permuted, with :data:`PLACEBO_SEED`, across the fits and
+* ``placebo``: the t's critical values permuted, with :func:`placebo_seed`, across the fits and
   rows of the benefit family within each cell: the same widths in each cell, no allocation
   within it (a permutation across cells would also credit the t for widening by sample size);
 * reported: ``time_comparator`` (the run's mean :math:`t_\nu / z` per quartile over the benefit
   family), ``placebo_cell_time`` (the permutation within each cell and target time), ``ic_t``
   (the t at the influence-curve standard error) and ``global_110`` (the normal reference times
   1.10, an instrument reading of the later-row clause that decides nothing);
-* controls: ``t_shrunk`` (the t at 0.85 times the standard error) and ``t_harm_row`` (the t times
+* controls: ``t_shrunk`` (the t at 0.70 times the standard error) and ``t_harm_row`` (the t times
   :data:`~tests.studies.continuous_survival_early_interval.HARM_FACTOR`, read at
   :data:`~tests.studies.continuous_survival_early_interval.HARM_ROW` only).
 
@@ -28,9 +28,15 @@ is reported, "the t beats the placebo" is a clause of the rule, and the harm cla
 restricted means sits in the functionals rule, since they ship the t only through it (a harm
 there keeps them on the normal reference and does not block the risks).
 
-:math:`E(\cdot)` is the mean of :math:`|\mathrm{cov} - 0.95|` over a family's rows; its paired
-99% intervals resample fits within each cell, every row of a fit together
-(:func:`family_draws`).  The ship rule (:func:`ship_rule`) and the share floor
+:math:`E(\cdot)` is the mean of :math:`|\mathrm{cov} - 0.95|` over a family's rows and
+:math:`D(\cdot)` the debiased mean squared deviation (:func:`msd`); paired intervals resample fits
+within each cell, every row of a fit together (:func:`family_draws`).  The clauses that need a
+gain above 0 read :math:`D`, by its point and bootstrap standard error, and the harm margins read
+:math:`E` (a declared change from plan-a2 4.2, before any run): :math:`E` of a row at 0.95 is
+about :math:`\sigma_R\sqrt{2/\pi}`, the size of the gains being tested, so its intervals and its
+power depend on how the rows sit around 0.95 and on the count, while :math:`D` reads the same
+target at every count.  The margin of 0.005 stays on :math:`E`, where it was declared; the noise
+term is shared by the paired variants there.  The ship rule (:func:`ship_rule`) and the share floor
 (:func:`share_floor`) read the gated cells only; the reported cell's rows are published.
 """
 
@@ -41,10 +47,13 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+from scipy.special import expit
+from scipy.stats import norm
 
 from tests.studies import continuous_survival_early_interval as study
 from tests.studies import continuous_survival_early_interval_law as laws
 from tests.studies.evidence.inference import bootstrap, clopper_pearson, percentile_interval
+from tests.studies.evidence.seeds import stream_seed
 
 MARGINS = study.MARGINS
 Z = study.Z
@@ -54,14 +63,18 @@ TARGET = 1.0 - MARGINS.alpha
 BOOTSTRAP = MARGINS.bootstrap_replicates
 #: Resamples per batch of the family bootstrap.
 BATCH = 500
-#: The placebo's permutation seed, used by no other reading.
-PLACEBO_SEED = 2026612053
-SHRUNKEN_SE_FACTOR = 0.85
+#: The one-sided 0.995 normal quantile of the "above" clauses' 99% intervals.
+Z995 = float(norm.ppf(1.0 - (1.0 - LEVEL) / 2.0))
+#: The coverage control's shrinkage of the standard error.  0.70, not plan-a2's 0.85: at 0.85 a
+#: correct t's shrunken coverage (0.904 to 0.914) sits within the pilot's noise of the clause's
+#: 0.92 edge, so the control's power falls with the count; at 0.70 it is 0.85 to 0.89 and the
+#: control fires up to a t coverage of 0.97 at every count to the cap (declared before any run).
+SHRUNKEN_SE_FACTOR = 0.70
 GLOBAL_FACTOR = 1.10
 #: The harm clause's ceiling on a row's coverage interval, and on the later rows' excess.
 HARM_COVERAGE = 0.98
 HARM_EXCESS = 0.005
-#: The rows of the coverage control: the t at 0.85 times the SE must fail the coverage clause.
+#: The rows of the coverage control: the t at 0.70 times the SE must fail the coverage clause.
 COVERAGE_CONTROL_ROWS = (
     ("w1_rare_cause1", "cif_regimen[control, cause1 @ t=0.7]"),
     ("w2_weibull_admin", "cif_regimen[treated, cause2 @ t=0.12]"),
@@ -124,6 +137,9 @@ def long_rows(rows: pd.DataFrame) -> pd.DataFrame:
                 )
             )
     out = pd.concat(parts, ignore_index=True)
+    if out["curve_df"].isna().any():
+        bad = out.loc[out["curve_df"].isna(), ["scenario", "estimand"]].drop_duplicates()
+        raise ValueError(f"a df is not a number at {bad.to_records(index=False).tolist()[:5]}")
     return annotate(out)
 
 
@@ -155,12 +171,17 @@ def benefit_family(long: pd.DataFrame) -> pd.Series:
     return long["gated_cell"].astype(bool) & long["kind"].isin(RISKS)
 
 
+def placebo_seed(*, by_time: bool = False) -> int:
+    """The placebo's permutation seed, from its own label of the study's resampling stream."""
+    return stream_seed(study.STUDY, "placebo", "cell_time" if by_time else "cell")
+
+
 def placebo_quantiles(long: pd.DataFrame, *, by_time: bool = False) -> np.ndarray:
     """The t's critical values permuted within each cell's benefit family (and within each
     target time with ``by_time``); the t's elsewhere."""
     q = t_quantile(long["curve_df"].to_numpy())
     family = benefit_family(long).to_numpy()
-    rng = np.random.default_rng(PLACEBO_SEED + int(by_time))
+    rng = np.random.default_rng(placebo_seed(by_time=by_time))
     out = q.copy()
     keys = ["scenario", "time_index"] if by_time else ["scenario"]
     for _, group in long.loc[family].groupby(keys, sort=True):
@@ -248,6 +269,32 @@ VARIANTS = (
 )
 
 
+def _width_ratio(group: pd.DataFrame, q: np.ndarray) -> float:
+    r"""The mean ratio of the t's width to the shipped width on the reported scale.
+
+    A difference is on the identity scale, so the ratio is :math:`q / z`; a risk inside its
+    range is on the range logit, :math:`\operatorname{expit}(c \pm q u)` with :math:`c` the
+    estimate's logit and :math:`u` its unit there.  ``nan`` for a ratio or a restricted mean.
+    """
+    kind = group["kind"].iloc[0]
+    if kind == "difference":
+        return float(np.mean(q / Z))
+    if kind != "risk":
+        return float("nan")
+    psi = group["estimate"].to_numpy(dtype=float)
+    inside = (psi > 0.0) & (psi < 1.0)
+    if not inside.any():
+        return float("nan")
+    psi, q = psi[inside], q[inside]
+    unit = group["std_error"].to_numpy(dtype=float)[inside] / (psi * (1.0 - psi))
+    centre = np.log(psi / (1.0 - psi))
+
+    def width(k: np.ndarray | float) -> np.ndarray:
+        return expit(centre + k * unit) - expit(centre - k * unit)
+
+    return float(np.mean(width(q) / width(Z)))
+
+
 def _seed(*parts: int) -> int:
     sequence = np.random.SeedSequence([study.RESAMPLING_SEED, *parts])
     return int(sequence.generate_state(1)[0])
@@ -272,6 +319,7 @@ def variant_readings(
         fits = len(index)
         first = group.iloc[0]
         ratio: dict[str, float] = {}
+        width_ratio = _width_ratio(group, q[index])
         if first["kind"] in RISKS:
             estimate = group["estimate"].to_numpy(dtype=float)
             se = group["std_error"].to_numpy(dtype=float)
@@ -319,6 +367,7 @@ def variant_readings(
                     "coverage_low": coverage.low,
                     "coverage_high": coverage.high,
                     "critical_ratio": float(np.mean(q[index]) / Z),
+                    "width_ratio": width_ratio,
                     "median_df": float(np.median(group["curve_df"])),
                     **ratio,
                 }
@@ -372,13 +421,16 @@ def family_draws(
         stop = min(start + BATCH, replicates)
         size = stop - start
         parts: dict[str, list[np.ndarray]] = {variant: [] for variant in hits}
+        sizes = []
         for block in blocks:
-            fits = next(iter(block.values())).shape[0]
+            fits, rows = next(iter(block.values())).shape
             draws = fits if sample_size is None else sample_size
             counts = rng.multinomial(draws, np.full(fits, 1.0 / fits), size=size)
             for variant, matrix in block.items():
                 parts[variant].append(counts @ matrix / draws)
+            sizes.append(np.full(rows, float(draws)))
         coverages = {variant: np.concatenate(p, axis=1) for variant, p in parts.items()}
+        coverages[FITS] = np.concatenate(sizes)[None, :]
         for name, statistic in statistics.items():
             out[name][start:stop] = statistic(coverages)
     return out
@@ -401,7 +453,31 @@ def family_point(
         .to_numpy()[None, :]
         for variant in hits
     }
+    coverages[FITS] = (
+        pd.Series(np.ones(len(chosen))).groupby([k.to_numpy() for k in keys]).sum().to_numpy()
+    )[None, :]
     return {name: float(statistic(coverages)[0]) for name, statistic in statistics.items()}
+
+
+#: The key under which a family's coverages carry each row's count of fits.
+FITS = "__fits__"
+
+
+def msd(variant: str) -> Callable[[Mapping[str, np.ndarray]], np.ndarray]:
+    r""":math:`D(\text{variant})`: the debiased mean squared deviation of the rows from 0.95.
+
+    Each row adds :math:`(\hat c - 0.95)^2 - \hat c (1 - \hat c) / (R - 1)`, unbiased for
+    :math:`(c - 0.95)^2` at the row's :math:`R` fits, so :math:`D` reads the same target at
+    every count and its spread falls at least as fast as :math:`1/\sqrt{R}`.
+    """
+    return lambda c: (
+        (c[variant] - TARGET) ** 2 - c[variant] * (1.0 - c[variant]) / (c[FITS] - 1.0)
+    ).mean(axis=1)
+
+
+def msd_gap(worse: str, better: str) -> Callable[[Mapping[str, np.ndarray]], np.ndarray]:
+    r""":math:`D(\text{worse}) - D(\text{better})`."""
+    return lambda c: msd(worse)(c) - msd(better)(c)
 
 
 def excess(variant: str) -> Callable[[Mapping[str, np.ndarray]], np.ndarray]:
@@ -428,9 +504,11 @@ def _families(long: pd.DataFrame) -> dict[str, pd.Series]:
     }
 
 
-#: ``clause -> (family, worse, better, side)``: a clause passes when the 99% interval of
-#: :math:`E(\text{worse}) - E(\text{better})` lies above 0 (``"above"``) or its upper bound is at
-#: most :data:`HARM_EXCESS` (``"below"``).
+#: ``clause -> (family, worse, better, side)``.  An ``"above"`` clause passes when the 99%
+#: interval of :math:`D(\text{worse}) - D(\text{better})` (:func:`msd_gap`), the point plus or
+#: minus :math:`z_{0.995}` bootstrap standard errors, lies above 0; a ``"below"`` clause when the
+#: 99% percentile interval of :math:`E(\text{worse}) - E(\text{better})` (:func:`gap`) has its
+#: upper bound at most :data:`HARM_EXCESS`.
 CLAUSES: dict[str, tuple[str, str, str, str]] = {
     "benefit_comparator": ("benefit", "comparator", "t", "above"),
     "benefit_shipped": ("first_quartile", "shipped", "t", "above"),
@@ -455,18 +533,35 @@ def harm_rows(variants: pd.DataFrame, kinds: tuple[str, ...], variant: str = "t"
     return [f"{c}/{e}" for c, e in fires.index[fires.to_numpy()]]
 
 
+def clause_statistic(clause: str) -> Callable[[Mapping[str, np.ndarray]], np.ndarray]:
+    """The statistic a clause reads: :func:`msd_gap` above 0, :func:`gap` below the margin."""
+    _, worse, better, side = CLAUSES[clause]
+    return msd_gap(worse, better) if side == "above" else gap(worse, better)
+
+
 def clause_readings(long: pd.DataFrame, *, replicates: int = BOOTSTRAP) -> pd.DataFrame:
-    """Each clause's point value, 99% interval and whether it passes."""
+    """Each clause's point value, 99% interval and whether it passes.
+
+    An ``"above"`` clause reads :math:`D`, which is smooth and unbiased, by its point and
+    bootstrap standard error (the percentile interval of a debiased statistic is centred on the
+    plug-in, not on the point); a ``"below"`` clause reads :math:`E` by its percentile interval.
+    """
     families = _families(long)
     records = []
     for number, (clause, (family, worse, better, side)) in enumerate(CLAUSES.items()):
-        statistic = {clause: gap(worse, better)}
+        statistic = {clause: clause_statistic(clause)}
         point = family_point(long, families[family], statistic)[clause]
         draws = family_draws(
             long, families[family], statistic, replicates=replicates, seed=_seed(100, number)
         )[clause]
-        interval = percentile_interval(draws, confidence_level=LEVEL)
-        passed = interval.low > 0.0 if side == "above" else interval.high <= HARM_EXCESS
+        if side == "above":
+            spread = float(np.std(draws, ddof=1))
+            low, high = point - Z995 * spread, point + Z995 * spread
+            passed = low > 0.0
+        else:
+            interval = percentile_interval(draws, confidence_level=LEVEL)
+            low, high = interval.low, interval.high
+            passed = high <= HARM_EXCESS
         records.append(
             {
                 "clause": clause,
@@ -474,9 +569,10 @@ def clause_readings(long: pd.DataFrame, *, replicates: int = BOOTSTRAP) -> pd.Da
                 "worse": worse,
                 "better": better,
                 "side": side,
+                "statistic": "msd" if side == "above" else "excess",
                 "value": point,
-                "low": interval.low,
-                "high": interval.high,
+                "low": float(low),
+                "high": float(high),
                 "passed": bool(passed),
             }
         )

@@ -39,6 +39,11 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from .results import RepeatSpread
 
 
+def _df_text(df: float) -> str:
+    """Degrees of freedom to two decimals, without trailing zeros: ``5``, ``25.73``."""
+    return f"{df:.2f}".rstrip("0").rstrip(".")
+
+
 def level_text(alpha: float) -> str:
     """The confidence level of a significance level, such as ``"95%"``.
 
@@ -280,7 +285,7 @@ def wald_summary(test: WaldTest, detail: Detail) -> Summary:
         reference = (
             "the normal distribution"
             if test.reference_df is None
-            else f"a t distribution with {test.reference_df:.4g} degrees of freedom"
+            else f"a t distribution with {_df_text(test.reference_df)} degrees of freedom"
         )
         if test.interval_scale in ("mover", "skew_t"):
             lines = [
