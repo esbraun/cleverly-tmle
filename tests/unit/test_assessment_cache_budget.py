@@ -874,6 +874,12 @@ _SAFE = {
     ("validation/_point_generated.py", "default_rng(seed)"): "child seed",
     ("validation/_sampled_refute.py", "default_rng(seed)"): "the sample's child seed",
     ("validation/_longitudinal_plasmode.py", "default_rng(seed)"): "child seed",
+    ("validation/_reassignment.py", "default_rng(seed)"): "child seed",
+    ("validation/_reassignment_test.py", "SeedSequence([int(root_seed)"): "list seed",
+    ("validation/_readings.py", "default_rng(jitter_seed)"): (
+        "band_readings refuses a positive jitter without a seed; the caller passes a list-seed "
+        "int"
+    ),
     ("validation/refute.py", "SeedSequence([root_seed"): "list seed",
     ("validation/_planned_refits.py", "np.random.default_rng(root),"): (
         "refute's resolved root, replayed for the banded preflight"
@@ -1038,6 +1044,10 @@ _DIRECT_FITS = {
         "planned_refits: the Markov kernel refute's placebo check reads",
     ),
     "validation/_point_generated.py": (3, "refute, a refit"),
+    "validation/_reassignment_test.py": (
+        1,
+        "refute: the reassignment law's own fit, whose learners go through fit_learner",
+    ),
     "validation/refute.py": (5, "refute, a refit"),
     "validation/simulation.py": (1, "simulation studies, not an assessment"),
     "exposure_ranking.py": (1, "fit time"),

@@ -659,6 +659,8 @@ AREAS: tuple[Area, ...] = (
             S + "validation/_learner_assessment.py",
             S + "validation/_learner_refusals.py",
             S + "validation/_subsample_ladder.py",
+            S + "validation/_reassignment.py",
+            S + "validation/_reassignment_test.py",
             S + "learners/_training_share.py",
         ),
         (UG + "methods-learners.md", UG + "refutation.md"),
