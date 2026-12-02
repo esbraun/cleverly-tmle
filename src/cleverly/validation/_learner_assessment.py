@@ -87,7 +87,8 @@ DEFAULT_CHECKS: Final = ("calibration", "overfit_gap", "drift", "swaps")
 #: policy. Neither refits.
 DOSE_CHECKS: Final = ("density", "ratio_balance")
 
-#: Every check ``learners()`` knows, in report order.
+#: Every check ``learners()`` knows, in report order. ``checks="all"`` runs the default checks,
+#: the dose checks that apply and ``"subsample"``.
 ALL_CHECKS: Final = (*DEFAULT_CHECKS, *DOSE_CHECKS, "subsample")
 
 #: The order the root seed is split in. Part A's checks keep their seeds; the dose checks draw
@@ -1107,8 +1108,9 @@ def _drift_check(result: Any, estimand: str, seed: int, plan_only: bool) -> Lear
         detail.append(f"{len(failures)} of {refits} share refits failed.")
     if thinned:
         detail.append(
-            "The dose mechanism's fits drew whole units, each kept with probability f, so "
-            "every fit of one refit keeps or drops a unit alike"
+            "The dose mechanism's fits drew whole units (whole clusters on a clustered fit), "
+            "each kept with probability f, so every fit of one refit keeps or drops a unit "
+            "alike"
             + (
                 f"; {sum(thinned)} of {len(thinned)} share fits were padded to keep a class."
                 if any(thinned)
@@ -1560,12 +1562,11 @@ def _density_check(
         )
     testable = [entry for entry in entries if entry.refusal is None and entry.density is not None]
     weighted = bool(getattr(data, "is_weighted", False))
+    # One PIT per density, so the histogram and the tests read the same randomized values.
+    pits = {entry.name: _pit_of(entry, rng) for entry in testable}
     picture: dict[str, float] = {}
-    for entry in testable:
-        u = _pit_of(entry, rng)
-        picture.update(
-            _histogram_values(entry.name, u, np.asarray(data.weights) if weighted else None)
-        )
+    for name, u in pits.items():
+        picture.update(_histogram_values(name, u, np.asarray(data.weights) if weighted else None))
     if weighted:
         return refused(COVERAGE_WEIGHTED, picture)
     if result.nuisance.folds.is_single:
@@ -1583,7 +1584,7 @@ def _density_check(
         if entry.refusal is not None or entry.density is None:
             lines.append(f"{entry.name}: {entry.refusal or 'no stored density.'}")
             continue
-        u = _pit_of(entry, rng)
+        u = pits[entry.name]
         x = entry.x
         rows = None if cluster is None else one_row_per_cluster(cluster, rng)
         if rows is not None:
@@ -1942,7 +1943,8 @@ def learner_assessment(
         A point fit.
     checks : sequence of str, str or None
         The checks, ``"all"``, or ``None`` for the cheap and moderate ones (on a continuous
-        dose, with the dose checks that apply).
+        dose, with the dose checks that apply). ``"all"`` is ``None``'s checks and
+        ``"subsample"``.
     estimand : str or None
         The reported alias the checks read. ``None`` reads the first.
     alternatives : mapping or None
@@ -1977,7 +1979,10 @@ def learner_assessment(
     if checks is None:
         requested: tuple[str, ...] = (*DEFAULT_CHECKS, *_dose_checks_apply(result))
     elif isinstance(checks, str):
-        requested = ALL_CHECKS if checks == "all" else (checks,)
+        # "all" adds the expensive check; a dose check that does not apply stays out, and is
+        # refused with its reason only when it is requested by name.
+        everything = (*DEFAULT_CHECKS, *_dose_checks_apply(result), "subsample")
+        requested = everything if checks == "all" else (checks,)
     else:
         requested = tuple(checks)
     unknown = [name for name in requested if name not in ALL_CHECKS]

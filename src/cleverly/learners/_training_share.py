@@ -18,7 +18,10 @@ seed and ``u``, so every fit of one share refit (a density's atom and hazard par
 each factor of a vector) keeps or drops a unit alike. An empty kept set keeps the unit with the
 smallest key, and a classification target whose kept rows miss a class gains the smallest-key
 unit carrying it; :attr:`_TrainingShare.padded_units_` records those units (X130 Part B plan,
-sec. 2.1, a derivation of the plan's own).
+sec. 2.1, a derivation of the plan's own). On a clustered fit the records arrive with
+``groups``, the cluster codes, as well; the same draw then runs on the cluster codes, so every
+fit of one refit keeps or drops a whole cluster alike. A fit that passes ``groups`` without
+``units`` (every arm-coded fit) keeps ``ceil(share * G)`` of its groups.
 
 The wrapper forwards the learner declarations the dose code reads
 (:data:`FORWARDED_DECLARATIONS`), so a share refit builds the same design as the fit.
@@ -178,6 +181,10 @@ class _TrainingShare(BaseEstimator):
             return None
         rng = np.random.default_rng(int(self.seed))
         n = int(np.asarray(y).shape[0])
+        if groups is not None and units is not None and n:
+            # The records of a dose fit on a clustered fit: thin whole clusters by their keys.
+            rows, self.padded_units_ = self._unit_rows(y, groups)
+            return rows
         if groups is not None:
             codes = np.asarray(groups)
             levels = np.unique(codes)
@@ -221,8 +228,9 @@ class _TrainingShare(BaseEstimator):
             Cluster codes. The share is drawn by group, and the codes are forwarded only
             when the wrapped learner's ``fit`` names ``groups``.
         units : array-like of shape (n,) or None
-            The data unit of each record, passed by a density or ratio fit. Without
-            ``groups``, the share thins whole units (the module docstring). Not forwarded.
+            The data unit of each record, passed by a density or ratio fit. The share thins
+            whole units, or whole groups when ``groups`` is given too (the module docstring).
+            Not forwarded.
 
         Returns
         -------
@@ -231,7 +239,7 @@ class _TrainingShare(BaseEstimator):
         """
         rows = self._rows(y, groups, units)
         record = _PADDING.get()
-        if record is not None and units is not None and groups is None and self.share < 1.0:
+        if record is not None and units is not None and self.share < 1.0:
             record.append(bool(self.padded_units_))
         x = np.asarray(X)
         target = np.asarray(y)

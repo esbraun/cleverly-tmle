@@ -572,6 +572,9 @@ def balance_columns(
         columns.setdefault(f"t({dose})^2", (t_left**2, t_right**2))
         for name, left, right in zip(x_names, x_left, x_right, strict=True):
             columns.setdefault(name, (left, right))
+            if f"{name}*t({dose})" in columns:
+                # t(A1) * t(A2) is one moment, read once whichever dose lists it first.
+                continue
             columns.setdefault(f"t({dose})*{name}", (t_left * left, t_right * right))
     names = tuple(columns)
     return BalanceColumns(

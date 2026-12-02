@@ -229,6 +229,25 @@ def test_t1_the_dose_refusal_is_lifted(name: str) -> None:
     assert row.available, row
 
 
+def test_t1_all_adds_only_the_dose_checks_that_apply() -> None:
+    arms = learner_assessment(kind("multi_arm"), checks="all", plan_only=True)
+    assert [check.name for check in arms.checks] == [*la.DEFAULT_CHECKS, "subsample"]
+    dose = learner_assessment(dose_fit(d1_frame(300, 7)), checks="all", plan_only=True)
+    assert [check.name for check in dose.checks] == list(la.ALL_CHECKS)
+    classifier = dose_fit(d1_frame(300, 7), ratio="classifier")
+    names = [c.name for c in learner_assessment(classifier, checks="all", plan_only=True).checks]
+    assert names == [*la.DEFAULT_CHECKS, "ratio_balance", "subsample"]
+
+
+def test_t1_plan_only_plans_the_dose_checks_without_reading_them() -> None:
+    planned = learner_assessment(dose_fit(d1_frame(300, 7)), checks=None, plan_only=True)
+    assert planned.plan_only
+    assert [check.name for check in planned.checks] == [*la.DEFAULT_CHECKS, *la.DOSE_CHECKS]
+    for name in la.DOSE_CHECKS:
+        assert planned[name].status == "planned", (name, planned[name].reading)
+        assert planned[name].flagged is None
+
+
 def test_t1_every_check_reads_a_dose_with_an_intermediate(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(la, "DRIFT_START_DRAWS", 2)
     monkeypatch.setattr(la, "DRIFT_MAX_DRAWS", 2)
@@ -684,6 +703,28 @@ def test_t4_unit_thinning_keeps_whole_units() -> None:
     assert partial
 
 
+def test_t4_a_clustered_dose_fit_thins_whole_clusters_by_their_keys() -> None:
+    rng = np.random.default_rng(1)
+    clusters = np.repeat(np.arange(60), 5)
+    units = np.arange(clusters.size)
+    y = rng.standard_normal(clusters.size)
+    share = _TrainingShare(LinearRegression(), share=0.5, seed=23)
+    expected = set(np.flatnonzero(_keys(23, 60) < 0.5))
+    rows = share._rows(y, clusters, units)
+    assert rows is not None and set(clusters[rows]) == expected
+    # Another fit of the same refit (a fold's hazard part) sees a subset of the clusters and
+    # keeps the same ones among them.
+    part = clusters >= 20
+    rows = share._rows(y[part], clusters[part], units[part])
+    assert rows is not None
+    assert set(clusters[part][rows]) == {g for g in expected if g >= 20}
+    # Mutation: Part A's grouped draw, ceil(share G) clusters of each fit's own set, keeps
+    # different clusters in the two fits.
+    whole = set(clusters[share._rows(y, clusters, None)])
+    sub = set(clusters[part][share._rows(y[part], clusters[part], None)])
+    assert {g for g in whole if g >= 20} != sub
+
+
 def test_t4_the_share_density_is_the_density_of_the_kept_units() -> None:
     from cleverly.learners.crossfit import make_folds
     from cleverly.learners.density import fit_conditional_density
@@ -887,8 +928,11 @@ def test_t6a_b_the_level_is_exact_and_the_pvalue_uniform_on_its_grid() -> None:
     pvalues = []
     for seed in range(2000):
         rng = np.random.default_rng(seed)
-        x = rng.standard_normal((120, 3))
-        test = dc.coverage_test(rng.random(120), x, [False] * 3, rng)
+        # 300 rows hold the 13 spline columns of three covariates (260 needed), so the level
+        # is read on the default basis, not on its linear fallback.
+        x = rng.standard_normal((300, 3))
+        test = dc.coverage_test(rng.random(300), x, [False] * 3, rng)
+        assert test.basis == "additive cubic splines"
         rejected += test.rejected
         pvalues.append(test.pvalue)
     low, high = stats.binom.ppf([0.005, 0.995], 2000, 0.05)
@@ -1060,6 +1104,59 @@ def test_t6d_the_randomized_pit_at_an_atom_is_uniform() -> None:
     assert stats.kstest(no_atoms, "uniform").pvalue < 1e-6
 
 
+def _capped_frame(n: int, seed: int) -> Any:
+    """A dose at the cap 2 with probability ``expit(-0.85 + 0.5 W1)`` (about 30%), else uniform on
+    ``(1, 2)``: a law the default hazard and atom learners represent, with the atom at the top
+    edge of the continuous support."""
+    frame = d1_frame(n, seed)
+    r = np.random.default_rng(seed + 1)
+    on_atom = r.random(n) < expit(-0.85 + 0.5 * frame["W1"].to_numpy())
+    frame["A"] = np.where(on_atom, 2.0, 1.0 + r.random(n))
+    return frame
+
+
+def _pooled_pit_counts(fits: list[Any]) -> tuple[np.ndarray, int]:
+    """The density check's recorded PIT histograms of ``fits``, pooled to counts, and its flags."""
+    counts = np.zeros(dc.PIT_BINS)
+    flags = 0
+    for fit in fits:
+        check = learner_assessment(fit, checks=("density",))["density"]
+        assert check.status == "ran", check.reading
+        flags += bool(check.flagged)
+        shares = [check.values[f"pit_bin_{k}[A]"] for k in range(dc.PIT_BINS)]
+        counts += np.asarray(shares) * fit.data.n
+    return counts, flags
+
+
+def test_t6d_a_fitted_mixed_density_reads_a_uniform_randomized_pit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fits = []
+    for seed in range(10):
+        frame = _capped_frame(1000, 400 + seed)
+        fits.append(dose_fit(frame, dose_atoms=[2.0], policies=[Shift(0.5, cap=2.0)], n_folds=5))
+    assert 0.25 < np.mean([(fit.data.treatment == 2.0).mean() for fit in fits]) < 0.35
+    counts, flags = _pooled_pit_counts(fits)
+    assert stats.chisquare(counts).pvalue > 0.001, counts
+    assert flags <= _upper_99(len(fits)), flags
+    original = dc.mixed_pit
+    # Mutation: V = 1/2 puts every atom row at the middle of its atom's interval.
+    monkeypatch.setattr(
+        dc, "mixed_pit", lambda density, dose, v: original(density, dose, np.full(len(v), 0.5))
+    )
+    half, _ = _pooled_pit_counts(fits)
+    assert stats.chisquare(half).pvalue < 1e-6, half
+
+    # Mutation: the CDF without the atom masses.
+    def no_atoms(density: Any, dose: Any, v: Any) -> np.ndarray:
+        lowest = float(density.continuous.edges[0])
+        return np.asarray(density.mass_between(np.full(len(dose), lowest), dose))
+
+    monkeypatch.setattr(dc, "mixed_pit", no_atoms)
+    massless, _ = _pooled_pit_counts(fits)
+    assert stats.chisquare(massless).pvalue < 1e-6, massless
+
+
 def test_t6f_the_basis_falls_back_at_n_over_20() -> None:
     rng = np.random.default_rng(0)
     x = rng.standard_normal((420, 5))
@@ -1132,6 +1229,17 @@ def test_t7a_b_the_true_ratio_balances_every_default_function() -> None:
     )
     # (b) Mutation: the ratio replaced by one.
     assert dc.balance_test([("shift", np.ones(100_000), _columns(law), None)]).flagged
+
+
+def test_t7_two_doses_share_one_cross_moment() -> None:
+    r = np.random.default_rng(0)
+    a1, a2, w = r.standard_normal(200), r.standard_normal(200), r.standard_normal((200, 1))
+    columns = dc.balance_columns({"A1": (a1, a1 + 0.5), "A2": (a2, a2)}, w, ["W1"], [False])
+    crosses = [name for name in columns.names if "t(A1)" in name and "t(A2)" in name]
+    assert crosses == ["t(A1)*t(A2)"]
+    assert len(set(columns.names)) == len(columns.names)
+    # No two columns are the same function.
+    assert np.linalg.matrix_rank(columns.left) == columns.left.shape[1]
 
 
 def test_t7c_a_ratio_fitted_on_a_reduction_fails_only_on_the_dropped_column() -> None:
@@ -1465,6 +1573,13 @@ class _Flattened(LogisticRegression):
         return 0.5 * p + 0.5 / p.shape[1]
 
 
+def test_t9_a_two_level_factor_reports_one_cell_model() -> None:
+    models = [m.name for m in vector_fit().diagnostics.nuisance_models().models]
+    cells = [name for name in models if name.startswith("treatment_cell[")]
+    # The first level's model is the complement of the second's, with the same slope.
+    assert cells == ["treatment_cell[F=1]"], models
+
+
 def test_t9_a_miscalibrated_cell_model_is_flagged_by_its_cell_slope() -> None:
     def slopes(learner: Any) -> tuple[bool | None, dict[str, float]]:
         fit = vector_fit(1500, 9, treatment_learner=learner)
@@ -1475,6 +1590,8 @@ def test_t9_a_miscalibrated_cell_model_is_flagged_by_its_cell_slope() -> None:
     assert flagged
     assert any(k.endswith("_slope") and v > 1.5 for k, v in values.items()), values
     _, values = slopes(LogisticRegression(max_iter=2000))
+    # A correctly specified cell model's slope is 1 up to its sampling error, about 0.15 per
+    # cell at n = 1,500; 0.5 keeps that slope far from the flattened model's, above 1.5.
     assert all(abs(v - 1.0) < 0.5 for k, v in values.items() if k.endswith("_slope")), values
 
 
