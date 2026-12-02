@@ -1,10 +1,11 @@
 # Methods, learners, and cross-fitting
 
 Every method estimates the question you asked; none changes the quantity. `"tmle"` is the
-default for every design, and the other methods trade it for a different strength, such as an
-interval that holds when one model is wrong. Find your data's shape among the three headings
-below, which match the headings of the [examples](../examples/index.md). Each lists the methods
-that fit it and links to where each one is explained. The sections after them, from
+default for every design, and the other methods trade it for a different strength, such as a
+search over treatment models or extra protection when one model is wrong. Find your data's shape
+among the three headings below; the first two match the headings of the
+[examples](../examples/index.md). Each lists the methods that fit it and links to where each one
+is explained. The sections after them, from
 [immutable configuration](#immutable-configuration) on, apply to every method.
 
 `effect.available_methods()` lists every method for your question, with the reason for each one
@@ -15,7 +16,7 @@ that cannot fit, so call it before fitting when method availability matters. The
 
 | method object | `method=` name | what it is for | where to read |
 | --- | --- | --- | --- |
-| `TMLEMethod` | `"tmle"` | the default: TMLE, with the outcome model corrected by the treatment model | [the quickstart](../getting-started/quickstart.md) |
+| `TMLEMethod` | `"tmle"` | the default: TMLE, with the outcome model corrected by the treatment model | [why TMLE](../getting-started/quickstart.md#why-tmle-with-these-settings) |
 | `CollaborativeTMLEMethod` | `"collaborative_tmle"` | let the data choose which covariates the treatment model uses | [collaborative TMLE](#collaborative-tmle) |
 | `DRTMLEMethod` | `"drtmle"` | keep the interval valid when the outcome model or the treatment model, but not both, is wrong | [DR-TMLE](#dr-tmle) |
 | `AdaptiveIPTWMethod` | `"adaptive_iptw"` | weight by the treatment model alone, adapted to the outcome | [adaptive-propensity IPTW](#adaptive-propensity-iptw) |
@@ -49,7 +50,9 @@ two methods yourself.
 
 ### Collaborative TMLE
 
-`strategy=` chooses how collaborative TMLE builds and picks its candidate treatment models.
+Collaborative TMLE builds the treatment model step by step and keeps the candidate whose corrected
+estimate fits the outcome best, so a covariate that predicts treatment but not the outcome can stay
+out of it. `strategy=` chooses how collaborative TMLE builds and picks its candidate treatment models.
 
 | strategy | what it selects | cost |
 | --- | --- | --- |
@@ -91,7 +94,7 @@ interval under the `experimental` label.
 [Parametric per-arm intervals](../technical-reference/collaborative-tmle.md#parametric-per-arm-intervals)
 gives each condition and the support table.
 
-### C-TMLE0: a derivative covariate with an interval
+#### C-TMLE0: a derivative covariate with an interval
 
 `strategy="derivative"` fits one TMLE with an extra covariate for each arm. That covariate is the
 derivative of the clever covariate along the lasso penalty. The strategy selects nothing, so it
@@ -116,7 +119,7 @@ The summary prints the penalty pair of each training set. The default cross-fit 
 [C-TMLE0 section](../technical-reference/collaborative-tmle.md#c-tmle0-the-derivative-covariate)
 lists the other two sources of the pair and the refusals.
 
-### A lasso grid that starts at a cross-validated penalty
+#### A lasso grid that starts at a cross-validated penalty
 
 `strategy="lasso"` takes its penalties from `lambdas=`. To start the grid at a cross-validated
 penalty, fit `LogisticRegressionCV` with an L1 penalty on standardized covariates. Then convert its
@@ -156,7 +159,7 @@ lasso = effect.estimate(
 runs this recipe. It also checks that the search sets some coefficients to exactly 0, which an L2
 search never does.
 
-### Declared learner candidates
+#### Declared learner candidates
 
 `strategy="learners"` reads `treatment_candidates=` in the declared order, then appends
 `treatment_learner` on every covariate. Order the candidates from the least to the most adaptive.
@@ -182,8 +185,9 @@ instrument law. There the nested terminal rises by about 0.2%, and the `W1` cand
 
 ### DR-TMLE
 
-`DRTMLEMethod` solves extra equations beside the one TMLE solves, and they keep the interval valid
-when one of the two models is wrong. Its reduced regressions, which regress on the current outcome
+`DRTMLEMethod` solves extra equations beside the one TMLE solves. They are meant to keep the
+interval valid when one of the two models is wrong, under conditions on the models that a fit
+cannot check ([DR-TMLE](../technical-reference/dr-tmle/index.md) states them). Its reduced regressions, which regress on the current outcome
 and treatment predictions, are refit on every round of the loop that solves those equations. On a
 cross-fitted fit each fold refits its own reduced regressions so that the fold's own data never
 reach them (`reduced_crossfit="foldwise"`, the default).
@@ -197,7 +201,8 @@ states the fold rule.
 ### Adaptive-propensity IPTW
 
 `AdaptiveIPTWMethod` selects the adaptive-propensity IPTW estimator for a point-treatment
-functional. It fits no outcome regression. Its `reduced_outcome_learner` fits the regression of
+functional: it weights each row by its fitted chance of treatment, with that chance adapted to
+the outcome, and fits no outcome regression. Its `reduced_outcome_learner` fits the regression of
 the outcome on the fitted propensity, and it falls back to `models.outcome_learner`. The estimator
 reports a point estimate for every supported fit.
 
@@ -225,15 +230,15 @@ adaptive = effect.estimate(
 print(adaptive.inference_status)
 ```
 
-This fit estimates the mechanism, so it prints `estimated_mechanism_plugin`.
-
-`AdaptiveIPTWMethod` also takes `form="targeted"` or `"one_step"`
+This fit estimates the mechanism, so it prints `estimated_mechanism_plugin`. `form="targeted"`
+or `"one_step"` chooses a targeted or a one-step correction
 ([adaptive-propensity IPTW](../technical-reference/adaptive-iptw.md)).
 
 ### Efficient plug-in learner
 
 `EPMethod` selects the efficient plug-in learner of a conditional effect curve, for a
-`ConditionalContrast` only. It fits the nuisances out of fold and fits no fluctuation, so it
+`ConditionalContrast` only: it fits the curve with a flexible model after correcting the data it
+learns from, so you do not choose the curve's shape. It fits the nuisances out of fold and fits no fluctuation, so it
 refuses `cross_fit=False`, `repeats` above 1, `cv_evaluation=True` and every targeting setting
 except the bounds
 ([conditional effects refusals](../technical-reference/conditional-effects.md)). It reports no
@@ -280,10 +285,14 @@ says when it helps and what the study found.
 
 ### Sequentially doubly robust estimator
 
-`SDRMethod` selects the sequentially doubly robust estimator for a longitudinal functional. A
-point-treatment functional lists it as unavailable. The estimator fits no fluctuation, so it
+`SDRMethod` selects the sequentially doubly robust estimator for a longitudinal functional. It
+works backward through the time points like longitudinal TMLE, but stays consistent when, at each
+time point, either the treatment model or the regression of that time point's transformed outcome
+is consistent. A point-treatment functional lists it as unavailable. The estimator fits no fluctuation, so it
 refuses a non-default `submodel_alpha`, `max_iter`, `tol`, `stopping`, `step_bound`, `step_search`
-or `iterate`. Its `pseudo_learner` fits a
+or `iterate`.
+
+Its `pseudo_learner` fits a
 transform that can leave $[0, 1]$, so give it a learner of a real-valued target, such as
 `LinearRegression()`. The default is a regression Super Learner with no clip.
 [The sequentially doubly robust estimator](../technical-reference/longitudinal-tmle.md#the-sequentially-doubly-robust-estimator)
@@ -311,11 +320,8 @@ difference. `form="cv"` (the default) selects those terms on the other folds. `f
 selects them on every row and runs faster. Its interval is for the effect within the selected
 model, so every result is labelled experimental, although a [simulation
 study](../technical-reference/method-evidence/adaptive-tmle-trial.md) checks it. [A small trial with external data](trial-with-external-data.md)
-walks through a fit, and the [technical page](../technical-reference/adaptive-tmle.md) states what
-the interval covers.
-
-`AdaptiveTMLEMethod` takes `working_basis=`, `source_learner=` and `force_arm=`
-([a small trial with external data](trial-with-external-data.md)).
+walks through a fit and its options `working_basis=`, `source_learner=` and `force_arm=`, and the
+[technical page](../technical-reference/adaptive-tmle.md) states what the interval covers.
 
 ## Immutable configuration
 

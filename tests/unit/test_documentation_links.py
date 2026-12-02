@@ -248,19 +248,24 @@ def navigation_cells(text: str) -> list[tuple[int, str, str]]:
         index += 2
         while index < len(lines) and TABLE_ROW.match(lines[index]):
             row = cells(lines[index])
-            found.extend((index + 1, names[k], row[k]) for k in columns if k < len(row))
+            # A short row reports its missing navigation cell as empty instead of skipping it.
+            found.extend((index + 1, names[k], row[k] if k < len(row) else "") for k in columns)
             index += 1
     return found
 
 
-def dead_ends(text: str) -> list[str]:
-    """Each navigation cell that carries no link, links its own page's top, or quotes a section."""
+def dead_ends(text: str, name: str = "") -> list[str]:
+    """Each navigation cell that carries no link, links its own page's top, or quotes a section.
+
+    ``name`` is the page's file name, so a link back to the page itself with no section counts as
+    the "this page" it stands for.
+    """
     out: list[str] = []
     for line, column, cell in navigation_cells(text):
         targets = LINK.findall(cell)
         if not targets:
             out.append(f"line {line}, {column!r}: {cell!r} links nowhere")
-        elif "" in targets or any(target == "#" for target in targets):
+        elif any(target in {"#", name} for target in targets if target):
             out.append(f"line {line}, {column!r}: {cell!r} links its own page with no section")
         elif QUOTED_SECTION.search(cell):
             out.append(f"line {line}, {column!r}: {cell!r} names a section in quotes; link it")
@@ -277,6 +282,8 @@ def test_the_navigation_cell_check_reports_dead_ends() -> None:
             # Split at ``](`` so the source-link sweep does not read these as real links.
             "| `B` | [estimands]" + '(estimands.md), "Known regimes" |',
             "| `C` | [known regimes]" + "(estimands.md#known-regimes) |",
+            "| `D` | [this page]" + "(methods.md) |",
+            "| `E` |",
             "",
             "```text",
             "| method | page |",
@@ -285,10 +292,12 @@ def test_the_navigation_cell_check_reports_dead_ends() -> None:
             "```",
         ]
     )
-    reported = dead_ends(page)
-    assert len(reported) == 2, reported
+    reported = dead_ends(page, "methods.md")
+    assert len(reported) == 4, reported
     assert "this section" in reported[0]
     assert "quotes" in reported[1]
+    assert "its own page" in reported[2]
+    assert "links nowhere" in reported[3]
 
 
 def test_the_navigation_cell_check_finds_tables() -> None:
@@ -306,7 +315,7 @@ def test_every_navigation_cell_links_its_target(path: Path) -> None:
     with "this section", and the capability map named twenty sections in quotes beside a link to
     their page, half of them on a page the section had since left.
     """
-    found = dead_ends(readable(path))
+    found = dead_ends(readable(path), path.name)
     assert not found, f"{path.relative_to(ROOT)}: " + "; ".join(found)
 
 

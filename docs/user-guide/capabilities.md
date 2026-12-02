@@ -16,6 +16,10 @@ condition; each row's guide page states what its answer needs. `cleverly` marks 
 experimental when no validation study covers its setup, and some setups report no interval; each
 row's links say which.
 
+The first two headings sort the questions by the shape of your data, as the
+[examples](../examples/index.md) do. Fitting choices and figures that apply to any design come
+after the designs.
+
 ## One treatment, outcome measured once
 
 These rows take a `PointTreatment` design: one treatment, chosen once, and an outcome measured
@@ -93,6 +97,7 @@ times, with covariates measured between them.
 | The outcome is measured at every time, not only at the end | a design with repeated outcomes; the default method | [repeated outcomes](longitudinal.md#repeated-outcomes); [theory](../technical-reference/longitudinal-tmle.md#repeated-outcomes) |
 | The same, with the sequentially doubly robust estimator | repeated outcomes with `SDRMethod` | [repeated outcomes](longitudinal.md#repeated-outcomes); [theory](../technical-reference/longitudinal-tmle.md#sdr-on-a-repeated-outcome) |
 | The same, under a change in the odds of treatment | repeated outcomes with `IncrementalMean` and `IPSIMethod` | [repeated outcomes](longitudinal.md#repeated-outcomes); [theory](../technical-reference/longitudinal-tmle.md#ipsi-on-a-repeated-outcome) |
+| How far does the evidence for analyses over time reach, in number of treatment times? | studies cover three to five times; a fit no study covers is marked experimental | [long horizons](longitudinal.md#long-horizons); [theory](../technical-reference/longitudinal-tmle.md) |
 
 ### Time to an event
 
@@ -118,22 +123,21 @@ readmission, prevents it.
 | --- | --- | --- |
 | Can outside rows, such as a registry, sharpen a small trial's estimate, correcting for how they differ? | `TrialWithExternalData`, `TrialATE` and `AdaptiveTMLEMethod`, the only method on this design | [a small trial with external data](trial-with-external-data.md); [theory](../technical-reference/adaptive-tmle.md) |
 
-## Any design: fitting and figures
+## Fitting choices and figures
 
 ### Choosing how to fit
 
 | question you ask | what to ask for | where to read |
 | --- | --- | --- |
-| Can the data choose which covariates the treatment model uses? | `CollaborativeTMLEMethod` | [collaborative TMLE](methods-learners.md#collaborative-tmle); [theory](../technical-reference/collaborative-tmle.md) |
-| The default interval needs both models close to right. Can it hold when one is wrong? | `DRTMLEMethod` | [DR-TMLE](methods-learners.md#dr-tmle); [theory](../technical-reference/dr-tmle/index.md) |
-| Can I estimate with treatment weights alone (IPTW), with no outcome model? | `AdaptiveIPTWMethod` | [adaptive-propensity IPTW](methods-learners.md#adaptive-propensity-iptw); [theory](../technical-reference/adaptive-iptw.md) |
+| Can the data choose which covariates the treatment model uses? | `CollaborativeTMLEMethod`, for one treatment decided once; a risk curve has its own row under [time to an event](#time-to-an-event) | [collaborative TMLE](methods-learners.md#collaborative-tmle); [theory](../technical-reference/collaborative-tmle.md) |
+| The default interval needs both models close to right. Can it hold when one is wrong? | `DRTMLEMethod`, for one treatment decided once; a risk curve has its own row under [time to an event](#time-to-an-event) | [DR-TMLE](methods-learners.md#dr-tmle); [theory](../technical-reference/dr-tmle/index.md) |
+| Can I estimate with treatment weights alone (IPTW), with no outcome model? | `AdaptiveIPTWMethod`, for one treatment decided once | [adaptive-propensity IPTW](methods-learners.md#adaptive-propensity-iptw); [theory](../technical-reference/adaptive-iptw.md) |
 | How do I use my own scikit-learn models? | `outcome_learner=`, `treatment_learner=` and other `ModelSpec` settings | [learner choices](methods-learners.md#learner-choices); [theory](../technical-reference/nuisance-learners.md) |
 | How are the models trained out of fold, and when are the folds reused? | `CrossFitting` | [two fold layers](methods-learners.md#two-fold-layers); [theory](../technical-reference/cv-tmle.md) |
 | How does the correction step stop, and which other fitting options exist? | `Targeting`, `ModelSpec` | [settings reference](settings.md); [theory](../technical-reference/point-treatment-tmle.md#stopping-rules-step-bound-and-best-iterate) |
 | How are intervals, bands, diagnostics and sensitivity analyses computed? | `Inference`; `result.diagnostics`, `result.sensitivity` | [results](results-assessment.md), [checks](assessment.md) and [sensitivity](sensitivity.md); [theory](../technical-reference/inference.md) |
 | My survey publishes replicate weight columns. Can the interval use them? | `replicates=ReplicateDesign(...)`, `Inference(replicate_variance=)` | [study design](data-design.md#replicate-weight-designs); [theory](../technical-reference/replicate-weights.md) |
 | How long will a fit take, and how do I make it faster or fit in memory? | `planned_fits`, `n_jobs`, `set_thread_limit`, `max_memory_bytes`, `RefutationCheckpoint` | [run time and memory](run-time-and-memory.md) |
-| How far does the evidence for analyses over time reach, in number of treatment times? | studies cover three to five times; a fit no study covers is marked experimental | [analyses over time](longitudinal.md); [theory](../technical-reference/longitudinal-tmle.md) |
 
 ### Plotting a result
 
