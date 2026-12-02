@@ -347,8 +347,13 @@ def cv_sd(estimate: np.ndarray, oracle: np.ndarray, var_eff: float, n: int) -> f
 def cv_ratio(
     estimate: np.ndarray, std_error: np.ndarray, oracle: np.ndarray, var_eff: float, n: int
 ) -> float:
-    """``mean(SE) / SD_cv``."""
-    return float(np.mean(std_error) / cv_sd(estimate, oracle, var_eff, n))
+    """``mean(SE) / SD_cv``, infinite when ``SD_cv`` is 0.
+
+    A perturbed or degenerate set of draws can leave the control-variate variance at or below 0
+    (:func:`cv_sd` floors it at 0); the ratio is then unbounded above, which no band admits.
+    """
+    sd = cv_sd(estimate, oracle, var_eff, n)
+    return float(np.mean(std_error) / sd) if sd > 0.0 else float("inf")
 
 
 def empirical_ratio(estimate: np.ndarray, std_error: np.ndarray) -> float:
@@ -561,7 +566,7 @@ def oracle_condition(moments: OracleMoments, var_eff: float) -> dict[str, Any]:
     variance = moments.m2 - moments.m1**2
     ratio = variance / var_eff
     ratio_se = float(np.sqrt(max(moments.m4 - moments.m2**2, 0.0) / moments.count)) / var_eff
-    mean_se = float(np.sqrt(variance / moments.count))
+    mean_se = float(np.sqrt(max(variance, 0.0) / moments.count))
     passed = abs(ratio - 1.0) <= CONDITION_TOLERANCE and abs(moments.m1) <= (
         CONDITION_MEAN_SES * mean_se
     )
@@ -603,7 +608,11 @@ def cv_interval(
         pick = rng.integers(0, size, size=size)
         boot[b] = cv_ratio(estimate[pick], std_error[pick], oracle[pick], var_eff, n)
     tail = (1.0 - CV_LEVEL) / 2.0
-    return point, float(np.quantile(boot, tail)), float(np.quantile(boot, 1.0 - tail))
+    # A degenerate resample has an infinite ratio (:func:`cv_ratio`); interpolating between two
+    # of them reads inf - inf, so such a bound is read as infinite. Finite draws are unchanged.
+    with np.errstate(invalid="ignore"):
+        low, high = (float(np.quantile(boot, q)) for q in (tail, 1.0 - tail))
+    return point, (np.inf if np.isnan(low) else low), (np.inf if np.isnan(high) else high)
 
 
 def cv_verdicts(
@@ -660,7 +669,13 @@ def cv_verdicts(
                     "role": "positive",
                     "replicates": len(group),
                     "mean": reading["ratio"],
-                    "upper": reading["mean"] / reading["mean_se"],
+                    # A perturbed set can leave no spread (mean_se 0): the mean in SEs is then
+                    # unbounded, and the condition already fails on its variance ratio.
+                    "upper": (
+                        reading["mean"] / reading["mean_se"]
+                        if reading["mean_se"] > 0.0
+                        else float("inf")
+                    ),
                     "passed": reading["passed"],
                 }
             )
