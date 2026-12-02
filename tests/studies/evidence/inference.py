@@ -52,6 +52,53 @@ class Interval:
         return max(abs(self.low - reference), abs(self.high - reference))
 
 
+#: The quantiles of each ``(level, degrees-of-freedom array)`` already evaluated, oldest first.
+#: A cell's degrees of freedom are the same in every perturbation that leaves them alone, and
+#: the property differential summarizes each cell once per perturbation, so the same arrays
+#: recur thousands of times, and one ``t.ppf`` call costs far more than the arithmetic it feeds.
+_WALD_QUANTILES: dict[tuple[float, tuple[int, ...], bytes], np.ndarray] = {}
+
+#: How many arrays :data:`_WALD_QUANTILES` keeps before it drops the oldest.
+_WALD_QUANTILES_KEPT = 4096
+
+
+def wald_quantiles(df: np.ndarray, *, alpha: float) -> np.ndarray:
+    """The two-sided ``alpha`` quantile at each degrees of freedom, the normal's at ``inf``.
+
+    An array met before gets a copy of the quantiles that the same call computed then on an
+    equal array, so the result is the direct computation's, bit for bit
+    (``tests/unit/test_evidence_property_helpers.py``).
+
+    Parameters
+    ----------
+    df : array_like
+        Degrees of freedom; ``inf`` reads as the normal reference.
+    alpha : float
+        The two-sided level.
+
+    Returns
+    -------
+    ndarray
+        ``t.ppf(1 - alpha / 2, df)``, or ``norm.ppf(1 - alpha / 2)`` where ``df`` is infinite,
+        of the shape of ``df``.
+    """
+    level = 1.0 - alpha / 2.0
+    values = np.asarray(df, dtype=float)
+    key = (level, values.shape, values.tobytes())
+    found = _WALD_QUANTILES.get(key)
+    if found is None:
+        with np.errstate(invalid="ignore"):
+            found = np.where(
+                np.isinf(values),
+                norm.ppf(level),
+                t.ppf(level, np.where(np.isinf(values), 1.0, values)),
+            )
+        if len(_WALD_QUANTILES) >= _WALD_QUANTILES_KEPT:
+            del _WALD_QUANTILES[next(iter(_WALD_QUANTILES))]
+        _WALD_QUANTILES[key] = found
+    return found.copy()
+
+
 def student_interval(values: np.ndarray, *, confidence_level: float) -> Interval:
     """Two-sided Student interval for the mean of ``values``."""
     count = len(values)

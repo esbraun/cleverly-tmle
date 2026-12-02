@@ -71,14 +71,25 @@ def test_the_ci_job_shards_each_tier_and_keeps_the_old_check_name() -> None:
     assert "CLEVERLY_TEST_SHARD: ${{ matrix.shard }}/${{ matrix.shards }}" in job
     assert "CLEVERLY_TEST_TIER: ${{ matrix.tier }}" in job
     assert "resolution: ${{ matrix.resolution }}" in job
-    rows = re.findall(
-        r'\{python-version: "(3\.\d+)", resolution: (\w+), tier: (\w+), '
-        r"shard: (\d+), shards: (\d+)\}",
-        job,
+    row = (
+        r'\{"python-version": "(3\.\d+)", "resolution": "(\w+)", "tier": "(\w+)", '
+        r'"shard": (\d+), "shards": (\d+)\}'
     )
+    # The rows every event runs, then the rows only a push to main adds (3.12, ci.yml says why).
+    common, _, main_only = job.partition("github.event_name != 'pull_request' &&")
+    assert main_only, "the matrix names the rows a push to main adds"
     listed: dict[tuple[str, str, str], list[tuple[int, int]]] = {}
-    for version, resolution, tier, shard, count in rows:
-        listed.setdefault((version, resolution, tier), []).append((int(shard), int(count)))
+    events: dict[tuple[str, str, str], str] = {}
+    for text, event in ((common, "every"), (main_only, "main")):
+        for version, resolution, tier, shard, count in re.findall(row, text):
+            listed.setdefault((version, resolution, tier), []).append((int(shard), int(count)))
+            events[version, resolution, tier] = event
+    assert events == {
+        ("3.11", "locked", "every"): "every",
+        ("3.12", "locked", "every"): "main",
+        ("3.13", "latest", "every"): "every",
+        ("3.13", "locked", "once"): "every",
+    }
     # The library tier on every supported interpreter, the newest on the newest releases; the
     # once tier on the default interpreter, locked (ci.yml says why).
     assert set(listed) == {
