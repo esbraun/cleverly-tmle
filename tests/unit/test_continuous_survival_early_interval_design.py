@@ -252,6 +252,12 @@ def test_the_t_ships_where_it_is_exact_and_every_control_behaves(
     monkeypatch.setattr(study, "FUNCTIONAL_POWER_OK", True)
     variants = readings.variant_readings(synthetic, replicates=BOOT)
     rule = readings.ship_rule(synthetic, variants, replicates=BOOT).set_index("reading")
+    # Each clause row carries its statistic and 99% bounds; the verdicts carry none.
+    assert rule.loc["benefit_comparator", "statistic"] == "msd"
+    assert rule.loc["benefit_comparator", "low"] > 0.0
+    assert rule.loc["harm_later", "statistic"] == "excess"
+    assert rule.loc["harm_later", "high"] <= readings.HARM_EXCESS
+    assert np.isnan(rule.loc["ships", "value"])
     assert rule.loc["benefit_comparator", "passed"]
     assert rule.loc["benefit_shipped", "passed"]
     assert rule.loc["placebo_fails_benefit", "role"] == "reported"
@@ -521,3 +527,6 @@ def test_the_failure_check_reads_the_allowance_at_its_count() -> None:
     assert pilot.failure_refusals(frame, study.PRIMARY_REPLICATES) == []
     lossy = frame.assign(refusal=np.where(frame["replicate"] < 30, "DataError", ""))
     assert len(pilot.failure_refusals(lossy, study.PRIMARY_REPLICATES)) == len(study.GATED_CELLS)
+    # At another count than the record's own: 15 losses in 1,000 exceed 20 of 2,000 there.
+    other = frame.assign(refusal=np.where(frame["replicate"] < 15, "DataError", ""))
+    assert len(pilot.failure_refusals(other, 2_000)) == len(study.GATED_CELLS)

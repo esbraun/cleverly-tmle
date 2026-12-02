@@ -600,7 +600,9 @@ def ship_rule(
     ``ships`` is the t's verdict for risks and differences; ``functionals`` whether ratios and
     restricted means take it (:data:`cleverly.survival.result.CURVE_T_FUNCTIONALS`);
     ``instrument_ok`` is False when a control misbehaves, which voids the run.  ``variants``
-    is :func:`variant_readings` of ``long``.
+    is :func:`variant_readings` of ``long``.  A clause row carries its clause's statistic, point
+    and 99% bounds; ``placebo_fails_benefit`` and ``global_110_fires`` are the negations of the
+    clauses whose bounds they show.
     """
     table = clause_readings(long, replicates=replicates).set_index("clause")
     clauses = table["passed"]
