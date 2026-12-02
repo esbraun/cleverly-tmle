@@ -35,7 +35,7 @@ from tests.studies import _learner_assessment_dose_rules as rules
 from tests.studies import learner_assessment_dose as study
 from tests.studies.evidence import property_failures as pf
 from tests.studies.evidence import property_verdicts
-from tests.studies.evidence.properties import REPLICATE_COLUMNS
+from tests.studies.evidence.properties import REPLICATE_COLUMNS, PropertyCell
 from tests.studies.evidence.property_verdicts import (
     DIAGNOSTIC_ROLE,
     apply_shared_verdicts,
@@ -67,10 +67,29 @@ PROPERTY_WITNESS = property_verdicts.SAMPLE_WITNESS
 _Z = 1.959963984540054
 
 
+def role_of(family: str, cell: str) -> str:
+    """A cell's role: ``positive`` where a declared rule reads it, the diagnostic role elsewhere.
+
+    The row builders and :func:`declared_cells` both read it, so the two cannot disagree.
+    """
+    pipeline, name = cell.split("__", 1)
+    gated = {failing for _, failing in LADDER_PAIRS.values()}
+    if family == ORACLE_FAMILY:
+        return "positive"
+    if family == COVERAGE_FAMILY:
+        return DIAGNOSTIC_ROLE if name == "balance" else "positive"
+    if family == BALANCE_FAMILY:
+        return DIAGNOSTIC_ROLE if pipeline == "Q-ratio-int" else "positive"
+    if family == LADDER_FAMILY:
+        if cell == "Q-ok__scaled_top" or (pipeline in gated and name == "top"):
+            return "positive"
+        return DIAGNOSTIC_ROLE
+    return DIAGNOSTIC_ROLE
+
+
 def _row(
     family: str,
     cell: str,
-    role: str,
     replicate: int,
     requested: int,
     *,
@@ -83,7 +102,7 @@ def _row(
     return {
         "property": family,
         "cell": cell,
-        "role": role,
+        "role": role_of(family, cell),
         "replicate": replicate,
         "n": n,
         "requested_replicates": requested,
@@ -102,11 +121,10 @@ def _coverage_rows(
     sample = study.coverage_set(pipeline, index, stream, frame=frame)
     balance = sample["balance"]
 
-    def row(cell: str, role: str, estimate: float, rejected: bool) -> dict[str, Any]:
+    def row(cell: str, estimate: float, rejected: bool) -> dict[str, Any]:
         return _row(
             COVERAGE_FAMILY,
             f"{pipeline}__{cell}",
-            role,
             index,
             requested,
             truth=0.0,
@@ -116,20 +134,18 @@ def _coverage_rows(
         )
 
     rows = [
-        row("coverage", "positive", sample["pvalue"], sample["flagged"]),
-        row("balance", DIAGNOSTIC_ROLE, balance["max_abs_z"], balance["flagged"]),
+        row("coverage", sample["pvalue"], sample["flagged"]),
+        row("balance", balance["max_abs_z"], balance["flagged"]),
     ]
     if pipeline == "Q-drop":
         rows += [
             row(
                 "intercept",
-                "positive",
                 float(sample["intercept_flagged"]),
                 sample["intercept_flagged"],
             ),
             row(
                 "restricted",
-                "positive",
                 float(sample["restricted_flagged"]),
                 sample["restricted_flagged"],
             ),
@@ -142,12 +158,10 @@ def _balance_rows(
 ) -> list[dict[str, Any]]:
     sample = study.balance_set(pipeline, index, stream, frame=frame)
     balance = sample["balance"]
-    role = DIAGNOSTIC_ROLE if pipeline == "Q-ratio-int" else "positive"
     rows = [
         _row(
             BALANCE_FAMILY,
             f"{pipeline}__balance",
-            role,
             index,
             requested,
             truth=0.0,
@@ -161,7 +175,6 @@ def _balance_rows(
             _row(
                 BALANCE_FAMILY,
                 "Q-ratio-mis__narrow",
-                "positive",
                 index,
                 requested,
                 truth=0.0,
@@ -183,7 +196,6 @@ def _oracle_rows(
         return _row(
             ORACLE_FAMILY,
             f"{law}__{cell}",
-            "positive",
             index,
             requested,
             truth=0.0,
@@ -212,16 +224,13 @@ def _ladder_rows(
     pipeline: str, index: int, requested: int, stream: str, frame: pd.DataFrame
 ) -> list[dict[str, Any]]:
     sample = study.ladder_set(pipeline, index, stream, frame=frame)
-    gated = {failing for _, failing in LADDER_PAIRS.values()}
     rows = []
     for name, fraction in study.rungs_of(pipeline).items():
         rung = sample["rungs"][f"{fraction:g}"]
-        role = "positive" if pipeline in gated and name == "top" else DIAGNOSTIC_ROLE
         rows.append(
             _row(
                 LADDER_FAMILY,
                 f"{pipeline}__{name}",
-                role,
                 index,
                 requested,
                 truth=1.0,
@@ -235,7 +244,6 @@ def _ladder_rows(
             _row(
                 LADDER_FAMILY,
                 "Q-ok__scaled_top",
-                "positive",
                 index,
                 requested,
                 truth=1.0,
@@ -250,7 +258,6 @@ def _ladder_rows(
             _row(
                 LADDER_FAMILY,
                 "Q-ok-M__drift",
-                DIAGNOSTIC_ROLE,
                 index,
                 requested,
                 truth=0.0,
@@ -261,7 +268,6 @@ def _ladder_rows(
             _row(
                 LADDER_FAMILY,
                 "Q-ok-M__overfit_refused",
-                DIAGNOSTIC_ROLE,
                 index,
                 requested,
                 truth=1.0,
@@ -284,7 +290,6 @@ def _drift_rows(
         _row(
             DRIFT_FAMILY,
             f"{pipeline}__delta_half",
-            DIAGNOSTIC_ROLE,
             index,
             requested,
             truth=0.0,
@@ -295,7 +300,6 @@ def _drift_rows(
         _row(
             DRIFT_FAMILY,
             f"{pipeline}__base",
-            DIAGNOSTIC_ROLE,
             index,
             requested,
             truth=truth,
@@ -317,7 +321,6 @@ def _status_rows(
         _row(
             STATUS_FAMILY,
             f"{pipeline}__n{n}",
-            DIAGNOSTIC_ROLE,
             index,
             requested,
             truth=truth,
@@ -444,6 +447,39 @@ def generate_property_rows(
         if cells != set(declared):
             raise RuntimeError(f"{family} cells {sorted(cells ^ set(declared))} differ")
     return rows.loc[:, list(REPLICATE_COLUMNS)]
+
+
+def declared_cells() -> tuple[PropertyCell, ...]:
+    """Every cell, with its role, its size and its declared count of data sets.
+
+    The property differential (:mod:`tests.canonical.property_differential`) builds synthetic
+    rows from these while the study has no committed rows. A cell's ``dgp`` names its law
+    only: no cell is fitted from it.
+    """
+    counts: dict[str, int] = {}
+    sizes: dict[str, int] = {}
+    for key in payloads():
+        for name in _cells_of(key):
+            counts[name] = counts.get(name, 0) + 1
+            sizes[name] = int(key[1].split("/")[1]) if key[0] == STATUS_FAMILY else study.N
+    out = []
+    for name, count in counts.items():
+        family, cell = name.split("/", 1)
+        out.append(
+            PropertyCell(
+                property=family,
+                cell=cell,
+                dgp=study.LAW,
+                outcome_learner=lambda: None,
+                treatment_learner=lambda: None,
+                n=sizes[name],
+                replicates=count,
+                seed=study.SEED,
+                role=role_of(family, cell),
+                estimand="rejection_rate",
+            )
+        )
+    return tuple(out)
 
 
 # ---- the verdicts -----------------------------------------------------------------------------
@@ -586,8 +622,10 @@ __all__ = [
     "PROPERTY_RULES",
     "PROPERTY_WITNESS",
     "RULE_CELLS",
+    "declared_cells",
     "generate_property_rows",
     "payloads",
+    "role_of",
     "rule_verdicts",
     "scaled_holds",
     "summarize_properties",

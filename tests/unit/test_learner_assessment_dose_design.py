@@ -342,7 +342,6 @@ def _synthetic_rows(**rates: float) -> pd.DataFrame:
                     properties._row(
                         family,
                         cell,
-                        "positive",
                         index,
                         total,
                         truth=1.0,
@@ -421,3 +420,51 @@ def test_an_oracle_key_writes_its_cells(which: str) -> None:
     assert sorted(f"{row['property']}/{row['cell']}" for row in rows) == sorted(
         properties._cells_of(key)
     )
+
+
+# ---- the property differential's witnesses ----------------------------------------------------
+
+#: The controls whose input no perturbation of the differential moves: each reads a rejection
+#: count that every kind leaves inside its rule's range.
+UNPERTURBED_CONTROLS = {
+    "C1": (study.COVERAGE_FAMILY, "Q-drop__intercept"),
+    "C2": (study.COVERAGE_FAMILY, "Q-drop__restricted"),
+    "C4": (study.BALANCE_FAMILY, "Q-ratio-mis__narrow"),
+}
+
+
+def control_witness_rows() -> list[pd.DataFrame]:
+    """The rows that bind C1, C2 and C4: the differential's synthetic rows, then each control's
+    cell flagged on every data set.
+
+    ``clause-binding-reasons.csv`` names this function in each control's ``unperturbed input``
+    reason. On the synthetic rows each control's count sits near Q-ok's, so the control holds;
+    with every data set flagged its count detects, and the control alone fails its cell.
+    """
+    from tests.canonical import property_differential as differential
+
+    base = differential.subject_rows("tests.studies.learner_assessment_dose_properties")
+    frames = [base.copy()]
+    for family, cell in UNPERTURBED_CONTROLS.values():
+        flagged = base.copy()
+        where = (flagged["property"] == family) & (flagged["cell"] == cell)
+        flagged.loc[where, "rejected"] = 1
+        flagged.loc[where, "covered"] = 0
+        frames.append(flagged)
+    return frames
+
+
+@pytest.mark.parametrize("rule", sorted(UNPERTURBED_CONTROLS))
+def test_each_unperturbed_control_is_bound_by_its_witness_rows(rule: str) -> None:
+    """Each control passes on the synthetic rows and alone decides a failure on its flagged
+    frame, and the rule agrees with the study on every frame."""
+    from tests.studies.evidence import property_failures as pf
+
+    family, cell = UNPERTURBED_CONTROLS[rule]
+    clause = f"{rule} on {cell}"
+    frames = control_witness_rows()
+    with pf.reduced(study.STUDY) as cheap:
+        assert pf.decides_both_ways(properties, cheap, frames, family, clause) == []
+        # Mutation control: the passing frame alone binds nothing.
+        alone = pf.decides_both_ways(properties, cheap, frames[:1], family, clause)
+    assert any("not both" in problem for problem in alone), alone

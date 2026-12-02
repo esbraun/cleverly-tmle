@@ -1818,6 +1818,19 @@ few-cluster-fold-variance,fold_variance_calibration,deflated variance fails the 
 few-cluster-fold-variance,fold_variance_calibration,median paired iid/cluster se ratio under its ceiling,pair_collapse
 few-cluster-fold-variance,fold_variance_calibration,shown coverage in band,none
 few-cluster-fold-variance,fold_variance_calibration,variance ratio lower end,se/0.05
+tests.studies.learner_assessment_dose_properties,dose_balance,G4 on Q-ratio-mis__balance,none
+tests.studies.learner_assessment_dose_properties,dose_coverage,G2 on Q-drop__coverage,none
+tests.studies.learner_assessment_dose_properties,dose_ladder,G5 on Q-ins__top,none
+tests.studies.learner_assessment_dose_properties,dose_ladder,G5' on Q-ok__scaled_top,none
+tests.studies.learner_assessment_dose_properties,dose_ladder,G6 on Q-ins-C__top,none
+tests.studies.learner_assessment_dose_properties,dose_ladder,G9 on Q-ins-M__top,none
+tests.studies.learner_assessment_dose_properties,dose_oracle,C3 on D1__balance_right_at_a,none
+tests.studies.learner_assessment_dose_properties,dose_oracle,C5 on D1-C__coverage_all_rows,none
+tests.studies.learner_assessment_dose_properties,dose_oracle,C6 on D1-C__balance_rows,none
+tests.studies.learner_assessment_dose_properties,dose_oracle,G1 on D1__coverage,se_low
+tests.studies.learner_assessment_dose_properties,dose_oracle,G3 on D1__balance,se_low
+tests.studies.learner_assessment_dose_properties,dose_oracle,G7 on D1-C__coverage,se_low
+tests.studies.learner_assessment_dose_properties,dose_oracle,G8 on D1-C__balance,se_low
 tests.studies.longitudinal_sdr_properties,clustered_calibration,coverage in calibration band,shift/0.7
 tests.studies.longitudinal_sdr_properties,clustered_calibration,se ratio below band,se_high
 tests.studies.longitudinal_sdr_properties,clustered_calibration,se ratio in calibration band,se/0.05
