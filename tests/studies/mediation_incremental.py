@@ -22,18 +22,18 @@ n = 2000 (1,000 draws a cell, ``rows/X5/pilots/ipsi-weighted-limits/ownsd_engine
 plans); :data:`OWN_OVER_EFFICIENT` records them on each cell's declared effect.  Against plan
 5.4's pooled table:
 
-- ``S q1+b1`` stays must-fail on ``te[2]``: limit -2.93, own/eff 1.27, prediction -2.31;
+- ``S q1+b1`` stays must-fail on ``te[2]``: limit -2.93, own/eff 1.28, prediction -2.29;
 - ``S r1+b1`` becomes a reading (``r+b``): its largest prediction is ``te[2]``, limit -0.43,
   own/eff 1.36, prediction -0.32, below 0.377 (pooled: -0.56 and -0.66).  The pair keeps its
   exact-law pin (``test_uncovered_errors_miss_the_truth[rb]`` in
   ``tests/unit/test_mediation_incremental.py``) and the contract line "not robust in theory;
   the study cannot see the failure at n = 2000";
 - ``S q1+p1`` moves from a reading (``q+p`` limit 0.00 under the pooled tilts) to a must-fail
-  cell on ``de[2]``, its largest prediction: limit -0.91, own/eff 0.94, prediction -0.96
+  cell on ``de[2]``, its largest prediction: limit -0.91, own/eff 0.95, prediction -0.96
   (``ie[0.5]`` predicts +0.92).  Under the weighted form the ``q+p`` failure of plan 2.5's
   exact-law table is no longer absorbed, so the study can see it;
 - ``h1+b2`` stays on ``de[2]`` on both laws (5.4: ``ie``'s own SD collapses at fixed nuisance
-  limits, own/eff 0.08 on S), prediction +5.5 on S;
+  limits, own/eff 0.09 on S), prediction +5.5 on S;
 - the ``g`` cells' limits are for reference only, and the pilot's one-sided bound classifies
   them (5.4); ``g1+p1`` stays must-fail on ``te[2]``.
 
@@ -134,11 +134,11 @@ LIMITS = {
 #: its entry is for reference.
 OWN_OVER_EFFICIENT = {
     "S": {
-        "q1+b1": (0.944, 0.946, 1.234, 1.002, 0.930, 1.269),
-        "g1+p1": (1.154, 1.226, 1.005, 1.218, 1.261, 1.004),
-        "h1+b2": (0.570, 0.091, 0.998, 0.502, 0.084, 1.003),
-        "q1+p1": (1.170, 1.033, 1.108, 0.944, 0.906, 1.097),
-        "r1+b1": (1.717, 1.779, 1.342, 1.673, 1.754, 1.358),
+        "q1+b1": (0.956, 0.954, 1.245, 1.006, 0.935, 1.281),
+        "g1+p1": (1.158, 1.222, 1.006, 1.226, 1.272, 1.004),
+        "h1+b2": (0.573, 0.090, 1.005, 0.505, 0.086, 1.008),
+        "q1+p1": (1.169, 1.036, 1.112, 0.952, 0.905, 1.099),
+        "r1+b1": (1.694, 1.748, 1.351, 1.657, 1.728, 1.363),
         "g1+no_g_tilt": (1.165, 1.248, 0.965, 1.138, 1.240, 0.987),
         "b3+plug_in": (0.532, 0.228, 0.944, 0.491, 0.129, 0.934),
     },
@@ -223,7 +223,8 @@ def truths(name: str) -> dict[str, float]:
 
 # ----------------------------------------------------------------------- seeds
 
-#: The record's seeds, unused by every registered study (the design test checks).
+#: The record's seeds, used by no other module (checked 2026-12-02); registering the record (plan 8,
+#: PR 2 step 4) brings them under ``tests/unit/test_study_seed_roots.py``.
 SEED = 20261341
 RESAMPLING_SEED = 20261342
 #: The engine pilot's seed root: every pilot stream, its ``-fit`` stream and every pilot

@@ -599,3 +599,68 @@ def test_the_slow_g_summary_reads_each_rung(tmp_path) -> None:
     assert rungs["difference"].notna().all()
     gated = table[np.isclose(table["rate"], 1 / 3)]
     assert len(gated) == 3 * 6
+
+
+def test_a_converged_replay_recovers_the_draw_and_names_the_cap(tmp_path) -> None:
+    import json
+
+    from tests.studies import mediation_incremental_pilot as pilot
+
+    rng = np.random.default_rng(2)
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    (raw / "p.jsonl").write_text("\n".join(_pilot_lines(pilot, rng, 150)) + "\n")
+    table, fits, _ = pilot.summarize([raw], draws=150, write=False)
+    records = pilot.read_raw([raw])
+    capped = pilot.cap_refusals(records)
+    replays = tmp_path / "replay"
+    replays.mkdir()
+    line = {
+        "mode": "replay",
+        "law": "S",
+        "cell": "pilot||q1|8000",
+        "replicate": 2,
+        "cap": 8000,
+        "fits": {"q1": {"readings": {}, "passes": 3100}},
+    }
+    (replays / "r.jsonl").write_text(json.dumps(line) + "\n")
+    replay = pilot.summarize_replay([replays])
+    recovered, needed = pilot.recovered_draws(records, replay)
+    assert recovered == {"S/q1": 1} and needed == {"S/q1": 3100}
+    outcome = pilot.classify(
+        table, fits, cap_refused=capped, replay=replay, recovered=recovered, passes_needed=needed
+    )
+    assert outcome["replay_owed"] == [] and "S/q1" not in outcome["over_limit"]
+    assert outcome["declared_cap"] == 3100
+    # Without the raw directories the cap refusals are owed, never silently absent.
+    assert pilot.classify(table, fits)["replay_owed"]
+
+
+def test_a_crash_is_recorded_and_a_bound_reading_needs_a_diagnosis(monkeypatch) -> None:
+    from tests.studies import mediation_incremental_pilot as pilot
+    from tests.studies import mediation_static_sizing as shared
+
+    def broken(*args, **kwargs):  # type: ignore[no-untyped-def]
+        raise ZeroDivisionError("a bug")
+
+    monkeypatch.setattr(pilot.law, "initial", broken)
+    out = pilot.fit_cells("S", ("g1",), law.LAWS["S"].draw(200, 1), 3)
+    assert out["g1"]["reason"] == "crash" and "ZeroDivisionError" in out["g1"]["trace"]
+    assert out["g1+no_g_tilt"]["reason"] == "parent"
+    outcome = {
+        "calibration_replicates": 8000,
+        "calibration_owed": [],
+        "calibration_refused": [],
+        "over_limit": [],
+        "family": shared.FamilySize(4400, read_by_bound=[("S", "h1+r1", "ie")]),
+        "slow_g_owed": [],
+        "replay_owed": [],
+        "extended_incomplete": [],
+        "crashed": ["S/g1"],
+        "flagged": [],
+        "calibration_flags": [],
+        "demoted": [],
+        "nonfinite": [],
+    }
+    with pytest.raises(RuntimeError, match=r"crashed.*no recorded diagnosis: \[\('S', 'h1\+r1'"):
+        pilot.ready(outcome)

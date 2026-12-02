@@ -76,6 +76,7 @@ import json
 import os
 import re
 import time
+import traceback
 import warnings
 from collections.abc import Callable
 from multiprocessing import Pool
@@ -85,6 +86,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from cleverly.estimators import _mediation_targeting
 from cleverly.estimators._mediation_targeting import INNER_MAX_ITER
 from cleverly.exceptions import DataError
 from tests.studies import _mediation_incremental_law as law
@@ -125,6 +127,8 @@ THREAD_VARIABLES = (
 )
 
 Key = tuple[str, str, str, int]
+#: The engine's declared pass cap (``Targeting(max_iter=20)`` resolves to 2,000 passes).
+CAP = _mediation_targeting.INCREMENTAL_MAX_PASSES
 
 
 def rooted(label: str) -> str:
@@ -198,6 +202,16 @@ def refusal(error: DataError) -> dict[str, Any]:
     return out
 
 
+def crash(error: Exception) -> dict[str, Any]:
+    """A fit that raised something other than a refusal: a pilot or engine bug.
+
+    It is recorded rather than raised, so one bad draw does not stop every resume of the run;
+    :func:`ready` refuses while any crash stands, so the bug is fixed and the draws re-run.
+    """
+    trace = "".join(traceback.format_exception(error))[-1500:]
+    return {"reason": "crash", "error": f"{type(error).__name__}: {error}"[:300], "trace": trace}
+
+
 def fit_cells(
     name: str,
     cells: tuple[str, ...],
@@ -224,6 +238,8 @@ def fit_cells(
                     out[cell] = _record(fits.target(max_passes=max_passes))
             except DataError as error:
                 out[cell] = refusal(error)
+            except Exception as error:  # a pilot bug: recorded, and ready() refuses on it
+                out[cell] = crash(error)
             if cell in out:
                 out[cell]["seconds"] = time.process_time() - start
             for child in children(cell):
@@ -243,6 +259,8 @@ def fit_cells(
                             out[child] = {"readings": _readings(untargeted.psi, None)}
                     except DataError as error:
                         out[child] = refusal(error)
+                    except Exception as error:
+                        out[child] = crash(error)
                 out[child]["seconds"] = time.process_time() - begin
     return out
 
@@ -290,7 +308,7 @@ def one_replay(task: tuple[Key, str, int]) -> dict[str, Any]:
     return {
         "mode": "replay",
         "law": name,
-        "cell": f"{mode}|{tag}|{fit_name}",
+        "cell": f"{mode}|{tag}|{fit_name}|{cap}",
         "replicate": replicate,
         "cap": cap,
         "fits": {fit_name: fits[fit_name]},
@@ -347,8 +365,8 @@ def cap_refusals(records: dict[Key, dict[str, Any]]) -> list[tuple[Key, str]]:
 
 def _key(task: Any) -> Key:
     if len(task) == 3:  # a replay
-        (mode, name, tag, replicate), fit_name, _ = task
-        return ("replay", name, f"{mode}|{tag}|{fit_name}", replicate)
+        (mode, name, tag, replicate), fit_name, cap = task
+        return ("replay", name, f"{mode}|{tag}|{fit_name}|{cap}", replicate)
     return tuple(task)
 
 
@@ -454,14 +472,18 @@ def _fits_row(name: str, cell: str, fits: list[dict[str, Any]], union: int) -> d
         "refused": len(reasons),
         "refused_cap": reasons.count("cap"),
         "refused_nonfinite": reasons.count("nonfinite"),
-        "refused_other": len(reasons) - reasons.count("cap") - reasons.count("nonfinite"),
+        "refused_crash": reasons.count("crash"),
+        "refused_other": len(reasons)
+        - reasons.count("cap")
+        - reasons.count("nonfinite")
+        - reasons.count("crash"),
         "refused_union": union,
         "passes_median": float(np.median(array)) if passes else np.nan,
         "passes_p90": float(np.quantile(array, 0.90)) if passes else np.nan,
         "passes_p99": float(np.quantile(array, 0.99)) if passes else np.nan,
         "passes_max": float(array.max()) if passes else np.nan,
-        # A fit at the cap is a cap refusal: its passes are the cap, outside the quantiles.
-        "passes_at_cap": reasons.count("cap"),
+        # Cap refusals, and converged fits that needed the whole cap.
+        "passes_at_cap": reasons.count("cap") + sum(p >= CAP for p in passes),
         "inner_max": max(inner, default=0),
         "inner_at_cap": sum(count >= INNER_MAX_ITER for count in inner),
         "codes": ";".join(f"{k}={v}" for k, v in sorted(codes.items())),
@@ -728,16 +750,25 @@ def classify(
     extended: pd.DataFrame | None = None,
     replay: pd.DataFrame | None = None,
     cap_refused: list[tuple[Key, str]] | None = None,
+    recovered: dict[str, int] | None = None,
+    passes_needed: dict[str, int] | None = None,
 ) -> dict[str, Any]:
     """Every cell's kind, the consistent family's R and the calibration screen (plan 5.1, 5.4).
 
     ``table`` and ``fits`` are :func:`summarize`'s; ``calibration_extended`` the calibration
     pilot's (:func:`summarize_calibration`); ``gslow`` the slow-g pilot's; ``extended`` the
     extended pilots' (:func:`summarize_extended`), when the fixed path owes them; ``replay``
-    the replays (:func:`summarize_replay`) of ``cap_refused``, the cap refusals of every pilot.
-    ``over_limit`` covers every cell, truth cells, second estimators and every pilot included,
-    while the consistent family's share reads the robustness cells' unions only.
+    the replays (:func:`summarize_replay`) of ``cap_refused``, the cap refusals of every pilot
+    (``None`` when the raw directories were not read, which owes them).  ``recovered`` and
+    ``passes_needed`` are :func:`recovered_draws`: per refusal key, the refused draws whose
+    every refused arm converged on replay, and the passes the slowest needed.  Plan 2.3: a
+    cap refusal that converges at a raised cap is not a refusal once the study declares
+    ``Targeting(max_iter=...)`` at that cap, so the shares read the refusals left after replay,
+    and ``declared_cap`` names the cap the study then needs.  ``over_limit`` covers every cell,
+    truth cells, second estimators and every pilot included, while the consistent family's
+    share reads the robustness cells' unions only (the others are bounded by ``over_limit``).
     """
+    recovered = recovered or {}
     table = pd.read_csv(PILOT_CSV) if table is None else table
     fits = pd.read_csv(FITS_CSV) if fits is None else fits
     refused: dict[str, tuple[int, int]] = {}
@@ -745,9 +776,14 @@ def classify(
     for row in fits.itertuples(index=False):
         total = int(row.draws + row.refused)
         if row.cell in study.CELLS[row.law]:
-            refused[f"{row.law}/{row.cell}"] = (int(row.refused_union), total)
+            cell_key = f"{row.law}/{row.cell}"
+            refused[cell_key] = (
+                max(0, int(row.refused_union) - recovered.get(cell_key, 0)),
+                total,
+            )
         else:
-            other[f"{row.law}/{row.cell}"] = (int(row.refused), total)
+            cell_key = f"{row.law}/{row.cell}"
+            other[cell_key] = (max(0, int(row.refused) - recovered.get(cell_key, 0)), total)
     consistent, flags, demoted = [], [], []
     controls = {name: declared_controls(name) for name in LAWS}
     effects = table[table["label"].isin(law.effect_names())]
@@ -773,12 +809,23 @@ def classify(
             demoted.append(key)
     share = shared.share_of(refused)
     means, later = None, None
+    short: list[str] = []
     if extended is not None:
         means = {(r.law, r.cell, r.label): float(r.mean) for r in extended.itertuples(index=False)}
         extended_refused = {
-            f"extended {r.law}/{r.cell}": (int(r.refused), int(r.draws + r.refused))
+            f"extended {r.law}/{r.cell}": (
+                max(0, int(r.refused) - recovered.get(f"extended {r.law}/{r.cell}", 0)),
+                int(r.draws + r.refused),
+            )
             for r in extended.itertuples(index=False)
         }
+        short = sorted(
+            {
+                f"extended {r.law}/{r.cell}"
+                for r in extended.itertuples(index=False)
+                if r.draws + r.refused != EXTENDED_DRAWS
+            }
+        )
         later = shared.share_of({**refused, **extended_refused})
         other.update(extended_refused)
     family = shared.size_family(
@@ -792,8 +839,30 @@ def classify(
     )
     calibration_part = _calibration_outcome(calibration_extended, other)
     slow_g = _slow_g_outcome(gslow, other)
-    replays = _replay_outcome(cap_refused or [], replay)
+    replays = _replay_outcome(cap_refused, replay)
+    for other_key in list(other):
+        if other_key.startswith(("slow-g", "calibration pilot")):
+            failed, total = other[other_key]
+            other[other_key] = (max(0, failed - recovered.get(other_key, 0)), total)
     every = {**refused, **other}
+    tables = [fits] + ([gslow] if gslow is not None and not gslow.empty else [])
+    nonfinite = sorted(
+        {
+            (row.law, row.cell, "nonfinite")
+            for frame in tables
+            for row in frame.itertuples(index=False)
+            if getattr(row, "refused_nonfinite", 0)
+        }
+    )
+    crashed = sorted(
+        {
+            f"{row.law}/{row.cell}"
+            for frame in tables
+            for row in frame.itertuples(index=False)
+            if getattr(row, "refused_crash", 0)
+        }
+    )
+    needed_passes = [v for k, v in (passes_needed or {}).items() if recovered.get(k)]
     return {
         "share": share,
         "extended_share": later,
@@ -804,11 +873,10 @@ def classify(
         **calibration_part,
         **slow_g,
         **replays,
-        "nonfinite": sorted(
-            (row.law, row.cell, "nonfinite")
-            for row in fits.itertuples(index=False)
-            if row.refused_nonfinite
-        ),
+        "nonfinite": nonfinite,
+        "crashed": crashed,
+        "extended_incomplete": short,
+        "declared_cap": max(needed_passes) if needed_passes else CAP,
     }
 
 
@@ -905,14 +973,20 @@ def _slow_g_outcome(
 
 
 def _replay_outcome(
-    cap_refused: list[tuple[Key, str]], replay: pd.DataFrame | None
+    cap_refused: list[tuple[Key, str]] | None, replay: pd.DataFrame | None
 ) -> dict[str, Any]:
     """Each cap refusal's replay: owed when missing, and those still unconverged."""
+    if cap_refused is None:
+        return {
+            "replay_owed": ["the cap refusals: pass every pilot's raw directory with --pilots"],
+            "replay_unsolved": [],
+        }
     done = set()
     unsolved = []
     if replay is not None and not replay.empty:
         for row in replay.itertuples(index=False):
-            done.add((row.law, row.source, int(row.replicate)))
+            source = str(row.source).rsplit("|", 1)[0]
+            done.add((row.law, source, int(row.replicate)))
             if not row.converged:
                 unsolved.append(f"{row.law}/{row.source}/{row.replicate}")
     owed = [
@@ -921,6 +995,50 @@ def _replay_outcome(
         if (name, f"{mode}|{tag}|{fit_name}", replicate) not in done
     ]
     return {"replay_owed": owed, "replay_unsolved": sorted(unsolved)}
+
+
+def recovered_draws(
+    records: dict[Key, dict[str, Any]], replay: pd.DataFrame | None
+) -> tuple[dict[str, int], dict[str, int]]:
+    """Per refusal key of :func:`classify`, the refused draws a replay recovered, and the
+    passes the slowest of them needed.
+
+    A draw is recovered when every arm it refused (a robustness cell and its second
+    estimators, read as one key) was a cap refusal that converged on replay.
+    """
+    converged: dict[tuple[str, str, int], int] = {}
+    if replay is not None and not replay.empty:
+        for row in replay.itertuples(index=False):
+            if row.converged:
+                source = str(row.source).rsplit("|", 1)[0]
+                converged[(row.law, source, int(row.replicate))] = int(row.passes)
+    recovered: dict[str, int] = {}
+    needed: dict[str, int] = {}
+    for (mode, name, tag, replicate), record in records.items():
+        if mode == "replay":
+            continue
+        fits = record["fits"]
+        groups: dict[str, list[str]] = {}
+        for cell in fits:
+            if mode == "pilot":
+                groups[f"{name}/{cell}"] = (
+                    [cell, *children(cell)] if cell in study.CELLS[name] else [cell]
+                )
+            elif mode == "gslow":
+                groups[f"slow-g {cell} n {tag.removeprefix('n')}"] = [cell]
+            elif mode == "extended":
+                groups[f"extended {name}/{tag}"] = [tag, *children(tag)]
+            else:
+                for stage, top in ((1, CALIBRATION_PILOT_DRAWS), (2, CALIBRATION_FOLLOWUP_DRAWS)):
+                    if replicate < top:
+                        groups[f"calibration pilot {name}/truth stage {stage}"] = [cell]
+        for key, arms in groups.items():
+            failed = [arm for arm in arms if arm in fits and "readings" not in fits[arm]]
+            hits = [converged.get((name, f"{mode}|{tag}|{arm}", replicate)) for arm in failed]
+            if failed and all(hit is not None for hit in hits):
+                recovered[key] = recovered.get(key, 0) + 1
+                needed[key] = max(needed.get(key, 0), *(int(h) for h in hits))  # type: ignore[arg-type]
+    return recovered, needed
 
 
 def ready(outcome: dict[str, Any]) -> None:
@@ -933,9 +1051,11 @@ def ready(outcome: dict[str, Any]) -> None:
     - a cell, truth cells, second estimators and every pilot included, whose refused share
       exceeds 0.005;
     - an extended robustness pilot owed, or the slow-g pilot incomplete;
-    - a cap refusal not yet replayed at a raised cap (plan 2.3);
-    - a flagged consistent row, a confirmed calibration departure, a demoted control or a cell
-      with a ``nonfinite`` refusal, with no diagnosis in ``DIAGNOSED``;
+    - a cap refusal not yet replayed at a raised cap (plan 2.3), or an incomplete extended pilot;
+    - a fit that crashed (a pilot or engine bug, fixed before the pilots re-run);
+    - a flagged consistent row, a row read because its ``b_u`` reached 0.25 or by the fixed
+      path, a confirmed calibration departure, a demoted control or a cell with a
+      ``nonfinite`` refusal, with no diagnosis in ``DIAGNOSED``;
     - a ``DIAGNOSED`` entry that is empty or that nothing needs.
     """
     problems = []
@@ -956,8 +1076,14 @@ def ready(outcome: dict[str, Any]) -> None:
         problems.append(f"slow-g pilot owed: {outcome['slow_g_owed']}")
     if outcome["replay_owed"]:
         problems.append(f"cap refusals not replayed: {outcome['replay_owed']}")
+    if outcome["extended_incomplete"]:
+        problems.append(f"extended pilots incomplete: {outcome['extended_incomplete']}")
+    if outcome["crashed"]:
+        problems.append(f"fits that crashed (a bug to fix first): {outcome['crashed']}")
     needed = [
         *outcome["flagged"],
+        *outcome["family"].read_by_bound,
+        *outcome["family"].read_by_path,
         *outcome["calibration_flags"],
         *outcome["demoted"],
         *outcome["nonfinite"],
@@ -1029,14 +1155,19 @@ def main(argv: list[str] | None = None) -> None:
     elif args.mode == "summarize-calibration":
         print(summarize_calibration(args.raw).to_string(index=False))
     else:
+        records = read_raw([*args.pilots, *args.raw])
+        replay = summarize_replay(args.replay) if args.replay else None
+        recovered, needed = recovered_draws(records, replay)
         outcome = classify(
             calibration_extended=pd.read_csv(CALIBRATION_EXTENDED_CSV)
             if CALIBRATION_EXTENDED_CSV.exists()
             else None,
             gslow=pd.read_csv(SLOW_G_CSV) if SLOW_G_CSV.exists() else None,
             extended=summarize_extended(args.raw) if args.raw else None,
-            replay=summarize_replay(args.replay) if args.replay else None,
-            cap_refused=cap_refusals(read_raw(args.pilots)) if args.pilots else [],
+            replay=replay,
+            cap_refused=cap_refusals(records) if args.pilots else None,
+            recovered=recovered,
+            passes_needed=needed,
         )
         print(outcome)
         ready(outcome)
