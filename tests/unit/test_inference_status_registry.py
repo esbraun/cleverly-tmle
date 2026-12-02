@@ -56,6 +56,8 @@ PRECEDENCE = (
     "constant_node_plugin",
     "stack_failure_plugin",
     "jackknife_refit_plugin",
+    "replicate_refit_plugin",
+    "replicate_refit_floor_plugin",
     "constant_arm_cell_plugin",
     "out_of_range_plugin",
     "working_model_projection",

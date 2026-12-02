@@ -39,6 +39,15 @@ from .inference.multiplier import (
     BandScale,
     MultiplierKind,
 )
+from .inference.replicate import (
+    BOOTSTRAP_REFUSAL,
+    INTERIM_LONGITUDINAL_REFUSAL,
+    POLICY_WEIGHTED_REFUSAL,
+    REPLICATE_VARIANCES,
+    ReplicateRoute,
+    baseline_refusal,
+    jackknife_beside_replicates,
+)
 from .learners._keeping import LATER_RELEASE_REFUSAL, check_keep_learners, refuse_keeping
 from .learners.crossfit import SplitPlan, _cross_fit_policy_refusal
 from .learners.library import _validate_learner
@@ -484,6 +493,14 @@ class ModelSpec:
     competing_learner : estimator or None
         Learner of the prevented-cause factor of a design that declares ``eliminate=``.
         ``None`` uses the censoring learner.
+    sampling_learner : estimator or None
+        Classifier of the phase-two indicator on the phase-one columns of a two-phase design,
+        fitted when no ``sampling_probability=`` is declared.  ``None`` uses the default
+        library.  Only the point TMLE reads it; see :mod:`cleverly.estimators.two_phase`.
+    phase_one_learner : estimator or None
+        Regression of each full-data curve on the phase-one columns among the phase-two rows
+        of a two-phase design.  ``None`` uses the default library.  Only the point TMLE reads
+        it.
     density_bins : int or None
         The core bin count of a continuous-treatment conditional density: that many
         equal-mass bins, whose wide outer bins are then refined so that each refined bin
@@ -569,6 +586,8 @@ class ModelSpec:
     mediated_intermediate_learner: Any = None
     censoring_learner: Any = None
     competing_learner: Any = None
+    sampling_learner: Any = None
+    phase_one_learner: Any = None
     density_bins: int | None = None
     ratio: Literal["density", "classifier"] | None = None
     screen_treatment: bool = False
@@ -607,6 +626,8 @@ class ModelSpec:
             "mediated_intermediate_learner",
             "censoring_learner",
             "competing_learner",
+            "sampling_learner",
+            "phase_one_learner",
         ):
             _validate_learner(getattr(self, name), name)
         if self.ratio not in (None, "density", "classifier"):
@@ -808,6 +829,10 @@ class Targeting:
         :class:`~cleverly.survival.ContinuousSurvivalTMLE`. ``None`` is that engine's default,
         ``"covariance"``. Any other design refuses a value, because no other fit walks a
         universal submodel.
+    sampling_bounds : float or None, default=None
+        The lower bound of the sampling probability of a two-phase design, on the rows not
+        declared certain.  ``None`` takes ``5 / (sqrt(n) log n)`` at the cohort ``n``.  Only
+        the point TMLE reads it; see :mod:`cleverly.estimators.two_phase`.
 
     See Also
     --------
@@ -852,6 +877,7 @@ class Targeting:
     ratio_trim: float | None = None
     node_bounds: Mapping[Any, Any] | None = None
     norm: Literal["covariance", "variance", "euclidean"] | None = None
+    sampling_bounds: float | None = None
 
     def __post_init__(self) -> None:
         if self.norm not in (None, "covariance", "variance", "euclidean"):
@@ -920,6 +946,13 @@ class Inference:
         point-treatment engines refuse it, each with its own reason
         (:mod:`cleverly.inference.cluster_jackknife`), and SDR, IPSI and the baselines refuse
         it.
+    replicate_variance : {"linearized", "refit"}, default="linearized"
+        The variance of a fit on data with replicate weight columns (``replicates=``,
+        :mod:`cleverly.data.replicates`). ``"linearized"`` replicates each estimate's influence
+        curve under every replicate weight column. ``"refit"`` refits the whole estimator
+        once per column (:mod:`cleverly.inference.replicate`); a point-treatment ``TMLE`` takes
+        it in sample with GLM nuisances at or above the design-df floor, and every other
+        engine refuses it. A fit without ``replicates=`` reads the default.
 
     See Also
     --------
@@ -960,6 +993,7 @@ class Inference:
     bootstrap_interval: Literal["percentile", "bca"] = "percentile"
     variance: Literal["influence_curve", "policy_weighted", "switched"] | None = None
     cluster_variance: ClusterVariance = "influence_curve"
+    replicate_variance: ReplicateRoute = "linearized"
 
     def __post_init__(self) -> None:
         if self.bootstrap_interval not in ("percentile", "bca"):
@@ -980,6 +1014,20 @@ class Inference:
                 f"{self.cluster_variance!r}",
                 reason=RefusalReason.INVALID_DECLARATION,
             )
+        if self.replicate_variance not in REPLICATE_VARIANCES:
+            raise MethodConfigurationError(
+                f"replicate_variance must be one of {list(REPLICATE_VARIANCES)}; got "
+                f"{self.replicate_variance!r}",
+                reason=RefusalReason.INVALID_DECLARATION,
+            )
+        if self.replicate_variance == "refit":
+            # Each replaces the variance the refit route replaces (X2).
+            if self.cluster_variance == "jackknife":
+                raise MethodConfigurationError.from_refusal(jackknife_beside_replicates())
+            if self.n_bootstrap:
+                raise MethodConfigurationError.from_refusal(BOOTSTRAP_REFUSAL)
+            if self.variance == "policy_weighted":
+                raise MethodConfigurationError.from_refusal(POLICY_WEIGHTED_REFUSAL)
         if self.bootstrap_interval != "percentile" and not self.n_bootstrap:
             raise MethodConfigurationError(
                 f"bootstrap_interval={self.bootstrap_interval!r} names an interval of the "
@@ -1137,6 +1185,8 @@ SHORTCUTS: dict[str, dict[str, str]] = {
         "mediated_intermediate_learner": "mediated_intermediate_learner",
         "censoring_learner": "censoring_learner",
         "competing_learner": "competing_learner",
+        "sampling_learner": "sampling_learner",
+        "phase_one_learner": "phase_one_learner",
         "density_bins": "density_bins",
         "ratio": "ratio",
         "screen_treatment": "screen_treatment",
@@ -1177,6 +1227,7 @@ SHORTCUTS: dict[str, dict[str, str]] = {
         "isotonic": "isotonic",
         "node_bounds": "node_bounds",
         "norm": "norm",
+        "sampling_bounds": "sampling_bounds",
     },
     "inference": {
         "alpha": "alpha",
@@ -1190,6 +1241,7 @@ SHORTCUTS: dict[str, dict[str, str]] = {
         "bootstrap_interval": "bootstrap_interval",
         "variance": "variance",
         "cluster_variance": "cluster_variance",
+        "replicate_variance": "replicate_variance",
     },
     "runtime": {
         "random_state": "random_state",
@@ -1209,6 +1261,8 @@ SHORTCUTS: dict[str, dict[str, str]] = {
 _LONGITUDINAL_POINT_ONLY: tuple[tuple[str, str, str], ...] = (
     ("models", "missingness_learner", "missingness_learner"),
     ("models", "intermediate_learner", "intermediate_learner"),
+    ("models", "sampling_learner", "sampling_learner"),
+    ("models", "phase_one_learner", "phase_one_learner"),
     ("models", "screen_treatment", "screen_treatment"),
     ("models", "min_retain", "min_retain"),
     ("models", "outcome_by_arm", "outcome_by_arm"),
@@ -1220,6 +1274,7 @@ _LONGITUDINAL_POINT_ONLY: tuple[tuple[str, str, str], ...] = (
     ("targeting", "nuisance_bound", "nuisance_bound"),
     ("targeting", "target_weights", "target_weights"),
     ("targeting", "conditional_form", "conditional_form"),
+    ("targeting", "sampling_bounds", "sampling_bounds"),
 )
 
 
@@ -1448,6 +1503,12 @@ def _refuse_jackknife(method: TMLEMethod, refusal: Refusal) -> None:
         raise MethodConfigurationError.from_refusal(refusal)
 
 
+def _refuse_replicate_refit(method: TMLEMethod, refusal: Refusal) -> None:
+    """Refuse ``replicate_variance="refit"`` on an engine that takes no replicate refit."""
+    if method.inference.replicate_variance != "linearized":
+        raise MethodConfigurationError.from_refusal(refusal)
+
+
 def _refuse_baseline_inference(method: TMLEMethod) -> None:
     """Refuse the interval settings the sequential baselines do not read.
 
@@ -1455,6 +1516,7 @@ def _refuse_baseline_inference(method: TMLEMethod) -> None:
     subclass that skips the construction check cannot drop a declaration silently.
     """
     _refuse_jackknife(method, _BASELINE_JACKKNIFE)
+    _refuse_replicate_refit(method, baseline_refusal(type(method).__name__))
     if method.inference.variance == "policy_weighted":
         raise MethodConfigurationError.from_refusal(BASELINE_POLICY_VARIANCE_REFUSAL)
     if method.inference.bootstrap_interval != "percentile":
@@ -1711,6 +1773,9 @@ class TMLEMethod:
                     "longitudinal TMLE cannot apply point-treatment option(s): "
                     f"{refused}. Remove them or use a PointTreatment design."
                 )
+            if inference.replicate_variance != "linearized":
+                # The longitudinal engines read replicate designs in PR 2 of X2.
+                raise MethodConfigurationError.from_refusal(INTERIM_LONGITUDINAL_REFUSAL)
             if not cross.enabled:
                 common["n_folds"] = 1
             common.update(
@@ -1787,6 +1852,8 @@ class TMLEMethod:
                 "treatment_learner": models.treatment_learner,
                 "missingness_learner": models.missingness_learner,
                 "intermediate_learner": models.intermediate_learner,
+                "sampling_learner": models.sampling_learner,
+                "phase_one_learner": models.phase_one_learner,
                 "density_bins": models.density_bins,
                 "ratio": models.ratio,
                 "screen_treatment": models.screen_treatment,
@@ -1808,9 +1875,11 @@ class TMLEMethod:
                 "step_search": targeting.step_search,
                 "iterate": targeting.iterate,
                 "conditional_form": targeting.conditional_form,
+                "sampling_bounds": targeting.sampling_bounds,
                 "n_bootstrap": inference.n_bootstrap,
                 "bootstrap_resampling": inference.bootstrap_resampling,
                 "cluster_variance": inference.cluster_variance,
+                "replicate_variance": inference.replicate_variance,
             }
         )
         return common

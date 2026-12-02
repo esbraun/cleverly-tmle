@@ -11,7 +11,9 @@ categorized API tables.
    cleverly.CausalStudy
    cleverly.StudyProtocol
    cleverly.PointTreatment
+   cleverly.CaseControl
    cleverly.MediatedTreatment
+   cleverly.ReplicateDesign
    cleverly.TrialWithExternalData
    cleverly.LongitudinalTreatment
    cleverly.Repeated
@@ -290,6 +292,8 @@ categorized API tables.
    cleverly.validation.PlannedRefitTest
    cleverly.validation.RefutationCheckpoint
    cleverly.validation.RefutationProgress
+   cleverly.validation.LearnerAssessment
+   cleverly.validation.LearnerCheck
    cleverly.validation.CoverageStudy
    cleverly.validation.StudyResult
    cleverly.validation.ReplicationRecord

@@ -393,7 +393,9 @@ key.
 
 A [simulation study](../technical-reference/method-evidence/marginal-bound-limit-coverage.md) backs
 the interval for the range for the average effect of a two-arm `TMLE` fit cross-fitted on five
-folds, with the study's regression models and at least 8,000 rows; an arm is one treatment group.
+folds with at least 8,000 rows; an arm is one treatment group. The study ran its own regression
+models, and it covers yours under the usual condition that they predict well enough as the
+sample grows, which no simulation checked.
 The bounds cover fits of one treatment given once with `TMLE` (the default method), `DRTMLE` (a
 variant whose interval aims to stay valid when one of the two models is wrong) and `CTMLE`
 (collaborative TMLE, which builds the treatment model step by step), with two or more arms and a
@@ -408,6 +410,12 @@ if either model is right.
 sensitivity rows. The other point-treatment methods are `elements()`, the inputs of the bound,
 `contour()`, the bound over a grid of strengths, and `missingness()` and `tipping_gamma()`, below.
 The overlap check and the weight-cap curve live under `result.diagnostics`.
+
+On a survey fit with replicate weights (`replicates=`), the bounds' limits read the same
+replicate standard error as the estimate. A fit that refits once per replicate column
+(`replicate_variance="refit"`) keeps the point bounds but has no limits, weight-cap curve or
+tilt, because each point would need its own refit per column
+([scope and refusals](../technical-reference/scope-and-refusals.md)).
 
 The unmeasured-confounding row says "at the default strengths" when you omit both strength
 arguments. It names the omitted strength when you supply only one. The arguments the row keeps hold
@@ -435,8 +443,10 @@ re-estimated at each $\gamma$, each with its own confidence interval, and
 `tipping_gamma(use_ci=True)` finds where an interval limit reaches the null.
 
 A [simulation study](../technical-reference/method-evidence/missingness-tilt.md) backs those
-intervals for a yes/no outcome with two arms and at least 1,000 rows, fitted with the correctly
-specified logistic regressions that the study declares. The summary and the figure call the
+intervals for a yes/no outcome with two arms and at least 1,000 rows. The study fitted correctly
+specified logistic regressions. Other models are covered only when they predict well enough as
+the sample grows, which no simulation checked, and a wrong outcome model moves the tilted answer
+itself. The summary and the figure call the
 intervals of every other fit descriptive, a continuous outcome included.
 
 A regime parameter, an MSM coefficient, and every parameter of a `DRTMLE` or `CTMLE` fit get no

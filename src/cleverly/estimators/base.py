@@ -1749,6 +1749,7 @@ class TMLEResult:
                 [np.asarray(self.estimates[name].influence_curve) for name in names]
             ),
             cluster=self.data.cluster,
+            replicate=any(self.estimates[name].replicate is not None for name in names),
             reference_df=minimum_reference_df([self.estimates[name] for name in names]),
             rule_widened=any(self.estimates[name].rule_widened for name in names),
             outcome_family=(

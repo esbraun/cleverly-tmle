@@ -1190,6 +1190,55 @@ ASSESSMENT_CAPABILITIES: tuple[AssessmentCapability, ...] = (
     ),
 )
 
+
+def _learners_rows() -> tuple[AssessmentCapability, ...]:
+    """The ``learners`` row of every family (X130).
+
+    The point row runs on TMLE, C-TMLE and DR-TMLE fits; :func:`assessment_capabilities`
+    refuses it on an AdaptiveIPTW fit with the record the call raises. Every other family
+    declares the record :func:`~cleverly.validation._learner_refusals.family_refusal` gives,
+    and a longitudinal row is resolved again for the fit's own method.
+    """
+    from .validation._learner_refusals import family_refusal
+
+    rows = []
+    for family in _FAMILY_METHODS:
+        if family == "exposure_ranking":
+            continue
+        refusal = family_refusal(family)
+        rows.append(
+            _capability(
+                "learners",
+                family,
+                artifacts=(
+                    ("fitted estimator configuration", "analysis data", "fold labels and seeds")
+                    if refusal is None
+                    else ()
+                ),
+                execution="refit",
+                deterministic=False,
+                cost="expensive",
+                accepts_random_state=True,
+                available=refusal is None,
+                status=AssessmentStatus.PASSED if refusal is None else AssessmentStatus.UNAVAILABLE,
+                refusal=refusal,
+                interpretation=(
+                    "the nuisance learners' calibration, overfit gap, training-size drift and "
+                    "swaps, read through their effect on the estimate"
+                ),
+                methods=POINT_METHODS_WITH_IPTW if family == "point" else None,
+                requires_replay="refit_nuisances" if refusal is None else None,
+                # The default checks refit tens of times, and a swap to the default library
+                # costs a Super Learner fit per seed, so a combined report runs them only when
+                # the caller names the checks it pays for.
+                requires_arguments=("checks",) if refusal is None else (),
+            )
+        )
+    return tuple(rows)
+
+
+ASSESSMENT_CAPABILITIES = (*ASSESSMENT_CAPABILITIES, *_learners_rows())
+
 #: The operations only an effect curve declares.
 CURVE_OPERATIONS = (
     "calibration",
@@ -1271,6 +1320,15 @@ IPSI_SCORE_EQUATIONS_REFUSAL = Refusal(
         "diagnostics.support() reports each node's weights, bound share and mechanism term."
     ),
 )
+
+
+def _recorded_rows(data: Any) -> Any:
+    """The phase-two rows of a two-phase cohort, the only rows with a recorded treatment.
+
+    ``None`` on any other data, where every row is read.
+    """
+    record = getattr(data, "two_phase", None)
+    return None if record is None else np.asarray(record.phase_two, dtype=bool)
 
 
 def _family(result: Any) -> str:
@@ -1443,6 +1501,27 @@ def _ep_truncation_row(curve: Any, row: AssessmentCapability) -> AssessmentCapab
 
 def assessment_capabilities(result: Any) -> tuple[AssessmentCapability, ...]:
     """All operation declarations for the result's family."""
+    rows = _family_capabilities(result)
+    from .validation._learner_refusals import learner_tools_refusal
+
+    # The learner tools cover TMLE fits only, and a later part of X130 reaches the other
+    # TMLE families. The row carries the record ``learners()`` raises, so the two agree.
+    refusal = learner_tools_refusal(result, "learners()")
+    return tuple(
+        replace(
+            row,
+            available=refusal is None,
+            status=AssessmentStatus.PASSED if refusal is None else AssessmentStatus.UNAVAILABLE,
+            refusal=refusal,
+        )
+        if row.operation == "learners" and (refusal is not None or not row.available)
+        else row
+        for row in rows
+    )
+
+
+def _family_capabilities(result: Any) -> tuple[AssessmentCapability, ...]:
+    """The operation declarations for the result's family, before the learner-tools rule."""
 
     family = _family(result)
     rows = tuple(item for item in ASSESSMENT_CAPABILITIES if item.result_family == family)
@@ -3412,6 +3491,10 @@ class _CapabilityFacade:
             from .validation.refute import refute
 
             return refute, True
+        if operation == "learners":
+            from .validation._learner_assessment import learner_assessment
+
+            return learner_assessment, True
         return getattr(type(self), operation), False
 
     def _with_default_parameter(
@@ -3942,6 +4025,7 @@ class DiagnosticsFacade(_CapabilityFacade):
                     mechanisms=mechanisms,
                     folds=nuisance.folds,
                     declared_support=declared_support_bounds(self._result.data),
+                    rows=_recorded_rows(self._result.data),
                     **score_arguments("mtp"),
                 )
             if nuisance.incremental is not None:
@@ -4410,6 +4494,41 @@ class DiagnosticsFacade(_CapabilityFacade):
         # whose estimator cannot refit.
         self._require("refute", kwargs)
         return self._invoke("refute", (), kwargs)
+
+    def learners(self, **kwargs: Any) -> Any:
+        """Assess the nuisance learners through their effect on the estimate (X130).
+
+        You bring the nuisance learners and own their validation; this runs the checks that
+        read them. The default checks are the outcome calibration, the overfit gap, the
+        training-size drift and the learner swaps. ``checks=("subsample",)`` adds the
+        subsample ladder, and ``plan_only=True`` counts the refits without running them. No
+        check certifies a learner.
+
+        Parameters
+        ----------
+        **kwargs
+            ``checks`` (a sequence of check names, ``"all"``, or ``None`` for the four
+            defaults), ``estimand`` (the reported alias to read; the first by default),
+            ``alternatives`` (name to learner for the swaps), ``random_state`` and
+            ``plan_only`` (count the refits without fitting).
+
+        Returns
+        -------
+        LearnerAssessment
+            One record per check, with a summary and a drift plot.
+
+        Raises
+        ------
+        TypeError
+            If an argument is not one the assessment takes.
+        CapabilityError
+            If the fit is not a TMLE fit (redirected to its TMLE counterpart), or its family
+            is a later part of X130.
+        """
+        _, kwargs = _single_pass((), kwargs)
+        self._bind_arguments("learners", kwargs, partial=False)
+        self._require("learners", kwargs)
+        return self._invoke("learners", (), kwargs)
 
     def planned_refits(self, **kwargs: Any) -> Any:
         """Count the refits and model fits :meth:`refute` would make, without fitting.
@@ -5159,6 +5278,38 @@ def _truncation_item(
     )
 
 
+def _learners_item(
+    report: Any, _result: Any, _arguments: Mapping[str, Any] = _NO_ARGUMENTS
+) -> AssessmentItem:
+    """A learner assessment's row: its findings, which never certify a learner."""
+    if report.plan_only:
+        return AssessmentItem(
+            "learners",
+            AssessmentStatus.COMPLETED,
+            f"planned {report.planned_refits} refits; nothing was run",
+        )
+    flagged = [check.name for check in report.checks if check.flagged]
+    unread = [
+        f"{check.name} {check.status}"
+        for check in report.checks
+        if check.status in ("failed", "refused")
+    ]
+    tail = f"; not read: {', '.join(unread)}" if unread else ""
+    if flagged or unread:
+        # A finding is a reading to act on, never a verdict that a learner fails.
+        found = f"findings on {', '.join(flagged)}" if flagged else "no finding"
+        return AssessmentItem(
+            "learners",
+            AssessmentStatus.WARNING,
+            f"{found}{tail}; read the checks' notes",
+        )
+    return AssessmentItem(
+        "learners",
+        AssessmentStatus.COMPLETED,
+        f"{len(report.checks)} check(s) read; no finding",
+    )
+
+
 def _refute_item(
     report: Any, _result: Any, _arguments: Mapping[str, Any] = _NO_ARGUMENTS
 ) -> AssessmentItem:
@@ -5609,6 +5760,7 @@ INTERPRETERS: dict[str, Callable[[Any, Any, Mapping[str, Any]], AssessmentItem]]
     "corrections": _correction_item,
     "truncation_curve": _truncation_item,
     "refute": _refute_item,
+    "learners": _learners_item,
     "omitted_confounding": _omitted_item,
     "robustness_value": _robustness_item,
     "elements": _elements_item,

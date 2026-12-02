@@ -30,9 +30,9 @@ from scipy.stats import chi2
 from scipy.stats import f as f_distribution
 
 from ._assessment_cache import AssessmentCache
-from ._inference_status import FEW_CLUSTER_THRESHOLD
+from ._inference_status import FEW_CLUSTER_THRESHOLD, REPLICATE_DF_FLOOR
 from ._pooled_targeting import PooledFit, arm_span_basis, solve_pooled, span_basis
-from ._support import Support
+from ._support import REPLICATE_BELOW_FLOOR_REASON, Support
 from ._typing import FloatArray, IntArray
 from .bases import Modifiers
 from .data.known_mechanism import divides_by_declaration
@@ -42,7 +42,14 @@ from .fluctuation._score import StopContext, rule_ratio_at
 from .inference.cluster import cluster_inference_status, cluster_reference_df, fewest_clusters
 from .inference.delta import reference_quantile
 from .inference.influence import ParameterEstimate, family_of, make_estimate
-from .inference.multiplier import MultiplierKind, multiplier_critical_value
+from .inference.multiplier import (
+    MultiplierKind,
+    _t_quantile,
+    covariance_units,
+    multiplier_critical_value,
+    replicate_critical_value,
+)
+from .inference.replicate import replicate_estimates
 from .inference.results import estimate_covariance
 from .utils.frames import as_frame, backend_of, frame_from_dict, is_dataframe
 
@@ -98,7 +105,7 @@ class HeterogeneityTest:
         The tested terms.
     scale : {"difference", "log_ratio"}
         The scale of the projected contrast.
-    reference_df : int or None
+    reference_df : float or None
         The degrees of freedom :math:`\nu = J - 2` of the covariance, which the Hotelling
         reference reads, or ``None`` for the chi-square reference.
     residual_margin : float
@@ -113,7 +120,7 @@ class HeterogeneityTest:
     p_value: float
     terms: tuple[str, ...]
     scale: str
-    reference_df: int | None = None
+    reference_df: float | None = None
     residual_margin: float = 0.0
 
     def __str__(self) -> str:
@@ -196,20 +203,26 @@ def heterogeneity_test(
         )
     selected = tuple(names[j] for j in keep)
     df = len(keep)
-    # The coefficients' own t reference, J - 2 below the few-cluster threshold, which the fit
-    # stamped on each estimate; None reads the asymptotic reference.
+    # The coefficients' own t reference, J - 2 below the few-cluster threshold or a replicate
+    # design's df, which the fit stamped on each estimate; None reads the asymptotic reference.
     stamped = [estimates[name].reference_df for name in selected]
     reference_df = min((d for d in stamped if d is not None), default=None)
-    if cluster is not None and reference_df is not None and df > reference_df:
+    replicate = any(estimates[name].replicate is not None for name in selected)
+    if (cluster is not None or replicate) and reference_df is not None and df > reference_df:
+        source = (
+            f"a replicate design with {reference_df:g} degrees of freedom"
+            if replicate
+            else f"{reference_df + 2} clusters"
+        )
         raise CapabilityError(
-            f"the test reads the joint covariance of {df} coefficients from "
-            f"{reference_df + 2} clusters; the Hotelling reference on {reference_df} degrees "
-            f"of freedom needs at most {reference_df} tested terms, and with more there is no "
-            "reference law",
+            f"the test reads the joint covariance of {df} coefficients from {source}; the "
+            f"Hotelling reference on {reference_df:g} degrees of freedom needs at most "
+            f"{reference_df:g} tested terms, and with more there is no reference law",
             reason=RefusalReason.INFERENCE_GAP,
             alternative=(
-                "Declare a basis with at most J - 2 non-constant terms for J clusters, or read "
-                "each coefficient's own interval."
+                "Declare a basis with at most as many non-constant terms as the design's "
+                "degrees of freedom (J - 2 for J clusters), or read each coefficient's own "
+                "interval."
             ),
         )
     if covariance is None:
@@ -327,7 +340,11 @@ class ProjectionCurve:
         ``(n, p)`` influence curves of the coefficients, which a band reads.
     cluster : ndarray or None
         Cluster codes of the fit, or ``None``.
-    reference_df : int or None
+    replicate : bool
+        Whether :attr:`covariance` is a replicate-weight covariance (X2). A band then draws a
+        Gaussian process with that covariance over the grid, not the cluster multiplier, and
+        puts its critical value on :attr:`reference_df`, the design df.
+    reference_df : float or None
         Degrees of freedom of the t reference the coefficients' intervals read, or ``None``
         for the normal reference.
     rule_widened : bool
@@ -362,7 +379,8 @@ class ProjectionCurve:
     covariance: FloatArray
     influence: FloatArray
     cluster: IntArray | None = None
-    reference_df: int | None = None
+    replicate: bool = False
+    reference_df: float | None = None
     rule_widened: bool = False
     outcome_family: str | None = None
     covariance_rule: str = "centered"
@@ -581,8 +599,20 @@ class ProjectionCurve:
         if np.any(se <= 0):
             raise DataError("a grid point has a zero standard error; drop it from the grid")
 
-        def critical_value(influence: FloatArray, se_at: FloatArray) -> float:
+        def critical_value(
+            influence: FloatArray, covariance: FloatArray, se_at: FloatArray
+        ) -> float:
             curves = influence @ phi.T
+            if self.replicate:
+                # The grid's covariance is phi C phi', C the replicate (or refitted)
+                # covariance of the coefficients; its draws are Gaussian (X2, plan 3.5).
+                return replicate_critical_value(
+                    covariance_units(phi @ covariance @ phi.T),
+                    se_at,
+                    alpha=alpha,
+                    n_replicates=n_replicates,
+                    random_state=random_state,
+                )
             return float(
                 multiplier_critical_value(
                     curves,
@@ -604,6 +634,7 @@ class ProjectionCurve:
                     [
                         critical_value(
                             draw.influence,
+                            draw.covariance,
                             np.sqrt(np.einsum("ip,pq,iq->i", phi, draw.covariance, phi)),
                         )
                         for draw in self.draws
@@ -611,7 +642,9 @@ class ProjectionCurve:
                 )
             )
         else:
-            critical = critical_value(self.influence, se)
+            critical = critical_value(self.influence, self.covariance, se)
+        if self.replicate and self.reference_df is not None:
+            critical = _t_quantile(critical, float(self.reference_df))
         values = self.modifiers.values(grid, self.basis.columns)
         half = critical * se + self.residual_margin(grid)
         return CurveBand(
@@ -622,7 +655,7 @@ class ProjectionCurve:
             critical_value=float(critical),
             alpha=alpha,
             n_replicates=n_replicates,
-            kind=str(kind),
+            kind="normal" if self.replicate else str(kind),
         )
 
 
@@ -1132,6 +1165,10 @@ SCORE_REASONS: Final[Mapping[str, str]] = {
         "the log-ratio fluctuation settled only after dropping a collinear direction; no study "
         "measures coverage there"
     ),
+    "replicate": (
+        "a replicate-weight design: the interval reads the replicate variance on a t reference "
+        "at the design degrees of freedom, which no study of the score assessment measures"
+    ),
 }
 
 #: The limits every supported score assessment states.
@@ -1189,6 +1226,7 @@ def score_assessment_codes(
     arms: int,
     cross_fitted: bool,
     reduced_span: bool = False,
+    replicate: bool = False,
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """The reason codes of a score assessment's single-score rows and of its paired row.
 
@@ -1213,6 +1251,10 @@ def score_assessment_codes(
     reduced_span : bool, default False
         Whether the log-ratio fluctuation settled only on a reduced span (the span record's
         ``reduced`` is positive).
+    replicate : bool, default False
+        Whether the data declare a replicate-weight design (``replicates=``). Its PSU groups
+        are the data's clusters, so it replaces the cluster codes with ``"replicate"``, which
+        no study lifts (X2).
 
     Returns
     -------
@@ -1222,12 +1264,16 @@ def score_assessment_codes(
     """
     key = (scale, outcome, "known" if known_mechanism else "estimated")
     single = [] if key in SCORE_ASSESSMENT_MEASURED else ["unmeasured"]
-    few = clusters is not None and clusters < FEW_CLUSTER_THRESHOLD
+    # A replicate design's PSU groups are the data's clusters, and its interval is not the
+    # clustered one, so the cluster codes give way to the replicate code.
+    clustered = clusters is not None and not replicate
+    few = clustered and clusters is not None and clusters < FEW_CLUSTER_THRESHOLD
     departures = [
         code
         for flag, code in (
+            (replicate, "replicate"),
             (weighted, "weights"),
-            (clusters is not None and not few, "clusters"),
+            (clustered and not few, "clusters"),
             (few, "few_clusters"),
             (missing, "missing"),
             (arms > 2, "multi_arm"),
@@ -1257,6 +1303,7 @@ def score_assessment_support(
     arms: int,
     cross_fitted: bool,
     reduced_span: bool = False,
+    replicate: bool = False,
 ) -> tuple[Support, Support]:
     """The support of a score assessment's single-score rows and of its paired row.
 
@@ -1293,6 +1340,8 @@ def score_assessment_support(
     reduced_span : bool, default False
         Whether the log-ratio fluctuation settled only on a reduced span, which no study
         measures.
+    replicate : bool, default False
+        Whether the data declare a replicate-weight design, which no study measures.
 
     Returns
     -------
@@ -1325,6 +1374,7 @@ def score_assessment_support(
         arms=arms,
         cross_fitted=cross_fitted,
         reduced_span=reduced_span,
+        replicate=replicate,
     )
     key = (scale, outcome, "known" if known_mechanism else "estimated")
     departures = (
@@ -1999,6 +2049,7 @@ def score_assessment(
         "arms": len(tuple(fit.nuisance.arms)),
         "cross_fitted": bool(getattr(fit.config, "cross_fit", True)),
         "reduced_span": targeted.span["reduced"] > 0,
+        "replicate": data.replicates is not None,
     }
     single_codes, paired_codes = score_assessment_codes(**configuration)
     single_support, paired_support = score_assessment_support(**configuration)
@@ -2031,6 +2082,16 @@ def score_assessment(
         }
         if extra is not None:
             estimates[extra[0]] = estimate(*extra, paired_support)
+        if data.replicates is not None:
+            # A replicate design replaces the clustered variance of every centred curve.
+            estimates = replicate_estimates(estimates, data.replicates)
+            # An estimate on fewer design df than the floor names it, as every replicate
+            # route does (_support.replicate_below_floor).
+            for label, item in estimates.items():
+                if item.reference_df is not None and item.reference_df < REPLICATE_DF_FLOOR:
+                    reason = f"{item.support.reason} {REPLICATE_BELOW_FLOOR_REASON}".strip()
+                    support = replace(item.support, label="experimental", reason=reason)
+                    estimates[label] = replace(item, support=support)
         return ScoreAssessment(
             column=name,
             scale=scale,

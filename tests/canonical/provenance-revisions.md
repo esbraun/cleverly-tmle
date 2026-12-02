@@ -330,6 +330,30 @@ Remove the row when you regenerate the study. No test parses this table.
 | `continuous-survival-bootstrap` | `tests/studies/continuous_survival_bootstrap.py` | `f5918886c0e965176bda4d4687c9887a6249ac1836fd0a2613f0df9b4989f428` | `c5b6d99d3a1bd697712d3e1564a8bf6ced7fb2f30e82aa791214ff5cab8a734e` | result-neutral: the registration adds `account_failures`, which returns an empty audit frame, and two docstring sentences. No draw, fit, seed or published table reads it; only the accounting of a lost fit does, and "The recounted hook accounting of `continuous-survival-bootstrap`" records what it changed |
 | `continuous-survival-bootstrap` | `tests/studies/canonical_stratified_incremental_msm.py` | `c53a6365f91e03ab6876c36624e6034390a0510288f4eac0c5a186bf96b98f04` | `1f01201cc69d136589dc721ebdec747a50349db537aafdc9d7eb190a14818afd` | result-neutral: the merge of main renames the record's `anchor` string. The study imports the module only through `tests/studies/continuous_survival.py` and calls nothing in it |
 | `continuous-survival-bootstrap` | `tests/discrete_law.py` | `71a2e5d3c64d0018c2615e4f5b26568edc70ce6d9cce5f1495484f55a80675af` | `60f51afac1ae331d4243795d81360440232bcd11c9502403f320e09097c5e48e` | result-neutral: the merge of main adds the natural course beside the learned rule (`NATURAL_COURSE_LABEL` and its truth branch). The study imports the module only through `tests/studies/continuous_survival.py` and draws from its own continuous-time law |
+| `continuous-survival-bootstrap-cross-fitted` | `tests/studies/continuous_survival_bootstrap_cross_fitted.py` | `cc308fd42a1292bc3de4d381a1ff1394d5c65fb78b578f8e8606185c4e0ab9a6` | `bdc3a51152a2050f9f0968c0019904ce4bffa223d3d7be388badf2178e089ad1` | result-neutral: the registration points the record's `document` at its own evidence page, and removes the `scientific_failures` hook, which returned no audit, with a docstring line saying so. No draw, fit, seed or table reads `document`, and with `extra_artifacts` and `account_failures` still defined, `failures.hook_accounting` reads the lost fits as before |
+| `continuous-survival-bootstrap-cross-fitted` | `tests/studies/continuous_survival_bootstrap.py` | `f5918886c0e965176bda4d4687c9887a6249ac1836fd0a2613f0df9b4989f428` | `c5b6d99d3a1bd697712d3e1564a8bf6ced7fb2f30e82aa791214ff5cab8a734e` | result-neutral: the edit recorded above for `continuous-survival-bootstrap`, which adds `account_failures` with its docstring and import, and one module-docstring sentence, to the gated module. This record's fits call the module's other functions, which are unchanged, and its own `account_failures` does not call the new one |
+| `continuous-survival-bootstrap-cross-fitted` | `tests/studies/evidence/inference.py` | `a7218e074c494502f360a31e68a0f64f0f447fd6f70967a559270b177b2df18d` | `ab9243949aae0afa06f847e19ef016f1ed0ce222d1dc50a0fdb30ce9c1b8da27` | result-neutral: the merge of main adds `bootstrap_each` and its import and leaves every existing function byte-identical. The record's tables call none of the new code |
+| `continuous-survival-bootstrap-cross-fitted` | `tests/studies/canonical_stratified_incremental_msm.py` | `c53a6365f91e03ab6876c36624e6034390a0510288f4eac0c5a186bf96b98f04` | `b6ec6c2745bd75be81c0058a3741c85a5d9f8b286a5e3a0a89a4168f750c0d33` | result-neutral: the merge of main renames the record's `anchor` string and marks the study's `CellFrequency` learner `cleverly_learner_family = "donsker"` (X129). The study imports the module only through `tests/studies/continuous_survival.py` and calls nothing in it |
+| `continuous-survival-bootstrap-cross-fitted` | `tests/studies/stratified_incremental_msm_properties.py` | `628403ef4caf95d465f20c8d44e510a405eaa95ab66db9a8478aa6bba42482d6` | `1e3890eea046c2f2013ef8706e5893c76a5af9c6bce177dff3c15570faeffaea` | result-neutral: the merge of main marks `DoseInteraction` `cleverly_learner_family = "donsker"` (X129). The study imports the module only through `tests/studies/continuous_survival.py` and fits none of its learners |
+| `continuous-survival-bootstrap-cross-fitted` | `tests/discrete_law.py` | `71a2e5d3c64d0018c2615e4f5b26568edc70ce6d9cce5f1495484f55a80675af` | `60f51afac1ae331d4243795d81360440232bcd11c9502403f320e09097c5e48e` | result-neutral: the merge of main adds the natural course beside the learned rule, as recorded for `continuous-survival-bootstrap`. The study draws from its own continuous-time law |
+| `learner-assessment-point` | `tests/studies/learner_assessment_point.py` | `2653d989d8a51e207f3e0ca6e158ab8f31ce040c34aa08ca0fb685c9ca753fd0` | `9c8739aaf5530af5518271f6d2b9e458c8b40a82638be4383e6dc5e404366a3f` | result-neutral: #963 adds `property_sample`, and `ladder_set`, `drift_set`, `study_set` and `status_draw` take the drawn `frame=`, so the property loop draws outside the fit (F5). The frame is `draw_law(LAW, n, sample_seed(...))`, the same call with the same seed the helpers made inside; a status key's estimate and SE are equal on both paths |
+| `learner-assessment-point` | `tests/studies/learner_assessment_point_properties.py` | `c5f598692ace4c0cd5cc7486154815d2520ed142cfe5f56569f95c0f2e58d318` | `5df96a778865411f3805807cbd5e0a52ac1a22d8924a8ac46d7d31ec7618a8ff` | result-neutral: #963 passes `draw=_draw` to `fit_properties`, and each row builder takes the drawn frame; the keys, cells, seeds and fits are unchanged |
+| `learner-assessment-point` | `tests/studies/_learner_assessment_cells.py` | `44cca57c1edc0f5050c9416b56254387a1e41c632601ef9fb601d7645ab14637` | `ab95aa10b25a8680d12fdfd5f3e111ee20cd5325433353679dc7eedcad485427` | result-neutral: #963 gives `subsample_sample`, `drift_sample`, `study_delta` and `direct_sample` an optional `frame=`; without it they draw exactly as before |
+| `learner-assessment-point` | `tests/studies/_learner_assessment_laws.py` | `b2d97a870295e5b8a3bfaa4bbec1f61f58dc1caa4c2783ada40e383bd491d9b8` | `987d6e0bc850b1149c3dc451de8cbfb289a6b0de864864e404d1b8ee5fff1b83` | result-neutral: #963 gives `direct_row` an optional `frame=`; without it it draws exactly as before |
+| `learner-assessment-point` | `tests/studies/evidence/property_verdicts.py` | `63b518d7ce679a9c11159b428eef036c277e6733ac341f1590ec76ba5cf2b376` | `2dae02fc93085d20e20f954b148f1e4c0f5dd4d173f56c7e958ec89b13950490` | result-neutral for this study: the X5 commits on main move the `interval_calibration` SE-ratio columns into `ratio_columns` and add the mediation families' verdicts. This study has no `interval_calibration` or mediation cell, and the fast tier's recomputation of its summary from the committed rows reproduces `properties.csv` |
+
+## The learner-assessment-point checkpoint reuse
+
+`learner-assessment-point` fitted every primary and property key at commit `5a646ef0`. That run
+stopped at `write_manifest`, because its configuration block carried the key `n`, which the
+record also owns. `27b00fcb` renamed the key to `property_n` and changes nothing else:
+`git diff 5a646ef0 27b00fcb` is that one line of `tests/studies/learner_assessment_point.py`, and
+only `write_manifest` reads `CONFIGURATION`. The resume key covers the code, so the rerun at
+`27b00fcb` started in a new scratch directory. The runner copied the 1,000 primary and 5,350
+property checkpoints of the `5a646ef0` scratch into it, and the rerun reused all of them
+(`run.log`: "reused the Python phase") and refit nothing. The manifest records `27b00fcb`. The
+draws and fits are those of `5a646ef0`, whose modules have the same bytes as `27b00fcb`'s except
+that line.
 
 ## The two band-t-reference runs
 
@@ -728,6 +752,15 @@ primary `failures.csv`. So no bound decided any primary verdict, and a run at 0.
 same rows. The property phase's own bound, `property_failure_bound` 0.05, is a separate key and is
 unchanged.
 
+## The pending comparator's failure bound of `two-phase-tmle`
+
+The declared run at `40dab1b5` stated a primary `failure_bound` for `cleverly-two-phase-tmle`
+alone. RM39b2 (`tests/unit/test_failure_accounting.py`) has every registered study declare 0.01
+for each side, its pending comparator included, before that side's first run. The record and the
+manifest's `configuration.failure_bound` now also state 0.01 for `txshift`. The `txshift` side has
+not run, so the bound decides no committed verdict, and the run lost no primary replicate: the
+study commits no primary `failures.csv`. A run at the new configuration would write the same rows.
+
 ## The compact encoding of `few-cluster-floor-tmle`'s property rows
 
 The declared run at `a28732b7` wrote `property-replicates.parquet` as 105.4 MB (sha256
@@ -1086,6 +1119,19 @@ draws (one SHA-256 over every refit's estimates), identical refit failure record
 bit-identical published rows. Replicate 0's rows also equal the committed Windows rows to within
 3e-16. Replicate 27 withholds its bootstrap at both commits, with the same 9 failed refits of 500.
 
+## Main merged into `continuous-survival-bootstrap-cross-fitted` after its run
+
+The declared run of `continuous-survival-bootstrap-cross-fitted` ran at `9a480a64`. Its
+registration branch is main at `1dce53c1`, which among other changes edited the continuous-time
+engine (`src/cleverly/survival/`, including X129's learner-family reading) and
+`src/cleverly/inference/sparse.py`, which the manifest does not record. The evidence: replicates 0
+and 171 of `b2_cross_fitted`, refitted on Linux through the study's own `_draw` and `_replicate`
+at `9a480a64` and at `1dce53c1`, give bit-identical published rows (every estimate, standard
+error, percentile, BCa and Wald limit, coverage flag and targeting reading; only the recorded
+seconds differ). Replicate 0's rows also equal the committed Windows rows to within 2e-16.
+Replicate 171 withholds its bootstrap at both commits, with the same 6 failed refits of 500 as
+the committed `failures.csv`.
+
 ## Shared seed roots recorded in study docstrings
 
 `tests/unit/test_study_seed_roots.py` lists every seed root that two studies, pilots or helpers
@@ -1115,6 +1161,17 @@ draw, fit, seed, cell or verdict reads a docstring.
 | `tests/studies/option_ratio_trim_hazard_properties.py` | `share_name` carries the trim quantile, so the declared truths of the 0.95 and 0.99 share cells no longer overwrite one another |
 | `tests/studies/canonical_option_ratio_trim_hazard.py` | the module docstring says the study is registered |
 | `tests/studies/option_ratio_trim_hazard_pilot.py` | the module docstring says the pilot ran |
+
+## Registration edits of `replicate-weight-tmle` (X2 S1)
+
+The X2 S1 registration edited one Python module that the study's manifest records in
+`study_module_sha256`, after the declared run. The edit is result-neutral, and no recorded hash
+is rewritten. The run computed every verdict from the committed replicate rows against
+`study.TRUTHS`, and no draw, fit, seed, cell or verdict reads the declared cell's law object.
+
+| source | edit |
+| --- | --- |
+| `tests/studies/replicate_weight_tmle_properties.py` | `declared_cells` passes `dgp=CellLaw(cell.name)`, whose `truth()` returns `study.TRUTHS`, in place of `dgp=None`, so the shared truth and law-reuse checks can read each cell's truth |
 
 ## The K-node port of `learned-regimen-ltmle`'s study code (X11 (b2)(1))
 

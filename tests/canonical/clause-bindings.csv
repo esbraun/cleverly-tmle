@@ -963,6 +963,8 @@ learned-weighted-tmle,root_n_and_efficiency,se ratio sanity,se_high
 learned-weighted-tmle,root_n_rate,slope in root-n band,contract
 learned-weighted-tmle,type_i_error,coverage floor,coverage/0.5
 learned-weighted-tmle,type_i_error,rejection ceiling,rejection/0.1
+learner-assessment-point,learner_ladder,scaled-SE arithmetic,affine
+learner-assessment-point,learner_ladder,separation of P-ins from P-ok at the top rung,se_high
 long-horizon-categorical-ltmle,categorical_probability_necessity,bias discriminated,pair_collapse
 long-horizon-categorical-ltmle,categorical_probability_necessity,bias equivalent,bias
 long-horizon-categorical-ltmle,censoring_necessity,bias discriminated,pair_collapse
@@ -1623,6 +1625,17 @@ repeated-crossfit-tmle,root_n_and_efficiency,se ratio sanity,se_high
 repeated-crossfit-tmle,root_n_rate,slope in root-n band,contract
 repeated-crossfit-tmle,type_i_error,coverage floor,coverage/0.5
 repeated-crossfit-tmle,type_i_error,rejection ceiling,rejection/0.1
+replicate-weight-tmle,replicate_variance,G0 shown se ratio in calibration band,none
+replicate-weight-tmle,replicate_variance,G1 coverage floor,coverage/0.5
+replicate-weight-tmle,replicate_variance,G2 bias equivalent,bias
+replicate-weight-tmle,replicate_variance,paired cluster ic witness se ratio at least 1.05,pair_collapse
+replicate-weight-tmle,replicate_variance,paired fay with brr constants se ratio below 0.8,pair_collapse
+replicate-weight-tmle,replicate_variance,paired fay with one minus rho se ratio below 0.8,pair_collapse
+replicate-weight-tmle,replicate_variance,paired iid control se ratio below 0.8,pair_collapse
+replicate-weight-tmle,replicate_variance,paired jkn with jk1 constants se ratio above 1.2,pair_collapse
+replicate-weight-tmle,replicate_variance,paired linearized under misspecification se ratio above 1.2,pair_collapse
+replicate-weight-tmle,replicate_variance,paired p not recalibrated se ratio above 1.2,pair_collapse
+replicate-weight-tmle,replicate_variance,unweighted bias at least half an sd,pair_collapse
 score-assessment,bias,bias discriminated,pair_collapse
 score-assessment,bias,bias equivalent,bias
 score-assessment,interval_calibration,coverage in calibration band,shift/0.7
@@ -1876,6 +1889,17 @@ tests.studies.mtp_density_tails_properties,interval_calibration,noise se ratio b
 tests.studies.mtp_density_tails_properties,interval_calibration,pre-fix coverage below band,pair_collapse
 tests.studies.mtp_density_tails_properties,interval_calibration,se ratio below band,none
 tests.studies.mtp_density_tails_properties,interval_calibration,se ratio in calibration band,affine
+tests.studies.replicate_weight_tmle_properties,replicate_variance,G0 shown se ratio in calibration band,se_high
+tests.studies.replicate_weight_tmle_properties,replicate_variance,G1 coverage floor,coverage/0.5
+tests.studies.replicate_weight_tmle_properties,replicate_variance,G2 bias equivalent,bias
+tests.studies.replicate_weight_tmle_properties,replicate_variance,paired cluster ic witness se ratio at least 1.05,none
+tests.studies.replicate_weight_tmle_properties,replicate_variance,paired fay with brr constants se ratio below 0.8,none
+tests.studies.replicate_weight_tmle_properties,replicate_variance,paired fay with one minus rho se ratio below 0.8,none
+tests.studies.replicate_weight_tmle_properties,replicate_variance,paired iid control se ratio below 0.8,none
+tests.studies.replicate_weight_tmle_properties,replicate_variance,paired jkn with jk1 constants se ratio above 1.2,none
+tests.studies.replicate_weight_tmle_properties,replicate_variance,paired linearized under misspecification se ratio above 1.2,none
+tests.studies.replicate_weight_tmle_properties,replicate_variance,paired p not recalibrated se ratio above 1.2,none
+tests.studies.replicate_weight_tmle_properties,replicate_variance,unweighted bias at least half an sd,pair_collapse
 parametric-gformula,ice_necessity,bias discriminated,pair_collapse
 parametric-gformula,ice_necessity,bias equivalent,bias
 parametric-gformula,ice_necessity,least displacement over labels,control_concentrated
@@ -2261,3 +2285,15 @@ few-cluster-floor-stacked,few_cluster_reference,bias equivalent,none
 few-cluster-floor-stacked,few_cluster_reference,coverage floor,none
 few-cluster-floor-stacked,few_cluster_reference,paired iid/cluster se ratio under its ceiling,none
 few-cluster-floor-stacked,few_cluster_reference,paired positive se ratio at most the sanity ceiling,none
+case-control-known-prevalence,design_bias,bias discriminated,affine
+case-control-known-prevalence,interval_calibration,coverage in calibration band,bias
+case-control-known-prevalence,interval_calibration,noise se ratio below band,se_high
+case-control-known-prevalence,interval_calibration,se ratio above band,se_low
+case-control-known-prevalence,interval_calibration,se ratio below band,se_high
+case-control-known-prevalence,interval_calibration,se ratio in calibration band,affine
+two-phase-tmle,design_bias,bias discriminated,control_diffuse
+two-phase-tmle,interval_calibration,coverage in calibration band,shift/0.7
+two-phase-tmle,interval_calibration,noise se ratio below band,se_high
+two-phase-tmle,interval_calibration,se ratio above band,se_low
+two-phase-tmle,interval_calibration,se ratio below band,se_high
+two-phase-tmle,interval_calibration,se ratio in calibration band,se/0.05

@@ -1401,6 +1401,31 @@ class TestPublishedVerdicts:
                 f"{row.cell} publishes passed={row.passed} against its own reading"
             )
 
+        # ``learner-assessment-point`` (X130): each gated row reads a rule across cells (the
+        # ladder's separation and scaled identity, the tuning slope with its permutation
+        # control), so its verdict is recomputed from the committed rows by the study's own
+        # rule functions; every other row of those families is a reading that cannot fail.
+        learner = published["property"].isin({"learner_ladder", "learner_drift_tuning"})
+        if learner.any():
+            module = study.properties()
+            rows = read_rows(study.artifact("property-replicates.parquet"))
+            expected_learner = {
+                ("learner_ladder", "P-ins__top"): module.separation_holds(rows),
+                ("learner_ladder", "P-ok__scaled_top"): module.scaled_holds(rows),
+            }
+            reading = module.slope_readings(rows)
+            slope = bool(reading["passed"]) and float(reading["permuted_share"]) <= 0.10
+            for pipeline in ("P-slow", "P-ok"):
+                expected_learner["learner_drift_tuning", f"{pipeline}__tool"] = slope
+            for row in published.loc[learner].itertuples():
+                expected = expected_learner.get((row.property, row.cell), True)
+                assert row.role != "positive" or (row.property, row.cell) in expected_learner, (
+                    f"{row.cell} is gated by no rule this test recomputes"
+                )
+                assert bool(row.passed) is bool(expected), (
+                    f"{row.cell} publishes passed={row.passed} against its own rule"
+                )
+
         gain = published.loc[
             (published["property"] == "efficiency_gain")
             & published["role"].isin(["positive", "control"])
@@ -1864,6 +1889,39 @@ class TestPublishedVerdicts:
                     expected = row.paired_median_ci_upper < 0.95
                 else:
                     expected = rule
+                assert bool(row.passed) is bool(expected), (
+                    f"{row.cell} publishes passed={row.passed} against its own clause"
+                )
+
+        # ``replicate-weight-tmle``: restated from ``CONTROLS`` and the gates in the study
+        # module. No arm is reporting-only, so G0 reads the band on every positive.
+        replicate = published.loc[published["property"] == "replicate_variance"]
+        if not replicate.empty:
+            declared = study.runner()
+            margins = study.margins
+            low, high = margins.calibration_se_ratio
+            for row in replicate.itertuples():
+                arm = str(row.cell).split("__", 1)[1]
+                if row.role == property_verdicts.DIAGNOSTIC_ROLE:
+                    expected = True
+                elif row.role == "control" and arm == declared.UNWEIGHTED_ARM:
+                    floor = 2.0 * row.bias_margin
+                    expected = row.bias_ci_lower >= floor or row.bias_ci_upper <= -floor
+                elif row.role == "control":
+                    _, side, threshold = declared.CONTROLS[arm]
+                    expected = {
+                        "below": row.paired_se_ratio_ci_upper < threshold,
+                        "at_least": row.paired_se_ratio_ci_lower >= threshold,
+                        "above": row.paired_se_ratio_ci_lower > threshold,
+                    }[side]
+                else:
+                    assert str(row.cell) not in declared.G0_REPORTING_ONLY, row.cell
+                    expected = (
+                        low <= row.se_ratio_ci_lower
+                        and row.se_ratio_ci_upper <= high
+                        and row.coverage_ci_lower >= margins.coverage_floor
+                        and bool(row.bias_equivalent)
+                    )
                 assert bool(row.passed) is bool(expected), (
                     f"{row.cell} publishes passed={row.passed} against its own clause"
                 )
@@ -2345,6 +2403,9 @@ BIAS_GATED_PROPERTIES = frozenset(
         "tilt_misspecified",
         "target_reading_control",
         "both_misspecified",
+        # X7 (``two-phase-tmle``, ``case-control-known-prevalence``): an arm that ignores or
+        # misreads the sampling design, its bias interval outside the margin.
+        "design_bias",
     }
 )
 
@@ -2380,6 +2441,11 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         # and the variance-ratio lower end; a deflated control must fail that rule; the IID
         # control to its median ratio's upper end. Checked row by row below.
         "fold_variance_calibration",
+        # ``replicate-weight-tmle``: a positive row answers to G0 (its SE-ratio interval inside
+        # the calibration band), G1 (the all-draw coverage floor) and G2 (bias equivalence); a
+        # paired control to its paired SE-ratio interval on its declared side; the bias control
+        # to its bias interval beyond twice the margin. Checked row by row below.
+        "replicate_variance",
         # ``mtp-density-tails``: an ``ic_gap`` positive answers to its law's gap bounds and the
         # fall, each control to its one named clause; a ``cluster_warning`` row to its warned
         # draws against the C floor or the G and T ceiling. Checked row by row above.
@@ -2537,6 +2603,10 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         # reaches 0.01 SE against its floor, and the necessity pair's plain interval below a
         # ceiling and widened interval above a floor.  Checked row by row below.
         "residual_witness",
+        # X130 Part A: the ladder's separation and scaled-SE identity, and the drift check's
+        # agreement with the study code.  Checked row by row below.
+        "learner_ladder",
+        "learner_drift_tuning",
         "residual_necessity",
         # X76 (c), the patience study: a stop share or a share of models without W1 against
         # its floor, and the paired greedy difference against 0.25 whole-path SDs.
@@ -2788,6 +2858,9 @@ DIAGNOSTIC_PROPERTIES = frozenset(
         "nuisance_error",
         "oracle_hessian",
         "stability",
+        # X130 Part A: the drift readings and the slow pipeline's direct simulation.
+        "learner_drift",
+        "learner_slow_status",
         # X33's bounded fits on the parameters the bounds do not gate, and the unbounded fits on
         # the same draws, each reported with no verdict.
         "reported_calibration",
@@ -2911,15 +2984,20 @@ class TestNegativeControls:
             # study's interval-calibration twins; the pricing twins' SE ratio is published and
             # gated nowhere, as the declaration states (Fix-5 plan 6.0).
             pytest.skip("the truth rows declare the union-model SE screen")
-        baseline = independent_performance_tests(cell, record=_cheap(study), n_jobs=1).set_index(
+        # A reported scenario passes by declaration, so the control reads its legs in gated
+        # form: the question is whether the verdict could see a regression.  A record whose
+        # every scenario is reported (``continuous-survival-bootstrap-cross-fitted``) would
+        # otherwise accept any corruption.
+        record = dataclasses.replace(_cheap(study), reported_scenarios=frozenset())
+        baseline = independent_performance_tests(cell, record=record, n_jobs=1).set_index(
             "implementation"
         )
         for implementation in study.implementations:
             mutated = cell.copy()
             mutations[label](mutated, mutated["implementation"] == implementation)
-            verdicts = independent_performance_tests(
-                mutated, record=_cheap(study), n_jobs=1
-            ).set_index("implementation")
+            verdicts = independent_performance_tests(mutated, record=record, n_jobs=1).set_index(
+                "implementation"
+            )
             assert not bool(verdicts.loc[implementation, "passed"]), (
                 f"a corrupted {label} for {implementation} was accepted"
             )
@@ -5261,12 +5339,21 @@ NOT_ACCOUNTABLE_CLAUSES = frozenset(
         # ep-assessment: a lost replicate of a refit-based reading has no candidate value.
         ("calibration", "assessment reading"),
         ("risk_comparison", "assessment reading"),
+        # learner-assessment-point: each gated row reads a rule across cells, and a lost data
+        # set has no candidate value the study can defend.
+        ("learner_ladder", "separation of P-ins from P-ok at the top rung"),
+        ("learner_ladder", "scaled-SE arithmetic"),
+        (
+            "learner_drift_tuning",
+            "within-pipeline slope of the tool's Delta(1/2) on the study code's",
+        ),
     }
 )
 
 #: The property modules with no committed rows, which declare their cells but publish none.
 UNCOMMITTED_MODULES: tuple[str, ...] = (
     "tests.studies.mtp_density_tails_properties",
+    "tests.studies.replicate_weight_tmle_properties",
     "tests.studies.variable_importance_properties",
 )
 

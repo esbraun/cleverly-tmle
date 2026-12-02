@@ -985,6 +985,41 @@ article as the copy this project read.
   TMLE with a pooled fluctuation. Its strata are survey sampling strata, and (C2) excludes
   treatment strata. It does not derive a longitudinal sequential estimator. The preprint is
   unrefereed.
+- Kolenikov (2010), [*Resampling variance estimation for complex survey data*](https://doi.org/10.1177/1536867X1001000201),
+  *The Stata Journal* 10(2):165–199, DOI 10.1177/1536867X1001000201. Read first-hand. Section 2
+  gives the with-replacement stratified variance of a total over PSU totals, with no
+  finite-population correction. Section 3 gives the BRR, Fay, jackknife and Rao-Wu bootstrap
+  forms, and Section 3.4 states that they coincide for a linear statistic. Section 3.3 names
+  $n-L$ "the design degrees of freedom". Cited by
+  [replicate weights](technical-reference/replicate-weights.md).
+- Krewski & Rao (1981), [*Inference from stratified samples: properties of the linearization,
+  jackknife and balanced repeated replication methods*](https://doi.org/10.1214/aos/1176345580),
+  *The Annals of Statistics* 9(5):1010–1019, DOI 10.1214/aos/1176345580. Read first-hand. Page
+  1013 reduces each replicate form to the usual estimator in the linear case. Theorems 3.3 to 3.5
+  give consistency of the linearization, jackknife and BRR variances for a smooth function of
+  means, with each replicate recomputed, with-replacement PSUs and bounded stratum sizes, as the
+  number of strata grows. Cited by [replicate weights](technical-reference/replicate-weights.md).
+- Judkins (1990), *Fay's method for variance estimation*, *Journal of Official Statistics*
+  6(3):223–239. Read first-hand. Page 225 gives Fay's factors $2-k$ and $k$ and the variance
+  $\frac{1}{(1-k)^2}\frac1T\sum_t(\hat\theta_t-\hat\theta)^2$. Section 2 shows that it equals the
+  usual estimator in the linear case, and page 224 asks that every weighting stage be redone in
+  each replicate. Cited by [replicate weights](technical-reference/replicate-weights.md).
+- Fay (1989), *Theory and application of replicate weighting for variance calculations*,
+  *Proceedings of the Survey Research Methods Section, American Statistical Association*,
+  212–217. Read first-hand. Equation (3.1) gives the Fay form. Page 214 defines the "algebraic
+  degrees of freedom" as the number of non-zero eigenvalues of the variance's quadratic form.
+  Cited by [replicate weights](technical-reference/replicate-weights.md).
+- Rao (1994), *Resampling methods for complex surveys*, *Proceedings of the Survey Research
+  Methods Section, American Statistical Association*, 35–39. Read first-hand. Result 1 shows that
+  Fay's variance equals the usual estimator in the linear case for every perturbation. Section 3
+  asks that calibration and post-stratification be recomputed in every replicate. Page 36 states
+  that a with-replacement treatment of a without-replacement first stage over-estimates the
+  variance. Cited by [replicate weights](technical-reference/replicate-weights.md).
+- Ash (2014), *Using successive difference replication for estimating variances*, *Survey
+  Methodology* 40(1). Read first-hand in Sections 1 and 2.1. Theorem 1 gives the
+  successive-difference factors for systematic samples. The sections read give no consistency
+  result, which is why the `"successive-difference"` and `"ACS"` types are refused. Cited by
+  [replicate weights](technical-reference/replicate-weights.md).
 - Nugent, Kakande, Chamie et al. (2024), [*Causal Inference in Randomized Trials with Partial
   Clustering*](https://arxiv.org/abs/2406.04505v2), arXiv:2406.04505v2. Section 2.3 groups
   splits by independent cluster and aggregates cluster influence curves for a participant-weighted
@@ -2419,6 +2454,17 @@ sizes only the cluster sum is the delta-method variance of the row mean
   Its measurement-error control flow supplies secondary implementation evidence. The package
   does not copy its dtype check, categorical probability reuse, or shared simulation seed. The
   source locator is an implementation reference and not acceptance evidence.
+- Franklin, Schneeweiss, Polinski & Rassen (2014), [*Plasmode simulation for the evaluation of
+  pharmacoepidemiologic methods in complex healthcare databases*](https://doi.org/10.1016/j.csda.2013.10.018),
+  *Computational Statistics & Data Analysis* 72:219-226. Read in the author manuscript,
+  PMC3935334. Sections 2 to 2.6 keep the covariates and exposure and simulate outcomes with a set
+  effect; Section 4 says the conclusions are specific to the source cohort. It is the design of
+  `plasmode`.
+- Politis & Romano (1994), [*Large sample confidence regions based on subsamples under minimal
+  assumptions*](https://doi.org/10.1214/aos/1176325770), *Annals of Statistics* 22(4):2031-2050.
+  Theorem 2.1 (pages 2033-2034) makes subsampling valid given a limit law at a known rate with
+  `b -> infinity` and `b / n -> 0`; Remark 2.1 says `b` of order `n` does not work in general. The
+  small rung of the subsample ladder is sized by it.
 
 ## Neural-network learners
 
@@ -2921,10 +2967,6 @@ support a shipped claim. Each item states the remaining source work.
   reports no sampling inference for any bound. Cited by future investigation
   [F16](roadmap.md#f16-longitudinal-sensitivity-bound-estimation), which states the missing
   contracts.
-- Rust & Rao (1996), [*Variance estimation for complex surveys using replication
-  techniques*](https://doi.org/10.1177/096228029600500305), *Statistical Methods in Medical
-  Research* 5(3):283–310, DOI 10.1177/096228029600500305. The paper reviews jackknife, balanced
-  repeated replication, and bootstrap variance methods. Cited by roadmap item X2.
 
 - Rytgaard, Gerds & van der Laan (2022), [*Continuous-time targeted minimum loss-based estimation
   of intervention-specific mean outcomes*](https://doi.org/10.1214/21-AOS2114), *Annals of
@@ -2948,11 +2990,24 @@ support a shipped claim. Each item states the remaining source work.
 - Hejazi, van der Laan, Janes, Gilbert & Benkeser (2021), [*Efficient nonparametric inference on
   the effects of stochastic interventions under two-phase sampling, with applications to vaccine
   efficacy trials*](https://doi.org/10.1111/biom.13375), *Biometrics* 77(4):1241–1253, DOI
-  10.1111/biom.13375. Cited by roadmap item X7.
+  10.1111/biom.13375. Sections 2.3 and 3.2.2 give the two-phase influence curve and the augmented
+  TMLE that `estimators/two_phase.py` implements. Cited by roadmap item X7.
 - van der Laan (2008), [*Estimation Based on Case-Control Designs with Known Prevalence
   Probability*](https://doi.org/10.2202/1557-4679.1114), *International Journal of Biostatistics*
-  4(1), Article 17, DOI 10.2202/1557-4679.1114. Cited by roadmap item X7 for the case-control
-  weighting that `TMLE.jl` implements.
+  4(1), Article 17, DOI 10.2202/1557-4679.1114. Definition 1 gives the weights and the
+  Appendix the term of an estimated prevalence that `estimators/two_phase.py` implements, and
+  `TMLE.jl` implements the same weighting. Cited by roadmap item X7.
+- Rose & van der Laan (2008), [*Simple Optimal Weighting of Cases and Controls in Case-Control
+  Studies*](https://doi.org/10.2202/1557-4679.1115), *International Journal of Biostatistics* 4(1),
+  Article 19, DOI 10.2202/1557-4679.1115. Section 3.1 applies the case-control weights in every
+  fit, and Section 3.2.6 gives the variance over case sets. Cited by the case-control design of
+  `estimators/two_phase.py`.
+- Rose & van der Laan (2011), [*A Targeted Maximum Likelihood Estimator for Two-Stage
+  Designs*](https://doi.org/10.2202/1557-4679.1217), *International Journal of Biostatistics* 7(1),
+  Article 17, DOI 10.2202/1557-4679.1217. Section 3.2 gives the inverse-probability-weighted
+  TMLE for a general phase-one $V$, and Section 3.2.1 the efficient influence curve and the
+  iterated update of the sampling mechanism. Cited by the two-phase design of
+  `estimators/two_phase.py`.
 
 The [hard-stop review](technical-reference/hard-stop-review.md) read the sources below. Each entry
 gives the version whose locators the review used. A review entry supports a roadmap verdict and

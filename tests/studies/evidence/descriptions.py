@@ -12058,6 +12058,34 @@ for _time in ("1.12", "2.32"):
             "treatment"
         )
 
+#: ``continuous-survival-bootstrap-cross-fitted`` (X6 part (d)): the same bootstrap of the default,
+#: cross-fitted fit, reported with no verdict.  The names are those of
+#: ``tests/studies/continuous_survival_bootstrap_cross_fitted.py``.
+_BOOTSTRAP_CF_SLUG = "continuous-survival-bootstrap-cross-fitted"
+IMPLEMENTATIONS["cleverly-continuous-survival-bootstrap-cross-fitted"] = (
+    "`cleverly` ContinuousSurvivalTMLE in its default, cross-fitted, with n_bootstrap=500: the "
+    "percentile interval of 500 full refits on resamples of the units, every fold of a refit "
+    "drawn on its resample's distinct units, with the bootstrap standard error (the SD of the "
+    "refits)"
+)
+STUDY_SCENARIOS[(_BOOTSTRAP_CF_SLUG, "b2_cross_fitted")] = (
+    "the base continuous-time competing-risks law; the default Cox libraries and treatment "
+    "learner, cross-fitted on ten outer folds, n = 1,000, 500 bootstrap refits per fit"
+)
+for _time in ("0.46", "1.12", "2.32"):
+    for _arm, _words in _CONTINUOUS_ARMS.items():
+        for _cause in (1, 2):
+            STUDY_ESTIMANDS[
+                (_BOOTSTRAP_CF_SLUG, f"cif_regimen[{_arm}, cause{_cause} @ t={_time}]")
+            ] = f"risk of cause {_cause} by t = {_time} under {_words}"
+    for _cause in (1, 2):
+        STUDY_ESTIMANDS[
+            (_BOOTSTRAP_CF_SLUG, f"ate_regimen[treated vs control, cause{_cause} @ t={_time}]")
+        ] = (
+            f"difference in the risk of cause {_cause} by t = {_time} between treatment and no "
+            "treatment"
+        )
+
 #: ``continuous-survival-causes`` (X6 part (b)): the continuous-time TMLE in its shipped default
 #: on the base law with one cause and with three.  The names are those of
 #: ``tests/studies/continuous_survival_causes.py``, its law module and its properties module.
@@ -14002,6 +14030,225 @@ STUDY_CELLS.update(
 )
 
 
+#: ``two-phase-tmle`` and its reporting record at n = 1,000 (X7 study S1): the augmented
+#: two-phase TMLE on a shift family and a case-cohort family, with the sampling probability
+#: declared, fitted by the correct logistic model or fitted by a shallow booster, beside the
+#: reweighted and complete-case arms. Mirrored from ``tests/studies/two_phase_tmle.py`` and its
+#: law module; ``tests/unit/test_two_phase_tmle_design.py`` checks that every declared
+#: scenario, estimand, family and cell has an entry here.
+_TP_SLUGS = {"two-phase-tmle": 4_000, "two-phase-tmle-small": 1_000}
+_TP_FAMILIES = {
+    "shift": (
+        "the shift family: Hejazi et al. 2021's covariates, a normal dose and a logistic outcome, "
+        "cases oversampled to a phase-two share of 0.30, the dose recorded on phase two only"
+    ),
+    "case_cohort": (
+        "the case-cohort family: prevalence 0.15, every case sampled and controls sampled on W1 "
+        "at a mean rate of 0.25, a confounder and the treatment recorded on phase two only"
+    ),
+}
+_TP_TARGETS = {
+    "shift": ("ey_policy[+0.5]", "mean outcome with each dose raised by 0.5"),
+    "case_cohort": ("ate", "average treatment effect"),
+}
+_TP_ARMS = {
+    "augmented_declared": "the augmented two-phase TMLE, the sampling probability declared",
+    "augmented_parametric": (
+        "the augmented two-phase TMLE, the sampling probability fitted by the correct logistic "
+        "model"
+    ),
+    "augmented_booster": (
+        "the augmented two-phase TMLE, the sampling probability fitted by a shallow regularized "
+        "HistGradientBoostingClassifier"
+    ),
+    "reweighted_declared": (
+        "the reweighted TMLE on the phase-two rows at fixed weights 1/pi, the probability declared"
+    ),
+    "reweighted_parametric": (
+        "the reweighted TMLE at fixed weights from the correct logistic sampling fit"
+    ),
+    "reweighted_booster": "the reweighted TMLE at fixed weights from the booster's sampling fit",
+    "complete_case": "the unweighted TMLE on the phase-two rows alone",
+}
+_TP_BAND = "SE ratio and coverage intervals both inside their calibration bands"
+_TP_BELOW = "the SE-ratio interval must fall below the calibration band"
+IMPLEMENTATIONS["cleverly-two-phase-tmle"] = (
+    "`cleverly` TMLE with `TwoPhase` sampling: logistic outcome model, the known dose density "
+    "or a logistic treatment model, and a degree-2 least-squares phase-one regression"
+)
+for _tp_slug, _tp_n in _TP_SLUGS.items():
+    for _tp_family, _tp_family_words in _TP_FAMILIES.items():
+        STUDY_SCENARIOS[(_tp_slug, _tp_family)] = f"{_tp_family_words}, a cohort of n = {_tp_n:,}"
+        _tp_target, _tp_target_words = _TP_TARGETS[_tp_family]
+        for _tp_arm in ("augmented_declared", "augmented_parametric", "augmented_booster"):
+            STUDY_ESTIMANDS[(_tp_slug, f"{_tp_arm}: {_tp_target}")] = (
+                f"{_tp_target_words}; {_TP_ARMS[_tp_arm]}"
+            )
+        STUDY_ESTIMANDS[(_tp_slug, f"reweighted_declared: {_tp_target}")] = (
+            f"{_tp_target_words}; {_TP_ARMS['reweighted_declared']}"
+        )
+PROPERTIES["design_bias"] = (
+    "an arm that ignores or misreads the sampling design is biased for the full-data target: "
+    "its standardized-bias interval lies wholly outside the margin"
+)
+_tp_cells: dict[tuple[str, str], tuple[str, str]] = {}
+for _tp_family, _tp_family_words in _TP_FAMILIES.items():
+    _tp_target_words = _TP_TARGETS[_tp_family][1]
+    _tp_where = f"the {_tp_target_words} on the {_tp_family.replace('_', '-')} family, n = 4,000"
+    for _tp_arm in (
+        "augmented_declared",
+        "augmented_parametric",
+        "augmented_booster",
+        "reweighted_declared",
+    ):
+        _tp_stem = f"{_tp_arm}_{_tp_family}"
+        _tp_cells[("interval_calibration", f"{_tp_stem}__gated")] = (
+            f"{_tp_where}: {_TP_ARMS[_tp_arm]}",
+            _TP_BAND,
+        )
+        _tp_cells[("interval_calibration", f"{_tp_stem}__shrunken_se_control")] = (
+            f"{_tp_where}: {_TP_ARMS[_tp_arm]}, each SE multiplied by 0.70",
+            _TP_BELOW,
+        )
+        _tp_cells[("interval_calibration", f"{_tp_stem}__noise_control")] = (
+            f"{_tp_where}: {_TP_ARMS[_tp_arm]}, independent noise at the SD of the law's "
+            "influence curve added to each estimate",
+            _TP_BELOW,
+        )
+    _tp_cells[("design_bias", f"complete_case_{_tp_family}__control")] = (
+        f"{_tp_where}: {_TP_ARMS['complete_case']}, read against the full-data truth",
+        "must fail: the standardized-bias interval wholly outside the margin",
+    )
+_tp_cells[("interval_calibration", "reweighted_parametric_shift__inflated_se_control")] = (
+    "the mean outcome with each dose raised by 0.5 on the shift family, n = 4,000: "
+    f"{_TP_ARMS['reweighted_parametric']}, which omits the projection on the sampling scores "
+    "(exact SE ratio 1.528)",
+    "the SE-ratio interval must fall above the calibration band",
+)
+_tp_cells[("interval_calibration", "reweighted_parametric_case_cohort__reported")] = (
+    "the average treatment effect on the case-cohort family, n = 4,000: "
+    f"{_TP_ARMS['reweighted_parametric']} (exact SE ratio 1.018)",
+    "none. The row is reported",
+)
+_tp_cells[("design_bias", "reweighted_booster_shift__control")] = (
+    "the mean outcome with each dose raised by 0.5 on the shift family, n = 4,000: "
+    f"{_TP_ARMS['reweighted_booster']}, read against the full-data truth",
+    "must fail: the standardized-bias interval wholly outside the margin",
+)
+_tp_cells[("interval_calibration", "reweighted_booster_case_cohort__reported")] = (
+    "the average treatment effect on the case-cohort family, n = 4,000: "
+    f"{_TP_ARMS['reweighted_booster']}",
+    "none. The row is reported",
+)
+STUDY_CELLS.update(
+    {("two-phase-tmle", family, key): words for (family, key), words in _tp_cells.items()}
+)
+
+#: ``case-control-known-prevalence`` and its reporting record at 500 cases (X7 study S2): the
+#: case-control TMLE with a known prevalence in design I (independent case and control
+#: samples) and design II (controls matched to each case on a band of W1), beside the
+#: i.i.d.-row, unweighted and misweighted arms. Mirrored from
+#: ``tests/studies/case_control_known_prevalence.py`` and its law module;
+#: ``tests/unit/test_case_control_known_prevalence_design.py`` checks that every declared
+#: scenario, estimand, family and cell has an entry here.
+_CC_SLUGS = {"case-control-known-prevalence": 2_000, "case-control-known-prevalence-small": 500}
+_CC_DESIGNS = {
+    "design_i_j1": "design I: independent samples of cases and of one control per case",
+    "design_i_j3": "design I: independent samples of cases and of three controls per case",
+    "design_ii_j2": "design II: two controls matched to each case on M, a band of W1",
+}
+_CC_TARGETS = {
+    "ey1": "mean outcome under treatment",
+    "ey0": "mean outcome under no treatment",
+    "ate": "average treatment effect",
+    "rr": "risk ratio, on the log scale",
+}
+_CC_PRIMARY = {
+    "I": "the case-control TMLE at the known prevalence 0.10, the stratified variance",
+    "II": "the case-control TMLE at the known prevalence given M, the matched set as the unit",
+}
+_CC_POPULATION = (
+    "a logistic population with prevalence 0.10, a binary treatment, two covariates and M, a "
+    "three-level band of W1"
+)
+IMPLEMENTATIONS["cleverly-case-control"] = (
+    "`cleverly` TMLE with `CaseControl` sampling at a declared prevalence: logistic outcome and "
+    "treatment models on W1, W2 and the band's indicators"
+)
+for _cc_slug, _cc_n in _CC_SLUGS.items():
+    for _cc_design, _cc_design_words in _CC_DESIGNS.items():
+        STUDY_SCENARIOS[(_cc_slug, _cc_design)] = (
+            f"{_CC_POPULATION}; {_cc_design_words}, {_cc_n:,} cases"
+        )
+    for _cc_target, _cc_target_words in _CC_TARGETS.items():
+        STUDY_ESTIMANDS[(_cc_slug, f"case_control: {_cc_target}")] = (
+            f"{_cc_target_words}; the case-control TMLE at the known prevalence"
+        )
+_cc_cells: dict[tuple[str, str], tuple[str, str]] = {}
+for _cc_design, _cc_design_words in _CC_DESIGNS.items():
+    _cc_kind = "II" if _cc_design.startswith("design_ii") else "I"
+    for _cc_target, _cc_target_words in _CC_TARGETS.items():
+        _cc_where = f"the {_cc_target_words} in {_cc_design_words}, 2,000 cases"
+        _cc_stem = f"case_control_{_cc_design}_{_cc_target}"
+        _cc_cells[("interval_calibration", f"{_cc_stem}__gated")] = (
+            f"{_cc_where}: {_CC_PRIMARY[_cc_kind]}",
+            _TP_BAND,
+        )
+        _cc_cells[("interval_calibration", f"{_cc_stem}__shrunken_se_control")] = (
+            f"{_cc_where}: the primary fit, each SE multiplied by 0.70",
+            _TP_BELOW,
+        )
+        _cc_cells[("interval_calibration", f"{_cc_stem}__noise_control")] = (
+            f"{_cc_where}: the primary fit, one SD of the set curve of independent noise added "
+            "to each estimate",
+            _TP_BELOW,
+        )
+        if _cc_kind == "I":
+            _cc_iid = (
+                f"{_cc_where}: the same fit at the same weights held as fixed probability "
+                "weights, with the i.i.d.-row variance"
+            )
+            if _cc_target in ("ey1", "ey0"):
+                _cc_cells[
+                    (
+                        "interval_calibration",
+                        f"iid_rows_{_cc_design}_{_cc_target}__inflated_se_control",
+                    )
+                ] = (
+                    _cc_iid,
+                    "the SE-ratio interval must fall above the calibration band",
+                )
+            else:
+                _cc_cells[
+                    ("interval_calibration", f"iid_rows_{_cc_design}_{_cc_target}__reported")
+                ] = (
+                    _cc_iid,
+                    "none. The row is reported",
+                )
+            _cc_cells[("design_bias", f"unweighted_{_cc_design}_{_cc_target}__control")] = (
+                f"{_cc_where}: the unweighted TMLE, which ignores the design, read against the "
+                "population truth",
+                "must fail: the standardized-bias interval wholly outside the margin",
+            )
+        else:
+            _cc_cells[
+                ("interval_calibration", f"own_weights_iid_{_cc_design}_{_cc_target}__reported")
+            ] = (
+                f"{_cc_where}: the primary's fit at its own weights held as fixed probability "
+                "weights, reading the rows of a matched set as independent",
+                "none. The row is reported",
+            )
+            _cc_cells[("design_bias", f"design_i_weights_{_cc_design}_{_cc_target}__control")] = (
+                f"{_cc_where}: the matched sample weighted as a design-I sample, read against "
+                "the population truth",
+                "must fail: the standardized-bias interval wholly outside the margin",
+            )
+STUDY_CELLS.update(
+    {
+        ("case-control-known-prevalence", family, key): words
+        for (family, key), words in _cc_cells.items()
+    }
+)
 #: ``mediation-static`` (X5): the static interventional and natural mediation effects of
 #: ``MediationTMLE``, cross-fitted on ten folds at n = 2,000.  The laws, the wrong nuisance
 #: versions and the cells are those of ``tests/studies/mediation_static.py`` and
@@ -14784,6 +15031,269 @@ STUDY_CELLS.update(
             )
             for label in _MTE_ARMS
             for control, (tested, required) in _MTE_CONTROLS.items()
+        },
+    }
+)
+
+
+#: ``replicate-weight-tmle`` (X2 S1): survey replicate-weight variances of the point TMLE on a
+#: two-stage survey law.  The cells and arms are those of ``tests/studies/replicate_weight_tmle.py``,
+#: which this module cannot import.
+_RWT_SLUG = "replicate-weight-tmle"
+_RWT_LAW = (
+    "a two-stage survey law, PSUs of 20 rows sampled with probability rising in W1, a "
+    "continuous outcome and a binary treatment"
+)
+STUDY_SCENARIOS[(_RWT_SLUG, "a31_linearized_brr")] = (
+    f"{_RWT_LAW}, 31 strata of two PSUs; in-sample TMLE with a linear outcome regression per arm "
+    "and a logistic propensity, the linearized BRR variance on t with the design df"
+)
+PROPERTIES["replicate_variance"] = (
+    "the replicate-weight variance of the point TMLE, linearized (L) or refitted (R), gives a "
+    "calibrated interval on t with the design df"
+)
+_RWT_CELLS = {
+    "A15": "in sample with correctly specified GLMs, 15 strata of two PSUs",
+    "A31": "in sample with correctly specified GLMs, 31 strata of two PSUs",
+    "A63": "in sample with correctly specified GLMs, 63 strata of two PSUs",
+    "A31m": "in sample with an outcome regression that omits W1, 31 strata of two PSUs",
+    "B15": "five-fold cross-fitted with a fixed two-learner ensemble, 15 strata of two PSUs",
+    "B31": "five-fold cross-fitted with a fixed two-learner ensemble, 31 strata of two PSUs",
+    "B63": "five-fold cross-fitted with a fixed two-learner ensemble, 63 strata of two PSUs",
+    "S3": "five-fold cross-fitted with a fixed two-learner ensemble, 10 strata of three PSUs",
+    "U": "five-fold cross-fitted with a fixed two-learner ensemble, 31 PSUs without strata",
+    "P": (
+        "five-fold cross-fitted with a fixed two-learner ensemble, 31 strata of two PSUs, "
+        "post-stratified weights with every replicate recalibrated"
+    ),
+    "R0": (
+        "five-fold cross-fitted with a fixed two-learner ensemble, 31 strata of two PSUs, the "
+        "replicates declared without strata"
+    ),
+    "UW": "in sample with correctly specified GLMs, 31 strata of two PSUs, no weights",
+}
+_RWT_TYPES = {
+    "brr": "BRR",
+    "fay": "Fay (rho 0.5)",
+    "jkn": "JKn",
+    "jk1": "JK1",
+    "bootstrap": "the Rao-Wu bootstrap (200 replicates)",
+}
+_RWT_POSITIVE = (
+    "G0: the 99% bootstrap interval of the shown-draw SE ratio inside [0.93, 1.07]; G1: the "
+    "exact 99% lower end of all-draw coverage on t at least 0.90, a withheld refit a miss; G2: "
+    "the bias inside 0.25 empirical SD"
+)
+_RWT_CONTROLS = {
+    "iid_control": (
+        "the influence variance with no clustering, paired with (L) BRR",
+        "the 99% upper end of the paired SE ratio below 0.80",
+    ),
+    "cluster_ic_witness": (
+        "the PSU-clustered influence variance with no strata, paired with (L) BRR",
+        "the 99% lower end of the paired SE ratio at least 1.05",
+    ),
+    "fay_with_brr_constants": (
+        "the Fay replicates read with BRR's constants, paired with (L) Fay",
+        "the 99% upper end of the paired SE ratio below 0.80",
+    ),
+    "fay_with_one_minus_rho": (
+        "the Fay replicates scaled by 1/(r(1 - rho)), paired with (L) Fay",
+        "the 99% upper end of the paired SE ratio below 0.80",
+    ),
+    "jkn_with_jk1_constants": (
+        "the JKn replicates read with JK1's constants, paired with (L) JKn",
+        "the 99% lower end of the paired SE ratio above 1.20",
+    ),
+    "p_not_recalibrated": (
+        "the post-stratified BRR replicates without recalibration, paired with (L) BRR",
+        "the 99% lower end of the paired SE ratio above 1.20",
+    ),
+    "linearized_under_misspecification": (
+        "the linearized BRR variance under the misspecified outcome regression, paired with "
+        "(R) BRR, the refit-path witness",
+        "the 99% lower end of the paired SE ratio above 1.20",
+    ),
+    "unweighted_bias_control": (
+        "the unweighted fit of the weighted estimand",
+        "the 99% interval of the bias wholly beyond twice the bias margin, 0.5 empirical SD",
+    ),
+}
+
+
+def _rwt_cells() -> dict[tuple[str, str, str], tuple[str, str]]:
+    out: dict[tuple[str, str, str], tuple[str, str]] = {}
+    positives = {
+        "A15": ("linearized", "refit"),
+        "A31": ("linearized", "refit"),
+        "A63": ("linearized", "refit"),
+        "A31m": ("refit",),
+        "B15": ("linearized",),
+        "B31": ("linearized",),
+        "B63": ("linearized",),
+    }
+    for cell, routes in positives.items():
+        for route in routes:
+            kinds = ("brr", "fay", "jkn") + (("bootstrap",) if route == "linearized" else ())
+            for kind in kinds:
+                label = "(L)" if route == "linearized" else "(R)"
+                out[_RWT_SLUG, "replicate_variance", f"{cell}__{route}_{kind}"] = (
+                    f"{_RWT_CELLS[cell]}: {label} on {_RWT_TYPES[kind]}",
+                    _RWT_POSITIVE,
+                )
+    for cell, kinds in {
+        "S3": ("jkn", "bootstrap"),
+        "U": ("jk1", "bootstrap"),
+        "P": ("brr",),
+    }.items():
+        for kind in kinds:
+            out[_RWT_SLUG, "replicate_variance", f"{cell}__linearized_{kind}"] = (
+                f"{_RWT_CELLS[cell]}: (L) on {_RWT_TYPES[kind]}",
+                _RWT_POSITIVE,
+            )
+    for kind in ("brr", "jkn"):
+        out[_RWT_SLUG, "replicate_variance", f"R0__linearized_{kind}"] = (
+            f"{_RWT_CELLS['R0']}: (L) on {_RWT_TYPES[kind]}",
+            "none. The row is a diagnostic and states no verdict",
+        )
+    for cell in ("A31", "B31"):
+        for arm in (
+            "iid_control",
+            "cluster_ic_witness",
+            "fay_with_brr_constants",
+            "fay_with_one_minus_rho",
+            "jkn_with_jk1_constants",
+        ):
+            tested, required = _RWT_CONTROLS[arm]
+            out[_RWT_SLUG, "replicate_variance", f"{cell}__{arm}"] = (
+                f"{_RWT_CELLS[cell]}: {tested}",
+                required,
+            )
+    for cell, arm in (
+        ("P", "p_not_recalibrated"),
+        ("A31m", "linearized_under_misspecification"),
+        ("UW", "unweighted_bias_control"),
+    ):
+        tested, required = _RWT_CONTROLS[arm]
+        out[_RWT_SLUG, "replicate_variance", f"{cell}__{arm}"] = (
+            f"{_RWT_CELLS[cell]}: {tested}",
+            required,
+        )
+    return out
+
+
+STUDY_CELLS.update(_rwt_cells())
+
+
+#: ``learner-assessment-point`` (X130 Part A): the subsample ladder of ``refute`` and the
+#: training-size drift of ``diagnostics.learners()``, read on pipelines of known status.  The law,
+#: the pipelines and the cells are those of ``tests/studies/learner_assessment_point.py`` and
+#: ``tests/studies/_learner_assessment_laws.py``, which this module does not import.
+_LAP_SLUG = "learner-assessment-point"
+IMPLEMENTATIONS["cleverly-learner-assessment"] = (
+    "`cleverly` cross-fitted `TMLE` of pipeline P-ok (a degree-2 polynomial GLM and extremely "
+    "randomized trees in the outcome Super Learner, a pairwise-interaction logistic propensity), "
+    "the primary phase of the learner-assessment study: a sanity row on the law"
+)
+STUDY_SCENARIOS[(_LAP_SLUG, "L1")] = (
+    "law L1: four normal covariates and two fair coins, a nonlinear outcome with an effect that "
+    "varies with W1 and B2 and heteroscedastic noise, n = 1,000"
+)
+STUDY_ESTIMANDS[(_LAP_SLUG, "ate")] = "the average treatment effect, exactly 1.25 under L1"
+PROPERTIES.update(
+    {
+        "learner_ladder": (
+            "the subsample ladder of `refute` rejects on an in-sample pipeline whose SE falls "
+            "short of its spread, more often than on a pipeline known to work, and its reading "
+            "moves exactly with a rescaled SE"
+        ),
+        "learner_drift": (
+            "the training-size drift of `diagnostics.learners()` on pipelines of known status, "
+            "reported as a reading with no verdict"
+        ),
+        "learner_drift_tuning": (
+            "the drift check's Delta(1/2) agrees, data set by data set, with the study code's own "
+            "Delta(1/2) from refits on half the rows"
+        ),
+        "learner_slow_status": (
+            "the direct simulation of the slow pipeline P-slow at n = 1,000 and 4,000, reported "
+            "with no verdict"
+        ),
+    }
+)
+_LAP_REPORTED = "reported with no verdict"
+_LAP_PIPELINES = {
+    "P-ok": "P-ok, a cross-fitted TMLE known to work at n = 1,000",
+    "P-ins": "P-ins, an in-sample TMLE with a random-forest outcome, whose SE falls short",
+    "P-par": "P-par, a cross-fitted TMLE with the true outcome basis",
+    "P-mis": "P-mis, main-terms GLMs, biased",
+    "P-slow": "P-slow, a cross-fitted nearest-neighbour TMLE, consistent but slow",
+}
+STUDY_CELLS.update(
+    {
+        **{
+            (_LAP_SLUG, "learner_ladder", f"{pipeline}__{rung}"): (
+                f"{_LAP_PIPELINES[pipeline]}: the rejection rate of the subset test at the "
+                f"{fraction} rung (120 refits)",
+                _LAP_REPORTED,
+            )
+            for pipeline in ("P-ok", "P-ins", "P-par")
+            for rung, fraction in (("top", "0.7"), ("small", "0.2"))
+            if (pipeline, rung) != ("P-ins", "top")
+        },
+        (_LAP_SLUG, "learner_ladder", "P-ins__top"): (
+            f"{_LAP_PIPELINES['P-ins']}: the rejection rate of the subset test at the 0.7 rung "
+            "(120 refits)",
+            "rate at least 0.80, and its 95% Clopper-Pearson interval lies above P-ok's",
+        ),
+        (_LAP_SLUG, "learner_ladder", "P-ok__scaled_top"): (
+            f"{_LAP_PIPELINES['P-ok']}: the 0.7 rung's rho read again with the stored SE scaled "
+            "by 0.8",
+            "every rho moves by exactly 1.25 (relative tolerance 1e-9)",
+        ),
+        **{
+            (_LAP_SLUG, "learner_drift", f"{pipeline}__delta_half"): (
+                f"{_LAP_PIPELINES[pipeline]}: the drift check's Delta(1/2) in SE, and whether "
+                "its interval lies beyond 0.1",
+                _LAP_REPORTED,
+            )
+            for pipeline in ("P-slow", "P-ok", "P-mis")
+        },
+        **{
+            (_LAP_SLUG, "learner_drift", f"{pipeline}__base"): (
+                f"{_LAP_PIPELINES[pipeline]}: the base fit's ATE beside the drift reading",
+                _LAP_REPORTED,
+            )
+            for pipeline in ("P-slow", "P-ok")
+        },
+        (_LAP_SLUG, "learner_drift", "P-mis__blind_spot"): (
+            f"{_LAP_PIPELINES['P-mis']}: whether the drift record states that a model that "
+            "settles on the wrong answer does not drift",
+            _LAP_REPORTED,
+        ),
+        **{
+            (_LAP_SLUG, "learner_drift_tuning", f"{pipeline}__tool"): (
+                f"{_LAP_PIPELINES[pipeline]}: the drift check's Delta(1/2) on a tuning data set",
+                "the within-pipeline least-squares slope of the tool's Delta on the study code's "
+                "has a 95% HC1 interval above 0, and at most 10% of 200 within-pipeline "
+                "permutations pass the same rule",
+            )
+            for pipeline in ("P-slow", "P-ok")
+        },
+        **{
+            (_LAP_SLUG, "learner_drift_tuning", f"{pipeline}__study"): (
+                f"{_LAP_PIPELINES[pipeline]}: the study code's own Delta(1/2), the mean of 20 "
+                "half-share refits through the public fitting path",
+                _LAP_REPORTED,
+            )
+            for pipeline in ("P-slow", "P-ok")
+        },
+        **{
+            (_LAP_SLUG, "learner_slow_status", f"P-slow__n{n}"): (
+                f"{_LAP_PIPELINES['P-slow']}: its ATE and SE on 2,000 direct draws at n = {n:,}",
+                _LAP_REPORTED,
+            )
+            for n in (1000, 4000)
         },
     }
 )

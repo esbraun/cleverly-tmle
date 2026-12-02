@@ -322,3 +322,28 @@ def test_m11_stabilized_influence_curve_moves_the_standard_error_off_the_truth(
     assert mutated[""][name].std_error == pytest.approx(shipped[""][name].std_error, rel=1e-10)
     moved = abs(mutated["g"][name].std_error / shipped["g"][name].std_error - 1.0)
     assert moved > 1e-4
+
+
+def test_two_models_flagged_on_calibration_share_one_note() -> None:
+    """A cross-fitted fit with two miscalibrated models summarises its model checks.
+
+    The wrong h and b both raise a calibration finding, and a summary holds one note per code,
+    so the two findings join into one note that keeps both texts.
+    """
+    result = MediationTMLE(
+        functional="natural",
+        treated=1,
+        control=0,
+        cross_fit=True,
+        n_folds=5,
+        random_state=0,
+        g_bounds=1e-6,
+        **oracle_learners("hb"),
+    ).fit(_data("no_z"))
+    check = result.diagnostics.nuisance_models()
+    findings = [item for item in check._findings() if item.code == "calibration_finding"]
+    assert len(findings) == 2
+    notes = [item for item in check.summary().notes if item.code == "calibration_finding"]
+    assert len(notes) == 1
+    assert notes[0].text.count("Review the learner") == 2
+    result.validate().summary()

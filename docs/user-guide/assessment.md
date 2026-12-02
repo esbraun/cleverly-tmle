@@ -307,7 +307,9 @@ predictions (each row's prediction from a model trained without it), expressed a
 logarithm of chance over one minus chance), with a separate intercept for each fold, and reads its
 slope. A slope below 1 means the predictions are more extreme than the observed rates; a slope above
 1 means they are more moderate. The report tests the slope of each model that predicts a
-probability, and names the treatment model `propensity`. The [calibration-slope
+probability, and names the treatment model `propensity`. For a continuous outcome it also tests
+the outcome model, with an ordinary least-squares fit of the outcome on the predictions in place of
+the logistic one. The [calibration-slope
 rule](../technical-reference/validation-methods.md#calibration-slope-rule) gives the statistic and
 its standard error.
 
@@ -372,6 +374,9 @@ records it on the returned row.
 On a fit with a cap tuned from the data, `result.diagnostics.tuning()` reports the cap each fold
 chose and how close it sits to the edge cases the [policies guide](policies.md) names. Like
 `influence()`, it is a direct call outside `run_all()`.
+`result.diagnostics.learners(checks=...)` checks the prediction models through refits of the
+estimate. The combined report lists it as deferred, because its cost depends on the checks you
+choose ([choosing and checking learners](methods-learners.md#choosing-and-checking-learners)).
 
 ### More on the combined report
 

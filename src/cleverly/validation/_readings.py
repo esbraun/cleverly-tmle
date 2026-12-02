@@ -154,6 +154,9 @@ class SubsetReading:
         The reference standard deviation ``SE * sqrt((n/m - 1) n/(n-1))``.
     spread : float
         The sample standard deviation of the refits.
+    lower, upper : float
+        The 95% interval of ``rho`` given the data, from ``(R - 1) rho_hat^2 / rho^2 ~
+        chi^2_{R-1}``. ``nan`` where ``rho`` is.
     """
 
     rho: float
@@ -161,6 +164,8 @@ class SubsetReading:
     pvalue: float
     reference_sd: float
     spread: float
+    lower: float = float("nan")
+    upper: float = float("nan")
 
 
 def subset_reference_sd(std_error: float, n: int, m: int) -> float:
@@ -226,7 +231,11 @@ def subset_reading(values: Sequence[float], *, std_error: float, n: int, m: int)
     statistic = (r - 1) * rho**2
     low = stats.chi2.cdf(statistic, r - 1)
     pvalue = float(min(1.0, 2.0 * min(low, 1.0 - low)))
-    return SubsetReading(float(rho), float(statistic), pvalue, reference, spread)
+    lower = rho * float(np.sqrt((r - 1) / stats.chi2.ppf(0.975, r - 1)))
+    upper = rho * float(np.sqrt((r - 1) / stats.chi2.ppf(0.025, r - 1)))
+    return SubsetReading(
+        float(rho), float(statistic), pvalue, reference, spread, float(lower), float(upper)
+    )
 
 
 def paired_shift(

@@ -1,0 +1,180 @@
+{
+  "declaration": {
+    "agreement_bounds": [
+      0.002,
+      0.01
+    ],
+    "cells": [
+      "p1_parity",
+      "p2_correct",
+      "p3_hazard_wrong"
+    ],
+    "concrete_cells": {
+      "p1_parity": {
+        "censoring": [
+          "main"
+        ],
+        "folds": 2,
+        "hazards": [
+          "interaction"
+        ],
+        "treatment": [
+          "SL.glm"
+        ]
+      },
+      "p2_correct": {
+        "censoring": [
+          "treatment",
+          "main",
+          "interaction"
+        ],
+        "folds": 10,
+        "hazards": [
+          "treatment",
+          "main",
+          "interaction"
+        ],
+        "treatment": [
+          "SL.glm",
+          "SL.glmnet"
+        ]
+      },
+      "p3_hazard_wrong": {
+        "censoring": [
+          "main"
+        ],
+        "folds": 2,
+        "hazards": [
+          "treatment"
+        ],
+        "treatment": [
+          "SL.glm"
+        ]
+      }
+    },
+    "declared_target": "cif_regimen[treated, cause1 @ t=1.12]",
+    "estimands": [
+      "cif_regimen[treated, cause1 @ t=0.46]",
+      "cif_regimen[treated, cause1 @ t=1.12]",
+      "cif_regimen[treated, cause1 @ t=2.32]",
+      "cif_regimen[treated, cause2 @ t=0.46]",
+      "cif_regimen[treated, cause2 @ t=1.12]",
+      "cif_regimen[treated, cause2 @ t=2.32]",
+      "cif_regimen[control, cause1 @ t=0.46]",
+      "cif_regimen[control, cause1 @ t=1.12]",
+      "cif_regimen[control, cause1 @ t=2.32]",
+      "cif_regimen[control, cause2 @ t=0.46]",
+      "cif_regimen[control, cause2 @ t=1.12]",
+      "cif_regimen[control, cause2 @ t=2.32]",
+      "ate_regimen[treated vs control, cause1 @ t=0.46]",
+      "ate_regimen[treated vs control, cause1 @ t=1.12]",
+      "ate_regimen[treated vs control, cause1 @ t=2.32]",
+      "ate_regimen[treated vs control, cause2 @ t=0.46]",
+      "ate_regimen[treated vs control, cause2 @ t=1.12]",
+      "ate_regimen[treated vs control, cause2 @ t=2.32]"
+    ],
+    "fits": {
+      "p1_parity": [
+        [
+          "cleverly-factual",
+          "parity"
+        ]
+      ],
+      "p2_correct": [
+        [
+          "cleverly",
+          "default"
+        ]
+      ],
+      "p3_hazard_wrong": [
+        [
+          "cleverly",
+          "hazard_wrong"
+        ],
+        [
+          "cleverly-factual",
+          "hazard_wrong_factual"
+        ]
+      ]
+    },
+    "formulas": {
+      "interaction": "Z * (X1 + X2 + X3 + X4)",
+      "main": "Z + X1 + X2 + X3 + X4",
+      "treatment": "Z"
+    },
+    "initial_tolerance": 1e-05,
+    "margin": 0.2,
+    "minimum_paired": 450,
+    "n": 1000,
+    "phase": "concrete",
+    "reference": {
+      "image": "cleverly-concrete:1.0.5",
+      "implementation": "concrete",
+      "nearest_commits": [
+        "94a86a4",
+        "ef91f89"
+      ],
+      "tarball_sha256": "4b7a67357bb0852d70322180f7be9e79a11c99321f73c01f34e720d8661c1416",
+      "tarball_url": "https://cran.r-project.org/src/contrib/Archive/concrete/concrete_1.0.5.tar.gz",
+      "version": "1.0.5"
+    },
+    "replicates": 500,
+    "study": "continuous-time-survival"
+  },
+  "generated_with": {
+    "reference": {
+      "image": "cleverly-concrete:1.0.5",
+      "image_content": "content:3139243e7153324bf928fa16c6acb72b21018050503aed46442c833d1e625136",
+      "implementation": "concrete",
+      "nearest_commits": [
+        "94a86a4",
+        "ef91f89"
+      ],
+      "r_cores": 8,
+      "tarball_sha256": "4b7a67357bb0852d70322180f7be9e79a11c99321f73c01f34e720d8661c1416",
+      "tarball_url": "https://cran.r-project.org/src/contrib/Archive/concrete/concrete_1.0.5.tar.gz",
+      "version": "1.0.5",
+      "versions": [
+        "concrete 1.0.5",
+        "survival 3.8.3",
+        "SuperLearner 2.0.40",
+        "glmnet 4.1.10",
+        "data.table 1.18.2.1",
+        "R version 4.5.2 (2025-10-31)"
+      ]
+    },
+    "subject": {
+      "cleverly_commit": "9e9f99b9dc77bc2cfc7be3091d7c445a54139513",
+      "cleverly_version": "0.2.9",
+      "cleverly_worktree_clean": true,
+      "dependency_lock_sha256": "67f4c0650207f8534e5618bc232167044f36dd52bbc87de51d70575a2ffed819",
+      "implementation": "cleverly",
+      "joblib": "1.6.0",
+      "numpy": "2.5.5",
+      "pandas": "3.1.2",
+      "python": "3.13.18",
+      "scikit_learn": "1.9.1",
+      "scipy": "1.18.1"
+    }
+  },
+  "reference_sha256": {
+    "tests/canonical/concrete/Dockerfile": "902de8dc1279bed8bbb3c843eed09edca7e8a434235240450be7640daf0e09bf",
+    "tests/canonical/continuous_survival_concrete/run_concrete.R": "7aad62a67d38f85a027fcb95f35662c21464519e1a70e3f47f86ff4251490f35",
+    "tests/canonical/study_harness.R": "ef78795459f0d41a7e112435bee900b1a982b39044a6d44b66be0fb599664b51"
+  },
+  "sha256": {
+    "agreement.csv": "b413078e168add284191ba4a735b36b47fc0f9eb306ba07824b8a1e84a1b3f25",
+    "failures.csv": "f7615cc63423d37b131a8fa182e33e757888cd9d3a128b0a7d7e031be35b71fc",
+    "paired.csv": "590cd012e2078cddabf3b1c611af69f7ebeb756722a11e9a0e0146ac5c9ae673",
+    "parity.csv": "dee018fe3398c0d386294327d6a0b746712365d35f3b96b1d8dcefa7857c8036",
+    "performance.csv": "25a571acd267022a8155c8ba98629dcb8c2a5cd7eb4345ff074506b72b74a517",
+    "replicates.parquet": "9ece5a9933cdcf17d87d0493fb843f7921aa56640e25d622046bdf5866f44917",
+    "verdicts.csv": "b2e27e602c39b2befbaf8b78734aa54fe62b071dbe1d65530a9a9ae2585d5797"
+  },
+  "study_module_sha256": {
+    "tests/canonical/continuous_survival_concrete/run_phase.py": "01623f015dbb4f5d42eb4cce53aea172fd95d41b9d61afecce3f1a708d4e9e08",
+    "tests/studies/continuous_survival.py": "39f6796abfa5eff11dc4604ffebe74c82b6b6f9770d6f8f677879fe2fe299a6e",
+    "tests/studies/continuous_survival_concrete.py": "c3270ccd46709f4136f57e5725db4955ec1007f679e19a0863a35419022294c3",
+    "tests/studies/continuous_survival_law.py": "7d62d21e1e9dad2106e87ea08889df501d922ed65e1a2885b2973cadb71f4418"
+  }
+}

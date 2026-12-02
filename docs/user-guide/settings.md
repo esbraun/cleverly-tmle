@@ -48,6 +48,8 @@ plus two dose candidates when it classifies a continuous dose's density ratio
 | `mediated_intermediate_learner` | `mediated_intermediate_learner` | `None` | mediation | the model of the mediator-outcome confounder given the treatment, the mediators and the covariates. `None` uses the intermediate learner |
 | `censoring_learner` | `censoring_learner` | `None` | over time | the model of who stays in follow-up |
 | `competing_learner` | `competing_learner` | `None` | over time | the model of the competing event that `eliminate=` prevents. `None` uses the censoring learner |
+| `sampling_learner` | `sampling_learner` | `None` | point | the model of who entered the measured subsample of a two-phase cohort, from the columns recorded on everyone, fitted when no `sampling_probability=` is declared ([two-phase and case-control samples](data-design.md#two-phase-and-case-control-samples)) |
+| `phase_one_learner` | `phase_one_learner` | `None` | point | the model that predicts each unit's contribution to the estimate from the columns recorded on everyone, in a two-phase cohort |
 | `density_bins` | `density_bins` | `None` | point, over time, dose curve | the number of core bins of a continuous-dose density. `None` grows with the sample |
 | `ratio` | `ratio` | `None` | point, over time | how a dose policy's density ratio is estimated: `"density"` or `"classifier"`. `None` chooses per fit |
 | `screen_treatment` | `screen_treatment` | `False` | point | keep in the treatment model only the covariates that predict the outcome with the treatment held fixed |
@@ -112,6 +114,7 @@ bias left, toward zero.
 | `isotonic` | `isotonic` | `False` | over time | keep the risk curve and its band from going down over time |
 | `ratio_trim` | `ratio_trim` | `None` | over time | trim per-time density ratios at this quantile. A trim that moves a ratio removes the interval |
 | `node_bounds` | `node_bounds` | `None` | over time | a declared outcome range at chosen times |
+| `sampling_bounds` | `sampling_bounds` | `None` | point | the smallest fitted or adjusted chance of entering the measured subsample of a two-phase cohort. `None` uses 5/(√n log n) at the cohort size |
 | `norm` | `norm` | `None` | exact times | how the correction weighs the estimates at the different times when it chooses its direction: by their covariance (`None`), their variances alone, or equally |
 
 [Targeting and bounds](methods-learners.md) describes the main choices, and
@@ -133,6 +136,7 @@ states their contracts.
 | `bootstrap_interval` | `bootstrap_interval` | `'percentile'` | over time, exact times | the bootstrap interval: percentiles of the replicates, or bias-corrected and accelerated (`"bca"`) |
 | `variance` | `variance` | `None` | over time, exact times | the variance behind the intervals; `None` is the fit's own. [How every method reports uncertainty](../technical-reference/inference.md) lists the choices |
 | `cluster_variance` | `cluster_variance` | `'influence_curve'` | point, over time | the variance of a clustered fit: from each row's contribution, or refit once per left-out cluster (`"jackknife"`). Longitudinal TMLE takes `"jackknife"`, and point TMLE takes it when cross-fitted, without `cv_evaluation=True`, on at least 10 clusters; any other point fit refuses it |
+| `replicate_variance` | `replicate_variance` | `'linearized'` | point | the variance of a fit on a replicate-weight design (`replicates=`): the replicate columns applied to each row's contribution, or one refit per replicate column (`"refit"`, in-sample TMLE with GLM learners and at least 15 design degrees of freedom). [Replicate-weight designs](data-design.md#replicate-weight-designs) says when to choose each |
 
 With `simultaneous=None` a fit with several estimates adds the band. Over time, where they fit only
 an event outcome, DR-TMLE reports an interval for each estimate and no band, and collaborative TMLE

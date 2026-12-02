@@ -93,6 +93,20 @@ of omitting the weights on identical selected samples. The separate
 the weights through both regressions. Its learner-only control moves the untargeted plug-in to the
 selected target, while a correct treatment mechanism repairs the targeted estimate.
 
+Two-phase and case-control samples are estimator variants over the same targets too
+([two-phase and case-control samples](point-treatment-tmle.md#two-phase-and-case-control-samples)).
+Their instruments are not rows of the table, because the design changes the observed-data curve
+and not the target. `tests/unit/test_two_phase.py` checks the augmented two-phase curve against a
+Gateaux derivative on an exact law. A mutated augmentation, and under user weights a $G$ that
+regresses the curve divided by the whole pass weight, are controls that must fail. It also checks that every sampling and targeting equation is
+solved, and that a constant probability with an empty $V$ reduces to the complete-case fit and an
+all-certain cohort to the ordinary fit. `tests/unit/test_case_control.py` checks the design weights,
+the stratified variance in expectation, and the prevalence term against a Monte Carlo over the
+prevalence, with an uncentred direction and a dropped $a_0$ as controls. The gated
+[two-phase study](method-evidence/two-phase-tmle.md) and
+[case-control study](method-evidence/case-control-known-prevalence.md) pass every primary row and
+property cell, and back the support rows `T-two-phase-tmle` and `T-case-control`.
+
 The registered [ordinary weighted longitudinal
 study](method-evidence/ordinary-weighted-end-of-study-longitudinal-tmle.md) and [cross-fitted
 weighted longitudinal
@@ -102,6 +116,17 @@ Both use exact-size selected samples and fixed inverse-selection weights. Their 
 property laws include separate controls for omitting weights from the full estimator and from the
 nuisance learners alone. These are reporting rows: their committed red cells remain limitations,
 not hidden successes.
+
+Survey replicate weights change only the variance of a point-treatment fit, not its target. The
+gated [replicate-weight study](method-evidence/replicate-weight-tmle.md) measures the arm means
+and the ATE under BRR, Fay, JKn, JK1 and bootstrap replicate weights, by the linearized and the
+refit routes, in sample and cross-fitted, at 15, 31 and 63 design degrees of freedom, with no
+comparator. Its controls are an IID variance that ignores the design, Fay and JKn variances with
+the wrong constants, replicate weights not recalibrated, the linearized variance where a
+misspecified model needs the refit, and an unweighted fit that must be biased.
+`tests/unit/test_replicate_weights.py` holds the exact
+replicate-variance identities and refusals, and [replicate weights](replicate-weights.md#validation)
+states which compositions the study supports.
 
 ## Estimator variants over registered targets
 

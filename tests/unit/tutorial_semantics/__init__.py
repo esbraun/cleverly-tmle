@@ -222,13 +222,17 @@ def notebook_code(path: Path) -> list[tuple[str, str]]:
 
 #: A call to any of these names, as a function or as a method, makes a cell a refit cell.  Each
 #: one refits the estimator once per replicate, grid point, dropped covariate, or split seed
-#: (``stability``, the conditional effect curve's refits under other cross-fitting splits).
-REFIT_CALLS = frozenset({"benchmark", "refute", "simulated_confounding", "stability"})
+#: (``stability``, the conditional effect curve's refits under other cross-fitting splits;
+#: ``CoverageStudy``, one fit per simulated data set).
+REFIT_CALLS = frozenset(
+    {"CoverageStudy", "benchmark", "refute", "simulated_confounding", "stability"}
+)
 
 #: A call that passes any of these keywords, to any function or method, makes a cell a refit cell.
 #: ``n_bootstrap=`` refits the estimator once per bootstrap resample, whether it reaches
-#: ``estimate`` directly or through ``Inference``.
-REFIT_KEYWORDS = frozenset({"n_bootstrap"})
+#: ``estimate`` directly or through ``Inference``.  ``checks=`` names the checks of
+#: ``diagnostics.learners()``, which refit the estimator for every check but the calibration.
+REFIT_KEYWORDS = frozenset({"checks", "n_bootstrap"})
 
 
 def _called(tree: ast.AST) -> set[str]:

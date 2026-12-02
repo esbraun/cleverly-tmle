@@ -28,8 +28,11 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Final, Literal
 
+import numpy as np
+
 from ._inference_status import (
     FEW_CLUSTER_THRESHOLD,
+    REPLICATE_DF_FLOOR,
     STATUS_RECORDS,
     cluster_interval_floor,
     longitudinal_floor_family,
@@ -358,16 +361,19 @@ class SupportKey:
         The treatment kind and arm count, or ``vector`` for a vector with a dose. A
         longitudinal key holds the level count of each node, led by ``held`` when one baseline
         treatment is held over every node.
-    weighting : {"none", "fixed", "estimated"}
+    weighting : {"none", "fixed", "estimated", "two_phase", "case_control"}
         How the observation weights are read.
     splitting : tuple of str
         ``in_sample``, ``stacked``, ``fold_evaluated``, ``fold_targeted``,
         ``fold_targeted_evaluated`` or ``cross_fitted``, followed by ``repeated`` (``repeats`` above
         1) and ``supplied_plan`` where they apply.
-    dependence : {"iid", "clustered", "t", "below_floor"}
+    dependence : {"iid", "clustered", "t", "below_floor", "replicate", "replicate_below_floor"}
         ``clustered`` from 40 clusters with positive weight mass, ``t`` from the interval floor
         to 39, ``below_floor`` under the floor. The floor is the fit's floor family's
-        (:func:`interval_floor`).
+        (:func:`interval_floor`). A fit on a replicate-weight design reads ``replicate`` when
+        its smallest design df (:func:`replicate_design_df`) is at least
+        :data:`~cleverly._inference_status.REPLICATE_DF_FLOOR`, and ``replicate_below_floor``
+        otherwise.
     qualifiers : frozenset of str
         ``strata``, ``known_mechanism``, ``tilted_mechanism`` (a declaration read in the
         weighted sample, ``mechanism_law="sample"``, which the fit estimates as a tilt) and, on a
@@ -568,8 +574,125 @@ def _dependence(clusters: int | None, floor: int) -> str:
 
 
 def _with_dependence(key: SupportKey, data: Any) -> SupportKey:
-    """``key`` with its dependence tier, read against the floor of its floor family."""
+    """``key`` with its dependence tier, read against the floor of its floor family.
+
+    A replicate fit reads ``"replicate"`` when the smallest design df over the whole design and
+    each declared baseline stratum is at least
+    :data:`~cleverly._inference_status.REPLICATE_DF_FLOOR`, and ``"replicate_below_floor"``
+    otherwise. Those are the rows the point estimates read before the fit; an estimate on a
+    smaller df of its own reads below the floor at :func:`support_for`
+    (:func:`replicate_below_floor`, X2).
+    """
+    if getattr(data, "replicates", None) is not None:
+        tier = (
+            "replicate"
+            if replicate_design_df(data) >= REPLICATE_DF_FLOOR
+            else "replicate_below_floor"
+        )
+        return replace(key, dependence=tier)
     return replace(key, dependence=_dependence(_positive_mass_clusters(data), interval_floor(key)))
+
+
+def replicate_below_floor(key: SupportKey, reference_df: float | None) -> bool:
+    """Whether one estimate of a replicate fit reads below :data:`REPLICATE_DF_FLOOR`.
+
+    The fit's key reads the design and each declared baseline stratum before the fit. An
+    estimate whose curve is zero on whole PSUs outside any declared stratum, such as an
+    indicator projection over a few PSUs, has a smaller design df of its own, and its
+    ``reference_df`` reads it (X2, plan 3.4).
+
+    Parameters
+    ----------
+    key : SupportKey
+        The fit's key.
+    reference_df : float or None
+        The estimate's t-reference df, or ``None`` when it shows no interval.
+
+    Returns
+    -------
+    bool
+        ``True`` when the key reads ``"replicate_below_floor"``, or reads ``"replicate"`` and
+        the estimate's own df is below the floor.
+    """
+    if key.dependence == "replicate_below_floor":
+        return True
+    return (
+        key.dependence == "replicate"
+        and reference_df is not None
+        and reference_df < REPLICATE_DF_FLOOR
+    )
+
+
+def replicate_design_df(data: Any) -> float:
+    """The smallest design df of a replicate fit: over the design and each baseline stratum.
+
+    Parameters
+    ----------
+    data : CausalData
+        Data with ``replicates``.
+
+    Returns
+    -------
+    float
+        The smallest :func:`~cleverly.inference.replicate.estimate_df`.
+    """
+    from .inference.replicate import estimate_df
+
+    rw = data.replicates
+    values = [estimate_df(rw)]
+    strata = getattr(data, "strata", None)
+    if strata is not None:
+        values.extend(estimate_df(rw, (strata == code).astype(float)) for code in np.unique(strata))
+    return float(min(values))
+
+
+#: The replicate types whose designs are stratified, so folds drawn without ``strata=`` do not
+#: meet Karim's (C2) balance.
+_STRATIFIED_REPLICATE_TYPES: Final = frozenset({"BRR", "Fay", "JKn", "bootstrap"})
+
+
+def unbalanced_psu_folds(estimator: Any, data: Any) -> bool:
+    """Whether a cross-fitted replicate fit's folds miss Karim's (C2) balance within strata.
+
+    Two cases: no design ``strata=`` on a stratified type, or a declared split plan with
+    more folds than the smallest stratum's PSU groups, or with a stratum whose groups some
+    repeat of the plan does not spread evenly over the folds. A generated split under
+    ``strata=`` is drawn balanced (:func:`~cleverly.learners.crossfit.psu_balanced_folds`) and
+    takes no qualifier.
+
+    Parameters
+    ----------
+    estimator : TMLE
+        The estimator.
+    data : CausalData
+        The prepared data.
+
+    Returns
+    -------
+    bool
+        ``True`` in either case.
+    """
+    rw = getattr(data, "replicates", None)
+    if rw is None or not getattr(estimator, "cross_fit", False):
+        return False
+    if rw.strata is None:
+        return rw.type in _STRATIFIED_REPLICATE_TYPES
+    plan = getattr(estimator, "split_plan", None)
+    if plan is None:
+        return False
+    groups = np.asarray(data.cluster)
+    live = np.asarray(rw.positive)
+    folds = int(plan.n_folds)
+    for h in np.unique(rw.strata):
+        members = np.unique(groups[live & (rw.strata == h)])
+        if members.size < folds:
+            return True
+        rows = np.array([np.flatnonzero(groups == g)[0] for g in members])
+        for drawn in plan.assignments:
+            counts = np.bincount(np.asarray(drawn)[rows], minlength=folds)
+            if int(counts.max() - counts.min()) > 1:
+                return True
+    return False
 
 
 def _positive_mass_clusters(data: Any) -> int | None:
@@ -583,7 +706,14 @@ def _positive_mass_clusters(data: Any) -> int | None:
 
 
 def _weighting(data: Any) -> str:
-    """``"estimated"``, ``"fixed"`` or ``"none"``, as the data declares its weights."""
+    """``"estimated"``, ``"fixed"`` or ``"none"``, as the data declares its weights.
+
+    A sampling design reads its own value, ``"two_phase"`` or ``"case_control"``.
+    """
+    if getattr(data, "two_phase", None) is not None:
+        return "two_phase"
+    if getattr(data, "case_control", None) is not None:
+        return "case_control"
     if not data.is_weighted:
         return "none"
     return "estimated" if data.weight_spec.estimated else "fixed"
@@ -915,6 +1045,13 @@ SOFT_QUALIFIERS: Final[frozenset[str]] = frozenset(
     {ADAPTIVE_NUISANCE, IN_SAMPLE_ADAPTIVE, UNMEASURED_TRUNCATION}
 )
 
+#: The reason a replicate fit or estimate below :data:`REPLICATE_DF_FLOOR` reads experimental (X2).
+REPLICATE_BELOW_FLOOR_REASON: Final[str] = (
+    f"This estimate reads fewer than {REPLICATE_DF_FLOOR} design degrees of freedom, on the "
+    "design, on a declared baseline stratum or on the PSUs its own curve reads, below the "
+    "smallest df the registered replicate-weight-tmle study measured."
+)
+
 #: What a ``supported`` interval still assumes (X129, 3.2): the row covers the configuration,
 #: and the analyst brings the learners, so the rate condition on their fits is theirs to check.
 RATE_CONDITION_SENTENCE: Final[str] = (
@@ -1096,7 +1233,9 @@ def _point_nuisance_learners(estimator: Any, data: Any) -> list[Any]:
         missingness = getattr(estimator, "missingness_learner", None)
         used.append(treatment if missingness is None else missingness)
     if getattr(data, "has_intermediate", False):
-        used.append(getattr(estimator, "intermediate_learner", None))
+        # The intermediate's mechanism falls back to the treatment learner, as the fit does.
+        intermediate = getattr(estimator, "intermediate_learner", None)
+        used.append(treatment if intermediate is None else intermediate)
     return used
 
 
@@ -1520,6 +1659,9 @@ def point_key(
         # times a weighted classification, a construction of its own, so only a row of a study
         # of that route covers it, and its rows never cover an ordinary weighted fit.
         qualifiers.add("tilted_mechanism")
+    if unbalanced_psu_folds(estimator, data):
+        # Karim's (C2) balance is not met as stated, so no replicate row covers the fit (X2).
+        qualifiers.add("unbalanced_psu_folds")
     if getattr(estimator, "learned_rule", None) is not None and _unequal_clusters(data):
         # Unequal sizes that depend on the outcome put a ratio bias in the fold-evaluated point,
         # so a learned-rule row never covers unequal sizes unless it declares them. Only the
@@ -1563,6 +1705,11 @@ def point_key(
         # The delete-one-cluster jackknife is another variance of the interval (X54 (c)). No
         # registered row lists it, so the fit reads experimental until its study registers.
         options["cluster_variance"] = "jackknife"
+    if getattr(data, "replicates", None) is not None:
+        # A replicate design replaces the variance of every estimate (X2): its type and route
+        # are what a replicate row measured.
+        options["replicate_type"] = data.replicates.type
+        options["replicate_variance"] = getattr(estimator, "replicate_variance", "linearized")
     if method == "drtmle":
         for name in ("guard", "reduction", "update_order", "randomized"):
             options[name] = getattr(estimator, name)
@@ -1628,6 +1775,19 @@ def point_key(
             # A fitted policy is a fold-average parameter (X75 part (e)), so a row of
             # declared policies never covers it.
             options["fitted_policy"] = True
+
+    two_phase = getattr(data, "two_phase", None)
+    if two_phase is not None:
+        # A declared sampling probability is known; a fitted one adds the sampling model's
+        # score to the curve. That is a different influence curve, not a learner's class, so
+        # a row of one route never covers the other. No key reads the sampling or phase-one
+        # learner (X129: no row certifies a nuisance learner).
+        options["sampling"] = two_phase.route
+    case_control = getattr(data, "case_control", None)
+    if case_control is not None:
+        # A prevalence declared with a standard error adds its term to the curve, which no
+        # case-control cell measured, so a row of an exact prevalence never covers it.
+        options["prevalence"] = "estimated" if case_control.prevalence_se > 0.0 else "declared"
 
     key = SupportKey(
         kind="point",
@@ -2255,7 +2415,7 @@ def _sentence(text: str) -> str:
 def support_for(
     classification: Classification | None,
     status: str,
-    reference_df: int | None = None,
+    reference_df: float | None = None,
     kind: Kind | None = None,
     *,
     policy: bool = False,
@@ -2277,7 +2437,7 @@ def support_for(
         fit, which keeps :data:`UNCLASSIFIED`.
     status : str
         The final inference status of the estimate.
-    reference_df : int or None, default None
+    reference_df : float or None, default None
         The degrees of freedom of the estimate's t reference, or ``None`` for the normal
         reference.
     kind : str or None, default None
@@ -2344,6 +2504,8 @@ def support_for(
         reasons.append(_sentence(condition.condition))
         if condition.roadmap is not None:
             evidence.append(condition.roadmap)
+    if replicate_below_floor(classification.key, reference_df):
+        reasons.append(REPLICATE_BELOW_FLOOR_REASON)
     if record is not None and record.interval == "shown":
         applied = {status}
         if classification.key.dependence == "below_floor":

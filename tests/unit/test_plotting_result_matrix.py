@@ -423,10 +423,17 @@ FAMILIES: dict[str, Callable[[], Any]] = {
     # The known-score ATT and ATC on a declared mechanism (X35): the same result class, whose
     # ATT and ATC carry a different plug-in and influence curve.
     "point_tmle_known_score": sweep.fit_known_score,
+    # The sampling designs (X7): a cohort with a phase-two subsample, and a case-control sample.
+    "point_tmle_two_phase": sweep.fit_tmle_two_phase,
+    "point_tmle_case_control": sweep.fit_tmle_case_control,
     # X54 part (h): a t-tier clustered fit with an adaptive outcome learner, whose key carries
     # adaptive_nuisance. The qualifier moves the support label alone, so every plot of a point
     # fit draws or refuses as it does without it.
     "point_tmle_adaptive_nuisance": sweep.fit_clustered_adaptive,
+    # X2: a replicate-weight design, under the linearized and the refitted replicate variance.
+    # The interval plots read the replicate interval; the nuisance plots are unchanged.
+    "point_tmle_replicate": sweep.fit_replicate_brr,
+    "point_tmle_replicate_refit": sweep.fit_replicate_brr_refit,
     # The same qualifier on a cross-fitted clustered LTMLE at 20 clusters (row G07).
     "ltmle_adaptive_nuisance": sweep.fit_clustered_ltmle_adaptive,
     "ltmle_repeats": _ltmle_repeats,
@@ -598,6 +605,22 @@ _MTP_EXPECTED: dict[str, dict[str, str]] = {
     },
 }
 
+#: The plots of a two-phase or case-control fit (X7), which the two design families share.
+#: Both sweep fits pass explicit single-fit learners in every slot, the design learners
+#: included, so no nuisance model holds learner risks.
+_DESIGN_EXPECTED: dict[str, str] = {
+    "forest": "draws",
+    "curve": "draws",
+    "influence": "draws",
+    "overlap": "draws",
+    "weights": "CapabilityError: weights() draws the cumulative inverse-probability",
+    "balance": "draws",
+    "learners": "ValueError: no nuisance model here was",
+    "calibration": "draws",
+    "repeats": "ValueError: this fit has one cross-fitting",
+    "bootstrap": "ValueError: this fit holds no bootstrap",
+}
+
 #: The X75 kinds: a point fit reads as the shift shape, and its response or intermediate
 #: classifier has a calibration plot; a panel fit's linear learners report no probability, and
 #: the repeated fit has a repeats plot.
@@ -620,9 +643,25 @@ _TUNED_EXPECTED: dict[str, dict[str, str]] = {
     "ltmle_tuned_repeats": {**_TUNED_PANEL, "repeats": "draws"},
 }
 
+#: The outcomes of an ordinary point TMLE fit, shared by the families that plot as one.
+_POINT_OUTCOMES: dict[str, str] = {
+    "forest": "draws",
+    "curve": "draws",
+    "influence": "draws",
+    "overlap": "draws",
+    "weights": "CapabilityError: weights() draws the cumulative inverse-probability",
+    "balance": "draws",
+    "learners": "ValueError: no nuisance model here was",
+    "calibration": "draws",
+    "repeats": "ValueError: this fit has one cross-fitting",
+    "bootstrap": "ValueError: this fit holds no bootstrap",
+}
+
 #: The pinned outcome of each plot on each family: "draws", the roadmap id a refusal
 #: names, or the refusal's class and first five words.
 EXPECTED: dict[str, dict[str, str]] = {
+    "point_tmle_two_phase": _DESIGN_EXPECTED,
+    "point_tmle_case_control": _DESIGN_EXPECTED,
     "point_tmle_floor_mixed": {
         "forest": "draws",
         "curve": "draws",
@@ -635,6 +674,10 @@ EXPECTED: dict[str, dict[str, str]] = {
         "repeats": "ValueError: this fit has one cross-fitting",
         "bootstrap": "ValueError: this fit holds no bootstrap",
     },
+    # X2: forest and curve draw the replicate interval; every other plot reads the nuisance
+    # fits or the full-sample weights, so both routes draw or refuse as an ordinary point fit.
+    "point_tmle_replicate": _POINT_OUTCOMES,
+    "point_tmle_replicate_refit": _POINT_OUTCOMES,
     "ltmle_floor_mixed": {
         "forest": "draws",
         "curve": "CapabilityError: this fit has one end-of-study",

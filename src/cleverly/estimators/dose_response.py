@@ -68,6 +68,7 @@ from ._nuisance import (
     fit_nuisances,
     plan_nuisances,
 )
+from .two_phase import refuse_design_estimator
 
 __all__ = [
     "DOSE_RESPONSE_BAND_MEASURED",
@@ -1034,6 +1035,17 @@ def _refuse_unsupported(data: CausalData) -> None:
             "density between its values. Fit the levels as arms with TMLE instead.",
             reason=RefusalReason.INVALID_DECLARATION,
         )
+    if data.replicates is not None:
+        raise CapabilityError(
+            "a dose-response curve does not yet support a replicate design: the design's PSUs "
+            "are its clusters, and its pointwise intervals and band would need the package's "
+            "few-cluster rule on the design's degrees of freedom (roadmap X95).",
+            reason=RefusalReason.IMPLEMENTATION_GAP,
+            alternative=(
+                "Fit the dose at chosen levels with TMLE(policies=...), which reads replicates=."
+            ),
+            roadmap="X95",
+        )
     if data.cluster is not None:
         raise CapabilityError(
             "a dose-response curve does not yet support clustered rows: its intervals and "
@@ -1537,6 +1549,7 @@ class DoseResponseTMLE:
             strata=strata,
             treatment_kind=None if isinstance(data, CausalData) else "continuous",
         )
+        refuse_design_estimator(prepared)
         dose_response_preflight(prepared, self.curve)
         if self.cross_fit:
             engine._refuse_unbounded_cross_fitted_scale(prepared)

@@ -40,6 +40,7 @@ from ._data import (
     listed,
     outcome_fact,
     rows_fact,
+    sampling_design_fact,
     share_fact,
     treatment_fact,
     weights_facts,
@@ -216,8 +217,10 @@ def _protocol_section(protocol: StudyProtocol | None) -> SummarySection:
 
 
 def _point_header(design: Any, data: Any) -> tuple[list[tuple[str, str]], int]:
+    word = _design_word(design, data)
+    sampling = sampling_design_fact(data)
     left: list[tuple[str, str]] = [
-        (vocabulary.DESIGN, _design_word(design, data)),
+        (vocabulary.DESIGN, word if sampling is None else f"{word}; {sampling}"),
         (vocabulary.OUTCOME, outcome_fact(data)),
         (vocabulary.TREATMENT, treatment_fact(data)),
     ]

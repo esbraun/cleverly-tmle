@@ -1,0 +1,22 @@
+=== two-phase-tmle-small declared run
+command: /home/user/cleverly-tmle/.venv/bin/python /home/user/cleverly-tmle/tests/canonical/two_phase_tmle_small/regenerate.py --output /root/x7-two_phase_tmle_small-run-2 --jobs 4
+commit: 0fba614d3e390b458832ac59b8c96b36799836bb; upstream 0fba614d3e390b458832ac59b8c96b36799836bb
+clean tree: True
+cleverly 0.2.9 from /home/user/cleverly-tmle/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.4; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 117, sha256 bb9eb63db07dc0b627f7b98803baea54f200738789af9d71a5472283fef5aafc
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-11-30T03:18:42+00:00
+finished: 2026-11-30T03:37:06+00:00
+wall seconds: 1104.6
+exit code: 0
+sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
+sha256 harness.csv.gz: 55c6e316b0fa11baba0c185b0410aed654cd9633c93ff772512ff9bd465d1728
+sha256 manifest.json: 7a2ece8f3cfc6ea5d7fcb3e3e42aaeee7fdf9c22caf21b30579846af8466c1b5
+sha256 performance-tests.csv: aafd4db478500f81dae6a5dbe4ea897eff350ba02aa913e7bf37a4637c15240f
+sha256 properties.csv: f9941c012c9d4382c92fe56bb4f353058b90d77dd321c10ee9db895b180b293a
+sha256 property-replicates.parquet: dd8a47681fd2920201f8b0d2016db74dbd4c45f019231350e31532ea17bde3d8
+sha256 replicates.parquet: 35478ffe294bf7d42fb0d2c734bde577c317aea5557ede69211f8ad36eaf52ec
+sha256 summary.csv: 804d856da5ff8fdbb02b416652c43472b1211b2115ba1ba9656b6630861054d5
+

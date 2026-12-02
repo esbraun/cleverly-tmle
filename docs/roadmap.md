@@ -151,8 +151,8 @@ different pages and run in parallel.
 | item | tier | readiness | depends on |
 | --- | --- | --- | --- |
 | [X5](#x5-natural-and-interventional-mediation-effects) Natural and interventional mediation effects | 5 | the static and natural effects ship; published support for the incremental effects | the shipped `MediationTMLE` |
-| [X2](#x2-replicate-weight-designs) Replicate-weight designs | 5 | source audit | weighted-law variance construction |
-| [X7](#x7-two-phase-and-outcome-dependent-sampling) Two-phase and outcome-dependent sampling | 5 | published support; pending source read | observed-data likelihood and influence correction |
+| [X2](#x2-replicate-weight-designs) Replicate-weight designs | 5 | [natural extension](technical-reference/natural-extension-verdicts.md); point-treatment part delivered and its study registered (rows `T59`); open: longitudinal designs | the shipped observation weights and cluster variance |
+| [X7](#x7-two-phase-and-outcome-dependent-sampling) Two-phase and outcome-dependent sampling | 5 | published support for the shipped designs; each remaining part needs its own identity test or adapter | the shipped two-phase and case-control designs |
 | [X63](#x63-missing-data-intermediates-and-designs) Missing data, intermediates and designs | 6 | natural extension for parts (a), (b) and (e); no new theory for parts (c) and (d) | the shipped controlled direct effect and known treatment mechanism |
 
 ### Nuisance learners
@@ -160,6 +160,7 @@ different pages and run in parallel.
 | item | tier | readiness | depends on |
 | --- | --- | --- | --- |
 | [X94](#x94-pytorch-training-core-and-deep-ltmle) PyTorch training core and Deep LTMLE | 5 | published support for targeting from a network's initial fit; no theorem that a network meets the rate conditions, so an interval rests on cross-fitting and the stated rate assumption. The package ships no network nuisance learner: part (a), the training core, is accepted on unit tests, part (b) is dropped, and only part (c) registers a study, for the joint-learner row | the shipped [learner library](technical-reference/nuisance-learners.md) and `LTMLE` per-node targeting |
+| [X130](#x130-learner-assessment-tools) Learner-assessment tools | 5 | Part A ships: a published source for subsampling; the drift bound is this item's derivation. The learned plasmode was withdrawn from Part A after a pilot and needs a redesign (A3). Parts B to D extend the tools to further families | the shipped `refute` tests and `nuisance_diagnostics` |
 
 ### Riesz representers
 
@@ -724,9 +725,14 @@ removed, and a registered repeated-sampling study declared before its run.
 
 ### X2. Replicate-weight designs
 
-Rust and Rao (1996) govern replication variance for complex surveys. Add BRR, jackknife, or
-another replicate design only after a source audit matches its construction to this package's
-weighted-law estimands and inference conventions.
+Delivered for point treatments: `replicates=` (`ReplicateDesign`) declares BRR, Fay, JK1, JKn,
+bootstrap or `"other"` replicate columns, and `Inference(replicate_variance=)` reads them
+linearized or by refit ([replicate weights](technical-reference/replicate-weights.md)). The
+registered [replicate-weight study](technical-reference/method-evidence/replicate-weight-tmle.md)
+supports the point `TMLE` arm means and ATE in the configurations of rows `T59`
+([validation](technical-reference/replicate-weights.md#validation)), and kept the df floor at 15.
+Open: replicate weights on the longitudinal designs, which refuse with `implementation_gap` (X2),
+a registered study for each, and the R `survey` comparison of the variance arithmetic.
 
 ### X36. Projected variance for AdaptiveIPTW with a declared parametric mechanism
 
@@ -790,16 +796,19 @@ gates the same fit with one restricted horizon, and
 gates it with one cause and with three.
 [Continuous-time longitudinal TMLE](technical-reference/method-evidence/continuous-time-longitudinal.md)
 gates the default cross-fitted fit of `ContinuousLongitudinalTMLE`, whose treatment and
-covariates change at visits. This item holds what remains.
+covariates change at visits. A [comparator
+phase](technical-reference/method-evidence/continuous-time-survival.md#the-concrete-comparator-phase)
+pairs the archived R `concrete` 1.0.5 with `ContinuousSurvivalTMLE` on the registered law: the plug-ins agree within
+1e-5 in `concrete`'s form, and with the event hazards wrong only `cleverly`'s all-unit tilt removes
+the bias. This item holds what remains.
 
 | part | what to add | base |
 | --- | --- | --- |
 | (a2) a corrected interval for the first quartile | the default switched variance (the influence-curve variance raised to the predictable variation where the curve is sparse) shipped with the study `continuous-survival-variance`, which passed its ship rule and set the support floors (`variance_rel_sd` 0.246, share 0.40, 500 units). The first quartile stays experimental under the share floor of 0.40, and the default interval there under-covers by a one-sided miss. On exploratory fits the predictable variation carried per-draw information at matched width, but its level was biased low by the fitted hazards, and the switched variance gained mostly through a width that adapts to each row. A shift by the influence curve's skewness, a derivation with no source cited, did not help in those runs. A cell at 4,000 units runs once a candidate exists, and the full-refit bootstrap of part (d) gives the next reading at the first quartile. It also owns the one cell the study reports rather than gates, heavy weights: the weight-driven shortfall, where the pilot's switched interval covered control cause 1 at time 1.12 at 0.894 with an SE ratio of 0.88, and the influence-curve interval at 0.874; no label detects heavy weights, such estimates read experimental only where their `variance_rel_sd` lies above the study's floor, and (a2) owns measuring that configuration. The 500-unit cell is gated in the study, not owned here: the first pilot's `DataError` refusals came from a loss of digits in the clever covariate, now computed without cancellation. Every gated row of the cell passed, which lowered `MEASURED_N` to 500 | the study's `candidate-readings.csv` (width-matched readings); [continuous-time survival](technical-reference/continuous-time-survival.md), "Why the early-time interval under-covers" |
 | (b) four or more causes, and other cause counts with a restricted horizon | the study [continuous-time survival with one and three causes](technical-reference/method-evidence/continuous-survival-causes.md) gates the default fit at n = 1,000 on the registered law with one cause and with a third cause added: its 24 rows and 15 property cells pass, so a fit with one or three causes (`MEASURED_CAUSES`) reads supported from 1,000 units (`CAUSES_N`). Open: four or more causes, which no study measures and which always read experimental, and a fit with one or three causes and a restricted horizon, which reads experimental because the restricted-means study measures two causes only. The exact-law tests in `tests/unit/test_continuous_survival_causes.py` check one and three causes | Rytgaard and van der Laan (2024), Section 3.1, covers any number of causes |
 | (c) the band of a fit with restricted means | `curve()`, `contrast()`, `to_dict()`, `ratio()`, `rmtl()`, `rmst()` and `evalue` ship on `ContinuousSurvivalResult`, and `restricted_horizons=` targets each restricted mean. The registered study [continuous-time survival restricted means and risk ratios](technical-reference/method-evidence/continuous-survival-functionals.md) gates the risks, risk ratios and restricted means of a fit with one restricted horizon at the last target time. Its declared band row over every risk and risk difference runs as a second phase after the band thread's PR 2; until then the band reads experimental | the study's declaration in `tests/studies/continuous_survival_functionals_properties.py` |
-| (d) a bootstrap | `n_bootstrap=` and `bootstrap_interval=` on `ContinuousSurvivalTMLE` ship the full-refit bootstrap: every copy of a resampled unit shares its cross-fitting and learner-selection folds (`replicate_plan`), the percentile or BCa interval and, with `simultaneous=True`, the studentized band read the replicates, and more than 1% of failed refits withholds them. Every bootstrap interval reads experimental: in sample until the conditions of the bootstrap delta method (van der Vaart and Wellner 1996, Theorems 3.9.11 and 3.9.13) are read first-hand, cross-fitted for want of a theorem (Cai and van der Laan 2020 warn against it). `continuous-survival-bootstrap` is registered: it gates the in-sample fit on the 12 percentile rows at the median and upper quartile by the primary rule (coverage, SE ratio and bias) at 3,200 fits of 500 refits, and all 12 pass on 3,198 fits with coverage 0.942 to 0.952. Every percentile row also meets the reported calibration rule, which the pilot had expected 1.2 to 3.1 rows to miss, and the shrunk-SE control falls below its band on every row ([its page](technical-reference/method-evidence/continuous-survival-bootstrap.md)). Open: `continuous-survival-bootstrap-cross-fitted`, which reports the cross-fitted fit at 1,000 fits and gates nothing, is running at idle priority on a local machine; it registers when it lands. The resampling refutations of [X105](#x105-negative-controls-generated-outcomes-and-resampling-for-continuous-time-fits) can now use the same fold rule. The [exact event times](examples/exact-event-times.ipynb) tutorial's lesson "A second interval from resampled patients" fits `n_bootstrap=500` in sample and reads its interval beside the Wald interval, citing the study; the interval still reads experimental unless this part changes the label | [continuous-time survival](technical-reference/continuous-time-survival.md#the-full-refit-bootstrap); `tests/canonical/continuous_survival_bootstrap/regenerate.py` |
+| (d) a bootstrap | `n_bootstrap=` and `bootstrap_interval=` on `ContinuousSurvivalTMLE` ship the full-refit bootstrap: every copy of a resampled unit shares its cross-fitting and learner-selection folds (`replicate_plan`), the percentile or BCa interval and, with `simultaneous=True`, the studentized band read the replicates, and more than 1% of failed refits withholds them. Every bootstrap interval reads experimental: in sample until the conditions of the bootstrap delta method (van der Vaart and Wellner 1996, Theorems 3.9.11 and 3.9.13) are read first-hand, cross-fitted for want of a theorem (Cai and van der Laan 2020 warn against it). `continuous-survival-bootstrap` is registered: it gates the in-sample fit on the 12 percentile rows at the median and upper quartile by the primary rule (coverage, SE ratio and bias) at 3,200 fits of 500 refits, and all 12 pass on 3,198 fits with coverage 0.942 to 0.952. Every percentile row also meets the reported calibration rule, which the pilot had expected 1.2 to 3.1 rows to miss, and the shrunk-SE control falls below its band on every row ([its page](technical-reference/method-evidence/continuous-survival-bootstrap.md)). `continuous-survival-bootstrap-cross-fitted` is registered too: it reports the default cross-fitted fit on 18 rows at 1,000 fits and gates nothing; on 998 fits the percentile interval covers 0.927 to 0.960 with SE ratio 0.965 to 1.046 ([its page](technical-reference/method-evidence/continuous-survival-bootstrap-cross-fitted.md)). The resampling refutations of [X105](#x105-negative-controls-generated-outcomes-and-resampling-for-continuous-time-fits) can now use the same fold rule. The [exact event times](examples/exact-event-times.ipynb) tutorial's lesson "A second interval from resampled patients" fits `n_bootstrap=500` in sample and reads its interval beside the Wald interval, citing the study; the interval still reads experimental unless this part changes the label | [continuous-time survival](technical-reference/continuous-time-survival.md#the-full-refit-bootstrap); `tests/canonical/continuous_survival_bootstrap/regenerate.py` |
 | (e) time-varying fits outside the measured configuration | `ContinuousLongitudinalTMLE` ships the TMLE of Rytgaard, Gerds and van der Laan (2022) for static regimes and declared rules with a binary treatment and covariates that change at irregular visits, with delayed entry (`entry=`) in the hazard learners, a visit cap $K^*_r$ per regime and the influence-curve variance. The registered study [continuous-time longitudinal TMLE](technical-reference/method-evidence/continuous-time-longitudinal.md) gates its default cross-fitted fit at n = 1,000 with two causes on law CT, in continuous time and on whole days, under always, never and the rule "treat when $L(s) = 1$": every gated row passes, the five exposed rows took no route, and the one lost fit, from a defect in the default continuation learner that is fixed, turns two accounting rows red that the red-cell ledger accepts by a named exception. A risk or risk difference reads supported inside the measured configuration (`continuous_longitudinal_support`: `LONGITUDINAL_REL_SD` 0.224, event shares 0.092 to 0.244, at least 49 followers, a share past the cap at most 0.178, a weight-floor share at most 0.0018, no bounded jump). Open, each read experimental with this id: another number of causes, fewer than 1,000 units, an in-sample fit, other settings, event shares or sparsity outside the measured ranges, risk ratios, smooth contrasts and the band. A user learner never reads supported | [continuous-time longitudinal TMLE](technical-reference/continuous-time-longitudinal.md); Rytgaard, Gerds and van der Laan (2022), *Annals of Statistics* 50(5) |
-| (f) a comparator | `concrete` 1.0.5 implements the form of Rytgaard, Eriksson and van der Laan (2023), tilts only each unit's received arm, which a mutation test shows is not doubly robust, and is archived. Pin it by commit before any paired cell | the `concrete` source |
 
 A NaN initial hazard jump, which only a user learner can give, is walked, not refused: the jump
 bound leaves a NaN cell alone, and the block walk follows the dense walk on it
@@ -824,16 +833,32 @@ name no method today, must exclude continuous-time configurations until a study 
 
 ### X7. Two-phase and outcome-dependent sampling
 
-A two-phase design measures some variables on a subsample only. An outcome-dependent design samples
-on the outcome itself. Each design changes the observed-data likelihood, so each needs its own
-influence-function correction.
+The point `TMLE` reads a two-phase cohort (`phase_two=`, `phase_one=`, a declared or fitted
+sampling probability, a certainty stratum) with the augmented two-phase TMLE of Hejazi, van der
+Laan, Janes, Gilbert and Benkeser (2021), and a case-control sample with a known prevalence,
+unmatched or matched, with the weights and influence curve of van der Laan (2008)
+([two-phase and case-control samples](technical-reference/point-treatment-tmle.md#two-phase-and-case-control-samples)).
+The registered studies `two-phase-tmle` and `case-control-known-prevalence` back the support rows
+`T-two-phase-tmle` and `T-case-control`. R `txshift` 0.3.8 implements the two-phase correction of
+a shift; its comparator study waits on the local R queue and is not a precondition of either
+study.
 
-Hejazi, van der Laan, Janes, Gilbert and Benkeser (2021) derive the
-two-phase correction, and R `txshift` 0.3.8 implements it. Van der Laan (2008) derives case-control
-weighting under a known prevalence. Fixed observation weights do not replace either correction.
-The comparator survey rejects `txshift` as a second opinion on
-continuous shifts. That verdict does not carry here, because the two-phase correction is a
-different feature.
+This item holds the compositions the shipped designs refuse with an `implementation_gap` that
+names X7. Each starts on demand.
+
+| part | what to add | base |
+| --- | --- | --- |
+| (a) clusters | two-phase or case-control sampling of rows inside clusters (`id=`): the sampling unit becomes the cluster, with $C$ constant within it and $V$ a cluster-level record | the shipped two-phase curve with the cluster as the row |
+| (b) other estimators | the designs beside `DRTMLE`, `CTMLE`, `AdaptiveIPTW`, `EP`, `DoseResponseTMLE`, `LTMLE` and the survival designs: each needs its full-data curve shown to be the design weight times a curve at the tilted law | an identity test per estimator, as the point TMLE's |
+| (c) other options | `cv_evaluation=True`, `repeats` above 1, learned rules, `msm=`, `incremental=`, effect modification, conditional forms, `strata=`, `intermediate=`, natural-course targets, regimes and `interventions=`, fold or weight targeting, a vector treatment on the density route and the classifier density-ratio route | the identity test of the admitted families |
+| (d) the bootstrap | `n_bootstrap` and the bootstrap refutations: a two-phase replicate redraws cohort units and refits the sampling model and both passes; a case-control replicate resamples within the outcome strata or the matched sets | the shipped full-refit bootstrap |
+| (e) generated outcomes and the placebo | the generated-outcome refutations, and the placebo of a two-phase fit whose treatment is a phase-one column: an adapter that keeps the original column as a sampling variable, and for case-control a draw that keeps the strata | the shipped refutation adapters |
+| (f) omitted-variable and marginal bounds | the omitted-variable bounds and the marginal sensitivity bounds read with the augmented or stratified curve, not the i.i.d.-row variance | the shipped sensitivity catalog |
+
+Out of scope: a second phase that depends on unrecorded variables, which is not identified;
+multi-wave adaptive sampling and sampling without replacement, for which no source has been read;
+and survey designs with strata and primary sampling units, which [X2](#x2-replicate-weight-designs)
+and the survey rows hold.
 
 ### X10. Continuous-dose MSM with a second mechanism
 
@@ -1061,8 +1086,11 @@ Weights declared estimated (`weights_estimated=True`, part (k2)) now run with th
 reading that the ordinary TMLE gives them: the target is the value on the population the
 supplied weights describe, the interval treats them as fixed, and every number equals the
 known-weight fit's. No study measures estimated weights, so such a fit reads experimental. A
-variance that credits the weight estimate against the whole population needs the weight model,
-which [X7](#x7-two-phase-and-outcome-dependent-sampling) holds.
+variance that credits the weight estimate against the whole population needs the weight model.
+The shipped two-phase design supplies it for the targets it admits
+([two-phase and case-control samples](technical-reference/point-treatment-tmle.md#two-phase-and-case-control-samples)),
+and a learned rule under that design is part (c) of
+[X7](#x7-two-phase-and-outcome-dependent-sampling).
 
 The rule learners of [learned rules](technical-reference/point-treatment-tmle.md#learned-rules),
 `LearnedRule(loss="blip")` and `LearnedRule(loss="weighted_classification")`, learn each fold's
@@ -1525,6 +1553,27 @@ baselines, the parametric g-formula, `SurvivalCTMLE` and `SurvivalDRTMLE`), whos
 node, regimen, horizon and cause. `CTMLE`, the continuous-time survival engine and
 `rank_exposures` refuse it. The joint learner of part (c) is filed with the same machinery when
 it ships.
+
+### X130. Learner-assessment tools
+
+The user brings the nuisance learners and owns their validation; the library ships the tools for
+it and tracks no learner. The tools cover TMLE estimators only. A non-TMLE fit is redirected to
+its TMLE counterpart, because no tool here extends a non-TMLE estimator.
+
+| part | request | the evidence that accepts it |
+| --- | --- | --- |
+| (A) | on point-treatment TMLE fits of a binary or categorical treatment: the subsample ladder (a tuple `subset_fraction`), and `result.diagnostics.learners()` with outcome calibration, the overfit gap, training-size drift and learner swaps | unit witnesses with mutation controls for each part, and a registered study that measures how the subsample ladder and the drift read on laws where the pipeline is and is not adequate |
+| (A2) | a checkpoint for the subsample ladder's refits, which `subset` lacks because it draws from the call's shared generator and keeps estimate and SE pairs rather than stored refit records | a resume test that reproduces an interrupted ladder |
+| (A3) | a learned plasmode: refits of the stored pipeline on draws from a law learned from the data, read against that law's truth. The first design read a misspecified pipeline as adequate on a binary-outcome pilot law, so the generators need a redesign that keeps the pipeline's error on the learned law | a pilot that separates an adequate from a misspecified pipeline on each declared law, then a registered study of the verdict's agreement with the real law |
+| (B) | the tools for a continuous treatment, an observation process and a clustered fit (the learned plasmode there once A3 lands), and the density checks of a continuous treatment: the probability integral transform and the ratio balance | the same kind of evidence, on a dose law, a law with missing outcomes and a clustered law |
+| (C) | the longitudinal families: the per-node checks, and a learned plasmode over time once A3 lands | the same kind of evidence, on a longitudinal law |
+| (D) | the augmented-trial, effect-modification, continuous-time, dose-response and mediation families | the same kind of evidence, family by family |
+
+Part A ships ([checks of one fit's learners](technical-reference/nuisance-learners.md#checks-of-one-fits-learners),
+[refutation operations](technical-reference/validation-methods.md#refutation-operations), "The subsample ladder"). Until the
+study registers, the spread of the ladder and of the drift on valid pipelines is unmeasured. The drift
+ships as a reading: on the study's tuning sets no declared setting of the slow pipeline reached the flag
+rate the plan required. A family that a later part reaches refuses with this item's id.
 
 ### X82. Refutation and sensitivity checks for every estimator
 

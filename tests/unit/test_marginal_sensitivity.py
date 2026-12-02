@@ -700,22 +700,21 @@ def test_a_repeated_fit_reads_its_own_rule(monkeypatch: pytest.MonkeyPatch) -> N
     assert not marginal_sensitivity_bounds(fit, 1.5, estimand="ey1").limit_descriptive
 
 
-def test_a_continuous_row_covers_the_default_learners_only(
+def test_a_continuous_row_covers_a_caller_quantile_learner(
     monkeypatch: pytest.MonkeyPatch, gaussian: Any
 ) -> None:
-    """The study of the continuous rule ran the default learners; custom ones stay descriptive."""
+    """X129 PR 4: a caller's quantile learner reads the same row as the default learners.
+    Nonzero witness: without the covering row both stay descriptive."""
+    custom_learner = lambda tau: QuantileRegressor(quantile=tau, alpha=0.0, solver="highs")  # noqa: E731
+    assert marginal_sensitivity_bounds(gaussian, 1.5).limit_descriptive
     monkeypatch.setattr(
         interpretation,
         "VERDICT_EVIDENCE",
         (*interpretation.VERDICT_EVIDENCE, covering_row("continuous")),
     )
     assert not marginal_sensitivity_bounds(gaussian, 1.5).limit_descriptive
-    custom = marginal_sensitivity_bounds(
-        gaussian,
-        1.5,
-        quantile_learner=lambda tau: QuantileRegressor(quantile=tau, alpha=0.0, solver="highs"),
-    )
-    assert custom.limit_descriptive
+    custom = marginal_sensitivity_bounds(gaussian, 1.5, quantile_learner=custom_learner)
+    assert not custom.limit_descriptive
 
 
 # ---------------------------------------------------------------------------------------
