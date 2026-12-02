@@ -13,14 +13,17 @@ restricted horizons at all three target times, on laws of
 :mod:`tests.studies.continuous_survival_early_interval_law` that the study which chose the
 candidate never read:
 
-* ``w1_rare_cause1``: cause 1 rarer (intercept :math:`-2.4` lower), :math:`n = 1{,}000`, target
-  times that law's event-time quartiles (0.72, 1.83, 3.93); about 11 treated and 6 control
-  cause-1 events by the first quartile;
+* ``w1_rare_cause1``: cause 1 rarer (intercept 1.8 lower), :math:`n = 1{,}000`, target times that
+  law's event-time quartiles (0.7, 1.77, 3.75); about 20 treated and 10.6 control cause-1 events
+  by the first quartile;
 * ``w2_weibull_admin``: both cause hazards Weibull with shape 0.7 and uniform administrative
   censoring on (0.4, 2.5), :math:`n = 1{,}000`, times (0.12, 0.36, 0.77); about 8 treated cause-2
   events by the first quartile;
 * ``w3_base_4k``: the base law at :math:`n = 4{,}000`, where the t should move little;
-* ``w4_rare_half_n``: W1's law at :math:`n = 500`, the size floor;
+* ``w4_rare_half_n``: cause 1 rarer (intercept 1.0 lower) at :math:`n = 500`, times (0.63, 1.57,
+  3.25), the size floor, its sparsest cells again about 10.5 events by the first quartile (W1's
+  law at 500 expects 5.3 control cause-1 events, and 0.5% of its fits would hold none, which the
+  engine refuses);
 * ``w5_heavier_weights`` (reported): treatment coefficients (2.2, -1.2, 1.75), nearer the bound
   than the variance study's V2.
 
@@ -103,7 +106,7 @@ CELLS: dict[str, tuple[str, int]] = {
     "w1_rare_cause1": ("rare_cause1", PRIMARY_N),
     "w2_weibull_admin": ("weibull_admin", PRIMARY_N),
     "w3_base_4k": ("base", 4_000),
-    "w4_rare_half_n": ("rare_cause1", 500),
+    "w4_rare_half_n": ("mid_rare_cause1", 500),
     "w5_heavier_weights": ("heavier_weights", PRIMARY_N),
 }
 #: The held-out heavy-weight cell: measured again, outside the candidate's scope (plan-a2 4.1).
@@ -145,7 +148,11 @@ FLOOR_FILE = "share-floor.csv"
 TARGET_FIELDS = ("ic_std_error", "curve_df", "statistic")
 EARLY_FIELDS = ("estimate", "std_error", *TARGET_FIELDS)
 EARLY_COLUMNS = tuple(f"early{index}_{field}" for index in range(6) for field in EARLY_FIELDS)
-FUNCTIONAL_FIELDS = ("std_error", "curve_df", "statistic")
+FUNCTIONAL_FIELDS = ("std_error", "ic_std_error", "curve_df", "statistic")
+#: The largest gap, on the reported scale, between a shipped interval and the one rebuilt from
+#: its statistic; a run whose rows exceed it does not read the variants (the representation is
+#: exact to rounding, about 4e-16 on the pilot's fits).
+INTERVAL_GAP = 1e-9
 FUNCTIONAL_COUNT = 33
 FUNCTIONAL_COLUMNS = tuple(
     f"functional{index}_{field}" for index in range(FUNCTIONAL_COUNT) for field in FUNCTIONAL_FIELDS
@@ -279,13 +286,16 @@ def target_readings(estimate: Any, truth: float) -> dict[str, float]:
         forward = inverse = lambda value: value
     low, high = (float(forward(value)) for value in normal.ci)
     centre, unit = (low + high) / 2.0, (high - low) / (2.0 * Z)
-    df = max(float(estimate.small_sample_df or np.inf), DF_FLOOR)
+    raw = estimate.small_sample_df
+    df = np.inf if raw is None else float(raw) if np.isnan(raw) else max(float(raw), DF_FLOOR)
     shipped_q = float(critical_value(df)) if estimate.curve_t_reference else Z
     rebuilt = (
         float(inverse(centre - shipped_q * unit)),
         float(inverse(centre + shipped_q * unit)),
     )
     gap = max(abs(a - b) for a, b in zip(rebuilt, estimate.ci, strict=True))
+    # A NaN (a df or bound that is not a number) must stop the run, not vanish in a max.
+    gap = gap if np.isfinite(gap) else np.inf
     record = estimate.switched
     return {
         "ic_std_error": float(np.sqrt(record.influence_variance))
@@ -353,8 +363,8 @@ def riding_readings(
         readings = target_readings(estimate, float(truth[name]))
         gap = max(gap, readings.pop("gap"))
         out[f"functional{index}_std_error"] = float(estimate.std_error)
-        out[f"functional{index}_curve_df"] = readings["curve_df"]
-        out[f"functional{index}_statistic"] = readings["statistic"]
+        for field in ("ic_std_error", "curve_df", "statistic"):
+            out[f"functional{index}_{field}"] = readings[field]
     return out, gap
 
 

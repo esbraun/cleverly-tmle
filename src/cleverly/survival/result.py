@@ -60,6 +60,12 @@ IN_SAMPLE_N: Final[int] = 1_000
 #: carry over.  The functionals design test checks it against that study's record.
 FUNCTIONALS_N: Final[int] = 1_000
 
+#: Whether every risk and risk difference reads the Student t at its curve's moment degrees of
+#: freedom (:attr:`~cleverly.inference.ParameterEstimate.curve_t_reference`). X6 part (a2) sets
+#: it from the ship rule of ``continuous-survival-early-interval``; its design test ties it to the
+#: committed verdict.
+CURVE_T_RISKS: Final[bool] = True
+
 #: Whether a risk ratio and a restricted mean (stored, or from ``ratio()``, ``rmtl()`` and
 #: ``rmst()``) read the Student t at their curve's moment degrees of freedom, as every risk and
 #: risk difference does (:attr:`~cleverly.inference.ParameterEstimate.curve_t_reference`). X6
@@ -1037,9 +1043,10 @@ def build_estimates(
         name: str, value: float, curve: FloatArray, row: FloatArray, scale: str, q: int, **kw: Any
     ) -> ParameterEstimate:
         relative_sd = float(influence_row(name, curve).variance_rel_sd)
-        # Every risk and risk difference reads the curve's t (X6 (a2)); a ratio or restricted
-        # mean only when CURVE_T_FUNCTIONALS.
-        t_reference = CURVE_T_FUNCTIONALS or (q < K and scale != "ratio")
+        # Every risk and risk difference reads the curve's t while CURVE_T_RISKS (X6 (a2)); a
+        # ratio or restricted mean only when CURVE_T_FUNCTIONALS.
+        risk = q < K and scale != "ratio"
+        t_reference = CURVE_T_RISKS if risk else CURVE_T_FUNCTIONALS
         extra: dict[str, Any] = {}
         if matrix is not None:
             gradients[name] = row

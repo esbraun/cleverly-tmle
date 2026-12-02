@@ -12046,7 +12046,7 @@ STUDY_SCENARIOS.update(
     {
         (_EARLY_SLUG, "w1_rare_cause1"): (
             "the base continuous-time competing-risks law with a rarer first cause (cause-1 "
-            f"log-hazard intercept 2.4 lower); {_EARLY_FIT}, n = 1,000"
+            f"log-hazard intercept 1.8 lower); {_EARLY_FIT}, n = 1,000"
         ),
         (_EARLY_SLUG, "w2_weibull_admin"): (
             "the base continuous-time competing-risks law with Weibull cause hazards of shape "
@@ -12058,7 +12058,7 @@ STUDY_SCENARIOS.update(
         ),
         (_EARLY_SLUG, "w4_rare_half_n"): (
             "the base continuous-time competing-risks law with a rarer first cause (cause-1 "
-            f"log-hazard intercept 2.4 lower); {_EARLY_FIT}, n = 500"
+            f"log-hazard intercept 1.0 lower); {_EARLY_FIT}, n = 500"
         ),
         (_EARLY_SLUG, "w5_heavier_weights"): (
             "reported cell, passing by declaration: the base continuous-time competing-risks "
@@ -12067,7 +12067,7 @@ STUDY_SCENARIOS.update(
         ),
     }
 )
-for _time in ("1.83", "3.93", "0.36", "0.77", "1.12", "2.32"):
+for _time in ("1.77", "3.75", "0.36", "0.77", "1.57", "3.25", "1.12", "2.32"):
     for _arm, _words in _CONTINUOUS_ARMS.items():
         for _cause in (1, 2):
             STUDY_ESTIMANDS[(_EARLY_SLUG, f"cif_regimen[{_arm}, cause{_cause} @ t={_time}]")] = (

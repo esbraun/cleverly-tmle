@@ -4,13 +4,19 @@ Each law is the registered study's base law (:mod:`tests.studies.continuous_surv
 declared changes (X6 plan-a2 rev 5, section 4.1), none of them read by the study that chose the
 candidate (``continuous-survival-variance``):
 
-* ``rare_cause1`` (cells W1 and W4): the cause-1 log hazard's intercept falls by
-  :data:`RARE_SHIFT`, so that the treated arm counts about ten cause-1 events by the first
-  quartile at :math:`n = 1{,}000`; the target times are this law's event-time quartiles;
+* ``rare_cause1`` (cell W1): the cause-1 log hazard's intercept falls by :data:`RARE_SHIFT`, so
+  that the control arm, the sparser, counts about 10.6 cause-1 events by the first quartile at
+  :math:`n = 1{,}000` (the treated arm about 20); the target times are this law's event-time
+  quartiles;
+* ``mid_rare_cause1`` (W4): the intercept falls by :data:`MID_RARE_SHIFT`, so that at
+  :math:`n = 500` the sparsest cells again count about 10.5 events by the first quartile;
 * ``weibull_admin`` (W2): both cause hazards take the Weibull shape :data:`SHAPE` (a steeper early
   hazard), :math:`h_j(u \mid z, x) = k\,u^{k-1} h_j(z, x)`, and every unit is also censored at an
   administrative time drawn uniformly on :data:`ADMIN_WINDOW` (staggered entry); the target times
-  are this law's event-time quartiles;
+  are this law's event-time quartiles.  The administrative censoring starts after the first two
+  times and touches the upper quartile only: starting it earlier leaves the treated arm fewer than
+  seven cause-2 events by the first quartile, where the engine's refusal of an event-free risk
+  would truncate the sample;
 * ``base`` (W3 at :math:`n = 4{,}000`);
 * ``heavier_weights`` (W5, reported): the treatment model's coefficients are
   :data:`HEAVIER_OMEGA`, nearer the bound than the variance study's V2.
@@ -37,7 +43,13 @@ from scipy.special import expit, gamma, gammainc
 from tests.studies import continuous_survival_law as base
 
 #: W1's fall in the cause-1 log-hazard intercept.
-RARE_SHIFT = -2.4
+RARE_SHIFT = -1.8
+#: W4's fall in the cause-1 log-hazard intercept.
+MID_RARE_SHIFT = -1.0
+#: The fewest events each arm and cause of a cell must expect by its first quartile, so that the
+#: engine's refusal of a risk with no event there (``DataError``) stays below the failure bound
+#: (at 7 expected events a Poisson count is 0 with probability 0.0009).
+MIN_EXPECTED_EVENTS = 7.0
 #: W2's Weibull shape of both cause hazards (below 1: the hazard is highest early).
 SHAPE = 0.7
 #: W2's window of the uniform administrative censoring time.
@@ -259,6 +271,25 @@ class Law:
             ),
         }
 
+    def expected_events(self, n: int, t: float, draws: int = 400_000, seed: int = 7) -> dict:
+        """Each ``(arm, cause)``'s expected count of observed events by ``t`` among ``n`` units.
+
+        From one fixed-seed draw of ``draws`` units; the design test reads it against
+        :data:`MIN_EXPECTED_EVENTS` at each cell's first target time.
+        """
+        frame = self.sample(draws, seed)
+        early = (frame["time"] <= t).to_numpy()
+        return {
+            (z, cause): float(
+                n
+                * np.mean(
+                    early & (frame["Z"] == z).to_numpy() & (frame["event"] == cause).to_numpy()
+                )
+            )
+            for z in (0, 1)
+            for cause in (1, 2)
+        }
+
     def event_time_quartiles(self, n: int = 2_000_000, seed: int = 2026912051) -> tuple[float, ...]:
         """The quartiles of the observed event times, from one large draw, to two decimals."""
         frame = self.sample(n, seed)
@@ -291,15 +322,18 @@ def rmst_difference_name(tau: float) -> str:
     return f"rmst_regimen[treated vs control @ t={tau:g}]"
 
 
-#: W1's and W4's target times: :meth:`Law.event_time_quartiles` of ``rare_cause1``, checked by
+#: W1's target times: :meth:`Law.event_time_quartiles` of ``rare_cause1``, checked by
 #: the design test.
-RARE_TIMES = (0.72, 1.83, 3.93)
+RARE_TIMES = (0.7, 1.77, 3.75)
+#: W4's target times: :meth:`Law.event_time_quartiles` of ``mid_rare_cause1``.
+MID_RARE_TIMES = (0.63, 1.57, 3.25)
 #: W2's target times: :meth:`Law.event_time_quartiles` of ``weibull_admin``.
 WEIBULL_TIMES = (0.12, 0.36, 0.77)
 
 LAWS: Mapping[str, Law] = {
     "base": Law("base"),
     "rare_cause1": Law("rare_cause1", cause1_shift=RARE_SHIFT, times=RARE_TIMES),
+    "mid_rare_cause1": Law("mid_rare_cause1", cause1_shift=MID_RARE_SHIFT, times=MID_RARE_TIMES),
     "weibull_admin": Law("weibull_admin", shape=SHAPE, admin=ADMIN_WINDOW, times=WEIBULL_TIMES),
     "heavier_weights": Law("heavier_weights", omega=HEAVIER_OMEGA),
 }

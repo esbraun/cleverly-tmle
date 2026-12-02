@@ -12,14 +12,21 @@ for :math:`q` on the same fits (X6 plan-a2 rev 5, section 4, declared before any
 * ``comparator``: :math:`q = k z_{0.975}`, :math:`k` the pilot's mean :math:`t_\nu / z` over the
   benefit family (every gated risk and difference at all three times;
   :data:`~tests.studies.continuous_survival_early_interval.COMPARATOR_FACTOR`);
-* ``placebo``: the t's critical values permuted across the fits and rows of the benefit family
-  with :data:`PLACEBO_SEED`: the same widths, no allocation;
+* ``placebo``: the t's critical values permuted, with :data:`PLACEBO_SEED`, across the fits and
+  rows of the benefit family within each cell: the same widths in each cell, no allocation
+  within it (a permutation across cells would also credit the t for widening by sample size);
 * reported: ``time_comparator`` (the run's mean :math:`t_\nu / z` per quartile over the benefit
-  family), ``ic_t`` (the t at the influence-curve standard error);
-* controls: ``t_shrunk`` (the t at 0.85 times the standard error), ``t_harm_row`` (the t times
+  family), ``placebo_cell_time`` (the permutation within each cell and target time), ``ic_t``
+  (the t at the influence-curve standard error) and ``global_110`` (the normal reference times
+  1.10, an instrument reading of the later-row clause that decides nothing);
+* controls: ``t_shrunk`` (the t at 0.85 times the standard error) and ``t_harm_row`` (the t times
   :data:`~tests.studies.continuous_survival_early_interval.HARM_FACTOR`, read at
-  :data:`~tests.studies.continuous_survival_early_interval.HARM_ROW` only) and ``global_110``
-  (the normal reference times 1.10).
+  :data:`~tests.studies.continuous_survival_early_interval.HARM_ROW` only).
+
+Three changes from plan-a2 4.2, declared before any run: "the placebo fails the benefit clause"
+is reported, "the t beats the placebo" is a clause of the rule, and the harm clause on ratios and
+restricted means sits in the functionals rule, since they ship the t only through it (a harm
+there keeps them on the normal reference and does not block the risks).
 
 :math:`E(\cdot)` is the mean of :math:`|\mathrm{cov} - 0.95|` over a family's rows; its paired
 99% intervals resample fits within each cell, every row of a fit together
@@ -56,7 +63,7 @@ HARM_COVERAGE = 0.98
 HARM_EXCESS = 0.005
 #: The rows of the coverage control: the t at 0.85 times the SE must fail the coverage clause.
 COVERAGE_CONTROL_ROWS = (
-    ("w1_rare_cause1", "cif_regimen[treated, cause1 @ t=0.72]"),
+    ("w1_rare_cause1", "cif_regimen[control, cause1 @ t=0.7]"),
     ("w2_weibull_admin", "cif_regimen[treated, cause2 @ t=0.12]"),
 )
 RISKS = ("risk", "difference")
@@ -68,8 +75,15 @@ FUNCTIONAL_KINDS = ("ratio", "rmtl", "rmst")
 
 def long_rows(rows: pd.DataFrame) -> pd.DataFrame:
     """One row per cell, replicate and target, every target of a fit included."""
+    gap = float(rows["interval_gap"].max())
+    if not gap <= study.INTERVAL_GAP:
+        raise ValueError(
+            f"a shipped interval differs from its rebuilt one by {gap:.3g}; the statistic does "
+            "not represent the interval, so no variant is read"
+        )
     head = ["scenario", "replicate"]
-    gated = rows.loc[:, [*head, "estimand", "truth", "estimate", "std_error", *study.TARGET_FIELDS]]
+    fields = ["estimand", "truth", "estimate", "std_error", "initial_estimate"]
+    gated = rows.loc[:, [*head, *fields, *study.TARGET_FIELDS]]
     parts = [gated]
     fits = rows.drop_duplicates(head)
     for scenario, group in fits.groupby("scenario", sort=True):
@@ -105,7 +119,6 @@ def long_rows(rows: pd.DataFrame) -> pd.DataFrame:
                         "estimand": name,
                         "truth": truth[name],
                         "estimate": np.nan,
-                        "ic_std_error": np.nan,
                         **columns,
                     }
                 )
@@ -142,13 +155,17 @@ def benefit_family(long: pd.DataFrame) -> pd.Series:
     return long["gated_cell"].astype(bool) & long["kind"].isin(RISKS)
 
 
-def placebo_quantiles(long: pd.DataFrame) -> np.ndarray:
-    """The t's critical values permuted across the benefit family; the t's elsewhere."""
+def placebo_quantiles(long: pd.DataFrame, *, by_time: bool = False) -> np.ndarray:
+    """The t's critical values permuted within each cell's benefit family (and within each
+    target time with ``by_time``); the t's elsewhere."""
     q = t_quantile(long["curve_df"].to_numpy())
     family = benefit_family(long).to_numpy()
-    rng = np.random.default_rng(PLACEBO_SEED)
+    rng = np.random.default_rng(PLACEBO_SEED + int(by_time))
     out = q.copy()
-    out[family] = rng.permutation(q[family])
+    keys = ["scenario", "time_index"] if by_time else ["scenario"]
+    for _, group in long.loc[family].groupby(keys, sort=True):
+        index = group.index.to_numpy()
+        out[index] = rng.permutation(q[index])
     return out
 
 
@@ -203,6 +220,7 @@ def covered(
         out["comparator"] = z <= float(comparator_factor) * Z
     out.update(
         placebo=z <= placebo_quantiles(long),
+        placebo_cell_time=z <= placebo_quantiles(long, by_time=True),
         time_comparator=z <= time_q,
         ic_t=ic_z <= q,
         t_shrunk=z / SHRUNKEN_SE_FACTOR <= q,
@@ -221,6 +239,7 @@ VARIANTS = (
     "shipped",
     "comparator",
     "placebo",
+    "placebo_cell_time",
     "time_comparator",
     "ic_t",
     "t_shrunk",
@@ -266,11 +285,23 @@ def variant_readings(
             )
             interval = percentile_interval(draws["ratio"], confidence_level=LEVEL)
             spread = float(np.std(estimate, ddof=1))
+            law, n = study.CELLS[str(scenario)]
+            oracle = laws.efficiency(law)[str(estimand)] / np.sqrt(n)
+            initial = group["initial_estimate"].to_numpy(dtype=float)
+            plugin = initial - float(first["truth"])
             ratio = {
                 "empirical_se": spread,
                 "se_ratio": float(se.mean() / spread),
                 "se_ratio_low": interval.low,
                 "se_ratio_high": interval.high,
+                # The efficient SD over root n: how far the estimate's spread is from the bound.
+                "oracle_std_error": float(oracle),
+                "spread_over_oracle": float(spread / oracle),
+                # The nuisance error the targeting corrects: the plug-in's standardized bias,
+                # read on the gated rows (the riding first-quartile rows carry no plug-in).
+                "plugin_standardized_bias": float(plugin.mean() / plugin.std(ddof=1))
+                if np.isfinite(initial).all()
+                else np.nan,
             }
         for variant in hits:
             count = int(hits[variant][index].sum())
@@ -287,7 +318,7 @@ def variant_readings(
                     "coverage": count / fits,
                     "coverage_low": coverage.low,
                     "coverage_high": coverage.high,
-                    "width_ratio": float(np.mean(q[index]) / Z),
+                    "critical_ratio": float(np.mean(q[index]) / Z),
                     "median_df": float(np.median(group["curve_df"])),
                     **ratio,
                 }
@@ -409,6 +440,7 @@ CLAUSES: dict[str, tuple[str, str, str, str]] = {
     "placebo_beaten": ("benefit", "placebo", "t", "above"),
     "global_110_later": ("later", "global_110", "shipped", "below"),
     "time_comparator_benefit": ("benefit", "time_comparator", "t", "above"),
+    "placebo_cell_time_beaten": ("benefit", "placebo_cell_time", "t", "above"),
 }
 
 
@@ -500,7 +532,13 @@ def ship_rule(
         ("placebo_beaten", "rule", bool(clauses["placebo_beaten"]), ""),
         ("coverage_control", "control", all(shrunk_fails), ""),
         ("harm_row_control", "control", bool(control_harm), ";".join(control_harm)),
-        ("global_110_control", "control", not bool(clauses["global_110_later"]), ""),
+        ("global_110_fires", "reported", not bool(clauses["global_110_later"]), ""),
+        (
+            "placebo_cell_time_beaten",
+            "reported",
+            bool(clauses["placebo_cell_time_beaten"]),
+            "",
+        ),
         (
             "time_comparator_benefit",
             "reported",

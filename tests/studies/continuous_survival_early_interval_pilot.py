@@ -16,18 +16,24 @@ regeneration script checks against the declaration before a declared run
 * **the harm control** (:func:`harm_control`): the gated risk or difference with the highest
   shipped coverage, and the factor on the t's critical value that puts the pilot's coverage
   there at 0.995;
-* **the powers at a count** (:func:`powers`): each benefit clause, the placebo control's
-  "the t beats the placebo" part and the functionals clause read on :data:`PSEUDO_RUNS` pseudo-runs
-  that draw the count's fits per cell from the pilot's fits (so the slight bias of
-  :math:`E` near 0.95 at that size is in them), a clause passing on a pseudo-run when its
-  difference lies more than :math:`z_{0.995}` of the pseudo-runs' spread beyond its bound; the
-  coverage control and the harm control by exact binomial laws at the pilot's 90% bounds on
-  their coverages;
+* **the powers at a count** (:func:`powers`): each clause of the rule (the two benefit clauses
+  and "the t beats the placebo") is read at the pilot's one-sided 90% lower bound on its effect,
+  its spread at the count being the pilot's bootstrap spread scaled by the square root of the
+  pilot's fits over the count, so the reading does not ride on the pilot's own noise and rises
+  with the count; the later-row harm clause and the functionals clause at the pilot's 90% upper
+  bound (the functionals' power also at a true excess of 0, the plan's sizing reading); the harm
+  rows by a union bound at each row's 90% upper coverage; the coverage control and the harm
+  control by exact binomial laws at the pilot's 90% bounds on their coverages.  The product of
+  the rule's readings is reported as the probability that the t ships if the pilot's lower
+  effects hold, and one minus the product of the controls' as the probability that the run is
+  void;
 * **the count** (:func:`primary_count`): the smallest multiple of 400 at which the shared
   primary rule holds on the 48 gated rows, the 24 first-quartile calibration rows pass together
-  with 0.95 at SE ratio 1 and coverage 0.95, and each benefit clause and control reaches power
-  0.90; the functionals clause sizes the count too, unless it cannot reach 0.90 by the cap, and
-  then ratios and restricted means keep the normal reference
+  with 0.95 at SE ratio 1 and coverage 0.95 with each row's SE-ratio spread read from the pilot
+  (:func:`share_floor_count`), each clause of the rule reaches power 0.90 and each control 0.975
+  (so the run is void with probability at most about 0.05); the functionals clause at a true
+  excess of 0 sizes the count too, unless it cannot reach 0.90 by the cap, and then ratios and
+  restricted means keep the normal reference
   (:data:`~tests.studies.continuous_survival_early_interval.FUNCTIONAL_POWER_OK`);
 * **the failure shares** (:func:`failure_refusals`): a gated cell whose pilot predicts, with
   posterior predictive probability above 0.10, more lost fits than the failure accounting allows
@@ -64,9 +70,10 @@ from tests.studies.evidence.seeds import stream_seed
 OUTPUT = Path(__file__).with_name("continuous_survival_early_interval_pilot.parquet")
 DRAWS = study.PILOT_REPLICATES
 BLOCK = 100
-#: The pseudo-runs of each power reading, and the power each clause and control must reach.
-PSEUDO_RUNS = 400
+#: The bootstrap draws of the pilot's effects, and the power each clause and control must reach.
+PILOT_BOOTSTRAP = 2_000
 POWER = 0.90
+CONTROL_POWER = 0.975
 #: The coverage the harm control's factor puts on its row, and the one-sided level of the
 #: pilot's bound its power is read at.
 HARM_CONTROL_COVERAGE = 0.995
@@ -148,7 +155,15 @@ def long_rows(rows: pd.DataFrame) -> pd.DataFrame:
     kept = rows.loc[
         rows["refusal"].fillna("").eq("") & (rows["replicate"] < study.PILOT_REPLICATES)
     ]
-    columns = ["scenario", "replicate", "estimand", "truth", "estimate", "std_error"]
+    columns = [
+        "scenario",
+        "replicate",
+        "estimand",
+        "truth",
+        "estimate",
+        "std_error",
+        "initial_estimate",
+    ]
     return readings.annotate(kept.loc[:, [*columns, *study.TARGET_FIELDS]].reset_index(drop=True))
 
 
@@ -236,57 +251,103 @@ def coverage_control_power(long: pd.DataFrame, replicates: int) -> float:
     return power
 
 
-#: ``reading -> (clause, side)`` for the pseudo-run powers: the clause's family, the variants it
-#: compares, and whether it must lie above 0 or below :data:`readings.HARM_EXCESS`.
-PSEUDO_RUN_POWERS = {
-    "benefit_comparator": "benefit_comparator",
-    "benefit_shipped": "benefit_shipped",
-    "placebo_beaten": "placebo_beaten",
-    "functionals_excess": "functionals_excess",
-}
+#: The clauses whose power sizes the count (above 0) and the ones read below the harm excess.
+RULE_CLAUSES = ("benefit_comparator", "benefit_shipped", "placebo_beaten")
+EXCESS_CLAUSES = ("harm_later", "functionals_excess")
 
 
-def pseudo_run_power(
-    long: pd.DataFrame, clause: str, replicates: int, declared: dict[str, Any]
-) -> float:
-    """The share of pseudo-runs at ``replicates`` fits per cell on which ``clause`` passes.
-
-    A benefit clause passes on a pseudo-run when its difference exceeds :math:`z_{0.995}` times
-    the pseudo-runs' spread; the functionals clause is read at a true excess of 0, so it passes
-    with probability :math:`\\Phi(0.005 / s - z_{0.995})`, :math:`s` the spread.
-    """
-    family, worse, better, side = readings.CLAUSES[clause]
-    families = readings._families(long)
-    statistic = {clause: readings.gap(worse, better)}
-    draws = readings.family_draws(
-        long,
-        families[family],
-        statistic,
-        replicates=PSEUDO_RUNS,
-        seed=readings._seed(200, list(readings.CLAUSES).index(clause), replicates),
-        sample_size=replicates,
-        declared=declared,
-    )[clause]
-    spread = float(np.std(draws, ddof=1))
-    if side == "below":
-        return float(norm.cdf(readings.HARM_EXCESS / spread - Z995))
-    return float(np.mean(draws > Z995 * spread))
-
-
-def powers(long: pd.DataFrame, replicates: int) -> dict[str, float]:
-    """Every power reading at ``replicates`` fits per cell."""
+def declared_values(long: pd.DataFrame) -> dict[str, Any]:
+    """The pilot's comparator factor and harm control, as the readings take them."""
     control = harm_control(long)
-    declared = {
+    return {
         "comparator_factor": comparator_factor(long),
         "harm_row": control["row"],
         "harm_factor": control["factor"],
     }
-    out = {
-        name: pseudo_run_power(long, clause, replicates, declared)
-        for name, clause in PSEUDO_RUN_POWERS.items()
-    }
-    out["harm_control"] = harm_control_power(control, replicates)
+
+
+def effects(long: pd.DataFrame) -> pd.DataFrame:
+    """Each clause's pilot effect, its one-sided 90% bounds and its bootstrap spread.
+
+    The spread is the paired cluster bootstrap's over the pilot's fits
+    (:func:`~tests.studies.continuous_survival_early_interval_readings.family_draws`); ``fits``
+    is the smallest cell's count of kept fits, the size the spread is scaled from.
+    """
+    declared = declared_values(long)
+    families = readings._families(long)
+    records = []
+    for number, clause in enumerate((*RULE_CLAUSES, *EXCESS_CLAUSES)):
+        family, worse, better, _ = readings.CLAUSES[clause]
+        statistic = {clause: readings.gap(worse, better)}
+        point = readings.family_point(long, families[family], statistic, declared)[clause]
+        draws = readings.family_draws(
+            long,
+            families[family],
+            statistic,
+            replicates=PILOT_BOOTSTRAP,
+            seed=readings._seed(300, number),
+            declared=declared,
+        )[clause]
+        low, high = np.quantile(draws, [1.0 - BOUND_LEVEL, BOUND_LEVEL])
+        records.append(
+            {
+                "clause": clause,
+                "effect": point,
+                "lower": float(low),
+                "upper": float(high),
+                "spread": float(np.std(draws, ddof=1)),
+            }
+        )
+    fits = int(long.loc[long["gated_cell"]].groupby("scenario")["replicate"].nunique().min())
+    return pd.DataFrame.from_records(records).assign(fits=fits).set_index("clause")
+
+
+def clause_power(row: pd.Series, replicates: int, *, at: float | None = None) -> float:
+    """A clause's power at ``replicates`` fits per cell, from its pilot effect row.
+
+    A clause above 0 is read at its lower bound; one below the harm excess at its upper bound,
+    or at ``at`` when given (the functionals' sizing reads 0).
+    """
+    spread = float(row["spread"]) * np.sqrt(float(row["fits"]) / replicates)
+    if row.name in EXCESS_CLAUSES:
+        effect = float(row["upper"]) if at is None else at
+        return float(norm.cdf((readings.HARM_EXCESS - effect) / spread - Z995))
+    return float(norm.cdf(float(row["lower"]) / spread - Z995))
+
+
+def harm_rows_pass(long: pd.DataFrame, replicates: int) -> float:
+    """A lower bound on the chance that no gated risk or difference fires the harm-row clause.
+
+    A row fires only if the t's coverage interval lies wholly above 0.98; at each row's pilot
+    90% upper bound on the t's coverage, the union bound over rows gives the lower bound.
+    """
+    family = long.loc[readings.benefit_family(long)]
+    hits = np.abs(family["statistic"].to_numpy()) <= readings.t_quantile(
+        family["curve_df"].to_numpy()
+    )
+    grouped = pd.Series(hits, index=family.index).groupby([family["scenario"], family["estimand"]])
+    threshold = next(k for k in range(replicates + 1) if _fires(k, replicates))
+    total = 0.0
+    for _, group in grouped:
+        p = _upper(int(group.sum()), len(group))
+        total += float(binom.sf(threshold - 1, replicates, p))
+    return max(1.0 - total, 0.0)
+
+
+def powers(
+    long: pd.DataFrame, replicates: int, table: pd.DataFrame | None = None
+) -> dict[str, float]:
+    """Every power reading at ``replicates`` fits per cell, with the ship and void readings."""
+    table = effects(long) if table is None else table
+    out = {clause: clause_power(table.loc[clause], replicates) for clause in RULE_CLAUSES}
+    out["harm_later"] = clause_power(table.loc["harm_later"], replicates)
+    out["harm_rows"] = harm_rows_pass(long, replicates)
+    out["functionals_at_zero"] = clause_power(table.loc["functionals_excess"], replicates, at=0.0)
+    out["functionals_at_upper"] = clause_power(table.loc["functionals_excess"], replicates)
+    out["harm_control"] = harm_control_power(harm_control(long), replicates)
     out["coverage_control"] = coverage_control_power(long, replicates)
+    out["ships"] = float(np.prod([out[k] for k in (*RULE_CLAUSES, "harm_later", "harm_rows")]))
+    out["void"] = 1.0 - out["harm_control"] * out["coverage_control"]
     return out
 
 
@@ -323,44 +384,91 @@ def primary_rule_count(long: pd.DataFrame) -> int:
     )
 
 
-def at_target_count() -> int:
-    """The smallest multiple of 400 at which the 24 first-quartile calibration rows pass together
-    with 0.95, each at SE ratio 1 and coverage 0.95."""
-    rows = 6 * len(study.GATED_CELLS)
+def _coverage_half(replicates: int, coverage: float = 0.95) -> float:
+    """The probability that a row's coverage interval lies inside (0.92, 0.98) at ``coverage``."""
+    low, high = study.MARGINS.calibration_coverage
+    total = 0.0
+    for k in range(replicates + 1):
+        interval = clopper_pearson(k, replicates, confidence_level=readings.LEVEL)
+        if interval.low >= low and interval.high <= high:
+            total += float(binom.pmf(k, replicates, coverage))
+    return total
+
+
+def ratio_spreads(long: pd.DataFrame) -> pd.Series:
+    """Each gated first-quartile risk's and difference's SE-ratio bootstrap spread, and fits.
+
+    The mean standard error varies between fits at sparse rows (its coefficient of variation near
+    0.3), so the spread is read from the pilot rather than from the normal-estimate formula.
+    """
+    chosen = long.loc[readings._families(long)["first_quartile"]]
+    out = {}
+    for (cell, name), group in chosen.groupby(["scenario", "estimand"], sort=True):
+        estimate = group["estimate"].to_numpy(dtype=float)
+        se = group["std_error"].to_numpy(dtype=float)
+        draws = readings.bootstrap(
+            {"estimate": estimate, "se": se},
+            {"ratio": lambda d: d["se"].mean(axis=1) / d["estimate"].std(axis=1, ddof=1)},
+            replicates=PILOT_BOOTSTRAP,
+            seed=readings._seed(400, len(out)),
+            batch_size=250,
+        )["ratio"]
+        out[(cell, name)] = (float(np.std(draws, ddof=1)), len(group))
+    return pd.Series(out)
+
+
+def share_floor_count(long: pd.DataFrame) -> int:
+    """The smallest multiple of 400 at which the 24 first-quartile rows pass together with 0.95.
+
+    Each row at SE ratio 1 and coverage 0.95: the SE-ratio half passes when its 99% interval,
+    of half-width :math:`z_{0.995}` times the row's pilot spread scaled to the count, lies in
+    (0.93, 1.07); the coverage half is exact.
+    """
+    spreads = ratio_spreads(long)
+    band = study.MARGINS.calibration_se_ratio[1] - 1.0
     replicates = sizing.BUDGET_STEP
-    while (
-        float(sizing.calibration_pass(study.MARGINS, replicates, np.array([1.0]), 0.95)[0]) ** rows
-        < sizing.FAMILY_WISE_PASS
-    ):
+    while replicates <= study.REPLICATE_CAP:
+        coverage = _coverage_half(replicates)
+        family = 1.0
+        for spread, fits in spreads:
+            sd = spread * np.sqrt(fits / replicates)
+            room = band - Z995 * sd
+            family *= (2.0 * norm.cdf(room / sd) - 1.0 if room > 0 else 0.0) * coverage
+        if family >= sizing.FAMILY_WISE_PASS:
+            return replicates
         replicates += sizing.BUDGET_STEP
-    return replicates
+    return 0
 
 
 def primary_count(long: pd.DataFrame) -> tuple[int, bool, pd.DataFrame]:
     """The declared count, whether the functionals clause reaches power 0.90, and the ladder.
 
-    Returns ``(count, functionals_ok, ladder)``; ``count`` is 0 when a benefit clause or a
-    control cannot reach 0.90 by the cap, which stops the declaration.
+    Returns ``(count, functionals_ok, ladder)``.  ``count`` is 0 when the share-floor family, a
+    clause of the rule or a control cannot reach its power by the cap, which stops the
+    declaration (the share floor's reading then needs the plan).  Every reading is monotone in
+    the count, so the first count that meets them all is the count.
     """
-    floor = max(primary_rule_count(long), at_target_count())
+    floor = primary_rule_count(long)
+    share = share_floor_count(long)
+    table = effects(long)
     records = []
-    count = 0
-    functionals_ok = False
     for replicates in range(sizing.BUDGET_STEP, study.REPLICATE_CAP + 1, sizing.BUDGET_STEP):
-        values = powers(long, replicates)
-        records.append({"replicates": replicates, **values})
-        required = {k: v for k, v in values.items() if k != "functionals_excess"}
-        if not count and replicates >= floor and min(required.values()) >= POWER:
-            count = replicates
-        if count and values["functionals_excess"] >= POWER:
-            functionals_ok = True
-            break
+        records.append({"replicates": replicates, **powers(long, replicates, table)})
     ladder = pd.DataFrame.from_records(records)
-    if count and not functionals_ok:
+    meets = (
+        (ladder["replicates"] >= floor)
+        & (ladder["replicates"] >= share)
+        & (share > 0)
+        & (ladder[list(RULE_CLAUSES)].min(axis=1) >= POWER)
+        & (ladder[["harm_control", "coverage_control"]].min(axis=1) >= CONTROL_POWER)
+    )
+    if not meets.any():
+        return 0, False, ladder
+    count = int(ladder.loc[meets, "replicates"].iloc[0])
+    reach = ladder.loc[meets & (ladder["functionals_at_zero"] >= POWER), "replicates"]
+    if reach.empty:
         return count, False, ladder
-    if count and functionals_ok:
-        count = int(ladder["replicates"].iloc[-1])
-    return count, functionals_ok, ladder
+    return int(reach.iloc[0]), True, ladder
 
 
 # ------------------------------------------------------------------------- failures

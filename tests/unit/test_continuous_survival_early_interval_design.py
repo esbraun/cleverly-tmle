@@ -9,6 +9,7 @@ shuffled within the family, the placebo) must not ship.
 from __future__ import annotations
 
 from dataclasses import replace
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -79,7 +80,7 @@ def test_the_censoring_survival_reads_both_parts() -> None:
 
 
 def test_every_target_has_a_kind_and_a_time() -> None:
-    for name in ("rare_cause1", "weibull_admin", "base", "heavier_weights"):
+    for name in laws.LAWS:
         truths = laws.all_truths(name)
         assert len(truths) == 51
         kinds = pd.Series([laws.kind(key) for key in truths]).value_counts().to_dict()
@@ -91,10 +92,31 @@ def test_every_target_has_a_kind_and_a_time() -> None:
 
 @pytest.mark.parametrize(
     ("name", "declared"),
-    [("rare_cause1", laws.RARE_TIMES), ("weibull_admin", laws.WEIBULL_TIMES)],
+    [
+        ("rare_cause1", laws.RARE_TIMES),
+        ("mid_rare_cause1", laws.MID_RARE_TIMES),
+        ("weibull_admin", laws.WEIBULL_TIMES),
+    ],
 )
 def test_the_target_times_are_the_laws_quartiles(name: str, declared: tuple[float, ...]) -> None:
     assert laws.LAWS[name].event_time_quartiles() == declared
+
+
+@pytest.mark.parametrize("name", ["weibull_admin", "rare_cause1"])
+def test_the_restricted_means_are_the_risk_integrals(name: str) -> None:
+    """A witness for the closed form at shape 0.7 (the base law's shape-1 check cannot see a
+    wrong power of tau): each restricted mean is the integral of the quadrature risk."""
+    law = laws.LAWS[name]
+    tau = law.times[1]
+    for z in (0, 1):
+        integrals = {}
+        for cause in (1, 2):
+            integrals[cause], _ = integrate.quad(
+                lambda t, z=z, cause=cause: law.risk(z, cause, t), 0.0, tau, epsabs=1e-11
+            )
+            assert law.restricted(z, cause, tau) == pytest.approx(integrals[cause], rel=1e-7)
+        rmst = tau - integrals[1] - integrals[2]
+        assert law.restricted(z, None, tau) == pytest.approx(rmst, rel=1e-7)
 
 
 # ---------------------------------------------------------------------------- the cells
@@ -111,8 +133,19 @@ def test_the_cells_and_their_roles() -> None:
     for cell, (law, _) in study.CELLS.items():
         assert len(study.ESTIMANDS[cell]) == 12
         assert not set(study.ESTIMANDS[cell]) & set(laws.first_quartile(law))
-    assert study.CELLS["w4_rare_half_n"][0] == study.CELLS["w1_rare_cause1"][0]
+    assert study.CELLS["w1_rare_cause1"][0] == "rare_cause1"
+    assert study.CELLS["w4_rare_half_n"][0] == "mid_rare_cause1"
     assert study.STUDY.scenario_n == {"w3_base_4k": 4_000, "w4_rare_half_n": 500}
+
+
+@pytest.mark.parametrize("cell", list(study.CELLS))
+def test_every_arm_and_cause_expects_seven_events_by_the_first_quartile(cell: str) -> None:
+    """An arm without an observed cause-1 event by the first quartile refuses its fit; the laws
+    are set so that every arm and cause expects at least :data:`MIN_EXPECTED_EVENTS`."""
+    name, n = study.CELLS[cell]
+    law = laws.LAWS[name]
+    expected = law.expected_events(n, law.times[0])
+    assert min(expected.values()) >= laws.MIN_EXPECTED_EVENTS, expected
 
 
 def test_the_seeds_are_distinct() -> None:
@@ -149,6 +182,7 @@ def _synthetic(fits: int = 1_500, seed: int = 0) -> pd.DataFrame:
                         "estimand": name,
                         "truth": truth,
                         "estimate": truth + 0.01 * rng.normal(size=fits),
+                        "initial_estimate": truth + 0.01 * rng.normal(size=fits),
                         "std_error": se,
                         "ic_std_error": se,
                         "curve_df": df,
@@ -173,13 +207,19 @@ def _declared(long: pd.DataFrame) -> dict[str, object]:
     }
 
 
-def test_the_placebo_permutes_the_t_within_the_family(synthetic: pd.DataFrame) -> None:
+@pytest.mark.parametrize("by_time", [False, True])
+def test_the_placebo_permutes_the_t_within_each_cell(
+    synthetic: pd.DataFrame, by_time: bool
+) -> None:
     q = readings.t_quantile(synthetic["curve_df"].to_numpy())
-    placebo = readings.placebo_quantiles(synthetic)
+    placebo = readings.placebo_quantiles(synthetic, by_time=by_time)
     family = readings.benefit_family(synthetic).to_numpy()
-    assert np.sort(placebo[family]) == pytest.approx(np.sort(q[family]), abs=0)
+    keys = ["scenario", "time_index"] if by_time else ["scenario"]
+    for _, group in synthetic.loc[family].groupby(keys):
+        index = group.index.to_numpy()
+        assert np.sort(placebo[index]) == pytest.approx(np.sort(q[index]), abs=0)
+        assert not np.array_equal(placebo[index], q[index])
     assert placebo[~family] == pytest.approx(q[~family], abs=0)
-    assert not np.array_equal(placebo[family], q[family])
 
 
 def test_the_comparator_factor_matches_the_t_mean_width(synthetic: pd.DataFrame) -> None:
@@ -215,7 +255,12 @@ def test_the_t_ships_where_it_is_exact_and_every_control_behaves(
     assert rule.loc["placebo_beaten", "passed"]
     assert rule.loc["placebo_beaten", "role"] == "rule"
     assert rule.loc["coverage_control", "passed"]
-    assert rule.loc["global_110_control", "passed"]
+    assert rule.loc["harm_row_control", "passed"]
+    assert rule.loc["global_110_fires", "role"] == "reported"
+    assert set(rule.loc[rule["role"] == "control"].index) == {
+        "coverage_control",
+        "harm_row_control",
+    }
     assert rule.loc["ships", "passed"]
     assert rule.loc["instrument_ok", "passed"], rule
 
@@ -270,12 +315,74 @@ def test_the_share_floor_reads_every_first_quartile_row(
     assert not readings.calibration_pass(conservative).any()
 
 
-def test_pseudo_run_power_grows_with_the_count(synthetic: pd.DataFrame) -> None:
-    declared = _declared(synthetic)
-    small = pilot.pseudo_run_power(synthetic, "benefit_shipped", 400, declared)
-    large = pilot.pseudo_run_power(synthetic, "benefit_shipped", 4_000, declared)
-    assert large >= small
-    assert large > 0.9
+def test_the_clause_power_grows_with_the_count(
+    synthetic: pd.DataFrame, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(pilot, "PILOT_BOOTSTRAP", BOOT)
+    table = pilot.effects(synthetic)
+    assert (table.loc[list(pilot.RULE_CLAUSES), "lower"] > 0.0).all(), table
+    assert (table["spread"] > 0.0).all()
+    for clause in table.index:
+        ladder = [pilot.clause_power(table.loc[clause], n) for n in (400, 1_600, 6_400)]
+        assert ladder == sorted(ladder), (clause, ladder)
+    assert pilot.clause_power(table.loc["benefit_shipped"], 8_000) > 0.9
+    # An excess clause read at 0 has at least the power it has at its upper bound.
+    row = table.loc["functionals_excess"]
+    assert pilot.clause_power(row, 1_600, at=0.0) >= pilot.clause_power(row, 1_600)
+
+
+# ------------------------------------------------------------------- a real fit
+
+
+def test_every_interval_rebuilds_from_its_statistic_with_the_functionals_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The statistic reproduces the shipped interval of every target, the ratios and restricted
+    means included once they take the t, so a run under either verdict reads what ships."""
+    from cleverly.survival import result as survival_result
+
+    monkeypatch.setattr(survival_result, "CURVE_T_FUNCTIONALS", True)
+    cell = "w2_weibull_admin"
+    frame, truth = study.draw_scenario(cell, study.CELLS[cell][1], 0)
+    fitted = study.fit(frame, cell)
+    rows, gap = study.result_rows(fitted, truth, cell, 0)
+    _, riding_gap = study.riding_readings(fitted, truth, cell)
+    assert max(gap, riding_gap) <= study.INTERVAL_GAP
+    names = study.functionals(study.CELLS[cell][0])
+    assert all(fitted[name].curve_t_reference for name in names)
+    assert all(np.isfinite(row["statistic"]) for row in rows)
+
+
+# ---------------------------------------------------------------- the committed run
+
+CANONICAL = Path(study.__file__).parents[1] / "canonical" / "continuous_survival_early_interval"
+
+
+def test_the_shipped_flags_are_the_committed_verdicts() -> None:
+    from cleverly.survival import result as survival_result
+
+    path = CANONICAL / study.SHIP_FILE
+    if not path.exists():
+        pytest.skip("the primary readings are not committed yet")
+    rule = pd.read_csv(path)
+    assert readings.verdict(rule, "instrument_ok")
+    assert survival_result.CURVE_T_RISKS is readings.verdict(rule, "ships")
+    assert survival_result.CURVE_T_FUNCTIONALS is readings.verdict(rule, "functionals")
+
+
+def test_the_committed_interval_rows_recompute_from_the_replicates() -> None:
+    rows_path = CANONICAL / "replicates.parquet"
+    long_path = CANONICAL / study.INTERVAL_ROWS_FILE
+    if not (rows_path.exists() and long_path.exists()):
+        pytest.skip("the primary rows are not committed yet")
+    recomputed = readings.long_rows(pd.read_parquet(rows_path))
+    committed = pd.read_csv(long_path)
+    pd.testing.assert_frame_equal(
+        recomputed.reset_index(drop=True)[committed.columns],
+        committed,
+        check_dtype=False,
+        rtol=1e-12,
+    )
 
 
 def test_a_declared_run_is_refused_until_the_pilot_is_committed() -> None:
