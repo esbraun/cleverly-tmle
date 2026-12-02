@@ -22,7 +22,10 @@ regeneration script checks against the declaration before a declared run
   its declared gain (:data:`DECLARED_GAIN`) with the pseudo-runs' spread, the three and the
   later-row harm clause jointly on the same pseudo-runs; the harm and functionals margins on
   :math:`E` at the pilot's effect (the functionals also at a true excess of 0, the plan's sizing
-  reading); the harm rows by a union bound at each row's 90% upper coverage; the coverage control
+  reading); the harm-row clause on the same pseudo-runs at the pilot's coverages (the union
+  bound at each row's 90% upper coverage is reported, not used: holding all 72 rows at their
+  upper bounds at once, it falls to 0 at large counts, a change declared after the pilot showed
+  it and before any primary fit); the coverage control
   and the harm control by exact binomial laws at the pilot's 90% bounds on their coverages.
   ``ships`` is the probability that a t with the declared gains ships; ``void`` one minus the
   product of the controls' powers; each clause's detectable gain at power 0.90 and its power at
@@ -63,7 +66,7 @@ from tests.studies import continuous_survival_early_interval_law as laws
 from tests.studies import continuous_survival_early_interval_readings as readings
 from tests.studies import repeated_sizing as sizing
 from tests.studies.continuous_survival_variance_pilot import predicted_exceedance
-from tests.studies.evidence.failures import allowed
+from tests.studies.evidence.failures import allowance
 from tests.studies.evidence.inference import clopper_pearson
 from tests.studies.evidence.seeds import stream_seed
 
@@ -294,6 +297,21 @@ def _masked(statistic: Any, mask: np.ndarray) -> Any:
     return lambda c: statistic({k: v[:, mask] for k, v in c.items()})
 
 
+def _harm_row_fires(c: dict[str, np.ndarray]) -> np.ndarray:
+    """1 where some row's t coverage interval lies wholly above 0.98 while the shipped one's does
+    not, read with each row's Clopper-Pearson 99% lower bound at its count."""
+    fits = c[readings.FITS]
+
+    def low(variant: str) -> np.ndarray:
+        hits = np.rint(c[variant] * fits)
+        with np.errstate(invalid="ignore"):
+            bound = beta.ppf((1.0 - readings.LEVEL) / 2.0, hits, fits - hits + 1.0)
+        return np.where(hits > 0, bound, 0.0)
+
+    fires = (low("t") > readings.HARM_COVERAGE) & ~(low("shipped") > readings.HARM_COVERAGE)
+    return fires.any(axis=1).astype(float)
+
+
 def pseudo_runs(long: pd.DataFrame, replicates: int) -> dict[str, np.ndarray]:
     """Draws of every clause statistic over :data:`PSEUDO_RUNS` pseudo-runs of ``replicates``
     fits per cell, resampled from the pilot.
@@ -325,6 +343,17 @@ def pseudo_runs(long: pd.DataFrame, replicates: int) -> dict[str, np.ndarray]:
     # A pseudo-run of D centres on the pilot's plug-in, not its debiased point; the rule's
     # clauses are read about the point (the margin clauses keep E's level at the count).
     out = {clause: draws - draws.mean() + point[clause] for clause, draws in out.items()}
+    out.update(
+        readings.family_draws(
+            long,
+            families["benefit"],
+            {"harm_rows": _harm_row_fires},
+            replicates=PSEUDO_RUNS,
+            seed=seed,
+            sample_size=replicates,
+            declared=declared,
+        )
+    )
     for clause, family in (("harm_later", "later"), ("functionals_excess", "functionals")):
         out.update(
             readings.family_draws(
@@ -375,6 +404,9 @@ def run_powers(
     out["functionals_at_zero"] = float(np.mean(x - x.mean() + z * spread <= readings.HARM_EXCESS))
     joint = np.logical_and.reduce([passes[c] for c in (*RULE_CLAUSES, "harm_later")])
     out["rule_joint"] = float(joint.mean())
+    quiet = draws["harm_rows"] == 0.0
+    out["harm_rows"] = float(quiet.mean())
+    out["ships"] = float((joint & quiet).mean())
     return out
 
 
@@ -383,6 +415,8 @@ def harm_rows_pass(long: pd.DataFrame, replicates: int) -> float:
 
     A row fires only if the t's coverage interval lies wholly above 0.98; at each row's pilot
     90% upper bound on the t's coverage, the union bound over rows gives the lower bound.
+    Reported only: it holds all 72 rows at their upper bounds at once, so it falls to 0 at large
+    counts on rows whose pilot coverage nears 0.98 (the pseudo-runs read the clause jointly).
     """
     family = long.loc[readings.benefit_family(long)]
     hits = np.abs(family["statistic"].to_numpy()) <= readings.t_quantile(
@@ -402,15 +436,15 @@ def powers(
 ) -> dict[str, float]:
     """Every power reading at ``replicates`` fits per cell, with the ship and void readings.
 
-    ``ships`` is the joint pass of the rule's clauses at their declared gains (``gains`` when
-    given), less the harm-row bound's shortfall (a union bound); ``void`` is one minus the
-    product of the controls' powers.
+    ``ships`` is the joint pass, on the same pseudo-runs, of the rule's clauses at their declared
+    gains (``gains`` when given) and of the harm-row clause at the pilot's coverages; the union
+    bound at each row's 90% upper coverage (``harm_rows_bound``) is reported; ``void`` is one
+    minus the product of the controls' powers.
     """
     out = run_powers(pseudo_runs(long, replicates), gains)
-    out["harm_rows"] = harm_rows_pass(long, replicates)
+    out["harm_rows_bound"] = harm_rows_pass(long, replicates)
     out["harm_control"] = harm_control_power(harm_control(long), replicates)
     out["coverage_control"] = coverage_control_power(long, replicates)
-    out["ships"] = out["rule_joint"] - (1.0 - out["harm_rows"])
     out["void"] = 1.0 - out["harm_control"] * out["coverage_control"]
     return out
 
@@ -560,6 +594,8 @@ def primary_count(long: pd.DataFrame) -> tuple[int, bool, pd.DataFrame]:
 def failure_refusals(rows: pd.DataFrame, replicates: int) -> list[str]:
     """One refusal per gated cell whose predicted failure bound exceeds 0.10."""
     record = study.STUDY
+    # The allowance at the count being checked, not the record's own (pending, 0) count.
+    record_bound = float(record.failure_bound.get(record.implementation, 0.0))
     out = []
     for cell in study.GATED_CELLS:
         chosen = rows.loc[rows["scenario"] == cell]
@@ -569,7 +605,7 @@ def failure_refusals(rows: pd.DataFrame, replicates: int) -> list[str]:
             continue
         failed = int(chosen.loc[chosen["refusal"].fillna("").ne(""), "replicate"].nunique())
         probability = predicted_exceedance(
-            failed, draws, replicates, allowed(record, record.implementation, cell)
+            failed, draws, replicates, allowance(record_bound, replicates)
         )
         if probability > FAILURE_EXCEEDANCE:
             out.append(

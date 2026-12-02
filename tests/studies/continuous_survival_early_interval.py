@@ -71,24 +71,24 @@ from tests.studies.evidence.seeds import draw_replicate, replicate_seed
 #: run while the record holds it.
 PENDING_REPLICATES = 0
 #: The count per cell, from the committed pilot (``pilot.primary_count``).
-PRIMARY_REPLICATES = PENDING_REPLICATES
+PRIMARY_REPLICATES = 6_000
 #: The cap per cell.  A pilot whose rules ask for more stops the declaration: the run is not
 #: truncated to the cap, and the reading goes back to the plan.
 REPLICATE_CAP = 8_000
 #: The comparator's factor :math:`k`: the pilot's mean :math:`t_\nu / z` over the benefit family
 #: (every gated cell's risks and differences at all three times; ``pilot.comparator_factor``).
 #: ``None`` until the pilot is committed.
-COMPARATOR_FACTOR: float | None = None
-#: The harm control's row: the gated risk or difference with the pilot's highest shipped coverage
-#: (``pilot.harm_control``).
-HARM_ROW: tuple[str, str] | None = None
+COMPARATOR_FACTOR: float | None = 1.0432892480245357
+#: The harm control's row: the gated later risk or difference whose shipped pilot coverage is
+#: nearest 0.95 (``pilot.harm_control``).
+HARM_ROW: tuple[str, str] | None = ("w2_weibull_admin", "cif_regimen[treated, cause1 @ t=0.77]")
 #: The factor on the t's critical value that puts the pilot's coverage at 0.995 at
 #: :data:`HARM_ROW`.
-HARM_FACTOR: float | None = None
+HARM_FACTOR: float | None = 1.4749330395209386
 #: Whether the functionals clause has power 0.90 at the declared count when the true excess is 0
-#: (``pilot.functionals_power``); below that, ratios and restricted means keep the normal
+#: (``pilot.primary_count``); below that, ratios and restricted means keep the normal
 #: reference whatever the run reads.
-FUNCTIONAL_POWER_OK: bool | None = None
+FUNCTIONAL_POWER_OK: bool | None = True
 #: The pilot's draws per cell (plan-a2 4.4).
 PILOT_REPLICATES = 1_000
 PRIMARY_N = 1_000
