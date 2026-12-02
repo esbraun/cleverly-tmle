@@ -1448,6 +1448,8 @@ def bootstrap(
 
     Raises
     ------
+    CapabilityError
+        When the fit is a ``riesz_tmle`` fit, whose engine refuses the bootstrap.
     ValueError
         When a fit holds no bootstrap or withheld its bootstrap intervals, the estimand has
         no replicates, fewer than two replicates are finite, or every replicate is equal.
@@ -1492,6 +1494,11 @@ def bootstrap(
     """
     result = source if hasattr(source, "estimates") else None
     if result is not None:
+        if getattr(result, "fitted_method", None) == "riesz_tmle":
+            from ..riesz._refusals import R_O1
+
+            # The engine refuses n_bootstrap= (R-O1), so the ValueError's advice cannot apply.
+            raise CapabilityError.from_refusal(R_O1)
         if getattr(result, "bootstrap", None) is None:
             raise ValueError("this fit holds no bootstrap replicates; fit with n_bootstrap > 0")
         replicates = result.bootstrap

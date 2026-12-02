@@ -382,6 +382,9 @@ change the curve.
 
 :::
 
+A `method="riesz_tmle"` fit that learned its weights directly has no treatment model, so it
+refuses the plug-in estimator and runs the default, doubly robust one.
+
 The bound withholds its limits when a cap on extreme weights binds or nearly binds, when its bias
 correction is unstable, or when the corrected term is not positive. More rows, or a cap on the
 predicted chances (`g_bounds`) that the fitted treatment model does not approach, can clear the
@@ -399,7 +402,8 @@ sample grows, which no simulation checked.
 The bounds cover fits of one treatment given once with `TMLE` (the default method), `DRTMLE` (a
 variant whose interval aims to stay valid when one of the two models is wrong) and `CTMLE`
 (collaborative TMLE, which builds the treatment model step by step), with two or more arms and a
-continuous or yes/no outcome. Fits of a treatment over time refuse them. Without `estimand=` they
+continuous or yes/no outcome. Fits of a treatment over time and `method="riesz_tmle"` fits refuse
+them. Without `estimand=` they
 bound the estimate the fit reported, so a fit with more than two arms needs `estimand=` to name its
 contrast. At `gamma=1` the range is the bound's own doubly robust estimate, one that stays on target
 if either model is right.

@@ -3604,12 +3604,16 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
                 ),
             )
         if not self.data.reports_curve:
+            # A riesz_tmle fit refuses a panel of outcome columns (R-X4), so it is not offered.
+            riesz = self.fitted_method == "riesz_tmle"
             raise CapabilityError(
                 f"this fit has one end-of-study outcome ({self.data.outcome_name!r}), so "
                 "its report is a number and not a curve.",
                 reason=RefusalReason.DIFFERENT_ESTIMAND,
                 alternative=(
-                    "Pass one outcome column per time point, outcome=[...], to estimate a "
+                    "result.to_frame() is the report for this fit."
+                    if riesz
+                    else "Pass one outcome column per time point, outcome=[...], to estimate a "
                     "cumulative risk at every horizon. result.to_frame() is the report for "
                     "this fit."
                 ),
@@ -6480,6 +6484,36 @@ class _SequentialEstimator:
         if self.joint_learner is not None:
             refuse_joint_plans(plans)
 
+    def _recursion(
+        self,
+        data: LongitudinalData,
+        plans: Sequence[Plan],
+        mechanism: Mechanism,
+        **settings: Any,
+    ) -> tuple[dict[str, RegimenFit], tuple[MSMRegimenFit, ...]]:
+        """One draw's backward recursion over every reported cell: :func:`_run_recursion`.
+
+        The Riesz engine's longitudinal adapter replaces it with its own targeting of the same
+        untargeted recursion (:mod:`cleverly.riesz.longitudinal`).
+
+        Parameters
+        ----------
+        data : LongitudinalData
+            The prepared panel.
+        plans : sequence of Plan
+            The resolved plans.
+        mechanism : Mechanism
+            The draw's fitted mechanism.
+        **settings : Any
+            The keyword arguments of :func:`_run_recursion`.
+
+        Returns
+        -------
+        tuple of dict and tuple
+            The fits by key, and the working-model fits.
+        """
+        return _run_recursion(data, plans, mechanism, **settings)
+
     def _fit_mechanism(
         self,
         data: LongitudinalData,
@@ -8745,7 +8779,7 @@ class _SequentialEstimator:
                 }
                 msm_fits = ()
             else:
-                fits, msm_fits = _run_recursion(
+                fits, msm_fits = self._recursion(
                     prepared,
                     plans,
                     mechanism,
@@ -12981,8 +13015,13 @@ def longitudinal_truncation_refusal(result: Any) -> Refusal | None:
         The refusal of a collaborative (``SurvivalCTMLE``) or drift-corrected
         (``SurvivalDRTMLE``) fit, whose replay would rerun a step no study measures, or of
         a g-computation or g-formula fit, which reads no treatment mechanism. ``None``
-        when the method admits a curve.
+        when the method admits a curve. A ``riesz_tmle`` fit carries the Riesz record
+        (plan 6.2): its replay would rerun the shipped recursion, not its own targeting.
     """
+    if getattr(result, "fitted_method", None) == "riesz_tmle":
+        from ..riesz.assessment import truncation_refusal
+
+        return truncation_refusal(result)
     if getattr(result, "selection", None) is not None:
         from .collaborative import TRUNCATION_REFUSAL
 

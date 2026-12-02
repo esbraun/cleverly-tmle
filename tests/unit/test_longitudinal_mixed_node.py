@@ -594,6 +594,9 @@ _DISPATCHING: dict[tuple[str, str], str] = {
     ("longitudinal/regimen.py", "_resolve_mtp_node"): "mixed branch first",
     ("longitudinal/sdr.py", "node_factors"): "fitted factors",
     ("longitudinal/sequential.py", "Mechanism._cumulative_with_unbounded"): "fitted factors",
+    ("riesz/longitudinal.py", "analytic_regimen_representer"): (
+        "fitted factors, after the Riesz regimen row refuses a continuous or mixed node"
+    ),
     ("longitudinal/sequential.py", "_policy_block"): "mixed branch first",
     ("longitudinal/sequential.py", "node_ratios"): "fitted factors",
     ("study.py", "LongPanel._check_prepared"): (

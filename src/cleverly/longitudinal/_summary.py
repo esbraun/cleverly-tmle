@@ -80,6 +80,8 @@ _MODEL_BASED = {
 def method_key(result: LongitudinalResult) -> str:
     """The key of the fit's estimator in the vocabulary's method maps."""
     config = result.config
+    if result.fitted_method == "riesz_tmle":
+        return "riesz_tmle"
     if result.selection is not None:
         return "collaborative"
     if result.drift is not None:
@@ -98,7 +100,24 @@ def _method(result: LongitudinalResult) -> str:
     form = vocabulary.IPW_FORMS.get(normalization) if normalization is not None else None
     if key == "ipw" and form is not None:
         name += f", {form}"
+    if key == "riesz_tmle":
+        name += ", " + vocabulary.RIESZ_WEIGHT_SOURCES[_riesz_strategy(result)]
     return name
+
+
+def _riesz_strategy(result: LongitudinalResult) -> str:
+    """``"direct"`` when a Riesz fit learned its weights, else ``"analytic"``."""
+    strategies = {
+        getattr(fit, "strategy", "analytic")
+        for repeat in result.repeats
+        for fit in repeat.fits.values()
+    }
+    return "direct" if "direct" in strategies else "analytic"
+
+
+def _learns_weights(result: LongitudinalResult) -> bool:
+    """Whether a Riesz fit learned its weights directly: no mechanism, and so no limit on it."""
+    return result.fitted_method == "riesz_tmle" and _riesz_strategy(result) == "direct"
 
 
 def _short(result: LongitudinalResult) -> str:
@@ -127,7 +146,7 @@ def _learners(result: LongitudinalResult) -> dict[str, Any] | None:
         )
         if pseudo is not None and uses_pseudo and key != "parametric_gformula":
             roles["pseudo"] = pseudo
-    if key not in ("gcomp", "parametric_gformula"):
+    if key not in ("gcomp", "parametric_gformula") and not _learns_weights(result):
         if not set(data.treatment_names) <= known:
             roles["treatment"] = getattr(estimator, "treatment_learner", None)
         if _reports_censoring(data) and not set(data.censoring_names) <= known:
@@ -692,7 +711,7 @@ def _header(result: LongitudinalResult) -> tuple[list[tuple[str, str]], int]:
                     right.append((label, fact))
     if config.ratio_route is not None:
         right.append((vocabulary.POLICY_RATIO, config.ratio_route.describe()))
-    if config.estimator not in ("gcomp", "parametric_gformula"):
+    if config.estimator not in ("gcomp", "parametric_gformula") and not _learns_weights(result):
         low, high = config.g_bounds
         right.append((vocabulary.PROBABILITY_LIMITS, f"[{low:.4g}, {high:.4g}]"))
     return [*left, *right], len(left)
@@ -770,7 +789,7 @@ def max_truncated(result: LongitudinalResult) -> list[tuple[str, float, int]]:
 
 def _capped_note(result: LongitudinalResult) -> Note | None:
     estimator = result.config.estimator
-    if estimator not in _WEIGHTED:
+    if estimator not in _WEIGHTED or _learns_weights(result):
         return None
     low, high = result.config.g_bounds
     template = "weights_capped_paths" if estimator in _PATH_BOUNDED else "weights_capped_cumulative"
@@ -1045,7 +1064,7 @@ def _settings(result: LongitudinalResult) -> SummarySection:
     config = result.config
     data = result.data
     lines: list[str] = []
-    if config.estimator not in ("gcomp", "parametric_gformula"):
+    if config.estimator not in ("gcomp", "parametric_gformula") and not _learns_weights(result):
         low, high = config.g_bounds
         default = " (the default)" if config.g_bounds == DEFAULT_LTMLE_G_BOUNDS else ""
         lines.append(

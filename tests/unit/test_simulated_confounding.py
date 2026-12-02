@@ -2221,12 +2221,15 @@ def test_the_fit_wide_rule_table_declares_one_documented_order() -> None:
     quotes the missing-science names in this relative order, so a silent reordering
     must fail here.
 
-    ``result_type`` is second because every later rule reads the result's fields directly.
+    ``riesz_tmle`` is first, so a regimen Riesz fit hears the missing adapter rather than the
+    longitudinal stop; it reads only ``fitted_method``, through ``getattr``.
+    ``result_type`` is third because every later rule reads the result's fields directly.
     Ordered any later, a :class:`cleverly.CausalResult` that declares ``assessment_family``
     and no ``data`` raised ``AttributeError`` out of the public free function rather than
     refusing. ``test_a_shapeless_point_object_refuses_rather_than_raises`` witnesses that.
     """
     assert [name for name, _ in _FIT_WIDE_RULES] == [
+        "riesz_tmle",
         "longitudinal",
         "result_type",
         "projection",

@@ -715,7 +715,7 @@ status.
 
 | operation | `point` | `longitudinal` | `structural` | `augmented_trial` | `continuous_survival` | `continuous_longitudinal` | `effect_modification` | `dose_response` | `mediation` |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| methods | `tmle`, `collaborative_tmle`, `drtmle`, `adaptive_iptw` | `tmle`, `sdr`, `ipsi`, `gcomp`, `ipw`, `parametric_gformula` | `snmm` | `atmle` | `tmle` | `tmle` | `tmle`, `drtmle`, `collaborative_tmle`, `ep` | `tmle` | `tmle` |
+| methods | `tmle`, `collaborative_tmle`, `drtmle`, `adaptive_iptw`, `riesz_tmle` | `tmle`, `sdr`, `ipsi`, `gcomp`, `ipw`, `parametric_gformula`, `riesz_tmle` | `snmm` | `atmle` | `tmle` | `tmle` | `tmle`, `drtmle`, `collaborative_tmle`, `ep` | `tmle` | `tmle` |
 | `support` | runs | runs | unavailable | runs | runs | runs | runs | runs | runs |
 | `nuisance_models` | runs | runs | unavailable | runs | runs | runs | runs | runs | runs |
 | `score_equations` | runs | runs | not applicable | runs | runs | runs | runs | runs | runs |
@@ -730,7 +730,8 @@ status.
 | `learners` | runs with `checks=` | unavailable | unavailable | unavailable | unavailable | unavailable | unavailable | unavailable | unavailable |
 
 The methods row lists the `method=` values of each family; in the `longitudinal` column `tmle` is
-`LTMLE`. A curve (`effect_modification`) rewrites three of its rows by the method that produced it
+`LTMLE`. A `riesz_tmle` fit declares its family's operations, and its own rules then refuse some
+of them, `truncation_curve` among them: [Riesz TMLE fits](#riesz-tmle-fits) states which. A curve (`effect_modification`) rewrites three of its rows by the method that produced it
 before any call. `truncation_curve` runs on every projection curve, reading the producing fit's
 truncation curve, and stays unavailable on an `ep` curve. `corrections` runs on a `drtmle` curve
 whose fit solved the correction equations. The five held-out curve operations, `calibration`
@@ -749,6 +750,37 @@ families' pages state their operations: `point` on
 [assessment](continuous-time-survival.md#assessment), `effect_modification` under
 [assessing a curve](conditional-effects.md#assessing-a-curve), and `dose_response` under
 [assessing the curve](dose-response.md#assessing-the-curve).
+
+### Riesz TMLE fits
+
+A `riesz_tmle` fit is in the `point` or `longitudinal` family, and the fit-wide rules then read its
+representer strategy (`src/cleverly/riesz/assessment.py`). An operation that reads stored arrays
+or calls `refit()` runs as on a TMLE fit. One that reads a fitted mechanism runs on an analytic
+fit and refuses on a direct fit, which fits none and never reconstructs one.
+
+| operation | analytic representer | direct representer |
+| --- | --- | --- |
+| `support`, overlap, `node_weights` | runs | refused, `api_redirection`: the representer report |
+| `nuisance_models` | the regressions and mechanisms, with `representer_frame()` | the regressions, with `representer_frame()`; no mechanism row |
+| `score_equations`, `refute` | runs | runs |
+| `truncation_curve` | refused, `implementation_gap`, R2: the bound sweep through the Riesz contract is not built | refused, `invalid_declaration`: no mechanism bound to vary |
+| omitted-variable bound, contour, robustness value, benchmark | runs on a point fit | runs on a point fit, reading the stored representer; `nu2_estimator="plugin"` is refused |
+| missingness tilt, tipping gamma | refused, R2 | refused, `invalid_declaration`: no missingness model |
+| marginal sensitivity bounds | refused, R2 | refused, `invalid_declaration`: no propensity |
+| simulated confounding | refused, R2 | refused, R2 |
+| `covariate_balance` | the propensity weights | point: each unit's own arm's learned representer; regimen: refused, R2 |
+
+On a direct point fit the bound reads the representer the fit was targeted with: column $a$ of the
+arm-mean covariate holds $\alpha_a$ at the observed state, and arm $a$'s block holds $\alpha^*_a$.
+The doubly robust second moment is then $\hat\nu^2 = E_n[w(2m(O, \hat\alpha) - \hat\alpha^2)]$ with
+$\hat\alpha = \hat\alpha_1 - \hat\alpha_0$ and $m(O, \hat\alpha) = \hat\alpha(1, W) -
+\hat\alpha(0, W)$, each arm's representer read at both intervention states from its stored block.
+This is the orthogonal estimator of Chernozhukov et al., arXiv:2112.13398v5, Lemma 2, and
+`tests/unit/test_riesz_assessment.py` recomputes it longhand from the
+stored stages. The plug-in $E_n[\hat\alpha^2]$ is refused on a learned representer, because the
+admitted set of the [learner rule](#plug-in-limits-and-the-learner-rule) names mechanism learners
+and a direct fit has none. A benchmark that drops a covariate a declared dictionary reads by name
+is refused; the default dictionary is rebuilt from the covariates the refit keeps.
 
 ### The status contract
 
@@ -2634,12 +2666,14 @@ stops has a row in the refusal table below. The missing-outcome, missing-treatme
 intermediate stops read the grid, so they run in `_validate_request` and not in this table.
 
 The provenance and shape stops read the object you hold rather than the state of the science.
-The `result_type` stop runs second, before the projection stop, because every later rule reads a
+The `riesz_tmle` stop runs first, so a regimen Riesz fit names its missing adapter rather than the
+longitudinal stop. The `result_type` stop runs third, before the projection stop, because every later rule reads a
 field that only a `TMLEResult` declares. `missing_estimator` and `repeat_provenance` follow the
 risk-ratio tilt stop, and the rest follow the learned-rule stop, in the order of the table.
 
 | rule | refuses |
 | --- | --- |
+| `riesz_tmle` | a `riesz_tmle` fit, point or regimen, whose replay adapter is not built ([R2](../roadmap.md#r2-evidence-gated-riesz-catalog-expansion)) |
 | `result_type` | an artifact that is not exactly a point-treatment `TMLEResult` |
 | `missing_estimator` | a result that stores no replay estimator |
 | `repeat_provenance` | a stored draw count, a `config.crossfit.repeats`, and a replay estimator `repeats` that disagree |
@@ -3271,12 +3305,14 @@ ordered, and each rule assumes that the rules above it passed.
 
 | order | rule | refuses | row status |
 | --- | --- | --- | --- |
-| 1 | `longitudinal` | a longitudinal result | `unavailable` |
-| 2 | `learned_rule` | a learned-rule fit, which refuses missing outcomes before any learner. [F27](../roadmap.md#f27-learned-policy-value-outside-the-published-conditions) holds that refusal | `unavailable` |
-| 3 | `missing_outcome` | a fit with no missing outcome | `not_applicable` |
-| 4 | `continuous` | a continuous dose | `unavailable` |
-| 5 | `incremental` | an incremental fit | `unavailable` |
-| 6 | `tiltable_parameters` | a fit that reports no parameter of the first table | `unavailable` |
+| 1 | `riesz_tmle` | a regimen `riesz_tmle` fit, or a point one with a missing outcome. A direct or provided representer has no missingness mechanism to tilt, and the analytic adapter waits on [R2](../roadmap.md#r2-evidence-gated-riesz-catalog-expansion) | `unavailable` |
+| 2 | `longitudinal` | a longitudinal result | `unavailable` |
+| 3 | `adaptive_iptw` | an `AdaptiveIPTW` fit, which has no outcome regression to tilt | `unavailable` |
+| 4 | `learned_rule` | a learned-rule fit, which refuses missing outcomes before any learner. [F27](../roadmap.md#f27-learned-policy-value-outside-the-published-conditions) holds that refusal | `unavailable` |
+| 5 | `missing_outcome` | a fit with no missing outcome | `not_applicable` |
+| 6 | `continuous` | a continuous dose | `unavailable` |
+| 7 | `incremental` | an incremental fit | `unavailable` |
+| 8 | `tiltable_parameters` | a fit that reports no parameter of the first table | `unavailable` |
 
 On a composite fit with a missing treatment and a missing outcome, the tilt re-mixes the targeted
 regression with the response mechanism $\pi(a, W) = P(\Delta = 1 \mid A = a, \Delta_A = 1, W)$.

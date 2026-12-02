@@ -1247,6 +1247,11 @@ def _diagnostics_present(rows: Sequence[TimeBalanceRow]) -> tuple[str, ...]:
 
 
 def _longitudinal(result: Any, threshold: float) -> BalanceOverTime:
+    from ..riesz.assessment import regimen_balance_refusal
+
+    refusal = regimen_balance_refusal(result)
+    if refusal is not None:
+        raise CapabilityError.from_refusal(refusal)
     data = result.data
     config = result.config
     mechanism = result.mechanism
