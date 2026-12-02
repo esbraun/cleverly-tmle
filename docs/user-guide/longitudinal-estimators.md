@@ -279,7 +279,7 @@ from cleverly.datasets import make_longitudinal
 from cleverly.learners import GLM
 from cleverly.longitudinal import BlipProjection
 
-frame, _ = make_longitudinal(n=300, seed=0, censoring=False)
+frame, _ = make_longitudinal(n=300, seed=3, censoring=False)
 result = BlipProjection(
     features={1: ["W1"], 2: ["L2", "A1"]},
     outcome_learner=GLM(family="binomial"),
