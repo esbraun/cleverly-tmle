@@ -664,3 +664,298 @@ def test_a_crash_is_recorded_and_a_bound_reading_needs_a_diagnosis(monkeypatch) 
     }
     with pytest.raises(RuntimeError, match=r"crashed.*no recorded diagnosis: \[\('S', 'h1\+r1'"):
         pilot.ready(outcome)
+
+
+# ----------------------------------------------------------------------------- the declaration
+
+
+def test_the_declared_counts_are_the_committed_pilots() -> None:
+    """Plan 5.1, 5.4: every count and kind the declaration sets is the committed pilots'."""
+    from tests.studies import mediation_incremental_pilot as pilot
+    from tests.studies import mediation_incremental_sizing as sizing
+
+    outcome = pilot.classify_committed()
+    pilot.ready(outcome)
+    assert outcome["calibration_replicates"] == incremental.CALIBRATION_REPLICATES
+    family = outcome["family"]
+    assert family.replicates == incremental.CONSISTENT_REPLICATES <= sizing.R_MAX
+    read = set(family.read_by_bound) | set(family.read_by_path)
+    assert read == set(incremental.PILOT_READINGS)
+    assert {(name, cell) for name, cell, _ in outcome["demoted"]} == set(incremental.PILOT_DEMOTED)
+    assert outcome["declared_cap"] == pilot.CAP
+    assert not outcome["slow_g_claim"]
+
+
+def test_the_record_keeps_the_pilots_seeds() -> None:
+    """Registering the record moves no pilot seed: ``stream_seed`` reads only its seeds."""
+    from types import SimpleNamespace
+
+    from tests.studies.evidence.seeds import stream_seed
+
+    bare = SimpleNamespace(seed=incremental.SEED, resampling_seed=incremental.RESAMPLING_SEED)
+    for labels in (
+        ("x5i-pilot/ipsi-1", "S", "pilot", 0),
+        ("x5i-calpilot/ipsi-1", "S0", "truth", 9),
+    ):
+        assert incremental.sample_seed(*labels) == stream_seed(bare, *labels)  # type: ignore[arg-type]
+    assert incremental.sample_seed("x5i-pilot/ipsi-1", "S", "pilot", 0) == 977756669
+
+
+@pytest.mark.parametrize("name", ["S", "S0", "null_iie", "null_ide"])
+def test_the_declared_efficiency_bounds_are_the_curves_at_the_truth(name: str) -> None:
+    sds = incremental.efficient_sds(name)
+    for label, value in incremental.EFFICIENCY_BOUNDS.items():
+        law_name = next(
+            n for n in sorted(law.LAWS, key=len, reverse=True) if label.startswith(f"{n}_")
+        )
+        if law_name != name:
+            continue
+        short = label[len(law_name) + 1 :]
+        expected = sds[incremental.ENGINE[short]] * np.sqrt(incremental.N)
+        assert value == pytest.approx(expected, abs=2e-6), label
+
+
+def test_the_cells_cover_the_plan_s_families() -> None:
+    cells = incremental.PROPERTY_CELLS
+    assert len(cells["interval_calibration"]) == 22 * 3
+    consistent = sum(len(c) for c in incremental.CONSISTENT.values())
+    assert consistent == 27
+    controls = sum(len(c) for c in incremental.MUST_FAIL.values())
+    assert (
+        len(cells["mediation_robustness"])
+        == 6 * consistent - len(incremental.PILOT_READINGS) + controls
+    )
+    every = sum(len(c) for c in incremental.CELLS.values()) * 6
+    assert len(cells["mediation_robustness"]) + len(cells["mediation_robustness_reading"]) == every
+    assert cells["g_targeting_necessity"] == ("S_te_x0.5__untilted", "S0_te_x0.5__untilted")
+    assert len(cells["g_targeting_necessity_reading"]) == 2 * 12 - 2
+    assert len(cells["targeting_necessity"]) == 2 * 4 * 2
+    assert len(cells["type_i_error"]) == len(cells["power"]) == 4
+    # Every declared control is gated on its declared effect, and nothing else is.
+    for name, declared in incremental.MUST_FAIL.items():
+        for cell, effect in declared.items():
+            assert incremental.robustness_cell(name, cell, effect) in cells["mediation_robustness"]
+    # The pilot's reading leaves the gate.
+    assert "S_q2__te_x0.5" in cells["mediation_robustness_reading"]
+    assert incremental.STUDY.property_cells is cells
+    assert incremental.STUDY.publication_policy == "gated"
+
+
+def test_every_cell_s_role_is_the_one_its_draw_writes() -> None:
+    from tests.studies import mediation_incremental_properties as properties
+
+    derived = {c for cells in properties.DERIVED_CELLS.values() for c in cells}
+    declared = {(c.property, c.cell): c for c in properties.declared_cells()}
+    assert {f for f, _ in declared} == set(incremental.PROPERTY_CELLS)
+    for family, names in incremental.PROPERTY_CELLS.items():
+        assert {c for f, c in declared if f == family} == set(names)
+    for (family, cell), item in declared.items():
+        assert item.role == properties.role_of(family, cell)
+        if family == "mediation_robustness" and item.role == "positive":
+            assert item.replicates == incremental.CONSISTENT_REPLICATES
+        if f"{family}/{cell}" in derived:
+            assert item.role == "control"
+
+
+@functools.cache
+def _replications() -> dict[str, list[dict]]:
+    import warnings
+
+    from tests.studies import mediation_incremental_properties as properties
+
+    wanted = {
+        ("calibration", "S0", "truth"),
+        ("robustness", "S", "b3"),
+        ("robustness", "S", "q1+b1"),
+        ("robustness", "S", "q2"),
+        ("g_tilt", "S", "g1"),
+        ("type_i", "null_iie", "truth"),
+        ("power", "S0", "truth"),
+    }
+    out = {}
+    for key in properties.payloads(cap=1):
+        group = key[0][:3]
+        if group in wanted:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                out["/".join(group)] = (key, properties._replication(key, properties._draw(key)))
+    return out
+
+
+def test_each_group_writes_exactly_its_declared_cells_with_their_roles() -> None:
+    from tests.studies import mediation_incremental_properties as properties
+
+    derived = {c for cells in properties.DERIVED_CELLS.values() for c in cells}
+    replications = _replications()
+    assert len(replications) == 7
+    for key, rows in replications.values():
+        written = {f"{row['property']}/{row['cell']}" for row in rows}
+        assert written == set(properties._cells_of(key)) - derived
+        for row in rows:
+            assert row["role"] == properties.role_of(row["property"], row["cell"])
+
+
+def test_the_second_arms_are_the_engine_s_on_the_same_fits() -> None:
+    """M12's untilted arm and the plug-in re-target the fit's own initial fits, exactly."""
+    import warnings
+
+    from tests.studies import mediation_incremental_properties as properties
+
+    model = law.LAWS["S"]
+    frame = model.draw(incremental.N, 11)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result, estimator = law.fit(model, frame, "g1", seed=5)
+        fits = law.initial(model, frame, "g1", seed=5)
+        shipped = law.readings(fits.target())[0]
+        for kwargs in ({"mutation": "no_g_tilt"}, {"targeted": False}):
+            arm = properties._second_arm(result, estimator, **kwargs)
+            expected = law.readings(fits.target(**kwargs))[0][5:]
+            got = np.array([arm[label][0] for label in incremental.EFFECT_LABELS])
+            np.testing.assert_allclose(got, expected, atol=1e-12)
+            # The arm differs from the shipped fit: the witness that it re-targets.
+            assert np.max(np.abs(got - shipped[5:])) > 1e-5
+    effects = [result[name].psi for name in law.effect_names()]
+    np.testing.assert_allclose(effects, shipped[5:], atol=1e-12)
+
+
+def test_every_control_reads_on_the_side_of_its_limit() -> None:
+
+    from tests.studies import mediation_incremental_properties as properties
+
+    sides = {}
+    for family in properties.SIGNED:
+        for cell in incremental.PROPERTY_CELLS[family]:
+            if properties.role_of(family, cell) == "control":
+                sides[(family, cell)] = properties.control_side(cell, family)
+    assert sides == {
+        ("mediation_robustness", "S_q1+b1__te_x2"): -1,
+        ("mediation_robustness", "S_g1+p1__te_x2"): 1,
+        ("mediation_robustness", "S_h1+b2__de_x2"): 1,
+        ("mediation_robustness", "S_q1+p1__de_x2"): -1,
+        ("mediation_robustness", "S0_g1+p1__te_x2"): 1,
+        ("mediation_robustness", "S0_h1+b2__de_x2"): 1,
+        ("g_targeting_necessity", "S_te_x0.5__untilted"): 1,
+        ("g_targeting_necessity", "S0_te_x0.5__untilted"): 1,
+    }
+
+
+def test_the_signed_rule_fails_a_control_beyond_the_margin_on_the_wrong_side() -> None:
+    """The shipped verdict, not a copy: a control beyond the margin the wrong way is red."""
+    import pandas as pd
+
+    from tests.studies import mediation_incremental_properties as properties
+
+    def run(cell: str, family: str, low: float, high: float) -> bool:
+        summary = pd.DataFrame(
+            {
+                "property": [family],
+                "cell": [cell],
+                "role": ["control"],
+                "bias": [(low + high) / 2],
+                "bias_ci_lower": [low],
+                "bias_ci_upper": [high],
+                "bias_margin": [0.25],
+                "bias_equivalent": [False],
+                "bias_discriminated": [min(abs(low), abs(high)) > 0.25 and low * high > 0],
+                "passed": [False],
+                "property_passed": pd.Series([None], dtype=object),
+            }
+        )
+        properties.signed_bias_verdicts(summary, families=properties.SIGNED, side=properties._side)
+        return bool(summary["passed"].iloc[0])
+
+    assert run("S_te_x0.5__untilted", "g_targeting_necessity", 0.5, 0.9)
+    assert not run("S_te_x0.5__untilted", "g_targeting_necessity", -0.9, -0.5)
+    assert run("S_q1+b1__te_x2", "mediation_robustness", -2.5, -2.0)
+    assert not run("S_q1+b1__te_x2", "mediation_robustness", 2.0, 2.5)
+
+
+def test_the_power_cells_clear_their_floor_at_the_exact_law() -> None:
+    from tests.studies.evidence.property_verdicts import design_power, power_cell_pass_probability
+
+    expected = {("S", "de[0.5]"): 0.996, ("S", "ie[2]"): 0.912}
+    for name, effects in incremental.POWER.items():
+        truths = incremental.truths(name)
+        for effect in effects:
+            short = incremental.EFFECT_SHORT[effect]
+            sd = incremental.EFFICIENCY_BOUNDS[f"{name}_{short}"]
+            power = design_power(truths[incremental.EFFECT_ENGINE[effect]], sd, incremental.N)
+            if (name, effect) in expected:
+                assert round(power, 3) == expected[(name, effect)]
+            assert power_cell_pass_probability(power, incremental.POWER_REPLICATES) > 0.99
+
+
+def test_the_null_laws_hold_their_tested_nulls() -> None:
+    for name, effects in incremental.TYPE_I.items():
+        truths = incremental.truths(name)
+        for effect in effects:
+            assert abs(truths[incremental.EFFECT_ENGINE[effect]]) < 1e-12
+
+
+def test_the_seeds_are_fresh_and_the_streams_distinct() -> None:
+    from tests.studies import mediation_incremental_slow_g as slow
+    from tests.studies.evidence.registry import registered
+
+    used = {r.seed for r in registered()} | {r.resampling_seed for r in registered()}
+    mine = {incremental.SEED, incremental.RESAMPLING_SEED, slow.SEED, slow.RESAMPLING_SEED}
+    assert len(mine) == 4 and not mine & used
+    assert len(set(incremental.STREAMS.values())) == len(incremental.STREAMS)
+    assert slow.STREAMS["primary"] not in incremental.STREAMS.values()
+
+
+# ----------------------------------------------------------------------------- the slow-g study
+
+
+def test_the_slow_g_rows_gate_only_the_one_third_rungs() -> None:
+    from tests.studies import mediation_incremental_slow_g as slow
+    from tests.studies import mediation_incremental_slow_g_properties as properties
+
+    cells = properties.declared_cells()
+    assert len(cells) == 5 * 6 == len(slow.PROPERTY_CELLS[slow.FAMILY])
+    gated = {c.cell for c in cells if c.role == "positive"}
+    assert len(gated) == 3 * 6
+    assert all(
+        cell.split("__")[1] in ("gt0.840_n500", "gt0.529_n2000", "gt0.333_n8000") for cell in gated
+    )
+    assert {c.replicates for c in cells} == {slow.REPLICATES} == {2_000}
+    assert slow.STUDY.publication_policy == "reporting"
+    assert set(slow.SLOW_G_LIMITS) == {
+        (n, law.slow_g_cell(n, rate)) for n, rate in incremental.SLOW_G_RUNGS
+    }
+
+
+def test_the_slow_g_sentence_needs_every_gated_rung() -> None:
+    import pandas as pd
+
+    from tests.studies import mediation_incremental_slow_g as slow
+
+    summary = pd.DataFrame(
+        {
+            "property": [slow.FAMILY] * 3,
+            "role": ["positive", "positive", "diagnostic"],
+            "passed": [True, True, True],
+        }
+    )
+    assert slow.slow_g_sentence(summary) == slow.SLOW_G_SENTENCE
+    summary.loc[1, "passed"] = False
+    assert slow.slow_g_sentence(summary) is None
+
+
+@pytest.mark.parametrize("rung", incremental.SLOW_G_RUNGS, ids=lambda r: f"n{r[0]}-r{r[1]:.2f}")
+def test_the_slow_g_limits_are_the_engine_s(rung: tuple[int, float]) -> None:
+    import warnings
+
+    from tests.studies import mediation_incremental_slow_g as slow
+
+    n, rate = rung
+    cell = law.slow_g_cell(n, rate)
+    model = law.LAWS["S"]
+    estimator = law.engine(model, cell, seed=0, population=True, bound=law.bound_at(n))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = estimator.fit(static.mediation_data(model, static.grid(model)))
+    truths = incremental.truths("S")
+    sds = incremental.efficient_sds("S", n)
+    limits = [(result[e].psi - truths[e]) / sds[e] for e in law.effect_names()]
+    np.testing.assert_allclose(limits, slow.SLOW_G_LIMITS[(n, cell)], atol=6e-4)

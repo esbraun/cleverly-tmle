@@ -410,6 +410,48 @@ def one_step(result: MediationResult, estimator: MediationTMLE) -> tuple[np.ndar
     return psi, np.asarray(initial.influence) - correction
 
 
+def retarget(
+    result: MediationResult, estimator: MediationTMLE, *, targeted: bool = True, mutation: str = ""
+) -> Any:
+    """A second estimator on a fit's own folds, initial fits and pseudo-regressions.
+
+    :func:`~cleverly.estimators._mediation_targeting.target_incremental` with the engine's
+    settings: the untargeted plug-in (``targeted=False``) or a mutation arm such as M12's
+    ``"no_g_tilt"``.  Its ``psi`` and ``influence`` are on the ``[0, 1]`` outcome scale, as the
+    fit's own targeting reports them.
+    """
+    data = result.data
+    pseudo = fit_incremental_pseudo(data, result.nuisance)
+    return _mediation_targeting.target_incremental(
+        data,
+        estimator._outcome(data),
+        result.nuisance,
+        pseudo.oof,
+        estimator._deltas(data),
+        bound=result.targeting.bound,
+        alpha=estimator.submodel_alpha,
+        tol=estimator.tol,
+        max_passes=estimator.resolved_max_iter,
+        targeted=targeted,
+        mutation=mutation,
+    )
+
+
+def readings(targeting: Any) -> tuple[np.ndarray, np.ndarray]:
+    """Every block's and effect's estimate and SE from a targeting outcome, in the order of
+    :func:`block_names` then :func:`effect_names`; the SE is the engine's,
+    ``sqrt(var(curve, ddof=1) / n)`` on unit-weight draws (NaN without a curve)."""
+    psi = np.asarray(targeting.psi, dtype=float)
+    estimates = np.array([*psi, *(psi[i] - psi[k] for i, k in contrasts())])
+    if targeting.influence is None:
+        return estimates, np.full(estimates.shape, np.nan)
+    influence = np.asarray(targeting.influence, dtype=float)
+    curves = np.column_stack(
+        [influence, *(influence[:, i] - influence[:, k] for i, k in contrasts())]
+    )
+    return estimates, curves.std(axis=0, ddof=1) / np.sqrt(curves.shape[0])
+
+
 @dataclass(frozen=True)
 class Initial:
     """The initial fits of one draw, before any targeting: what both arms of the ``b``-tilt

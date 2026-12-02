@@ -107,6 +107,8 @@ FITS_CSV = HERE / "mediation_incremental_pilot_fits.csv"
 CALIBRATION_CSV = HERE / "mediation_incremental_pilot_calibration.csv"
 CALIBRATION_EXTENDED_CSV = HERE / "mediation_incremental_pilot_calibration_extended.csv"
 SLOW_G_CSV = HERE / "mediation_incremental_pilot_gslow.csv"
+EXTENDED_CSV = HERE / "mediation_incremental_pilot_extended.csv"
+REPLAY_CSV = HERE / "mediation_incremental_pilot_replay.csv"
 #: The bootstrap tags of the engine pilot's calibration rows, the calibration pilot's two
 #: stages and the slow-g rungs, each read under the root.
 BOOTSTRAP_TAGS: dict[Any, str] = {
@@ -559,7 +561,7 @@ def calibration_row(
     """SE ratio, its bootstrap SD over :data:`BOOTSTRAP_REPLICATES`, ``c`` and coverage."""
     draws = len(estimates)
     ratio = float(np.mean(errors)) / float(np.std(estimates, ddof=1))
-    seed = stream_seed(study.SEEDS, rooted(tag), name, label)  # type: ignore[arg-type]
+    seed = stream_seed(study.STUDY, rooted(tag), name, label)
     rng = np.random.default_rng(seed)
     boot = np.empty(BOOTSTRAP_REPLICATES)
     for b in range(BOOTSTRAP_REPLICATES):
@@ -1073,6 +1075,31 @@ def recovered_draws(
     return recovered, needed
 
 
+def classify_committed() -> dict[str, Any]:
+    """:func:`classify` from the committed tables alone, as the design test reads it.
+
+    The extended pilots' rows come from :data:`EXTENDED_CSV` and the cap refusals with their
+    replays from :data:`REPLAY_CSV`, both written by ``classify`` from the raw directories.
+    No replay recovers a draw here: the shares read every cap refusal as a refusal, which is
+    conservative, and ``declared_cap`` stays the engine's when the shares fit without recovery.
+    """
+    replays = pd.read_csv(REPLAY_CSV)
+    cap_refused: list[tuple[Key, str]] = []
+    for row in replays.itertuples(index=False):
+        mode, tag, fit = str(row.source).split("|")
+        cap_refused.append(((mode, row.law, "" if tag == "nan" else tag, int(row.replicate)), fit))
+    ran = replays.dropna(subset=["cap"]).assign(
+        source=lambda t: t["source"] + "|" + t["cap"].astype(int).astype(str)
+    )
+    return classify(
+        calibration_extended=pd.read_csv(CALIBRATION_EXTENDED_CSV),
+        gslow=pd.read_csv(SLOW_G_CSV),
+        extended=pd.read_csv(EXTENDED_CSV),
+        replay=ran,
+        cap_refused=cap_refused,
+    )
+
+
 def ready(outcome: dict[str, Any]) -> None:
     """Refuse the declaration while the pilots show something to do first (plan 5.1, 5.4).
 
@@ -1189,6 +1216,26 @@ def main(argv: list[str] | None = None) -> None:
     else:
         records = read_raw([*args.pilots, *args.raw])
         replay = summarize_replay(args.replay) if args.replay else None
+        if args.raw:
+            summarize_extended(args.raw).to_csv(EXTENDED_CSV, index=False, float_format="%.6g")
+        if args.pilots:
+            # Every cap refusal, with its replay where one ran: the committed record that
+            # classify_committed reads in place of the raw directories.
+            table = pd.DataFrame(
+                [
+                    {"law": name, "source": f"{mode}|{tag}|{fit}", "replicate": replicate}
+                    for (mode, name, tag, replicate), fit in cap_refusals(records)
+                ],
+                columns=["law", "source", "replicate"],
+            )
+            done = (
+                replay.assign(source=replay["source"].str.rsplit("|", n=1).str[0])
+                if replay is not None and not replay.empty
+                else pd.DataFrame(columns=["law", "source", "replicate", "cap", "converged"])
+            )
+            table.merge(done, on=["law", "source", "replicate"], how="left").to_csv(
+                REPLAY_CSV, index=False
+            )
         recovered, needed = recovered_draws(records, replay)
         outcome = classify(
             calibration_extended=pd.read_csv(CALIBRATION_EXTENDED_CSV)
