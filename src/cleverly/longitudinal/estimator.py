@@ -8106,11 +8106,59 @@ class _SequentialEstimator:
             )
         if self.n_bootstrap:
             self._plan_bootstrap(state, plans, unresolved, builder)
+        if self.replicate_variance == "refit" and prepared.replicates is not None:
+            self._plan_replicate_refit(state, plans, unresolved, builder)
         if self.cluster_variance == "jackknife" and prepared.cluster is not None:
             self._plan_jackknife(state, plans, unresolved, builder)
         if state.memory is not None:
             builder.note(_memory_guard.preview_note(state.memory))
         return builder.build(fold_state)
+
+    def _plan_replicate_refit(
+        self,
+        state: _Preflight,
+        plans: tuple[Any, ...],
+        unresolved: tuple[Any, ...],
+        builder: PlanBuilder,
+    ) -> None:
+        """The fits of :meth:`_replicate_refit`, one refit per replicate column, as an upper bound.
+
+        Each refit fits the first draw again on every unit under one column's weights, on the
+        full fit's split and seed. It is counted at the full fit's outer folds, the learners'
+        nominal inner folds and no constant-fold skip, and its minimum is zero because a refit
+        whose node has no follower under the column's weights fails before any learner (X2).
+        """
+        prepared = state.prepared
+        rw = prepared.replicates
+        assert rw is not None
+        refits = int(rw.n_replicates)
+        folds = state.draws[0][0]
+        learners = self._plan_learners(prepared, self.random_state)
+        nominal = FitCounter(
+            weights=prepared.weights, groups=prepared.cluster, seed_fixed=False, nominal=True
+        )
+        self._plan_draw(
+            state,
+            plans,
+            unresolved,
+            folds,
+            learners,
+            nominal,
+            builder,
+            replicates=refits,
+            label="replicate-weight refit",
+        )
+        if state.tuned_folds is not None:
+            per = 0 if folds.is_single else folds.n_folds
+            count = plan_tuned_fits(state.regimens, prepared, folds, nominal_folds=per)
+            builder.add(
+                "tuner",
+                "tuned cap fitted on every row at risk and per fold, per replicate-weight refit",
+                _tuner_label(state.regimens),
+                count.scaled(refits),
+                upper="replicate-weight refits are counted at their nominal folds",
+                min_fits=0,
+            )
 
     def _plan_jackknife(
         self,

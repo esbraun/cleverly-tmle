@@ -928,3 +928,47 @@ def test_m2_derived_estimates_take_no_estimand_floor(brr_data: LongitudinalData)
         assert item.inference == "influence_curve"
         assert item.supplies_inference
         assert item.floor_family is None and item.estimand_floor is None
+
+
+def test_m1_the_preview_and_the_memory_guard_count_the_refits(
+    brr_data: LongitudinalData, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The planned fits equal the learner calls of a refit fit; the guard counts each refit."""
+    from dataclasses import replace
+
+    from cleverly.longitudinal import _memory_guard
+
+    calls = [0]
+    for cls in (GLM, LogisticRegression):
+        original = cls.fit
+
+        def spy(self: Any, *args: Any, _original: Any = original, **kwargs: Any) -> Any:
+            calls[0] += 1
+            return _original(self, *args, **kwargs)
+
+        monkeypatch.setattr(cls, "fit", spy)
+    planned = {}
+    for route in ("linearized", "refit"):
+        calls[0] = 0
+        estimator = _glm_ltmle(replicate_variance=route)
+        planned[route] = estimator._planned_fits(brr_data).total_fits
+        _fit(estimator, brr_data)
+        assert planned[route] == calls[0], route
+    # The mutation: without the refit term the preview is the linearized fit's count.
+    assert planned["refit"] == planned["linearized"] * (1 + 8 * 2)
+    settings = {
+        "plans": 2,
+        "horizons": (2,),
+        "folds": 1,
+        "repeats": 1,
+        "paths": None,
+        "multinode": False,
+        "later": True,
+    }
+    refit = _glm_ltmle(replicate_variance="refit", n_jobs=2)
+    counts = _memory_guard.fit_counts(refit, brr_data, **settings)
+    assert counts.refits == 16
+    assert _memory_guard.fit_counts(_glm_ltmle(n_jobs=2), brr_data, **settings).refits == 0
+    # The mutation: a guard that ignores the refits predicts no parallel term at one fold.
+    unguarded = _memory_guard.predict(replace(counts, refits=0))
+    assert _memory_guard.predict(counts).predicted > unguarded.predicted
