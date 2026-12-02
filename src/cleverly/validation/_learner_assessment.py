@@ -1182,6 +1182,25 @@ def _treatment_alternative(learner: Any) -> Any:
     return learner
 
 
+def _route_refusal(estimator: Any, data: Any) -> Any:
+    """The estimator's refusal of its policy-ratio route on ``data``, or ``None``.
+
+    On a route the user requested, the route is resolved again with the swapped learner, so a
+    setting only the other route reads is refused as the estimator refuses it; a resolved route
+    is returned as recorded and refuses nothing.
+    """
+    from ..exceptions import CleverlyError
+
+    route = getattr(estimator, "ratio_route", None)
+    if route is None or not getattr(estimator, "policies", None):
+        return None
+    try:
+        route(data)
+    except CleverlyError as error:
+        return error.refusal
+    return None
+
+
 def _route_sentences(result: Any, chosen: Mapping[str, Any]) -> list[str]:
     """The route the swaps refit on, and each alternative declaration that route ignores.
 
@@ -1246,6 +1265,8 @@ def _swaps_check(
         # on a requested classifier route) is reported with the estimator's text, not refitted.
         check = getattr(sets[name], "_refit_configuration_refusal", None)
         found = None if check is None else check(result.data)
+        if found is None:
+            found = _route_refusal(sets[name], result.data)
         if found is not None:
             refused[name] = found.message()
     refits = 0
