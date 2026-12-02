@@ -8,8 +8,10 @@ blip is positive, which off saturation is the half-space :math:`1\{z > 0\}` with
 those on the interactions. Its value on a rule law is the exact half-space integral
 :func:`~tests.studies.few_cluster_point_laws.rule_mean` (:func:`rule_law_value`).
 
-The per-draw target is the fold average of the fold rules' values for the stacked and
-fold-evaluated fits, and the value of the one rule learned on all rows for the in-sample fit.
+The per-draw target is the fold average of the fold rules' values, weighted as the package
+weights the fit's estimate (each fold's share of the weight mass for the stacked fit, ``1/V`` for
+the fold-evaluated fit; :func:`fold_weights`), and the value of the one rule learned on all rows
+for the in-sample fit.
 :func:`harness` refits each fold's model through the package's ``fit_on_rows``, as
 :func:`tests.studies._learned_rule_law.fold_rule` does, and refuses a draw whose refit rule
 differs from the fit's on a validation row (rule L4).
@@ -82,7 +84,8 @@ class RuleTruth:
     Parameters
     ----------
     truth : float
-        The fold average of the rules' values (the one rule's value in sample).
+        The fit's fold-weighted average of the rules' values (:func:`fold_weights`; the one
+        rule's value in sample).
     fold_values : tuple of float
         Each fold rule's value.
     fallbacks : int
@@ -187,4 +190,26 @@ def harness(result: Any, learner: Any, spec: laws.PointLaw, label: str) -> RuleT
         value, fell_back = rule_value(model, spec, covariates)
         values.append(value)
         fallbacks += int(fell_back)
-    return RuleTruth(float(np.mean(values)), tuple(values), fallbacks, checked)
+    weights = fold_weights(result, len(values))
+    truth = float(np.dot(weights, values))
+    return RuleTruth(truth, tuple(values), fallbacks, checked)
+
+
+def fold_weights(result: Any, folds: int) -> np.ndarray:
+    """The weight of each fold's rule value in the fit's per-draw target, as the package
+    records it (``LearnedRuleSplit.fold_weights``): the fold's share of the weight mass under
+    the stacked report, ``1/V`` under the fold-evaluated report, 1 in sample (design review
+    m2: an unweighted mean is the stacked target only when the folds' masses are equal).
+
+    Raises
+    ------
+    ValueError
+        When the fit records other than one split, or a fold count other than ``folds``.
+    """
+    splits = result.extra["learned_rule"].splits
+    if len(splits) != 1:
+        raise ValueError(f"the harness reads one split; the fit records {len(splits)}")
+    weights = np.asarray(splits[0].fold_weights, dtype=float)
+    if weights.size != folds:
+        raise ValueError(f"the fit records {weights.size} fold weights for {folds} folds")
+    return weights

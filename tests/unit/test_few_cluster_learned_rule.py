@@ -58,7 +58,8 @@ def test_a_saturated_fit_takes_the_realized_rule():
 @pytest.mark.parametrize("fit", ["tmle_in_sample_known", "tmle_stacked_estimated"])
 def test_the_harness_reproduces_the_fit_rule_and_values_each_fold(fit):
     """Rule L4: each refit fold rule equals the fit's rule on its validation rows; the truth is
-    the fold average (one rule in sample), and a refit with another learner is refused."""
+    the fold-mass-weighted average (one rule in sample), and a refit with another learner is
+    refused."""
     spec = laws.LAWS["unequal_rule"]
     frame = laws.draw("unequal_rule", 10, 3)
     with warnings.catch_warnings():
@@ -76,7 +77,16 @@ def test_the_harness_reproduces_the_fit_rule_and_values_each_fold(fit):
     truth = harness.harness(result, harness.outcome_learner(), spec, "learned rule")
     folds = 1 if fit == "tmle_in_sample_known" else len(list(result.nuisance.folds))
     assert len(truth.fold_values) == folds
-    assert truth.truth == pytest.approx(np.mean(truth.fold_values))
+    # The stacked target weights each fold by its share of the weight mass (design review
+    # m2); on this unequal-size draw the folds' masses differ, so the unweighted mean misses.
+    masses = [
+        float(np.sum(np.asarray(result.data.weights, dtype=float)[np.asarray(test)]))
+        for _, test in result.nuisance.folds
+    ]
+    weights = np.asarray(masses) / np.sum(masses) if folds > 1 else np.ones(1)
+    assert truth.truth == pytest.approx(float(np.dot(weights, truth.fold_values)), abs=1e-12)
+    if folds > 1:
+        assert truth.truth != pytest.approx(np.mean(truth.fold_values), abs=1e-4)
     assert truth.rows_checked == len(frame)
     assert 0.2 < truth.truth < 0.8
     with pytest.raises(harness.HarnessMismatch):
