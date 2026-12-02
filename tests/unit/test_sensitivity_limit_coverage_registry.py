@@ -2,7 +2,8 @@
 
 Each ``ovb_limit`` and ``evalue_limit`` row must cover the configuration that ``cells.csv``
 recorded for each cell it names, and each named cell must have passed in ``properties.csv``.
-The mutation controls show that a smaller fit or another learner stays descriptive.
+The mutation controls show that a smaller fit or an in-sample adaptive learner stays
+descriptive.
 
 An ``ovb_limit`` row's event floor is read against the cell's 1,600 primary draws, not against
 the one configuration draw: it must lie between their minimum and their 5th percentile, so
@@ -25,6 +26,7 @@ from cleverly.validation._interpretation import (
     VERDICT_EVIDENCE,
     FitConfiguration,
     VerdictEvidence,
+    fit_configuration,
 )
 from tests.studies import evalue_limit_coverage as evalue_study
 from tests.studies import ovb_limit_coverage as ovb_study
@@ -167,13 +169,19 @@ def test_a_floor_above_the_fifth_percentile_fails() -> None:
 
 
 @pytest.mark.parametrize("row", _rows(), ids=lambda row: f"{row.instrument}-{row.rule}")
-def test_a_smaller_fit_or_another_learner_stays_descriptive(row: VerdictEvidence) -> None:
+def test_a_smaller_fit_or_an_in_sample_adaptive_learner_stays_descriptive(
+    row: VerdictEvidence,
+) -> None:
     # Deliberate-mutation controls: the row reaches no fit that no cell ran.
     _, configuration = _named(row)[0]
     smaller = replace(configuration, n=configuration.n - 500)
     assert row.scope.mismatch(smaller) == f"n = {smaller.n} (below {row.scope.n_min})"
+    # X129 PR 4: another learner is not an axis; an in-sample one outside the Donsker
+    # classes is.
     other = replace(configuration, learners=("Lasso()", *configuration.learners[1:]))
-    assert row.scope.mismatch(other) == "learner Lasso()"
+    assert row.scope.mismatch(other) is None
+    adaptive = replace(configuration, in_sample_adaptive=True)
+    assert row.scope.mismatch(adaptive) == "in-sample learner outside the Donsker classes"
     folded = replace(configuration, cross_fitting="folds=5")
     assert row.scope.mismatch(folded) == "cross-fitting 'folds=5'"
 
@@ -189,3 +197,62 @@ def test_the_page_keys_resolve_to_declared_cells() -> None:
         assert scenarios == set(study.SCENARIOS)
         for cell in declared:
             assert cell.split("_", 1)[0] in scenarios, cell
+
+
+def test_the_estimate_cap_leaves_the_shipped_intermediate_row_licensed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """W17 (c): the cap of a learned-rule limit by its estimate's label is scoped.
+
+    The shipped O2 row (``intermediate``) licenses the limits at its study's configuration,
+    and an experimental estimate there does not withdraw it, because the cap reads only the
+    ``learned_rule`` and ``optimal_rule`` features.  The control widens the cap to every
+    reading, and the same row is then withdrawn, so a scope change fails here.
+    """
+    from cleverly.sensitivity import omitted_variable as ov
+    from cleverly.validation import _interpretation as interpretation
+
+    (row,) = [
+        item for item in _rows() if item.instrument == "ovb_limit" and item.rule == "intermediate"
+    ]
+    _, configuration = _named(row)[0]
+    assert interpretation.resolve("ovb_limit", "intermediate", configuration).licensed
+    # The shipped path: ``_limit_reading`` reads the fit's configuration and its estimate's
+    # support label, and forwards the fit's features to the cap.
+    estimate = type("Estimate", (), {"support": type("Support", (), {"label": "experimental"})()})
+    result = type("Result", (), {"__getitem__": lambda self, name: estimate()})()
+    monkeypatch.setattr(interpretation, "fit_configuration", lambda *args: configuration)
+    reading = ov._limit_reading(result, "ate_cde", ("intermediate",), None)
+    assert reading is not None and reading.licensed
+    assert interpretation.ESTIMATE_CAP_SENTENCE not in reading.sentence
+    monkeypatch.setattr(interpretation, "_CAPPED_FEATURES", frozenset({"intermediate"}))
+    widened = ov._limit_reading(result, "ate_cde", ("intermediate",), None)
+    assert widened is not None and not widened.licensed
+    assert interpretation.ESTIMATE_CAP_SENTENCE in widened.sentence
+
+
+@pytest.mark.parametrize("scenario", ["E3", "E4"])
+def test_a_fresh_study_fit_reads_its_own_evalue_row(scenario: str) -> None:
+    """X129 PR 4: the recorded ``cells.csv`` holds neither scope flag, so a fresh fit of each
+    E-value cell checks that its row's ``coarsened`` and ``in_sample_adaptive`` match the data
+    the cell ran. Nonzero witness: E4's law censors, so a row that recorded every outcome
+    would not cover it."""
+    from tests.studies.evidence.seeds import stream_seed
+
+    (row,) = (
+        row
+        for row in _rows()
+        if row.instrument == "evalue_limit"
+        and any(cell.split("/")[1].startswith(scenario) for cell in row.study[1:])
+    )
+    frame, _ = evalue_study.draw_from_seed(
+        scenario, 2000, stream_seed(evalue_study.STUDY, "configuration", scenario)
+    )
+    result = evalue_study.fit(scenario, frame)
+    # The study records each row's configuration this way (``evalue_limit_coverage``).
+    for parameter in evalue_study.SCENARIOS[scenario]:
+        name = parameter if scenario == "E3" else evalue_study.NUMERATOR
+        configuration = fit_configuration(result, name)
+        assert row.scope.mismatches(configuration) == [], (name, configuration)
+        assert configuration.coarsened == (scenario == "E4")
+        assert not configuration.in_sample_adaptive

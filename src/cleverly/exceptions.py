@@ -34,6 +34,8 @@ __all__ = [
     "Refusal",
     "RefusalReason",
     "SparseInfluenceWarning",
+    "TuningEdgeWarning",
+    "UngroupedResamplingWarning",
     "VersionMismatchWarning",
     "WeightingWarning",
     "inference_refusal",
@@ -245,6 +247,21 @@ class InSampleLearnerWarning(UserWarning):
     """
 
 
+class UngroupedResamplingWarning(UserWarning):
+    """A learner splits the sample internally, and the fit's groups do not reach it.
+
+    A clustered fit, and the stacked design of the classifier ratio route, route unit or
+    cluster codes to every learner whose ``fit`` names ``groups``.  A learner that
+    resamples internally (a ``cv`` parameter, a grid or randomized search, a validation
+    split for early stopping, a Super Learner's own folds) and does not receive them splits
+    a cluster across its inner training and validation rows.  Its selection then scores on
+    rows correlated with its training rows.  The outer folds stay grouped, so the estimate
+    and its interval keep their splitting; what degrades is the learner's own tuning.  Use
+    a fixed penalty, or the library's :class:`~cleverly.learners.SuperLearner`, whose folds
+    take the groups.
+    """
+
+
 class SparseInfluenceWarning(UserWarning):
     """A few rows carry the influence curve, so the Wald interval may under-cover.
 
@@ -253,6 +270,18 @@ class SparseInfluenceWarning(UserWarning):
     effective sample size :math:`n / \\hat\\kappa` below 64. The threshold was set after
     the X39 pilots were read. ``result.diagnostics.influence()`` reports the measures per
     estimate.
+    """
+
+
+class TuningEdgeWarning(UserWarning):
+    """A tuned cap sits near a point where its delta-method interval can fail.
+
+    A dose quantile at a dose with declared atoms is regular only off the edges of each
+    atom's jump in the distribution function (condition A3), and the cap's derivative term
+    omits the jump of an atom's mass only while the cap stays off each atom's image
+    (condition A4).  The warning fires when the level lies within two standard errors of an
+    edge, or the cap within two tuner standard errors of an image.  It changes no estimate
+    and no label.  ``result.diagnostics.tuning()`` reports the distances.
     """
 
 

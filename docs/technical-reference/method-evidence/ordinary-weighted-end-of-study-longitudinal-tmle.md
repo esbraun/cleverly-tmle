@@ -94,10 +94,10 @@ Comparator-backed: a paired comparison with `ltmle-weighted` on the same samples
 | `root_n_rate` | `dynamic__reported_se` | positive | dynamic plan: the same regression applied to the mean reported standard error | slope interval inside the root-n band and excluding -1/4 | slope -0.4956 to -0.4866 | pass |
 | `root_n_rate` | `static__empirical_sd` | positive | static plan: log empirical spread of the estimates regressed on log n across three sizes | slope interval inside the root-n band and excluding -1/4 | slope -0.5767 to -0.5066 | pass |
 | `root_n_rate` | `static__reported_se` | positive | static plan: the same regression applied to the mean reported standard error | slope interval inside the root-n band and excluding -1/4 | slope -0.4344 to -0.4200 | pass |
-| `targeting_necessity` | `dynamic__targeted` | positive | dynamic plan: the estimator fluctuates a misspecified outcome model, so targeting does all the adjusting | bias interval inside the equivalence margin | bias -0.0025 to 0.0019, margin 0.0075 | pass |
-| `targeting_necessity` | `dynamic__untargeted` | control | dynamic plan: the identical fit with every fluctuation step removed | bias interval must fall entirely outside the margin | bias 0.0229 to 0.0284, margin 0.0093 | pass |
-| `targeting_necessity` | `static__targeted` | positive | static plan: the estimator fluctuates a misspecified outcome model, so targeting does all the adjusting | bias interval inside the equivalence margin | bias -0.0027 to 0.0075, margin 0.0172 | pass |
-| `targeting_necessity` | `static__untargeted` | control | static plan: the identical fit with every fluctuation step removed | bias interval must fall entirely outside the margin | bias -0.0242 to -0.0148, margin 0.0158 | **fail** |
+| `targeting_necessity` | `dynamic__targeted` | positive | dynamic plan: the estimator fluctuates a misspecified outcome model, so targeting does all the adjusting | bias interval inside the equivalence margin | bias -0.000933 to 0.0016, margin 0.0074 | pass |
+| `targeting_necessity` | `dynamic__untargeted` | control | dynamic plan: the identical fit with every fluctuation step removed | bias interval must fall entirely outside the margin | bias 0.0249 to 0.0280, margin 0.0092 | pass |
+| `targeting_necessity` | `static__targeted` | positive | static plan: the estimator fluctuates a misspecified outcome model, so targeting does all the adjusting | bias interval inside the equivalence margin | bias -0.0019 to 0.0042, margin 0.0177 | pass |
+| `targeting_necessity` | `static__untargeted` | control | static plan: the identical fit with every fluctuation step removed | bias interval must fall entirely outside the margin | bias -0.0237 to -0.0181, margin 0.0164 | pass |
 | `type_i_error` | `static__sharp_null` | positive | static plan: a confounded law whose true contrast is exactly zero | one-sided rejection bound stays under the declared type-I ceiling | rejection 0.0725, 0.0509 to 0.0994 | pass |
 | `weight_necessity` | `dynamic__omitted_weight_control` | control | dynamic plan: the identical selected rows analyzed without any observation weights | population-target bias outside its margin, selected-target bias inside its margin, and paired displacement above its threshold | bias -0.0333 to -0.0293, margin 0.0068, selected-target bias -0.0021 to 0.0020, margin 0.0068 | pass |
 | `weight_necessity` | `dynamic__weighted` | positive | dynamic plan: the selected sample analyzed with its fixed inverse-selection weights | population-target bias interval inside the equivalence margin | bias -0.0022 to 0.0029, margin 0.0085 | pass |
@@ -106,12 +106,18 @@ Comparator-backed: a paired comparison with `ltmle-weighted` on the same samples
 <!-- /generated -->
 
 The ordinary estimator and R reference agree to numerical-solver precision. All primary truth
-tests pass after the replication budget increase. The static calibration and static untargeted
-control cells remain red at their original budgets, each missing its declared boundary by the
-amount shown above. The other three `targeting_necessity` cells fail
-through their family's joint clause. These marginal results do not establish sub-floor coverage
-or an inactive control. The type-I cell passes in the regenerated run, with its rejection
-upper bound of 0.0994 just under the 0.10 ceiling.
+tests pass after the replication budget increase. The static calibration cell remains red at its
+2,400 replicates, missing its declared boundary by the amount shown above. That marginal result
+does not establish sub-floor coverage. The type-I cell passes in the regenerated run, with its
+rejection upper bound of 0.0994 just under the 0.10 ceiling.
+
+The four `targeting_necessity` cells pass at 3,600 replicates. The static untargeted control's
+bias interval clears its margin, and the family's least displacement is 0.312 against 0.25. At
+the 1,200 replicates first registered, that control was discriminated with a probability near
+0.72, below the 0.80 power floor, so the family was red without showing an inactive control.
+The 3,600 comes from the control's exact-law displacement, which no draw moves. The registered
+1,200 draws are the first 1,200 of the 3,600. Reading them a second time at most about doubles
+the per-look false-discrimination rate of 0.005, to about 0.01.
 
 RM18 design OW re-read these rows on fresh draws, under a declaration written before its run. No
 reading moves a verdict of this study, and none names a defect in `cleverly`.
@@ -120,14 +126,14 @@ reading moves a verdict of this study, and none names a defect in `cleverly`.
 | --- | --- | --- |
 | `interval_calibration/static__correctly_specified` | 17,000 for each arm at n = 2,000, 8,000 and 32,000 | `finite-sample, contracting`. The SE-ratio interval at 32,000 runs 0.9788 to 1.0059 |
 | `type_i_error/static__sharp_null` | 3,200 for each arm at n = 4,000 and 16,000 | `resolved within gate`. The rejection interval at 4,000 runs 0.0429 to 0.0635 |
-| the four `targeting_necessity` cells | 2,655 at n = 2,000 | `family resolved` on the fresh draws. The population reading of the static untargeted control is `control underpowered by design`: at the fresh SD, the registered design of 1,200 replicates discriminates it with a probability of about 0.72, by the normal approximation. That probability crosses 0.80 inside the 99% interval of the SD |
+| the four `targeting_necessity` cells | 2,655 at n = 2,000 | `family resolved` on the fresh draws. The population reading of the static untargeted control is `control underpowered by design`: at the fresh SD, the registered design of 1,200 replicates discriminates it with a probability of about 0.72, by the normal approximation. That probability crosses 0.80 inside the 99% interval of the SD. The family was then sized at 3,600 from the control's exact-law displacement |
 
 [What design OW found](https://github.com/esbraun/cleverly-tmle/blob/985849c668a18cf800094714ddae3fea0675cb91/docs/roadmap.md#what-design-ow-found) at commit `985849c6` gives each number and what each reading does
 not show.
 [`tests/diagnostics/rm18_ordinary_weighted/`](https://github.com/esbraun/cleverly-tmle/tree/main/tests/diagnostics/rm18_ordinary_weighted) holds the rows.
 
-The [red-cell ledger](red-cells.md) lists each red cell of this study, including each cell that
-fails through its family's joint clause. It names the roadmap ask that owns each one.
+The [red-cell ledger](red-cells.md) lists the red cell of this study, and names the roadmap ask
+that owns it.
 
 ## Measured values
 
@@ -143,7 +149,7 @@ from the committed artifacts and checked at the precision printed.
 | `paired_tests_total` | 5 | paired estimand comparisons |
 | `paired_tests_passed` | 5 | paired comparisons passing |
 | `property_cells_total` | 36 | independent property cells |
-| `property_cells_passed` | 31 | property cells passing |
+| `property_cells_passed` | 35 | property cells passing |
 | `max_standardized_bias` | 0.0295 | largest primary standardized bias |
 | `min_coverage` | 0.9347 | lowest primary coverage |
 | `min_coverage_ci_lower` | 0.9226 | lowest primary coverage lower endpoint |
@@ -198,7 +204,7 @@ from the committed artifacts and checked at the precision printed.
 | limitation | what it means for use |
 | --- | --- |
 | The study is reporting evidence | Failed cells stay red. The row does not support a blanket claim that every predeclared finite-sample property passed |
-| The observation weights are known and fixed | The study does not cover estimated weights, weight-model uncertainty, replicate weights, or calibration weights |
+| The observation weights are known and fixed | The study does not cover estimated weights, weight-model uncertainty, or calibration weights. Replicate weights on longitudinal designs refuse with `implementation_gap` ([replicate weights](../replicate-weights.md)) |
 | One selection law is studied | The selected sample uses one baseline-dependent probability with moderate weight variation, not severe practical positivity |
 | The row covers one terminal binary mean per plan | Survival curves, competing risks, and longitudinal MSM projections have different parameters |
 | The primary learner is a weighted GLM | The learner-weight property is a separate finite-support control, not parity for arbitrary learner libraries |

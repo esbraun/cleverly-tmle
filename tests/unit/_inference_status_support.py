@@ -3,7 +3,7 @@
 Two shapes recur in every status test: an estimate or a report that must withhold its
 inferential numbers by the reason of one status, and a saved result, which must load with
 the status it was saved under. Three surfaces recur beside
-them: the nuisance note, the E-value row, and the refusal of ``variable_importance``
+them: the nuisance note, the E-value row, and the refusal of ``rank_exposures``
 before its first fit. The forced-status reach test and each surface's own test read them
 here, so a later status inherits the same checks.
 The fold-level report checks and the stamp mutation that must fail them live here too,
@@ -28,7 +28,7 @@ import numpy as np
 import pytest
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
-from cleverly import variable_importance
+from cleverly import rank_exposures
 from cleverly._inference_status import (
     DEFAULT_POINT_INTERVAL_CLUSTERS,
     STATUS_RECORDS,
@@ -188,17 +188,17 @@ def assert_evalue_unavailable(result: Any, status: str) -> None:
     assert capability.refusal.reason is RefusalReason.INFERENCE_GAP
 
 
-def assert_variable_importance_refuses(
+def assert_rank_exposures_refuses(
     status: str, frame: Any, *, estimator: Any, covariates: list[str], **roles: Any
 ) -> None:
-    """``variable_importance`` refuses with the status's refusal before any learner runs.
+    """``rank_exposures`` refuses with the status's refusal before any learner runs.
 
     ``estimator`` carries the learners of
     :func:`tests.unit._natural_course_support.never_fit_learners`, so a fit raises and is
     counted.
     """
     with pytest.raises(CapabilityError) as raised:
-        variable_importance(
+        rank_exposures(
             frame,
             outcome="Y",
             candidates=["A"],
@@ -206,7 +206,7 @@ def assert_variable_importance_refuses(
             estimator=estimator,
             **roles,
         )
-    assert str(raised.value) == inference_refusal("variable_importance()", status).message()
+    assert str(raised.value) == inference_refusal("rank_exposures()", status).message()
     assert NeverFit.calls == 0
 
 

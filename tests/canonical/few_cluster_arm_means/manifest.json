@@ -1,0 +1,228 @@
+{
+  "schema_version": 2,
+  "study": "the clustered interval floor of the arm means",
+  "slug": "few-cluster-arm-means",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly",
+      "cleverly_version": "0.2.8",
+      "cleverly_commit": "a1e5fc06d125472b48517ca63aacbe969b317c11",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.18",
+      "numpy": "2.5.5",
+      "scipy": "1.18.1",
+      "pandas": "3.1.1",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "83aef5d141eef81dab3f8d6ada2cd29b513f15373809fed8887810270d15ab60"
+    },
+    "reference": null
+  },
+  "configuration": {
+    "replicates": 3000,
+    "n": 200,
+    "seed": 20265441,
+    "resampling_seed": 20265442,
+    "publication_policy": "reporting",
+    "failure_bound": {
+      "cleverly": 0.01
+    },
+    "scenarios": {
+      "arm_means_equal10_arms_j20": [
+        "ey0",
+        "ey1",
+        "ate"
+      ]
+    },
+    "laws": {
+      "equal10": {
+        "delta": 0.0,
+        "gamma": 0.0,
+        "effect_modifier": 8.0,
+        "latent": 0.6
+      },
+      "unequal_informative": {
+        "delta": 1.0,
+        "gamma": -3.0,
+        "effect_modifier": 0.0,
+        "latent": 0.6
+      },
+      "equal10_arms": {
+        "delta": 0.0,
+        "gamma": 0.0,
+        "effect_modifier": 8.0,
+        "latent": -4.0
+      },
+      "unequal_arms": {
+        "delta": 1.0,
+        "gamma": -3.0,
+        "effect_modifier": 0.0,
+        "latent": 3.0
+      }
+    },
+    "ladders": {
+      "tmle_in_sample": [
+        6,
+        7,
+        8,
+        9,
+        10,
+        15,
+        20,
+        30,
+        39
+      ],
+      "tmle_stacked": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        15,
+        20,
+        30,
+        39
+      ],
+      "tmle_fold_evaluated": [
+        8,
+        9,
+        10,
+        15,
+        20,
+        30,
+        39
+      ],
+      "drtmle_known": [
+        8,
+        9,
+        10,
+        15,
+        20,
+        30,
+        39
+      ],
+      "ltmle_in_sample": [
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        30,
+        39
+      ]
+    },
+    "fits": {
+      "tmle_in_sample_known": "tmle_in_sample",
+      "tmle_in_sample_estimated": "tmle_in_sample",
+      "tmle_stacked_known": "tmle_stacked",
+      "tmle_stacked_estimated": "tmle_stacked",
+      "tmle_fold_evaluated_known": "tmle_fold_evaluated",
+      "tmle_fold_evaluated_estimated": "tmle_fold_evaluated",
+      "drtmle_known": "drtmle_known",
+      "tmle_stacked_d5_known": "tmle_stacked",
+      "tmle_stacked_d5_estimated": "tmle_stacked",
+      "ltmle_in_sample": "ltmle_in_sample"
+    },
+    "estimands": {
+      "point": [
+        "ey0",
+        "ey1",
+        "ate"
+      ],
+      "ltmle": [
+        "ey_regimen[never]",
+        "ey_regimen[always]",
+        "ate_regimen[always vs never]"
+      ]
+    },
+    "clause_one_laws": [
+      "equal10_arms",
+      "unequal_arms"
+    ],
+    "mechanism_bounds": {
+      "known": "(1e-09, 0.999999999)",
+      "estimated": "auto"
+    },
+    "drtmle_g_bounds": [
+      0.01,
+      0.99
+    ],
+    "primary": "arm_means_equal10_arms_j20: tmle_in_sample_known, ey1, 20 clusters",
+    "property_failure_bound": 0.05,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.25,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "tests/studies/few_cluster_arm_means.py": "064443bd062037300bbc6d86dad0182727a14dd5ef9e78d724912f1d8ff52185",
+    "tests/studies/few_cluster_arm_means_properties.py": "3044ab8b8af9a9eac931d8303ce70dbe66c458c18ac9a92d3ac0016ab9fa9504",
+    "tests/studies/few_cluster_floor_tmle.py": "ff2e8d63d4ef605617a411fbf32e186641d955233246d52a680a19d03fed9104",
+    "tests/studies/few_cluster_floor_stacked.py": "37cf792fef0856cfb8031b216eaadf0d28fdc024cbbcd86c24571e602f71c5bc",
+    "tests/studies/few_cluster_floor.py": "e0dc0c9f7167b7c501edb5bcc3789f0a43aa7d5a0f858f69a1b4c62f539deca7",
+    "tests/studies/few_cluster_floor_pilot.py": "cdae0a98f6b18b6818adb58e5f7ae0ad9b849570e0819b779c1b4cdb43f8626e",
+    "tests/studies/clustered_unequal_laws.py": "43de1c23c412231f01100d1b2dd7f65c6411888b8b31c3b526e9742a30d0521f",
+    "tests/studies/clustered_few_cluster_properties.py": "97287debbd6fd6e7ea94daf6b8c9fc1012332775179c38ffc7b60de9fd168f18",
+    "tests/studies/clustered_few_cluster_tmle.py": "6bc58e54d6779199f42aca0dd078ff0feb8f4509d7c5c7b3704f4b96098d947d",
+    "tests/studies/canonical_cvtmle.py": "1967aa13254ebc671e7ec655dfcb9040a69e931de85c525d4723cc9a80b10330",
+    "tests/studies/canonical_drtmle.py": "6b2cbd6c32063edbf1e980f47e15134c8bf77515394c726e610ac134ad5be30d",
+    "tests/studies/canonical_ltmle.py": "38549ae22bb68f170bd78174fbd9e04ad663dd67c6da0c95e06df32ff2903a74",
+    "tests/studies/fractional_glm.py": "aa9091c113f82c135a5479e2c16eb9ef3cf46b5e22f4d1188f21f60fb3f4dcbb",
+    "tests/studies/evidence/inference.py": "a7218e074c494502f360a31e68a0f64f0f447fd6f70967a559270b177b2df18d",
+    "tests/studies/evidence/performance.py": "b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b",
+    "tests/studies/evidence/properties.py": "6af4115fb5cc0ce093eb74778f96152f9b23382f220978eebfc93061be280da3",
+    "tests/studies/evidence/property_verdicts.py": "91f9f50df353faf0e9024efbbe868bd0fcd277b4cb1bb1ded03a9fae7103d1f2",
+    "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
+  },
+  "reference_sha256": {},
+  "sha256": {
+    "replicates.parquet": "20cbecdfba31e02f42bc496ae098d3d05a9c9b77fb5c1d7741304a10f8d4d9d8",
+    "summary.csv": "5e62152776046f8780bf9d39bcd91512f5ee2c887cea44c0c28ea28be057bedc",
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
+    "performance-tests.csv": "ab905bce27414d8e836852ba5c3d9e907a84e745e915c27c898af571e93bfbf2",
+    "property-replicates.part-001.parquet": "4e2b08a75d83828390a9b3933b8395916bca8aa9bce2abc27d462ae54cdab598",
+    "property-replicates.part-002.parquet": "7c09ad1249e0c77fb3daa136a84c18d39dd8d83a79b7c7e5c4c34fc30fc3fa26",
+    "property-replicates.part-003.parquet": "d922f8559b247cc491cda2c1ee2b2482d53c055389f2bbadc37e59bd79c0c4a6",
+    "property-replicates.part-004.parquet": "1b5b3516be9dfdf13740d4b43c1dc12d40713cc9c38c175a8c4d93f87d4c0a15",
+    "property-replicates.part-005.parquet": "16399b36586bdb423cb26bef74b1b8c5c027fb6f848e3f789458fa5218ab1e55",
+    "property-replicates.part-006.parquet": "551f49f6314557f77495bb27f022812cb7d3c12ab32c3c9aecf7aa0044609a76",
+    "properties.csv": "4c23be92b2dfbdeba2afb2d7111f9b45d8efe272796f28f2442f31ab1a2cc707",
+    "property-failures.csv": "1049dc719ba88f5d02d0d081ea32b056467f043c356a6a80789980ae7f70cb42",
+    "property-failure-accounting.csv": "56b69b99b3264cba9e65c14765c6b0d5eba98ab9ca74300e8194d6e047ffef0e",
+    "property-failure-witnesses.parquet": "1dc323477de721b1f8a53f750fc9d036d74c4acc9901a909570e67bd6a3dd0b5"
+  }
+}

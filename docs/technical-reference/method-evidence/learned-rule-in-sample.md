@@ -25,9 +25,9 @@ learned-rule TMLE. A zero-row equivalence artifact records the absence of a comp
 | --- | --- |
 | laws | the RM30 laws of the [gated study](learned-rule-cvtmle.md#what-was-tested): $W_1 \sim U(-1, 1)$, $W_2 \sim \operatorname{Bernoulli}(0.5)$, $\operatorname{logit} g_0(1 \mid W) = 0.3 W_1 - 0.2 W_2$, and $\operatorname{logit} \bar Q_0(a, W) = 0.2 + 0.5 W_1 - 0.3 W_2 + a\, b(W)$ |
 | fit | `TMLE(learned_rule=LearnedRule(), cross_fit=False, cv_evaluation=False, g_bounds="auto")` at n = 2,000 with pointwise intervals |
-| outcome learner | `InteractionLogistic`: `PolynomialFeatures(2, interaction_only=True, include_bias=False)` then `LogisticRegression(C=1e6, max_iter=5000, tol=1e-10)` on $(A, W_1, W_2)$, in a class marked `cleverly_learner_family = "parametric"`, because a bare `Pipeline` reads adaptive |
+| outcome learner | `InteractionLogistic`: `PolynomialFeatures(2, interaction_only=True, include_bias=False)` then `LogisticRegression(C=1e6, max_iter=5000, tol=1e-10)` on $(A, W_1, W_2)$, in a class marked `cleverly_learner_family = "parametric"`, because at the run a bare `Pipeline` read adaptive; it now reads `donsker` |
 | treatment learner | `LogisticRegression(C=1e6, max_iter=1000)` on $(W_1, W_2)$, a correct parametric model |
-| support key | every fit is checked: `splitting` `("in_sample",)`, `outcome_learner_family` and `treatment_learner_family` both `parametric`, one pseudo-fold with weight 1 |
+| support key | every fit is checked: `splitting` `("in_sample",)`, `outcome_learner_family` and `treatment_learner_family` both `parametric` at the run, renamed `donsker` by X129 with no change to any fit, one pseudo-fold with weight 1 |
 | truth | per replication: refit the outcome learner on every row with the package's `fit_on_rows`, require the fit's rule on every row, and integrate the rule's value by the trapezoid rule on 4,001 points of $W_1$ for each $W_2$ with the known $\bar Q_0$ |
 | stored variance | $\{n(n-1)\}^{-1}\sum_i (\phi_i - \bar\phi)^2$, with $\bar\phi = 0$ to solver tolerance, a factor $n/(n-1) = 1.0005$ over $n^{-2}\sum_i \phi_i^2$. The interval is $\hat\psi \pm 1.96\,\mathrm{SE}$ |
 | primary budget | 14,400 replications for each law |
@@ -42,11 +42,10 @@ learned-rule TMLE. A zero-row equivalence artifact records the absence of a comp
 
 The primary count is set by the bias leg, not by the SE rule. The in-sample point leans
 optimistic, and the pre-run readings put that lean at +0.12 error SDs (`non_exceptional`, 4,000
-pilot draws) and +0.21 (`misspecified_limit`, 8,000 pilot and design-review probe draws pooled).
+pilot draws) and +0.21 (`misspecified_limit`, 8,000 pilot and probe draws pooled).
 14,400 is the smallest multiple of 400 at which both 99% bias intervals fall inside 0.25 SD with
-predictive probability 0.95. The X11 plan, its review and the study design record fixed the laws,
-the learners, the budgets, the seeds, the truth rule, the variance rule and the support-row
-condition before any run. `tests/unit/test_learned_rule_in_sample_design.py` pins the bounds, the
+predictive probability 0.95. The laws, the learners, the budgets, the seeds, the truth rule, the
+variance rule and the support-row condition were fixed before any run. `tests/unit/test_learned_rule_in_sample_design.py` pins the bounds, the
 limit rules, the sizing and the seeds, and `tests/unit/test_learned_rule_in_sample_harness.py`
 checks the learners, the key, the stored variance, the truth and the property path.
 `tests/unit/test_learned_rule_in_sample.py` holds the unit witnesses of the construction.

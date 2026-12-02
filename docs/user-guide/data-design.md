@@ -1,5 +1,10 @@
 # Data and study design
 
+A design names the role of each column: the outcome, the treatment, the covariates to adjust for
+(the adjustment set), and any weights, clusters or missing values. Identification starts here,
+because the design and the estimand together say what the data can answer. This page covers a
+treatment decided once; the designs at the end of the page have their own guides.
+
 ## Accepted table backends
 
 `CausalStudy` accepts pandas, polars, Arrow-backed pandas, and `pyarrow.Table` inputs through
@@ -34,33 +39,66 @@ study = CausalStudy(
 ```
 
 - `adjustment` is the measured pre-treatment set used by the identification argument.
-- `weights` defines the target population and flows through nuisance losses, targeting, influence
-  curves, and covariance.
+- `weights` names a column of sampling or survey weights. They set the population the answer
+  describes: every model, the correction step that removes the outcome model's remaining bias,
+  and the standard error use them. If the weights came from a model fitted to these same data,
+  such as a nonresponse model, also pass `weights_estimated=True`. That changes no estimate or
+  standard error, because cleverly never sees the weight model and treats the weights as fixed
+  numbers. The standard error therefore leaves out the error of the weight model, and the
+  summary's Weights line says the weights were estimated. Some fits then carry the
+  `experimental` label (the status table in [inference](../technical-reference/inference.md)).
+
+  [An interview of a sample of patients](../examples/sampling-weights.ipynb) weights a sample
+  drawn with known chances, and reports effects for two risk groups with `strata`.
 - `cluster` selects cluster-robust inference, and it selects a grouped fold draw that keeps each
   cluster whole. It is not another adjustment variable. A cluster is then the independent unit a
-  cross-fitted fit counts, so each treatment arm must appear in at least two clusters. C-TMLE
-  refuses `cluster=` at every setting except `strategy="derivative"`
+  cross-fitted fit counts, so each treatment arm must appear in at least two clusters.
+  Collaborative TMLE (C-TMLE), a variant that fits its treatment model in light of the outcome
+  model, refuses `cluster=` at every setting except `strategy="derivative"`
   ([scope and refusals](../technical-reference/scope-and-refusals.md)). Longitudinal TMLE
   cross-fits with whole-cluster folds.
+  [Flexible models and shared teams](../examples/cross-fitting.ipynb) declares the navigator team
+  of each patient as the cluster.
 
-  Clusters may differ in size. A clustered fit with fewer than 40 clusters with positive weight mass reports a Student t interval with the cluster count minus 2
-  degrees of freedom. Below 10 such clusters, or 20 for longitudinal TMLE, the interval carries
-  the `experimental` label, and below 3 the fit reports no interval. For TMLE and DR-TMLE, these
-  rules also apply to one reported stratum. [Clusters](../technical-reference/inference.md#clusters)
-  gives the rules and the estimators they cover.
+  Clusters may differ in size. Below 40 clusters that hold at least one row with a nonzero
+  weight, a clustered fit reports a Student t interval with the cluster count minus 2 degrees of
+  freedom. Below the fit's floor the interval carries the `experimental` label, and below 3
+  clusters the fit reports no interval. The floor is 10 clusters for most fits of a treatment given
+  once and 20 for fits over time. It differs only for the estimates a simulation study measured at
+  few clusters for that kind of fit: the treatment effect, which can hold from fewer clusters, and
+  the mean outcome under each treatment, which can need fewer or more. For TMLE and DR-TMLE these
+  rules also apply to each reported stratum ([clusters](inference.md#clusters),
+  [few clusters](../technical-reference/inference.md#few-clusters)).
 
-  A fit that averages one estimate per cross-fitting fold (`cv_evaluation=True`) uses the cluster
-  count minus the number of folds, at every cluster count. Outside learned treatment rules, that
-  fit needs clusters of equal size, or of equal total weight on a weighted fit, and the effect
-  among the treated also needs the same number of treated rows in each cluster. Otherwise it
-  refuses and points to the default, which estimates from all folds at once
+  A fit that averages one estimate per cross-fitting fold (`CrossFitting(fold_evaluation=True)`)
+  uses the cluster count minus the number of folds, at every cluster count. Outside learned
+  treatment rules, that fit needs clusters of equal size, or of equal total weight on a weighted
+  fit, and the effect among the treated also needs the same number of treated rows in each
+  cluster. Otherwise it refuses and points to the default, which estimates from all folds at once
   ([clusters of unequal mass](../technical-reference/cv-tmle.md#clusters-of-unequal-mass)).
 - `strata` requests subgroup parameters and preserves the stratum in structured parameter keys.
   A stratum variable must also appear in `adjustment`: it conditions the reported parameter, so a
   design that stratified on a variable it did not adjust for is refused rather than fitted.
   Arm, regime, shift, incremental, MSM and natural-course targets fit strata, and so does
-  DR-TMLE at every `guard`. Fold targeting and fold evaluation refuse them
-  ([weights, strata, and clusters](../technical-reference/point-treatment-tmle.md#weights-strata-and-clusters)).
+  DR-TMLE at every `guard`.
+
+  A fit that averages one estimate per cross-fitting fold (`CrossFitting(fold_evaluation=True)`)
+  also fits strata. It
+  reports the mean under each treatment option and their differences, the means under fixed plans,
+  and a learned rule's value, on complete data without `cluster=`. A
+  [simulation study](../technical-reference/method-evidence/fold-evaluated-strata.md) checks the
+  option means and the average effect with a single draw of the folds (`repeats=1`), so those read
+  `supported`. The means under plans, more than one draw, and the band that covers every estimate
+  at once read `experimental`. Running the correction step separately inside each fold
+  (`targeting_scheme="fold"`) refuses strata.
+  [Point-treatment TMLE](../technical-reference/point-treatment-tmle.md), section "Weights,
+  strata, and clusters", lists every case and refusal.
+- `outcome_family` is the outcome's type. The default `"auto"` reads an outcome with only the
+  values 0 and 1 as yes-or-no (`"binomial"`) and anything else as continuous (`"gaussian"`).
+  Declare it when the sample could mislead, such as a score that happens to take only 0 and 1 in
+  a small pilot. A continuous outcome, declared or read, needs its known range (`q_bounds`) for a
+  cross-fitted fit, as the opening section says. A declared `"binomial"` checks that the recorded
+  outcomes are 0 or 1.
 - `intermediate` and explicit missingness roles activate supported controlled-direct-effect and
   missing-outcome compositions. The next section gives the two missingness roles.
 
@@ -97,7 +135,8 @@ trial = CausalStudy(
   [Known treatment mechanism](../technical-reference/point-treatment-tmle.md#known-treatment-mechanism)
   gives each case.
 - The probability columns are not adjustment variables, and they can depend on the adjustment
-  set, as a stratified allocation does.
+  set, as a stratified allocation does. The [randomized pilot](../examples/randomized-pilot.ipynb)
+  example analyzes a pilot whose chances depend on a risk group.
 - `CollaborativeTMLEMethod` is unavailable on such a design, because there is no mechanism to
   select.
 - A fit refuses a bound pair that would move a declared value, before any learner. Pass
@@ -113,6 +152,9 @@ trial = CausalStudy(
 [Known treatment mechanism](../technical-reference/point-treatment-tmle.md#known-treatment-mechanism)
 gives the forms, the curves and the refusals. `LongitudinalTreatment` takes the same declaration
 per node ([known node mechanisms](../technical-reference/longitudinal-tmle.md#known-node-mechanisms)).
+
+[A randomized pilot](../examples/randomized-pilot.ipynb) passes the known treatment chances of a
+trial.
 
 ### Known chances beside weights
 
@@ -187,6 +229,37 @@ gives the formulas, and
 [known node mechanisms](../technical-reference/longitudinal-tmle.md#known-node-mechanisms) gives
 the same choice at each node of a `LongitudinalTreatment`, `TimeToEvent` or `LongPanel` design.
 
+### Let the treatment model read fewer columns
+
+When you know that the treatment was assigned from only some of the adjustment columns, name them
+in `treatment_adjustment`. The treatment model then reads only those columns, and the outcome
+model keeps every column of `adjustment`. The declaration is an assumption about how treatment was
+assigned. If it holds, the estimate stays on target when either model is right; if it fails, only
+a right outcome model keeps it on target. The interval needs the assumption and both models to be
+reasonably accurate. To leave out a column that predicts who is treated and has no other path to
+the outcome, drop it from `adjustment` instead, which removes it from both models.
+
+```python
+restricted = CausalStudy(
+    frame,
+    design=PointTreatment(
+        outcome="Y",
+        treatment="A",
+        adjustment=("W1", "W2", "W3"),
+        treatment_adjustment=("W1",),
+    ),
+)
+```
+
+A fit's full summary (`summary(detail="full")`) lists the assumption under Assumptions. A design
+refuses `treatment_adjustment` beside `treatment_probabilities=`, which already fixes the treatment
+model, and a question that tilts the odds of treatment (`IncrementalMean` or `IncrementalEffect`)
+refuses it too ([scope and refusals](../technical-reference/scope-and-refusals.md), the rows on
+`treatment_adjustment=`). A
+[simulation study](../technical-reference/method-evidence/option-treatment-adjustment.md) checks
+the declaration, and [point-treatment TMLE](../technical-reference/point-treatment-tmle.md),
+section "Treatment-mechanism covariates", states its conditions.
+
 ## Missing outcomes and missing treatments
 
 Declare each missingness role with a 0/1 indicator column. The column is 1 where the value is
@@ -245,10 +318,25 @@ The fit records the construction it ran as `composite`. The
 states the conditions, and [scope and refusals](../technical-reference/scope-and-refusals.md)
 lists the refused compositions.
 
+With a missing treatment, collaborative TMLE with `strategy="oat"` (`CollaborativeTMLEMethod`)
+also gives in-sample point estimates of the arm means and their contrasts. Its treatment model reads only the outcome
+model's prediction for each arm, so these estimates are on target only when the outcome model
+is right. They come with no interval
+([collaborative TMLE](../technical-reference/collaborative-tmle.md), section "Baseline strata and
+missing data in the per-arm design", and the status table in
+[inference](../technical-reference/inference.md)).
+
+[Missing survey answers](../examples/survey-nonresponse.ipynb) and
+[Gain over current practice](../examples/population-impact.ipynb) fit effects when some outcomes
+were never recorded, and [An interview of a sample of patients](../examples/sampling-weights.ipynb)
+fits one when some treatment records are missing.
+
 ## Continuous treatment
 
-Set `treatment_kind="continuous"` when the target is a modified treatment policy. Arm-indexed
-estimands are refused on this design.
+Set `treatment_kind="continuous"` when the treatment is a dose, such as a price or a discount.
+The design answers a modified treatment policy, a working model over doses (`MSMProjection`)
+and the smoothed dose-response curve ([`DoseResponseCurve`](policies.md#a-curve-over-a-continuous-dose)).
+Arm-indexed estimands are refused on this design.
 
 ```python
 dose_study = CausalStudy(
@@ -262,18 +350,177 @@ dose_study = CausalStudy(
 )
 ```
 
-## A trial with external data
+If you know the range the dose can take, declare it with `treatment_support=Support(lower, upper)`
+(from `cleverly.interventions`). If many rows share one dose, such as zero, list it in
+`dose_atoms=`. The section "Modified treatment policies" of [estimands](estimands.md) says what
+each declaration changes. A trend line over doses (`MSMProjection`) refuses both declarations, so
+fit it on a study without them (the refusal table of
+[MSM projections](../technical-reference/msm-projections.md)).
 
-`TrialWithExternalData` declares a randomized trial pooled with external rows on the same outcome.
-It takes the outcome, a binary treatment, the adjustment columns, and `source=`, the column that
-marks trial rows. [A small trial with external data](trial-with-external-data.md) shows the
-workflow.
+## Several treatment columns
 
-## Longitudinal treatment
+Pass a list to `treatment=` when the treatment has several parts, such as a coupon offered or not
+and a discount amount. When every part takes a few values, cleverly treats each combination as one
+option (up to 20), and the questions about options, such as `ATE` and `CounterfactualMean`,
+report one estimate per combination. When a part is an amount, name it in `continuous_treatment=`.
+Such a treatment has no fixed options. It answers policy questions that change one or more parts
+(`JointPolicy` inside `ModifiedTreatmentPolicy` or `ModifiedTreatmentPolicyEffect`), and the
+questions about options, such as `ATE`, refuse
+([point-treatment TMLE](../technical-reference/point-treatment-tmle.md), section "Vector
+treatments").
 
-A longitudinal design records one ordered treatment role per node, the history available at each
-node, censoring, and either an end-of-study outcome or event processes. Continue with the
-[longitudinal guide](longitudinal.md).
+```python
+bundle = CausalStudy(
+    frame,
+    design=PointTreatment(
+        outcome="Y",
+        treatment=["A", "dose"],
+        adjustment=("W1", "W2"),
+        continuous_treatment=["dose"],
+    ),
+)
+```
+
+`treatment_support=` and `dose_atoms=` then take a mapping from the amount's column to its
+declaration, such as `treatment_support={"dose": Support(0.0, 10.0)}`.
+
+## Two-phase and case-control samples
+
+Some studies measure their costly columns only on a sample chosen by design. Fixed weights
+(`weights=`) reweight that sample, but they treat it as the whole data: the rows that were never
+measured drop out, and the interval ignores how the sample was drawn. The point `TMLE` reads two
+such designs directly and estimates the effect in the population the sample was drawn from.
+
+### A cohort with a measured subsample
+
+In a two-phase study, every unit of a cohort has some columns recorded, the phase-one columns.
+A subsample, phase two, then has the remaining columns measured. The chance of entering phase two
+may depend on any phase-one column, the outcome included, so a case-cohort study that measures
+every case and a share of the other units is one such design. Declare the 0/1 phase-two column
+with `phase_two=`, the columns recorded on every row with `phase_one=`, and the known chance of
+selection with `sampling_probability=`. A column measured only in phase two may be missing on the
+other rows:
+
+```python
+import numpy as np
+from sklearn.linear_model import LogisticRegression
+
+from cleverly import ATE, CausalStudy, PointTreatment
+from cleverly.datasets import make_binary_outcome
+
+cohort, _ = make_binary_outcome(n=2000, seed=3)
+rng = np.random.default_rng(3)
+cohort["pi"] = np.where(cohort["Y"] == 1, 0.8, 0.3)
+cohort["C"] = (rng.random(len(cohort)) < cohort["pi"]).astype(float)
+cohort.loc[cohort["C"] == 0.0, ["A", "W3"]] = np.nan
+
+two_phase_study = CausalStudy(
+    cohort,
+    design=PointTreatment(
+        outcome="Y",
+        treatment="A",
+        adjustment=("W1", "W2", "W3"),
+        phase_two="C",
+        phase_one=("W1", "W2", "Y"),
+        sampling_probability="pi",
+    ),
+)
+two_phase_effect = two_phase_study.estimate(
+    ATE(),
+    outcome_learner=LogisticRegression(max_iter=1000),
+    treatment_learner=LogisticRegression(max_iter=1000),
+    cross_fit=False,
+    random_state=0,
+)
+```
+
+The fit first estimates the effect on the phase-two rows, each weighted by one over its chance of
+selection. It then predicts each unit's contribution to the estimate from its phase-one columns,
+adjusts the chances of selection until the weighted phase-two rows match the whole cohort on those
+predictions, and estimates again. The unmeasured rows enter the interval through their phase-one
+columns, so it is narrower than the weighted fit's when those columns predict the outcome well.
+
+Leave out `sampling_probability=` when the chance is not known: the fit then estimates it from the
+phase-one columns. Units sampled with certainty, such as every case of a case-cohort study, are
+declared with `certain=`, a 0/1 column that is a function of the phase-one columns. The outcome
+cannot be that column itself, so copy it into a separate 0/1 column, list the copy in `phase_one=`
+and pass it as `certain=`. The fit estimates the selection chance with `sampling_learner=` and
+the phase-one predictions with `phase_one_learner=`, which `estimate` takes beside the other
+learners ([settings](settings.md)). Each defaults to the default library.
+
+The design needs two conditions. Selection may depend only on the phase-one columns, and each unit
+is selected on its own, given those columns. A phase two drawn as a fixed number of units without
+replacement is not covered by the interval.
+
+### Cases and controls sampled separately
+
+A case-control study draws a set number of cases, units with the outcome, and a set number of
+controls, units without it. The share of cases in the sample is a choice of the design, so the
+sample cannot tell how common the outcome is. The fit needs that prevalence from outside the
+sample, for example from a registry, and the outcome must be 0/1. Declare it with
+`CaseControl(prevalence=...)`:
+
+```python
+import pandas as pd
+
+from cleverly import CaseControl
+
+population, _ = make_binary_outcome(n=2000, seed=6)
+prevalence = float(population["Y"].mean())
+cases = population[population["Y"] == 1].sample(frac=0.3, random_state=6)
+controls = population[population["Y"] == 0].sample(frac=0.6, random_state=6)
+case_control_sample = pd.concat([cases, controls], ignore_index=True)
+
+case_control_study = CausalStudy(
+    case_control_sample,
+    design=PointTreatment(
+        outcome="Y",
+        treatment="A",
+        adjustment=("W1", "W2", "W3"),
+        case_control=CaseControl(prevalence=prevalence),
+    ),
+)
+case_control_effect = case_control_study.estimate(
+    ATE(),
+    outcome_learner=LogisticRegression(max_iter=1000),
+    treatment_learner=LogisticRegression(max_iter=1000),
+    cross_fit=False,
+    random_state=0,
+)
+```
+
+The fit weights the cases and the controls so that they stand for the population, and its
+interval treats the two counts as fixed. When the prevalence was estimated in a separate sample,
+pass its standard error as `prevalence_se=`, and the interval adds that uncertainty. A matched
+study draws the controls of each case from units that share its level of a discrete column, such
+as an age band. Declare the column that names each matched set with `matched_set=`, the matching
+column with `matched_on=`, and the prevalence within each level with `prevalence_given_match=`, a
+mapping from level to probability. The matched sets are then the independent units of the
+interval.
+
+Both designs run on the point `TMLE` alone, for the arm means, their contrasts, the effect on the
+treated or the untreated, and shifts of a continuous dose. Many other options refuse before any
+model is fit. Validation studies cover an in-sample fit of a binary outcome: the arm means and
+their contrasts of a binary treatment in both designs with the prevalence given exactly, and a shift of a dose whose density is known in a two-phase
+cohort. Those fits read supported, and the others the designs admit read experimental.
+[Two-phase and case-control samples](../technical-reference/point-treatment-tmle.md#two-phase-and-case-control-samples)
+gives the estimator, its conditions and every refusal.
+
+## Designs with their own guide
+
+Two designs change more than the column roles, so each has its own pages. `TrialWithExternalData`
+pools a randomized trial with external rows on the same outcome; [A small trial with external
+data](trial-with-external-data.md) declares and fits it, and [a small pilot with outside
+records](../examples/trial-with-external-data.ipynb) runs it. `LongitudinalTreatment` records a
+treatment decided at several times, with the history known at each one, censoring, and an
+end-of-study outcome or an event; [describe data over time](longitudinal.md) declares it, and
+[weekly offer policies](../examples/sequential-offers.ipynb) reads a long panel with one row per
+customer and week. A time to an event uses `TimeToEvent`, which [risks at set check
+times](survival.md) introduces.
+
+`MediatedTreatment` declares a treatment given once whose effect runs partly through mediators:
+it names the mediator columns and, if there is one, a yes/no mediator-outcome confounder that the
+treatment changes. [Direct and indirect effects](mediation.md) declares and fits it.
 
 ## Change one field of a design
 
@@ -312,3 +559,78 @@ within which one person's treatment can change another's outcome, such as a hous
 Sampling weights change the population represented by the empirical distribution. MSM projection
 weights change the definition of the projection. Clever covariates weight observations inside an
 estimating equation. These three roles are deliberately separate.
+
+### Replicate-weight designs
+
+Many national surveys publish replicate weights: extra weight columns, each a perturbed copy of
+the survey weight, that let you compute a standard error without seeing the full sampling design.
+Pass them with `replicates=`. The survey weight column still sets the population the answer
+describes, so the estimate does not change. Only its standard error, interval and p-value come
+from the replicate columns.
+
+```python
+import numpy as np
+from scipy.linalg import hadamard
+
+from cleverly import CausalStudy, PointTreatment, ReplicateDesign
+
+# Sixteen strata of two primary sampling units (PSUs), as the survey would supply them.
+psu = np.arange(len(frame)) % 32
+frame["stratum"], frame["psu"] = psu // 2, psu
+half = hadamard(32)[:, 1:17][:, psu // 2].T > 0
+columns = []
+for r in range(32):
+    keep = (psu % 2 == 0) == half[:, r]
+    frame[f"brr{r}"] = frame["sampling_weight"] * np.where(keep, 2.0, 0.0)
+    columns.append(f"brr{r}")
+
+study = CausalStudy(
+    frame,
+    design=PointTreatment(
+        outcome="Y",
+        treatment="A",
+        adjustment=("W1", "W2", "W3"),
+        weights="sampling_weight",
+        cluster="psu",
+        replicates=ReplicateDesign(columns=tuple(columns), type="BRR", strata="stratum", degf=16),
+    ),
+)
+```
+
+- `type` names how the agency built the columns: `"BRR"`, `"Fay"` (with `rho=`), the jackknives
+  `"JK1"` and `"JKn"`, the `"bootstrap"`, or `"other"` with the constants from the agency's
+  documentation. The type fixes the constants that turn the columns into a variance.
+- `cluster` names the PSU, or the masked pseudo-PSU of a public-use file. Without it the PSUs are
+  read from which rows each column zeroes or up-weights.
+- `strata=` names the design strata, which also keep each PSU whole and balanced when the fit
+  splits the rows into folds. `degf=` declares the design's degrees of freedom from the agency's
+  documentation, and caps the count the package makes.
+
+Intervals use a t distribution on the design's degrees of freedom. `Inference(replicate_variance=)`
+chooses how the columns are read ([settings](settings.md)). The default applies each column to
+every row's contribution to the estimate, which costs no refit. `"refit"` fits the whole estimator
+again under each column. Its theory needs regression-model nuisances (a fixed number of
+parameters) fitted in sample and at least 15 degrees of freedom, so it refuses other fits.
+
+The two agree when every regression model is right. Choose `"refit"` when you fit in sample with
+regression models that may be wrong, because only the refit counts the uncertainty those models
+add. Keep the default for cross-fitted or machine-learning fits
+([replicate weights](../technical-reference/replicate-weights.md#when-to-choose-the-refit)).
+
+The validation study of replicate fits, `replicate-weight-tmle`, supports the arm means and the ATE
+of `TMLE` with fixed weights, the outcome model fitted separately in each arm
+(`outcome_by_arm=True`) and at least 15 design degrees of freedom. The default variance is
+supported on BRR, Fay, JKn and bootstrap replicates, in sample or cross-fitted, and on JK1
+cross-fitted only. The bootstrap needs more than 15 strata to reach that df. The refit is
+supported in sample on BRR, Fay and JKn. Other replicate fits read experimental
+([which fits it covers](../technical-reference/replicate-weights.md#validation)).
+
+With `weights_estimated=True`, a replicate fit reads experimental. Its interval needs each
+replicate column to repeat the whole weighting that made the weights, such as recalibrating to
+the same totals, and cleverly cannot check that. The study measured post-stratified weights
+only: with every replicate recalibrated the interval was calibrated, and without recalibration
+the standard error came out about 1.6 times too large. Raking, regression calibration and
+nonresponse models were not measured.
+
+[Scope and refusals](../technical-reference/scope-and-refusals.md) lists the declarations the
+package refuses and why.

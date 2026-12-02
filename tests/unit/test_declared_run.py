@@ -73,14 +73,19 @@ _FAILURE_FILES = (*regenerate.OPTIONAL_ARTIFACT_NAMES, *regenerate.PROPERTY_FAIL
 
 
 def _writing_driver(
-    *, fail: str | None = None, calls: list[Any] | None = None, optional: tuple[str, ...] = ()
+    *,
+    fail: str | None = None,
+    calls: list[Any] | None = None,
+    optional: tuple[str, ...] = (),
+    parts: bool = False,
 ) -> Any:
     """A stand-in for the shared driver that writes every artifact and a real manifest.
 
     ``fail="before"`` raises before the manifest exists, as a failed fit does.
     ``fail="after"`` raises after it, as a failed gated verdict does.  ``calls`` collects the
     command line and the reference of each call.  ``optional`` names the failure records the
-    run also writes, as a run with a comparator or a property failure does.
+    run also writes, as a run with a comparator or a property failure does.  ``parts`` writes
+    ``property-replicates.parquet`` as two numbered parts, as a row file too large for one does.
     """
 
     def driver(
@@ -97,6 +102,11 @@ def _writing_driver(
         names = (*names, *optional)
         paths = [output / name for name in names]
         for path in paths:
+            if parts and path.name == "property-replicates.parquet":
+                for number in (1, 2):
+                    part = manifest.part_path(path, number)
+                    part.write_text(f"part {number}\n", encoding="utf-8", newline="\n")
+                continue
             path.write_text("artifact\n", encoding="utf-8", newline="\n")
         manifest.write_manifest(output / "manifest.json", record, paths)
         if fail == "after":
@@ -364,6 +374,26 @@ class TestTheRecord:
             assert copied.exists() is (name in optional)
             if name in optional:
                 assert copied.read_text(encoding="utf-8") == "artifact\n"
+
+    def test_the_copy_carries_a_row_file_in_parts_and_drops_the_stale_file(
+        self, study: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """A row file too large for one file is copied part by part, and hashed so."""
+        _, enter, _ = study
+        here = tmp_path / "here"
+        here.mkdir()
+        (here / "property-replicates.parquet").write_text("stale\n", encoding="utf-8")
+        _guard(monkeypatch, ["--output", str(tmp_path / "run")])
+        monkeypatch.setattr(declared_run, "regenerate", _writing_driver(parts=True))
+        enter(here)
+        names = ["property-replicates.part-001.parquet", "property-replicates.part-002.parquet"]
+        assert not (here / "property-replicates.parquet").exists()
+        assert [
+            path.name for path in manifest.row_parts(here / "property-replicates.parquet")
+        ] == names
+        assert (here / names[1]).read_text(encoding="utf-8") == "part 2\n"
+        hashed = json.loads((here / "manifest.json").read_text(encoding="utf-8"))["sha256"]
+        assert set(names) <= set(hashed) and "property-replicates.parquet" not in hashed
 
     def test_a_run_that_stops_before_its_manifest_publishes_nothing(
         self, study: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path

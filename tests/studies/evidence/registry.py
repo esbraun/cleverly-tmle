@@ -121,7 +121,7 @@ COMPARISON_KINDS = ("matching implementation", "different estimator", "related t
 class StudyRecord:
     """One row of the implementation validation grid, and all the machinery needs to check it."""
 
-    #: The name the documentation grid's first cell must carry, verbatim.
+    #: The name the documentation grid's method cell must carry, verbatim.
     name: str
     slug: str
     #: Directory holding the committed artefacts.
@@ -588,11 +588,15 @@ class StudyRecord:
 
 
 def registered() -> tuple[StudyRecord, ...]:
-    """Every registered study, in documentation-grid order.
+    """Every registered study, in registration order.
 
     Imported lazily so the framework modules stay importable without pulling in a study's
     estimator configuration, and so a study module can import the framework.
     """
+    from tests.studies.adaptive_iptw_regime_missing_crossfit import (
+        STUDY as ADAPTIVE_IPTW_REGIME_MISSING_CROSSFIT,
+    )
+    from tests.studies.adaptive_iptw_repeats import STUDY as ADAPTIVE_IPTW_REPEATS
     from tests.studies.adaptive_tmle_selective import STUDY as ADAPTIVE_TMLE_SELECTIVE
     from tests.studies.adaptive_tmle_trial import STUDY as ADAPTIVE_TMLE_TRIAL
     from tests.studies.asymmetric_wald import STUDY as ASYMMETRIC_WALD
@@ -696,6 +700,7 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.canonical_mtp_pricing import STUDY as MTP_PRICING
     from tests.studies.canonical_mtp_pricing_censored import STUDY as MTP_PRICING_CENSORED
     from tests.studies.canonical_mtp_tuning import STUDY as MTP_TUNING
+    from tests.studies.canonical_mtp_tuning_extensions import STUDY as MTP_TUNING_EXTENSIONS
     from tests.studies.canonical_multi_arm_ctmle_oat import (
         STUDY as CANONICAL_MULTI_ARM_CTMLE_OAT,
     )
@@ -711,6 +716,9 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.canonical_option_outcome_by_arm import STUDY as OPTION_OUTCOME_BY_ARM
     from tests.studies.canonical_option_patience import STUDY as OPTION_PATIENCE
     from tests.studies.canonical_option_ratio_trim import STUDY as OPTION_RATIO_TRIM
+    from tests.studies.canonical_option_ratio_trim_hazard import (
+        STUDY as OPTION_RATIO_TRIM_HAZARD,
+    )
     from tests.studies.canonical_option_stopping_ltmle import STUDY as OPTION_STOPPING_LTMLE
     from tests.studies.canonical_option_stopping_point import STUDY as OPTION_STOPPING_POINT
     from tests.studies.canonical_option_treatment_adjustment import (
@@ -718,6 +726,7 @@ def registered() -> tuple[StudyRecord, ...]:
     )
     from tests.studies.canonical_parametric_gformula import STUDY as PARAMETRIC_GFORMULA
     from tests.studies.canonical_point_msm import STUDY as CANONICAL_POINT_MSM
+    from tests.studies.canonical_point_mtp_tuning import STUDY as POINT_MTP_TUNING
     from tests.studies.canonical_point_survival import STUDY as POINT_SURVIVAL
     from tests.studies.canonical_point_survival_crossfit import (
         STUDY as POINT_SURVIVAL_CROSSFIT,
@@ -755,16 +764,25 @@ def registered() -> tuple[StudyRecord, ...]:
         STUDY as CANONICAL_WEIGHTED_LTMLE_CROSSFIT,
     )
     from tests.studies.canonical_weighted_tmle import STUDY as CANONICAL_WEIGHTED_TMLE
+    from tests.studies.case_control_known_prevalence import STUDY as CASE_CONTROL_KNOWN_PREVALENCE
+    from tests.studies.case_control_known_prevalence_small import (
+        STUDY as CASE_CONTROL_KNOWN_PREVALENCE_SMALL,
+    )
     from tests.studies.clustered_crossfit_ltmle import STUDY as CLUSTERED_CROSSFIT_LTMLE
     from tests.studies.clustered_few_cluster_tmle import STUDY as CLUSTERED_FEW_CLUSTER_TMLE
     from tests.studies.clustered_unequal_cvtmle import STUDY as CLUSTERED_UNEQUAL_CVTMLE
     from tests.studies.conditional_projection import STUDY as CONDITIONAL_PROJECTION
     from tests.studies.continuous_survival import STUDY as CONTINUOUS_SURVIVAL
+    from tests.studies.continuous_survival_bootstrap import STUDY as CONTINUOUS_SURVIVAL_BOOTSTRAP
+    from tests.studies.continuous_survival_bootstrap_cross_fitted import (
+        STUDY as CONTINUOUS_SURVIVAL_BOOTSTRAP_CROSS_FITTED,
+    )
     from tests.studies.continuous_survival_causes import STUDY as CONTINUOUS_SURVIVAL_CAUSES
     from tests.studies.continuous_survival_functionals import (
         STUDY as CONTINUOUS_SURVIVAL_FUNCTIONALS,
     )
     from tests.studies.continuous_survival_variance import STUDY as CONTINUOUS_SURVIVAL_VARIANCE
+    from tests.studies.continuous_time_longitudinal import STUDY as CONTINUOUS_TIME_LONGITUDINAL
     from tests.studies.default_bands import STUDY as DEFAULT_SIMULTANEOUS_BANDS
     from tests.studies.dose_response import STUDY as DOSE_RESPONSE
     from tests.studies.dose_response_npcausal import STUDY as DOSE_RESPONSE_NPCAUSAL
@@ -777,8 +795,11 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.ep_crr import STUDY as EP_CRR
     from tests.studies.evalue_limit_coverage import STUDY as EVALUE_LIMIT_COVERAGE
     from tests.studies.few_cluster_adaptive_learners import STUDY as FEW_CLUSTER_ADAPTIVE_LEARNERS
+    from tests.studies.few_cluster_arm_means import STUDY as FEW_CLUSTER_ARM_MEANS
+    from tests.studies.few_cluster_arm_means_ltmle import STUDY as FEW_CLUSTER_ARM_MEANS_LTMLE
     from tests.studies.few_cluster_crossfit_ltmle import STUDY as FEW_CLUSTER_CROSSFIT_LTMLE
     from tests.studies.few_cluster_floor_ltmle import STUDY as FEW_CLUSTER_FLOOR_LTMLE
+    from tests.studies.few_cluster_floor_stacked import STUDY as FEW_CLUSTER_FLOOR_STACKED
     from tests.studies.few_cluster_floor_tmle import STUDY as FEW_CLUSTER_FLOOR_TMLE
     from tests.studies.few_cluster_fold_variance import STUDY as FEW_CLUSTER_FOLD_VARIANCE
     from tests.studies.fold_evaluated_cvtmle import STUDY as FOLD_EVALUATED_CVTMLE
@@ -786,6 +807,12 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.fold_targeted_cvtmle import STUDY as FOLD_TARGETED_CVTMLE
     from tests.studies.known_score_att import STUDY as KNOWN_SCORE_ATT
     from tests.studies.learned_regimen_ltmle import STUDY as LEARNED_REGIMEN_LTMLE
+    from tests.studies.learned_regimen_ltmle_three_node import (
+        STUDY as LEARNED_REGIMEN_LTMLE_THREE_NODE,
+    )
+    from tests.studies.learned_regimen_ltmle_three_node_adaptive import (
+        STUDY as LEARNED_REGIMEN_LTMLE_THREE_NODE_ADAPTIVE,
+    )
     from tests.studies.learned_rule_arms import STUDY as LEARNED_RULE_ARMS
     from tests.studies.learned_rule_compositions import STUDY as LEARNED_RULE_COMPOSITIONS
     from tests.studies.learned_rule_contrast import STUDY as LEARNED_RULE_CONTRAST
@@ -803,11 +830,14 @@ def registered() -> tuple[StudyRecord, ...]:
         STUDY as LEARNED_RULE_OPTIMAL_COMPOSITIONS,
     )
     from tests.studies.learned_rule_optimal_value import STUDY as LEARNED_RULE_OPTIMAL_VALUE
+    from tests.studies.learned_rule_ovb_limits import STUDY as LEARNED_RULE_OVB_LIMITS
     from tests.studies.learned_rule_split_mean import STUDY as LEARNED_RULE_SPLIT_MEAN
     from tests.studies.learned_rule_stacked import STUDY as LEARNED_RULE_STACKED
     from tests.studies.learned_rule_strata import STUDY as LEARNED_RULE_STRATA
+    from tests.studies.learner_assessment_point import STUDY as LEARNER_ASSESSMENT_POINT
     from tests.studies.longitudinal_repeated_crossfit import STUDY as LONGITUDINAL_REPEATED_CROSSFIT
     from tests.studies.marginal_bound_coverage import STUDY as MARGINAL_BOUND_LIMIT_COVERAGE
+    from tests.studies.mediation_static import STUDY as MEDIATION_STATIC
     from tests.studies.missingness_tilt_inference import STUDY as MISSINGNESS_TILT_INFERENCE
     from tests.studies.multi_arm_drtmle_foldwise import STUDY as MULTI_ARM_DRTMLE_FOLDWISE
     from tests.studies.omitted_variable_bound import STUDY as OMITTED_VARIABLE_BOUND_SE
@@ -815,6 +845,7 @@ def registered() -> tuple[StudyRecord, ...]:
         STUDY as OMITTED_VARIABLE_BOUND_PLUGIN_SE,
     )
     from tests.studies.ovb_limit_coverage import STUDY as OVB_LIMIT_COVERAGE
+    from tests.studies.point_shift_learned_density import STUDY as POINT_SHIFT_LEARNED_DENSITY
     from tests.studies.projection_compositions import STUDY as PROJECTION_COMPOSITIONS
     from tests.studies.projection_evidence import STUDY as PROJECTION_EVIDENCE
     from tests.studies.projection_methods import STUDY as PROJECTION_METHODS
@@ -828,6 +859,7 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.refuter_calibration_point import STUDY as REFUTER_CALIBRATION_POINT
     from tests.studies.refuter_sampled import STUDY as REFUTER_SAMPLED
     from tests.studies.repeated_crossfit import STUDY as REPEATED_CROSSFIT_TMLE
+    from tests.studies.replicate_weight_tmle import STUDY as REPLICATE_WEIGHT_TMLE
     from tests.studies.score_assessment import STUDY as SCORE_ASSESSMENT
     from tests.studies.score_assessment_compositions import (
         STUDY as SCORE_ASSESSMENT_COMPOSITIONS,
@@ -838,6 +870,9 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.survival_ctmle import STUDY as SURVIVAL_CTMLE
     from tests.studies.survival_dr_tmle import STUDY as SURVIVAL_DR_TMLE
     from tests.studies.targeting_curves import STUDY as TARGETING_CURVES
+    from tests.studies.two_phase_tmle import STUDY as TWO_PHASE_TMLE
+    from tests.studies.two_phase_tmle_small import STUDY as TWO_PHASE_TMLE_SMALL
+    from tests.studies.variable_importance import STUDY as VARIABLE_IMPORTANCE
 
     return (
         CANONICAL_TMLE,
@@ -873,6 +908,7 @@ def registered() -> tuple[StudyRecord, ...]:
         CANONICAL_MAR_ARM_INDEXED_CVTMLE,
         CANONICAL_MAR_ATTRIBUTABLE,
         CANONICAL_CDE_TMLE,
+        MEDIATION_STATIC,
         CANONICAL_MAR_DRTMLE,
         CANONICAL_MULTI_ARM_MAR_DRTMLE,
         CANONICAL_COMPOSITE_DRTMLE,
@@ -893,6 +929,8 @@ def registered() -> tuple[StudyRecord, ...]:
         LEARNED_RULE_OPTIMAL_COMPOSITIONS,
         LEARNED_RULE_CONTRAST_COMPARATORS,
         LEARNED_REGIMEN_LTMLE,
+        LEARNED_REGIMEN_LTMLE_THREE_NODE,
+        LEARNED_REGIMEN_LTMLE_THREE_NODE_ADAPTIVE,
         CONDITIONAL_PROJECTION,
         PROJECTION_COMPOSITIONS,
         PROJECTION_EVIDENCE,
@@ -900,6 +938,7 @@ def registered() -> tuple[StudyRecord, ...]:
         EP_CATE,
         EP_CRR,
         EP_ASSESSMENT,
+        LEARNER_ASSESSMENT_POINT,
         LEARNED_RULE_EP,
         LEARNED_RULE_EP_DECLARED,
         ELIMINATED_COMPETING_EVENTS,
@@ -915,6 +954,9 @@ def registered() -> tuple[StudyRecord, ...]:
         CONTINUOUS_SURVIVAL_FUNCTIONALS,
         CONTINUOUS_SURVIVAL_VARIANCE,
         CONTINUOUS_SURVIVAL_CAUSES,
+        CONTINUOUS_SURVIVAL_BOOTSTRAP,
+        CONTINUOUS_SURVIVAL_BOOTSTRAP_CROSS_FITTED,
+        CONTINUOUS_TIME_LONGITUDINAL,
         TARGETING_CURVES,
         SCORE_ASSESSMENT,
         SCORE_ASSESSMENT_COMPOSITIONS,
@@ -931,6 +973,7 @@ def registered() -> tuple[StudyRecord, ...]:
         CANONICAL_STOCHASTIC_REGIMES,
         CANONICAL_SHIFT_POLICIES,
         POLICY_POINT_MTP,
+        POINT_SHIFT_LEARNED_DENSITY,
         MTP_DENSITY_TAILS,
         CANONICAL_INCREMENTAL_INTERVENTIONS,
         CANONICAL_LTMLE,
@@ -943,6 +986,8 @@ def registered() -> tuple[StudyRecord, ...]:
         MTP_PRICING,
         MTP_PRICING_CENSORED,
         MTP_TUNING,
+        MTP_TUNING_EXTENSIONS,
+        POINT_MTP_TUNING,
         MTP_POLICY_VARIANCE,
         LONGITUDINAL_SDR,
         LONGITUDINAL_IPSI,
@@ -970,6 +1015,9 @@ def registered() -> tuple[StudyRecord, ...]:
         FEW_CLUSTER_FOLD_VARIANCE,
         FEW_CLUSTER_FLOOR_TMLE,
         FEW_CLUSTER_FLOOR_LTMLE,
+        FEW_CLUSTER_FLOOR_STACKED,
+        FEW_CLUSTER_ARM_MEANS,
+        FEW_CLUSTER_ARM_MEANS_LTMLE,
         FEW_CLUSTER_ADAPTIVE_LEARNERS,
         POINT_SURVIVAL,
         POINT_SURVIVAL_CROSSFIT,
@@ -980,6 +1028,8 @@ def registered() -> tuple[StudyRecord, ...]:
         SURVIVAL_NODE_BOUNDS,
         ADAPTIVE_IPTW,
         ADAPTIVE_IPTW_PAIRING,
+        ADAPTIVE_IPTW_REGIME_MISSING_CROSSFIT,
+        ADAPTIVE_IPTW_REPEATS,
         ADAPTIVE_TMLE_TRIAL,
         ADAPTIVE_TMLE_SELECTIVE,
         KNOWN_MECHANISM,
@@ -1005,6 +1055,7 @@ def registered() -> tuple[StudyRecord, ...]:
         OVB_LIMIT_COVERAGE,
         EVALUE_LIMIT_COVERAGE,
         MARGINAL_BOUND_LIMIT_COVERAGE,
+        LEARNED_RULE_OVB_LIMITS,
         CALIBRATION_SLOPE_WARNING,
         REFUTER_CALIBRATION_LONGITUDINAL,
         REFUTER_CALIBRATION_POINT,
@@ -1015,4 +1066,11 @@ def registered() -> tuple[StudyRecord, ...]:
         BAND_T_REFERENCE,
         BAND_T_REFERENCE_HELD_OUT,
         FULL_REFIT_BOOTSTRAP,
+        VARIABLE_IMPORTANCE,
+        OPTION_RATIO_TRIM_HAZARD,
+        REPLICATE_WEIGHT_TMLE,
+        TWO_PHASE_TMLE,
+        TWO_PHASE_TMLE_SMALL,
+        CASE_CONTROL_KNOWN_PREVALENCE,
+        CASE_CONTROL_KNOWN_PREVALENCE_SMALL,
     )

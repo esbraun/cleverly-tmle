@@ -323,6 +323,22 @@ _MALFORMED = "a malformed argument: a value or a type outside the argument's dom
 #: text. The value says why the raise reports a malformed argument and refuses no capability.
 BUILTIN_ALLOWED: dict[tuple[str, str], str] = {
     (
+        "src/cleverly/inference/influence.py",
+        "the replicate variance replaces the centred curve variance only",
+    ): "make_estimate internal invariant: only the survival engines pass the switched rule or "
+    "a predictable variance, and no survival or longitudinal fit reaches make_estimate with a "
+    "replicate design (the designs refuse replicates= with a coded implementation_gap, "
+    "INTERIM_LONGITUDINAL_REFUSAL, before any fit)",
+    (
+        "src/cleverly/_support_rows.py",
+        "density_bins is read only with density_learner",
+    ): "long_row declaration check: a support row built at import with a bin count and no "
+    "density learner is a malformed row declaration, which no user argument reaches",
+    (
+        "src/cleverly/survival/_longitudinal_nuisance.py",
+        "the private weight seam fits one-member libraries only",
+    ): "a private test seam that no public argument reaches; a caller cannot meet it",
+    (
         "src/cleverly/sensitivity/balance_time.py",
         "distances= applies to over='all' only",
     ): "BalanceOverTime.average argument: distances= paired with another over= is a malformed "
@@ -351,9 +367,15 @@ BUILTIN_ALLOWED: dict[tuple[str, str], str] = {
     ): "low-level guard on a covariance_rule and cluster pair: every fit with "
     "variance='policy_weighted' refuses id= upstream with a coded CapabilityError, so only a "
     "direct call of make_estimate with a malformed pair reaches it",
+    ("src/cleverly/datasets/exact_times.py", "death_prevented has no restricted means"): "truth "
+    "function argument: the death-free risks have no restricted-mean truth, so asking for both "
+    "is a malformed argument of an exact-truth helper, and no estimator capability is involved",
     ("src/cleverly/datasets/longitudinal.py", "can only take a step function"): "data "
     "generator argument: a rule whose jump is not at split= is a malformed argument of a "
     "generator, and no estimator capability is involved",
+    ("src/cleverly/datasets/recovery.py", "which is not in the binary history"): "truth "
+    "function argument: a rule that reads a column outside the decision's binary history is a "
+    "malformed argument of an exact-truth helper, and no estimator capability is involved",
     ("src/cleverly/datasets/synthetic.py", "rows were selected; raise n_population"): "data "
     "generator argument: too small a population for the requested sample is a malformed "
     "argument of a generator",
@@ -364,6 +386,7 @@ BUILTIN_ALLOWED: dict[tuple[str, str], str] = {
     "only fits no pseudo-outcome, so the argument is malformed for that fit and no "
     "estimator capability is missing",
     ("src/cleverly/estimators/_nuisance.py", "constant_folds applies to a binary"): _INTERNAL,
+    ("src/cleverly/estimators/_nuisance.py", "dose-response curve has no per-arm"): _INTERNAL,
     ("src/cleverly/estimators/_nuisance.py", "fit_treatment=False only supports"): _INTERNAL,
     ("src/cleverly/estimators/_nuisance.py", "has no trainable rows for a nuisance"): _SPLIT,
     (
@@ -748,8 +771,20 @@ def _forbidden_read() -> CleverlyError:
     return ForbiddenRead("D2")
 
 
+def _limit_refused() -> CleverlyError:
+    # The study harness's refusal of a primary draw, a DataError of its own whose constructor
+    # takes the scenario and the refused limits (tests/studies/_learned_rule_ovb_limits_law.py).
+    from tests.studies._learned_rule_ovb_limits_law import LimitRefused
+
+    return LimitRefused("S5", {"z0_lower": "fold_norm_precision"})
+
+
 #: How to build a class whose constructor takes more than the record's parts.
-_ERROR_BUILDERS = {"_EValueRefusal": _evalue_refusal, "ForbiddenRead": _forbidden_read}
+_ERROR_BUILDERS = {
+    "_EValueRefusal": _evalue_refusal,
+    "ForbiddenRead": _forbidden_read,
+    "LimitRefused": _limit_refused,
+}
 
 
 class TestTheErrors:

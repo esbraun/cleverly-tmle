@@ -1383,6 +1383,10 @@ def targeting_fit(
     MethodConfigurationError
         When the half-sample draws are predicted to exceed the memory budget.
     """
+    from .inference.replicate import TARGETING_CURVE_REFUSAL
+
+    if getattr(data, "replicates", None) is not None:
+        raise CapabilityError(refusal=TARGETING_CURVE_REFUSAL)
     check_targeting_spec(fit.config.targeting_spec)
     check_max_memory_bytes(max_memory_bytes)
     if int(n_half_samples) < 2:

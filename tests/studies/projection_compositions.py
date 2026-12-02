@@ -600,6 +600,9 @@ class StrataSpline(LogisticRegression):
     ``S`` and ``S W1`` appended, so the arm-1 regression can hold ``0.5 S - 0.4 S W1``.
     """
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def __init__(self, max_iter: int = 2_000) -> None:
         super().__init__(max_iter=max_iter)
 

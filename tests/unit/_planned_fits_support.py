@@ -470,14 +470,16 @@ def _subclasses(base: type) -> set[type]:
 
 def engine_classes() -> set[type]:
     """The engines the study dispatches to, and every subclass of one loaded."""
+    from cleverly.estimators.dose_response import DoseResponseTMLE
     from cleverly.estimators.ep import EPEstimator
+    from cleverly.estimators.mediation import MediationTMLE
     from cleverly.estimators.tmle import TMLE
     from cleverly.longitudinal.estimator import _SequentialEstimator
     from cleverly.survival.engine import ContinuousSurvivalTMLE
 
     package_classes()  # every module imported, so every subclass is loaded
     found = _subclasses(TMLE) | _subclasses(_SequentialEstimator)
-    return found | {EPEstimator, ContinuousSurvivalTMLE}
+    return found | {EPEstimator, ContinuousSurvivalTMLE, DoseResponseTMLE, MediationTMLE}
 
 
 def standalone_engines() -> set[type]:
@@ -485,10 +487,13 @@ def standalone_engines() -> set[type]:
 
     ``StructuralNestedMean`` is fitted directly; its preview prices its refits for
     :func:`cleverly.validation.planned_refits`, so its ``fit`` is a previewed entry too.
+    ``ContinuousLongitudinalTMLE`` is fitted directly as well; its preview bounds its fits
+    from above, and its refit and the refit's preview refuse.
     """
     from cleverly.longitudinal.structural import StructuralNestedMean
+    from cleverly.survival.longitudinal import ContinuousLongitudinalTMLE
 
-    return {StructuralNestedMean}
+    return {StructuralNestedMean, ContinuousLongitudinalTMLE}
 
 
 @functools.cache

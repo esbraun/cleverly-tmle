@@ -54,6 +54,9 @@ PRIMARY_DENSITY_BINS = ORACLE_DENSITY_BINS
 class OracleShiftDensity(BaseEstimator):
     """Exact pooled-hazard probabilities for the study's conditional normal dose."""
 
+    #: The exact density of the law, read by the support key (X121).
+    cleverly_density = "known"
+
     def __init__(self, dgp: ShiftDGP, edges: tuple[float, ...]) -> None:
         self.dgp = dgp
         self.edges = edges
@@ -84,6 +87,9 @@ class OracleShiftDensity(BaseEstimator):
 class OracleShiftOutcome(BaseEstimator):
     """Exact conditional outcome mean on the estimator's scaled outcome range."""
 
+    #: The law's exact function, not a fit (X129).
+    cleverly_learner_family = "known"
+
     def __init__(self, dgp: ShiftDGP) -> None:
         self.dgp = dgp
 
@@ -104,6 +110,9 @@ class OracleShiftOutcome(BaseEstimator):
 
 class QuadraticShiftOutcome(BaseEstimator):
     """Correctly specified primary-law regression with all coefficients estimated."""
+
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
 
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> QuadraticShiftOutcome:
         self.model_ = LinearRegression().fit(
@@ -133,7 +142,7 @@ STUDY = StudyRecord(
     slug="shift-policies",
     artifacts=ROOT / "tests" / "canonical" / "lmtp_shift",
     document="docs/technical-reference/method-evidence/continuous-modified-treatment-policies.md",
-    anchor="continuous-modified-treatment-policies",
+    anchor="ordinary-continuous-modified-treatment-policies",
     scenarios={SCENARIO: ESTIMANDS},
     replicates=PRIMARY_REPLICATES,
     n=PRIMARY_N,

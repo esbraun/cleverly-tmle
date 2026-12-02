@@ -25,6 +25,7 @@ from __future__ import annotations
 import warnings
 from collections.abc import Callable
 from dataclasses import replace
+from types import MappingProxyType
 from typing import Any
 
 import numpy as np
@@ -38,9 +39,12 @@ from cleverly._inference_status import (
     DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS,
     FEW_CLUSTER_ESTIMAND_STATUS,
     FEW_CLUSTER_THRESHOLD,
+    IN_SAMPLE_LTMLE_DESIGN,
+    LONGITUDINAL_ESTIMAND_FLOORS,
     NO_SIMULTANEOUS_BANDS,
     NO_T_REFERENCE_BANDS,
     STATUS_RECORDS,
+    UNMEASURED_ESTIMAND_STATUS,
 )
 from cleverly.datasets import (
     make_longitudinal,
@@ -51,6 +55,7 @@ from cleverly.exceptions import CapabilityError, DataWarning
 from cleverly.inference.cluster import cluster_inference_status
 from cleverly.longitudinal import LTMLE, DynamicRegimen, Regimen
 from cleverly.longitudinal import estimator as longitudinal_estimator_module
+from cleverly.longitudinal._estimand_kinds import contrast_kind, panel_design
 from tests.unit._inference_status_support import (
     INFERENTIAL_COLUMNS,
     ROUTES,
@@ -155,14 +160,14 @@ def floor(n_folds: int) -> int:
 def control_count(design: tuple[str, int]) -> int:
     """The fewest clusters at which every estimate of a kind keeps the ordinary status.
 
-    The family floor holds for the always-versus-never contrast of the measured design alone
-    (:func:`~cleverly.longitudinal.estimator.measured_design`). None of these fits has it: the
-    end-of-study panel has a three-level node, and a curve or a working model reports no such
-    contrast. So every control sits at the default floor, and below it every estimate takes
-    :data:`~cleverly._inference_status.FEW_CLUSTER_ESTIMAND_STATUS`.
+    A family's floors hold for the kinds a study measured on its design alone
+    (:data:`~cleverly._inference_status.LONGITUDINAL_ESTIMAND_FLOORS`). None of these fits has
+    one: the end-of-study panel has a three-level node, and no study measured a curve or a
+    working model there. So every control sits at 40, and below it every estimate takes
+    :data:`~cleverly._inference_status.UNMEASURED_ESTIMAND_STATUS` (X54 (l)).
     """
     del design
-    return DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS
+    return FEW_CLUSTER_THRESHOLD
 
 
 @pytest.fixture(scope="module", params=DESIGNS, ids=[f"{k}-{f} fold(s)" for k, f in DESIGNS])
@@ -308,8 +313,8 @@ class TestFewClustersShowALabelledLongitudinalInterval:
             )
         )
         assert result.data.n_clusters == FEW_CLUSTER_THRESHOLD - 1
-        assert_keeps_inference(result)
-        assert {estimate.reference_df for estimate in result.estimates.values()} == {37}
+        # No study measured this design, so below 40 its estimates are labelled (X54 (l)).
+        assert_shows_interval(result, UNMEASURED_ESTIMAND_STATUS, 37)
         assert result.simultaneous is None
         assert NO_T_REFERENCE_BANDS in result.summary(detail="full").section("Settings").lines
 
@@ -327,9 +332,7 @@ class TestTwentyClustersKeepTheLongitudinalInterval:
         if kind == "competing risks":
             assert "std_err" in control_result.incidence_total().columns
         assert STATUS_RECORDS[FEW].shown_reason not in control_result.summary()
-        assert {e.reference_df for e in control_result.estimates.values()} == {
-            control_count(design) - 2
-        }
+        assert {e.reference_df for e in control_result.estimates.values()} == {None}
 
     def test_the_default_bands_are_built_at_forty_clusters(self) -> None:
         result = fit_end_of_study(FEW_CLUSTER_THRESHOLD, simultaneous=True)
@@ -340,7 +343,7 @@ class TestTwentyClustersKeepTheLongitudinalInterval:
 
     def test_a_t_reference_skips_the_default_band(self) -> None:
         result = fit_end_of_study(FEW_CLUSTER_THRESHOLD - 1, simultaneous=True)
-        assert_keeps_inference(result)
+        assert_shows_interval(result, UNMEASURED_ESTIMAND_STATUS, 37)
         assert result.simultaneous is None
         assert NO_T_REFERENCE_BANDS in result.summary(detail="full").section("Settings").lines
         assert {e.reference_df for e in result.estimates.values()} == {37}
@@ -360,7 +363,7 @@ class TestTwentyClustersKeepTheLongitudinalInterval:
 
     def test_all_positive_weights_keep_the_interval(self) -> None:
         result = fit_end_of_study(
-            DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS, weights=lambda cluster: np.ones(cluster.size)
+            FEW_CLUSTER_THRESHOLD, weights=lambda cluster: np.ones(cluster.size)
         )
         assert_keeps_inference(result)
         assert "positive weight mass in" not in result.summary()
@@ -412,9 +415,10 @@ class TestTheFloorHoldsForTheMeasuredContrast:
     """R1 of the X54 post-run ruling: a family floor certifies the contrast its study measured.
 
     The in-sample and cross-fitted LTMLE floors rest on cells that read the always-versus-never
-    contrast alone. Every other estimate keeps the default longitudinal floor: below it, and at
-    or above its family's floor, it shows its interval under the parameter status
-    :data:`~cleverly._inference_status.FEW_CLUSTER_ESTIMAND_STATUS`.
+    contrast alone. Every other estimate reads its own floor (X54 (l)): below it, and at or
+    above its family's floor, it shows its interval under a parameter status,
+    :data:`~cleverly._inference_status.FEW_CLUSTER_ESTIMAND_STATUS` for a measured kind and
+    :data:`~cleverly._inference_status.UNMEASURED_ESTIMAND_STATUS` below 40 for any other.
     """
 
     def test_at_the_floor_only_the_contrast_is_ordinary(self) -> None:
@@ -427,13 +431,14 @@ class TestTheFloorHoldsForTheMeasuredContrast:
             pytest.param(fit_end_of_study, id="two nodes with censoring"),
         ],
     )
-    def test_an_unmeasured_design_keeps_the_default_floor(self, fit: Any) -> None:
+    def test_an_unmeasured_design_reads_forty(self, fit: Any) -> None:
         """m1: the in-sample floor rests on one binary node without censoring. A fit of
-        another design reads every estimate, the contrast included, at the default floor."""
+        another design reads every estimate, the contrast included, at 40."""
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             result = fit(IN_SAMPLE_FLOOR)
-        assert {e.inference for e in result.estimates.values()} == {FEW_CLUSTER_ESTIMAND_STATUS}
+        assert {e.inference for e in result.estimates.values()} == {UNMEASURED_ESTIMAND_STATUS}
+        assert set(result.estimand_floors.values()) == {FEW_CLUSTER_THRESHOLD}
 
     def test_an_unmeasured_design_claims_no_measured_effect(self) -> None:
         """C1: a fit off the measured design has no measured effect, so the note must not say
@@ -444,18 +449,20 @@ class TestTheFloorHoldsForTheMeasuredContrast:
             result = fit_end_of_study(8)
         assert result.data.n_times == 2
         assert result.data.has_censoring
-        assert {e.inference for e in result.estimates.values()} == {FEW_CLUSTER_ESTIMAND_STATUS}
+        assert {e.inference for e in result.estimates.values()} == {UNMEASURED_ESTIMAND_STATUS}
         text = " ".join(str(result.summary()).split())
         assert "enough clusters for its measured effect" not in text
-        assert (
-            "measured this kind of fit at so few clusters for one effect on one design only, "
-            "and this estimate is not that effect on that design"
-        ) in text
+        plain = " ".join(STATUS_RECORDS[UNMEASURED_ESTIMAND_STATUS].plain_reason.split())
+        assert plain in text
+        reasons = set(result.estimand_floor_reasons.values())
+        assert len(reasons) == 1
+        assert f"(floor {FEW_CLUSTER_THRESHOLD} clusters; {reasons.pop()})" in text
 
     def test_a_design_read_as_measured_fails(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """The mutation that drops the design check certifies the three-level contrast."""
+        """The mutation that reads every panel as the measured design certifies the
+        three-level contrast."""
         monkeypatch.setattr(
-            longitudinal_estimator_module, "measured_design", lambda data, family: True
+            longitudinal_estimator_module, "panel_design", lambda data: IN_SAMPLE_LTMLE_DESIGN
         )
         result = fit_one_node(IN_SAMPLE_FLOOR, levels=3)
         assert result[CONTRAST].inference == "influence_curve"
@@ -479,42 +486,49 @@ class TestTheFloorHoldsForTheMeasuredContrast:
             warn(withheld)
 
     def test_the_measured_designs(self) -> None:
-        design = longitudinal_estimator_module.measured_design
-        one = fit_one_node(IN_SAMPLE_FLOOR).data
-        assert design(one, "ltmle_in_sample")
-        assert not design(one, "ltmle_cross_fitted")
-        assert not design(one, None)
-        assert not design(fit_one_node(IN_SAMPLE_FLOOR, levels=3).data, "ltmle_in_sample")
-        two = fit_end_of_study(IN_SAMPLE_FLOOR).data
-        assert not design(two, "ltmle_in_sample")
+        assert panel_design(fit_one_node(IN_SAMPLE_FLOOR).data) == IN_SAMPLE_LTMLE_DESIGN
+        three = panel_design(fit_one_node(IN_SAMPLE_FLOOR, levels=3).data)
+        assert three is not None and three.levels == 3
+        assert panel_design(fit_end_of_study(IN_SAMPLE_FLOOR).data) != IN_SAMPLE_LTMLE_DESIGN
 
     @pytest.mark.parametrize("kind", ["survival", "competing risks", "msm"])
-    def test_a_curve_or_a_coefficient_keeps_the_default_floor(self, kind: str) -> None:
+    def test_a_curve_or_a_coefficient_reads_forty(self, kind: str) -> None:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             result = FITS[kind](IN_SAMPLE_FLOOR)
-        assert {e.inference for e in result.estimates.values()} == {FEW_CLUSTER_ESTIMAND_STATUS}
+        assert {e.inference for e in result.estimates.values()} == {UNMEASURED_ESTIMAND_STATUS}
         assert {e.support.label for e in result.estimates.values()} == {"experimental"}
 
-    def test_the_default_floor_clears_the_label(self) -> None:
-        below = fit_one_node(DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS - 1)
+    def test_the_shipped_arm_mean_floor_clears_the_label(self) -> None:
+        """``few-cluster-arm-means`` ships 12 for the in-sample means, below the default of 20."""
+        floor = LONGITUDINAL_ESTIMAND_FLOORS[
+            ("ltmle_in_sample", IN_SAMPLE_LTMLE_DESIGN, "arm_mean_always_never")
+        ]
+        assert IN_SAMPLE_FLOOR < floor < DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS
+        below = fit_one_node(floor - 1)
         assert {below[name].inference for name in MEANS} == {FEW_CLUSTER_ESTIMAND_STATUS}
-        at = fit_one_node(DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS)
+        at = fit_one_node(floor)
         assert {e.inference for e in at.estimates.values()} == {"influence_curve"}
 
     def test_the_measured_contrast_is_always_against_never(self) -> None:
-        measured = longitudinal_estimator_module.measured_contrast
-        always, never = Regimen("always", (1, 1)), Regimen("never", (0, 0))
-        assert measured(always, never)
-        assert measured(never, always)
-        assert not measured(Regimen("once", (1, 0)), never)
-        assert not measured(always, Regimen("never too", (1, 1)))
-        rule = DynamicRegimen("rule", (1, lambda history: history["L2"] > 0), rule_kind="known")
-        assert not measured(rule, never)
+        data = fit_one_node(IN_SAMPLE_FLOOR).data
+        design = panel_design(data)
+
+        def kind(first: Any, second: Any) -> str | None:
+            return contrast_kind(first, second, design, data)[0]
+
+        always, never = Regimen("always", (1,)), Regimen("never", (0,))
+        assert kind(always, never) == "contrast_always_never"
+        assert kind(never, always) == "contrast_always_never"
+        assert kind(always, Regimen("always too", (1,))) == "contrast_static"
+        rule = DynamicRegimen("rule", (lambda history: history["W1"] > 0,), rule_kind="known")
+        assert kind(rule, never) == "rule_contrast"
 
     def test_a_contrast_read_as_unmeasured_fails(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(
-            longitudinal_estimator_module, "measured_contrast", lambda *regimens: False
+            longitudinal_estimator_module,
+            "contrast_kind",
+            lambda *args, **kwargs: (None, "no study", None),
         )
         with pytest.raises(AssertionError):
             assert_floor_holds_for_the_contrast(fit_one_node(IN_SAMPLE_FLOOR))
@@ -527,6 +541,137 @@ class TestTheFloorHoldsForTheMeasuredContrast:
         )
         with pytest.raises(AssertionError):
             assert_floor_holds_for_the_contrast(fit_one_node(IN_SAMPLE_FLOOR))
+
+
+#: Arm-mean floors on either side of the default longitudinal floor of 20.
+LOWERED_ARM_FLOOR = 10
+RAISED_ARM_FLOOR = 25
+
+
+def ship_arm_floor(monkeypatch: pytest.MonkeyPatch, floor: int) -> None:
+    """Ship ``floor`` as in-sample LTMLE's arm-mean floor. ``estimand_interval_floor`` reads the
+    table from its module at each call, so the fit reads the patched entry."""
+    key = ("ltmle_in_sample", IN_SAMPLE_LTMLE_DESIGN, "arm_mean_always_never")
+    monkeypatch.setattr(
+        _inference_status,
+        "LONGITUDINAL_ESTIMAND_FLOORS",
+        MappingProxyType({**LONGITUDINAL_ESTIMAND_FLOORS, key: floor}),
+    )
+
+
+def fit_one_node_curve(k: int) -> Any:
+    """In-sample ``LTMLE`` on the measured one-node design, with the outcome read as a survival
+    curve of one horizon."""
+    frame = one_node_panel().assign(cluster=lambda f: labels(len(f), k))
+    return LTMLE({"never": 0, "always": 1}, reference="never", **learners()).fit(
+        frame, outcome=["Y"], treatment=["A"], baseline=["W1"], id="cluster"
+    )
+
+
+class TestTheArmMeansReadTheirOwnFloor:
+    """X54 part (k): on its measured design an ``LTMLE`` family's always-treat and never-treat
+    means read its arm-mean floor
+    (:data:`~cleverly._inference_status.LONGITUDINAL_ESTIMAND_FLOORS`). Every other design and a
+    curve read 40 (X54 (l)). The tests ship their own floor in the table."""
+
+    def test_on_the_measured_design_the_means_read_the_arm_mean_floor(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        ship_arm_floor(monkeypatch, LOWERED_ARM_FLOOR)
+        at = fit_one_node(LOWERED_ARM_FLOOR)
+        assert {at[name].inference for name in (*MEANS, CONTRAST)} == {"influence_curve"}
+        below = fit_one_node(LOWERED_ARM_FLOOR - 1)
+        assert {below[name].inference for name in MEANS} == {FEW_CLUSTER_ESTIMAND_STATUS}
+        assert below[CONTRAST].inference == "influence_curve"
+
+    def test_a_raised_floor_labels_the_means_at_the_default(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        ship_arm_floor(monkeypatch, RAISED_ARM_FLOOR)
+        result = fit_one_node(DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS)
+        assert {result[name].inference for name in MEANS} == {FEW_CLUSTER_ESTIMAND_STATUS}
+        assert result[CONTRAST].inference == "influence_curve"
+
+    def test_means_read_at_the_default_floor_fail(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The mutation that ignores the map labels the means at their lowered floor."""
+        ship_arm_floor(monkeypatch, LOWERED_ARM_FLOOR)
+        monkeypatch.setattr(
+            longitudinal_estimator_module,
+            "estimand_interval_floor",
+            lambda *args, **kwargs: (
+                DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS,
+                FEW_CLUSTER_ESTIMAND_STATUS,
+                None,
+            ),
+        )
+        result = fit_one_node(LOWERED_ARM_FLOOR)
+        assert {result[name].inference for name in MEANS} == {FEW_CLUSTER_ESTIMAND_STATUS}
+
+    @pytest.mark.parametrize(
+        "fit",
+        [
+            pytest.param(fit_end_of_study, id="two nodes in sample"),
+            pytest.param(fit_one_node_curve, id="a curve on the measured design"),
+        ],
+    )
+    def test_an_unmeasured_design_or_a_curve_reads_forty(
+        self, fit: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        ship_arm_floor(monkeypatch, LOWERED_ARM_FLOOR)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            result = fit(LOWERED_ARM_FLOOR)
+        assert result.data.n_clusters == LOWERED_ARM_FLOOR
+        if result.data.reports_curve:
+            # The panel is the measured one but read as a curve, a design of its own.
+            assert panel_design(result.data) != IN_SAMPLE_LTMLE_DESIGN
+        assert {e.inference for e in result.estimates.values()} == {UNMEASURED_ESTIMAND_STATUS}
+
+    def test_a_clustered_policy_weighted_fit_is_refused(self) -> None:
+        """The policy-weighted variance has no cluster form, so a clustered fit refuses it
+        before any learner, and its estimates never read an arm-mean floor."""
+        with pytest.raises(CapabilityError, match="cluster-level policy-weighted variance"):
+            fit_one_node(LOWERED_ARM_FLOOR, variance="policy_weighted")
+
+    @staticmethod
+    def bootstrap_floors(result: Any) -> dict[str, tuple[bool, int | None]]:
+        return {
+            name: (estimate.bootstrap.below_floor, estimate.bootstrap.cluster_floor)
+            for name, estimate in result.estimates.items()
+        }
+
+    def test_a_bootstrap_summary_names_the_arm_mean_floor(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Review F5: a labelled mean's bootstrap stamps its own floor, not the default."""
+        ship_arm_floor(monkeypatch, RAISED_ARM_FLOOR)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            result = fit_one_node(DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS, n_bootstrap=20)
+        assert self.bootstrap_floors(result) == {
+            **dict.fromkeys(MEANS, (True, RAISED_ARM_FLOOR)),
+            CONTRAST: (False, None),
+        }
+
+    def test_a_bootstrap_that_reads_the_default_floor_fails(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The mutation that drops the estimate's own floor stamps the default."""
+        ship_arm_floor(monkeypatch, RAISED_ARM_FLOOR)
+        attach = longitudinal_estimator_module.attach_bootstrap
+
+        def default_floor(result: Any, *args: Any, **settings: Any) -> Any:
+            for name, estimate in result.estimates.items():
+                result.estimates[name] = replace(estimate, estimand_floor=None)
+            return attach(result, *args, **settings)
+
+        monkeypatch.setattr(longitudinal_estimator_module, "attach_bootstrap", default_floor)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            result = fit_one_node(DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS, n_bootstrap=20)
+        assert set(self.bootstrap_floors(result).values()) >= {
+            (True, DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS)
+        }
 
 
 class TestTheMutationsFailTheWitness:

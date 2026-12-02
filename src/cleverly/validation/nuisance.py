@@ -34,6 +34,12 @@ and the finding is a prompt to review the learner rather than evidence against t
 C-TMLE's selected working mechanism keeps the same descriptive values without the rule.  The
 calibration table shows *where* predictions differ from observations.
 
+The out-of-fold outcome regression of a continuous or bounded outcome gets the same test, from a
+least-squares recalibration of the outcome on the prediction with one intercept per validation
+fold and the same cluster-aware sandwich.  A binary outcome's regression is a probability model
+and takes the logistic slope above.  Every tested slope is one member of the Bonferroni family,
+so the critical value of each finding depends on how many models the fit tests.
+
 **Outcome model R-squared / Brier score.**  Bounds how much variance reduction the
 targeting step can buy.  A near-zero R-squared means the estimate is effectively
 inverse-probability weighting, with the variance that implies.
@@ -45,7 +51,7 @@ average, so the adjustment is doing very little.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -163,6 +169,10 @@ CALIBRATION_FAMILY_ALPHA = 0.05
 #: reads a covariate sits many orders of magnitude above this.
 _CONSTANT_LOGIT_SPREAD = 1e-10
 
+#: Relative within-fold standard deviation of a regression's prediction at or below which a
+#: fold counts as constant, the regression counterpart of :data:`_CONSTANT_LOGIT_SPREAD`.
+_CONSTANT_PREDICTION_SPREAD = 1e-10
+
 TreatmentModelRole = Literal[
     "estimated_treatment_law", "declared_treatment_law", "collaborative_working_model"
 ]
@@ -190,9 +200,9 @@ class NuisanceModelReport:
     learner_risks : dict of str to float
         Cross-validated risk per candidate.
     calibration_omission : str or None
-        Why a probability report has no ``calibration_slope``, for example
-        :data:`CALIBRATION_CONSTANT_WITHIN_FOLDS`. ``None`` when the slope is available or the
-        report is not a probability model.
+        Why a probability report, or a point-treatment outcome regression, has no
+        ``calibration_slope``, for example :data:`CALIBRATION_CONSTANT_WITHIN_FOLDS`. ``None``
+        when the slope is available or the report carries no tested slope.
     evaluation : {"out_of_fold", "in_sample"} or None, default=None
         Whether the predictions this report reads were made out of fold, as
         :attr:`NuisanceDiagnostics.evaluation` records for the whole fit. ``None`` when the
@@ -206,6 +216,13 @@ class NuisanceModelReport:
         :data:`TMLE_CONSTANT_TARGET_IN_FOLD`. ``None`` when every fold fitted one.
     omitted_folds : tuple of int, default=()
         The one-based folds ``fold_omission`` applies to. Empty when it is ``None``.
+    slope_one_in_sample : bool, default=False
+        Whether this in-sample probability report comes from an unpenalized two-class logistic
+        regression with an intercept, fitted on the rows the report reads, whose calibration
+        slope is then exactly 1 by its score equations (Riley et al., 2021, Section 2.1.2).
+        ``False`` for any other learner, a penalized or class-weighted fit, a one-vs-rest arm of
+        a multi-class mechanism, a declared or collaborative treatment mechanism, and
+        out-of-fold predictions.
     """
 
     name: str
@@ -219,6 +236,7 @@ class NuisanceModelReport:
     learner_loss: str | None = None
     fold_omission: str | None = None
     omitted_folds: tuple[int, ...] = ()
+    slope_one_in_sample: bool = False
 
     def row(self) -> list[str]:
         """Return this model's metrics as one row of the diagnostics table.
@@ -349,6 +367,7 @@ def _calibration_parts(model: NuisanceModelReport, eligible: int) -> dict[str, A
     if low <= 0.0 or low <= 1.0 <= high:
         return None
     return {
+        "observed": "rates" if model.kind == "probability" else "means",
         "slope": slope,
         "low": low,
         "high": high,
@@ -374,7 +393,8 @@ def _calibration_finding(model: NuisanceModelReport, eligible: int) -> str | Non
     if np.isfinite(parts["weight"]):
         facts.append(f"largest untruncated inverse weight {parts['weight']:.3g}")
     note = (
-        f"{model.name}: the out-of-fold predictions are {direction} than the observed rates "
+        f"{model.name}: the out-of-fold predictions are {direction} than the observed "
+        f"{parts['observed']} "
         f"({', '.join(facts)})."
     )
     if parts["extreme"]:
@@ -518,8 +538,8 @@ class NuisanceDiagnostics:
         One report per fitted nuisance model.
     evaluation : {"out_of_fold", "in_sample"}
         Whether the predictions the reports read were made out of fold. The calibration-slope
-        rule tests out-of-fold predictions only, because an unpenalized logistic model with an
-        intercept has an in-sample slope of exactly 1.
+        rule tests out-of-fold predictions only, because a slope read on the rows a model was
+        fitted to says nothing about new data.
     n_repeats : int
         Cross-fitting draws the fit combined. The reports describe the first.
     backend : str or None
@@ -720,9 +740,12 @@ class NuisanceDiagnostics:
         """The reports the calibration-slope rule tests.
 
         Every probability report with a finite slope and standard error, except a C-TMLE
-        working mechanism, when the predictions are out of fold. An in-sample fit tests none:
-        an unpenalized logistic model with an intercept has an in-sample slope of exactly 1
-        (Riley et al., 2021, Section 2.1.2), so the slope there says nothing about new data.
+        working mechanism, and every conditional-mean report that carries a tested slope (the
+        outcome regression of a continuous or bounded outcome), when the predictions are out of
+        fold. An in-sample fit tests none:
+        a slope read on the rows a model was fitted to says nothing about new data, and for an
+        unpenalized logistic model with an intercept it is exactly 1 (Riley et al., 2021,
+        Section 2.1.2).
         The rule splits :data:`CALIBRATION_FAMILY_ALPHA` over the reports this returns, in
         report order.
         """
@@ -731,39 +754,11 @@ class NuisanceDiagnostics:
         return tuple(
             model
             for model in self.models
-            if model.kind == "probability"
+            if model.kind in ("probability", "conditional mean")
             and not self._working_mechanism(model)
             and np.isfinite(model.metrics.get("calibration_slope", float("nan")))
             and np.isfinite(model.metrics.get("calibration_slope_se", float("nan")))
         )
-
-    def _calibration_lines(self) -> list[str]:
-        """The lines under the table that state the basis of the slope and each omission."""
-        probability = [model for model in self.models if model.kind == "probability"]
-        if not probability:
-            return []
-        if self.evaluation == "in_sample":
-            lines = [
-                "Calibration slopes are in sample and carry no test. An unpenalized logistic "
-                "model with an intercept has an in-sample slope of 1 by construction."
-            ]
-        else:
-            lines = [
-                "Calibration slope: logistic recalibration of the out-of-fold predictions "
-                "with one intercept per fold."
-            ]
-            tested = len(self._calibration_tested)
-            if tested:
-                lines.append(
-                    f"A finding needs the {_level_label(tested)} interval to lie above 0 and "
-                    f"exclude 1, a Bonferroni level over {tested} tested model(s)."
-                )
-        lines.extend(
-            f"calibration slope unavailable for {model.name}: {model.calibration_omission}"
-            for model in probability
-            if model.calibration_omission is not None
-        )
-        return lines
 
     @property
     def findings(self) -> tuple[str, ...]:
@@ -940,6 +935,10 @@ def nuisance_diagnostics(result: TMLEResult) -> NuisanceDiagnostics:
     # A declared missing treatment: the treatment and response models were fitted on the
     # rows whose treatment is recorded, so each is checked there, against the factor it is.
     recorded = data.treatment_recorded if data.has_missing_treatment else None
+    if data.two_phase is not None:
+        # A two-phase fit recorded the treatment and the phase-two covariates on phase two
+        # only, and its learners saw those rows only; the other rows hold fill values.
+        recorded = np.asarray(data.two_phase.phase_two, dtype=bool)
 
     recording = nuisance.treatment_observation
     if recording is not None and np.ndim(recording) == 2:
@@ -1083,13 +1082,20 @@ def nuisance_diagnostics(result: TMLEResult) -> NuisanceDiagnostics:
                 data.weights,
                 nuisance.diagnostics.get("outcome"),
                 mask=outcome_rows,
+                folds=folds,
+                cluster=data.cluster,
             )
         )
+    models.extend(_design_reports(result, folds))
     spread_rows, spread_omission = _spread_rows(result)
     route = result.config.ratio_route
     evaluation: EvaluationBasis = "in_sample" if nuisance.folds.is_single else "out_of_fold"
+    exact = _slope_one_reports(result, models) if evaluation == "in_sample" else frozenset()
     return NuisanceDiagnostics(
-        models=tuple(replace(model, evaluation=evaluation) for model in models),
+        models=tuple(
+            replace(model, evaluation=evaluation, slope_one_in_sample=model.name in exact)
+            for model in models
+        ),
         evaluation=evaluation,
         n_repeats=result.n_repeats,
         backend=result.data.backend,
@@ -1168,6 +1174,59 @@ def _spread_rows(result: TMLEResult) -> tuple[tuple[RepeatSpreadRow, ...], str |
     return tuple(rows), None
 
 
+#: The two-class reports of an in-sample fit and the learner each one reads. A one-vs-rest arm
+#: of a multi-class mechanism is absent: its logit is not linear in the covariates, so its
+#: slope is not 1 even for an unpenalized multinomial fit.
+_TWO_CLASS_LEARNERS: dict[str, str] = {
+    "propensity": "treatment_learner",
+    "missingness": "missingness_learner",
+    "intermediate": "intermediate_learner",
+    "outcome": "outcome_learner",
+}
+
+
+def _unpenalized_logistic(learner: Any) -> bool:
+    """Whether ``learner`` is a scikit-learn logistic regression with no penalty and an intercept.
+
+    scikit-learn drops the penalty with ``C=np.inf`` and, in releases that still accept it,
+    with ``penalty=None``. A large finite ``C`` is a penalty, however weak, so it does not
+    count: the slope is then near 1 but not 1 by construction. Class weights change the score
+    equations, so a learner with ``class_weight`` set does not count either. The slope is 1 up
+    to the solver's convergence tolerance.
+    """
+    from sklearn.linear_model import LogisticRegression
+
+    if type(learner) is not LogisticRegression or not learner.fit_intercept:
+        return False
+    if learner.class_weight is not None:
+        return False
+    penalty = getattr(learner, "penalty", "l2")
+    return bool(np.isinf(learner.C) or penalty is None or penalty == "none")
+
+
+def _slope_one_reports(result: TMLEResult, models: Sequence[NuisanceModelReport]) -> frozenset[str]:
+    """The in-sample two-class reports whose learner makes the calibration slope exactly 1.
+
+    Only an ordinary :class:`~cleverly.estimators.TMLE` fit reports the plain fit of its
+    configured learners. A collaborative fit reports a selected or penalized working model,
+    and a declared treatment mechanism is not fitted at all, so neither is flagged.
+    """
+    from ..estimators.tmle import TMLE
+
+    estimator = getattr(result, "estimator", None)
+    if type(estimator) is not TMLE:
+        return frozenset()
+    declared = result.nuisance.treatment_mechanism == "known"
+    return frozenset(
+        model.name
+        for model in models
+        if model.kind == "probability"
+        and model.name in _TWO_CLASS_LEARNERS
+        and not (model.name == "propensity" and declared)
+        and _unpenalized_logistic(getattr(estimator, _TWO_CLASS_LEARNERS[model.name], None))
+    )
+
+
 def _per_arm_learner_diagnostics(nuisance: NuisanceEstimates) -> list[Any] | None:
     """Each arm's own learner diagnostics, when the mechanism fitted one learner per arm.
 
@@ -1220,6 +1279,49 @@ def _learner_loss(diagnostics: Any) -> str | None:
     entries = diagnostics if isinstance(diagnostics, (list, tuple)) else [diagnostics]
     losses = {str(entry.loss) for entry in entries if getattr(entry, "names", None) is not None}
     return losses.pop() if len(losses) == 1 else None
+
+
+def _design_reports(result: TMLEResult, folds: IntArray) -> list[NuisanceModelReport]:
+    """The sampling model and the phase-one regressions of a two-phase fit.
+
+    The sampling model is checked on the rows not declared certain, against :math:`C`, at
+    its bounded value :math:`\\pi_n` before the tilt; each :math:`G_{n,j}` on the phase-two
+    rows not certain, against the basis curve it regressed.  Empty on any other fit.
+    """
+    state = getattr(result.nuisance, "design", None)
+    if result.data.two_phase is None or state is None:
+        return []
+    free = ~np.asarray(state.certain, dtype=bool)
+    reports: list[NuisanceModelReport] = []
+    if result.data.two_phase.sampling_probability is None and free.any():
+        reports.append(
+            _binary_report(
+                "sampling",
+                np.asarray(state.initial, dtype=float),
+                np.asarray(state.phase_two, dtype=float),
+                np.ones(result.data.n),
+                state.sampling_diagnostics,
+                folds=folds,
+                cluster=None,
+                mask=free,
+                inverse_weight_rows="label_one",
+            )
+        )
+    rows = np.asarray(state.phase_two, dtype=bool) & free
+    if rows.any():
+        for (name, index), column in zip(state.basis, range(len(state.basis)), strict=True):
+            label = name if index is None else f"{name}[{index}]"
+            reports.append(
+                _continuous_report(
+                    f"phase_one[{label}]",
+                    np.asarray(state.phase_one_fit, dtype=float)[:, column],
+                    np.asarray(state.targets, dtype=float)[:, column],
+                    np.ones(result.data.n),
+                    None,
+                    mask=rows,
+                )
+            )
+    return reports
 
 
 def _binary_report(
@@ -1292,12 +1394,28 @@ def _continuous_report(
     diagnostics: Any,
     *,
     mask: BoolArray | None = None,
+    folds: IntArray | None = None,
+    cluster: IntArray | None = None,
 ) -> NuisanceModelReport:
-    """Variance-explained metrics for a conditional-mean model."""
+    """Variance-explained metrics for a conditional-mean model.
+
+    With ``folds``, the report also carries the tested calibration slope of
+    :func:`_linear_recalibration`, its standard error summed over ``cluster`` (``None``: each
+    row its own cluster), and the reason when either is missing.  The point-treatment outcome
+    regression passes them.  The longitudinal and dose-response reports do not, so they keep
+    the untested ``regression_slope`` alone.
+    """
     index = slice(None) if mask is None else np.asarray(mask, dtype=bool)
     p = np.asarray(predicted, dtype=float)[index]
     y = np.asarray(actual, dtype=float)[index]
     w = np.asarray(weights, dtype=float)[index]
+    omission: str | None = None
+    tested: dict[str, float] = {}
+    if folds is not None:
+        fold = np.asarray(folds, dtype=np.int64)[index]
+        codes = None if cluster is None else np.asarray(cluster)[index]
+        slope, std_error, omission = _linear_recalibration(p, y, w, fold, codes)
+        tested = {"calibration_slope": slope, "calibration_slope_se": std_error}
 
     mse = float(np.average((y - p) ** 2, weights=w))
     variance = float(np.average((y - np.average(y, weights=w)) ** 2, weights=w))
@@ -1305,6 +1423,7 @@ def _continuous_report(
         "mse": mse,
         "r2": float(1.0 - mse / variance) if variance > 0 else float("nan"),
         "regression_slope": _regression_slope(p, y, w),
+        **tested,
         "mean_predicted": float(np.average(p, weights=w)),
         "mean_observed": float(np.average(y, weights=w)),
     }
@@ -1316,6 +1435,7 @@ def _continuous_report(
         calibration=_calibration_table(p, y, w),
         learner_weights=learner_weights,
         learner_risks=learner_risks,
+        calibration_omission=omission,
         learner_loss=_learner_loss(diagnostics),
     )
 
@@ -1402,6 +1522,55 @@ def _recalibration(
     except np.linalg.LinAlgError:
         return float("nan"), float("nan"), CALIBRATION_SINGULAR
     curve = predictor.shape[0] * ((x * (weights * (actual - mu))[:, None]) @ row)
+    try:
+        variance = influence_variance(curve, cluster)
+    except ValueError as error:
+        return float("nan"), float("nan"), CALIBRATION_NO_STANDARD_ERROR + str(error)
+    if not np.isfinite(variance):
+        return float("nan"), float("nan"), CALIBRATION_NO_STANDARD_ERROR + "it is not finite"
+    return float(coefficients[-1]), float(np.sqrt(variance)), None
+
+
+def _linear_recalibration(
+    predicted: FloatArray,
+    actual: FloatArray,
+    weights: FloatArray,
+    folds: IntArray,
+    cluster: IntArray | None,
+) -> tuple[float, float, str | None]:
+    r"""The least-squares calibration slope of a regression, its standard error, and why missing.
+
+    A weighted least-squares regression of the outcome on one indicator per validation fold with
+    positive weight and on the out-of-fold prediction, with no other intercept, as
+    :func:`_recalibration` does on the logit scale for a probability.  The last coefficient is
+    the slope: 1 when the predictions are as spread as the conditional means they predict, below
+    1 when they are more extreme, above 1 when more moderate.
+
+    The standard error is the sandwich.  With :math:`B = X^\top \operatorname{diag}(w) X` and
+    the score :math:`s_i = w_i (y_i - x_i^\top \hat\beta) x_i`, the slope's influence curve
+    is :math:`n (B^{-1} s_i)_{\mathrm{slope}}`, which
+    :func:`~cleverly.inference.cluster.influence_variance` reads with the cluster codes.
+    """
+    positive = weights > 0.0
+    levels = np.unique(folds[positive])
+    members = [folds == level for level in levels]
+    if all(
+        float(np.std(predicted[member & positive]))
+        <= _CONSTANT_PREDICTION_SPREAD
+        * max(1.0, float(np.max(np.abs(predicted[member & positive]), initial=0.0)))
+        for member in members
+    ):
+        return float("nan"), float("nan"), CALIBRATION_CONSTANT_WITHIN_FOLDS
+    x = np.column_stack([*(member.astype(float) for member in members), predicted])
+    information = x.T @ (x * weights[:, None])
+    try:
+        coefficients = np.linalg.solve(information, x.T @ (weights * actual))
+    except np.linalg.LinAlgError:
+        return float("nan"), float("nan"), CALIBRATION_SINGULAR
+    unit = np.zeros(x.shape[1])
+    unit[-1] = 1.0
+    row = np.linalg.solve(information, unit)
+    curve = predicted.shape[0] * ((x * (weights * (actual - x @ coefficients))[:, None]) @ row)
     try:
         variance = influence_variance(curve, cluster)
     except ValueError as error:

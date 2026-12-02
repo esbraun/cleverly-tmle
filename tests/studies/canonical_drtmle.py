@@ -100,7 +100,7 @@ STUDY = StudyRecord(
     slug="canonical-drtmle",
     artifacts=ROOT / "tests" / "canonical" / "drtmle",
     document="docs/technical-reference/method-evidence/canonical-dr-tmle.md",
-    anchor="canonical-dr-tmle",
+    anchor="dr-tmle-for-binary-complete-data",
     scenarios=dict.fromkeys(SCENARIOS, ESTIMANDS),
     replicates=PRIMARY_REPLICATES,
     n=PRIMARY_N,
@@ -191,6 +191,9 @@ CONFIGURATION = {
 
 class ColumnLogistic(BaseEstimator, ClassifierMixin):
     """Unpenalized logistic regression on a fixed subset of design columns."""
+
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
 
     def __init__(self, columns: Sequence[int] | None = None) -> None:
         self.columns = columns

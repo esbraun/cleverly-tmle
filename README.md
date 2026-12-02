@@ -19,15 +19,20 @@ strong a missing confounder would have to be to change the result. Read the **[d
 ## Key features
 
 - One-time treatments: average effects for everyone, the treated, or the untreated, as a
-  difference, risk ratio, or odds ratio, with missing outcomes and treatments handled.
+  difference, risk ratio, or odds ratio, with missing outcomes and treatments handled. A cohort
+  whose costly columns were measured on a subsample, or a sample of cases and controls with a
+  known prevalence, is declared as such.
+- Direct and indirect effects: the part of a one-time treatment's effect that runs through a
+  mediator, and the rest, as interventional or natural effects.
 - Effects that vary with baseline columns such as age: declared curves with intervals, or a
   flexible curve (the EP learner) without them.
 - Policies: treating by a rule, following a learned rule, raising the chance of treatment, or
   shifting a dose.
-- Treatments over time, including time until an event with competing events such as death.
+- Treatments over time, including time until an event with competing events such as death, and
+  the separate effects of a treatment's two parts on those events.
 - Out-of-fold model fitting for flexible machine-learning models, with sampling weights and
   clustered data.
-- Checks after the fit: overlap, attempts to break the result, and sensitivity to a missing
+- Checks after the fit: overlap, refutation tests, and sensitivity to a missing
   confounder.
 - Refusals instead of approximations: a request the library cannot answer correctly fails before
   any model is fit, and the error says why.

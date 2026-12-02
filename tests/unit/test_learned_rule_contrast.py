@@ -300,14 +300,19 @@ class TestWc2Bound:
         b = omitted_variable_bounds(regime, REDUCTION[LEARNED], **self.STRENGTHS)
         for field in ("max_bias", "lower", "upper"):
             assert getattr(a, field) == pytest.approx(getattr(b, field), rel=1e-10), field
-        assert a.limit_refusal is not None
+        # The limits read the fold-norm scale, each fold's norm on its own rows only, so they
+        # run and lie outside the point bound without matching the regime fit's limits.
+        assert a.limit_refusal is None and a.limit_scale == "fold_norm_mean"
+        assert a.ci_lower < a.lower and a.ci_upper > a.upper
 
-    def test_the_bound_of_a_contrast_refuses_by_name(self) -> None:
-        learned, _ = _reduction(True)
-        with pytest.raises(CapabilityError, match=r"X11 \(n2\)") as caught:
-            omitted_variable_bounds(learned, CONTRAST, **self.STRENGTHS)
-        assert caught.value.refusal.reason is RefusalReason.IMPLEMENTATION_GAP
-        assert "ey_known_regime" in str(caught.value)
+    def test_the_bound_of_a_contrast_equals_the_regime_contrast_s_point_bound(self) -> None:
+        """X11 (n2): with every fold rule equal, ``(g* - K) / g`` is the regime contrast's."""
+        learned, regime = _reduction(True)
+        a = omitted_variable_bounds(learned, CONTRAST, **self.STRENGTHS)
+        b = omitted_variable_bounds(regime, REDUCTION[CONTRAST], **self.STRENGTHS)
+        for field in ("max_bias", "lower", "upper"):
+            assert getattr(a, field) == pytest.approx(getattr(b, field), rel=1e-10), field
+        assert a.max_bias > 0.0 and a.features == ("learned_rule", "rule_contrast")
 
 
 # ------------------------------------------------------------------------------- W-c3
@@ -469,7 +474,12 @@ class TestTheLabel:
 
     @pytest.mark.filterwarnings("ignore::cleverly.exceptions.InSampleLearnerWarning")
     def test_the_in_sample_contrast_keeps_the_learner_families(self) -> None:
-        result = support.fit(interventions=[Static(1)], cross_fit=False, cv_evaluation=False)
+        result = support.fit(
+            interventions=[Static(1)],
+            cross_fit=False,
+            cv_evaluation=False,
+            outcome_learner=support.adaptive_learner(),
+        )
         key = result.config.support_key
         assert key.splitting == ("in_sample",)
         assert "known_regimes" in key.qualifiers

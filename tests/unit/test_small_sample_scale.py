@@ -923,14 +923,17 @@ STAMPED = {
 #: functional need not be an outcome mean (the TMLE loop stamps only built-in targets after
 #: ``finish``); a sensitivity tilt is a sensitivity quantity; ``ratio_estimates`` has no caller;
 #: a continuous-time risk reads no outcome column, and its ``bounds`` alone put its interval on
-#: the logit scale.
+#: the logit scale, for the baseline engine and for the continuous-time longitudinal TMLE alike.
+#: A mediation block keeps the normal reference its ``mediation-static`` calibration validated.
 LEFT_NONE = {
+    ("src/cleverly/estimators/mediation.py", "_result"),
     ("src/cleverly/estimators/dose_response.py", "_target"),
     ("src/cleverly/targets/base.py", "finish"),
     ("src/cleverly/targets/base.py", "finish_unscaled"),
     ("src/cleverly/sensitivity/_tilt_targeting.py", "finish"),
     ("src/cleverly/inference/influence.py", "ratio_estimates"),
     ("src/cleverly/survival/result.py", "build_estimates"),
+    ("src/cleverly/survival/longitudinal_result.py", "build"),
 }
 #: Builders that carry the family of their inputs.
 DERIVED = {
@@ -942,6 +945,9 @@ DERIVED = {
     # The fold-evaluated estimate takes the family of the whole-sample estimate of its name
     # (``_carry_cell_status``).
     ("src/cleverly/estimators/tmle.py", "_average_over_folds"),
+    # A two-phase estimate rebuilt at its augmented or reweighted curve keeps the family, the
+    # status and the bounds of the second pass's estimate of the same name.
+    ("src/cleverly/estimators/two_phase.py", "_rebuilt"),
 }
 
 

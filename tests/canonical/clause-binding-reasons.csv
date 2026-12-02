@@ -18,6 +18,7 @@ mar-attributable-tmle,root_n_and_efficiency,coverage resolves,fixed at size
 mar-drtmle,root_n_and_efficiency,coverage resolves,fixed at size
 mar-natural-course-tmle,root_n_and_efficiency,coverage resolves,fixed at size
 mar-tmle,root_n_and_efficiency,coverage resolves,fixed at size
+mediation-static,root_n_and_efficiency,coverage resolves,"fixed at size: the n = 500 rate rung's Clopper-Pearson interval at R = 1,000 is narrower than the gap between the coverage floor and nominal"
 multi-arm-mar-drtmle,root_n_and_efficiency,coverage resolves,fixed at size
 point-msm,root_n_and_efficiency,coverage resolves,fixed at size
 point-survival-hazard,root_n_and_efficiency,coverage resolves,fixed at size
@@ -48,3 +49,6 @@ hazard-time-varying-multinode,root_n_and_efficiency,coverage resolves,"fixed at 
 hazard-multinode,root_n_and_efficiency,coverage resolves,"fixed at size: the n = 1,600 rate rung carries no claim at R = 800 because its Clopper-Pearson interval (width about 0.041) is narrower than the 0.05 gap between the coverage floor and nominal"
 mtp-density-tails,cluster_warning,at most 6 of 220 G and T draws warn,unmoved and bound by: eager helper breaks the G and T clause
 few-cluster-adaptive-learners,adaptive_learners,coverage floor,implied by: shown coverage lower end
+tests.studies.mediation_static_properties,root_n_and_efficiency,coverage resolves,"fixed at size: the n = 500 rate rung's Clopper-Pearson interval at R = 1,000 is narrower than the gap between the coverage floor and nominal"
+learned-rule-ovb-limits,interval_calibration,refusal rate below bound,unperturbed input: tests.unit.test_learned_rule_ovb_limits_design:refusal_witness_rows
+learner-assessment-point,learner_drift_tuning,within-pipeline slope of the tool's Delta(1/2) on the study code's,unperturbed input: tests.unit.test_learner_assessment_point_design:drift_slope_witness_rows

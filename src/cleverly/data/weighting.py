@@ -189,6 +189,10 @@ design except what ``id=`` captures.  See "complex survey designs" below.
 *Outcome-dependent sampling with known sampling fractions* (case-control).
 **Supported**, and the tilt identity holds even though :math:`w` depends on :math:`Y` --
 but only if the fractions are genuinely known.  They are not estimable from the sample.
+As ``weights=`` the point estimate is right, and the i.i.d.-row variance treats the case
+count as random.  ``PointTreatment(case_control=CaseControl(prevalence=...))`` builds the
+weights from the design and centres the variance within each outcome stratum, or reads the
+matched sets as the units (:mod:`cleverly.estimators.two_phase`).
 
 *Estimated selection or non-response weights*.  **Variance conditions on**
 :math:`\hat w`, and is conservative under the conditions given below.
@@ -199,8 +203,10 @@ guarantee on the direction of the error.  Bootstrap the weight derivation instea
 *Frequency (count) weights*.  **Rejected**: each row stands for :math:`w_i` units, so the
 sample size is :math:`\sum_i w_i` rather than :math:`n`.
 
-*Replicate weights* (BRR, jackknife, bootstrap columns).  **Rejected**: a set of designs,
-not one weight vector.
+*Replicate weights* (BRR, Fay, jackknife, bootstrap columns).  **Supported as a variance**,
+through ``replicates=`` (:class:`~cleverly.data.replicates.ReplicateDesign`): the full-sample
+``weights=`` column defines :math:`\Psi(P_w)` as above, and the replicate columns replace only
+its variance.  See *Complex survey designs* below.
 
 Estimated weights
 ^^^^^^^^^^^^^^^^^
@@ -229,6 +235,12 @@ selection mechanism.  There the honest options are a bootstrap that re-derives t
 weights inside each replicate (which this library's bootstrap does *not* do: it resamples
 rows and renormalises the weights it was given), or a design-based package.
 
+When the weights are one over the chance that a cohort unit was measured, declare the cohort
+instead: ``phase_two=``, ``phase_one=`` and, when it is known, ``sampling_probability=`` on the
+design.  The point TMLE then fits the augmented two-phase TMLE, whose influence curve is
+:math:`D_{\text{2-phase}}` above with the selection indicator :math:`C` for :math:`S`, and
+fits :math:`\pi` itself when it is not declared (:mod:`cleverly.estimators.two_phase`).
+
 Four things called "weights", and which of them differ
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
@@ -248,8 +260,10 @@ distinguish them, and ``weights_estimated=`` records the distinction that does e
 **Frequency (count) weights** are the odd one out, and they are refused -- they change what
 :math:`n` means rather than which population is targeted.  See below.
 
-**Replicate weights** (BRR, jackknife) are refused too, for a different reason again: they
-are a set of designs rather than one weight vector, so there is no single tilt to estimate.
+**Replicate weights** (BRR, Fay, jackknife, bootstrap) are not a fifth estimand either.
+They are a set of perturbed weight vectors that the agency built to carry its design, so
+they do not change the tilt: the full-sample weight defines :math:`\Psi(P_w)`, and the
+replicates enter only the variance (``replicates=``).
 
 Complex survey designs
 ^^^^^^^^^^^^^^^^^^^^^^
@@ -262,9 +276,24 @@ full design-based treatment:
   **anti-conservative** -- this is the one omission that fails in the dangerous
   direction, and it is not detectable from the weights.
 * **Finite-population corrections** are not applied, which is conservative.
-* **Replicate weights** are a different variance estimator entirely and are not
-  supported.  Supplying one replicate column as ``weights`` estimates that replicate's
-  tilt, which is not a parameter anyone wants.
+* **Replicate weights** carry the stratification and clustering the variance above
+  ignores.  Declare them with ``replicates=`` beside the full-sample ``weights=``.  The
+  estimand is unchanged.  Two routes give its variance
+  (:mod:`cleverly.inference.replicate`).  The default ``replicate_variance="linearized"``
+  applies each replicate's multipliers :math:`m_{ri}=w_{ri}/w_i` to the influence curve,
+  :math:`t_r=n^{-1}\sum_i m_{ri}\,\mathrm{IC}_i`, and reports
+  :math:`\text{scale}\sum_r \text{rscale}_r (t_r-c)^2` with the design's constants.
+  ``replicate_variance="refit"`` refits the in-sample ``TMLE`` once per replicate column.
+  Both read a t reference on the design's degrees of freedom.  The study
+  ``replicate-weight-tmle`` supports the point ``TMLE`` arm means and ATE at or above the
+  design-df floor: the linearized route in sample (BRR, Fay, JKn, bootstrap) and cross-fitted
+  (BRR, Fay, JKn, JK1, bootstrap), and the refit route in sample (BRR, Fay, JKn), with the
+  outcome regression fitted per arm and fixed weights (support rows ``T59``).  Every other
+  composition reads experimental, including ``weights_estimated=True``: its replicates must
+  repeat the whole weighting, which the package cannot check.  Supplying one replicate
+  column as ``weights`` estimates that replicate's tilt, which is not a parameter anyone
+  wants.  Successive-difference replication, ``JK2`` without its constants and a
+  finite-population correction are refused, with the reason.
 
 Frequency weights
 ^^^^^^^^^^^^^^^^^
@@ -314,6 +343,7 @@ __all__ = [
     "validate_score_loads",
     "warn_if_concentrated",
     "warn_if_counts",
+    "weighted_load_ratio",
 ]
 
 #: Design effect at which the weighting is called out rather than merely reported.
@@ -863,6 +893,29 @@ def score_load_row(load: FloatArray, equation: str, n_total: int) -> ScoreLoadRo
         "max_load": float(np.max(column)),
         "zero_load": float(np.count_nonzero(column == 0.0)),
     }
+
+
+def weighted_load_ratio(row: ScoreLoadRow | Mapping[str, Any]) -> float:
+    """Kish's effective count of a score column over its rows with a nonzero load.
+
+    ``targeted_ratio`` divides by every row of the score mask, which includes rows whose load
+    is zero by construction, such as the other arm's rows in an arm-indexed equation, so it
+    ranks a column by its arm's size as much as by how unevenly its rows are weighted.  This
+    ratio divides by ``n_targeted - zero_load`` instead.
+
+    Parameters
+    ----------
+    row : ScoreLoadRow or mapping
+        A row from :func:`score_load_row`, or a report row that carries its keys.
+
+    Returns
+    -------
+    float
+        ``effective / (n_targeted - zero_load)``, or ``0.0`` when no row carries a load, so
+        that an all-zero equation ranks as the most concentrated.
+    """
+    weighted = float(row["n_targeted"]) - float(row["zero_load"])
+    return float(row["effective"]) / weighted if weighted > 0 else 0.0
 
 
 def format_score_load(

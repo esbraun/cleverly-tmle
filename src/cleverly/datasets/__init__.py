@@ -2,11 +2,31 @@
 
 from __future__ import annotations
 
+from .discharge_practices import (
+    PRACTICES,
+    discharge_practices_protocol,
+    discharge_practices_truth,
+    make_discharge_practices,
+)
+from .exact_times import (
+    EXACT_ARMS,
+    EXACT_CAUSES,
+    exact_readmission_protocol,
+    exact_readmission_truth,
+    make_exact_readmission,
+)
 from .heart_failure import heart_failure_protocol, heart_failure_truth, make_heart_failure
+from .home_support import (
+    HOME_SUPPORT_LEVELS,
+    home_support_effect,
+    home_support_truth,
+    make_home_support,
+)
 from .longitudinal import (
     REPEATED_RULE_LABEL,
     RULE_LABEL,
     WEIGHTED_SELECTION_PROBABILITIES,
+    competing_rule_truth,
     competing_truth,
     longitudinal_rule_truth,
     longitudinal_truth,
@@ -50,6 +70,7 @@ from .recovery import (
     RECOVERY_BOUNDS,
     RECOVERY_PLANS,
     make_recovery_score,
+    recovery_offer_count,
     recovery_score_protocol,
     recovery_score_truth,
 )
@@ -101,7 +122,18 @@ from .synthetic import (
     shift_dgp,
     weak_overlap_dgp,
 )
-from .treatment_rules import learned_rule_truth, make_treatment_rules, treatment_rule_value
+from .treatment_rules import (
+    learned_rule_truth,
+    make_treatment_rules,
+    treatment_rule_effect,
+    treatment_rule_value,
+)
+from .two_decisions import (
+    TWO_DECISION_COLUMNS,
+    learned_regimen_truth,
+    make_two_decision_rules,
+    two_decision_rules_protocol,
+)
 from .weekly_orders import (
     ORDER_PLANS,
     ORDER_TILTS,
@@ -115,7 +147,10 @@ from .weekly_orders import (
 __all__ = [
     "DGP",
     "DOSE_PLANS",
+    "EXACT_ARMS",
+    "EXACT_CAUSES",
     "GENERATORS",
+    "HOME_SUPPORT_LEVELS",
     "OFFER_LEVELS",
     "OFFER_PLANS",
     "OFFER_WEEKS",
@@ -123,6 +158,7 @@ __all__ = [
     "ORDER_TILTS",
     "ORDER_WEEKS",
     "PILOT_OFFER_CHANCES",
+    "PRACTICES",
     "PRICE_BANDS",
     "PRICE_NODES",
     "PRICE_PLANS",
@@ -131,6 +167,7 @@ __all__ = [
     "REPEATED_RULE_LABEL",
     "RULE_LABEL",
     "SCHEDULE_LEVELS",
+    "TWO_DECISION_COLUMNS",
     "WEIGHTED_SELECTION_PROBABILITIES",
     "MultiArmDGP",
     "ShiftDGP",
@@ -139,12 +176,20 @@ __all__ = [
     "binary_outcome_dgp",
     "cde_dgp",
     "clustered_dgp",
+    "competing_rule_truth",
     "competing_truth",
     "contact_schedules_truth",
+    "discharge_practices_protocol",
+    "discharge_practices_truth",
+    "exact_readmission_protocol",
+    "exact_readmission_truth",
     "heart_failure_protocol",
     "heart_failure_truth",
     "heterogeneous_dgp",
+    "home_support_effect",
+    "home_support_truth",
     "instrument_dgp",
+    "learned_regimen_truth",
     "learned_rule_truth",
     "linear_dgp",
     "longitudinal_navigation_protocol",
@@ -155,8 +200,11 @@ __all__ = [
     "make_cde",
     "make_clustered",
     "make_contact_schedules",
+    "make_discharge_practices",
+    "make_exact_readmission",
     "make_heart_failure",
     "make_heterogeneous",
+    "make_home_support",
     "make_instrument",
     "make_linear_ate",
     "make_longitudinal",
@@ -180,6 +228,7 @@ __all__ = [
     "make_shift_dose",
     "make_team_readmission",
     "make_treatment_rules",
+    "make_two_decision_rules",
     "make_weak_overlap",
     "make_weekly_orders",
     "missing_outcome_binary_dgp",
@@ -201,6 +250,7 @@ __all__ = [
     "pricing_protocol",
     "pricing_truth",
     "randomized_pilot_truth",
+    "recovery_offer_count",
     "recovery_score_protocol",
     "recovery_score_truth",
     "repeated_truth",
@@ -210,7 +260,9 @@ __all__ = [
     "survival_truth",
     "team_readmission_protocol",
     "team_readmission_truth",
+    "treatment_rule_effect",
     "treatment_rule_value",
+    "two_decision_rules_protocol",
     "weak_overlap_dgp",
     "weekly_orders_protocol",
     "weekly_orders_truth",

@@ -316,10 +316,14 @@ def _probability_text(models: list[Any], context: _Context) -> tuple[str, list[s
     ]
     if basis == "in_sample":
         found.append(
-            "In sample, an unpenalized logistic model with an intercept has a calibration "
-            "slope of 1 by construction, so no slope is shown and the bins are not evidence "
-            "of calibration on new data."
+            "In sample, the bins and slope describe the rows each model was fitted to, so no "
+            "slope is shown and the bins are not evidence of calibration on new data."
         )
+        if any(getattr(model, "slope_one_in_sample", False) for model in models):
+            found.append(
+                "An unpenalized logistic regression with an intercept has an in-sample "
+                "calibration slope of 1 by construction."
+            )
     elif basis is None:
         found.append(
             "Whether the slope is out of fold is not recorded here; plot the fit, or its "
@@ -383,8 +387,9 @@ def calibration(
     against the mean predicted probability of each probability model (the treatment model,
     a binary outcome model, and the missingness and intermediate models a fit has), with
     point area showing the rows in the bin. The logistic calibration slope of out-of-fold
-    predictions is in the subtitle. An in-sample fit shows no slope, because an unpenalized
-    logistic model with an intercept has an in-sample slope of 1 by construction, and a
+    predictions is in the subtitle. An in-sample fit shows no slope, because a slope read on
+    the rows a model was fitted to says nothing about new data (for an unpenalized logistic
+    regression with an intercept it is 1 by construction, and the note says so), and a
     collaborative working treatment model or a declared treatment law shows none either,
     because neither is an estimate of the treatment law.
 
@@ -812,8 +817,9 @@ def learners(
     panels per nuisance role that a Super Learner fitted: the ensemble weights stacked at
     each time point above, each candidate's cross-validated risk below.
 
-    A continuous-time survival fit, or its ``diagnostics.nuisance_models()``, draws one panel
-    per hazard (each cause, then censoring) and one for the treatment model: each
+    A continuous-time survival or longitudinal fit, or its ``diagnostics.nuisance_models()``,
+    draws one panel per hazard (each cause, the visit intensity of a longitudinal fit, then
+    censoring) and one for the treatment model: each
     candidate's cross-validated loss, with the candidate the fit chose marked. Each
     selection keeps one candidate, so no weights are drawn. A cross-fitted fit draws the
     first fold's selections, the ones it keeps.
@@ -821,11 +827,11 @@ def learners(
     Parameters
     ----------
     source : SuperLearnerDiagnostics or CTMLESelection or a fitted result
-        What to plot: one of the first two, or a ``TMLEResult``, ``LongitudinalResult`` or
-        ``ContinuousSurvivalResult``. A fitted ``SuperLearner`` holds the first as
-        ``diagnostics_``. A ``NuisanceModelReport``, a fit's ``NuisanceDiagnostics`` and a
-        longitudinal or continuous-time survival fit's ``diagnostics.nuisance_models()`` are
-        accepted too.
+        What to plot: one of the first two, or a ``TMLEResult``, ``LongitudinalResult``,
+        ``ContinuousSurvivalResult`` or ``ContinuousLongitudinalResult``. A fitted
+        ``SuperLearner`` holds the first as ``diagnostics_``. A ``NuisanceModelReport``, a
+        fit's ``NuisanceDiagnostics`` and a longitudinal, continuous-time survival or
+        continuous-time longitudinal fit's ``diagnostics.nuisance_models()`` are accepted too.
     regimen : str or None, default=None
         On a longitudinal fit or its nuisance report, the regimen whose outcome regressions
         are drawn; the first when omitted. The treatment and censoring models serve every
@@ -918,9 +924,19 @@ def learners(
     role = None
     from ..longitudinal.estimator import LongitudinalResult
     from ..survival.diagnostics import ContinuousSurvivalNuisances
+    from ..survival.longitudinal_diagnostics import ContinuousLongitudinalNuisances
+    from ..survival.longitudinal_result import ContinuousLongitudinalResult
     from ..survival.result import ContinuousSurvivalResult
 
-    if isinstance(source, (ContinuousSurvivalResult, ContinuousSurvivalNuisances)):
+    if isinstance(
+        source,
+        (
+            ContinuousSurvivalResult,
+            ContinuousSurvivalNuisances,
+            ContinuousLongitudinalResult,
+            ContinuousLongitudinalNuisances,
+        ),
+    ):
         if ax is not None:
             raise ValueError("learners() draws one panel per selection; ax= is not accepted")
         _selectors_unused(regimen, horizon, cause)
@@ -1012,16 +1028,16 @@ def _refuse_unread(source: Any, plot: str) -> None:
     from ..assessment import CandidateReports
     from ..estimators.atmle_result import AdaptiveTMLENuisanceReport, AdaptiveTMLEResult
     from ..exceptions import CapabilityError
+    from ..exposure_ranking import ExposureRankingResult
     from ..survival.result import ContinuousSurvivalResult
-    from ..variable_importance import VariableImportanceResult
 
-    if isinstance(source, VariableImportanceResult) and not source.keep_fits:
-        from ..variable_importance import KEEP_FITS_REFUSAL
+    if isinstance(source, ExposureRankingResult) and not source.keep_fits:
+        from ..exposure_ranking import KEEP_FITS_REFUSAL
 
         raise CapabilityError(refusal=KEEP_FITS_REFUSAL)
-    if isinstance(source, (VariableImportanceResult, CandidateReports)):
+    if isinstance(source, (ExposureRankingResult, CandidateReports)):
         raise CapabilityError(
-            f"{plot}() draws the nuisance models of one fit, and a variable-importance run "
+            f"{plot}() draws the nuisance models of one fit, and an exposure-ranking run "
             "holds one fit per candidate.",
             reason=RefusalReason.API_REDIRECTION,
             alternative=f"Call cleverly.plotting.{plot}(result.fits[candidate]) for one candidate.",

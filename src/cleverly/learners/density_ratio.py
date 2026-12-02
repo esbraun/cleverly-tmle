@@ -46,7 +46,10 @@ from ..data.validate import atom_block
 from ..exceptions import DataError
 from ..utils.parallel import map_parallel
 from ._fitting import fit_learner, predict_mean
+from ._keeping import held_out
 from .crossfit import Folds
+from .library import ratio_library
+from .screeners import learner_for_rows
 
 __all__ = ["classifier_ratio", "omits_policy_steps"]
 
@@ -93,6 +96,8 @@ def classifier_ratio(
     atoms: Sequence[float] = (),
     assigned_by_fold: Sequence[Sequence[tuple[float, FloatArray]]] | None = None,
     steps: PolicySteps | None = None,
+    dose_columns: tuple[int, ...] = (),
+    atom_columns: tuple[tuple[int, ...], ...] = (),
 ) -> list[FloatArray]:
     """Cross-fit :math:`\\hat r = \\hat u / (1 - \\hat u)` and evaluate it at given doses.
 
@@ -146,18 +151,38 @@ def classifier_ratio(
         an atom indicator, is dropped from that fold's design and its predictions.  A
         learner with ``policy_steps = "omit"`` receives ``[a, atom indicators, H]`` as with
         ``steps=None``.  A vector design takes no ``steps``.
+    dose_columns : tuple of int
+        Positions of the continuous dose components in the block ``observed`` gives, passed
+        by a continuous, vector or mixed node.  With them the package default classifier
+        (a :class:`~cleverly.learners.SuperLearner` whose ``library`` is ``None``) gains the
+        dose candidates of :func:`~cleverly.learners.library.ratio_library`.  Empty, as on a
+        categorical treatment, the learner is used as given.
+    atom_columns : tuple of tuple of int
+        For each dose column, the positions of its atom indicators.  A dose of one column
+        reads them from ``atoms``.
 
     Returns
     -------
     list of ndarray
         One ``(n,)`` ratio per entry of ``evaluate_at``, each row predicted by the fold that
         held the row's unit out.
+
+    Warns
+    -----
+    UngroupedResamplingWarning
+        When a part of the classifier resamples internally and the unit codes do not reach
+        it, or a fitted :class:`~cleverly.learners.SuperLearner` inside it received none
+        (:func:`~cleverly.learners._fitting.fit_learner`): those folds split a unit's
+        observed and policy copies.
     """
     h = np.asarray(covariates, dtype=float)
     if h.ndim == 1:
         h = h.reshape(-1, 1)
     n = h.shape[0]
     declared = tuple(float(atom) for atom in atoms)
+    if dose_columns == (0,) and not atom_columns and declared:
+        atom_columns = (tuple(range(1, 1 + len(declared))),)
+    learner = ratio_library(learner, dose_columns, atom_columns)
     raw = _treatment_block(observed, n, None, "observed")
     width = raw.shape[1]
     if steps is not None and omits_policy_steps(learner):
@@ -206,7 +231,10 @@ def classifier_ratio(
         target = np.concatenate([np.full(keep.size, label) for label, _, _ in stacked])
         weight = np.concatenate([w[keep] * share for _, share, _ in stacked])
         unit = np.concatenate([units[keep] for _ in stacked])
-        model = fit_learner(learner, design, target, weight, groups=unit, warn_unweighted=False)
+        # A screened classifier keeps its training units' covariates, which close the
+        # stacked design, and every treatment column.
+        screened = learner_for_rows(learner, keep, design.shape[1], covariates_last=True)
+        model = fit_learner(screened, design, target, weight, groups=unit, warn_unweighted=False)
         return _Fitted(model, fold, keep, retained)
 
     def ratio_at(fitted: _Fitted, rows: IntArray) -> list[FloatArray]:
@@ -225,13 +253,17 @@ def classifier_ratio(
     results = [np.zeros(n) for _ in requests]
     if folds.is_single:
         everyone = np.arange(n, dtype=np.int64)
-        for target, values in zip(results, ratio_at(fit_on(everyone, 0), everyone), strict=True):
+        with held_out(0, folds):
+            fitted = fit_on(everyone, 0)
+        for target, values in zip(results, ratio_at(fitted, everyone), strict=True):
             target[:] = values
         return results
 
     def run_fold(fold: int, train: IntArray, test: IntArray) -> tuple[IntArray, list[FloatArray]]:
         stacked = blocks if fold_blocks is None else fold_blocks[fold]
-        return test, ratio_at(fit_on(train, fold, stacked), test)
+        with held_out(fold, folds):
+            fitted = fit_on(train, fold, stacked)
+        return test, ratio_at(fitted, test)
 
     for test, parts in map_parallel(
         run_fold,
@@ -284,6 +316,7 @@ def plan_classifier_ratio(
     groups: IntArray | None = None,
     seed_fixed: bool = True,
     nominal_folds: int | None = None,
+    dose_columns: tuple[int, ...] = (),
 ) -> Any:
     """The fits one :func:`classifier_ratio` call makes, counted without fitting.
 
@@ -306,6 +339,9 @@ def plan_classifier_ratio(
         As :func:`cleverly._planned_fits.count_learner`.
     nominal_folds : int or None
         Count this many fits at the learner's nominal counts in place of ``folds``.
+    dose_columns : tuple of int
+        As :func:`classifier_ratio`: the continuous dose columns, which give the package
+        default its dose candidates (:func:`~cleverly.learners.library.ratio_library`).
 
     Returns
     -------
@@ -314,6 +350,8 @@ def plan_classifier_ratio(
     """
     from .._planned_fits import Count, count_learner, count_nominal, needs_target
     from ._fitting import accepts_groups
+
+    learner = ratio_library(learner, dose_columns)
 
     if nominal_folds is not None:
         return count_nominal(learner, np.array([0.0, 1.0]), nominal_folds, task="classification")

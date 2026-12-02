@@ -2,13 +2,21 @@ subject,property,clause,perturbation
 adaptive-iptw,bias,bias discriminated,affine
 adaptive-iptw,bias,bias equivalent,none
 adaptive-iptw,interval_calibration,coverage in calibration band,bias
-adaptive-iptw,interval_calibration,se ratio in calibration band,none
+adaptive-iptw,interval_calibration,se ratio in calibration band,se/0.9
 adaptive-iptw,root_n_points,bias equivalent,bias
 adaptive-iptw,root_n_rate,slope in root-n band,contract
 adaptive-iptw,simultaneous_coverage,joint coverage in calibration band,se_low
 adaptive-iptw,targeting_necessity,bias discriminated,pair_collapse
-adaptive-iptw,targeting_necessity,bias equivalent,none
+adaptive-iptw,targeting_necessity,bias equivalent,bias
 adaptive-iptw,targeting_necessity,least displacement over labels,control_concentrated
+adaptive-iptw-regime-missing-crossfit,bias,bias equivalent,bias
+adaptive-iptw-regime-missing-crossfit,targeting_necessity,bias discriminated,pair_collapse
+adaptive-iptw-regime-missing-crossfit,targeting_necessity,bias equivalent,bias
+adaptive-iptw-regime-missing-crossfit,targeting_necessity,least displacement over labels,control_concentrated
+adaptive-iptw-repeats,bias,bias discriminated,bias
+adaptive-iptw-repeats,bias,bias equivalent,bias
+adaptive-iptw-repeats,interval_calibration,coverage in calibration band,two_point/1.06/1.05
+adaptive-iptw-repeats,interval_calibration,se ratio in calibration band,none
 asymmetric-wald,heldout_coverage,"coverage lower leg, first 2,000",se_low
 asymmetric-wald,heldout_coverage,"coverage upper leg, first 2,000, shown only",se_high
 asymmetric-wald,heldout_coverage,"tail clause, above",se/0.8
@@ -803,6 +811,23 @@ learned-regimen-ltmle,interval_calibration,se ratio in calibration band,se/0.05
 learned-regimen-ltmle,targeting_necessity,bias discriminated,pair_collapse
 learned-regimen-ltmle,targeting_necessity,bias equivalent,bias
 learned-regimen-ltmle,targeting_necessity,least displacement over labels,control_concentrated
+learned-regimen-ltmle-three-node,conservative_coverage,bias equivalent,mixed/9
+learned-regimen-ltmle-three-node,conservative_coverage,coverage at or above the calibration floor,se_low
+learned-regimen-ltmle-three-node,conservative_coverage,shrunken coverage below the calibration floor,se_high
+learned-regimen-ltmle-three-node,fold_locality,bias discriminated,control_diffuse
+learned-regimen-ltmle-three-node,fold_locality,bias equivalent,bias
+learned-regimen-ltmle-three-node,fold_locality,least displacement over labels,control_concentrated
+learned-regimen-ltmle-three-node,interval_calibration,coverage in calibration band,bias
+learned-regimen-ltmle-three-node,interval_calibration,noise se ratio below band,se_high
+learned-regimen-ltmle-three-node,interval_calibration,se ratio below band,se_high
+learned-regimen-ltmle-three-node,interval_calibration,se ratio in calibration band,affine
+learned-regimen-ltmle-three-node,targeting_necessity,bias discriminated,pair_collapse
+learned-regimen-ltmle-three-node,targeting_necessity,bias equivalent,bias
+learned-regimen-ltmle-three-node,targeting_necessity,least displacement over labels,control_concentrated
+learned-regimen-ltmle-three-node-adaptive,interval_calibration,coverage in calibration band,bias
+learned-regimen-ltmle-three-node-adaptive,interval_calibration,noise se ratio below band,se_high
+learned-regimen-ltmle-three-node-adaptive,interval_calibration,se ratio below band,se_high
+learned-regimen-ltmle-three-node-adaptive,interval_calibration,se ratio in calibration band,se/0.05
 learned-rule-arms,conservative_coverage,bias equivalent,bias+coverage_role/positive/0.94
 learned-rule-arms,conservative_coverage,coverage at or above the calibration floor,se_low
 learned-rule-arms,conservative_coverage,shrunken coverage below the calibration floor,se_high
@@ -898,6 +923,13 @@ learned-rule-optimal-value,interval_calibration,noise se ratio below band,se_hig
 learned-rule-optimal-value,interval_calibration,se ratio below band,se_high
 learned-rule-optimal-value,interval_calibration,se ratio in calibration band,affine
 learned-rule-optimal-value,optimal_target_control,wrong-limit coverage below the calibration floor,shift/3
+learned-rule-ovb-limits,interval_calibration,bias equivalent,bias
+learned-rule-ovb-limits,interval_calibration,coverage in calibration band,coverage/0.5
+learned-rule-ovb-limits,interval_calibration,se ratio above band,se_low
+learned-rule-ovb-limits,interval_calibration,se ratio in calibration band,se/0.05
+learned-rule-ovb-limits,rule_bound_necessity,bias discriminated,pair_collapse
+learned-rule-ovb-limits,rule_bound_necessity,bias equivalent,bias
+learned-rule-ovb-limits,rule_bound_necessity,least displacement over labels,control_concentrated
 learned-rule-split-mean,interval_calibration,coverage in calibration band,bias
 learned-rule-split-mean,interval_calibration,independent splits se ratio below band,pair_collapse
 learned-rule-split-mean,interval_calibration,noise se ratio below band,se_high
@@ -931,6 +963,8 @@ learned-weighted-tmle,root_n_and_efficiency,se ratio sanity,se_high
 learned-weighted-tmle,root_n_rate,slope in root-n band,contract
 learned-weighted-tmle,type_i_error,coverage floor,coverage/0.5
 learned-weighted-tmle,type_i_error,rejection ceiling,rejection/0.1
+learner-assessment-point,learner_ladder,scaled-SE arithmetic,affine
+learner-assessment-point,learner_ladder,separation of P-ins from P-ok at the top rung,se_high
 long-horizon-categorical-ltmle,categorical_probability_necessity,bias discriminated,pair_collapse
 long-horizon-categorical-ltmle,categorical_probability_necessity,bias equivalent,bias
 long-horizon-categorical-ltmle,censoring_necessity,bias discriminated,pair_collapse
@@ -1302,6 +1336,25 @@ marginal-bound-limit-coverage,interval_calibration,coverage in calibration band,
 marginal-bound-limit-coverage,interval_calibration,se ratio above band,se_low
 marginal-bound-limit-coverage,interval_calibration,se ratio in calibration band,affine
 marginal-bound-limit-coverage,interval_calibration,wrong-gamma coverage below band,pair_collapse
+mediation-static,interval_calibration,coverage in calibration band,bias
+mediation-static,interval_calibration,noise se ratio below band,se_high
+mediation-static,interval_calibration,se ratio below band,se_high
+mediation-static,interval_calibration,se ratio in calibration band,none
+mediation-static,mediation_robustness,bias discriminated on the declared side,control_diffuse
+mediation-static,mediation_robustness,bias equivalent,bias
+mediation-static,power,rejection floor,rejection/0.01
+mediation-static,root_n_and_efficiency,bias equivalent,bias
+mediation-static,root_n_and_efficiency,coverage floor,coverage/0.5
+mediation-static,root_n_and_efficiency,se ratio sanity,se_high
+mediation-static,root_n_rate,slope in root-n band,contract
+mediation-static,submodel_witness,mutation coverage below shipped coverage,shift/1.5
+mediation-static,submodel_witness,mutation coverage not in calibration band,coverage_role/control/0.942
+mediation-static,submodel_witness,shipped coverage in calibration band,se_low
+mediation-static,targeting_necessity,bias discriminated,pair_collapse
+mediation-static,targeting_necessity,bias equivalent,bias
+mediation-static,targeting_necessity,least displacement over labels,control_concentrated
+mediation-static,type_i_error,coverage floor,coverage/0.5
+mediation-static,type_i_error,rejection ceiling,rejection/0.1
 mtp-boundaries,atom_necessity,bias discriminated,pair_collapse
 mtp-boundaries,atom_necessity,bias equivalent,bias
 mtp-boundaries,atom_necessity,least displacement over labels,control_concentrated
@@ -1341,6 +1394,15 @@ mtp-tuning,interval_calibration,population truth se ratio below band,se_high
 mtp-tuning,interval_calibration,se ratio below band,se_high
 mtp-tuning,interval_calibration,se ratio in calibration band,affine
 mtp-tuning,interval_calibration,term dropped se ratio below band,se_high
+mtp-tuning-extensions,interval_calibration,atom normalisation se ratio below band,se_high
+mtp-tuning-extensions,interval_calibration,atom term dropped se ratio below band,se_high
+mtp-tuning-extensions,interval_calibration,continuity form se ratio above band,se_low
+mtp-tuning-extensions,interval_calibration,coverage in calibration band,bias
+mtp-tuning-extensions,interval_calibration,noise se ratio below band,se_high
+mtp-tuning-extensions,interval_calibration,population truth se ratio below band,se/2
+mtp-tuning-extensions,interval_calibration,se ratio below band,se_high
+mtp-tuning-extensions,interval_calibration,se ratio in calibration band,affine
+mtp-tuning-extensions,interval_calibration,term dropped se ratio below band,se_high
 multi-arm-mar-drtmle,corrected_mar_inference,bias clears the both-wrong floor,shift/0.15
 multi-arm-mar-drtmle,corrected_mar_inference,bias discriminated,mixed/0
 multi-arm-mar-drtmle,corrected_mar_inference,bias equivalent,bias
@@ -1393,6 +1455,17 @@ point-msm,targeting_necessity,bias equivalent,bias
 point-msm,targeting_necessity,least displacement over labels,control_concentrated
 point-msm,type_i_error,coverage floor,coverage/0.5
 point-msm,type_i_error,rejection ceiling,rejection/0.1
+point-mtp-tuning,interval_calibration,coverage in calibration band,bias
+point-mtp-tuning,interval_calibration,noise se ratio below band,se_high
+point-mtp-tuning,interval_calibration,pooled-tuner-truth coverage below band,coverage/0.925
+point-mtp-tuning,interval_calibration,respondent-truth coverage below band,coverage/0.925
+point-mtp-tuning,interval_calibration,se ratio below band,se_high
+point-mtp-tuning,interval_calibration,se ratio in calibration band,se/0.05
+point-mtp-tuning,interval_calibration,term dropped se ratio below band,se_high
+point-shift-learned-density,interval_calibration,coverage in calibration band,shift/0.7
+point-shift-learned-density,interval_calibration,noise se ratio below band,se_high
+point-shift-learned-density,interval_calibration,se ratio below band,se_high
+point-shift-learned-density,interval_calibration,se ratio in calibration band,se/0.05
 point-survival-curve,simultaneous_coverage,joint coverage below nominal,se_low
 point-survival-curve,simultaneous_coverage,joint coverage in calibration band,se_low
 point-survival-curve,clustered_inference,control se ratio under its ceiling,se_high
@@ -1552,6 +1625,17 @@ repeated-crossfit-tmle,root_n_and_efficiency,se ratio sanity,se_high
 repeated-crossfit-tmle,root_n_rate,slope in root-n band,contract
 repeated-crossfit-tmle,type_i_error,coverage floor,coverage/0.5
 repeated-crossfit-tmle,type_i_error,rejection ceiling,rejection/0.1
+replicate-weight-tmle,replicate_variance,G0 shown se ratio in calibration band,none
+replicate-weight-tmle,replicate_variance,G1 coverage floor,coverage/0.5
+replicate-weight-tmle,replicate_variance,G2 bias equivalent,bias
+replicate-weight-tmle,replicate_variance,paired cluster ic witness se ratio at least 1.05,pair_collapse
+replicate-weight-tmle,replicate_variance,paired fay with brr constants se ratio below 0.8,pair_collapse
+replicate-weight-tmle,replicate_variance,paired fay with one minus rho se ratio below 0.8,pair_collapse
+replicate-weight-tmle,replicate_variance,paired iid control se ratio below 0.8,pair_collapse
+replicate-weight-tmle,replicate_variance,paired jkn with jk1 constants se ratio above 1.2,pair_collapse
+replicate-weight-tmle,replicate_variance,paired linearized under misspecification se ratio above 1.2,pair_collapse
+replicate-weight-tmle,replicate_variance,paired p not recalibrated se ratio above 1.2,pair_collapse
+replicate-weight-tmle,replicate_variance,unweighted bias at least half an sd,pair_collapse
 score-assessment,bias,bias discriminated,pair_collapse
 score-assessment,bias,bias equivalent,bias
 score-assessment,interval_calibration,coverage in calibration band,shift/0.7
@@ -1655,7 +1739,7 @@ stochastic-categorical-ltmle,interval_calibration,se ratio in calibration band,s
 stochastic-categorical-ltmle,policy_necessity,bias discriminated,pair_collapse
 stochastic-categorical-ltmle,policy_necessity,bias equivalent,bias
 stochastic-categorical-ltmle,policy_necessity,least displacement over labels,control_concentrated
-stochastic-categorical-ltmle,power,rejection floor,none
+stochastic-categorical-ltmle,power,rejection floor,rejection/0.01
 stochastic-categorical-ltmle,randomizer_projection,bias equivalent,bias
 stochastic-categorical-ltmle,randomizer_projection,projection spread ratio under one,dilate/even
 stochastic-categorical-ltmle,root_n_and_efficiency,bias equivalent,bias
@@ -1770,6 +1854,25 @@ tests.studies.longitudinal_sdr_properties,type_i_error,rejection ceiling,rejecti
 tests.studies.longitudinal_sdr_properties,weighted_calibration,coverage in calibration band,bias
 tests.studies.longitudinal_sdr_properties,weighted_calibration,se ratio below band,se_high
 tests.studies.longitudinal_sdr_properties,weighted_calibration,se ratio in calibration band,se/0.05
+tests.studies.mediation_static_properties,interval_calibration,coverage in calibration band,none
+tests.studies.mediation_static_properties,interval_calibration,noise se ratio below band,se_high
+tests.studies.mediation_static_properties,interval_calibration,se ratio below band,se_high
+tests.studies.mediation_static_properties,interval_calibration,se ratio in calibration band,none
+tests.studies.mediation_static_properties,mediation_robustness,bias discriminated on the declared side,pair_collapse
+tests.studies.mediation_static_properties,mediation_robustness,bias equivalent,bias
+tests.studies.mediation_static_properties,power,rejection floor,none
+tests.studies.mediation_static_properties,root_n_and_efficiency,bias equivalent,bias
+tests.studies.mediation_static_properties,root_n_and_efficiency,coverage floor,affine
+tests.studies.mediation_static_properties,root_n_and_efficiency,se ratio sanity,se_high
+tests.studies.mediation_static_properties,root_n_rate,slope in root-n band,contract
+tests.studies.mediation_static_properties,submodel_witness,mutation coverage below shipped coverage,coverage/0.5
+tests.studies.mediation_static_properties,submodel_witness,mutation coverage not in calibration band,coverage_role/control/0.942
+tests.studies.mediation_static_properties,submodel_witness,shipped coverage in calibration band,se_low
+tests.studies.mediation_static_properties,targeting_necessity,bias discriminated,pair_collapse
+tests.studies.mediation_static_properties,targeting_necessity,bias equivalent,bias
+tests.studies.mediation_static_properties,targeting_necessity,least displacement over labels,control_concentrated
+tests.studies.mediation_static_properties,type_i_error,coverage floor,coverage/0.5
+tests.studies.mediation_static_properties,type_i_error,rejection ceiling,rejection/0.1
 tests.studies.mtp_density_tails_properties,cluster_warning,at least 26 of 30 C draws warn,control_concentrated
 tests.studies.mtp_density_tails_properties,cluster_warning,at most 6 of 220 G and T draws warn,positive_diffuse
 tests.studies.mtp_density_tails_properties,cluster_warning,eager helper breaks the G and T clause,pair_collapse
@@ -1786,6 +1889,17 @@ tests.studies.mtp_density_tails_properties,interval_calibration,noise se ratio b
 tests.studies.mtp_density_tails_properties,interval_calibration,pre-fix coverage below band,pair_collapse
 tests.studies.mtp_density_tails_properties,interval_calibration,se ratio below band,none
 tests.studies.mtp_density_tails_properties,interval_calibration,se ratio in calibration band,affine
+tests.studies.replicate_weight_tmle_properties,replicate_variance,G0 shown se ratio in calibration band,se_high
+tests.studies.replicate_weight_tmle_properties,replicate_variance,G1 coverage floor,coverage/0.5
+tests.studies.replicate_weight_tmle_properties,replicate_variance,G2 bias equivalent,bias
+tests.studies.replicate_weight_tmle_properties,replicate_variance,paired cluster ic witness se ratio at least 1.05,none
+tests.studies.replicate_weight_tmle_properties,replicate_variance,paired fay with brr constants se ratio below 0.8,none
+tests.studies.replicate_weight_tmle_properties,replicate_variance,paired fay with one minus rho se ratio below 0.8,none
+tests.studies.replicate_weight_tmle_properties,replicate_variance,paired iid control se ratio below 0.8,none
+tests.studies.replicate_weight_tmle_properties,replicate_variance,paired jkn with jk1 constants se ratio above 1.2,none
+tests.studies.replicate_weight_tmle_properties,replicate_variance,paired linearized under misspecification se ratio above 1.2,none
+tests.studies.replicate_weight_tmle_properties,replicate_variance,paired p not recalibrated se ratio above 1.2,none
+tests.studies.replicate_weight_tmle_properties,replicate_variance,unweighted bias at least half an sd,pair_collapse
 parametric-gformula,ice_necessity,bias discriminated,pair_collapse
 parametric-gformula,ice_necessity,bias equivalent,bias
 parametric-gformula,ice_necessity,least displacement over labels,control_concentrated
@@ -1849,7 +1963,7 @@ weighted-ltmle,root_n_and_efficiency,bias equivalent,bias
 weighted-ltmle,root_n_and_efficiency,coverage floor,shift/0.15
 weighted-ltmle,root_n_and_efficiency,se ratio sanity,se_high
 weighted-ltmle,root_n_rate,slope in root-n band,contract
-weighted-ltmle,targeting_necessity,bias discriminated,none
+weighted-ltmle,targeting_necessity,bias discriminated,pair_collapse
 weighted-ltmle,targeting_necessity,bias equivalent,bias
 weighted-ltmle,targeting_necessity,least displacement over labels,control_concentrated
 weighted-ltmle,type_i_error,coverage floor,coverage/0.5
@@ -2069,6 +2183,10 @@ option-markov-order,order_necessity,bias discriminated,control_diffuse
 option-ratio-trim,trim_necessity,bias discriminated,pair_collapse
 option-ratio-trim,trim_necessity,bias equivalent,bias
 option-ratio-trim,trim_point,bias equivalent,bias
+option-ratio-trim-hazard,hazard_trim_necessity,bias discriminated,dilate/even
+option-ratio-trim-hazard,hazard_trim_necessity,bias equivalent,bias
+option-ratio-trim-hazard,hazard_trim_necessity,limit equivalent,bias
+option-ratio-trim-hazard,hazard_trim_point,bias equivalent,bias
 option-patience,greedy_late_confounder,paired difference equivalent,shift/1.5
 option-patience,late_confounder_stop,coverage floor,se_low
 option-patience,ordered_late_confounder,bias discriminated,control_diffuse
@@ -2135,3 +2253,47 @@ mtp-density-tails,interval_calibration,noise se ratio below band,se_high
 mtp-density-tails,interval_calibration,pre-fix coverage below band,pair_collapse
 mtp-density-tails,interval_calibration,se ratio below band,se_high
 mtp-density-tails,interval_calibration,se ratio in calibration band,affine
+variable-importance,family_wise_error,FWER under the ceiling,none
+variable-importance,family_wise_error,control FWER above the ceiling,se_low
+variable-importance,fwer_calibration,FWER inside the band,none
+variable-importance,interval_calibration,coverage in calibration band,bias
+variable-importance,interval_calibration,noise se ratio below band,se_high
+variable-importance,interval_calibration,se ratio below band,se_high
+variable-importance,interval_calibration,se ratio in calibration band,none
+variable-importance,power,one-sided rejection below the floor,se_low
+variable-importance,power,rejection floor,rejection/0.01
+tests.studies.variable_importance_properties,fwer_calibration,FWER inside the band,none
+tests.studies.variable_importance_properties,interval_calibration,se ratio in calibration band,none
+tests.studies.variable_importance_properties,power,one-sided rejection below the floor,none
+tests.studies.variable_importance_properties,power,rejection floor,none
+tests.studies.variable_importance_properties,family_wise_error,FWER under the ceiling,se_low
+tests.studies.variable_importance_properties,interval_calibration,noise se ratio below band,se_high
+tests.studies.variable_importance_properties,interval_calibration,se ratio below band,se_high
+tests.studies.variable_importance_properties,interval_calibration,coverage in calibration band,bias
+tests.studies.variable_importance_properties,family_wise_error,control FWER above the ceiling,pair_collapse
+few-cluster-arm-means-cross-fitted-ltmle,few_cluster_reference,bias equivalent,none
+few-cluster-arm-means-cross-fitted-ltmle,few_cluster_reference,coverage floor,none
+few-cluster-arm-means-cross-fitted-ltmle,few_cluster_reference,paired iid/cluster se ratio under its ceiling,pair_collapse
+few-cluster-arm-means-cross-fitted-ltmle,few_cluster_reference,paired positive se ratio at most the sanity ceiling,se_high
+few-cluster-arm-means,few_cluster_reference,bias equivalent,none
+few-cluster-arm-means,few_cluster_reference,coverage floor,none
+few-cluster-arm-means,few_cluster_reference,paired iid/cluster se ratio under its ceiling,none
+few-cluster-arm-means,few_cluster_reference,paired positive se ratio at most the sanity ceiling,none
+few-cluster-floor-stacked,few_cluster_candidate,candidate coverage gain over the reference,none
+few-cluster-floor-stacked,few_cluster_candidate_pooled,pooled candidate coverage gain over the reference,none
+few-cluster-floor-stacked,few_cluster_reference,bias equivalent,none
+few-cluster-floor-stacked,few_cluster_reference,coverage floor,none
+few-cluster-floor-stacked,few_cluster_reference,paired iid/cluster se ratio under its ceiling,none
+few-cluster-floor-stacked,few_cluster_reference,paired positive se ratio at most the sanity ceiling,none
+case-control-known-prevalence,design_bias,bias discriminated,affine
+case-control-known-prevalence,interval_calibration,coverage in calibration band,bias
+case-control-known-prevalence,interval_calibration,noise se ratio below band,se_high
+case-control-known-prevalence,interval_calibration,se ratio above band,se_low
+case-control-known-prevalence,interval_calibration,se ratio below band,se_high
+case-control-known-prevalence,interval_calibration,se ratio in calibration band,affine
+two-phase-tmle,design_bias,bias discriminated,control_diffuse
+two-phase-tmle,interval_calibration,coverage in calibration band,shift/0.7
+two-phase-tmle,interval_calibration,noise se ratio below band,se_high
+two-phase-tmle,interval_calibration,se ratio above band,se_low
+two-phase-tmle,interval_calibration,se ratio below band,se_high
+two-phase-tmle,interval_calibration,se ratio in calibration band,se/0.05

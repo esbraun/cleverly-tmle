@@ -406,8 +406,11 @@ def stability_refusal(curve: Any) -> Refusal | None:
 def _targeting_ate(fit: Any, estimator: Any, seed: int) -> tuple[Any, Refusal | None]:
     """The ATE estimator of the targeting curve's evaluation rows, or why it is refused."""
     from .estimators import TMLE
+    from .inference.replicate import TARGETING_CURVE_REFUSAL
     from .targeting_curves import TARGETING_REPEATS_REFUSAL, check_targeting_settings
 
+    if getattr(fit.data, "replicates", None) is not None:
+        return None, TARGETING_CURVE_REFUSAL
     spec = fit.nuisance.effect_modification
     kwargs = _ate_kwargs(estimator, reference=float(spec.pair[1]), seed=seed)
     if int(kwargs.get("repeats", 1)) > 1:
@@ -431,8 +434,8 @@ def targeting_curve_refusal(curve: Any) -> Refusal | None:
     Returns
     -------
     Refusal or None
-        The record when the producing fit repeats its cross-fitting split, or carries a
-        fluctuation setting the curve's ATE fit would drop.
+        The record when the producing fit repeats its cross-fitting split, declares replicate
+        weights, or carries a fluctuation setting the curve's ATE fit would drop.
     """
     estimator = _estimator_of(curve)
     if estimator is None:
@@ -676,7 +679,29 @@ class CurveDiagnostics(DiagnosticsFacade):
         return fit, data, spec, pseudo
 
     def _frame(self, data: Any) -> pd.DataFrame:
-        return pd.DataFrame(np.asarray(data.covariates, dtype=float), columns=data.covariate_names)
+        """The rows of ``data`` as a refit's curve reads them.
+
+        The covariate matrix holds a categorical adjustment column as indicators, which a
+        basis does not read, so each modifier is added back under its own name with the
+        raw values the caller declared, rebuilt from the indicators.
+
+        Parameters
+        ----------
+        data : CausalData
+            The producing fit's data, or a subset of it.
+
+        Returns
+        -------
+        pandas.DataFrame
+            The covariates by their encoded names, and each modifier by its own name.
+        """
+        from .effect_modification import modifier_frame
+
+        frame = pd.DataFrame(np.asarray(data.covariates, dtype=float), columns=data.covariate_names)
+        columns = tuple(self.curve.modifiers.columns)
+        for name, values in modifier_frame(data, columns).items():
+            frame[name] = values
+        return frame
 
     def _folds(self, data: Any, n_folds: int, seed: int) -> IntArray:
         units = np.arange(data.n) if data.cluster is None else np.asarray(data.cluster)
@@ -1180,6 +1205,8 @@ def _ate_kwargs(estimator: Any, *, reference: float, seed: int) -> dict[str, Any
             "effect_modification": None,
             "split_plan": None,
             "random_state": seed,
+            # A check's fit keeps nothing: the result's learners are the reported fit's.
+            "keep_learners": False,
         }
     )
     return kwargs

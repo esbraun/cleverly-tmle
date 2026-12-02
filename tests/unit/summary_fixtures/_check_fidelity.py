@@ -580,7 +580,13 @@ _PROBABILITY_KEYS = {
     "calib. slope": "calibration_slope",
     "slope SE": "calibration_slope_se",
 }
-_REGRESSION_KEYS = {"R2": "r2", "MSE": "mse", "regression slope": "regression_slope"}
+_REGRESSION_KEYS = {
+    "R2": "r2",
+    "MSE": "mse",
+    "regression slope": "regression_slope",
+    "calib. slope": "calibration_slope",
+    "slope SE": "calibration_slope_se",
+}
 
 
 def _model_words(name: str) -> str:
@@ -769,10 +775,13 @@ def read_overlap(report: Any, text: str) -> None:
         ], labels
         assert [row[0] for row in rows] == list(report.group_score_load), rows
         for row, load in zip(rows, report.group_score_load.values(), strict=True):
+            # The table counts the rows with a nonzero load, not the score mask's structural
+            # zeros.
+            weighted = load["n_targeted"] - load["zero_load"]
             wanted = (
-                load["n_targeted"],
+                weighted,
                 load["effective"],
-                load["targeted_ratio"],
+                load["effective"] / weighted,
                 load["top_1pct"],
                 load["top_5pct"],
                 load["max_load"],

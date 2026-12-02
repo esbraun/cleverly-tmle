@@ -36,6 +36,7 @@ from tests.studies import learned_rule_intermediate as intermediate
 from tests.studies import learned_rule_learners as learners
 from tests.studies import learned_rule_optimal_compositions as optimal_compositions
 from tests.studies import learned_rule_optimal_value as optimal
+from tests.studies import learned_rule_ovb_limits as ovb_limits
 from tests.studies import learned_rule_split_mean as split_mean
 from tests.studies import learned_rule_stacked as stacked
 from tests.studies import learned_rule_strata as learned_strata
@@ -131,6 +132,14 @@ class TestTheSeedRules:
         # T58's learned-rule-contrast-comparators adds 1,600 primary and 15,200 property seeds,
         # none of which equals another X11 study's seed
         # (``test_learned_rule_contrast_comparators_design``).
+        # X11's learned-rule-ovb-limits (X11 (n2)) adds 24,000 primary and 42,000 property
+        # seeds, none of which equals another X11 study's seed
+        # (``test_learned_rule_ovb_limits_design``).
+        # X11's learned-regimen-ltmle-three-node (X11 (b2)(1)) adds 1,200 primary and 15,600
+        # property seeds, and its adaptive arm learned-regimen-ltmle-three-node-adaptive 1,200
+        # primary and 8,400 property seeds, none of which equals another X11 study's seed
+        # (``test_learned_regimen_three_node_design``,
+        # ``test_learned_regimen_three_node_adaptive_design``).
         assert len(declared) == (
             46_310
             + 6_000
@@ -150,6 +159,9 @@ class TestTheSeedRules:
             + 32_500
             + 73_200
             + 16_800
+            + 66_000
+            + 16_800
+            + 9_600
         )
         for study in (
             gated,
@@ -168,6 +180,7 @@ class TestTheSeedRules:
             intermediate,
             regimen,
             ep,
+            ovb_limits,
         ):
             smoke = law.smoke_record(study.STUDY)
             seeds = {replicate_seed(smoke, s, r) for s in smoke.scenarios for r in range(32)}

@@ -197,7 +197,7 @@ print(result.to_frame()[["estimand", "psi", "ci_lower", "ci_upper", "support"]])
 ```
 
 This fit reads `supported`. [Read the support
-label](../user-guide/results-assessment.md#read-the-support-label) says how to find the study behind
+label](../user-guide/reading-output.md#read-the-support-label) says how to find the study behind
 a label.
 
 ## Check the fit and its sensitivity
@@ -221,7 +221,7 @@ estimate does not lean on the bounds. The Not run table lists the checks the def
 for each check deferred because it is slow or needs an argument, the first note gives the call.
 On real data, run at least the refutation tests and the covariate benchmark (shown next) before
 you report.
-[Run the assessment battery](../user-guide/results-assessment.md#run-the-assessment-battery)
+[Run every check at once](../user-guide/assessment.md#run-every-check-at-once)
 explains the three tables.
 
 The unmeasured-confounding row reports 0.514. A missing confounder has two strengths. On the score
@@ -255,7 +255,7 @@ risk ratio: how strongly a missing confounder would have to be tied to both the 
 to explain the effect away. Here it is about 3.5, after the package converts the score's effect to
 an approximate risk ratio ([E-value](../technical-reference/validation-methods.md#e-value)). If no
 plausible unrecorded factor is that strongly tied to both, the conclusion stands.
-[Sensitivity analysis](../user-guide/results-assessment.md#sensitivity-analysis) covers the other
+[Sensitivity analysis](../user-guide/sensitivity.md) covers the other
 checks, and [plot results](../examples/plots.ipynb) draws the overlap, balance and sensitivity
 figures.
 
@@ -333,7 +333,7 @@ scikit-learn model fits either slot. When you leave out both learners, the packa
 combines three scikit-learn models (gradient boosting, a random forest and a lasso), weighted by
 how well each predicts on held-out folds. The first print, `planned_fits`, counts that work before
 you start: 360 candidate fits for this question, which often take half a minute to two minutes
-([count the model fits](../user-guide/methods-learners.md#count-the-model-fits-before-a-long-run)).
+([count the model fits](../user-guide/run-time-and-memory.md#count-the-model-fits-before-a-long-run)).
 
 ## Go deeper
 
@@ -376,10 +376,10 @@ one.
 - Read [data and study design](../user-guide/data-design.md) to map your columns to roles.
 - Read [point-treatment TMLE](../examples/point-treatment-tmle.ipynb) for an analysis with nonlinear
   helper models and flexible learners.
-- Use the [estimands and interventions guide](../user-guide/estimands.md) to choose a question.
+- Use the [estimands guide](../user-guide/topics/estimands.md) to choose a question.
 - Use the [methods and learners guide](../user-guide/methods-learners.md) before you change the
   default learners.
-- Read [capabilities and refusals](../user-guide/capabilities.md) for what the package can estimate,
+- Read [what cleverly can estimate](../user-guide/capabilities.md) for the questions the package answers,
   and why it refuses a request it cannot answer correctly.
 - Consult the [technical reference](../technical-reference/index.md) for equations, assumptions,
   citations, implementation provenance, and correctness evidence.

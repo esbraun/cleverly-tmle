@@ -10,7 +10,8 @@ venv/
 .mypy_cache/
 .ruff_cache/
 .coverage
-.claude/
+.claude/*
+!.claude/rules/
 htmlcov/
 target/
 docs/_build/

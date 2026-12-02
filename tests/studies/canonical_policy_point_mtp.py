@@ -256,6 +256,9 @@ class OraclePointHazard(BaseEstimator):
         Whether to ignore the covariates, the misspecified mechanism.
     """
 
+    #: The exact density of the law, read by the support key (X121).
+    cleverly_density = "known"
+
     #: The oracle reads only the bin index, so the density layer omits the indicator block.
     bin_design = "index"
 
@@ -289,6 +292,9 @@ class OraclePointHazard(BaseEstimator):
 
 class QuadraticOutcome(BaseEstimator):
     """The correctly specified logistic regression on ``[A, A^2, W1, W2]``."""
+
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
 
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> QuadraticOutcome:
         self.model_ = QuasiBinomialGLM().fit(self._design(X), y, sample_weight=sample_weight)
@@ -333,7 +339,7 @@ STUDY = StudyRecord(
     slug="policy-point-mtp",
     artifacts=ROOT / "tests" / "canonical" / "policy_point_mtp",
     document="docs/technical-reference/method-evidence/point-modified-treatment-policies.md",
-    anchor="point-modified-treatment-policies",
+    anchor="ordinary-point-modified-treatment-policies",
     scenarios={SCENARIO: ESTIMANDS},
     replicates=PRIMARY_REPLICATES,
     n=PRIMARY_N,

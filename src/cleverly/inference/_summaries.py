@@ -62,20 +62,25 @@ def _listed(words: Sequence[str]) -> str:
     return ", ".join(items[:-1]) + " and " + items[-1]
 
 
-def reference_text(reference_df: int | None) -> str:
+def reference_text(reference_df: float | None) -> str:
     """The reference distribution of an interval: normal, or t with its degrees of freedom.
 
     Parameters
     ----------
-    reference_df : int or None
-        The degrees of freedom of a t reference, or ``None`` for the normal one.
+    reference_df : float or None
+        The degrees of freedom of a t reference, or ``None`` for the normal one.  A whole
+        number prints as an integer; the fractional df of a replicate bootstrap prints to one
+        decimal.
 
     Returns
     -------
     str
         The words.
     """
-    return "normal" if reference_df is None else f"t, {reference_df} df"
+    if reference_df is None:
+        return "normal"
+    df = float(reference_df)
+    return f"t, {int(df) if df.is_integer() else round(df, 1)} df"
 
 
 def estimate_reference_text(estimate: ParameterEstimate) -> str:

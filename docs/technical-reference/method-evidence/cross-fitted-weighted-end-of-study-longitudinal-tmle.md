@@ -31,12 +31,24 @@ classifies that update as a bug. Each paired margin stays as registered.
 | mechanisms | generating treatment and censoring probabilities | the same density ratios |
 | observation weights | fixed inverse-selection probabilities | `weights=` on every task |
 | folds | one exact five-fold assignment | the identical assignment |
-| intervals | pointwise 95% identity-scale Wald intervals | native Horvitz-Thompson influence-curve intervals |
+| intervals | `cleverly`'s shipped pointwise 95% intervals: range-logit Wald for the means and correlated MOVER on them for the contrasts | pointwise 95% Wald intervals from the Hájek standard error, which the harness computes from `lmtp`'s influence function |
 
 The R learner adapter reads an auxiliary observation-weight column and removes it from the
-predictor design. `lmtp` keeps the task weights in targeting, averaging, and covariance. The
-diagnostic artifact records the native standard error beside direct Horvitz-Thompson and Hájek
-calculations. It confirms that the native result uses the uncentered Horvitz-Thompson form.
+predictor design. `lmtp` keeps the task weights in targeting, averaging, and covariance.
+
+The comparator's standard error is not the one `lmtp` reports. `lmtp`'s native standard error is
+`sd(w * eif) / sqrt(n)`, the Horvitz-Thompson form, centred at the weighted influence-function
+mean rather than at the estimate. `cleverly`'s influence-curve variance is centred at the
+estimate. So the harness computes the Hájek form, `sd(w * (eif - estimate)) / sqrt(n)`, from
+`lmtp`'s own influence function, and every `lmtp` row and every paired comparison reads it. The
+rule that influence-curve centring must match the comparator requires this. Each estimate is
+`lmtp`'s own.
+
+The diagnostic artifact `reference-inference.csv.gz` records all three
+conventions: the native standard error and the direct Horvitz-Thompson and Hájek calculations.
+The study's reference hook checks that the native result is the Horvitz-Thompson form and that the
+primary rows read the Hájek one. The boundary diagnostic's step-1 test checks that the committed
+paired comparison follows from the Hájek rows.
 
 The target-weight control uses regimen means because baseline selection shifts both means in the
 same direction. That common shift can cancel in a contrast. The double-robustness and targeting
@@ -48,16 +60,16 @@ control uses a separate history-dependent selection law that moves every sequent
 <!-- generated: accuracy -->
 | law | estimand | what was tested | implementation | bias (99% interval) | coverage | SE ratio | result |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| selected two-time-point law with monotone censoring and fixed observation weights | `ate_regimen[always vs never]` | difference in mean outcome between the plans "treat at both times" against "treat at neither time" | `cleverly` cross-fitted weighted LTMLE | -0.0018 to 0.0050 | 0.9337 | 0.9698 | pass |
-| selected two-time-point law with monotone censoring and fixed observation weights | `ate_regimen[always vs never]` | difference in mean outcome between the plans "treat at both times" against "treat at neither time" | R `lmtp` with observation weights | -0.0018 to 0.0049 | 0.9375 | 0.9810 | pass |
-| selected two-time-point law with monotone censoring and fixed observation weights | `ate_regimen[treat then continue if l2 positive vs never]` | difference in mean outcome between the plans "treat, then continue only if L2 is positive" against "treat at neither time" | `cleverly` cross-fitted weighted LTMLE | -0.0037 to 0.0032 | 0.9450 | 0.9757 | pass |
-| selected two-time-point law with monotone censoring and fixed observation weights | `ate_regimen[treat then continue if l2 positive vs never]` | difference in mean outcome between the plans "treat, then continue only if L2 is positive" against "treat at neither time" | R `lmtp` with observation weights | -0.0039 to 0.0030 | 0.9475 | 0.9888 | pass |
-| selected two-time-point law with monotone censoring and fixed observation weights | `ey_regimen[always]` | mean outcome under the plan treat at both times | `cleverly` cross-fitted weighted LTMLE | -0.0011 to 0.0027 | 0.9300 | 0.9174 | pass |
-| selected two-time-point law with monotone censoring and fixed observation weights | `ey_regimen[always]` | mean outcome under the plan treat at both times | R `lmtp` with observation weights | -0.0012 to 0.0026 | 0.9625 | 1.0897 | pass |
-| selected two-time-point law with monotone censoring and fixed observation weights | `ey_regimen[never]` | mean outcome under the plan treat at neither time | `cleverly` cross-fitted weighted LTMLE | -0.0037 to 0.0020 | 0.9313 | 0.9881 | pass |
-| selected two-time-point law with monotone censoring and fixed observation weights | `ey_regimen[never]` | mean outcome under the plan treat at neither time | R `lmtp` with observation weights | -0.0036 to 0.0020 | 0.9487 | 1.0316 | pass |
-| selected two-time-point law with monotone censoring and fixed observation weights | `ey_regimen[treat then continue if l2 positive]` | mean outcome under the plan treat, then continue only if L2 is positive | `cleverly` cross-fitted weighted LTMLE | -0.0031 to 0.000887 | 0.9425 | 0.9628 | pass |
-| selected two-time-point law with monotone censoring and fixed observation weights | `ey_regimen[treat then continue if l2 positive]` | mean outcome under the plan treat, then continue only if L2 is positive | R `lmtp` with observation weights | -0.0032 to 0.000733 | 0.9712 | 1.1109 | pass |
+| selected two-time-point law with monotone censoring and fixed observation weights | `ate_regimen[always vs never]` | difference in mean outcome between the plans "treat at both times" against "treat at neither time" | `cleverly` cross-fitted weighted LTMLE | -0.0018 to 0.0050 | 0.9375 | 0.9698 | pass |
+| selected two-time-point law with monotone censoring and fixed observation weights | `ate_regimen[always vs never]` | difference in mean outcome between the plans "treat at both times" against "treat at neither time" | R `lmtp` with observation weights | -0.0018 to 0.0049 | 0.9350 | 0.9756 | pass |
+| selected two-time-point law with monotone censoring and fixed observation weights | `ate_regimen[treat then continue if l2 positive vs never]` | difference in mean outcome between the plans "treat, then continue only if L2 is positive" against "treat at neither time" | `cleverly` cross-fitted weighted LTMLE | -0.0037 to 0.0032 | 0.9413 | 0.9757 | pass |
+| selected two-time-point law with monotone censoring and fixed observation weights | `ate_regimen[treat then continue if l2 positive vs never]` | difference in mean outcome between the plans "treat, then continue only if L2 is positive" against "treat at neither time" | R `lmtp` with observation weights | -0.0039 to 0.0030 | 0.9450 | 0.9832 | pass |
+| selected two-time-point law with monotone censoring and fixed observation weights | `ey_regimen[always]` | mean outcome under the plan treat at both times | `cleverly` cross-fitted weighted LTMLE | -0.0011 to 0.0027 | 0.9363 | 0.9174 | pass |
+| selected two-time-point law with monotone censoring and fixed observation weights | `ey_regimen[always]` | mean outcome under the plan treat at both times | R `lmtp` with observation weights | -0.0012 to 0.0026 | 0.9300 | 0.9226 | pass |
+| selected two-time-point law with monotone censoring and fixed observation weights | `ey_regimen[never]` | mean outcome under the plan treat at neither time | `cleverly` cross-fitted weighted LTMLE | -0.0037 to 0.0020 | 0.9363 | 0.9881 | pass |
+| selected two-time-point law with monotone censoring and fixed observation weights | `ey_regimen[never]` | mean outcome under the plan treat at neither time | R `lmtp` with observation weights | -0.0036 to 0.0020 | 0.9400 | 0.9990 | pass |
+| selected two-time-point law with monotone censoring and fixed observation weights | `ey_regimen[treat then continue if l2 positive]` | mean outcome under the plan treat, then continue only if L2 is positive | `cleverly` cross-fitted weighted LTMLE | -0.0031 to 0.000887 | 0.9400 | 0.9628 | pass |
+| selected two-time-point law with monotone censoring and fixed observation weights | `ey_regimen[treat then continue if l2 positive]` | mean outcome under the plan treat, then continue only if L2 is positive | R `lmtp` with observation weights | -0.0032 to 0.000733 | 0.9413 | 0.9604 | pass |
 <!-- /generated -->
 
 ## Agreement with the canonical implementation
@@ -67,11 +79,11 @@ Comparator-backed: a paired comparison with `lmtp-weighted` on the same samples.
 
 | law | estimand | what was compared | paired difference | share of margin used | RMSE ratio bound | coverage difference | comparison kind | calibration resolution | result |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| selected two-time-point law with monotone censoring and fixed observation weights | `ate_regimen[always vs never]` | difference in mean outcome between the plans "treat at both times" against "treat at neither time" | 0.000070 | 0.0125 | 1.0186 | -0.0037 | different estimator | 0.0080 vs 0.0500 | equivalent |
-| selected two-time-point law with monotone censoring and fixed observation weights | `ate_regimen[treat then continue if l2 positive vs never]` | difference in mean outcome between the plans "treat, then continue only if L2 is positive" against "treat at neither time" | 0.000184 | 0.0326 | 1.0240 | -0.0025 | different estimator | 0.0091 vs 0.0500 | equivalent |
-| selected two-time-point law with monotone censoring and fixed observation weights | `ey_regimen[always]` | mean outcome under the plan treat at both times | 0.000026 | 0.0084 | 1.0162 | -0.0325 | different estimator | 0.1121 vs 0.0500 **>** | *underpowered* |
-| selected two-time-point law with monotone censoring and fixed observation weights | `ey_regimen[never]` | mean outcome under the plan treat at neither time | -0.000043 | 0.0093 | 1.0245 | -0.0175 | different estimator | 0.0662 vs 0.0500 **>** | *underpowered* |
-| selected two-time-point law with monotone censoring and fixed observation weights | `ey_regimen[treat then continue if l2 positive]` | mean outcome under the plan treat, then continue only if L2 is positive | 0.000141 | 0.0436 | 1.0175 | -0.0287 | different estimator | 0.1119 vs 0.0500 **>** | *underpowered* |
+| selected two-time-point law with monotone censoring and fixed observation weights | `ate_regimen[always vs never]` | difference in mean outcome between the plans "treat at both times" against "treat at neither time" | 0.000070 | 0.0125 | 1.0186 | 0.0025 | different estimator | 0.0082 vs 0.0500 | equivalent |
+| selected two-time-point law with monotone censoring and fixed observation weights | `ate_regimen[treat then continue if l2 positive vs never]` | difference in mean outcome between the plans "treat, then continue only if L2 is positive" against "treat at neither time" | 0.000184 | 0.0326 | 1.0240 | -0.0037 | different estimator | 0.0093 vs 0.0500 | equivalent |
+| selected two-time-point law with monotone censoring and fixed observation weights | `ey_regimen[always]` | mean outcome under the plan treat at both times | 0.000026 | 0.0084 | 1.0162 | 0.0062 | different estimator | 0.0071 vs 0.0500 | equivalent |
+| selected two-time-point law with monotone censoring and fixed observation weights | `ey_regimen[never]` | mean outcome under the plan treat at neither time | -0.000043 | 0.0093 | 1.0245 | -0.0037 | different estimator | 0.0082 vs 0.0500 | equivalent |
+| selected two-time-point law with monotone censoring and fixed observation weights | `ey_regimen[treat then continue if l2 positive]` | mean outcome under the plan treat, then continue only if L2 is positive | 0.000141 | 0.0436 | 1.0175 | -0.0013 | different estimator | 0.0113 vs 0.0500 | equivalent |
 <!-- /generated -->
 
 ## Theory properties
@@ -87,21 +99,21 @@ Comparator-backed: a paired comparison with `lmtp-weighted` on the same samples.
 | `double_robustness` | `static__both_wrong` | control | static plan: both nuisances are misspecified | bias interval must fall entirely outside the margin, with the reported standard error still on the scale of the empirical spread | bias -0.0251 to -0.0151, margin 0.0167, SE ratio 0.6640 | **fail** |
 | `double_robustness` | `static__mechanism_correct` | positive | static plan: only the treatment and censoring mechanisms are correctly specified | bias interval inside the equivalence margin, with the reported standard error on the scale of the empirical spread | bias -0.0029 to 0.0077, margin 0.0178, SE ratio 0.9928 | pass |
 | `double_robustness` | `static__outcome_correct` | positive | static plan: only the outcome regression is correctly specified | bias interval inside the equivalence margin, with the reported standard error on the scale of the empirical spread | bias -0.0067 to 0.0040, margin 0.0180, SE ratio 0.6008 | pass |
-| `interval_calibration` | `dynamic__correctly_specified` | positive | dynamic plan: both nuisances are correctly specified with an independently computed efficiency bound | SE ratio and coverage intervals both inside their calibration bands, with both efficiency-ratio intervals inside their bands | coverage 0.9273 to 0.9526, SE ratio 0.9486 to 1.0228, empirical efficiency ratio 0.9884 to 1.0657, reported efficiency ratio 1.0084 to 1.0142 | pass |
+| `interval_calibration` | `dynamic__correctly_specified` | positive | dynamic plan: both nuisances are correctly specified with an independently computed efficiency bound | SE ratio and coverage intervals both inside their calibration bands, with both efficiency-ratio intervals inside their bands | coverage 0.9296 to 0.9544, SE ratio 0.9486 to 1.0228, empirical efficiency ratio 0.9884 to 1.0657, reported efficiency ratio 1.0084 to 1.0142 | pass |
 | `interval_calibration` | `dynamic__noise_control` | control | dynamic plan: one efficiency-bound unit of independent noise is added to each estimate | the empirical efficiency ratio must rise above the band | coverage 0.8098 to 0.8497, SE ratio 0.6803 to 0.7359, empirical efficiency ratio 1.3748 to 1.4858, reported efficiency ratio 1.0083 to 1.0141 | pass |
 | `interval_calibration` | `dynamic__shrunken_se_control` | control | dynamic plan: the reported standard errors are multiplied by a declared factor below one | the SE-ratio interval must fall below the calibration band | coverage 0.8020 to 0.8425, SE ratio 0.6637 to 0.7166, empirical efficiency ratio 0.9884 to 1.0654, reported efficiency ratio 0.7059 to 0.7099 | pass |
-| `interval_calibration` | `static__correctly_specified` | positive | static plan: both nuisances are correctly specified with an independently computed efficiency bound | SE ratio and coverage intervals both inside their calibration bands, with both efficiency-ratio intervals inside their bands | coverage 0.9232 to 0.9492, SE ratio 0.9430 to 1.0203, empirical efficiency ratio 1.0195 to 1.1006, reported efficiency ratio 1.0333 to 1.0442 | **fail** |
+| `interval_calibration` | `static__correctly_specified` | positive | static plan: both nuisances are correctly specified with an independently computed efficiency bound | SE ratio and coverage intervals both inside their calibration bands, with both efficiency-ratio intervals inside their bands | coverage 0.9278 to 0.9529, SE ratio 0.9430 to 1.0203, empirical efficiency ratio 1.0195 to 1.1006, reported efficiency ratio 1.0333 to 1.0442 | **fail** |
 | `interval_calibration` | `static__noise_control` | control | static plan: one efficiency-bound unit of independent noise is added to each estimate | the empirical efficiency ratio must rise above the band | coverage 0.7955 to 0.8366, SE ratio 0.6816 to 0.7347, empirical efficiency ratio 1.4147 to 1.5222, reported efficiency ratio 1.0333 to 1.0443 | pass |
 | `interval_calibration` | `static__shrunken_se_control` | control | static plan: the reported standard errors are multiplied by a declared factor below one | the SE-ratio interval must fall below the calibration band | coverage 0.7873 to 0.8290, SE ratio 0.6600 to 0.7119, empirical efficiency ratio 1.0219 to 1.1001, reported efficiency ratio 0.7232 to 0.7309 | pass |
 | `learner_weight_necessity` | `static__discarded_learner_weight_control` | control | static plan: nuisance learners discard sampling weights while later estimator stages retain them | population-target bias outside its margin, learner-selected-target bias inside its margin, and paired displacement above its threshold | bias 0.0378 to 0.0480, margin 0.0171, selected-target bias -0.000246 to 0.0100, margin 0.0171 | pass |
 | `learner_weight_necessity` | `static__weighted_learners` | positive | static plan: sampling weights enter nuisance learning, targeting, averaging, and covariance | population-target bias interval inside the equivalence margin | bias -0.0067 to 0.0033, margin 0.0167 | pass |
-| `power` | `static__alternative` | positive | static plan: the same test applied to a law with a real effect | rejection lower bound clears the minimum power | rejection 0.8788, 0.8461 to 0.9068 | pass |
+| `power` | `static__alternative` | positive | static plan: the same test applied to a law with a real effect | rejection lower bound clears the minimum power | rejection 0.8750, 0.8420 to 0.9034 | pass |
 | `root_n_and_efficiency` | `dynamic__n_2000` | positive | dynamic plan: bias, coverage and SE calibration at n = 2,000 | bias inside the margin, coverage clears the floor, SE ratio inside the sanity band | bias -0.000013, coverage 0.9311 to 0.9708, SE ratio 1.0042 | pass |
-| `root_n_and_efficiency` | `dynamic__n_500` | control | dynamic plan: bias, coverage and SE calibration at n = 500 | coverage interval lies below nominal or clears the declared floor | bias -0.0023, coverage 0.9223 to 0.9647, SE ratio 1.0093 | pass |
+| `root_n_and_efficiency` | `dynamic__n_500` | control | dynamic plan: bias, coverage and SE calibration at n = 500 | coverage interval lies below nominal or clears the declared floor | bias -0.0023, coverage 0.9252 to 0.9667, SE ratio 1.0093 | pass |
 | `root_n_and_efficiency` | `dynamic__n_8000` | positive | dynamic plan: bias, coverage and SE calibration at n = 8,000 | bias inside the margin, coverage clears the floor, SE ratio inside the sanity band | bias -0.000007, coverage 0.9386 to 0.9757, SE ratio 1.0101 | pass |
-| `root_n_and_efficiency` | `static__n_2000` | positive | static plan: bias, coverage and SE calibration at n = 2,000 | bias inside the margin, coverage clears the floor, SE ratio inside the sanity band | bias -0.0014, coverage 0.9150 to 0.9596, SE ratio 0.9879 | pass |
-| `root_n_and_efficiency` | `static__n_500` | control | static plan: bias, coverage and SE calibration at n = 500 | coverage interval lies below nominal or clears the declared floor | bias 0.000101, coverage 0.8420 to 0.9034, SE ratio 0.9386 | pass |
-| `root_n_and_efficiency` | `static__n_8000` | positive | static plan: bias, coverage and SE calibration at n = 8,000 | bias inside the margin, coverage clears the floor, SE ratio inside the sanity band | bias 0.000575, coverage 0.9386 to 0.9757, SE ratio 1.0589 | pass |
+| `root_n_and_efficiency` | `static__n_2000` | positive | static plan: bias, coverage and SE calibration at n = 2,000 | bias inside the margin, coverage clears the floor, SE ratio inside the sanity band | bias -0.0014, coverage 0.9238 to 0.9657, SE ratio 0.9879 | pass |
+| `root_n_and_efficiency` | `static__n_500` | control | static plan: bias, coverage and SE calibration at n = 500 | coverage interval lies below nominal or clears the declared floor | bias 0.000101, coverage 0.8585 to 0.9167, SE ratio 0.9386 | pass |
+| `root_n_and_efficiency` | `static__n_8000` | positive | static plan: bias, coverage and SE calibration at n = 8,000 | bias inside the margin, coverage clears the floor, SE ratio inside the sanity band | bias 0.000575, coverage 0.9416 to 0.9776, SE ratio 1.0589 | pass |
 | `root_n_rate` | `dynamic__empirical_sd` | positive | dynamic plan: log empirical spread of the estimates regressed on log n across three sizes | slope interval inside the root-n band and excluding -1/4 | slope -0.5505 to -0.4843 | pass |
 | `root_n_rate` | `dynamic__reported_se` | positive | dynamic plan: the same regression applied to the mean reported standard error | slope interval inside the root-n band and excluding -1/4 | slope -0.5210 to -0.5129 | pass |
 | `root_n_rate` | `static__empirical_sd` | positive | static plan: log empirical spread of the estimates regressed on log n across three sizes | slope interval inside the root-n band and excluding -1/4 | slope -0.6113 to -0.5452 | pass |
@@ -110,7 +122,7 @@ Comparator-backed: a paired comparison with `lmtp-weighted` on the same samples.
 | `targeting_necessity` | `dynamic__untargeted` | control | dynamic plan: the identical fit with every fluctuation step removed | bias interval must fall entirely outside the margin | bias 0.0220 to 0.0275, margin 0.0093 | pass |
 | `targeting_necessity` | `static__targeted` | positive | static plan: the estimator fluctuates a misspecified outcome model, so targeting does all the adjusting | bias interval inside the equivalence margin | bias -0.0048 to 0.0054, margin 0.0171 | pass |
 | `targeting_necessity` | `static__untargeted` | control | static plan: the identical fit with every fluctuation step removed | bias interval must fall entirely outside the margin | bias -0.0265 to -0.0171, margin 0.0157 | pass |
-| `type_i_error` | `static__sharp_null` | positive | static plan: a confounded law whose true contrast is exactly zero | one-sided rejection bound stays under the declared type-I ceiling | rejection 0.0612, 0.0415 to 0.0864 | pass |
+| `type_i_error` | `static__sharp_null` | positive | static plan: a confounded law whose true contrast is exactly zero | one-sided rejection bound stays under the declared type-I ceiling | rejection 0.0563, 0.0373 to 0.0806 | pass |
 | `weight_necessity` | `dynamic__omitted_weight_control` | control | dynamic plan: the identical selected rows analyzed without any observation weights | population-target bias outside its margin, selected-target bias inside its margin, and paired displacement above its threshold | bias -0.0318 to -0.0276, margin 0.0071, selected-target bias -0.000595 to 0.0036, margin 0.0071 | pass |
 | `weight_necessity` | `dynamic__weighted` | positive | dynamic plan: the selected sample analyzed with its fixed inverse-selection weights | population-target bias interval inside the equivalence margin | bias -0.0016 to 0.0037, margin 0.0090 | pass |
 | `weight_necessity` | `static__omitted_weight_control` | control | static plan: the identical selected rows analyzed without any observation weights | population-target bias outside its margin, selected-target bias inside its margin, and paired displacement above its threshold | bias -0.0345 to -0.0272, margin 0.0124, selected-target bias -0.0033 to 0.0041, margin 0.0124 | pass |
@@ -119,37 +131,36 @@ Comparator-backed: a paired comparison with `lmtp-weighted` on the same samples.
 
 Agreement with `lmtp` is distributional. Its sequential regressions take a different solver path,
 and its targeting step is the training-fold fluctuation. All ten implementation-estimand truth
-tests pass. Two paired comparisons conclude equivalence, and both are contrasts.
+tests pass, and all five paired comparisons conclude equivalence.
 
-The three regimen-mean comparisons conclude underpowered. Each misses the coverage
-non-inferiority margin of -0.025. The comparison reads `lmtp`'s native Horvitz-Thompson standard
-errors. The `reference-inference.csv.gz` artifact confirms that identity and records the centered
-Hájek result separately.
+Before Fix-7, the comparison read `lmtp`'s native Horvitz-Thompson standard errors, and the three
+regimen-mean comparisons concluded underpowered. Each missed the coverage non-inferiority margin
+of -0.025, and the inference-convention difference accounted for them. Fix-7 part C declared
+before its run that the comparison reads the Hájek form. Then it reran the same 800 draws. The
+paired mean differences, the RMSE ratios and `cleverly`'s calibration read no `lmtp` standard
+error, so the swap cannot hide a difference in the estimates.
 
-| estimand | coverage difference | 99% lower endpoint | before the pooled update |
+| estimand | coverage difference (Hájek) | 99% lower endpoint (Hájek) | before Fix-7 (native SE) |
 | --- | --- | --- | --- |
-| `ey_regimen[always]` | -0.0325 | -0.0475 | underpowered, lower endpoint -0.0500 |
-| `ey_regimen[treat then continue if l2 positive]` | -0.02875 | -0.042512 | underpowered, lower endpoint -0.0400 |
-| `ey_regimen[never]` | -0.0175 | -0.030 | equivalent, lower endpoint -0.01875 |
+| `ey_regimen[always]` | 0.00625 | -0.0025 | underpowered, lower endpoint -0.0475 |
+| `ey_regimen[treat then continue if l2 positive]` | -0.00125 | -0.01125 | underpowered, lower endpoint -0.042512 |
+| `ey_regimen[never]` | -0.00375 | -0.0125 | underpowered, lower endpoint -0.030 |
 
-The first two rows failed before the pooled update, and the inference-convention difference
-accounts for them. The `ey_regimen[never]` row went red under the pooled update. Its paired mean
-difference is -0.000043, with a 99% interval from -0.000350 to 0.000263 against a margin of
-0.004659, so the two estimates agree. The failure is in coverage. `cleverly` covers 0.93125 of
-draws, and `lmtp` covers 0.94875 with a native standard-error ratio of 1.0316. A declared
-[code-by-runtime diagnostic](https://github.com/esbraun/cleverly-tmle/blob/985849c668a18cf800094714ddae3fea0675cb91/docs/roadmap.md#what-the-runtime-isolation-found) at commit `985849c6` attributes this
-move to the pooled code, not to the Python and SciPy change.
+The native column is the run before Fix-7, which also read `cleverly`'s intervals in their
+earlier identity-scale form. With the Hájek standard error, `lmtp` covers 0.9300, 0.94125 and
+0.9400 of draws for the three plans, with SE ratios of 0.9226, 0.9604 and 0.9990. `cleverly`
+covers 0.93625, 0.9400 and 0.93625.
 
-One property cell also went red under the pooled update.
+One property cell went red under the pooled update.
 `interval_calibration/static__correctly_specified` fails its empirical efficiency-ratio band. The
 ratio is 1.060724, and its 99% interval runs from 1.019495 to 1.100601 against the 1.10 upper edge.
 Before the update, the ratio was 1.053468, with an upper endpoint of 1.092339. The cell's coverage
 and SE-ratio intervals stay inside their bands.
 
-The same diagnostic attributes this move to the pooled code too. It does not identify a defect in
+A declared [code-by-runtime diagnostic](https://github.com/esbraun/cleverly-tmle/blob/985849c668a18cf800094714ddae3fea0675cb91/docs/roadmap.md#what-the-runtime-isolation-found) at commit `985849c6` attributes this move to the pooled code, not to the Python and SciPy change. It does not identify a defect in
 pooled targeting. On this study's iid baseline-selection law, the fixed known weights define a
 tilted empirical law; normalized weighted targeting, the Hájek plug-in and the whole-curve weight
-multiplier implement that law's estimating equation. The two near-boundary failures therefore stay
+multiplier implement that law's estimating equation. The near-boundary failure therefore stays
 as finite-sample reporting evidence rather than an argument for the unsupported fold-local update.
 
 RM18 re-read these cells on fresh draws, under designs declared before their runs. No reading
@@ -158,8 +169,8 @@ moves a verdict of this study, and none names a defect in `cleverly`.
 | cell | design and fresh draws | reading |
 | --- | --- | --- |
 | `interval_calibration/static__correctly_specified` | FW-A, 8,300 for each arm at n = 2,000, 8,000 and 32,000 | `finite-sample, contracting`. The empirical efficiency interval at 32,000 runs 0.9801 to 1.0200 |
-| paired `ey_regimen[never]` | FW-B, 19,892 primary draws | `equivalent at the declared budget` |
-| paired `ey_regimen[always]` and `ey_regimen[treat then continue if l2 positive]` | BD-P, the same 19,892 draws | `comparator SE convention`. Each row is `equivalent` with the Hájek standard error and fails the coverage leg with the native one |
+| paired `ey_regimen[never]` | FW-B, 19,892 primary draws | `equivalent at the declared budget`. Since Fix-7 the registered row reads `equivalent` too |
+| paired `ey_regimen[always]` and `ey_regimen[treat then continue if l2 positive]` | BD-P, the same 19,892 draws | `comparator SE convention`. Each row is `equivalent` with the Hájek standard error and fails the coverage leg with the native one. Fix-7 adopted the Hájek standard error, and both registered rows now read `equivalent` |
 | `double_robustness/static__both_wrong` | BD-3, 2,655 | `resolved: truth satisfies the gate`. The bias interval lies wholly outside its margin |
 
 [What design FW found](https://github.com/esbraun/cleverly-tmle/blob/985849c668a18cf800094714ddae3fea0675cb91/docs/roadmap.md#what-design-fw-found) at commit `985849c6` and
@@ -170,8 +181,8 @@ not show.
 This reasoning does not transport automatically to complex surveys, calibrated or estimated
 weights, clustering, or other longitudinal weight laws. The
 `double_robustness/static__both_wrong` control was red before the update and stays red, because its
-bias interval overlaps the discrimination boundary. The study therefore fails five verdicts. Two
-are property cells, and three are the regimen-mean comparisons that conclude underpowered.
+bias interval overlaps the discrimination boundary. The study therefore fails two verdicts, both
+property cells.
 [RM18](https://github.com/esbraun/cleverly-tmle/blob/4ce96cda2bda93ba9233026977e3ff63ea3e0003/docs/roadmap.md#rm18-red-property-cells-after-the-fold-scale-and-law-changes) records each
 one. The [red-cell ledger](red-cells.md) lists each red cell of this study with the roadmap ask that
 owns it.
@@ -188,18 +199,18 @@ from the committed artifacts and checked at the precision printed.
 | `independent_tests_total` | 10 | implementation-estimand truth tests |
 | `independent_tests_passed` | 10 | truth tests passing |
 | `paired_tests_total` | 5 | paired estimand comparisons |
-| `paired_tests_passed` | 2 | paired comparisons passing |
+| `paired_tests_passed` | 5 | paired comparisons passing |
 | `property_cells_total` | 36 | independent property cells |
 | `property_cells_passed` | 34 | property cells passing |
 | `max_standardized_bias` | 0.0572 | largest primary standardized bias |
 | `min_coverage` | 0.9300 | lowest primary coverage |
 | `min_coverage_ci_lower` | 0.9035 | lowest primary coverage lower endpoint |
 | `min_se_ratio_ci_lower` | 0.8591 | lowest primary SE-ratio endpoint |
-| `max_se_ratio_ci_upper` | 1.1876 | highest primary SE-ratio endpoint |
+| `max_se_ratio_ci_upper` | 1.0673 | highest primary SE-ratio endpoint |
 | `max_margin_utilization` | 0.0436 | largest share of paired similarity margin used |
 | `max_rmse_ratio_upper` | 1.0245 | largest paired RMSE-ratio bound |
-| `min_coverage_difference_lower` | -0.0475 | smallest paired coverage-difference bound |
-| `max_calibration_excess_upper` | 0.1050 | largest paired calibration-excess bound |
+| `min_coverage_difference_lower` | -0.0125 | smallest paired coverage-difference bound |
+| `max_calibration_excess_upper` | 0.0190 | largest paired calibration-excess bound |
 | `properties[weight_necessity/static__weighted]:weight_displacement` | 0.4736 | target-weight positive control displacement |
 | `properties[learner_weight_necessity/static__weighted_learners]:learner_weight_displacement` | 0.6679 | learner-weight positive control displacement |
 | `properties[double_robustness/static__both_wrong]:bias_ci_upper` | -0.0151 | both-wrong control endpoint |
@@ -234,14 +245,18 @@ from the committed artifacts and checked at the precision printed.
 | `margin:targeting_displacement` | 0.2500 | least targeting must move the estimate |
 | `margin:weight_displacement` | 0.2500 | least target weighting must move the estimate |
 | `margin:learner_weight_displacement` | 0.2500 | least learner weighting must move the estimate |
+| `margin:subject_failure_bound` | 0.0100 | declared share of replications a cell of `cleverly` may lose to a recordable fitting failure |
+| `margin:subject_failures_allowed` | 8 | the same bound, in primary replications |
+| `margin:reference_failure_bound` | 0.0100 | declared share of replications a cell of R `lmtp` may lose to a recordable fitting failure |
+| `margin:reference_failures_allowed` | 8 | the same bound, in primary replications |
 
 ## Limitations
 
 | limitation | what it means for use |
 | --- | --- |
-| The study is reporting evidence | Failed cells stay red. The static both-wrong control, the static calibration cell, and three regimen-mean paired gates fail. The row does not support a blanket claim that every predeclared finite-sample property passed |
+| The study is reporting evidence | Failed cells stay red. The static both-wrong control and the static calibration cell fail. The row does not support a blanket claim that every predeclared finite-sample property passed |
 | Agreement with `lmtp` is distributional | Different sequential regression implementations and different targeting steps can differ at statistical rather than solver scale |
-| The observation weights are known and fixed | The study does not cover estimated weights, weight-model uncertainty, replicate weights, or calibration weights |
+| The observation weights are known and fixed | The study does not cover estimated weights, weight-model uncertainty, or calibration weights. Replicate weights on longitudinal designs refuse with `implementation_gap` ([replicate weights](../replicate-weights.md)) |
 | One fixed five-fold assignment is studied | The row does not validate repeated folds or time-respecting splits |
 | One selection law is studied | The selected sample uses one baseline-dependent probability with moderate weight variation, not severe practical positivity |
 | The row covers one terminal binary mean per plan | Survival curves, competing risks, and longitudinal MSM projections have different parameters |

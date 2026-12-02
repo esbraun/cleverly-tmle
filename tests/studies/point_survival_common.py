@@ -502,6 +502,9 @@ class KnownPointMechanism(BaseEstimator):
         ``"discrete"`` for the dose law.
     """
 
+    #: The law's exact function, not a fit (X129).
+    cleverly_learner_family = "known"
+
     def __init__(self, kind: str, dose: str | None = None) -> None:
         self.kind = kind
         self.dose = dose

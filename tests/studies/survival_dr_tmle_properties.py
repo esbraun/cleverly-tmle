@@ -131,6 +131,9 @@ class Offset(BaseEstimator, ClassifierMixin):
         The coefficient added to the fitted logit.
     """
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def __init__(self, base: Any = None, column: int = 1, shift: float = 0.0) -> None:
         self.base = base
         self.column = column

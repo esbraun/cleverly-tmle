@@ -1,4 +1,4 @@
-# Modified treatment policy: density tails
+# Modified treatment policy on a point dose, corrected density and classifier ratios
 
 This study validates the point TMLE of a modified treatment policy on a continuous dose through
 both of its policy-ratio routes. The density route fits a binned conditional density and reads
@@ -234,9 +234,25 @@ estimators:
   carry a positive bias on both estimators (0.0010 and 0.0015), and coverage stays inside its
   band.
 
-Each departure is a difference of a few percent between two estimators' empirical spread under
-a common standard error, and none is a coverage failure. Under the declared rule a reported row
-outside the band is diagnosed and reported, not a red row, and none is rerun.
+The two `up` rows are a difference of a few percent between two estimators' empirical spread
+under a common standard error. The `SDR` scale row's coverage interval excludes 0.95, and the
+`LTMLE` scale contrast reads a smaller shortfall in the same direction (SE ratio 0.972, coverage
+0.942). Under the declared rule a reported row outside the band is diagnosed and reported, not a
+red row, and none is rerun.
+
+**The scale-policy interval.** Splitting each registered estimate's error into the exact
+first-order term and a remainder shows that the shortfall comes from the fitted ratio, not from
+the influence-curve formula. On `scale at 2` the remainder carries 13% of the estimates' variance,
+runs against the first-order term, and carries the bias. In the dose band just below the policy's
+cap, where the true ratio rises steeply, the registered classifier's ratio is shrunk toward one.
+The plug-in curve is first order in the ratio error, so a ratio shrunk there gives a narrow
+interval. Estimates on this route keep the `experimental` label.
+
+The registered classifier rows fit a `SuperLearner` over the default library as it stood when
+they ran. The study names that library explicitly (`default_stack` and
+`registered_treatment_learner` in `tests/studies/mtp_density_tails_fits.py`). The package
+default on this route has since gained dose second-order candidates
+([`nuisance-learners`](../nuisance-learners.md)), and this study does not measure it.
 
 ## Measured values and declared margins
 
@@ -302,6 +318,7 @@ from the committed results and checked at the precision printed.
 | learned ratios with a wrong outcome regression | the classifier route's double-robustness cells are reported. With a learned ratio and a wrong outcome regression the route claims consistency, not calibrated intervals |
 | the default booster's tails | at n = 2,000 the booster read a ratio error above 1.0 on 1 to 3 of 20 draws on G, T, B and U, each a few-row misfit of the learner. Pass a learner suited to the dose where its tail matters |
 | a contaminated dose on the classifier route | the classifier's calibration is not gated on C. The cluster warning gates the advice to pin `ratio="density"` there |
+| scale policies on the classifier route | the registered classifier's SE ratio reads 0.955 to 0.972 at n = 2,000 on the longitudinal scale-policy cells, because the influence-curve variance is first order in the ratio's error just below the cap. These intervals are labelled `experimental`. No study gates or labels the default ratio library, which can change without a study |
 | heavy tails | the classifier's calibration on S is reported, because S's influence curve has an infinite fourth moment and the SE ratio spreads beyond the normal sizing at any feasible size |
 | the conditional rate on unbounded ratios | G and C rest on the package's own argument, which conditions on the representation's rate. No learner's rate is claimed |
 | one decision and continuous outcomes | the point laws have one dose and a Gaussian outcome noise; the longitudinal route is read on one law with two nodes |

@@ -22,7 +22,7 @@ import numpy as np
 
 from .._assessment_cache import AssessmentCache
 from .._inference_status import STATUS_RECORDS, WORKING_MODEL_STATUS, InferenceStatus
-from .._summary import Detail, Summary, check_detail
+from .._summary import Detail, Summary, check_detail, vocabulary
 from .._support import Support
 from .._trial_family import AUGMENTED_TRIAL_FAMILY
 from .._typing import FloatArray
@@ -55,6 +55,7 @@ if TYPE_CHECKING:
     from ..data.causal_data import CausalData
     from ..inference.delta import Transform
     from ..learners._fitting import Task
+    from ..learners.kept import FittedLearners
     from ..methods import AdaptiveTMLEMethod
     from ..study import IdentifiedEffect
 
@@ -213,11 +214,22 @@ class AdaptiveTMLENuisanceReport:
         ``form="pooled"``.
     n_folds : int
         The outer folds of the fit.
+
+    Attributes
+    ----------
+    check_label : str
     """
 
     learners: tuple[tuple[str, str], ...]
     folds: tuple[WorkingModelFold, ...]
     n_folds: int
+
+    @property
+    def check_label(self) -> str:
+        """The assessment battery's name for this row, which names every fitted model."""
+        if any(role == "missingness" for role, _ in self.learners):
+            return vocabulary.ATMLE_NUISANCE_NAME_MISSING
+        return vocabulary.ATMLE_NUISANCE_NAME
 
 
 @dataclass(frozen=True)
@@ -243,6 +255,9 @@ class AdaptiveTMLECorrections:
     epsilon_bias: tuple[float, ...]
     passes: int
     converged: bool
+
+    #: The battery's row label: these are the adaptive fit's own updates, not DR-TMLE's.
+    check_label: ClassVar[str] = vocabulary.ATMLE_CORRECTIONS_NAME
 
 
 # ----------------------------------------------------------------------- the result
@@ -352,6 +367,14 @@ class AdaptiveTMLEResult:
     assessment_family: ClassVar[str] = AUGMENTED_TRIAL_FAMILY
     #: The method identity of the result.
     fitted_method: ClassVar[str] = "atmle"
+
+    @property
+    def fitted_learners(self) -> FittedLearners | None:
+        """The fitted fold learners under ``keep_learners=True``, else ``None``.
+
+        See :mod:`cleverly.learners.kept`.
+        """
+        return self.fit.fitted_learners
 
     # ------------------------------------------------------------- mapping API
 
@@ -1049,6 +1072,7 @@ def fit_trial_effect(effect: IdentifiedEffect, method: AdaptiveTMLEMethod) -> Ad
         inner_folds=inner,
         random_state=seed,
         outcome_family=family,
+        keep_learners=kwargs.get("keep_learners", False),
     )
     alpha = method.inference.alpha
     n = data.n

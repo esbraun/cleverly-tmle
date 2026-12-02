@@ -8,8 +8,8 @@ reads **bias** for every estimated-mechanism cell, and **calibration** for the k
 cells only.
 
 **The gate study.**  This record is the Python gate (``X21-plan.md`` 3.6).  The ``drtmle``
-comparator is pending: the record declares ``pending_reference="drtmle"``, its paired cells
-read 0/0, and the separate study ``adaptive-iptw-pairing`` runs the pairing on its own
+comparator runs elsewhere: the record declares ``pending_reference="drtmle"``, its paired cells
+read 0/0, and the separate study ``adaptive-iptw-pairing`` ran the pairing on its own
 scenarios and seeds.  The study draws its folds through the package's own random partition
 (``random_state`` from the replication seed), not from R.
 
@@ -57,19 +57,20 @@ from tests.studies.evidence.schema import REPLICATE_COLUMNS
 from tests.studies.evidence.seeds import draw_replicate, replicate_seed
 
 IMPLEMENTATION = "adaptive_iptw"
-# The pairing study is registered (canonical_adaptive_iptw_pairing.py) and has run, so the
-# reason's "have not run" no longer describes the R runners. PENDING_REFERENCE and
-# PENDING_REASON stay as the committed run declared them, because the band-rerun manifest
-# freezes that declaration and the record must match it. The next result-determining
-# regeneration of this study clears pending_reference and comparison.
+# The drtmle comparator ran in the separate study adaptive-iptw-pairing
+# (canonical_adaptive_iptw_pairing.py), not here. The record keeps pending_reference="drtmle"
+# and comparison="matching implementation" on purpose: with PAIRED_ELSEWHERE
+# (tests/studies/evidence/navigation.py) that is how the registry says this study's comparator
+# ran in another study, and the pending-comparators table built from it points the reader to the
+# pairing evidence. Clearing pending_reference would drop that pointer and the drtmle
+# failure_bound. Fix-7 part E keeps both.
 PENDING_REFERENCE = "drtmle"
 PENDING_REASON = (
-    "the drtmle pairing runs in the study adaptive-iptw-pairing (X21-plan.md 3.6): its R "
-    "runners draw_folds.R, run_study.R and print_fixtures.R are written with that study and "
-    "have not run, and the nuisance gate of the 1e-8 rule runs there before its declaration. "
-    "This gate study runs no R process. The declared reference sources in the manifest are the "
-    "pinned drtmle image and its runner, a placeholder until adaptive-iptw-pairing lands; that "
-    "change clears pending_reference and comparison"
+    "the drtmle comparison ran in the study adaptive-iptw-pairing (X21-plan.md 3.6), on its own "
+    "scenarios and seeds, with its R runner adaptive_iptw_pairing/run_study.R and the shared "
+    "study_harness.R (its folds are drawn in Python) and the nuisance gate of the 1e-8 rule; its "
+    "paired verdicts are published there. This gate study runs no R process, so its own paired "
+    "cells read 0/0"
 )
 SEED = 20262101
 RESAMPLING_SEED = 2026210101
@@ -85,15 +86,24 @@ TOL = 1e-8
 MAX_ITER = 100
 
 # ----------------------------------------------------------------------- design-test outcomes
-#: The replication counts the design test sets (items 1 and 4).  ``R_CAL`` is the smallest
-#: multiple of 200 at which a perfectly calibrated cell passes with probability at least 0.90.
-R_CAL = 2_000
-R_BIAS = 400
-R_LADDER = 1_000
+#: The replication counts the design test sets (items 1 and 4), sized family-wise (Fix-7
+#: part E).  ``R_BIAS`` and ``R_LADDER`` are the smallest counts (``R_BIAS`` on the study's 400
+#: step, ``R_LADDER`` on its 200 step) at
+#: which the declared bias family (the gated bias rows, the ``root_n_points`` rungs, the
+#: targeted necessity rows, their displacements and the ladder slope) passes together with
+#: probability 0.95.  ``R_CAL`` is the smallest multiple of 400 at which the 31 calibration
+#: cells pass together with probability 0.95 at target and each cell passes with probability
+#: 0.90 given its committed 2,000-draw pilot reading, which the run keeps as its prefix.
+#: The registered draws are read again inside the larger run (a second look); that at most
+#: about doubles a cell's per-look false-pass rate of 0.005, to about 0.01.
+R_CAL = 4_400
+R_BIAS = 1_200
+R_LADDER = 1_400
 R_VL = 1_200
 #: The scenes whose readers need more than ``R_BIAS`` (items 1 and 4).  The design test
-#: computes each from the pass probabilities of the rows the scene hosts.
-R_RAISED: dict[str, int] = {"p_rate": 600, "rm": 800}
+#: computes each from the pass probabilities of the rows the scene hosts; at the family-wise
+#: ``R_BIAS`` no scene needs more.
+R_RAISED: dict[str, int] = {}
 
 #: The declared sample sizes.  A clustered size is the number of clusters.
 N_PD = 2_000
@@ -997,10 +1007,12 @@ RED_READING: dict[str, str] = {
 }
 
 #: The red rows a correct estimator is expected to show by chance, from the design pass
-#: probabilities (the design test computes both numbers).  A run with about this many reds,
-#: read by :data:`RED_READING`, is the expected outcome and no defect.
-EXPECTED_CHANCE_REDS: dict[str, float] = {"calibration": 2.0, "bias_ladder_necessity": 1.5}
-EXPECTED_CHANCE_REDS_TOTAL = 3.4
+#: probabilities at target (the design test computes both numbers, to two decimals).  A run with
+#: about this many reds, read by :data:`RED_READING`, is the expected outcome and no defect.
+#: Given the committed 2,000-draw pilot readings, which the run keeps as its prefix, the
+#: calibration cells expect about 0.26 reds by the plug-in clause of the design test.
+EXPECTED_CHANCE_REDS: dict[str, float] = {"calibration": 0.0, "bias_ladder_necessity": 0.04}
+EXPECTED_CHANCE_REDS_TOTAL = 0.04
 
 
 def property_cells() -> dict[str, tuple[str, ...]]:
@@ -1029,7 +1041,7 @@ STUDY = StudyRecord(
     slug="adaptive-iptw",
     artifacts=ROOT / "tests" / "canonical" / "adaptive_iptw",
     document="docs/technical-reference/method-evidence/adaptive-iptw.md",
-    anchor="adaptive-iptw",
+    anchor="adaptive-propensity-iptw",
     scenarios={PRIMARY_SCENARIO: PRIMARY_KEYS},
     replicates=PRIMARY_REPLICATES,
     n=PRIMARY_N,
@@ -1106,7 +1118,7 @@ CONFIGURATION = {
     "raised_replicates": dict(R_RAISED),
     "red_reading": dict(RED_READING),
     "expected_chance_reds": {**EXPECTED_CHANCE_REDS, "total": EXPECTED_CHANCE_REDS_TOTAL},
-    "reference": "none yet; the drtmle 538a3a2 pairing runs in adaptive-iptw-pairing",
+    "reference": "none in this study; the drtmle 538a3a2 pairing ran in adaptive-iptw-pairing",
 }
 
 

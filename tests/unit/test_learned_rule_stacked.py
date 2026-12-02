@@ -54,7 +54,6 @@ import pytest
 from cleverly import SplitPlan, load
 from cleverly.estimators import TMLE
 from cleverly.estimators.serialize import dumps, loads
-from cleverly.exceptions import CapabilityError, RefusalReason
 from cleverly.inference import influence_variance
 from cleverly.interventions import LearnedRule
 from cleverly.interventions.learned import LearnedRuleSplit, fold_rules
@@ -464,15 +463,16 @@ class TestTheRecordAndTheSurfaces:
         clustered = _unequal(False)
         assert "unequal_clusters" in clustered.config.support_key.qualifiers
 
-    def test_the_omitted_variable_bound_refuses_as_a_gap(self) -> None:
+    def test_the_omitted_variable_bound_runs(self) -> None:
+        """X11 (n2): the bound reads the mass-weighted combined representer.
+
+        ``tests/unit/test_learned_rule_bound_settings.py`` (W2) checks the representer.
+        """
         result = support.fit(cv_evaluation=False)
-        with pytest.raises(CapabilityError) as caught:
-            omitted_variable_bounds(result, NAME, cf_y=0.05, cf_d=0.05)
-        assert caught.value.refusal.reason is RefusalReason.IMPLEMENTATION_GAP
-        message = str(caught.value)
-        assert "X11 (n2)" in message and "W_v / W" in message
-        # The remedy, the fold-evaluated report, runs the bound.
-        assert omitted_variable_bounds(support.fit(), NAME, cf_y=0.05, cf_d=0.05) is not None
+        assert result.sensitivity.capability("omitted_confounding").available
+        bound = omitted_variable_bounds(result, NAME, cf_y=0.05, cf_d=0.05)
+        assert bound.lower < bound.psi < bound.upper
+        assert bound.features == ("learned_rule", "stacked_report")
 
 
 class TestThePersistenceAndTheCompositions:

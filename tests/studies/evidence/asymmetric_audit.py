@@ -115,7 +115,7 @@ from scipy import stats
 from scipy.special import expit, logit
 
 from tests.studies.evidence import interval_audit
-from tests.studies.evidence.manifest import read_rows
+from tests.studies.evidence.manifest import read_rows, row_file_exists
 from tests.studies.evidence.registry import ROOT, StudyRecord, registered
 
 #: The screen, one row per registered study.
@@ -187,6 +187,7 @@ CURRENT: dict[str, str] = {
     "policy-point-mtp": "regenerated under the shipped intervals (Fix-9)",
     "dose-response-npcausal": "regenerated under the shipped intervals (Fix-9)",
     "canonical-stratified-incremental-msm": "regenerated under the shipped intervals (Fix-9)",
+    "stochastic-categorical-ltmle": "regenerated under the shipped intervals (Fix-7 part A)",
     "mtp-density-tails": "its rows were written under the shipped intervals (Fix-9)",
     # First run after the intervals shipped (X101 declared run at 927379cf).
     "refuter-calibration-continuous-survival": "run under the shipped intervals (X101 "
@@ -194,6 +195,27 @@ CURRENT: dict[str, str] = {
     "refuter-sampled": "run under the shipped intervals (X106 H declared run)",
     "learned-rule-contrast-comparators": "run under the shipped intervals (X123 (d) declared "
     "run at 2dd46004)",
+    "parametric-gformula": "regenerated under the shipped intervals (rule-cell declared run at "
+    "b778e4dd)",
+    "point-mtp-tuning": "run under the shipped intervals (X75 S2 declared run at 5d2b0b2)",
+    "learner-assessment-point": "run under the shipped intervals (X130 Part A declared run at "
+    "27b00fcb)",
+    "mtp-tuning-extensions": "run under the shipped intervals (X75 S1 declared run at 7f21017)",
+    "mediation-static": "run under the shipped intervals (X5 PR 1 declared run)",
+    "learned-rule-ovb-limits": "run under the shipped intervals (X11 (n2) declared run at "
+    "80da1a41)",
+    "replicate-weight-tmle": "run under the shipped intervals (X2 S1 declared run at 9e1de8e9)",
+    # Regenerated in full at 0.2.9 with the sanity phase at 1,000 replications (Fix-7 part D).
+    "refuter-calibration-longitudinal": "regenerated under the shipped intervals (Fix-7 part D)",
+    "refuter-calibration-point": "regenerated under the shipped intervals (Fix-7 part D)",
+    # X7: every row reads the package interval (``reported_inference``), and each run's commit
+    # already shipped MOVER and the skew-widened t.
+    "two-phase-tmle": "run under the shipped intervals (X7 S1 declared run at 40dab1b5)",
+    "two-phase-tmle-small": "run under the shipped intervals (X7 S1 declared run at 0fba614d)",
+    "case-control-known-prevalence": "run under the shipped intervals (X7 S2 declared run at "
+    "cf4e6f22)",
+    "case-control-known-prevalence-small": "run under the shipped intervals (X7 S2 declared run "
+    "at 914d8b49)",
 }
 
 #: Why a study holds no verdict the shipped intervals move, for each study whose screen row
@@ -217,6 +239,7 @@ BOUND_END_STUDIES = frozenset(
         "omitted-variable-bound-se",
         "omitted-variable-bound-plugin-se",
         "marginal-bound-limit-coverage",
+        "learned-rule-ovb-limits",
     }
 )
 
@@ -367,7 +390,7 @@ def mover_interval(
 
 def _groups(record: StudyRecord, property_rows: pd.DataFrame | None) -> Iterator[Group]:
     path = record.artifacts / "replicates.parquet"
-    if path.exists():
+    if row_file_exists(path):
         rows = read_rows(path)
         rows = rows.loc[rows["implementation"] == record.implementation]
         for (scenario, estimand), group in rows.groupby(["scenario", "estimand"], sort=True):
@@ -519,7 +542,7 @@ class _Study:
 
 def _load(record: StudyRecord) -> _Study:
     path = record.artifacts / "property-replicates.parquet"
-    committed = read_rows(path) if path.exists() else None
+    committed = read_rows(path) if row_file_exists(path) else None
     groups = list(_groups(record, committed))
     if interval_audit._stopping_rule_study(record):
         groups = [

@@ -89,9 +89,10 @@ import numpy as np
 
 from .._typing import BoolArray, FloatArray, IntArray, Learner
 from .._warnings import warn as _warn
-from ..estimators._nuisance import cross_fit_predictions
+from ..estimators._nuisance import ConstantFit, cross_fit_predictions
 from ..exceptions import ConvergenceWarning, Refusal, RefusalReason
 from ..fluctuation._score import relative_score
+from ..learners._keeping import file_constant, held_out, kept_as
 from ..learners.crossfit import Folds
 from ._fit_cache import frozen
 from .data import LongitudinalData, RegimenMasks
@@ -838,24 +839,29 @@ def fit_continuation(
         target = np.where(positive, pseudo[:, :, cause] / np.where(positive, remaining, 1.0), 0.0)
         weight = np.where(positive, weights[:, None] * remaining, 0.0)
         fitted = positive & (weight > 0.0)
-        if not np.any(target[fitted] > 0.0):
-            fraction = np.zeros((n, n_later, slots.n_slots))
-        elif np.all(target[fitted] >= 1.0):
-            fraction = np.ones((n, n_later, slots.n_slots))
+        label = (data.cause_labels or (None,))[cause]
+        if not np.any(target[fitted] > 0.0) or np.all(target[fitted] >= 1.0):
+            # Every fitted row holds 0, or every one holds 1: the regression is that value,
+            # fits no learner, and keeps the constant under each fold label in its place.
+            value = 0.0 if not np.any(target[fitted] > 0.0) else 1.0
+            with kept_as(cause=label):
+                file_constant(ConstantFit(value), stacked_folds)
+            fraction = np.full((n, n_later, slots.n_slots), value)
         else:
-            predictions, _ = cross_fit_predictions(
-                learner,
-                design,
-                target.T.reshape(-1),
-                weight.T.reshape(-1),
-                stacked_folds,
-                task="regression",
-                predict_designs=predict,
-                fit_mask=fitted.T.reshape(-1),
-                groups=groups,
-                clip=(0.0, 1.0),
-                n_jobs=n_jobs,
-            )
+            with kept_as(cause=label):
+                predictions, _ = cross_fit_predictions(
+                    learner,
+                    design,
+                    target.T.reshape(-1),
+                    weight.T.reshape(-1),
+                    stacked_folds,
+                    task="regression",
+                    predict_designs=predict,
+                    fit_mask=fitted.T.reshape(-1),
+                    groups=groups,
+                    clip=(0.0, 1.0),
+                    n_jobs=n_jobs,
+                )
             fraction = np.stack(
                 [
                     np.asarray(predictions[f"slot_{u}"], dtype=float).reshape(n_later, n).T
@@ -1236,21 +1242,22 @@ def fold_hazards(
     """
     single = Folds.single(data.n)
     per_fold = []
-    for _, test in folds:
+    for fold, (_, test) in enumerate(folds):
         train = np.ones(data.n, dtype=bool)
         train[test] = False
-        per_fold.append(
-            fit_hazards(
-                data,
-                levels,
-                learner=learner,
-                folds=single,
-                n_jobs=n_jobs,
-                slots=slots,
-                fit_rows=train,
-                current_levels=current_levels,
+        with held_out(fold, folds):
+            per_fold.append(
+                fit_hazards(
+                    data,
+                    levels,
+                    learner=learner,
+                    folds=single,
+                    n_jobs=n_jobs,
+                    slots=slots,
+                    fit_rows=train,
+                    current_levels=current_levels,
+                )
             )
-        )
     hazards = np.array(per_fold[0].hazards, copy=True)
     stitched_slots = {label: np.array(v, copy=True) for label, v in per_fold[0].slots.items()}
     observed = None if per_fold[0].observed is None else np.array(per_fold[0].observed, copy=True)
@@ -1438,11 +1445,13 @@ def target_time_varying(
             train: BoolArray | None = None,
             split: Folds = folds,
             masks: RegimenMasks = masks,
+            label: str = plan.label,
         ) -> FloatArray:
             rows = masks.at_risk(k + 1) if train is None else masks.at_risk(k + 1) & train
-            return fit_continuation(
-                data, node, pseudo, rows, learner=pseudo_learner, folds=split, n_jobs=n_jobs
-            )
+            with kept_as(nuisance="continuation", role="pseudo_learner", regimen=label, node=k):
+                return fit_continuation(
+                    data, node, pseudo, rows, learner=pseudo_learner, folds=split, n_jobs=n_jobs
+                )
 
         if single:
             source: ContinuationSource = fitted
@@ -1594,21 +1603,22 @@ def _stitched_continuations(
             stitched[k][test] = nu[test]
             return nu
 
-        backward_pass(
-            data,
-            plan,
-            per_fold[fold],
-            weight,
-            in_fold,
-            horizons=horizons,
-            alpha=alpha,
-            tol=1.0,
-            step_size=1.0,
-            walk=False,
-            warn=False,
-            node_bounds=node_bounds,
-            slots=slots,
-        )
+        with held_out(fold, folds):
+            backward_pass(
+                data,
+                plan,
+                per_fold[fold],
+                weight,
+                in_fold,
+                horizons=horizons,
+                alpha=alpha,
+                tol=1.0,
+                step_size=1.0,
+                walk=False,
+                warn=False,
+                node_bounds=node_bounds,
+                slots=slots,
+            )
     return stitched
 
 

@@ -77,6 +77,7 @@ from ..interventions.base import (
     natural_course_in_regimes,
     refuse_regime_densities,
 )
+from ..interventions.fitted import FITTED_ONE_FOLD, FittedPolicy, fit_policy
 from ..interventions.incremental import Incremental
 from ..interventions.policy import (
     POLICY_TYPES,
@@ -102,11 +103,16 @@ from ..interventions.tuning import (
     DoseQuantile,
     FittedTuner,
     SupportBoundary,
+    TuningRecord,
+    atom_moves,
     fit_tuner,
     refuse_outcome_tuners,
-    tuned_cap_at_atoms,
     tuner_influence,
+    tuning_record,
+    warn_tuning_edges,
 )
+from ..learners._keeping import held_out, inside_learner, kept_as
+from ..learners._keeping import in_sample as every_row
 from ..learners.crossfit import Folds
 from ._fit_cache import cached
 
@@ -529,7 +535,9 @@ class DynamicRegimen:
         levels = tuple(data.treatment_levels[time - 1])
         name = data.treatment_names[time - 1]
         try:
-            returned = node.density_fn(frame)
+            # A policy's own fits are part of the intervention: they keep nothing.
+            with inside_learner():
+                returned = node.density_fn(frame)
         except Exception as error:
             raise DataError(
                 f"{label} raised {type(error).__name__}: {error}. It is handed "
@@ -559,7 +567,9 @@ class DynamicRegimen:
         """One rule, called on its node's history frame and checked before it is used."""
         names = data.history_names(time)
         try:
-            returned = rule(data.history_frame(time))
+            # A rule's own fits are part of the intervention: they keep nothing.
+            with inside_learner():
+                returned = rule(data.history_frame(time))
         except Exception as error:
             raise DataError(
                 f"the rule at time {time} of regimen {self.label!r} raised "
@@ -1337,6 +1347,15 @@ class NodeTuning:
         ``(branch, probability)`` of each branch of the node's policy in which this map
         sets the dose.  The curve carries one derivative term per slot, weighted by the
         branch probability.  ``((0, 1.0),)`` at a deterministic node.
+    atoms : tuple of float
+        The declared atoms of the tuned dose, which leave the continuous kernel.
+    moves : tuple of tuple of float
+        ``(a_k, b_k)``: each atom the map moves onto the declared atom :math:`b_k`
+        (:func:`~cleverly.interventions.tuning.atom_moves`), with its own derivative term
+        and its two probes.
+    records : tuple of TuningRecord
+        The diagnostic record of the map at :math:`\\theta_n`, or of each fold's map for a
+        fold-average target (:func:`~cleverly.interventions.tuning.tuning_record`).
     """
 
     time: int
@@ -1351,14 +1370,17 @@ class NodeTuning:
     at_risk: BoolArray
     component: str | None = None
     slots: tuple[tuple[int, float], ...] = ((0, 1.0),)
+    atoms: tuple[float, ...] = ()
+    moves: tuple[tuple[float, float], ...] = ()
+    records: tuple[TuningRecord, ...] = ()
 
 
 #: What a fold-average plan appends to its regimen's label in every reported name.
 FOLD_AVERAGE_SUFFIX = ", fold average"
 
 
-def declares_tuned(regimens: Sequence[RegimenSpec]) -> bool:
-    """Whether any regimen holds a map whose cap is a tuner.
+def declares_data_dependent(regimens: Sequence[RegimenSpec]) -> bool:
+    """Whether any regimen holds a node that depends on the sample.
 
     Parameters
     ----------
@@ -1369,18 +1391,44 @@ def declares_tuned(regimens: Sequence[RegimenSpec]) -> bool:
     -------
     bool
         ``True`` when some node is a tuned :class:`~cleverly.interventions.Shift` or
-        :class:`~cleverly.interventions.Scale`, or a
-        :class:`~cleverly.interventions.JointPolicy` with a tuned component.
+        :class:`~cleverly.interventions.Scale`, a
+        :class:`~cleverly.interventions.JointPolicy` with a tuned component, or a
+        :class:`~cleverly.interventions.FittedPolicy` (X75 part (e)).
     """
-    return any(_tuned(regimen) for regimen in regimens)
+    return any(_data_dependent(regimen) for regimen in regimens)
 
 
-def _tuned(regimen: RegimenSpec) -> bool:
-    return isinstance(regimen, DynamicRegimen) and any(tuned_maps(node) for node in regimen.plan)
+def declares_fold_average(regimens: Sequence[RegimenSpec]) -> bool:
+    """Whether any regimen's tuned maps declare ``target="fold_average"``.
+
+    Parameters
+    ----------
+    regimens : sequence of Regimen or DynamicRegimen
+        The resolved regimens.
+
+    Returns
+    -------
+    bool
+        ``True`` when some regimen is a fold-average parameter.
+    """
+    return any(
+        isinstance(regimen, DynamicRegimen) and _regimen_target(regimen) == "fold_average"
+        for regimen in regimens
+    )
+
+
+def _data_dependent(regimen: RegimenSpec) -> bool:
+    return isinstance(regimen, DynamicRegimen) and any(
+        tuned_maps(node) or isinstance(node, FittedPolicy) for node in regimen.plan
+    )
 
 
 def _regimen_target(regimen: DynamicRegimen) -> str | None:
+    # A fitted node has the fold-average target (X75 part (e)), so a regimen that mixes it
+    # with a population-target tuned node declares two targets.
     targets = {str(tuned.target) for node in regimen.plan for _, tuned, _ in tuned_maps(node)}
+    if any(isinstance(node, FittedPolicy) for node in regimen.plan):
+        targets.add("fold_average")
     if len(targets) > 1:
         raise CapabilityError(
             f"regimen {regimen.label!r} declares the targets {sorted(targets)} on its tuned "
@@ -1426,13 +1474,13 @@ def resolve_tuned_plans(
     ------
     CapabilityError
         R-e3 for a tuner that reads an outcome column, R-e4 for the fold-average target on
-        one fold, a tuned cap at a node that does not hold one dose or a dose component, a
-        tuned cap at a dose with declared atoms, and the joint compositions of
+        one fold, a tuned cap at a node that does not hold one dose or a dose component, and
+        the joint compositions of
         :func:`~cleverly.interventions.policy.tuned_components`.
     """
     plans = []
     for regimen in regimens:
-        if not _tuned(regimen):
+        if not _data_dependent(regimen):
             plans.append(_resolve_plan(regimen, data, collapse=True))
             continue
         assert isinstance(regimen, DynamicRegimen)
@@ -1476,7 +1524,7 @@ def plan_tuned_fits(
 
     count = Count()
     for regimen in regimens:
-        if not _tuned(regimen):
+        if not _data_dependent(regimen):
             continue
         assert isinstance(regimen, DynamicRegimen)
         target = _regimen_target(regimen)
@@ -1493,7 +1541,10 @@ def plan_tuned_fits(
             _outcome_columns(data),
         )
         if target == "fold_average" and folds.is_single:
-            raise CapabilityError(FOLD_AVERAGE_ONE_FOLD, reason=RefusalReason.INVALID_DECLARATION)
+            raise CapabilityError(
+                FOLD_AVERAGE_ONE_FOLD if tuned_nodes else FITTED_ONE_FOLD,
+                reason=RefusalReason.INVALID_DECLARATION,
+            )
         for time, node, component, tuned in tuned_nodes:
             cap = tuned.cap
             if not (isinstance(cap, SupportBoundary) and not cap.finite_dimensional):
@@ -1548,7 +1599,10 @@ def _resolve_tuned_plan(regimen: DynamicRegimen, data: LongitudinalData, folds: 
         _outcome_columns(data),
     )
     if target == "fold_average" and folds.is_single:
-        raise CapabilityError(FOLD_AVERAGE_ONE_FOLD, reason=RefusalReason.INVALID_DECLARATION)
+        raise CapabilityError(
+            FOLD_AVERAGE_ONE_FOLD if tuned_nodes else FITTED_ONE_FOLD,
+            reason=RefusalReason.INVALID_DECLARATION,
+        )
     sources = {
         (time, component): _tuner_source(regimen, data, time, node, component)
         for time, node, component, _, _ in tuned_nodes
@@ -1563,17 +1617,38 @@ def _resolve_tuned_plan(regimen: DynamicRegimen, data: LongitudinalData, folds: 
         tuner = cast(DoseQuantile | SupportBoundary, tuned.cap)
         doses, frame = sources[time, component]
         reachable = data.uncensored_through(time - 1) & data.event_free_through(time - 1)
-
-        fitted = _guarded(
-            regimen, time, frame, partial(fit_tuner, tuner, doses, frame, reachable, weights)
-        )
+        # Under ``keep_learners=True`` the tuner of every row is kept under the label
+        # ``"all"`` and each outer fold's under its fold.
+        key = {"regimen": regimen.label, "node": time, "component": component}
+        with kept_as(**key), every_row():
+            fitted = _guarded(
+                regimen, time, frame, partial(fit_tuner, tuner, doses, frame, reachable, weights)
+            )
+        atoms = _tuned_atoms(data, time, component)
+        moves = atom_moves(tuned, atoms)
+        record = partial(tuning_record, policy=regimen.label, component=component, node=time)
         fold_fits: list[FittedTuner] = []
+        records: list[TuningRecord] = []
         if not folds.is_single:
             for k, (train, _) in enumerate(folds):
                 rows = np.zeros(data.n, dtype=bool)
                 rows[train] = True
-                fold_fit = fit_tuner(tuner, doses, frame, reachable & rows, weights)
+                with kept_as(**key), held_out(k, folds):
+                    fold_fit = fit_tuner(tuner, doses, frame, reachable & rows, weights)
                 fold_fits.append(fold_fit)
+                if target == "fold_average":
+                    records.append(
+                        record(
+                            fold_fit,
+                            doses,
+                            frame,
+                            reachable & rows,
+                            weights,
+                            atoms,
+                            moves,
+                            fold=k + 1,
+                        )
+                    )
                 by_fold[k][time] = with_resolved_component(
                     by_fold[k].get(time, node),
                     component,
@@ -1583,11 +1658,10 @@ def _resolve_tuned_plan(regimen: DynamicRegimen, data: LongitudinalData, folds: 
         in_sample[time] = with_resolved_component(
             in_sample.get(time, node), component, tuned, resolve_tuned_policy(tuned, fitted)
         )
-        influence = (
-            tuner_influence(fitted, doses, frame, reachable, weights)
-            if target == "population"
-            else None
-        )
+        influence = None
+        if target == "population":
+            influence = tuner_influence(fitted, doses, frame, reachable, weights, atoms)
+            records.append(record(fitted, doses, frame, reachable, weights, atoms, moves))
         boundary, edge, gradient, slope = tuned_cap_parts(tuned, fitted, frame(), data.n)
         tunings.append(
             NodeTuning(
@@ -1603,8 +1677,24 @@ def _resolve_tuned_plan(regimen: DynamicRegimen, data: LongitudinalData, folds: 
                 at_risk=reachable,
                 component=component,
                 slots=slots,
+                atoms=atoms,
+                moves=moves,
+                records=tuple(records),
             )
         )
+        warn_tuning_edges(records)
+    # X75 part (e): a fitted node's fit is called on each outer fold's training rows at
+    # risk at the node, and fold k's plan reads the policy it returns.
+    for time, node in enumerate(regimen.plan, start=1):
+        if not isinstance(node, FittedPolicy):
+            continue
+        reachable = data.uncensored_through(time - 1) & data.event_free_through(time - 1)
+        for k, (train, _) in enumerate(folds):
+            rows = np.zeros(data.n, dtype=bool)
+            rows[train] = True
+            by_fold[k][time] = cast(
+                RuleNode, fit_policy(node, _fitted_frame(data, time, reachable & rows), k + 1)
+            )
 
     def at(resolved: Mapping[int, RuleNode]) -> DynamicRegimen:
         plan = tuple(resolved.get(time, node) for time, node in enumerate(regimen.plan, start=1))
@@ -1620,6 +1710,68 @@ def _resolve_tuned_plan(regimen: DynamicRegimen, data: LongitudinalData, folds: 
             folds=None if folds.is_single else folds,
         )
     return _stitched_plan(regimen, fold_plans, folds, tuple(tunings))
+
+
+def _fitted_frame(data: LongitudinalData, time: int, rows: BoolArray) -> Any:
+    """What a fitted node's ``fit`` reads: the node's policy frame, its dose and the outcome.
+
+    The dose is under the node's treatment column name, or under each component's name at a
+    mixed node, holding the analyst's labels at a categorical node.  An end-of-study outcome
+    is one column under its name; an outcome recorded per node is one column per node,
+    ``<name>_<t>``.
+    """
+    extra: dict[str, Any] = {}
+    name = data.treatment_names[time - 1]
+    if data.node_kind(time) == "mixed":
+        values = np.nan_to_num(data.node_values(time), nan=0.0)
+        for component, column in zip(data.node_components(time), values.T, strict=True):
+            extra[component.name] = component.labels(column)
+    elif data.is_continuous_node(time):
+        extra[name] = np.nan_to_num(data.treatment[:, time - 1], nan=0.0)
+    else:
+        codes = np.nan_to_num(data.treatment[:, time - 1], nan=0.0).astype(np.int64)
+        levels = np.empty(len(data.treatment_levels[time - 1]), dtype=object)
+        for index, level in enumerate(data.treatment_levels[time - 1]):
+            levels[index] = level
+        extra[name] = levels[codes]
+    outcome = np.asarray(data.outcome, dtype=float)
+    if outcome.ndim == 1:
+        extra[data.outcome_name] = outcome
+    else:
+        for column in range(outcome.shape[1]):
+            extra[f"{data.outcome_name}_{column + 1}"] = outcome[:, column]
+    return data.policy_frame(time, extra, rows=rows)
+
+
+def plan_fitted_nodes(regimens: Sequence[RegimenSpec], folds: Folds) -> int:
+    """The calls of every fitted node's ``fit`` :func:`resolve_tuned_plans` makes.
+
+    Parameters
+    ----------
+    regimens : sequence of Regimen or DynamicRegimen
+        The resolved regimens.
+    folds : Folds
+        The outer split.
+
+    Returns
+    -------
+    int
+        One call per fitted node and outer fold.
+    """
+    nodes = sum(
+        isinstance(node, FittedPolicy)
+        for regimen in regimens
+        if isinstance(regimen, DynamicRegimen)
+        for node in regimen.plan
+    )
+    return 0 if folds.is_single else nodes * folds.n_folds
+
+
+def _tuned_atoms(data: LongitudinalData, time: int, component: str | None) -> tuple[float, ...]:
+    """The declared atoms of a tuned dose: the node's, or its dose component's."""
+    if component is None:
+        return tuple(float(atom) for atom in data.node_atoms(time))
+    return tuple(float(atom) for atom in data.component_atoms(time).get(component, ()))
 
 
 def _tuner_source(
@@ -1647,11 +1799,6 @@ def _tuner_source(
                 "quantile of a dose's law, so it applies to a continuous component",
                 reason=RefusalReason.INVALID_DECLARATION,
             )
-        atoms = data.component_atoms(time).get(name, ())
-        if atoms:
-            raise CapabilityError.from_refusal(
-                tuned_cap_at_atoms(f"component {name!r} of {where}", atoms)
-            )
         natural = np.nan_to_num(data.node_values(time), nan=0.0)
         source = component_source(
             node,
@@ -1671,9 +1818,6 @@ def _tuner_source(
             "law, which has a density only at a dose",
             reason=RefusalReason.INVALID_DECLARATION,
         )
-    atoms = data.node_atoms(time)
-    if atoms:
-        raise CapabilityError.from_refusal(tuned_cap_at_atoms(where, atoms))
     doses = np.nan_to_num(data.node_codes(time), nan=0.0)
     return doses, lazy_frame(partial(data.policy_frame, time))
 

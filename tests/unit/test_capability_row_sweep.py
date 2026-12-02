@@ -27,6 +27,7 @@ from tests.unit._capability_sweep_support import (
     KINDS,
     MUTATIONS,
     SEAMS,
+    STUDY_TWINS,
     problems,
     ran,
     sweep,
@@ -71,6 +72,17 @@ def test_every_row_a_request_resolves_available_answers_it(
         assert replayability(result).refit_nuisances is KINDS[kind].refits
 
 
+@pytest.mark.parametrize(("kind", "twin"), list(STUDY_TWINS.items()))
+def test_a_study_kind_answers_the_rows_its_engine_twin_answers(kind: str, twin: str) -> None:
+    """X123: an option declared on the method object reaches the same result as the engine's."""
+    assert KINDS[kind].must_run == KINDS[twin].must_run
+    answered = {}
+    for name in (kind, twin):
+        result = KINDS[name].build()
+        answered[name] = ran(result, sweep_arguments(result, KINDS[name].arguments))
+    assert answered[kind] == answered[twin]
+
+
 def test_each_build_is_a_fresh_copy_of_one_fit() -> None:
     """The tests share each kind's fit, and never a report or a facade another one filled."""
     first, second = KINDS["ordinary"].build(), KINDS["ordinary"].build()
@@ -87,7 +99,7 @@ def test_each_build_is_a_fresh_copy_of_one_fit() -> None:
     [
         ("curve_projection", lambda result: [result.fit]),
         ("curve_ep", lambda result: [result.fit.nuisance_fit]),
-        ("variable_importance", lambda result: list(result.kept_fits.values())),
+        ("exposure_ranking", lambda result: list(result.kept_fits.values())),
     ],
 )
 def test_each_build_copies_the_fits_a_facade_reads(kind: str, inner: Any) -> None:

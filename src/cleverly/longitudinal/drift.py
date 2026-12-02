@@ -1308,11 +1308,17 @@ BOOTSTRAP_REFUSAL = _gap(
     "X62",
     "Fit with repeats=1 and n_bootstrap=0; the interval is the influence-curve one.",
 )
+#: Why a SurvivalDRTMLE fit reports no restricted mean. The study route keeps the condition
+#: with its own alternative (``cleverly.study``).
+RESTRICTED_MEAN_CONDITION = (
+    "SurvivalDRTMLE reports no restricted mean. Its drift correction regresses residuals on "
+    "scalar indices of the initial fits (Díaz 2019, Section 5), a pattern whose remainder has "
+    "not been audited for any new target."
+)
 RMST_REFUSAL = Refusal(
     RefusalReason.INFERENCE_GAP,
-    "A SurvivalDRTMLE result has no restricted mean survival time. It needs every node up to "
-    "the horizon targeted with its own drift equations, and only the requested horizons are.",
-    alternative="Fit LTMLE(survival_model='hazard', targeting='one_step') for the RMST.",
+    RESTRICTED_MEAN_CONDITION,
+    alternative="Fit LTMLE(restricted_horizons=(tau,)) for the restricted means.",
     roadmap="X62",
 )
 TRUNCATION_REFUSAL = _gap(
@@ -1517,7 +1523,10 @@ class SurvivalDRTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
     corrected influence curve of Theorem 2 of the source.  The module docstring of
     :mod:`cleverly.longitudinal.drift` states the algorithm and its departures.  The memory
     guard of :class:`LTMLE` does not check this fit: its memory is outside that guard's
-    calibration.
+    calibration.  A non-empty ``restricted_horizons=`` raises
+    :class:`~cleverly.exceptions.CapabilityError` at construction (roadmap X62): the drift
+    correction regresses residuals on scalar indices of the initial fits, and the remainder of
+    that pattern has not been audited for a restricted mean.
 
     Parameters
     ----------
@@ -1559,6 +1568,10 @@ class SurvivalDRTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
         A label for the run record.
     n_jobs : int, default=1
         Workers of the hazard learner.
+    keep_learners : bool, default=False
+        Keep each fold's fitted learner of every nuisance, in every draw, on the result as
+        ``result.fitted_learners`` (:class:`~cleverly.learners.kept.FittedLearners`).
+        Keeping changes no reported number.
     n_multiplier : int, default=10_000
         The multiplier draws of a band.  The fit builds no band (``simultaneous=True``
         raises), so this and the next two keywords change nothing.  They take the package's
@@ -1641,6 +1654,7 @@ class SurvivalDRTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
         random_state: int | None = None,
         run_id: str | None = None,
         n_jobs: int = 1,
+        keep_learners: bool = False,
         survival_model: str = "hazard",
         targeting: str = "iterative",
         simultaneous: bool = False,
@@ -1687,6 +1701,15 @@ class SurvivalDRTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
         self.evaluation = evaluation
         self.randomized = randomized
         self._pending: dict[tuple[str, int], DriftRecord] | None = None
+        if tuple(refused.pop("restricted_horizons", ())):
+            raise CapabilityError.from_refusal(RMST_REFUSAL)
+        if refused.pop("max_memory_bytes", None) is not None:
+            # Its memory is its own, outside the guard's calibration, and it fits static arms
+            # only, so the hazard path limit never runs: the budget would be read by nothing.
+            from ..exceptions import MethodConfigurationError
+            from ..methods import memory_budget_refusal
+
+            raise MethodConfigurationError.from_refusal(memory_budget_refusal("SurvivalDRTMLE"))
         super().__init__(
             regimens,
             reference=reference,
@@ -1713,6 +1736,7 @@ class SurvivalDRTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
             random_state=random_state,
             run_id=run_id,
             n_jobs=n_jobs,
+            keep_learners=keep_learners,
             n_bootstrap=n_bootstrap,
             bootstrap_resampling=bootstrap_resampling,
             bootstrap_interval=bootstrap_interval,

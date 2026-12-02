@@ -7,8 +7,7 @@ and 30 and 39, and reads the floor by the rule declared before the run. On the s
 compares the shipped reference (A) with Wang et al.'s inflated variance (B) and the
 delete-one-cluster jackknife (C).
 
-**Status of this page.** The study is registered, and its run has completed. No other
-implementation computes this interval at these counts, so the study has no comparator. The
+No other implementation computes this interval at these counts, so the study has no comparator. The
 publication policy is `reporting`. Every count passes, so the family's floor is 4.
 
 Every property cell reads one contrast, `ate_regimen[always vs never]`, on two binary treatment
@@ -396,8 +395,9 @@ route is `lowered` and the floor is 4. The pilot predicted reds at 7 and 8 clust
 The floor certifies `ate_regimen[always vs never]`, the one contrast the cells read. The arm means
 were measured only on this study's primary at 10 clusters and on the committed
 `few-cluster-cross-fitted-ltmle` primary at 20. The contrast of the dynamic regimen against never
-was measured on no property cell. So every estimate other than always against never keeps the
-floor of 20 and takes `few_cluster_estimand_plugin` below it. The primary passes every estimand at
+was measured on no property cell. So the always and never means read their arm-mean floor of 9
+([`few-cluster-arm-means-cross-fitted-ltmle`](few-cluster-arm-means-cross-fitted-ltmle.md)), and
+every other estimate reads 40 and takes `unmeasured_estimand_plugin` below it (X54 (l)). The primary passes every estimand at
 10 clusters, with the lowest coverage 0.926 for `ey_regimen[always]`. This rule was added after the
 run, as the correction of an omission in the declaration, and it moves no gate, threshold,
 replication count or verdict.

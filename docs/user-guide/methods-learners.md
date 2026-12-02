@@ -2,8 +2,31 @@
 
 ## Method presets
 
-`"tmle"` is the ordinary default. `CollaborativeTMLEMethod` and `DRTMLEMethod` select compatible
-estimator variants; they do not change the causal question.
+`"tmle"` is the ordinary default. Every other method object selects an estimator for the same
+question; none changes the quantity you asked for.
+
+| method object | `method=` name | what it is for | where to read |
+| --- | --- | --- | --- |
+| `TMLEMethod` | `"tmle"` | the default: TMLE for one treatment, longitudinal TMLE over time, and the survival fits | this page |
+| `CollaborativeTMLEMethod` | `"collaborative_tmle"` | let the data choose which covariates the treatment model uses | this section |
+| `DRTMLEMethod` | `"drtmle"` | keep the interval valid when the outcome model or the treatment model, but not both, is wrong | this section |
+| `AdaptiveIPTWMethod` | `"adaptive_iptw"` | weight by the treatment model alone, adapted to the outcome, for one treatment | this section |
+| `AdaptiveTMLEMethod` | `"atmle"` | a trial pooled with outside rows | [a small trial with external data](trial-with-external-data.md) |
+| `EPMethod` | `"ep"` | a conditional effect curve without choosing a basis | [conditional effects](conditional-effects.md) |
+| `SDRMethod` | `"sdr"` | the sequentially doubly robust estimator over time | this section |
+| `IPSIMethod` | `"ipsi"` | an incremental change in the odds of treatment over time | this section |
+| `GComputationMethod` | `"gcomp"` | sequential g-computation over time, a reference estimator | [analyses over time](longitudinal.md) |
+| `IPWMethod` | `"ipw"` | sequential inverse probability weighting over time, a reference estimator | [analyses over time](longitudinal.md) |
+| `ParametricGFormulaMethod` | `"parametric_gformula"` | the parametric g-formula over time | [analyses over time](longitudinal.md) |
+
+The three reference estimators fit a longitudinal design or a time-to-event design on a grid of
+check times, and a point-treatment fit refuses them. Over time,
+`CollaborativeTMLEMethod` and `DRTMLEMethod` fit only an event outcome with one treatment at the
+start, in their survival forms
+([time-to-event outcomes](survival.md)). A fit on exact event times
+(`TimeToEvent(grid="continuous")`) takes `TMLEMethod` only. `effect.available_methods()` lists
+every method for your question, with the reason for each one that cannot fit. The
+[settings reference](settings.md) lists every option of each method object.
 
 ```python
 from sklearn.linear_model import LinearRegression, LogisticRegression
@@ -58,11 +81,14 @@ A standard error, an interval and a p-value need a known treatment mechanism: th
 point estimates and report no interval, with the status `estimated_mechanism_plugin` in most
 cases.
 [When an interval is reported](../technical-reference/adaptive-iptw.md#when-an-interval-is-reported)
-states the rule and the reason.
+states the rule and the reason. The [randomized pilot](../examples/randomized-pilot.ipynb) example
+fits it with recorded chances.
 
 A cross-fitted fit refits each estimated mechanism once for each ordered pair of folds, so
 `n_folds=10` adds 90 fits per estimated factor. With the default learner library, a fit takes 30 to
-120 seconds, so pass explicit learners or `cross_fit=False` when the cost matters.
+120 seconds, so pass explicit learners when the cost matters. Fitting in sample (`cross_fit=False`)
+is faster too, but with a flexible learner such as the default library its interval reads
+`experimental`.
 
 ```python
 from cleverly import AdaptiveIPTWMethod
@@ -104,13 +130,33 @@ difference, or a classifier that accepts row weights for a log ratio.
 [Conditional effects](conditional-effects.md#fit-the-effect-without-choosing-a-basis) shows the
 workflow.
 
-The collaborative fit above reports no confidence interval, no p-value, and no standard error. The
-`"greedy"` strategy is the default. `"ordered"`, `"discrete"`, `"lasso"` and `"learners"` refuse the
-same three accessors, and so does `"oat"` with a flexible learner. Each estimate keeps
-`plugin_std_error` and `plugin_interval` as a diagnostic. For an interval, use `TMLEMethod`,
-`strategy="derivative"`, or the outcome-adaptive strategy with two parametric models.
-[Collaborative TMLE](../technical-reference/collaborative-tmle.md) gives the reason for each
-strategy.
+`strategy=` chooses how collaborative TMLE builds and picks its candidate treatment models.
+
+| strategy | what it selects | cost |
+| --- | --- | --- |
+| `"greedy"` (default) | adds, at each step, the covariate whose treatment model best improves the corrected fit | one treatment model per covariate tried at each step |
+| `"ordered"` | adds covariates in a fixed order, set by `preorder=` or `ordering=` | one treatment model per step |
+| `"discrete"` | picks among adjustment sets you declare in `candidates=` | one treatment model per set |
+| `"lasso"` | walks a lasso penalty grid, `lambdas=` | one lasso fit per penalty |
+| `"learners"` | picks among treatment learners you declare, least to most flexible | one fit per learner |
+| `"derivative"` | selects nothing; adds one extra term per option to the correction step, along the lasso penalty | one TMLE |
+| `"oat"` | fits, for each option, a treatment model on that option's predicted outcome | one treatment model per option |
+
+The selecting strategies (`"greedy"`, `"ordered"`, `"discrete"`, `"lasso"` and `"learners"`)
+report no confidence interval, p-value or standard error, and each estimate keeps
+`plugin_std_error` and `plugin_interval` as a diagnostic. `"derivative"` reports the ordinary
+TMLE interval. `"oat"` reports none with flexible learners, and can report one when both models
+are the parametric `ParametricOutcome` and `ParametricMechanism`. The
+[inference status table](../technical-reference/inference.md) says which fit reports an interval and
+why, and [collaborative TMLE](../technical-reference/collaborative-tmle.md) gives the reason for
+each strategy.
+
+`DRTMLEMethod` takes `guard=` (which extra equations to solve), `reduction=`, `update_order=` and
+`randomized=`, with learners for its reduced regressions
+([doubly-robust inference](../technical-reference/dr-tmle/index.md)). `AdaptiveIPTWMethod` takes
+`form="targeted"` or `"one_step"` ([adaptive-propensity IPTW](../technical-reference/adaptive-iptw.md)).
+`AdaptiveTMLEMethod` takes `working_basis=`, `source_learner=` and `force_arm=`
+([a small trial with external data](trial-with-external-data.md)).
 
 `CollaborativeTMLEMethod` also fits a `TimeToEvent` design with a two-level treatment. For each
 arm and time point it builds the treatment and censoring models (which predict who is treated and
@@ -151,9 +197,15 @@ derivative of the clever covariate along the lasso penalty. The strategy selects
 reports the TMLE interval. Declare two penalties in `lambdas=`: the mechanism first, then its
 partner. Omit `lambdas=` to choose the mechanism penalty by cross-validation.
 
+The strategy fits both as L1-penalized logistic regressions, so a `treatment_learner` fits no
+treatment mechanism and the fit warns. Leave it out of the `ModelSpec`.
+
 ```python
+outcome_only = ModelSpec(outcome_learner=LinearRegression())
 derivative = effect.estimate(
-    method=CollaborativeTMLEMethod(models=parametric, strategy="derivative", lambdas=(0.02, 0.01)),
+    method=CollaborativeTMLEMethod(
+        models=outcome_only, strategy="derivative", lambdas=(0.02, 0.01)
+    ),
     random_state=3,
 )
 print(derivative.extra["ctmle"].summary())
@@ -168,7 +220,8 @@ lists the other two sources of the pair and the refusals.
 `strategy="lasso"` takes its penalties from `lambdas=`. To start the grid at a cross-validated
 penalty, fit `LogisticRegressionCV` with an L1 penalty on standardized covariates. Then convert its
 `C` with `lambda = 1 / (C n)`. Use the `saga` solver. The `liblinear` solver penalizes the
-intercept, and the lasso candidates do not.
+intercept, and the lasso candidates do not. Every candidate is a lasso fit, so this example reuses
+`outcome_only` and passes no `treatment_learner`.
 
 `l1_ratios=(1.0,)` selects the L1 penalty in scikit-learn 1.8 and later. `cleverly` requires
 scikit-learn 1.8 or later. Earlier releases ignore `l1_ratios` without `penalty="elasticnet"` and
@@ -192,7 +245,7 @@ search.fit(scaled, frame["A"])
 start = 1.0 / (search.C_ * len(frame))
 lambdas = start * np.geomspace(1.0, 0.01, 6)
 lasso = effect.estimate(
-    method=CollaborativeTMLEMethod(models=parametric, strategy="lasso", lambdas=lambdas),
+    method=CollaborativeTMLEMethod(models=outcome_only, strategy="lasso", lambdas=lambdas),
     random_state=3,
 )
 ```
@@ -245,20 +298,45 @@ result = effect.estimate(method=method)
 ```
 
 Keyword shortcuts such as `n_folds=`, `alpha=`, and `random_state=` normalize into these same
-groups. A method object makes the normalized configuration serializable and reviewable.
+groups. A method object makes the normalized configuration serializable and reviewable. The
+[settings reference](settings.md) lists every setting of each group with its keyword, its default
+and the fits that use it.
+
+The groups also hold settings that only some estimators read. `Inference` takes
+`bootstrap_interval=`, `variance=` and `cluster_variance=`, and `Runtime` takes
+`max_memory_bytes=`, the memory limit the fit checks before it fits anything. A fit with exact event
+times also reads `ModelSpec(hazard_library=..., censoring_library=...)`, the candidate models for
+each hazard, and `Targeting(norm=...)`, the size measure its update steps use. Each has a keyword
+shortcut of the same name. When the chosen estimator cannot use a setting, the call stops before
+fitting and says what is missing, instead of fitting without it.
+
+Two settings of the exact-time
+estimator stay off the method object: `restricted_horizons=`, which adds quantities to estimate
+rather than changing how they are estimated, and `tilt=`, a test control. A study refuses both.
+Declare restricted means on the plan comparison instead, as
+`RegimeMean(..., restricted_horizons=(tau,))` or `RegimeContrast(..., restricted_horizons=(tau,))`;
+the error names that call.
+[Engine settings on a method object](../technical-reference/scope-and-refusals.md#engine-settings-on-a-method-object)
+lists each refusal.
 
 This example fits a binary outcome, so its `Targeting` declares no `q_bounds`. Read [Two fold layers](#two-fold-layers) below before you copy the shape onto a continuous
 outcome, which needs its support declared there.
 
 ## Learner choices
 
-Every nuisance slot takes an sklearn-compatible estimator object. Strings such as `"glm"` and
-`"default"` are rejected so the configuration always identifies the actual model being fitted.
+Every nuisance slot takes an sklearn-compatible estimator object: any object with `fit`, `predict`
+(or `predict_proba` for a probability) and `get_params` and `set_params`, whether or not it comes
+from scikit-learn or derives from its `BaseEstimator`, screened (`screen_treatment=True`) or
+not. cleverly copies the model once per fold with `sklearn.base.clone`, which reads `get_params`. Strings such as `"glm"` and `"default"` are
+rejected so the configuration always identifies the actual model being fitted.
 
 When learners are omitted, cleverly constructs a task-appropriate `SuperLearner` over three
 concrete sklearn candidates: histogram gradient boosting, a random forest, and lasso (`LassoCV`
-for a mean regression or L1 logistic cross-validation for a probability). No optional model
-package is imported. Install XGBoost or LightGBM yourself and pass its estimator object when that
+for a mean regression or L1 logistic cross-validation for a probability). When the method
+estimates a continuous dose's density ratio with a classifier, that ensemble also gets two
+logistic regressions in the dose and its square, and its lasso keeps each person's rows in one
+fold ([nuisance learners](../technical-reference/nuisance-learners.md#the-default-learner)). No
+optional model package is imported. Install XGBoost or LightGBM yourself and pass its estimator object when that
 is the model you want.
 
 Construct an ensemble explicitly by passing model objects, optionally paired with report names:
@@ -294,100 +372,193 @@ R's `method.NNLS`, which fits weights without the sum-to-one limit and rescales 
 It carries no such guarantee and can put all its weight on a much worse candidate.
 
 Library size multiplies with both fold layers below, so it is the first thing to reach for when a
-fit is slower than expected.
+fit is slower than expected. The [choosing the prediction models](../examples/learner-choice.ipynb) example declares two
+small libraries, reads their weights and risks, and shows what screening the treatment model's
+columns can drop.
+
+`cleverly` ships no neural-network learner. To use one, bring your own: any estimator with
+scikit-learn's `fit` and `predict` (or `predict_proba`) methods works in any slot or inside a
+`SuperLearner` library, including one that wraps a PyTorch model. Give it a seed so the fit
+repeats, and fit with cross-fitting (the default: `cross_fit=True` on a point estimator, `n_folds`
+of 2 or more on `LTMLE`). An in-sample fit, which trains and predicts on the same rows, has no
+theory behind its interval when a learner as flexible as a network is in it
+([choosing and checking learners](#choosing-and-checking-learners)).
+
+With clusters (`id=`), the fit hands the cluster codes to each model whose `fit` accepts a
+`groups` argument, so the model's own tuning folds keep a cluster together. A model that tunes
+itself on folds of its own and cannot take the codes splits clusters in that tuning. Examples are
+`LassoCV`, `RidgeCV`, `LogisticRegressionCV`, a grid search, or a boosted model that stops early on
+a held-out part. The fit then warns with `UngroupedResamplingWarning` and names the model. The
+estimate and its interval keep grouped folds, but the model's tuning is less reliable. Fix a penalty
+yourself, or pass a `SuperLearner`, whose folds take the codes
+([nuisance learners](../technical-reference/nuisance-learners.md#what-a-learner-must-provide)).
 
 Outcome regressions need predictions on the outcome's mean scale. Binary treatment and censoring
 mechanisms need probability predictions. Continuous treatment policies use a conditional density
-model. `cleverly` validates learner task compatibility and sample-weight support.
+model. `cleverly` validates learner task compatibility and sample-weight support. A
+`SuperLearner` passed without `task=` takes the task of a classification slot, so in a
+treatment slot it fits class probabilities at any number of arms.
 
-## Count the model fits before a long run
+A two-phase cohort has two more slots, read by the point TMLE alone: `sampling_learner`, a
+classifier of who entered the measured subsample, and `phase_one_learner`, a regression on the
+columns recorded for everyone. Both fit without observation weights, and the outcome and
+treatment learners of a sampling design must accept them
+([two-phase and case-control samples](data-design.md#two-phase-and-case-control-samples)).
 
-Call `planned_fits` with the same arguments you would pass to `estimate`. It reads your data,
-folds, and learners and counts the models the fit would train, without training any of them.
+A [mediation fit](mediation.md) reads six slots: `outcome_learner`, `treatment_learner`,
+`intermediate_learner`, `mediated_treatment_learner`, `mediated_intermediate_learner` and
+`pseudo_learner`, which must accept a real-valued target. You pick and validate each of them,
+`pseudo_learner` included; that page says which checks the package runs on them.
+
+## Choosing and checking learners
+
+Three rules divide the work between you and the package. You bring the learners: any
+scikit-learn-compatible model fits any slot ([learner choices](#learner-choices)), and the default
+library is only a starting point. You own their validation: whether your learners fit your data
+well enough depends on your data, so no study the package ran can settle it. The package gives you
+the tools to check them, listed below.
+
+The package validates the method. Its simulation studies show that an estimator's interval covers
+the truth when the outcome and treatment models are good enough. So a `supported` label says the
+method passed its study for a fit set up like yours. It does not say that your learners are good
+enough ([support label](reading-output.md#read-the-support-label)). The learner changes the label
+only where the theory needs a property of the learner, such as a simple enough model when you fit
+and predict on the same rows, or where no theory covers the setup, such as fewer than 40 clusters
+([few clusters](../technical-reference/inference.md#few-clusters)).
+
+"Good enough" has a precise meaning. The interval assumes that the errors of the outcome model and
+the treatment model shrink fast enough that their product vanishes faster than one over the square
+root of the number of rows. A flexible learner can get there when the true shapes are smooth or
+simple enough for it and there are enough rows, and a main-terms regression gets there only when
+its straight-line terms are the true shape. No check on
+one data set proves the condition holds
+([what the checks do not establish](../technical-reference/nuisance-learners.md#what-the-checks-do-not-establish)).
+
+Cross-fitting is the default because it removes a second condition. A model fitted and scored on the
+same rows can memorize them, and the interval then needs the model to come from a simple enough
+family, which a forest or a boosted tree does not. With cross-fitting each row's prediction comes
+from models that never saw it. With `cross_fit=False` and a flexible learner the estimate reads
+`experimental`, its interval is still shown, and the reason says to cross-fit; a cross-fitted
+continuous outcome then needs `q_bounds`.
+
+Before you report, check your learners on your data with these tools:
+
+- `result.diagnostics.learners()` runs the learner checks: calibration, the overfit gap,
+  training-size drift, learner swaps and the subsample ladder
+  ([run the learner checks](#run-the-learner-checks)).
+- `result.diagnostics.nuisance_models()` shows each model's error (out of fold on a cross-fitted
+  fit, in sample otherwise), the calibration of the treatment model and the Super Learner's weights
+  ([read a calibration-slope finding](assessment.md#read-a-calibration-slope-finding)).
+- `result.diagnostics.refute(tests=("plasmode",))`, where the fit allows it
+  ([which fits](refutation.md#which-fits-take-a-generated-outcome)), simulates data that resample
+  your covariates, with a known effect, reruns your analysis on each draw and reports bias, the
+  standard-error ratio and coverage. Its simulated outcome follows a simple declared shape, so a
+  learner that fails on your real outcome can still pass it; a failure is the stronger signal
+  ([refutation](refutation.md#check-against-a-known-answer)).
+- `CoverageStudy` runs your analysis on a simulation you write, so you can make it as hard as your
+  data ([run a coverage study of your own setup](inference.md#run-a-coverage-study-of-your-own-setup)).
+- Refit with a second learner or library and see whether the estimate moves by more than its
+  standard error.
+
+Where the package's own studies found a learner failing on their laws, the technical reference
+says so beside the method, as information. It is not a rule the label applies to your fit.
+
+### Run the learner checks
+
+The learner checks are readings, not tests. A simulation study confirms that they compute what
+they claim, but the subsample ladder often rejects pipelines that work, so a rejection alone does
+not show that a learner fails
+([the study](../technical-reference/method-evidence/learner-assessment-point.md)).
+
+`result.diagnostics.learners()` reads your learners through their effect on the estimate. It
+runs on a point-treatment TMLE fit of a yes-or-no or categorical treatment, collaborative and
+DR-TMLE included. Other methods refuse it and name the TMLE fit to use instead, and a continuous
+dose refuses it until a later release.
 
 ```python
-plan = effect.planned_fits(random_state=3)
-print(plan.total_fits, plan.total_candidate_fits)
+from cleverly import ModelSpec, TMLEMethod
+
+tmle = effect.estimate(
+    method=TMLEMethod(
+        models=ModelSpec(
+            outcome_learner=LogisticRegression(max_iter=1000),
+            treatment_learner=LogisticRegression(max_iter=1000),
+        )
+    ),
+    random_state=3,
+)
+report = tmle.diagnostics.learners(checks=("calibration", "overfit_gap"), random_state=0)
+gap = report["overfit_gap"].values
+plan = tmle.diagnostics.learners(plan_only=True)  # counts the refits of the default checks
 ```
 
-```text
-20 360
-```
+`report.summary()` prints each check with what it measured, what it would show if the learners
+were not good enough, and what it cannot show. No check says that a learner is adequate. The
+checks refit the model, so their cost is counted in refits; `plan_only=True` returns that count
+without fitting.
 
-With the default learners, a binary-treatment ATE fits two models, one for the treatment and one
-for the outcome, on each of the 10 outer folds: 20 fits. Each of those fits is an ensemble of three
-candidates, and the ensemble trains every candidate once per inner fold and once more on all the
-rows it was given, so 3 × (5 + 1) = 18 candidate fits per model. That makes 360 candidate fits, of
-which 120 are random forests. `print(plan.summary())` lists the fits by model and by candidate.
-Lasso runs its own 5-fold search for a penalty inside each of its fits, and the summary shows those
-folds beside the count rather than adding them to it.
+| check | what it reads | refits | what it cannot show |
+| --- | --- | --- | --- |
+| `"calibration"` | whether each model's out-of-fold predictions are too extreme or too moderate (a calibration slope of 1) | none | a calibrated model can still be the wrong function of the covariates |
+| `"overfit_gap"` | the estimate and each model's error with in-sample instead of cross-fitted predictions, or the reverse | 1 | a small gap does not show the cross-fitted estimate is unbiased |
+| `"drift"` | how far the estimate moves when every model trains on a half or a quarter of its rows; a large move means the models are still learning at this sample size | 10 to 80, stopping once the move is measured to 0.05 standard errors, plus 1 when the fit set no `random_state` | a model that settles on the wrong answer does not drift |
+| `"swaps"` | how far the estimate moves when you swap in other learners, against its own spread across seeds | 3 per learner set, plus 3 | which learner is right |
+| `"subsample"` | whether the reported standard error matches the scatter of refits on random subsets of the rows, at 70% and at a small share | 120 per subset size | bias |
 
-`study.planned_fits(ATE(), random_state=3)` gives the same count straight from the study. Pass
-`random_state` when you can. The count then uses the exact folds the fit will use. Without it the
-count describes one random draw of the folds, and a count that depends on the folds can differ
-from the draw the fit makes.
+The first four run by default. `checks="all"` adds the expensive one, the subset ladder of the
+[refutation tests](refutation.md#run-the-default-checks). `alternatives=` chooses the swaps. A single learner replaces both nuisance learners, so it must
+suit both tasks (`GLM()` does); a mapping by role swaps each one, as in
+`alternatives={"forest": {"outcome": RandomForestRegressor(), "treatment": RandomForestClassifier()}}`.
+Without it the check swaps to the default library and to `GLM` where they differ from yours. A combined report (`result.assess()`) lists these checks but leaves them unrun until you
+call `learners()` with `checks=`. [Learners as nuisance models](../technical-reference/nuisance-learners.md)
+states what each check assumes and which checks have a flag rule.
 
-Some methods stop when a rule is met, so the count is the most they can fit. `plan.exact` is then
-`False`, `plan.min_fits` gives the fewest fits, and the printed plan says "at most". On the same
-data, `effect.planned_fits("drtmle", random_state=3)` counts at most 3170 fits and at least 230,
-because its alternating updates can stop before their limit of 50 rounds. Adaptive IPTW updates,
-bootstrap replicates, and folds where a regression target turns out constant give upper bounds for
-the same kind of reason. The `why` column of `plan.to_frame()` names the reason for each row.
+## Keep the fitted models
 
-If the fit would refuse your data or settings before training its first model, `planned_fits`
-raises the same error. To cut the count, use fewer outer folds, fewer inner folds, or a smaller
-library, as [Two fold layers](#two-fold-layers) describes.
-
-`variable_importance` fits one model set per candidate exposure. `variable_importance_plan`,
-called with the same arguments apart from `keep_fits`, counts those fits in the same way, with each
-row labelled by its candidate.
-
-## Use GLM for the sequential baselines
-
-`cleverly.learners.GLM` is an unpenalized maximum-likelihood fit with a canonical link. Its score
-and information are public, so `SequentialGComputation` and `SequentialIPW` stack them into an
-interval. See [Report the sequential baselines](longitudinal.md#report-the-sequential-baselines).
-
-| behavior | what `GLM` does |
-| --- | --- |
-| `family="binomial"` on a target with three or more labels | raises `ValueError`. Pass `family="multinomial"` or `"auto"` |
-| a design column that is constant, or a combination of other columns, on the fit rows | aliases the column. It gets no coefficient |
-| `alias_` | holds each aliased column as a combination of the active columns |
-| `outside_span(x)` | returns `True` for each row where an aliased column departs from that combination |
-
-A prediction through an aliased column assumes that the column has no effect. On a row that
-departs from the fit rows, the data cannot support that assumption. Sequential g-computation
-refuses such a fit with `DataError`, because no follower has that history.
-[Sequential g-computation and IPW](../technical-reference/sequential-baselines.md#refusals) lists
-this refusal for g-computation only.
+A cross-fitted fit trains a separate model for each fold and, by default, keeps only their
+predictions. Pass `keep_learners=True` to keep the models too. `result.fitted_learners` maps each
+fitted quantity, such as the treatment model (`"propensity"`) or the outcome model
+(`"outcome"`), to its models by fold: the model of fold `k` was trained without fold `k`'s
+rows, so it predicts them out of fold.
 
 ```python
 import numpy as np
+import pandas as pd
+from sklearn.linear_model import LogisticRegression
 
-from cleverly.learners import GLM
+from cleverly.estimators import TMLE
 
-x = np.array([[1.0, 1.0], [1.0, 0.0], [1.0, 1.0], [1.0, 0.0]])
-model = GLM().fit(x, np.array([0, 1, 1, 0]))
-print(model.active_)
-print(model.outside_span(np.array([[0.0, 1.0], [1.0, 1.0]])))
+rng = np.random.default_rng(0)
+w = rng.normal(size=400)
+a = rng.binomial(1, 1 / (1 + np.exp(-w)))
+y = rng.binomial(1, 1 / (1 + np.exp(-(w + a - 0.5))))
+small = pd.DataFrame({"W": w, "A": a, "Y": y})
+
+kept = (
+    TMLE(
+        outcome_learner=LogisticRegression(),
+        treatment_learner=LogisticRegression(),
+        n_folds=3,
+        random_state=0,
+        keep_learners=True,
+    )
+    .fit(small, outcome="Y", treatment="A")
+    .single()
+)
+
+treatment_models = kept.fitted_learners["propensity"]
+held_out = treatment_models.folds.assignment == 0
+print(treatment_models[0].predict_proba(small.loc[held_out, ["W"]].to_numpy())[:3, 1])
 ```
 
-The first column is constant on the fit rows, so the fit aliases it with the intercept. The row
-`[0.0, 1.0]` departs from that relation.
+A fit over time, such as `LTMLE` or `SDR`, keeps one model per time for each fitted quantity,
+and its backward regressions also per regimen and horizon. `select()` picks them out by those
+labels, as in `kept.fitted_learners.select(nuisance="treatment", node=2)`.
 
-## Use GLM for the parametric g-formula
-
-`ParametricGFormula` fits a `GLM` for every covariate, outcome and hazard model by default. The
-fit chooses the family of each model from its response: binomial for a binary column, multinomial
-for a categorical one and Gaussian for a normal one. A `GLM` with another family is refused.
-The forward draw of a Gaussian column needs the residual variance of the fit, so a Gaussian
-covariate accepts a `GLM` only. A data-adaptive learner for any other model gives the status
-`adaptive_baseline_plugin`. See
-[Simulate the parametric g-formula](longitudinal.md#simulate-the-parametric-g-formula).
-
-Choose `ParametricGFormula` over `SequentialGComputation` when the plan fixes a continuous dose,
-or when you need the forward-simulation form. Choose `SequentialGComputation` when you doubt a
-covariate law, because it models no covariate.
+Keeping the models changes no number the result reports. Each repeat of a repeated fit keeps
+its own, in `result.repeats[r].nuisance.fitted_learners` (`result.repeats[r].fitted_learners`
+over time); bootstrap replicates and later refits keep none. The [technical reference](../technical-reference/nuisance-learners.md#fitted-learners-on-the-result)
+lists every key and fold label, and the fits that refuse the option.
 
 ## Two fold layers
 
@@ -395,7 +566,8 @@ covariate law, because it models no covariate.
   fit that predicts it. Default 10.
 - `learner_folds` defines internal model-selection folds for learners such as a Super Learner.
   Default 5.
-- `repeats` repeats the outer split and reports the median of the draws. Default 1. The value must
+- `repeats` repeats the outer split and reports the median of the draws; a learned-rule value
+  reports their mean ([variations](../technical-reference/cv-tmle.md)). Default 1. The value must
   be at least 1, and a value above 1 requires `enabled=True`. A repeated point-treatment fit
   refuses a simultaneous band, because the band needs the joint influence curves of one draw. Pass
   `simultaneous=False` to a repeated point-treatment fit. A longitudinal fit accepts `repeats` and
@@ -423,7 +595,7 @@ in sample with `CrossFitting(enabled=False)`. Never read the interval off the sa
 
 Because the split reads no treatment, it cannot keep a rare arm in every training complement. The
 fit checks the realized draw instead, before the first learner. Each arm must appear in at least
-two independent units, which are rows for iid data and *clusters* under `id=`. Each training
+two independent units, which are rows for iid data and clusters when the design declares them (`cluster=`). Each training
 complement must hold every arm.
 
 A binary outcome needs both classes in every training complement, with one exception. For
@@ -452,7 +624,8 @@ candidate, before an estimator variant multiplies it again. The examples in this
 
 Keep all rows from one declared cluster in the same fold. A grouped draw does that by permuting the
 distinct cluster labels and cutting them into near-equal parts. Ordinary TMLE, DR-TMLE and
-longitudinal TMLE accept `id=` under cross-fitting. C-TMLE refuses `id=` at every setting, except `strategy="derivative"`
+longitudinal TMLE accept a declared cluster under cross-fitting (`cluster=` on the design; the
+engine classes spell it `id=`). C-TMLE refuses clusters at every setting, except `strategy="derivative"`
 ([collaborative TMLE](../technical-reference/collaborative-tmle.md)).
 Cross-fitting reduces empirical-process bias. It does not establish positivity, correct
 identification, or nuisance consistency.
@@ -462,6 +635,17 @@ ordering that no design role carries. A rolling-origin split nests its training 
 fold holds out each row, and `Folds` stores exactly one fold per row. The rolling-origin refusal
 would survive a time index; it asks for a different storage contract. The two stratified policies
 are refused for a third reason, which the fold and outcome-scale rules give.
+
+## Pool the correction or run it per fold
+
+By default the correction step runs once over the stacked held-out predictions of every fold
+(`targeting_scheme="pooled"`). `targeting_scheme="fold"` runs it inside each validation fold, so
+no fold's correction reads another fold's rows. `fold_evaluation=True` (keyword
+`cv_evaluation=True`) reports the fold-evaluated estimate: each fold's estimate on its own rows,
+averaged over the folds, with a variance computed the same way. A learned-rule value can be
+scored this way too ([learned treatment rules](estimands.md)). Both are point-treatment settings. Under
+`fold_evaluation=True` the risk ratio, odds ratio and MSM coefficients are refused;
+[variations](../technical-reference/cv-tmle.md) gives the estimators and their refusals.
 
 ## Reuse an outer split
 
@@ -522,8 +706,9 @@ the whole contract: the counts, the row binding, what validation checks, and eve
 finite-sample estimating procedure and should be reported with support diagnostics. The logistic
 submodel bound, `submodel_alpha`, is separate from the confidence interval's `alpha`.
 
-Five `Targeting` options choose how the targeting step runs or how its result is summarized. Each
-default runs the shipped step.
+Five of the `Targeting` settings choose how the targeting step runs or how its result is
+summarized. Each default runs the shipped step. The [settings reference](settings.md) lists all
+18.
 
 | option | what it chooses |
 | --- | --- |
@@ -551,9 +736,11 @@ label for good. A fixed order can put a covariate the outcome model needs after 
 that only add noise, and the early stop then leaves the estimate biased at any sample size.
 [Patience](../technical-reference/collaborative-tmle.md#patience) gives the details.
 
-A longitudinal fit has four more settings: a cap on extreme node weights, a shorter history for
-each model, one pooled censoring model, and a declared outcome range at chosen nodes.
-[Weight trimming, shorter histories, and node bounds](longitudinal.md#weight-trimming-shorter-histories-and-node-bounds)
+A longitudinal fit has more settings of its own, among them a cap on extreme node weights, a
+shorter history for each model, one pooled censoring model, a declared outcome range at chosen
+nodes, a curve that cannot decrease (`isotonic=True`) and the hazard model of a survival curve
+(`survival_model="hazard"`).
+[Weight trimming, shorter histories, and node bounds](longitudinal-estimators.md#weight-trimming-shorter-histories-and-node-bounds)
 describes them.
 
 Unknown settings and settings an engine cannot use raise `MethodConfigurationError` before fitting

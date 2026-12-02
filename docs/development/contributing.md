@@ -40,7 +40,7 @@ install the same extra. Do not restate a tool version anywhere else.
 
 Runtime libraries are not pinned tightly, and their versions float between releases. Each
 library dependency has a floor and no upper bound. `uv.lock` records the versions most CI jobs
-install, and the Python 3.13 row of the `tests` job installs the newest releases instead. A test
+install, and the Python 3.13 `every` row of the `tests` job installs the newest releases instead. A test
 must tolerate the rounding changes a new library version can bring, such as a value that prints
 one last digit apart, and fail only when the evidence or the behavior really changes. The
 published study tables compare that way in `tests/unit/test_method_evidence.py`.
@@ -92,7 +92,7 @@ Read [releases](releases.md) before you change `src/cleverly/_version.py` or cre
 | your change | run |
 | --- | --- |
 | documentation, or a docstring | `ruff format --check .`, `python -m tests.prose`, `pytest -q -n auto --dist loadgroup`, `nox -s docs` |
-| library code, or a test | `ruff check .`, `ruff format --check .`, `mypy`, `pytest -q -n auto --dist loadgroup` |
+| library code, or a test | `ruff check .`, `ruff format --check .`, `mypy`, `pytest -q -n auto --dist loadgroup`, then `python -m tests.docs_impact --worktree` and the [docs review](pull-requests.md#bring-the-docs-up-to-date) |
 | a regenerated evidence artifact | the row above. The fast suite recomputes each study's verdicts from the artifacts you commit |
 | a notebook artifact, or a tutorial callback | `python scripts/execute_notebook.py <path>`, then the documentation row above, then `pytest -q tests/unit/test_documentation_runtime.py -k <stem> -m slow` |
 
@@ -112,13 +112,24 @@ a tutorial notebook.
 | recorded | the commit, the version, and the generator's file list | asserts the file list matches this checkout |
 
 Edit a code cell and the gated half fails until you run the command again. Rename a notebook and
-the recorded command fails for the same reason. Edit library code and no notebook gate fails. The
+the recorded command fails for the same reason. Edit library code and no digest gate fails. The
 recorded half fingerprints the run's repository context. It does not reconstruct a dirty tree or
 constrain the tree you work in. `tests/notebooks.py` gives the reason for the split.
 
 A hash comparison cannot see a library change that moved a published number while every cell kept
-its bytes. Run `python scripts/execute_notebook.py <path> --check` to find one. The command
-re-executes the notebook and reports each cell whose printed text moved. It writes nothing.
+its bytes, so the fast tier also compares what each tutorial notebook's cells print now with what
+the notebook stores (`tests/notebook_freshness.py`). The fast tier runs every cell but the refit
+cells, which the slow tier adds. The comparison allows a relative difference of 1e-4, the machine
+noise in a learner fit's sixth figure, and one last-place rounding per cell beyond it. A cell
+that the callback lists in `HARDWARE_SENSITIVE_CELLS`, such as a boosted fit, allows 1e-2 and any
+number of last-place roundings. The
+TWINS notebook downloads its data, so it is checked statically instead. A library change that moves
+a published number therefore fails that notebook's semantic test.
+
+Re-execute the notebook, read the difference, and update the prose that quotes the number; do not
+pin a library to keep an old output. The stamp's version must also equal the package version, so a
+release pull request re-executes every notebook. Run `python scripts/execute_notebook.py <path>
+--check` to see what moved without writing anything.
 
 Regenerate every registered study that evaluates a result-determining implementation change. Read
 [fast tests and validation studies](testing-strategy.md) to select the affected rows.
@@ -136,6 +147,12 @@ the guide's reader review before you open the pull request.
 `docs/README.md` is the source map. It states which document holds which record. It also states the
 examples contract: a new method entry needs a new tutorial, and the two link to each other in both
 directions.
+
+The user guide is grouped by the stage of an analysis, and each page sits under one sidebar heading
+of `docs/user-guide/index.md`, directly or through one topic page under `docs/user-guide/topics/`.
+A new guide page joins exactly one of them, with a bullet in the index's "Find the page for your
+task" and, under a topic, a row in that topic's question table.
+`tests/unit/test_user_guide_navigation.py` checks that the three agree.
 
 Follow these steps when you change a document.
 
@@ -159,7 +176,8 @@ and give one entry for each parameter. The documentation job builds with `-W`, s
 docstring breaks the published site.
 
 An example runs in the fast tier. Pass explicit learners to every fit, because the default learner
-library costs 30 to 120 seconds per fit. `CLAUDE.md` gives the complete docstring rules.
+library costs 30 to 120 seconds per fit. `.claude/rules/docstrings.md` gives the complete docstring
+rules.
 
 ## Write a summary
 
@@ -231,6 +249,13 @@ Put a new extra inside the `dev` extra, or give it a CI job that installs it and
 extra that no session installs makes its tests skip, and a skipped correctness check reads exactly
 like a passing one.
 
+The `torch` extra is the example of the second route. It stays out of `dev`, because the PyTorch
+wheel is large, and the `torch-tests` job of `.github/workflows/ci.yml` installs the CPU wheel and
+runs `pytest -m torch` with `CLEVERLY_REQUIRE_TORCH=1`. Under that variable a missing torch fails
+the torch test modules instead of skipping them (`tests/unit/_torch_support.py`). Mark each test
+that needs the extra with `pytest.mark.torch`, and keep it out of the shared sweeps, such as
+`KINDS` of `tests/unit/_capability_sweep_support.py`, which the fast suite builds without torch.
+
 ## AI-assisted contributions
 
 AI-assisted work is welcome, and this project uses it. You own the correctness of what you submit,
@@ -244,7 +269,9 @@ and you answer each review finding yourself.
   counterfactual block can vanish at the truth. An exact-law check is blind to a term that
   disappears at the truth.
 
-`CLAUDE.md` holds the working agreements a coding agent needs, and `AGENTS.md` points at it.
+`CLAUDE.md` holds the working agreements a coding agent needs, and `AGENTS.md` points at it. The
+rules for documentation and docstrings are in `.claude/rules/`, which Claude Code loads only when
+a session reads a file they cover.
 
 ## Report a bug
 

@@ -1,0 +1,34 @@
+=== variable-importance declared run
+command: /home/user/cleverly-tmle/.venv/bin/python /home/user/cleverly-tmle/tests/canonical/variable_importance/regenerate.py --output /root/x125-runs/vi-run-5 --jobs 4
+commit: 6ea56fa93f71fb4b681cce889298a7d43030172f; upstream 6ea56fa93f71fb4b681cce889298a7d43030172f
+clean tree: True
+cleverly 0.2.8 from /home/user/cleverly-tmle/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.4; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 133, sha256 03a11290d6a16d0b04536cd82dafc55b028692e9cef11552b7c56b6abdb03d2e
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-11-28T18:03:08+00:00
+note: resumed from /root/.cache/cleverly/runs/variable-importance/084e13a12084, reused the Python phase
+finished: 2026-11-29T00:10:46+00:00
+wall seconds: 22057.4
+exit code: 0
+sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
+sha256 manifest.json: 16167ceae7d633b65a7c31b987deac06758551e85babf6b6d525334f594bd3cd
+sha256 performance-tests.csv: 179f6e8571e57a667a20e462f3b1b74ef3cee281c4fa31136497b15dfd3d1cdd
+sha256 properties.csv: e3546e1e81f2dc6e4c9aab64592e252e053ab1eb6a0a43495115b27dd65b58ea
+sha256 property-replicates.parquet: 8a9e6eb8e4769999290e7441154644629cbdee887da7cc70151be5a3e6b9ded2
+sha256 replicates.parquet: 4ff5bb2b03b3a8124d4d61a4c40008357250764a8190398fdd124515a8fec06f
+sha256 summary.csv: e519f5be643e668bc569789bfb84aa89c43c8f5ee1e1fab9abad187823e4eef1
+sha256 variable-importance-replicates-cross-fitted-collinear-pair.csv: 96a6c9c28f0c01d76565978276eef668ebfaced019494d6b965c8b9d2368a0f8
+sha256 variable-importance-replicates-cross-fitted-dobriban-like.csv: a2c935d1c5bf7ba660dda2968eeda068dd0b9a639370e1036b14f73bb4304bd8
+sha256 variable-importance-replicates-cross-fitted-independent-mixed.csv: 08d9c83342a232bba24ea0f7e6af5675332020d380c6f3448914463a7531adb5
+sha256 variable-importance-replicates-cross-fitted-independent-null.csv: 47444bf4c95ac26b4221b78477180c04a685409df065d7c3db83ed17b87c09a4
+sha256 variable-importance-replicates-cross-fitted-negative-pairs-null.csv: a091274e4386879d11aa083402557f54ded1bfd9c3610a447e297082102d72c1
+sha256 variable-importance-replicates-cross-fitted-nulls-beside-signals.csv: d4af2f6949629a409cc8b65e79f29d542d4831c8d6d15f8f60894a90b70385b8
+sha256 variable-importance-replicates-in-sample-collinear-pair.csv: bec61a83bc77cfbcd2fb6d56f1655230b965f4ea7e98df3e8a7ca1aeb1842b00
+sha256 variable-importance-replicates-in-sample-dobriban-like.csv: 6c61e5352770d585d10f738815edbadf1fcccfd4f9f75f7cbaa3b0b32ac15b48
+sha256 variable-importance-replicates-in-sample-independent-mixed.csv: 88f3a5943e422e871d91e5a90e8e3c7b4d77409724348075d64672ac0e1f0e5d
+sha256 variable-importance-replicates-in-sample-independent-null.csv: 2f8d034335409d604b0b0bb3512b0f054764ec128720f97c56a8e9f6749f70ee
+sha256 variable-importance-replicates-in-sample-negative-pairs-null.csv: 08f987351ad2c513a1b0e3aef8f33a2e89f780273e34f1a817ca0d070a3f0ee8
+sha256 variable-importance-replicates-in-sample-nulls-beside-signals.csv: bb2a7a3e131f9dbb4a9e1cfc8cac2e70f3750a8886b42ba1307258aca61870ba
+

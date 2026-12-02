@@ -1,6 +1,6 @@
 """Per-row arm assignments and per-arm predictions in the cross-fitted fold recursions.
 
-A learned two-node regimen (X11 part (b), PR K) learns one rule per outer fold on that fold's
+A learned regimen (X11 parts (b) and (b2)) learns one rule per outer fold on that fold's
 training rows, and each row then follows the rule of the fold that held it out.  This module
 pins the groundwork it builds on, which changes no shipped fit:
 

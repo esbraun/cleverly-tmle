@@ -368,6 +368,7 @@ from ..inference.delta import log_odds_ratio_influence, log_ratio_influence, wal
 from ..inference.influence import counterfactual_means
 from ..interventions.learned import learned_rule_configuration_refusal
 from ..learners._fitting import Task, predict_mean, predict_probabilities
+from ..learners._keeping import CTMLE_REFUSAL, check_keep_learners, refuse_keeping
 from ..learners._l1_logistic import (
     check_penalty_grid,
     cv_penalty,
@@ -743,6 +744,13 @@ PER_ARM_PARAMETRIC_OPTIONS: Final[dict[str, tuple[Callable[[Any], bool], str]]] 
         "with cross_fit=True, a fold count inside the fold-count cap (checked on the data)",
     ),
     "learner_folds": (_anything, "any value; the parametric learners have no inner folds"),
+    "sampling_learner": (_anything, "any value; read only by a two-phase fit, which CTMLE refuses"),
+    "phase_one_learner": (
+        _anything,
+        "any value; read only by a two-phase fit, which CTMLE refuses",
+    ),
+    "sampling_bounds": (_anything, "any value; read only by a two-phase fit, which CTMLE refuses"),
+    "keep_learners": (_anything, "any value; keeping fitted learners changes no reported number"),
     "repeats": (
         lambda v: isinstance(v, int) and not isinstance(v, bool) and v >= 1,
         "a positive integer repeats; each draw is a V-fold stack, and the fit reports their median",
@@ -751,6 +759,12 @@ PER_ARM_PARAMETRIC_OPTIONS: Final[dict[str, tuple[Callable[[Any], bool], str]]] 
         lambda v: v == "influence_curve",
         "cluster_variance='influence_curve'. The cluster jackknife of the stacked interval "
         "is not implemented",
+    ),
+    "replicate_variance": (
+        lambda v: v == "linearized",
+        "replicate_variance='linearized'. The replicate refit of the stacked interval is not "
+        "implemented, and a replicate design's PSU groups are clusters, which the stack "
+        "does not admit",
     ),
     "stratify_folds": (
         _anything,
@@ -775,7 +789,6 @@ PER_ARM_PARAMETRIC_OPTIONS: Final[dict[str, tuple[Callable[[Any], bool], str]]] 
         "weighted clever covariate w H is one more fluctuation equation",
     ),
     "screen_treatment": (lambda v: v is False, "screen_treatment=False"),
-    "screen_threshold": (_anything, "any value; screening is off"),
     "min_retain": (_anything, "any value; screening is off"),
     "estimands": (
         _anything,
@@ -1193,7 +1206,7 @@ PROJECTION_STRATEGY_REFUSAL = Refusal(
     "of the arm means, and the shared design's vector mechanism has no derivation for a "
     "weighted target.",
     alternative="Use CTMLE(strategy='oat', oat_design='per_arm'), or method='tmle' with model=.",
-    roadmap="P1",
+    roadmap="F5",
 )
 
 #: R-ct-data: the per-arm design's point contract for strata and missing data covers the
@@ -1203,7 +1216,7 @@ PROJECTION_DATA_REFUSAL = Refusal(
     "The per-arm outcome-adaptive C-TMLE fits a projection on complete, unstratified data "
     "only. Its point contract for strata and missing data covers the arm means.",
     alternative="Fit method='tmle' with model=.",
-    roadmap="P1",
+    roadmap="X51",
 )
 
 
@@ -2052,10 +2065,9 @@ default="greedy"
     :class:`~cleverly.TMLE`.
 
     ``screen_treatment`` is redundant here and does not apply to the candidate
-    propensity models, and ``strategy="derivative"`` refuses it.  It is a *static* marginal
-    pre-screen for exactly the problem this class solves collaboratively, and running both
-    would mean the covariate a correlation filter rejected never reaches the search that
-    might have wanted it.
+    propensity models, and ``strategy="derivative"`` refuses it.  It is a *static* outcome
+    pre-screen for the problem this class solves collaboratively, and running both would mean
+    a covariate the screen rejected never reaches the search that might have wanted it.
     """
 
     _assessment_method = "collaborative_tmle"
@@ -2475,6 +2487,8 @@ default="greedy"
         self.strategy = strategy
         if kwargs.get("conditional_form", "arm_mean") != "arm_mean":
             raise MethodConfigurationError.from_refusal(known_score_engine_refusal("CTMLE"))
+        if check_keep_learners(kwargs.get("keep_learners", False)):
+            refuse_keeping(CTMLE_REFUSAL)
         super().__init__(**kwargs)
         self.preorder = preorder
         self.ordering = ordering
@@ -2835,6 +2849,7 @@ default="greedy"
         """
         if is_selector_strategy(self.strategy):
             self._preflight_selection_folds(data, seed)
+        self._warn_unused_treatment_learner()
         per_arm = is_per_arm_oat(self)
         # Every collaborative strategy replaces the ordinary treatment mechanism: the
         # selectors fit their candidate path and OAT fits A on the Qbar vector.  Fit only
@@ -3471,7 +3486,10 @@ default="greedy"
             else None
         )
         label = learner_name(self.treatment_learner)
-        if self.strategy == "learners":
+        if self.strategy == "lasso":
+            # Every lasso candidate is the in-house L1-penalized logistic fit, never the learner.
+            label = "L1-penalized LogisticRegression"
+        elif self.strategy == "learners":
             label = ", ".join(
                 dict.fromkeys(
                     [
@@ -3525,6 +3543,36 @@ default="greedy"
             fits,
         )
         return items
+
+    def _warn_unused_treatment_learner(self) -> None:
+        """Warn when a declared ``treatment_learner`` fits no treatment mechanism.
+
+        ``strategy="lasso"`` fits every candidate as an L1-penalized logistic regression, and
+        ``strategy="derivative"`` without ``treatment_candidates=`` fits its mechanism and
+        partner the same way. A ``treatment_learner`` the user declared then fits nothing but
+        the fallback of the missingness learners, and nothing in the result would say so.
+        """
+        if self.treatment_learner is None or self.treatment_candidates is not None:
+            return
+        if self.strategy == "derivative":
+            message = (
+                "strategy='derivative' fits its treatment mechanism and partner as L1-penalized "
+                "logistic regressions (lambdas=None picks the penalty by cross-validation), so "
+                f"treatment_learner={learner_name(self.treatment_learner)} fits no treatment "
+                "mechanism; it serves at most as the fallback of missingness_learner. To use "
+                "your own learners, pass treatment_candidates=(mechanism, partner)"
+            )
+        elif self.strategy == "lasso":
+            message = (
+                "strategy='lasso' fits every candidate treatment mechanism as an L1-penalized "
+                "logistic regression on the penalty grid, so "
+                f"treatment_learner={learner_name(self.treatment_learner)} fits no candidate; it "
+                "serves at most as the fallback of missingness_learner. To select among your "
+                "own learners, use strategy='learners' with treatment_candidates="
+            )
+        else:
+            return
+        _warn(message, UserWarning, stacklevel=4)
 
     def _derivative_nuisances(
         self,

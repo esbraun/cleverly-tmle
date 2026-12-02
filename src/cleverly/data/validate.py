@@ -8,7 +8,8 @@ constant covariates make the treatment model's design matrix singular.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 import numpy as np
 
@@ -227,7 +228,8 @@ def encode_vector_treatment(
     what : str
         What the refusals call the treatment.
     remedy : str or None
-        What to suggest when the tuples exceed :data:`MAX_TREATMENT_LEVELS`.
+        What to suggest when the tuples exceed :data:`MAX_TREATMENT_LEVELS`.  ``None``
+        suggests :data:`VECTOR_REMEDY`, since a vector refuses ``treatment_kind=``.
 
     Returns
     -------
@@ -248,7 +250,7 @@ def encode_vector_treatment(
         raise DataError(
             f"{what} {name!r} takes {len(levels)} distinct tuples, more than the "
             f"{MAX_TREATMENT_LEVELS} levels a categorical node accepts. "
-            + (CONTINUOUS_REMEDY if remedy is None else remedy)
+            + (VECTOR_REMEDY if remedy is None else remedy)
         )
     if len(levels) < 2:
         raise DataError(f"{what} {name!r} takes a single tuple {levels!r}")
@@ -342,6 +344,46 @@ def atom_block(dose: np.ndarray, atoms: Sequence[float]) -> FloatArray:
     return np.column_stack(columns)
 
 
+def component_dose_layout(
+    component_levels: Sequence[Sequence[Any]],
+    component_names: Sequence[str],
+    atoms: Mapping[str, Sequence[float]],
+) -> tuple[tuple[int, ...], tuple[tuple[int, ...], ...]]:
+    """Where a vector's continuous doses and their atom indicators sit in its design block.
+
+    The block is the one ``component_design`` builds: a continuous component is its dose and
+    then the indicator of each declared atom (:func:`atom_block`), a categorical component its
+    drop-first indicators (:func:`arm_indicators`).
+
+    Parameters
+    ----------
+    component_levels : sequence of sequence
+        Each component's labels; empty for a continuous component.
+    component_names : sequence of str
+        Each component's name.
+    atoms : mapping of str to sequence of float
+        Declared atoms by component name.
+
+    Returns
+    -------
+    tuple
+        The positions of the continuous doses, and for each the positions of its atom
+        indicators.
+    """
+    doses: list[int] = []
+    owned: list[tuple[int, ...]] = []
+    offset = 0
+    for name, levels in zip(component_names, component_levels, strict=True):
+        if not levels:
+            count = len(tuple(atoms.get(name, ())))
+            doses.append(offset)
+            owned.append(tuple(range(offset + 1, offset + 1 + count)))
+            offset += 1 + count
+        else:
+            offset += max(len(levels) - 1, 1)
+    return tuple(doses), tuple(owned)
+
+
 def arm_indicators(codes: np.ndarray, n_levels: int) -> FloatArray:
     r"""Drop-first indicators for arm codes ``0 .. n_levels-1``: ``(n, n_levels-1)``.
 
@@ -386,6 +428,16 @@ def arm_indicators(codes: np.ndarray, n_levels: int) -> FloatArray:
     # ``NaN`` code is already a ``NaN`` row there.
     block[~np.isfinite(c)] = np.nan
     return block
+
+
+#: What to suggest when the tuples of a point vector treatment exceed the level limit.  A
+#: vector refuses ``treatment_kind=``, so this names what a vector accepts instead.
+VECTOR_REMEDY = (
+    "Collapse the columns' levels into fewer combinations, or, if a column holds a dose, name "
+    "it in continuous_treatment=[...] and fit policies of JointPolicy(...) declarations: "
+    "ModifiedTreatmentPolicy or ModifiedTreatmentPolicyEffect on a study, "
+    "TMLE(policies=[...]) on CausalData."
+)
 
 
 #: What to suggest when an arm-coded column has more levels than the estimator accepts and

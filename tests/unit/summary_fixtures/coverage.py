@@ -289,7 +289,7 @@ def surface_incremental() -> Any:
 def surface_learned_rule() -> Any:
     """A simulated-confounder surface for the value of a learned rule."""
     surface = _sensitivity("surface")
-    return dataclasses.replace(surface, estimand="ey_learned_rule[tree]")
+    return dataclasses.replace(surface, estimand="ey_learned_rule[tree]", rule_replay="frozen")
 
 
 @_quiet

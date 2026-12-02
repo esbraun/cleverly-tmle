@@ -1,0 +1,197 @@
+{
+  "schema_version": 2,
+  "study": "Adaptive-propensity IPTW over repeated cross-fitting splits",
+  "slug": "adaptive-iptw-repeats",
+  "generated_with": {
+    "subject": {
+      "implementation": "adaptive_iptw",
+      "cleverly_version": "0.2.9",
+      "cleverly_commit": "ee28b380ee0d3069264c11b93b2c8cc096c4eceb",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.5.4",
+      "scipy": "1.18.1",
+      "pandas": "3.1.1",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "83aef5d141eef81dab3f8d6ada2cd29b513f15373809fed8887810270d15ab60"
+    },
+    "reference": null,
+    "shards": [
+      {
+        "shard": "1/4",
+        "commit": "ee28b380ee0d3069264c11b93b2c8cc096c4eceb",
+        "seconds": 3484.5,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      },
+      {
+        "shard": "2/4",
+        "commit": "ee28b380ee0d3069264c11b93b2c8cc096c4eceb",
+        "seconds": 3480.5,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      },
+      {
+        "shard": "3/4",
+        "commit": "ee28b380ee0d3069264c11b93b2c8cc096c4eceb",
+        "seconds": 3587.4,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      },
+      {
+        "shard": "4/4",
+        "commit": "ee28b380ee0d3069264c11b93b2c8cc096c4eceb",
+        "seconds": 4333.3,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+        }
+      }
+    ]
+  },
+  "configuration": {
+    "replicates": 1000,
+    "n": 2000,
+    "seed": 20268101,
+    "resampling_seed": 2026810101,
+    "publication_policy": "reporting",
+    "failure_bound": {
+      "adaptive_iptw": 0.01
+    },
+    "scenarios": {
+      "known_arms_repeated": [
+        "ey0",
+        "ey1",
+        "ate"
+      ]
+    },
+    "estimator": "AdaptiveIPTW",
+    "repeats": 5,
+    "form": "targeted (the one-step form beside it on the known-mechanism cells)",
+    "reduced_outcome_learner": "unpenalized logistic on a polynomial of logit(g), degree per law, capped at the number of distinct values minus one",
+    "degree": {
+      "pd": 3,
+      "p": 1,
+      "vl": 3
+    },
+    "g_bounds": [
+      0.01,
+      0.99
+    ],
+    "tolerance": 1e-08,
+    "max_iter": 100,
+    "n_folds": 10,
+    "folds": "the package's random partition, random_state from the replication seed; each draw's seed is spawned from it",
+    "sizes": {
+      "pd": 2000,
+      "p": 3000,
+      "vl": 2000
+    },
+    "replicates_by_scene": {
+      "pd_repeats": 6400,
+      "p_correct_repeats": 800,
+      "vl1_repeats": 800
+    },
+    "calibration_replicates": 6400,
+    "stability_fold_seeds": 400,
+    "primary_replicates": 1000,
+    "red_reading": {
+      "primary": "a red primary row blocks the merge and gets a diagnosis",
+      "calibration": "a red calibration row is a finite-sample red only when the 99% interval of its SE ratio contains 1, its coverage interval contains 0.95 or lies inside [0.92, 0.98], and the diagnosis finds no defect; it then goes to reporting with an owner. At every R of 3,600 or more the 99% half-width of an SE ratio is below 0.035, and the sizing rule returns no R below that, so a red row's interval cannot contain 1: every red calibration row of this study is a defect suspect and is diagnosed as one. No declared row has a sizing paired interval wholly outside [-0.01, 0.01], because that trigger stops the sizing before any declaration",
+      "readings": "the cells whose single-draw gate reading is 1.017 to 1.025 (ey1, ate, rr, or and ate_s, in both forms) are expected to read about the same under the median; such a row passes at the declared R. This changes no verdict",
+      "bias": "a red positive bias row is a finite-sample red only when the 99% interval of its standardized bias contains the design-predicted b (about 0), the other rows of its scene are consistent with their own b, and the diagnosis finds no defect; it then goes to reporting with an owner",
+      "control": "a level_set_breaking_repeated row that does not fail is a defect suspect in the instrument, never a finite-sample red",
+      "diagnostic": "the spread and repeat_stability rows carry no verdict"
+    },
+    "reference": "none: drtmle 1.1.2 has no repeat aggregate",
+    "property_failure_bound": 0.01,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.25,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "tests/studies/adaptive_iptw_repeats.py": "fae584efc9301b7caf460b7f79c2fc3173312f6da2f9688dcb5bd2beec551f45",
+    "tests/studies/adaptive_iptw_repeats_properties.py": "8df54342d5479e9cc4aef6679c5c73d7c3147dfbf423e80ea10ea639a7de6d59",
+    "tests/studies/adaptive_iptw_repeats_sizing.py": "9e908d0a25180767c9f88360da6d77c4b48a8a9875e0aa533f96312fc766468c",
+    "tests/studies/adaptive_iptw_properties.py": "5ba6bad06c720e2b00cf143cad998fe84dc404f12f77032b9eab53c541308719",
+    "tests/studies/canonical_adaptive_iptw.py": "b25f701534dc722f399a572986303ca6fa5aad2d45a6ba288b2eb2219ba5fd0f",
+    "tests/studies/adaptive_iptw_laws.py": "0fb82dfa40a517a49beb37be4c6a34843448363178d77833b8b5f966930861e2",
+    "tests/studies/multi_arm_common.py": "60f76754d0079b0a00994812f3d6208c7e6ba0f8ae060811e9db8c0ba1841697",
+    "tests/studies/mar_arm_indexed_laws.py": "e0dcefb065e63ab025531cff9a62ae0dc1ab8a1e55bbd5579f7eefe6ebda1ee6",
+    "tests/studies/weighted_point_common.py": "90d9ff9f2a876520e246c89bbaa9a5fc637800f422b4d92213698c9809ca476d",
+    "tests/studies/clustered_unequal_laws.py": "d9546f88f3c58b8ba1ae38b46c9afab473e9a6f227e54cab4bef5edd1df50fc1",
+    "tests/studies/stratified_law.py": "0a2d419c24c5011d1e42ebce01dd65da5e405faac088a8ad02bbd5c8c18db828",
+    "tests/studies/point_study_helpers.py": "f374431920b1cc358a99413d5738174e000a46ded1c1d8b183cb282fadeddbbd",
+    "tests/studies/mtp_study_tools.py": "b7bb5aefd466fbc69bd490ca2f8043c1b7654d209f0cdb54d5a3e8953cc903b9",
+    "tests/discrete_law_composite.py": "54a8bfbe377526937e71e3f4a7899247e0dc872b41be72c7c4dd20c1d2368f73",
+    "tests/discrete_law_mar.py": "1f09bb866e1c4c4c6975e9e58632d7acb05fff5d4abf7dc95e1081dab413b2d3",
+    "tests/discrete_law_multi.py": "af84143ddb6547e43f3dedfc5bbddae579ef20572f6d22ef5d13119c53cd463f",
+    "src/cleverly/estimators/iptw.py": "36a860341f4814b0c4c8c3ff6cd0420382c6a70f4ee0c7b97dcd1db0b47afab5",
+    "src/cleverly/estimators/tmle.py": "eddf07d4250fbf989cc7155823e6cc9fa31081a7d246095fa1c2e64715f0285f",
+    "src/cleverly/estimators/reduced.py": "362e77cc39513b8120b90749659fe3f799d00cb784dd89461ccdee7d71608286",
+    "src/cleverly/estimators/_nuisance.py": "fb30b91cffb9ab05d6bb15ed5ae1c9bababb5d12a538fba07f2baaaf352df066",
+    "src/cleverly/inference/influence.py": "7555b3be17d6427dd5c05d2c24af7338efbb0fab73f3d9b9824f2a9dae9d280d",
+    "src/cleverly/fluctuation/mechanism.py": "72829cce87c33cb651b2aa21c0a2a364531e51470fd0271a67f6178afc9f4d42",
+    "src/cleverly/fluctuation/_score.py": "0c68af9db8d0b39b2e649c6cacf3cc09a3e402aaf8e15ceed082d6c8e5e568f6",
+    "tests/studies/evidence/inference.py": "a7218e074c494502f360a31e68a0f64f0f447fd6f70967a559270b177b2df18d",
+    "tests/studies/evidence/performance.py": "b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b",
+    "tests/studies/evidence/properties.py": "0983217d38df582900a498db61afd9f6c63a2758ed190abf415c0c91d95fc3ab",
+    "tests/studies/evidence/property_verdicts.py": "91f9f50df353faf0e9024efbbe868bd0fcd277b4cb1bb1ded03a9fae7103d1f2",
+    "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
+  },
+  "reference_sha256": {},
+  "sha256": {
+    "replicates.parquet": "297d61db7ce5730f3e59b5ae12175d038d67ccd73828dbadc54ff42852cb5eb7",
+    "summary.csv": "2305cd695da185f7608bf5d404ef1aee73471a3a26d3ce3e0046e723c708aadb",
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
+    "performance-tests.csv": "9969b13b7a5a68e478d70e8d4e148b5d2df9166118db5da22682e728f076cbf5",
+    "property-replicates.parquet": "ed2f911de6afb8a54894a442dc5c1585c4cba4bdbbff5faa4b3aeb6c47713c1d",
+    "properties.csv": "5b0349ec8a99ac3204a2eda6d0048ead7b1e65e95fe6fd8337b18de4168237c4"
+  }
+}

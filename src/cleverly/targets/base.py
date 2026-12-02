@@ -194,6 +194,12 @@ TREATMENT_OBSERVATION_MECHANISM = "treatment_observation_mechanism"
 #: The nuisance estimate a trial-membership mechanism P(S = 1 | W, A) is recorded under, on
 #: a trial pooled with external data.
 TRIAL_MEMBERSHIP_MECHANISM = "trial_membership_mechanism"
+#: The nuisance estimate a mediated treatment mechanism P(A = a | M, W) is recorded under.
+MEDIATED_TREATMENT_MECHANISM = "mediated_treatment_mechanism"
+#: The nuisance estimate a mediated confounder mechanism P(Z = z | A, M, W) is recorded under.
+MEDIATED_INTERMEDIATE_MECHANISM = "mediated_intermediate_mechanism"
+#: The nuisance estimate a mediation fit's pseudo-regressions on (A, W) are recorded under.
+PSEUDO_REGRESSION = "pseudo_regression"
 
 #: Every name a point-treatment :class:`Identification` may put in
 #: ``required_nuisances``, declared here beside the record that carries them.  Two of the

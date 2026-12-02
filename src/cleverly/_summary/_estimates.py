@@ -18,11 +18,13 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from .._inference_status import InferenceStatus
 
 from .._inference_status import (
+    ESTIMAND_FLOOR_STATUSES,
     FEW_CLUSTER_THRESHOLD,
     is_labelled,
     status_record,
 )
 from ..inference.influence import ParameterEstimate, spread_name
+from ..inference.replicate import replicate_reference_note
 from . import Cell, Note, SummaryTable, note, vocabulary
 from ._render import decimals_for, number_text, pvalue_text
 
@@ -103,9 +105,9 @@ def plain_support_reason(reason: str) -> str:
     def qualifier_words(name: str) -> str:
         if name in vocabulary.SUPPORT_QUALIFIERS:
             return vocabulary.SUPPORT_QUALIFIERS[name]
-        # A longitudinal fit's qualifiers are the names of the treatment and censoring
-        # columns it declares known, which differ from the validated fit's columns by name
-        # alone; the names, and the ids they look like, would mean nothing to a reader.
+        # A longitudinal fit's other qualifiers name each treatment and censoring factor it
+        # declares known by role and node (``known_censoring@2``); the ids would mean nothing
+        # to a reader.
         return vocabulary.SUPPORT_KNOWN_FACTORS
 
     def axis_words(axis: str) -> str:
@@ -336,7 +338,19 @@ def estimates_table(
             else:
                 generic.append(name)
         for status, names in shown.items():
-            sentences.append(f"{_names(names)}: {status_record(status).plain_reason}")
+            if status not in ESTIMAND_FLOOR_STATUSES:
+                sentences.append(f"{_names(names)}: {status_record(status).plain_reason}")
+                continue
+            # Each estimate's own floor and, when no study measured it, the reason (X54 (l)).
+            floors: dict[tuple[int | None, str | None], list[str]] = {}
+            for name in names:
+                key = (estimates[name].estimand_floor, estimates[name].floor_reason)
+                floors.setdefault(key, []).append(name)
+            for (floor, why), group in floors.items():
+                detail = "" if floor is None else f" (floor {floor} clusters"
+                if detail:
+                    detail += f"; {why})" if why else ")"
+                sentences.append(f"{_names(group)}: {status_record(status).plain_reason}{detail}")
         by_kind: dict[str, list[str]] = {}
         for name in generic:
             by_kind.setdefault(reason_kind(estimates[name].support.reason), []).append(name)
@@ -392,10 +406,14 @@ def estimates_table(
     if mover:
         notes.append(note("mover", vocabulary.NOTE_TEXTS["mover"].format(names=_names(mover))))
     if t_reference:
+        # A replicate fit's reference is its design df, which no cluster count sets (X2).
+        replicate = replicate_reference_note(dict(items))
         notes.append(
             note(
                 "t_reference",
-                vocabulary.NOTE_TEXTS["t_reference"].format(threshold=FEW_CLUSTER_THRESHOLD),
+                vocabulary.NOTE_TEXTS["t_reference"].format(threshold=FEW_CLUSTER_THRESHOLD)
+                if replicate is None
+                else replicate,
             )
         )
     return table, notes

@@ -39,7 +39,7 @@ STUDY = StudyRecord(
     slug="learned-weighted-tmle",
     artifacts=ROOT / "tests" / "canonical" / "tmle_learned_weighted",
     document="docs/technical-reference/method-evidence/learned-weighted-point-treatment-tmle.md",
-    anchor="learned-weighted-point-treatment-tmle",
+    anchor="ordinary-learned-weighted-point-treatment-tmle",
     scenarios={SCENARIO: ESTIMANDS},
     replicates=PRIMARY_REPLICATES,
     n=PRIMARY_N,
@@ -107,6 +107,9 @@ CONFIGURATION = {
 class UnweightedLinearRegression(LinearRegression):
     """Linear regression control that deliberately discards supplied learner weights."""
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> UnweightedLinearRegression:
         del sample_weight
         return super().fit(X, y)
@@ -114,6 +117,9 @@ class UnweightedLinearRegression(LinearRegression):
 
 class UnweightedLogisticRegression(LogisticRegression):
     """Logistic regression control that deliberately discards supplied learner weights."""
+
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
 
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> UnweightedLogisticRegression:
         del sample_weight

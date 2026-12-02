@@ -60,9 +60,9 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
-from sklearn.base import BaseEstimator, is_classifier
+from sklearn.base import BaseEstimator
 
-from .._inference_status import InferenceStatus, precedent_status
+from .._inference_status import InferenceStatus, precedent_status, supplies_inference
 from .._planned_fits import Count, FitCounter, PlanBuilder, PlanItem
 from .._summary._learners import learner_name
 from .._support import Classification, Preflight
@@ -92,7 +92,8 @@ from ..inference.influence import (
     make_estimate,
     stamp_inference,
 )
-from ..learners._fitting import Task, fit_learner
+from ..learners._fitting import Task, estimator_type, fit_learner
+from ..learners._keeping import kept_as, next_round
 from ..learners.crossfit import Folds, missing_training_support
 from ..learners.library import _validate_learner
 from ..learners.super_learner import SuperLearnerDiagnostics
@@ -240,23 +241,6 @@ R10 = Refusal(
     roadmap="X55",
 )
 
-R16 = Refusal(
-    RefusalReason.IMPLEMENTATION_GAP,
-    "AdaptiveIPTW fits one split. No registered study measures a repeat aggregate of the "
-    "targeted propensity, so repeats= must be 1.",
-    alternative="Use repeats=1.",
-    roadmap="X81",
-)
-
-R17 = Refusal(
-    RefusalReason.IMPLEMENTATION_GAP,
-    "AdaptiveIPTW does not cross-fit a regime with missing data. No registered study cell "
-    "measures that composition.",
-    alternative="Pass cross_fit=False (CrossFitting(enabled=False) on a method). The in-sample "
-    "fit reports point estimates.",
-    roadmap="X81",
-)
-
 R21 = Refusal(
     RefusalReason.INVALID_DECLARATION,
     "A cross-fitted AdaptiveIPTW trains fold k's reduced regression on designs from models that "
@@ -284,13 +268,6 @@ OPERATION_REFUSALS: dict[str, Refusal] = {
         "validate() checks the outcome regression and the targeting of a TMLE fit, and "
         "AdaptiveIPTW fits no outcome regression.",
         alternative="Use result.diagnostics.nuisance_models() for the treatment mechanism.",
-    ),
-    "truncation_curve": Refusal(
-        RefusalReason.IMPLEMENTATION_GAP,
-        "truncation_curve() refits the targeting of a TMLE fit at each bound, and no "
-        "retargeting of the IPTW propensity is implemented.",
-        alternative="Refit AdaptiveIPTW with another g_bounds=, or fit method='tmle'.",
-        roadmap="X81",
     ),
     "marginal_bounds": Refusal(
         RefusalReason.API_REDIRECTION,
@@ -424,8 +401,6 @@ def settings_refusal(setting: Callable[[str], Any]) -> tuple[type[Exception], Re
         or setting("bootstrap_resampling") != _DEFAULTS["bootstrap_resampling"]
     ):
         return MethodConfigurationError, R10
-    if setting("repeats") != 1:
-        return MethodConfigurationError, R16
     return None
 
 
@@ -646,6 +621,13 @@ class AdaptiveIPTWFit:
         The route of the fit.
     diagnostics : dict of str to list
         The Super Learner diagnostics of the last reduced-regression fit of each key.
+    draws : int
+        The number of cross-fitting draws of the fit. Under ``repeats=R`` above 1 the
+        record under ``result.extra["adaptive_iptw"]`` describes draw 0 only, as
+        ``result.extra["drtmle"]`` does, and carries ``draws=R``. Draw ``r``'s own record
+        is ``result.repeats[r].fluctuations[group].record``, with ``draws=1``. The reported
+        estimates are the medians over the draws, so they need not equal ``targeted`` or
+        ``one_step`` here.
     """
 
     form: str
@@ -667,6 +649,7 @@ class AdaptiveIPTWFit:
     bound_active: dict[str, int]
     missing_data: str
     diagnostics: dict[str, list[SuperLearnerDiagnostics]] = field(default_factory=dict)
+    draws: int = 1
 
     def describe(self) -> str:
         """Return the line that :meth:`~cleverly.TMLEResult.summary` prints for this fit.
@@ -682,6 +665,8 @@ class AdaptiveIPTWFit:
         )
         if self.missing_data != "complete":
             line += f"; missing data route {self.missing_data}"
+        if self.draws > 1:
+            line += f"; the first of {self.draws} cross-fitting draws"
         return line
 
     def summary(self, *, detail: Detail = "short") -> Summary:
@@ -963,6 +948,21 @@ class AdaptiveIPTW(TMLE):
     mechanism error to vanish, and no fit can check that.  The module docstring states the
     condition.
 
+    **Repeated splits.**  ``repeats=R`` above 1 needs ``cross_fit=True``.  Each draw redraws the
+    outer folds and their leave-two-folds-out mechanisms, and fits and targets the whole
+    construction.  The report is the median of the draws on each estimate's inference scale
+    (the log scale for a ratio), and its standard error is the median of each draw's variance
+    plus that draw's squared distance from the median (Chernozhukov et al. 2018,
+    Definition 3.3).  The interval rule is unchanged: only a fit whose every key's mechanism
+    is known reports one, and an estimated mechanism's plug-in spread takes the same median
+    rule as a diagnostic.  The treatment and missingness learners take the draw's seed, so
+    their inner folds vary with the draw.  The reduced regression takes the estimator's own
+    ``random_state`` in every draw, as in :class:`~cleverly.estimators.DRTMLE`, so that
+    :meth:`retarget` refits each draw's reduced regression as that draw fitted it.  A
+    coordinatewise median keeps no identity between estimates, so ``covariance()``,
+    ``contrast()``, ``ratio()`` and a simultaneous band over two or more estimates of a known
+    mechanism are refused.  ``result.extra["adaptive_iptw"]`` describes draw 0.
+
     Parameters
     ----------
     form : {"targeted", "one_step"}
@@ -1010,7 +1010,7 @@ class AdaptiveIPTW(TMLE):
     #: classifier route of its own.
     _density_only_ratio = "this estimator reads the density route only"
     #: ``refit`` refits the targeted propensity on new data, so the simulated common cause
-    #: replays an arm-axis fit (X82 part I).  A regime replay is refused (X81 (d)).
+    #: replays an arm-axis fit and, with each density frozen per row, a regime fit.
     simulated_confounding_replay = True
 
     def __init__(
@@ -1071,6 +1071,17 @@ class AdaptiveIPTW(TMLE):
             and not data.has_missing_treatment
         )
 
+    def _would_build_band(self, data: CausalData, estimands: Sequence[str]) -> bool:
+        """Only a fit whose status supplies inference can build a band.
+
+        The band's construction site reads the same status, so the preflight and the
+        construction agree. A fit with an estimated mechanism (not H2), or with estimated
+        weights, supplies no inference and builds no band, so a repeated fit of it is not
+        refused for one. A complete-data ``ey_obs`` alone reads no key and takes the
+        inherited status.
+        """
+        return supplies_inference(self._inference_status(data, estimands))
+
     def _inference_status(
         self, data: CausalData, estimands: Sequence[str] | None = None
     ) -> InferenceStatus:
@@ -1121,12 +1132,6 @@ class AdaptiveIPTW(TMLE):
             raise CapabilityError.from_refusal(R4)
         if data.known_treatment is not None and not divides_by_declaration(data):
             raise CapabilityError.from_refusal(KNOWN_SAMPLE_ADAPTIVE_IPTW_REFUSAL)
-        if (
-            self.interventions
-            and self.cross_fit
-            and (data.has_missing_outcome or data.has_missing_treatment)
-        ):
-            raise CapabilityError.from_refusal(R17)
         if self.interventions:
             self._check_regime_learner(data)
         if self.cross_fit and int(self.n_folds) < 3:
@@ -1283,7 +1288,8 @@ class AdaptiveIPTW(TMLE):
     ) -> list[PlanItem]:
         """The leave-two-folds-out mechanisms and the reduced regression of every key.
 
-        A cross-fitted fit refits each estimated mechanism ``K`` times over the ``K`` folds
+        A cross-fitted fit refits each estimated mechanism once per unordered pair of outer
+        folds, ``K (K - 1) / 2`` times
         (:func:`~cleverly.estimators._nuisance.fit_fold_mechanisms`).  Each key fits its
         reduced regression once, then once more per update, up to ``max_iter`` updates, so
         that row is an upper bound whose minimum is one fit per key.
@@ -1310,42 +1316,41 @@ class AdaptiveIPTW(TMLE):
                 if data.has_missing_treatment
                 else np.ones(data.n, dtype=bool)
             )
-            for fold in range(folds.n_folds):
-                without = assignment != fold
-                if not natural and data.known_treatment is None:
-                    treatment.add(
-                        counter.cross(
-                            mechanism,
-                            data.treatment,
-                            folds,
-                            task="classification",
-                            fit_mask=recorded & without,
+            response = np.asarray(data.observed, dtype=float)
+            for first in range(folds.n_folds - 1):
+                for second in range(first + 1, folds.n_folds):
+                    pair = (assignment != first) & (assignment != second)
+                    if not natural and data.known_treatment is None:
+                        treatment.add(
+                            counter.one(
+                                mechanism,
+                                data.treatment,
+                                np.flatnonzero(recorded & pair),
+                                task="classification",
+                            )
                         )
-                    )
-                if data.has_missing_treatment:
-                    observation.add(
-                        counter.cross(
-                            observing,
-                            recorded.astype(float),
-                            folds,
-                            task="classification",
-                            fit_mask=without,
+                    if data.has_missing_treatment:
+                        observation.add(
+                            counter.one(
+                                observing,
+                                recorded.astype(float),
+                                np.flatnonzero(pair),
+                                task="classification",
+                            )
                         )
-                    )
-                if data.has_missing_outcome:
-                    observation.add(
-                        counter.cross(
-                            observing,
-                            np.asarray(data.observed, dtype=float),
-                            folds,
-                            task="classification",
-                            fit_mask=recorded & without,
+                    if data.has_missing_outcome:
+                        observation.add(
+                            counter.one(
+                                observing,
+                                response,
+                                np.flatnonzero(recorded & pair),
+                                task="classification",
+                            )
                         )
-                    )
             items.append(
                 PlanItem(
                     "treatment_learner",
-                    "leave-two-folds-out treatment mechanism, per outer fold",
+                    "leave-two-folds-out treatment mechanism, per pair of outer folds",
                     learner_name(self.treatment_learner),
                     treatment,
                 )
@@ -1353,7 +1358,7 @@ class AdaptiveIPTW(TMLE):
             items.append(
                 PlanItem(
                     "missingness_learner",
-                    "leave-two-folds-out observation mechanisms, per outer fold",
+                    "leave-two-folds-out observation mechanisms, per pair of outer folds",
                     learner_name(
                         self.missingness_learner
                         if self.missingness_learner is not None
@@ -1569,22 +1574,32 @@ class AdaptiveIPTW(TMLE):
             nonlocal constant, slab_regression
             task = spec.task
             constant_folds: list[int] | None = [] if task == "classification" else None
-            values, at_folds = _reduced_column(
-                learner,
-                design=design,
-                target=target,
-                training=None,
-                companion=None,
-                fit_mask=fit_mask,
-                data=data,
-                nuisance=nuisance,
-                task=task,
-                clip=(0.0, 1.0) if task == "classification" else None,
-                n_jobs=self.n_jobs,
-                diagnostics=diagnostics,
-                constant_folds=constant_folds,
-                fold_designs=None if slab is None else list(slab),
-            )
+            with kept_as(
+                nuisance="reduced",
+                regimen=spec.name,
+                round=next_round(spec.name),
+                role=(
+                    "outcome_learner"
+                    if self.reduced_outcome_learner is None
+                    else "reduced_outcome_learner"
+                ),
+            ):
+                values, at_folds = _reduced_column(
+                    learner,
+                    design=design,
+                    target=target,
+                    training=None,
+                    companion=None,
+                    fit_mask=fit_mask,
+                    data=data,
+                    nuisance=nuisance,
+                    task=task,
+                    clip=(0.0, 1.0) if task == "classification" else None,
+                    n_jobs=self.n_jobs,
+                    diagnostics=diagnostics,
+                    constant_folds=constant_folds,
+                    fold_designs=None if slab is None else list(slab),
+                )
             slab_regression = at_folds
             constant = constant or _constant_design(design, fit_mask, data, nuisance.folds, slab)
             return values
@@ -2170,6 +2185,9 @@ class AdaptiveIPTW(TMLE):
         result = super()._fit_single(data, intermediate_value=intermediate_value, shared=shared)
         fluctuation = next(iter(result.repeats[0].fluctuations.values()))
         record = getattr(fluctuation, "record", None)
+        if record is not None and len(result.repeats) > 1:
+            # Draw 0's record, as DRTMLE's; each draw keeps its own on ``result.repeats``.
+            record = replace(record, draws=len(result.repeats))
         reported = tuple(result.estimates)
         config = result.config
         if tuple(config.estimands) != reported and config.estimands:
@@ -2192,10 +2210,7 @@ def _is_classifier(learner: Any) -> bool:
         return False
     if getattr(learner, "task", None) == "classification":
         return True
-    try:
-        return bool(is_classifier(learner))
-    except Exception:  # pragma: no cover - a learner that sklearn cannot inspect
-        return False
+    return estimator_type(learner) == "classifier"
 
 
 def _constant_design(

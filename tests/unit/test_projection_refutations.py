@@ -37,7 +37,7 @@ from scipy.special import expit
 from sklearn.linear_model import LogisticRegression
 
 from cleverly import CausalStudy, ConditionalContrast, ControlledDirectEffect, PointTreatment
-from cleverly.assessment import CURVE_REFUTE_REFUSAL
+from cleverly.assessment import CURVE_REFUTE_REFUSAL, _projection_coefficient
 from cleverly.bases import Linear, Modifiers
 from cleverly.exceptions import CapabilityError, RefusalReason
 from cleverly.validation import BernoulliAdjustmentOutcome, GaussianAdjustmentOutcome
@@ -290,6 +290,34 @@ class TestRefutationsRun:
         for estimand in result.estimates:
             assert REFUTE._no_effect_null(result, estimand) == 0.0
 
+    @pytest.mark.parametrize("scale", ["difference", "log_ratio"])
+    def test_a_call_that_names_no_coefficient_raises_the_row_s_sentence(self, scale: str) -> None:
+        """A projection reports no ``ate``, so the bare call raises the row's deferral.
+
+        The call's own default refusal, "estimand 'ate' was not requested in this fit",
+        names none of the coefficients; the row names them all.  The preview raises the
+        same record under its own name.
+        """
+        result = fit("plain", scale)
+        row = result.diagnostics.capability("refute")
+        assert row.status.value == "deferred" and row.refusal is not None
+        assert row.refusal.condition == (
+            f"refute answers for one estimand; choose an explicit estimand from "
+            f"{list(result.estimates)}"
+        )
+        with pytest.raises(CapabilityError) as caught:
+            result.diagnostics.refute()
+        assert str(caught.value) == f"diagnostic 'refute' is deferred: {row.refusal.condition}"
+        assert caught.value.refusal.reason is row.refusal.reason
+        assert caught.value.refusal.alternative == row.refusal.alternative
+        assert "'ate'" not in str(caught.value)
+        with pytest.raises(CapabilityError) as preview:
+            result.diagnostics.planned_refits()
+        assert str(preview.value) == (
+            "diagnostic 'planned_refits' previews 'refute', which is deferred: "
+            f"{row.refusal.condition}"
+        )
+
     def test_a_gaussian_outcome_on_the_log_ratio_refuses(self) -> None:
         result = fit("plain", "log_ratio")
         with pytest.raises(CapabilityError) as caught:
@@ -340,22 +368,91 @@ class TestTruncationCurve:
         theirs = result.diagnostics.truncation_curve(bounds=[0.02, 0.1]).to_frame()
         pd.testing.assert_frame_equal(mine, theirs)
 
-    def test_an_ep_curve_keeps_the_shipped_refusal(self) -> None:
+    def test_an_ep_curve_redirects_to_the_projection_on_its_basis(self) -> None:
+        """The truncation curve reports an interval at each bound, which an EP curve lacks."""
         from tests.unit.summary_fixtures.conditional import curve_ep
 
-        row = curve_ep().diagnostics.capability("truncation_curve")
+        curve = curve_ep()
+        row = curve.diagnostics.capability("truncation_curve")
         assert not row.available
-        assert row.refusal.reason is RefusalReason.IMPLEMENTATION_GAP
-        assert row.refusal.roadmap == "P1"
-        assert row.refusal.condition.startswith("truncation_curve retargets one arm-indexed")
-        assert row.refusal.alternative == (
-            "Refit the projection at the bounds you want to compare, with g_bounds=."
+        assert row.refusal.reason is RefusalReason.API_REDIRECTION
+        assert row.refusal.roadmap is None
+        assert row.refusal.condition.startswith(
+            "The truncation curve reports an estimate and its interval at each bound, and an "
+            "EP curve has no interval. The projection on the same basis, curve.model.basis,"
         )
+        assert row.refusal.condition.endswith("has both.")
+        assert row.refusal.alternative == (
+            "Fit ConditionalContrast(..., model=curve.model.basis) with method='tmle' and call "
+            "truncation_curve() on that fit."
+        )
+        with pytest.raises(CapabilityError) as caught:
+            curve.diagnostics.truncation_curve(bounds=[0.02, 0.1])
+        assert caught.value.refusal.condition.endswith(row.refusal.condition)
+        assert caught.value.refusal.alternative == row.refusal.alternative
+
+    def test_an_ep_curve_carries_the_projection_s_live_truncation_refusal(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Witness: where the projection's truncation call refuses, the EP row says so."""
+        assert _ep_truncation_record(monkeypatch) is not None
+
+    def test_an_always_redirecting_ep_truncation_row_fails_the_witness(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Mutation control: a row that redirects past a refusing gate fails the witness."""
+        import cleverly.assessment as assessment
+        from tests.unit._source_mutation import mutate
+
+        mutate(
+            monkeypatch,
+            assessment,
+            assessment,
+            "_ep_truncation_row",
+            [("if blocked is not None:", "if False:")],
+        )
+        assert _ep_truncation_record(monkeypatch) is None
 
     def test_a_curve_s_refute_row_redirects_to_its_fit(self) -> None:
         curve = fit("plain", "difference").effect_curve()
         row = curve.diagnostics.capability("refute")
         assert not row.available
-        assert row.refusal == CURVE_REFUTE_REFUSAL
+        assert row.refusal is not None
+        assert row.refusal.condition == CURVE_REFUTE_REFUSAL.condition
+        assert row.refusal.alternative == (
+            "Run refute on the fit that produced the curve, naming a coefficient such as "
+            f"'{_projection_coefficient(curve)}'."
+        )
         assert row.refusal.reason is RefusalReason.API_REDIRECTION
         assert row.refusal.roadmap is None
+
+
+def _ep_truncation_record(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """The EP curve's truncation record when its projection reports a jackknife variance.
+
+    Returns the record when it carries the projection's live refusal, prefixed for the curve,
+    and ``None`` when the row redirects instead.  The jackknife gate refuses the truncation
+    curve on the projection while the method's static row runs, so only the live gate sees it.
+    """
+    import cleverly.assessment as assessment
+    import cleverly.inference.cluster_jackknife as cluster_jackknife
+    from cleverly.inference.cluster_jackknife import JACKKNIFE_TRUNCATION_REFUSAL
+    from tests.unit.summary_fixtures.conditional import curve_ep
+
+    curve = curve_ep()
+    nuisance_fit = curve.fit.nuisance_fit
+    row = next(
+        item
+        for item in assessment.assessment_capabilities(curve)
+        if item.operation == "truncation_curve"
+    )
+    monkeypatch.setattr(cluster_jackknife, "jackknife_fit", lambda result: result is nuisance_fit)
+    record = assessment._ep_truncation_row(curve, row).refusal
+    if record.reason is not JACKKNIFE_TRUNCATION_REFUSAL.reason:
+        return None
+    if not record.condition.startswith(assessment.EP_NO_INFLUENCE_CURVE):
+        return None
+    tail = JACKKNIFE_TRUNCATION_REFUSAL.condition[1:]
+    assert record.condition.endswith(tail)
+    assert record.alternative == JACKKNIFE_TRUNCATION_REFUSAL.alternative
+    return record

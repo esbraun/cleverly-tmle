@@ -27,7 +27,7 @@ from __future__ import annotations
 import functools
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, TypeAlias
+from typing import TYPE_CHECKING, Any, TypeAlias, cast
 
 import numpy as np
 
@@ -52,9 +52,15 @@ from ..learners._fitting import (
     predict_mean,
     predict_probabilities,
 )
+from ..learners._keeping import file_fit, held_out, kept_as
 from ..learners.crossfit import _IN_SAMPLE_REMEDY, _POST_DRAW_REMEDY, Folds
 from ..learners.density import ConditionalDensity, MixedDensity, fit_conditional_density
-from ..learners.screeners import CorrelationScreener
+from ..learners.screeners import (
+    OutcomeScreen,
+    ScreenedLearner,
+    default_min_retain,
+    learner_for_rows,
+)
 from ..learners.super_learner import SuperLearnerDiagnostics
 from ..msm import MSMSet
 from ..utils.bounds import OutcomeScaler, bound
@@ -64,6 +70,7 @@ from .direct_effect import check_level
 
 if TYPE_CHECKING:  # `reduced` imports this module, so the dependency only goes one way
     from ..inference.influence import ParameterEstimate
+    from ..learners.kept import FittedLearners
     from .reduced import MissingOutcomeReducedSet, ReducedSet
 
 __all__ = [
@@ -379,6 +386,32 @@ class UnfittedPropensity(Propensity):
         raise self._unfitted()
 
 
+class NodeOutcome(InitialFit):
+    """A dose-response fit's outcome regression: the observed dose here, the nodes elsewhere.
+
+    The predictions at the quadrature doses live per fold in
+    :attr:`NuisanceEstimates.node_predictions` (:class:`NodePredictions`), so there are no
+    ``(n,)`` arms to hold, and reading :attr:`arms` raises rather than returning an empty
+    mapping a reader could mistake for a fit with no counterfactual.
+    """
+
+    def __init__(self, observed: FloatArray) -> None:  # numpydoc ignore=GL08
+        object.__setattr__(self, "_observed", observed)
+
+    @property
+    def observed(self) -> FloatArray:
+        return cast(FloatArray, self.__dict__["_observed"])
+
+    @property
+    def arms(self) -> dict[float, FloatArray]:
+        raise ValueError(
+            "a dose-response fit keeps its node predictions per fold in node_predictions"
+        )
+
+    def __repr__(self) -> str:
+        return f"NodeOutcome(observed=<{self.observed.shape[0]} rows>)"
+
+
 class UnfittedOutcome(InitialFit):
     """The ``fit_outcome=False`` value: an outcome regression that was never fitted.
 
@@ -573,8 +606,8 @@ class FoldMechanisms:
     r"""Leave-two-folds-out mechanisms, one full-length slab entry per outer fold.
 
     Entry ``k`` holds, at row ``j`` in fold ``m != k``, the prediction of a model fitted on
-    ``assignment`` outside ``{k, m}``, and at fold ``k``'s own rows a refit of the production
-    model ``g^{(-k)}``, which ``_solve_key`` replaces with the production array.  So entry
+    ``assignment`` outside ``{k, m}``, and at fold ``k``'s own rows a copy of the production
+    array, which ``_solve_key`` overwrites with the key's production mechanism.  So entry
     ``k`` at a training row of fold ``k`` never saw fold ``k`` and never saw that row, which is
     the property the fold-wise reduced regression of :class:`~cleverly.AdaptiveIPTW` needs.
     The layout is :class:`InnerDesigns`', for the mechanisms the fold-wise construction reads:
@@ -594,6 +627,81 @@ class FoldMechanisms:
     propensity: FloatArray | None = None
     treatment_observation: FloatArray | None = None
     missingness: FloatArray | None = None
+
+
+@dataclass(frozen=True)
+class NodePredictions:
+    """The outcome regression at every quadrature dose of a dose-response fit, kept per fold.
+
+    Each cross-fitting fold's worker predicts its held-out rows at every node and returns
+    one ``(n_f, K)`` matrix; the fit keeps those matrices as they came rather than
+    scattering them into ``K`` vectors of ``n`` and stacking those again into an ``(n, K)``
+    matrix, which held the predictions twice (X106 part D2b).  Row ``tests[f][j]`` of the
+    data has its predictions in ``matrices[f][j]``; an in-sample fit has one fold holding
+    every row.
+
+    Parameters
+    ----------
+    tests : tuple of ndarray
+        Each fold's held-out rows, in fold order.
+    matrices : tuple of ndarray
+        Each fold's ``(n_f, K)`` C-ordered predictions on the ``[0, 1]`` scale, column ``k``
+        at node ``k``.
+    """
+
+    tests: tuple[IntArray, ...]
+    matrices: tuple[FloatArray, ...]
+
+    @property
+    def n_nodes(self) -> int:
+        """Return the number of nodes ``K``."""
+        return int(self.matrices[0].shape[1])
+
+    @functools.cached_property
+    def _location(self) -> tuple[IntArray, IntArray]:
+        n = sum(int(test.size) for test in self.tests)
+        fold = np.empty(n, dtype=np.int64)
+        position = np.empty(n, dtype=np.int64)
+        for f, test in enumerate(self.tests):
+            fold[test] = f
+            position[test] = np.arange(test.size)
+        return fold, position
+
+    @property
+    def nbytes(self) -> int:
+        """Return the bytes the matrices hold."""
+        return int(sum(matrix.nbytes for matrix in self.matrices))
+
+    def __getstate__(self) -> dict[str, Any]:
+        # The row lookup is rebuilt from ``tests`` on first use, so an artifact holds none.
+        state = dict(self.__dict__)
+        state.pop("_location", None)
+        return state
+
+    def block(self, rows: IntArray, start: int, stop: int) -> FloatArray:
+        """``(len(rows), stop - start)`` predictions of ``rows`` at nodes ``start:stop``.
+
+        Parameters
+        ----------
+        rows : ndarray
+            Data rows, in any order.
+        start : int
+            First node.
+        stop : int
+            One past the last node.
+
+        Returns
+        -------
+        ndarray
+            A new C-ordered array, holding exactly the stored values.
+        """
+        fold, position = self._location
+        out = np.empty((rows.size, stop - start), dtype=float)
+        at = fold[rows]
+        for f in np.unique(at):
+            chosen = at == f
+            out[chosen] = self.matrices[f][position[rows[chosen]], start:stop]
+        return out
 
 
 @dataclass(frozen=True)
@@ -747,6 +855,13 @@ class NuisanceEstimates:
     #: :func:`fit_nuisances`'s ``probe_doses``: the boundary and the last moved dose of a
     #: population-target tuned cap (X40 part (e2)).  Empty on every other fit.
     outcome_probes: dict[str, FloatArray] = field(default_factory=dict)
+    #: With an intermediate, :attr:`outcome_probes` at each requested level ``z`` (X75
+    #: part (d)).  Empty on every other fit.
+    outcome_probes_by_level: dict[float, dict[str, FloatArray]] = field(default_factory=dict)
+    #: With an intermediate and a tuned cap, the policy set at each level, whose curve
+    #: terms read the regression at that level; :meth:`at_level` swaps it in.  Empty on
+    #: every other fit.
+    policies_by_level: dict[float, PolicySet] = field(default_factory=dict)
     #: Leave-two-folds-out mechanisms, or ``None`` for every fit that did not ask for them --
     #: which is every fit but a cross-fitted :class:`~cleverly.AdaptiveIPTW`.  See
     #: :class:`FoldMechanisms` and :meth:`at_fold`.
@@ -779,6 +894,17 @@ class NuisanceEstimates:
     #: is constant.  Empty on an in-sample fit: a per-arm in-sample regression takes the rule
     #: on an arm with one outcome value, and the constant-cell status reports it.
     outcome_constant_folds: tuple[int, ...] = ()
+    #: The outcome regression at a dose-response fit's quadrature doses, per fold
+    #: (:class:`NodePredictions`); ``None`` on every other fit.  :attr:`outcome` then holds
+    #: the observed-dose predictions and no arms.
+    node_predictions: NodePredictions | None = None
+    #: The state a sampling design holds to retarget this fit and rebuild its curves, a
+    #: :class:`~cleverly.estimators.two_phase.TwoPhaseState` on a two-phase fit's second
+    #: pass, or ``None``.
+    design: Any = None
+    #: The draw's fitted fold learners under ``keep_learners=True``
+    #: (:class:`~cleverly.learners.kept.FittedLearners`); ``None`` when nothing was kept.
+    fitted_learners: FittedLearners | None = None
 
     def at_fold(self, fold: int) -> NuisanceEstimates:
         """The same nuisances with every mechanism replaced by entry ``fold`` of the slabs.
@@ -898,6 +1024,10 @@ class NuisanceEstimates:
                 f"have {sorted(self.outcome_by_level)}"
             )
         changes: dict[str, Any] = {"outcome": fit}
+        if self.policies_by_level:
+            changes["policies"] = self.policies_by_level[level]
+        if self.outcome_probes_by_level:
+            changes["outcome_probes"] = self.outcome_probes_by_level[level]
         if self.regimes_by_level:
             changes["regimes"] = self.regimes_by_level[level]
         if self.fold_plug_in_rules_by_level:
@@ -1119,6 +1249,8 @@ def cross_fit_predictions(
 
 #: Rows per stacked prediction call of :func:`cross_fit_companion` (``stack_predictions``).
 _STACKED_ROWS = 200_000
+#: The key a fold worker returns its node matrix under (``node_designs``).
+_NODE_MATRIX = "\x00nodes"
 
 
 def cross_fit_companion(
@@ -1144,6 +1276,8 @@ def cross_fit_companion(
     companion_reduce: CompanionReduce | None = None,
     stack_predictions: bool = False,
     mean_one_weights: bool = False,
+    node_designs: Sequence[str] = (),
+    node_out: list[tuple[IntArray, FloatArray]] | None = None,
 ) -> tuple[dict[str, FloatArray], dict[str, np.ndarray], list[SuperLearnerDiagnostics]]:
     """:func:`cross_fit_predictions`, and each fold's model evaluated at further rows.
 
@@ -1184,6 +1318,12 @@ def cross_fit_companion(
     not observation weights (the tilt weights of a declaration read in the sample) keep the
     regularisation the observation weights get.
 
+    ``node_designs`` names designs of ``predict_designs`` (with ``stack_predictions``) whose
+    predictions each fold keeps as the columns of one ``(n_f, len(node_designs))`` matrix of
+    its held-out rows, in that order, instead of scattering them into ``(n,)`` arrays.  The
+    prediction calls are unchanged.  ``node_out`` receives one ``(test, matrix)`` per fold, in
+    fold order, and the returned predictions leave those names out.
+
     Returns ``(predictions, companion, diagnostics)``.  With no companion designs the first
     and last are what :func:`cross_fit_predictions` returns and the middle is empty; that
     path is the production one and is bit for bit what it was.
@@ -1199,6 +1339,9 @@ def cross_fit_companion(
         raise ValueError("constant_folds applies to a binary target with no classes only")
     if models is not None and not folds.is_single:
         raise ValueError("models= keeps the in-sample fit; pass the single fold")
+    node_column = {name: k for k, name in enumerate(node_designs)}
+    if node_column and (not stack_predictions or node_out is None):
+        raise ValueError("node_designs needs stack_predictions and node_out")
 
     def one_value(rows: IntArray) -> float | None:
         """The single target value of ``rows`` with positive weight, or ``None``.
@@ -1216,12 +1359,16 @@ def cross_fit_companion(
     def fit(rows: IntArray) -> Learner:
         value = one_value(rows)
         if value is not None:
-            return ConstantFit(value)
+            constant = ConstantFit(value)
+            file_fit(constant)
+            return constant
         row_weights = weights
         if mean_one_weights:
             row_weights = np.array(weights, dtype=float, copy=True)
             row_weights[rows] = row_weights[rows] / float(np.mean(row_weights[rows]))
-        return fit_on_rows(learner, design, target, row_weights, rows, task, groups)
+        # A screened treatment learner selects its covariates on these training rows.
+        model = learner_for_rows(learner, rows, design.shape[1])
+        return fit_on_rows(model, design, target, row_weights, rows, task, groups)
 
     def predict(model: Learner, matrix: FloatArray) -> FloatArray:
         if isinstance(model, ConstantFit):
@@ -1243,12 +1390,21 @@ def cross_fit_companion(
         size = n if rows is None else rows.size
         per_chunk = max(1, _STACKED_ROWS // max(size, 1))
         out: dict[str, FloatArray] = {}
+        matrix = np.empty((size, len(node_column)), dtype=float) if node_column else None
         for start in range(0, len(names), per_chunk):
             chunk = names[start : start + per_chunk]
             stacked = np.vstack([_design_rows(predict_designs[name], rows) for name in chunk])
             values = predict(model, stacked)
+            del stacked
             for k, name in enumerate(chunk):
-                out[name] = values[k * size : (k + 1) * size]
+                column = node_column.get(name)
+                if column is None:
+                    out[name] = values[k * size : (k + 1) * size]
+                else:
+                    assert matrix is not None
+                    matrix[:, column] = values[k * size : (k + 1) * size]
+        if matrix is not None:
+            out[_NODE_MATRIX] = matrix
         return out
 
     def companion_at(model: Learner, fold: int) -> dict[str, np.ndarray]:
@@ -1260,7 +1416,8 @@ def cross_fit_companion(
 
     if folds.is_single:
         rows = np.flatnonzero(mask)
-        model = fit(rows)
+        with held_out(0, folds):
+            model = fit(rows)
         if constant_folds is not None and isinstance(model, ConstantFit):
             constant_folds.append(0)
         if models is not None:
@@ -1268,6 +1425,8 @@ def cross_fit_companion(
         if mechanisms is not None:
             mechanisms.append(describe_mechanism(model))
         predictions = predict_all(model, None)
+        if node_out is not None and _NODE_MATRIX in predictions:
+            node_out.append((np.arange(n), predictions.pop(_NODE_MATRIX)))
         companion = {name: values[None, ...] for name, values in companion_at(model, 0).items()}
         diagnostics = getattr(model, "diagnostics_", None)
         return predictions, companion, [diagnostics] if diagnostics is not None else []
@@ -1291,7 +1450,8 @@ def cross_fit_companion(
             raise ValueError(
                 f"a cross-fitting fold has no trainable rows for a nuisance model. {remedy}"
             )
-        model = fit(rows)
+        with held_out(fold, folds):
+            model = fit(rows)
         predictions = predict_all(model, test)
         return (
             fold,
@@ -1307,6 +1467,7 @@ def cross_fit_companion(
     out = {
         name: np.empty(shape, dtype=float) if selected is None else np.full(shape, np.nan)
         for name in predict_designs
+        if name not in node_column
     }
     slabs: dict[str, list[np.ndarray]] = {}
     order: list[int] = []
@@ -1318,6 +1479,10 @@ def cross_fit_companion(
         # models, which a process pool does not hand back.
         if constant_folds is not None and one_value(trains[fold][mask[trains[fold]]]) is not None:
             constant_folds.append(fold + 1)
+        matrix = predictions.pop(_NODE_MATRIX, None)
+        if matrix is not None:
+            assert node_out is not None
+            node_out.append((test, matrix))
         for name, values in predictions.items():
             out[name][test] = values
         order.append(fold)
@@ -1350,6 +1515,81 @@ class ConstantFit:
     """
 
     value: float
+
+    def predict(self, X: Any) -> FloatArray:
+        """Predict ``value`` at every row.
+
+        Parameters
+        ----------
+        X : array-like
+            ``(m, p)`` rows.
+
+        Returns
+        -------
+        ndarray
+            ``(m,)``.
+        """
+        return np.full(np.asarray(X).shape[0], self.value, dtype=float)
+
+    def predict_proba(self, X: Any) -> FloatArray:
+        """The probabilities of classes ``0`` and ``1``.
+
+        Parameters
+        ----------
+        X : array-like
+            ``(m, p)`` rows.
+
+        Returns
+        -------
+        ndarray
+            ``(m, 2)``, columns ``1 - value`` and ``value``.
+        """
+        value = self.predict(X)
+        return np.column_stack([1.0 - value, value])
+
+
+@dataclass(frozen=True)
+class ConstantClassFit:
+    """A fit of a categorical target that took one class on its training rows.
+
+    The maximum-likelihood probabilities put mass one on that class, so the fit predicts
+    ``probabilities`` everywhere and fits no learner: the categorical counterpart of
+    :class:`ConstantFit`.
+    """
+
+    probabilities: tuple[float, ...]
+
+    def predict(self, X: Any) -> IntArray:
+        """Predict the one class at every row.
+
+        Parameters
+        ----------
+        X : array-like
+            ``(m, p)`` rows.
+
+        Returns
+        -------
+        ndarray
+            ``(m,)`` class codes.
+        """
+        code = int(np.argmax(self.probabilities))
+        return np.full(np.asarray(X).shape[0], code, dtype=np.int64)
+
+    def predict_proba(self, X: Any) -> FloatArray:
+        """The probability of each class, in class-code order.
+
+        Parameters
+        ----------
+        X : array-like
+            ``(m, p)`` rows.
+
+        Returns
+        -------
+        ndarray
+            ``(m, K)``, every row ``probabilities``.
+        """
+        rows = np.asarray(X).shape[0]
+        return np.tile(np.asarray(self.probabilities, dtype=float), (rows, 1))
 
 
 def _companion_matrix(design: CompanionDesign, fold: int) -> FloatArray:
@@ -1433,20 +1673,60 @@ def _clip(values: FloatArray, clip: tuple[float, float] | None) -> FloatArray:
     return np.clip(np.asarray(values, dtype=float), clip[0], clip[1])
 
 
-def _screened(learner: Learner, threshold: float, min_retain: int | None) -> Learner:
-    """Wrap a learner so covariates are screened inside each training fold.
+def outcome_screen(data: CausalData, min_retain: int | None) -> OutcomeScreen:
+    """The outcome screen of ``screen_treatment=True`` on ``data``.
 
-    Screening must happen *inside* the fold: choosing covariates on the full sample
-    and then cross-fitting leaks the held-out rows into the model-selection step.
+    It reads the treatment-model covariates, the treatment (its components on a vector),
+    the outcome, and the rows whose outcome is observed and treatment recorded.  The floor
+    ``min_retain=None`` resolves on the whole sample, as R's ``tmle`` resolves it.
     """
-    from sklearn.pipeline import Pipeline
-
-    return Pipeline(
-        [
-            ("screen", CorrelationScreener(threshold=threshold, min_retain=min_retain)),
-            ("model", learner),
-        ]
+    covariates = np.asarray(data.mechanism_covariates, dtype=float)
+    if data.treatment_kind == "vector":
+        assert data.treatment_components is not None
+        treatment = np.asarray(data.treatment_components, dtype=float)
+        discrete: tuple[bool, ...] = tuple(bool(levels) for levels in data.component_levels)
+    else:
+        treatment = np.asarray(data.treatment, dtype=float).reshape(-1, 1)
+        discrete = (not data.is_continuous_treatment,)
+    eligible = np.asarray(data.observed, dtype=bool).copy()
+    if data.has_missing_treatment:
+        eligible &= np.asarray(data.treatment_recorded, dtype=bool)
+    eligible &= np.isfinite(np.asarray(data.outcome, dtype=float))
+    eligible &= np.isfinite(treatment).all(axis=1)
+    p = covariates.shape[1]
+    if min_retain is None:
+        counts = None
+        if discrete == (True,):
+            codes = treatment[eligible, 0]
+            counts = np.unique(codes, return_counts=True)[1].tolist()
+        floor = default_min_retain(p, int(eligible.sum()), counts)
+    else:
+        floor = max(1, min(int(min_retain), max(p, 1)))
+    outcome = np.where(eligible, np.asarray(data.outcome, dtype=float), 0.0)
+    return OutcomeScreen(
+        covariates,
+        np.where(np.isfinite(treatment), treatment, 0.0),
+        discrete,
+        outcome,
+        eligible,
+        np.asarray(data.weights, dtype=float),
+        data.cluster,
+        floor,
     )
+
+
+def screened_learner(
+    learner: Learner, data: CausalData, screen_treatment: bool, min_retain: int | None
+) -> Learner:
+    """``learner``, screened by :func:`outcome_screen` when ``screen_treatment``.
+
+    Each fit loop selects the covariates of its own training set
+    (:func:`~cleverly.learners.screeners.learner_for_rows`): screening inside the fold
+    keeps the held-out rows out of the model-selection step.
+    """
+    if not screen_treatment or not data.mechanism_covariate_names:
+        return learner
+    return cast("Learner", ScreenedLearner(learner, outcome_screen(data, min_retain)))
 
 
 @dataclass(frozen=True)
@@ -1851,24 +2131,25 @@ def _fit_outcome_by_arm(
                     position=position,
                     last=position == len(arms) - 1,
                 )
-        predictions, at_companion, arm_diagnostics = cross_fit_companion(
-            learner,
-            train_design,
-            target,
-            data.weights,
-            folds,
-            task=task,
-            predict_designs=predict_designs,
-            companion_designs=companion_designs,
-            fit_mask=eligible[arm],
-            groups=data.cluster,
-            clip=clip,
-            n_jobs=n_jobs,
-            remedy=remedy,
-            only=only,
-            constant_folds=constant_folds,
-            companion_reduce=reduce,
-        )
+        with kept_as(arm=float(arm)):
+            predictions, at_companion, arm_diagnostics = cross_fit_companion(
+                learner,
+                train_design,
+                target,
+                data.weights,
+                folds,
+                task=task,
+                predict_designs=predict_designs,
+                companion_designs=companion_designs,
+                fit_mask=eligible[arm],
+                groups=data.cluster,
+                clip=clip,
+                n_jobs=n_jobs,
+                remedy=remedy,
+                only=only,
+                constant_folds=constant_folds,
+                companion_reduce=reduce,
+            )
         per_arm[arm] = predictions
         diagnostics.extend(arm_diagnostics)
         keys = [_rule_design_key(level) for level in rule_levels]
@@ -2068,6 +2349,11 @@ def _mechanism_columns(
     return np.column_stack(columns)
 
 
+def _probe_key(key: str, level: float | None, primary: float | None) -> str:
+    """The design key of a probe dose at an intermediate level, bare at the primary one."""
+    return f"probe:{key}" if level == primary else f"probe:{key}@{level:g}"
+
+
 def _requested_levels(
     intermediate_value: float | None, extra_levels: Sequence[float]
 ) -> tuple[float, ...]:
@@ -2248,7 +2534,6 @@ def fit_nuisances(
     intermediate_value: float | None = None,
     extra_levels: Sequence[float] = (),
     screen_treatment: bool = False,
-    screen_threshold: float = 0.1,
     min_retain: int | None = None,
     policies: Sequence[Policy] = (),
     incremental: Sequence[Incremental] = (),
@@ -2401,6 +2686,13 @@ def fit_nuisances(
     groups = data.cluster
     recorded = data.treatment_recorded if data.has_missing_treatment else None
     fill = data.arm_codes[0] if recorded is not None else None
+    # A two-phase cohort (roadmap X7): every learner trains on the positive-weight rows of
+    # its training fold, the phase-two rows, and predicts on every row.  A zero weight alone
+    # does not keep a row out of a learner, which scales, bins and splits on every row it is
+    # handed.  Ordinary fits keep their rows, since zero weights are legal there.
+    phase_two = np.asarray(data.weights > 0.0) if data.two_phase is not None else None
+    train = phase_two if phase_two is not None else recorded
+    rows_all = np.ones(data.n, dtype=bool) if phase_two is None else phase_two
     if companion is not None:
         _check_companion(data, companion)
     vector = data.treatment_kind == "vector"
@@ -2411,11 +2703,7 @@ def fit_nuisances(
         )
 
     # --- treatment mechanism -------------------------------------------------
-    treatment_model = (
-        _screened(treatment_learner, screen_threshold, min_retain)
-        if screen_treatment
-        else treatment_learner
-    )
+    treatment_model = screened_learner(treatment_learner, data, screen_treatment, min_retain)
     # A vector treatment with a continuous component has no arms; see ``vector`` above.
     arms = () if vector else data.arm_codes
     density: ConditionalDensity | MixedDensity | None = None
@@ -2430,7 +2718,7 @@ def fit_nuisances(
                 JointComponent(name, levels)
                 for name, levels in zip(data.component_names, data.component_levels, strict=True)
             ),
-            np.ones(data.n, dtype=bool),
+            rows_all,
             data.component_atoms,
             folds,
             ratio=policy_ratio,
@@ -2439,15 +2727,16 @@ def fit_nuisances(
         # The density route at a vector treatment: the chain rule over the components, and
         # each policy's induced density by its preimages (interventions.joint_density).
         propensity = Propensity(np.zeros((data.n, 0)), ())
-        policy_set = PolicySet.evaluate_vector_density(
-            tuple(policies),
-            data,
-            treatment_model,
-            folds,
-            reference=policy_reference,
-            n_bins=density_bins,
-            n_jobs=n_jobs,
-        )
+        with kept_as(nuisance="density", role="treatment_learner"):
+            policy_set = PolicySet.evaluate_vector_density(
+                tuple(policies),
+                data,
+                treatment_model,
+                folds,
+                reference=policy_reference,
+                n_bins=density_bins,
+                n_jobs=n_jobs,
+            )
         diagnostics["density"] = policy_set.joint.diagnostics if policy_set.joint else {}
     elif vector or (data.is_continuous_treatment and policies and policy_ratio == "classifier"):
         # The classifier route of Diaz et al. (2023), Section 5.4: no density is fitted, and
@@ -2456,21 +2745,23 @@ def fit_nuisances(
         if data.dose_atoms and not vector:
             check_declared_atoms(
                 data.treatment,
-                np.ones(data.n, dtype=bool),
+                rows_all,
                 data.dose_atoms,
                 folds,
                 node=data.treatment_name,
             )
         propensity = Propensity(np.zeros((data.n, 0)), ())
-        policy_set = PolicySet.evaluate_by_classifier(
-            tuple(policies),
-            data,
-            treatment_model,
-            folds,
-            reference=policy_reference,
-            n_jobs=n_jobs,
-            by_fold=policy_by_fold,
-        )
+        with kept_as(nuisance="ratio", role="treatment_learner"):
+            policy_set = PolicySet.evaluate_by_classifier(
+                tuple(policies),
+                data,
+                treatment_model,
+                folds,
+                reference=policy_reference,
+                n_jobs=n_jobs,
+                by_fold=policy_by_fold,
+                fit_mask=phase_two,
+            )
     elif data.is_continuous_treatment:
         # A dose has no arms, so there is no P(A = a | W) to classify: the mechanism is a
         # density. The learner is the same one either way -- fit_conditional_density
@@ -2480,36 +2771,40 @@ def fit_nuisances(
         if data.dose_atoms:
             check_declared_atoms(
                 data.treatment,
-                np.ones(data.n, dtype=bool),
+                rows_all,
                 data.dose_atoms,
                 folds,
                 node=data.treatment_name,
             )
             density_diagnostics: Any
-            density, density_diagnostics = fit_mixed_density(
-                treatment_model,
-                data.mechanism_covariates,
-                data.treatment,
-                data.weights,
-                folds,
-                atoms=data.dose_atoms,
-                n_bins=density_bins,
-                groups=groups,
-                n_jobs=n_jobs,
-                support=declared_support_bounds(data),
-            )
+            with kept_as(nuisance="density", role="treatment_learner"):
+                density, density_diagnostics = fit_mixed_density(
+                    treatment_model,
+                    data.mechanism_covariates,
+                    data.treatment,
+                    data.weights,
+                    folds,
+                    atoms=data.dose_atoms,
+                    n_bins=density_bins,
+                    groups=groups,
+                    n_jobs=n_jobs,
+                    support=declared_support_bounds(data),
+                    fit_mask=phase_two,
+                )
         else:
-            density, density_diagnostics = fit_conditional_density(
-                treatment_model,
-                data.mechanism_covariates,
-                data.treatment,
-                data.weights,
-                folds,
-                n_bins=density_bins,
-                support=declared_support_bounds(data),
-                groups=groups,
-                n_jobs=n_jobs,
-            )
+            with kept_as(nuisance="density", role="treatment_learner"):
+                density, density_diagnostics = fit_conditional_density(
+                    treatment_model,
+                    data.mechanism_covariates,
+                    data.treatment,
+                    data.weights,
+                    folds,
+                    n_bins=density_bins,
+                    support=declared_support_bounds(data),
+                    groups=groups,
+                    n_jobs=n_jobs,
+                    fit_mask=phase_two,
+                )
         diagnostics["density"] = density_diagnostics
         propensity = Propensity(np.zeros((data.n, 0)), ())
         if policies:
@@ -2526,21 +2821,22 @@ def fit_nuisances(
             np.arange(data.n), np.searchsorted(np.asarray(arms), np.asarray(data.treatment))
         ]
         tilt = np.asarray(data.weights, dtype=float) / at_arm
-        ratio, _, propensity_diagnostics = cross_fit_companion(
-            treatment_model,
-            data.mechanism_covariates,
-            data.treatment,
-            tilt,
-            folds,
-            task="classification",
-            predict_designs={"g": data.mechanism_covariates},
-            companion_designs={},
-            groups=groups,
-            clip=(0.0, 1.0),
-            classes=arms,
-            n_jobs=n_jobs,
-            mean_one_weights=True,
-        )
+        with kept_as(nuisance="propensity", role="treatment_learner"):
+            ratio, _, propensity_diagnostics = cross_fit_companion(
+                treatment_model,
+                data.mechanism_covariates,
+                data.treatment,
+                tilt,
+                folds,
+                task="classification",
+                predict_designs={"g": data.mechanism_covariates},
+                companion_designs={},
+                groups=groups,
+                clip=(0.0, 1.0),
+                classes=arms,
+                n_jobs=n_jobs,
+                mean_one_weights=True,
+            )
         product = declared * ratio["g"]
         propensity = TiltedPropensity(product / product.sum(axis=1, keepdims=True), arms)
         if propensity_diagnostics:
@@ -2588,22 +2884,25 @@ def fit_nuisances(
             )
     elif fit_treatment:
         fold_mechanisms: list[MechanismFit] = []
-        propensity_out, propensity_companion, propensity_diagnostics = cross_fit_companion(
-            treatment_model,
-            data.mechanism_covariates,
-            data.treatment,
-            data.weights,
-            folds,
-            task="classification",
-            predict_designs={"g": data.mechanism_covariates},
-            companion_designs={} if companion is None else {"g": companion.mechanism_covariates},
-            fit_mask=recorded,
-            groups=groups,
-            clip=(0.0, 1.0),
-            classes=arms,
-            n_jobs=n_jobs,
-            mechanisms=fold_mechanisms,
-        )
+        with kept_as(nuisance="propensity", role="treatment_learner"):
+            propensity_out, propensity_companion, propensity_diagnostics = cross_fit_companion(
+                treatment_model,
+                data.mechanism_covariates,
+                data.treatment,
+                data.weights,
+                folds,
+                task="classification",
+                predict_designs={"g": data.mechanism_covariates},
+                companion_designs={}
+                if companion is None
+                else {"g": companion.mechanism_covariates},
+                fit_mask=train,
+                groups=groups,
+                clip=(0.0, 1.0),
+                classes=arms,
+                n_jobs=n_jobs,
+                mechanisms=fold_mechanisms,
+            )
         propensity = Propensity(propensity_out["g"], arms)
         treatment_fits = tuple(fold_mechanisms)
         if propensity_diagnostics:
@@ -2618,14 +2917,15 @@ def fit_nuisances(
                 tuple(incremental), data, propensity.values, reference=incremental_reference
             )
         if policies and policy_ratio == "classifier":
-            policy_set = PolicySet.evaluate_by_classifier(
-                tuple(policies),
-                data,
-                treatment_model,
-                folds,
-                reference=policy_reference,
-                n_jobs=n_jobs,
-            )
+            with kept_as(nuisance="ratio", role="treatment_learner"):
+                policy_set = PolicySet.evaluate_by_classifier(
+                    tuple(policies),
+                    data,
+                    treatment_model,
+                    folds,
+                    reference=policy_reference,
+                    n_jobs=n_jobs,
+                )
         elif policies:
             # The discrete formula reads g, so the policy set is evaluated against the
             # mechanism fitted above, as on a dose.  Targeting rebuilds its ratio from the
@@ -2642,8 +2942,11 @@ def fit_nuisances(
         propensity = UnfittedPropensity(np.full((data.n, len(arms)), np.nan), arms)
 
     retained = data.mechanism_covariate_names
-    if screen_treatment:
-        retained = _retained_covariates(data, screen_threshold, min_retain)
+    if isinstance(treatment_model, ScreenedLearner):
+        # The whole-sample support, reported so the user can see what the screen does;
+        # the fits themselves screen inside each training set.
+        keep = treatment_model.screen.support()
+        retained = tuple(name for name, flag in zip(retained, keep, strict=True) if flag)
 
     # --- treatment observation mechanism ------------------------------------
     treatment_observation = None
@@ -2652,18 +2955,19 @@ def fit_nuisances(
             raise ValueError(
                 "the data has a missing treatment but no missingness_learner was supplied"
             )
-        recorded_out, recorded_diagnostics = cross_fit_predictions(
-            missingness_learner,
-            data.covariates,
-            recorded.astype(float),
-            data.weights,
-            folds,
-            task="classification",
-            predict_designs={"pi_a": data.covariates},
-            groups=groups,
-            clip=(0.0, 1.0),
-            n_jobs=n_jobs,
-        )
+        with kept_as(nuisance="treatment_observation", role="missingness_learner"):
+            recorded_out, recorded_diagnostics = cross_fit_predictions(
+                missingness_learner,
+                data.covariates,
+                recorded.astype(float),
+                data.weights,
+                folds,
+                task="classification",
+                predict_designs={"pi_a": data.covariates},
+                groups=groups,
+                clip=(0.0, 1.0),
+                n_jobs=n_jobs,
+            )
         treatment_observation = recorded_out["pi_a"]
         if recorded_diagnostics:
             diagnostics["treatment_observation"] = recorded_diagnostics
@@ -2678,19 +2982,20 @@ def fit_nuisances(
         missingness_design = (
             data.missingness_design() if fill is None else data.treatment_design(missing_as=fill)
         )
-        missing_out, missing_diagnostics = cross_fit_predictions(
-            missingness_learner,
-            missingness_design,
-            data.observed.astype(float),
-            data.weights,
-            folds,
-            task="classification",
-            predict_designs=_mechanism_designs(data, arms, policy_set, missingness_design),
-            fit_mask=recorded,
-            groups=groups,
-            clip=(0.0, 1.0),
-            n_jobs=n_jobs,
-        )
+        with kept_as(nuisance="missingness", role="missingness_learner"):
+            missing_out, missing_diagnostics = cross_fit_predictions(
+                missingness_learner,
+                missingness_design,
+                data.observed.astype(float),
+                data.weights,
+                folds,
+                task="classification",
+                predict_designs=_mechanism_designs(data, arms, policy_set, missingness_design),
+                fit_mask=recorded,
+                groups=groups,
+                clip=(0.0, 1.0),
+                n_jobs=n_jobs,
+            )
         missingness = _mechanism_columns(missing_out, arms, policy_set)
         if missing_diagnostics:
             diagnostics["missingness"] = missing_diagnostics
@@ -2709,18 +3014,19 @@ def fit_nuisances(
         # missingness model's assumptions, and a longitudinal extension that added ``Z``
         # to the missingness design would silently make this ``P(Z | A, W, Z)``.
         intermediate_design = data.treatment_design()
-        intermediate_out, intermediate_diagnostics = cross_fit_predictions(
-            intermediate_learner,
-            intermediate_design,
-            data.intermediate,
-            data.weights,
-            folds,
-            task="classification",
-            predict_designs=_mechanism_designs(data, arms, policy_set, intermediate_design),
-            groups=groups,
-            clip=(0.0, 1.0),
-            n_jobs=n_jobs,
-        )
+        with kept_as(nuisance="intermediate", role="intermediate_learner"):
+            intermediate_out, intermediate_diagnostics = cross_fit_predictions(
+                intermediate_learner,
+                intermediate_design,
+                data.intermediate,
+                data.weights,
+                folds,
+                task="classification",
+                predict_designs=_mechanism_designs(data, arms, policy_set, intermediate_design),
+                groups=groups,
+                clip=(0.0, 1.0),
+                n_jobs=n_jobs,
+            )
         intermediate = _mechanism_columns(intermediate_out, arms, policy_set)
         if intermediate_diagnostics:
             diagnostics["intermediate"] = intermediate_diagnostics
@@ -2734,6 +3040,7 @@ def fit_nuisances(
     companion_estimates: CompanionEstimates | None = None
     fold_rules: np.ndarray | None = None
     fold_rules_by_level: dict[float, np.ndarray] = {}
+    node_predictions: NodePredictions | None = None
     outcome_constant: list[int] | None = None
     if not fit_outcome:
         # The outcome-free path of an estimator that weights the observed outcomes
@@ -2778,9 +3085,12 @@ def fit_nuisances(
 
         designs: dict[str, Design] = {"observed": outcome_design}
         for key, doses in probes.items():
-            designs[f"probe:{key}"] = data.counterfactual_rows(
-                np.asarray(doses, dtype=float), intermediate_value=levels[0]
-            )
+            # With an intermediate, each level's tuning term reads the regression at
+            # (dose, z) (X75 part (d)); the primary level keeps the bare key.
+            for level in levels:
+                designs[_probe_key(key, level, levels[0])] = data.counterfactual_rows(
+                    np.asarray(doses, dtype=float), intermediate_value=level
+                )
         for level in levels:
             for code, value in counterfactual.items():
                 designs[_design_key(code, level)] = data.counterfactual_rows(
@@ -2811,7 +3121,7 @@ def fit_nuisances(
             pooled_reduce = functools.partial(
                 _pooled_rule_arm, arms=tuple(arms), levels=tuple(levels)
             )
-        outcome_fit_mask = data.observed if recorded is None else data.observed & recorded
+        outcome_fit_mask = data.observed if train is None else data.observed & train
         # A binary outcome whose training rows hold one value predicts that value there, as
         # the longitudinal recursion does (``ConstantFit``): one is the maximum-likelihood
         # probability of the value.  Cross-fitted, that is a training fold.  In sample it is a
@@ -2820,6 +3130,16 @@ def fit_nuisances(
         # one outcome value is left to the learner.
         if outcome_task == "classification" and (not folds.is_single or outcome_by_arm):
             outcome_constant = []
+        # A dose-response curve's node predictions stay per fold (NodePredictions).
+        node_keys: tuple[str, ...] = ()
+        node_folds: list[tuple[IntArray, FloatArray]] | None = None
+        if dose_nodes is not None:
+            if outcome_by_arm:
+                raise ValueError("a dose-response curve has no per-arm outcome regression")
+            if len(levels) != 1:
+                raise ValueError("a dose-response curve reads its nodes at one level")
+            node_keys = tuple(_design_key(code, levels[0]) for code in counterfactual)
+            node_folds = []
         if outcome_by_arm:
             # One learner per arm; the designs above keep the treatment column and go unused.
             by_arm_queries = {"observed": ArmQuery(_arm_codes_by_row(data, data.treatment))}
@@ -2833,48 +3153,59 @@ def fit_nuisances(
                 }
                 for arm in arms:
                     by_arm_companion[_design_key(arm, levels[0])] = ArmQuery(arm)
-            outcome_out, outcome_companion, outcome_diagnostics = _fit_outcome_by_arm(
-                outcome_learner,
-                data,
-                scaled,
-                folds,
-                task=outcome_task,
-                queries=by_arm_queries,
-                fit_mask=outcome_fit_mask,
-                companion=companion,
-                companion_queries=by_arm_companion,
-                n_jobs=n_jobs,
-                fold_plug_in_rules=fold_plug_in_rules,
-                constant_folds=outcome_constant,
-            )
+            with kept_as(nuisance="outcome", role="outcome_learner"):
+                outcome_out, outcome_companion, outcome_diagnostics = _fit_outcome_by_arm(
+                    outcome_learner,
+                    data,
+                    scaled,
+                    folds,
+                    task=outcome_task,
+                    queries=by_arm_queries,
+                    fit_mask=outcome_fit_mask,
+                    companion=companion,
+                    companion_queries=by_arm_companion,
+                    n_jobs=n_jobs,
+                    fold_plug_in_rules=fold_plug_in_rules,
+                    constant_folds=outcome_constant,
+                )
         else:
-            outcome_out, outcome_companion, outcome_diagnostics = cross_fit_companion(
-                outcome_learner,
-                outcome_design,
-                scaled,
-                data.weights,
-                folds,
-                task=outcome_task,
-                predict_designs=designs,
-                companion_designs=companion_designs,
-                fit_mask=outcome_fit_mask,
-                groups=groups,
-                clip=(0.0, 1.0),
-                n_jobs=n_jobs,
-                constant_folds=outcome_constant,
-                companion_reduce=pooled_reduce,
-                stack_predictions=dose_nodes is not None,
-            )
+            with kept_as(nuisance="outcome", role="outcome_learner"):
+                outcome_out, outcome_companion, outcome_diagnostics = cross_fit_companion(
+                    outcome_learner,
+                    outcome_design,
+                    scaled,
+                    data.weights,
+                    folds,
+                    task=outcome_task,
+                    predict_designs=designs,
+                    companion_designs=companion_designs,
+                    fit_mask=outcome_fit_mask,
+                    groups=groups,
+                    clip=(0.0, 1.0),
+                    n_jobs=n_jobs,
+                    constant_folds=outcome_constant,
+                    companion_reduce=pooled_reduce,
+                    stack_predictions=dose_nodes is not None,
+                    node_designs=node_keys,
+                    node_out=node_folds,
+                )
         if outcome_diagnostics:
             diagnostics["outcome"] = outcome_diagnostics
 
         by_level = {
-            level: InitialFit(
+            level: NodeOutcome(outcome_out["observed"])
+            if node_folds is not None
+            else InitialFit(
                 outcome_out["observed"],
                 {code: outcome_out[_design_key(code, level)] for code in counterfactual},
             )
             for level in levels
         }
+        if node_folds is not None:
+            node_predictions = NodePredictions(
+                tests=tuple(test for test, _ in node_folds),
+                matrices=tuple(matrix for _, matrix in node_folds),
+            )
         primary = by_level[levels[0]]
 
         if fold_plug_in_rules:
@@ -2929,9 +3260,18 @@ def fit_nuisances(
         msm=msm,
         companion=companion_estimates,
         outcome_probes={key: outcome_out[f"probe:{key}"] for key in probes},
+        outcome_probes_by_level=(
+            {
+                level: {key: outcome_out[_probe_key(key, level, levels[0])] for key in probes}
+                for level in levels
+            }
+            if data.has_intermediate and probes and fit_outcome
+            else {}
+        ),
         fold_plug_in_rules=fold_rules,
         fold_plug_in_rules_by_level=fold_rules_by_level,
         outcome_constant_folds=tuple(sorted({fold for fold in outcome_constant or () if fold})),
+        node_predictions=node_predictions,
     )
 
 
@@ -3006,7 +3346,6 @@ def plan_nuisances(
     intermediate_learner: Learner | None,
     folds: Folds | None,
     screen_treatment: bool = False,
-    screen_threshold: float = 0.1,
     min_retain: int | None = None,
     has_policies: bool = False,
     policies: Sequence[object] = (),
@@ -3040,11 +3379,10 @@ def plan_nuisances(
     folds : Folds or None
         The outer split, or ``None`` with ``nominal_folds``.
     screen_treatment : bool
-        Whether the treatment learner is wrapped in the correlation screener.
-    screen_threshold : float
-        The screener's threshold.
+        Whether the treatment learner is screened (:func:`outcome_screen`).  The screen
+        fits no learner, so the counts do not read it.
     min_retain : int or None
-        The screener's floor.
+        The screen's floor.
     has_policies : bool
         Whether the fit declares policies.
     policies : sequence of object
@@ -3116,11 +3454,9 @@ def plan_nuisances(
             seed_fixed=seed_fixed,
         )
 
-    treatment_model = (
-        _screened(treatment_learner, screen_threshold, min_retain)
-        if screen_treatment
-        else treatment_learner
-    )
+    # The screen selects columns and fits no learner, so the counts read the bare learner.
+    del screen_treatment, min_retain
+    treatment_model = treatment_learner
     if vector and data.component_atoms and folds is not None:
         check_component_atoms(
             np.asarray(data.treatment_components, dtype=float),
@@ -3156,6 +3492,15 @@ def plan_nuisances(
                 folds,
                 node=data.treatment_name,
             )
+        from ..data.validate import component_dose_layout
+
+        dose_columns = (
+            component_dose_layout(
+                data.component_levels, data.component_names, data.component_atoms
+            )[0]
+            if vector
+            else (0,)
+        )
         count = Count()
         for _ in range(classifier_fits):
             count.add(
@@ -3166,6 +3511,7 @@ def plan_nuisances(
                     groups=groups,
                     seed_fixed=seed_fixed,
                     nominal_folds=nominal_folds,
+                    dose_columns=dose_columns,
                 )
             )
         out.append(PlannedRole("treatment_learner", "policy ratio classifier", count, False))
@@ -3548,66 +3894,69 @@ def fit_inner_designs(
         later = tuple(range(fold + 1, folds.n_folds))
         own = held[fold]
         if not known:
-            mechanism, at_fold, _ = cross_fit_companion(
-                treatment_learner,
-                data.mechanism_covariates,
-                data.treatment,
-                data.weights,
-                folds,
-                task="classification",
-                predict_designs={"g": data.mechanism_covariates},
-                companion_designs={"g": data.mechanism_covariates[own]},
-                fit_mask=without,
-                groups=data.cluster,
-                clip=(0.0, 1.0),
-                classes=arms,
-                n_jobs=n_jobs,
-                only=later,
-            )
+            with kept_as(nuisance="propensity", role="treatment_learner"), held_out(fold, folds):
+                mechanism, at_fold, _ = cross_fit_companion(
+                    treatment_learner,
+                    data.mechanism_covariates,
+                    data.treatment,
+                    data.weights,
+                    folds,
+                    task="classification",
+                    predict_designs={"g": data.mechanism_covariates},
+                    companion_designs={"g": data.mechanism_covariates[own]},
+                    fit_mask=without,
+                    groups=data.cluster,
+                    clip=(0.0, 1.0),
+                    classes=arms,
+                    n_jobs=n_jobs,
+                    only=later,
+                )
             for position, other in enumerate(later):
                 mechanism_slabs[fold][held[other]] = mechanism["g"][held[other]]
                 mechanism_slabs[other][own] = at_fold["g"][position]
         if outcome_by_arm:
-            regression, at_own, _ = _fit_outcome_by_arm(
-                outcome_learner,
-                data,
-                scaled,
-                folds,
-                task=nuisance.outcome_task,
-                queries={
-                    "observed": ArmQuery(by_row),
-                    **{f"arm{arm}": ArmQuery(arm) for arm in arms},
-                },
-                fit_mask=observed & without,
-                companion_queries={
-                    "observed": ArmQuery(by_row[own]),
-                    **{f"arm{arm}": ArmQuery(arm) for arm in arms},
-                },
-                n_jobs=n_jobs,
-                left_out=fold,
-                only=later,
-                companion_rows=own,
-                constant_folds=constant,
-            )
+            with kept_as(nuisance="outcome", role="outcome_learner"), held_out(fold, folds):
+                regression, at_own, _ = _fit_outcome_by_arm(
+                    outcome_learner,
+                    data,
+                    scaled,
+                    folds,
+                    task=nuisance.outcome_task,
+                    queries={
+                        "observed": ArmQuery(by_row),
+                        **{f"arm{arm}": ArmQuery(arm) for arm in arms},
+                    },
+                    fit_mask=observed & without,
+                    companion_queries={
+                        "observed": ArmQuery(by_row[own]),
+                        **{f"arm{arm}": ArmQuery(arm) for arm in arms},
+                    },
+                    n_jobs=n_jobs,
+                    left_out=fold,
+                    only=later,
+                    companion_rows=own,
+                    constant_folds=constant,
+                )
         else:
-            regression, at_own, _ = cross_fit_companion(
-                outcome_learner,
-                outcome_design,
-                scaled,
-                data.weights,
-                folds,
-                task=nuisance.outcome_task,
-                predict_designs=designs,
-                companion_designs={
-                    name: _design_rows(matrix, own) for name, matrix in designs.items()
-                },
-                fit_mask=observed & without,
-                groups=data.cluster,
-                clip=(0.0, 1.0),
-                n_jobs=n_jobs,
-                constant_folds=constant,
-                only=later,
-            )
+            with kept_as(nuisance="outcome", role="outcome_learner"), held_out(fold, folds):
+                regression, at_own, _ = cross_fit_companion(
+                    outcome_learner,
+                    outcome_design,
+                    scaled,
+                    data.weights,
+                    folds,
+                    task=nuisance.outcome_task,
+                    predict_designs=designs,
+                    companion_designs={
+                        name: _design_rows(matrix, own) for name, matrix in designs.items()
+                    },
+                    fit_mask=observed & without,
+                    groups=data.cluster,
+                    clip=(0.0, 1.0),
+                    n_jobs=n_jobs,
+                    constant_folds=constant,
+                    only=later,
+                )
         for position, other in enumerate(later):
             for name, values in regression.items():
                 outcome_slabs[fold][name][held[other]] = values[held[other]]
@@ -3630,15 +3979,19 @@ def fit_fold_mechanisms(
     missingness_learner: Learner | None,
     n_jobs: int = 1,
 ) -> FoldMechanisms:
-    r"""Refit each mechanism once per outer fold ``k``, leaving fold ``k`` out as well.
+    r"""Refit each mechanism once per unordered pair of outer folds.
 
     The construction of :func:`fit_inner_designs`, for the mechanisms rather than for the
-    treatment mechanism and the outcome regression: passing ``fit_mask`` without fold
-    ``k``'s rows makes fold ``m``'s model train on ``train(m) ∩ complement(k)``, which is
-    leave-two-folds-out, and fold ``k``'s own model is a refit of the production one,
-    which :func:`~cleverly.estimators.reduced._foldwise_column` never reads.  Entry ``k`` of
-    each slab is then the design that fold ``k``'s reduced regression trains on: at a row
-    of fold ``m != k`` it comes from a model that saw neither fold ``k`` nor that row.
+    treatment mechanism and the outcome regression.  Slab ``k`` needs, at the rows of each
+    fold ``m != k``, a model fitted on the rows outside both folds, and that training set is
+    symmetric in ``k`` and ``m``.  So one model serves the pair: one
+    :func:`cross_fit_companion` run per ``k < K - 1``, with ``fit_mask`` removing fold
+    ``k`` and ``only`` naming the folds ``m > k``, predicts fold ``m``'s rows for slab ``k``
+    and evaluates the same fitted object at fold ``k``'s rows for slab ``m``.  Entry ``k``
+    of each slab is then the design that fold ``k``'s reduced regression trains on: at a row
+    of fold ``m != k`` it comes from a model that saw neither fold ``k`` nor that row.  At
+    fold ``k``'s own rows entry ``k`` is a copy of the production array, which
+    :func:`~cleverly.estimators.reduced._foldwise_column` never reads.
 
     Why not fold ``k``'s production model evaluated at its own training rows: for an
     adaptive learner those are in-sample predictions, and fold ``k``'s rows are evaluated
@@ -3650,11 +4003,12 @@ def fit_fold_mechanisms(
     ``treatment_learner=None`` skips the treatment mechanism (the natural-course key reads
     none).  A mechanism the fit did not estimate gets no slab.
 
-    **Cost is ``K`` times the mechanism fitting**: ``K * K`` further models of each
-    estimated mechanism, paid once at the initial fit.  ``K`` of them, the fit that leaves
-    out fold ``k`` inside slab ``k``, repeat a production fit, and a cache of unordered fold
-    pairs would cut the rest to ``K (K - 1) / 2`` (roadmap X81).  The targeting loop tilts
-    the slabs and refits no mechanism.
+    **Cost is ``K (K - 1) / 2`` further models of each estimated mechanism**, 45 at
+    ``K = 10``, paid once at the initial fit.  Each pair's model trains on the rows that the
+    former loop over ordered pairs gave both of its fits, in the same order, with the same
+    weights and cluster codes, and predicts the same row batches.  So a learner whose fit is
+    a function of its inputs and its own ``random_state`` returns the slabs that loop
+    returned, bit for bit.  The targeting loop tilts the slabs and refits no mechanism.
 
     Parameters
     ----------
@@ -3696,100 +4050,99 @@ def fit_fold_mechanisms(
         and nuisance.fits_treatment
         and not isinstance(nuisance.propensity, KnownPropensity)
     )
-    propensity: list[FloatArray] = []
-    observation: list[FloatArray] = []
-    missingness: list[FloatArray] = []
-    for fold in range(folds.n_folds):
-        without = assignment != fold
-        if estimated_treatment:
-            assert treatment_learner is not None
-            mechanism, _ = cross_fit_predictions(
+    held = [folds.test_index(fold) for fold in range(folds.n_folds)]
+
+    def pair_slabs(
+        learner: Learner,
+        design: FloatArray,
+        target: FloatArray,
+        production: FloatArray,
+        *,
+        predict_designs: Mapping[str, Design],
+        columns: Callable[[dict[str, FloatArray]], FloatArray],
+        fit_mask: BoolArray,
+        classes: Sequence[float] | None = None,
+    ) -> FloatArray:
+        """The ``(K, n, ...)`` slabs of one mechanism, one model per unordered fold pair."""
+        slabs = [np.array(production, dtype=float) for _ in range(folds.n_folds)]
+        for fold in range(folds.n_folds - 1):
+            later = tuple(range(fold + 1, folds.n_folds))
+            own = held[fold]
+            with held_out(fold, folds):
+                scattered, at_own, _ = cross_fit_companion(
+                    learner,
+                    design,
+                    target,
+                    data.weights,
+                    folds,
+                    task="classification",
+                    predict_designs=predict_designs,
+                    companion_designs={
+                        name: _design_rows(matrix, own) for name, matrix in predict_designs.items()
+                    },
+                    fit_mask=fit_mask & (assignment != fold),
+                    groups=groups,
+                    clip=(0.0, 1.0),
+                    classes=classes,
+                    n_jobs=n_jobs,
+                    only=later,
+                )
+            values = columns(scattered)
+            for position, other in enumerate(later):
+                slabs[fold][held[other]] = values[held[other]]
+                slabs[other][own] = columns(
+                    {name: stack[position] for name, stack in at_own.items()}
+                )
+        return np.stack(slabs)
+
+    propensity: FloatArray | None = None
+    observation: FloatArray | None = None
+    missingness: FloatArray | None = None
+    if estimated_treatment:
+        assert treatment_learner is not None
+        with kept_as(nuisance="propensity", role="treatment_learner"):
+            propensity = pair_slabs(
                 treatment_learner,
                 data.mechanism_covariates,
                 data.treatment,
-                data.weights,
-                folds,
-                task="classification",
+                nuisance.propensity.values,
                 predict_designs={"g": data.mechanism_covariates},
-                fit_mask=eligible & without,
-                groups=groups,
-                clip=(0.0, 1.0),
+                columns=lambda predictions: predictions["g"],
+                fit_mask=eligible,
                 classes=arms,
-                n_jobs=n_jobs,
             )
-            propensity.append(mechanism["g"])
-        if nuisance.treatment_observation is not None:
-            assert missingness_learner is not None and recorded is not None
-            seen, _ = cross_fit_predictions(
+    elif isinstance(nuisance.propensity, KnownPropensity):
+        propensity = np.stack([nuisance.propensity.values] * folds.n_folds)
+    if nuisance.treatment_observation is not None:
+        assert missingness_learner is not None and recorded is not None
+        with kept_as(nuisance="treatment_observation", role="missingness_learner"):
+            observation = pair_slabs(
                 missingness_learner,
                 data.covariates,
                 np.asarray(recorded, dtype=float),
-                data.weights,
-                folds,
-                task="classification",
+                nuisance.treatment_observation,
                 predict_designs={"pi_a": data.covariates},
-                fit_mask=without,
-                groups=groups,
-                clip=(0.0, 1.0),
-                n_jobs=n_jobs,
+                columns=lambda predictions: predictions["pi_a"],
+                fit_mask=np.ones(data.n, dtype=bool),
             )
-            observation.append(seen["pi_a"])
-        if nuisance.missingness is not None:
-            assert missingness_learner is not None
-            design = (
-                data.missingness_design()
-                if fill is None
-                else data.treatment_design(missing_as=fill)
-            )
-            response, _ = cross_fit_predictions(
+    if nuisance.missingness is not None:
+        assert missingness_learner is not None
+        design = (
+            data.missingness_design() if fill is None else data.treatment_design(missing_as=fill)
+        )
+        with kept_as(nuisance="missingness", role="missingness_learner"):
+            missingness = pair_slabs(
                 missingness_learner,
                 design,
                 data.observed.astype(float),
-                data.weights,
-                folds,
-                task="classification",
+                nuisance.missingness,
                 predict_designs=_mechanism_designs(data, arms, None, design),
-                fit_mask=eligible & without,
-                groups=groups,
-                clip=(0.0, 1.0),
-                n_jobs=n_jobs,
+                columns=lambda predictions: _mechanism_columns(predictions, arms, None),
+                fit_mask=eligible,
             )
-            missingness.append(_mechanism_columns(response, arms, None))
-    known = (
-        np.stack([nuisance.propensity.values] * folds.n_folds)
-        if isinstance(nuisance.propensity, KnownPropensity)
-        else None
-    )
     return FoldMechanisms(
-        propensity=np.stack(propensity) if propensity else known,
-        treatment_observation=np.stack(observation) if observation else None,
-        missingness=np.stack(missingness) if missingness else None,
+        propensity=propensity, treatment_observation=observation, missingness=missingness
     )
-
-
-def _retained_covariates(
-    data: CausalData, threshold: float, min_retain: int | None
-) -> tuple[str, ...]:
-    """Which covariates a full-sample screen would keep, for reporting only.
-
-    The fits themselves screen inside each fold; this is the whole-sample answer,
-    reported so the user can see what the screen is doing.
-    """
-    from ..learners.screeners import screen_by_correlation
-
-    # The recorded rows only, as the treatment model is fitted there.
-    rows = data.treatment_recorded if data.has_missing_treatment else slice(None)
-    names = data.mechanism_covariate_names
-    if not names:
-        return ()
-    keep = screen_by_correlation(
-        data.mechanism_covariates[rows],
-        data.treatment[rows],
-        threshold=threshold,
-        min_retain=min_retain,
-        sample_weight=data.weights[rows],
-    )
-    return tuple(name for name, flag in zip(names, keep, strict=True) if flag)
 
 
 def plan_vector_treatment(

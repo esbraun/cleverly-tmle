@@ -24,8 +24,7 @@ from ..estimators.base import MEAN_GROUP_ESTIMANDS, TMLEResult
 from ..estimators.direct_effect import declares_intermediate
 from ..exceptions import CapabilityError
 from ..interventions.learned import (
-    OPTIMAL_RULE_REPLAY_REGIMES_REFUSAL,
-    OPTIMAL_RULE_REPLAY_STRATA_REFUSAL,
+    NATURAL_COURSE_TARGET,
     learned_rule_splits_refusal,
     reports_optimal_rule,
 )
@@ -60,8 +59,8 @@ from ._simulated_confounding_incremental import (
     validate_incremental_replay,
 )
 from ._simulated_confounding_learned import (
-    LEARNED_RULE_TARGETS,
-    OPTIMAL_RULE_REPLAY_TARGETS,
+    natural_course_refusal,
+    replay_family,
     validate_learned_rule_replay,
     validate_optimal_rule_replay,
 )
@@ -107,6 +106,10 @@ class _ValidatedRequest:
     #: The realized outer splits every cell refits on, on a learned-rule fit whose replay
     #: holds the fold rules fixed.  ``None`` on every other fit, whose cells draw new folds.
     frozen_folds: tuple[Any, ...] | None = field(default=None, compare=False)
+    #: ``"frozen"`` on a learned-rule fit, whose replay holds the fold rules fixed, and
+    #: ``"relearned"`` on a fit of the value of the optimal rule, whose replay relearns them.
+    #: ``None`` on every other fit.
+    rule_replay: Literal["frozen", "relearned"] | None = None
 
 
 #: The declared estimand type each supported contrast alias must carry.  One map, built
@@ -203,6 +206,19 @@ _INTERMEDIATE_REFUSAL = Refusal(
     ),
     roadmap="F15",
 )
+#: A dose with declared atoms: the latent shift spreads each atom's mass over a continuum.
+_DOSE_ATOM_REFUSAL = Refusal(
+    RefusalReason.IMPLEMENTATION_GAP,
+    "simulated_confounding adds the scaled latent to a continuous dose, which spreads the "
+    "recorded mass of each declared dose atom over a continuum. The refit then reads a dose "
+    "with no mass at the declared atoms, so it cannot replay the declared design. "
+    "docs/roadmap.md X66 part (m) tracks a law that keeps each atom's mass.",
+    alternative=(
+        "Keep every treatment strength at zero for outcome-axis cells, or call evalue(result) "
+        "for unmeasured confounding on the same fit."
+    ),
+    roadmap="X66",
+)
 
 
 def _refuse_longitudinal(result: Any) -> Refusal | None:
@@ -231,6 +247,11 @@ def _refuse_longitudinal(result: Any) -> Refusal | None:
     if family == AUGMENTED_TRIAL_FAMILY:
         return augmented_trial_refusal("simulated_confounding", "bound")
     if family is not None and family != "point":
+        from ..assessment import family_simulated_refusal
+
+        declared = family_simulated_refusal(result)
+        if declared is not None:
+            return declared
         return Refusal(
             RefusalReason.INVALID_DECLARATION,
             f"simulated_confounding has no perturbation law for assessment family {family!r}. "
@@ -319,96 +340,6 @@ def _refuse_learned_rule_splits(result: Any) -> Refusal | None:
     if reports_optimal_rule(result):
         return None
     return learned_rule_splits_refusal("simulated_confounding", result.n_repeats)
-
-
-def _refuse_learned_rule_level(result: Any) -> Refusal | None:
-    """Refuse a learned-rule fit at a level of an intermediate (X11 (j), (j3)).
-
-    The frozen replay holds one realized rule per row, and the intermediate axis of the
-    surface flips the intermediate of a controlled direct effect.  At a level of the
-    intermediate the rules were learned from the outcome regression at that level, so a
-    replay would need both, and no witness checks that composition.
-    """
-    if getattr(result.config, "parameter_axis", None) != "learned_rule":
-        return None
-    if not declares_intermediate(result):
-        return None
-    return Refusal(
-        RefusalReason.IMPLEMENTATION_GAP,
-        "simulated_confounding of a learned-rule value with the intermediate held at a level "
-        f"(here Z = {result.intermediate_value:g}) is not built. The replay would freeze the "
-        "rules learned at that level and flip the treatment or the intermediate, and no "
-        "witness checks a frozen rule at a level of the intermediate (X11 (j4) in "
-        "docs/roadmap.md).",
-        alternative=(
-            "Replay the learned-rule value on a design without an intermediate, or the "
-            "ControlledDirectEffect of an arm contrast at the level."
-        ),
-        roadmap="X11",
-    )
-
-
-def _refuse_optimal_rule(result: Any) -> Refusal | None:
-    """Refuse the compositions of the value of the optimal rule the replay does not build.
-
-    The replay of the value of the optimal rule relearns the rule in every cell (X11 (f3)),
-    so each cell estimates the optimal value of its perturbed law.  It refuses a fit beside
-    known regimes, whose regimes and contrasts would be rebuilt beside a relearned rule, a
-    fit with baseline strata, and a fit at a level of an intermediate, which no witness
-    checks.  The fit reports one parameter per regime, so the boundary is fit-wide.
-    """
-    if not reports_optimal_rule(result):
-        return None
-    regimes = result.repeats[0].nuisance.regimes
-    if regimes is not None and len(regimes.names) > 1:
-        return OPTIMAL_RULE_REPLAY_REGIMES_REFUSAL
-    if result.data.has_strata:
-        return OPTIMAL_RULE_REPLAY_STRATA_REFUSAL
-    if declares_intermediate(result):
-        return Refusal(
-            RefusalReason.IMPLEMENTATION_GAP,
-            "simulated_confounding of the value of the optimal rule with the intermediate "
-            f"held at a level (here Z = {result.intermediate_value:g}) is not built. Each cell "
-            "would relearn the rule at that level and flip the treatment or the "
-            "intermediate, and no witness checks a relearning replay at a level of the "
-            "intermediate (X11 (j4) in docs/roadmap.md).",
-            alternative=(
-                "Replay the value of the optimal rule on a design without an intermediate."
-            ),
-            roadmap="X11",
-        )
-    return None
-
-
-def _refuse_learned_rule_comparators(result: Any) -> Refusal | None:
-    """Refuse a learned-rule value fitted beside comparators, which the replay does not build.
-
-    The replay freezes the learned rules, and a fit beside known regimes or a natural course
-    would also rebuild each comparator's value and its contrast with the frozen rules on the
-    perturbed table, which no witness checks.  The fit reports one parameter per comparator,
-    so the boundary is fit-wide.
-    """
-    estimator = getattr(result, "estimator", None)
-    if getattr(estimator, "learned_rule", None) is None or reports_optimal_rule(result):
-        return None
-    regimes = result.repeats[0].nuisance.regimes
-    beside = (regimes is not None and len(regimes.names) > 1) or (
-        getattr(estimator, "natural_course", None) is not None
-    )
-    if not beside:
-        return None
-    return Refusal(
-        RefusalReason.IMPLEMENTATION_GAP,
-        "simulated_confounding of a learned-rule value beside comparators (known regimes or "
-        "a natural course in interventions=) is not built. The replay freezes the learned "
-        "rules and would also rebuild every comparator's value and its contrast on the "
-        "perturbed table, which no witness checks (X11 (n2) in docs/roadmap.md).",
-        alternative=(
-            "Replay the learned-rule value on a fit without comparators "
-            "(LearnedRuleValue()), and each known regime on a fit of TMLE(interventions=[...])."
-        ),
-        roadmap="X11",
-    )
 
 
 def _refuse_binary_estimator(result: Any) -> Refusal | None:
@@ -551,9 +482,6 @@ _FIT_WIDE_RULES: tuple[tuple[str, Callable[[Any], Refusal | None]], ...] = (
     ("risk_ratio_tilt", _refuse_risk_ratio_tilt),
     ("missing_estimator", _refuse_missing_estimator),
     ("repeat_provenance", _refuse_repeat_provenance),
-    ("optimal_rule", _refuse_optimal_rule),
-    ("learned_rule_comparators", _refuse_learned_rule_comparators),
-    ("learned_rule_level", _refuse_learned_rule_level),
     ("learned_rule_splits", _refuse_learned_rule_splits),
     ("binary_estimator", _refuse_binary_estimator),
     ("continuous_estimator", _refuse_continuous_estimator),
@@ -695,8 +623,8 @@ def _eligible_binary_parameter_names(result: Any) -> tuple[str, ...]:
             or fixed_key_axis(key) is not None
             or (key.estimand in INCREMENTAL_TARGETS and key.axis == "ipsi")
             or (
-                key.estimand in LEARNED_RULE_TARGETS | OPTIMAL_RULE_REPLAY_TARGETS
-                and key.axis == "learned_rule"
+                key.axis == "learned_rule"
+                and key.estimand in replay_family(result) - {NATURAL_COURSE_TARGET}
             )
         )
         and _replay_refusal(result.estimator, key.estimand) is None
@@ -909,6 +837,22 @@ def _validate_binary_parameter_state(
             )
 
 
+def _reported_label(policy: Any, entry: Any, stratified: bool) -> str:
+    """The label a fit reports a declared policy under: its name, with the stratum-caps
+    suffix of a tuned map fitted per stratum and the fold-average suffix of a fold target."""
+    from ..estimators._tuned_policies import FOLD_AVERAGE_SUFFIX, STRATUM_SUFFIX
+    from ..interventions.policy import tuned_maps
+
+    label = str(policy.name)
+    if entry is None:
+        return label
+    if stratified and tuned_maps(policy):
+        label = f"{label}{STRATUM_SUFFIX}"
+    if isinstance(entry, tuple):
+        label = f"{label}{FOLD_AVERAGE_SUFFIX}"
+    return label
+
+
 def _validate_continuous_policy_state(
     result: Any,
     estimand: str,
@@ -956,10 +900,38 @@ def _validate_continuous_policy_state(
             "continuous simulated_confounding found inconsistent structured policy metadata",
             reason=RefusalReason.INVALID_DECLARATION,
         )
-    declared_names = tuple(policy.name for policy in declared_policies)
-    declared_descriptions = tuple(describe_policy(policy) for policy in declared_policies)
-    declared_reference = declared_names[0] if functional.reference is None else functional.reference
     fitted_shifts = result.nuisance.policies
+    # A tuned or fitted policy is reported under the fit's label and evaluated at the maps
+    # the fit resolved (``PolicySet.fold_policies``, X75), never refitted here.
+    stored = () if fitted_shifts is None else tuple(fitted_shifts.fold_policies)
+    if stored and len(stored) != len(declared_policies):
+        raise CapabilityError(
+            "continuous simulated_confounding found inconsistent structured policy metadata",
+            reason=RefusalReason.INVALID_DECLARATION,
+        )
+    resolved = stored or (None,) * len(declared_policies)
+    stratified = bool(getattr(result.data, "has_strata", False))
+    declared_names = tuple(
+        _reported_label(policy, entry, stratified)
+        for policy, entry in zip(declared_policies, resolved, strict=True)
+    )
+    evaluated_policies = tuple(
+        item
+        for policy, entry in zip(declared_policies, resolved, strict=True)
+        for item in (
+            (policy,) if entry is None else entry if isinstance(entry, tuple) else (entry,)
+        )
+    )
+    declared_descriptions = tuple(describe_policy(policy) for policy in declared_policies)
+    label_of = {
+        str(policy.name): label
+        for policy, label in zip(declared_policies, declared_names, strict=True)
+    }
+    declared_reference = (
+        declared_names[0]
+        if functional.reference is None
+        else label_of.get(str(functional.reference), functional.reference)
+    )
     fitted_names = () if fitted_shifts is None else tuple(fitted_shifts.names)
     fitted_descriptions = () if fitted_shifts is None else tuple(fitted_shifts.descriptions)
     fitted_reference = None if fitted_shifts is None else fitted_names[int(fitted_shifts.reference)]
@@ -973,7 +945,7 @@ def _validate_continuous_policy_state(
     data = result.data
     if data.treatment_kind == "vector":
         # Each joint policy, branch by branch, as the fit applied it to the components.
-        setup = _vector_setup(declared_policies, data)
+        setup = _vector_setup(evaluated_policies, data)
         expected_shifted = np.stack(setup.assigned, axis=1)
         expected_moved = np.any(expected_shifted != setup.natural[:, None, :], axis=2)
     else:
@@ -986,7 +958,7 @@ def _validate_continuous_policy_state(
         expected_shifted = np.column_stack(
             [
                 branch.assign(observed_dose, frame)
-                for policy in declared_policies
+                for policy in evaluated_policies
                 for _, branch in policy_branches(policy)
             ]
         )
@@ -1279,6 +1251,8 @@ def _validate_request(
         raise ValueError("binomial outcome strengths must be between 0 and 0.5")
     level, rho = _latent_level(data, grid, latent_level, latent_rho)
     _check_intermediate_axis(result, grid)
+    if _moved_atom_columns(result.data, grid):
+        raise CapabilityError.from_refusal(_DOSE_ATOM_REFUSAL)
     reads = _observation_reads(data, grid, observation_reads)
     law, bounds = _bounded_outcome_law(result, bounded_outcome_law)
     request = _validated_parameter(result, estimand, benchmark_covariates)
@@ -1685,6 +1659,16 @@ def _moved_treatment_columns(
     )
 
 
+def _moved_atom_columns(data: Any, grid: ConfounderStrengthGrid) -> tuple[str, ...]:
+    """The moved treatment columns that declare dose atoms: the dose's, or a component's."""
+    if not data.dose_atoms:
+        return ()
+    if data.treatment_components is None:
+        return tuple(name for name, _ in _moved_treatment_columns(data, grid))
+    atoms = data.component_atoms
+    return tuple(name for name, _ in _moved_treatment_columns(data, grid) if atoms.get(name))
+
+
 def _moved_cluster_constant_columns(data: Any, grid: ConfounderStrengthGrid) -> tuple[str, ...]:
     """The treatment columns that hold one value per cluster and that some grid point moves.
 
@@ -1809,13 +1793,20 @@ def _validated_parameter(
     if refusal is not None:
         raise CapabilityError.from_refusal(refusal)
     frozen_folds: tuple[Any, ...] | None = None
+    rule_replay: Literal["frozen", "relearned"] | None = None
     if fixed_axis(key.estimand) is not None:
         estimator = validate_fixed_replay(result, estimand, key)
-    elif key.estimand in OPTIMAL_RULE_REPLAY_TARGETS:
-        # Branches before the frozen replay: the value of the optimal rule relearns the rule.
-        estimator, frozen_folds = validate_optimal_rule_replay(result, estimand, key)
-    elif key.estimand in LEARNED_RULE_TARGETS:
-        estimator, frozen_folds = validate_learned_rule_replay(result, estimand, key)
+    elif key.axis == "learned_rule":
+        # Routed by the fit, not the alias: every alias of a fit of the value of the optimal
+        # rule relearns the rule, and every alias of a learned-rule fit freezes it.
+        if key.estimand == NATURAL_COURSE_TARGET:
+            raise CapabilityError.from_refusal(natural_course_refusal(result, estimand, key))
+        validate = (
+            validate_optimal_rule_replay
+            if reports_optimal_rule(result)
+            else validate_learned_rule_replay
+        )
+        estimator, frozen_folds, rule_replay = validate(result, estimand, key)
     elif treatment_family in {"binary", "categorical"} and key.estimand in INCREMENTAL_TARGETS:
         estimator = validate_incremental_replay(result, estimand, key)
     elif treatment_family in {"binary", "categorical"}:
@@ -1900,4 +1891,5 @@ def _validated_parameter(
         conditioning_code,
         key=key,
         frozen_folds=frozen_folds,
+        rule_replay=rule_replay,
     )

@@ -47,8 +47,8 @@ print(result.check_model().summary())
 `result.check_model()` compares the structural contrasts with the contrasts of `LTMLE`.
 
 The [model-based-over-time tutorial](../examples/model-based-over-time.ipynb) fits this estimator
-on three binary nodes with a baseline feature in the first two blips, compares its regimen levels
-with the parametric g-formula, and reads `check_model()`.
+on three binary nodes with a baseline feature in the first two blips, compares its gain of `always`
+over `never` with the parametric g-formula and longitudinal TMLE, and reads `check_model()`.
 
 ## The model
 
@@ -213,7 +213,7 @@ declared blip features". The label appears in the summary, in the `model` column
 `to_frame()`, and on every level and contrast row. It survives `save()` and `load()`. The status
 says the interval is an influence-curve interval. The label says what the interval is valid for.
 
-The few-cluster floor of 20 is inherited from `LTMLE`. No study measures it for this estimator.
+With `id=`, the default longitudinal floor of 20 positive-mass clusters applies; only `LTMLE` without repeated splits has lower measured floors ([few clusters](inference.md#few-clusters)). No study measures the floor for this estimator.
 
 ### Support label
 
@@ -227,23 +227,24 @@ The rows `G42` name this engine. Each row covers one key that the
 cross-fitted, with a Gaussian outcome and no declared bounds. Each row licenses the point estimate
 and the Wald interval. The study fits no simultaneous band, so a band reads `experimental`.
 
-| row | key | learners (`outcome` and `treatment`) |
-| --- | --- | --- |
-| `G42.two_nodes` | two binary nodes, with static regimens. Laws `S2`, `H`, `P` and `M` | `GLM` |
-| `G42.three_nodes` | three binary nodes. Law `S3` | `GLM` |
-| `G42.categorical` | two nodes of three levels. Law `K` | `GLM` |
-| `G42.dose` | two dose nodes. Law `C` | `GLM` |
-| `G42.covariate_feature` | a feature that reads a time-varying covariate, with no regimen. Law `L` | `GLM` |
-| `G42.weighted` | two binary nodes with known weights. Law `S2W` | `GLM` |
-| `G42.clustered` | two binary nodes with 40 or more clusters. Law `S2C` | `GLM` |
+| row | key |
+| --- | --- |
+| `G42.two_nodes` | two binary nodes, with static regimens. Laws `S2`, `H`, `P` and `M` |
+| `G42.three_nodes` | three binary nodes. Law `S3` |
+| `G42.categorical` | two nodes of three levels. Law `K` |
+| `G42.dose` | two dose nodes. Law `C` |
+| `G42.covariate_feature` | a feature that reads a time-varying covariate, with no regimen. Law `L` |
+| `G42.weighted` | two binary nodes with known weights. Law `S2W` |
+| `G42.clustered` | two binary nodes with 40 or more clusters. Law `S2C` |
 
-Each row also requires that the fit sets no `regression_learner`. A fit outside these rows reads
-`experimental`. Examples are an in-sample fit, a learner other than `GLM`, any
-`regression_learner`, estimated weights and fewer than 40 clusters.
-
-Law `N` of the study has no row. A row names a learner class and not its settings. The study
-measures one early-stopped booster. A booster of fixed size kept a bias of 1.8 standard errors at
-$n$ = 512,000. A row for the class would cover a configuration that the study refutes.
+A fit outside these rows reads `experimental`. Examples are an in-sample fit, estimated weights
+and fewer than 40 clusters. No row names a learner: the analyst brings the outcome, treatment and
+regression learners and checks them on their own data
+([nuisance learners](nuisance-learners.md)). The study fits `GLM` learners on laws where they
+are correct, and its law `N` one early-stopped booster, which passed. The row's limits say so,
+and that the interval needs nuisance fits that meet the rate condition. An earlier draft of the
+study found that a booster of fixed size kept a bias of 1.8 standard errors at $n$ = 512,000, so
+a fit with such a learner can read `supported` and still miss.
 
 The reason of the label names the nearest row and the axes that differ. The summary prints a
 `support` column, one `experimental:` note for each distinct reason, and the marker
@@ -283,7 +284,8 @@ most `k - 1`, the check reports no test. Bell and McCaffrey (2002) and Imbens an
 apply the same correction to a robust variance with high-leverage rows.
 
 Under weak positivity a few rows carry large inverse weights and most of the covariance. The
-table gives the rejection rate at the 5% level on the law `SP` of the X44 study. The fits use
+table gives the rejection rate at the 5% level on the law `SP` of the
+[structural nested mean study](method-evidence/structural-nested-mean.md). The fits use
 five splits, and the model is correct. The `r01` regimen has the cumulative probability
 0.009 in the history `W = 1, L2 = 0`.
 
@@ -327,8 +329,7 @@ freedom the check has little power, and `reference_df` reports how few.
 
 ## Refusals
 
-The rule of RM42b for the [experimental label](scope-and-refusals.md#experimental-compositions) is
-that a composition which the code computes and no study covers runs and reads `experimental`.
+The rule for the [experimental label](scope-and-refusals.md#experimental-compositions) is that a composition which the code computes and no study covers runs and reads `experimental`.
 A refusal stays for an invalid declaration, a different estimand, a gap with no code, and a case
 that returns a misleading number. The last column classifies each refusal of this estimator.
 
@@ -368,16 +369,21 @@ fit's own positivity and learner record is `result.structural_diagnostics`, so t
 nuisance rows redirect there, to its `smallest_eigenvalue`, `extreme_share`,
 `learner_diagnostics` and `n_constant_fits`. `result.validate()` reports the three validation
 rows (support, nuisance models and score equations) with their refusals, and `result.assess()` adds every diagnostic and sensitivity row. With
-`include_refits=True` it runs `refute`, the one operation that runs on this fit.
+`include_refits=True` it runs `refute`, the one operation that runs on this fit. `planned_refits()`
+prices the refits that `refute` would run, and the longitudinal memory guard does not cover this
+estimator.
 
 `cleverly.validation.refute` runs the placebo, `random_common_cause`, `subset`,
 `bootstrap_stability`, and `negative_control_outcome` tests. The placebo and the negative control
 read every blip coefficient and every regimen contrast against 0. The [refutation operations](validation-methods.md#refutation-operations) page gives
-each draw, reference, and witness. The cell SN1 of the
+each draw, reference, and witness.
+
+The cell SN1 of the
 [longitudinal refutation study](method-evidence/refuter-calibration-longitudinal.md) calibrates
-the placebo, subset and negative-control rules on the regimen contrast. Its scope is
-intercept-only blips with GLM nuisances, five folds, two nodes, and $n \ge 1000$. Outside that
-scope, every test prints its numbers with `passed=None`.
+the placebo and negative-control rules on the regimen contrast; its subset row was withdrawn. Its scope is
+intercept-only blips, five folds, two nodes, no censoring, and $n \ge 1000$. The cell ran GLM
+nuisances; another learner is covered under the product-rate condition, which no cell measured.
+Outside that scope, every test prints its numbers with `passed=None`.
 
 The interval of this estimator has no linear-remainder exposure. Every nuisance regresses an
 observed variable on $H_t$, and the remainder $R_t$ of [the estimating
@@ -459,7 +465,7 @@ All 61 primary tests, all 21 EconML truth tests, all 21 paired tests and all 237
 cells pass. The model check has size cells on `S2`, `H` and `SP` and power cells on `LU`. The
 `G42` support rows cover the keys that the study fits.
 
-The X44 law `N` fits its nuisances with a gradient booster. The booster stops early on a validation
+The structural nested mean study's law `N` fits its nuisances with a gradient booster. The booster stops early on a validation
 split. No general proof gives its rate. The claim that the rate suffices rests on a probe of this law.
 At `n = 128,000` and `n = 512,000`, with 24 draws each, the bias over the standard error of each `N`
 estimand is consistent with 0.

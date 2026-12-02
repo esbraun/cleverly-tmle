@@ -143,7 +143,7 @@ STUDY = StudyRecord(
     slug="canonical-stratified-drtmle",
     artifacts=ROOT / "tests" / "canonical" / "drtmle_stratified",
     document="docs/technical-reference/method-evidence/stratified-dr-tmle.md",
-    anchor="stratified-dr-tmle",
+    anchor="dr-tmle-with-baseline-strata",
     scenarios={SCENARIO: ESTIMANDS},
     replicates=PRIMARY_REPLICATES,
     n=PRIMARY_N,
@@ -233,6 +233,9 @@ class PaperOutcome(BaseEstimator, ClassifierMixin):
     correct : bool
         Whether the GLM carries ``W12``.
     """
+
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
 
     def __init__(self, correct: bool = True) -> None:
         self.correct = correct

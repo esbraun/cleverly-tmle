@@ -80,12 +80,14 @@ Each test refits the model, so a full run costs several times a single fit.
 from __future__ import annotations
 
 import copy
+import enum
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Final, Literal
 
 import numpy as np
 
+from .._continuous_longitudinal_family import refuse_continuous_longitudinal
 from .._continuous_survival_family import is_continuous_survival
 from .._inference_status import InferenceStatus, supplies_inference
 from .._summary import Detail, Summary, check_detail
@@ -895,11 +897,36 @@ def _permuted_treatment(data: Any, rng: np.random.Generator) -> np.ndarray:
         # The rows of the component block move together, so the placebo keeps the joint
         # law of the components and breaks only their link to the covariates and outcome.
         return np.asarray(rng.permutation(data.treatment_components, axis=0), dtype=float)
+    two_phase = getattr(data, "two_phase", None)
+    case_control = getattr(data, "case_control", None)
+    if two_phase is not None or case_control is not None:
+        return _design_permuted_treatment(data, rng)
     if not data.has_missing_treatment:
         return np.asarray(rng.permutation(data.treatment), dtype=float)
     recorded = data.treatment_recorded
     permuted = np.asarray(data.treatment, dtype=float).copy()
     permuted[recorded] = rng.permutation(permuted[recorded])
+    return permuted
+
+
+def _design_permuted_treatment(data: Any, rng: np.random.Generator) -> np.ndarray:
+    """The placebo treatment of a sampling-design fit, permuted within the design's groups.
+
+    A two-phase fit permutes the recorded codes among the phase-two rows, the only rows
+    that recorded one, and keeps every other row's fill code.  A case-control fit permutes
+    within each outcome stratum (design I) or within each matched set (design II), so the
+    placebo keeps the case and control counts the design fixed.
+    """
+    permuted = np.asarray(data.treatment, dtype=float).copy()
+    if data.two_phase is not None:
+        groups = [np.flatnonzero(data.two_phase.phase_two)]
+    elif data.cluster is not None:
+        groups = [np.flatnonzero(data.cluster == label) for label in np.unique(data.cluster)]
+    else:
+        outcome = np.asarray(data.outcome, dtype=float)
+        groups = [np.flatnonzero(outcome == level) for level in (0.0, 1.0)]
+    for rows in groups:
+        permuted[rows] = rng.permutation(permuted[rows])
     return permuted
 
 
@@ -1015,10 +1042,12 @@ class _RefuteRequest:
         The requested test names, already validated.
     n_replicates : int or None
         Replicates per randomized test.
-    dummy_outcome : GaussianIndependentOutcome or None
-        The independent process declaration, or ``None`` for the default.
-    simulated_outcome : GaussianAdjustmentOutcome or None
-        The adjustment-dependent process declaration, or ``None`` for the default.
+    dummy_outcome : object or None
+        The independent process declaration that :func:`refute` accepts, or ``None`` for the
+        default.
+    simulated_outcome : object or None
+        The adjustment-dependent process declaration that :func:`refute` accepts, or ``None``
+        for the default.
     outcome_bands : EquivalenceBands
         The equivalence bands applied to generated-outcome refits.
     bootstrap_measurement_error : BootstrapMeasurementError or None
@@ -1045,6 +1074,8 @@ class _RefuteRequest:
         The most independent units a sampled refutation reads, or ``None`` for the full data.
     sampling : str or None
         The inclusion rule of a sampled refutation, or ``None`` for the fit's own unit.
+    subset_ladder : bool
+        Whether ``subset_fraction`` was given as a tuple, a ladder of fractions.
     placebo_bands : dict
         Holds the band-rank draw of the fit once the placebo rule has built it, under the key
         ``"bands"``, so :func:`refute` does not build it twice. Not part of the request's value.
@@ -1067,6 +1098,7 @@ class _RefuteRequest:
     negative_control_floor: float = 0.01
     sample_limit: int | None = None
     sampling: str | None = None
+    subset_ladder: bool = False
     placebo_bands: dict[str, Any] = field(default_factory=dict, compare=False, repr=False)
 
     @property
@@ -1119,6 +1151,19 @@ _STABILITY_ALTERNATIVE = (
 def _invalid(text: str) -> Refusal:
     """The refusal of a request whose declaration the test cannot run on."""
     return Refusal(RefusalReason.INVALID_DECLARATION, text)
+
+
+def _refuse_learner_tools(result: TMLEResult, request: _RefuteRequest) -> Refusal | None:
+    """Refuse the subset ladder (a tuple ``subset_fraction``) on a family X130 does not reach yet.
+
+    The rule runs before every family's own rules, so a non-TMLE fit meets the redirect to
+    its TMLE counterpart and a later-part family meets its X130 part, not another rule's text.
+    """
+    if request.subset_ladder and "subset" in request.tests:
+        from ._learner_refusals import learner_tools_refusal
+
+        return learner_tools_refusal(result, "the subset ladder (a tuple subset_fraction)")
+    return None
 
 
 def _refuse_missing_estimator(result: TMLEResult, request: _RefuteRequest) -> Refusal | None:
@@ -1505,10 +1550,9 @@ def _learned_rule_reference(result: Any, estimand: str) -> float:
 
     A fit that holds an intermediate at a level ``z`` (X11 (j)) has no such reference. The
     placebo permutes the treatment alone, so the intermediate keeps its law given the
-    covariates, and every rule's value at ``z`` is ``E_W E(Y | Z = z, W)``. That value needs
-    its own outcome regression, so it is no exact null, and
-    :func:`_refuse_learned_rule_intermediate_placebo` refuses the placebo there before this
-    function is reached.
+    covariates, and every rule's value at ``z`` is ``E_W E(Y | Z = z, W)``. That value is
+    estimated by a TMLE with the intermediate as the treatment
+    (:func:`~cleverly.validation._level_placebo.level_reference`), not read from the outcomes.
     """
     data = result.data
     rows = np.asarray(data.observed, dtype=bool)
@@ -1662,20 +1706,35 @@ def _working_model_reference(result: Any, estimand: str) -> _MSMReference | None
     return _msm_reference(result, estimand)
 
 
-def _placebo_null(result: TMLEResult, estimand: str) -> float | None:
+class _Estimated(enum.Enum):
+    """A placebo reference that the call estimates before any permutation."""
+
+    LEVEL_REFERENCE = "level_reference"
+
+
+#: The placebo reference of a learned-rule level at a level of the intermediate: the call
+#: estimates it once (:func:`~cleverly.validation._level_placebo.level_reference`), so the
+#: request rules admit the test without fitting.  ``None`` would read as refused
+#: (:func:`_refuse_no_effect_null`), and NaN already means a computed projection's missing value.
+_ESTIMATED_LEVEL_REFERENCE: Final = _Estimated.LEVEL_REFERENCE
+
+
+def _placebo_null(result: TMLEResult, estimand: str) -> float | _Estimated | None:
     """Return the value the placebo reads the refit against, or ``None`` when it has none.
 
     A contrast has its fixed no-effect value. A learned-rule level, the learned-rule value or
     a known-regime value beside it, reads against the outcome mean, because the placebo law
     gives every rule that value, and a stratum value against its stratum's outcome mean. A
-    learned-rule level that holds an intermediate at a level has none
-    (:func:`_learned_rule_reference`). A contrast of the learned rule with a known regime
-    (X11 (c)) is a contrast, so it reads 0, with or without an intermediate. An MSM
-    coefficient reads against its placebo projection (:func:`_msm_reference`).
+    learned-rule level that holds an intermediate at a level reads against the value of every
+    rule at that level under the placebo law, ``E_W E(Y | Z = z, W)``, which the call
+    estimates, so this returns :data:`_ESTIMATED_LEVEL_REFERENCE`. A contrast of the learned
+    rule with a known regime (X11 (c)) is a contrast, so it reads 0, with or without an
+    intermediate. An MSM coefficient reads against its placebo projection
+    (:func:`_msm_reference`).
     """
     if _is_learned_rule_level(result, estimand):
         if declares_intermediate(result):
-            return None
+            return _ESTIMATED_LEVEL_REFERENCE
         return _learned_rule_reference(result, estimand)
     reference = _working_model_reference(result, estimand)
     if reference is not None:
@@ -1690,37 +1749,22 @@ def _no_effect_difference(value: float, null: float) -> float:
     return value - null
 
 
-def _refuse_learned_rule_intermediate_placebo(
-    result: TMLEResult, request: _RefuteRequest
-) -> Refusal | None:
-    """Refuse the placebo on a learned-rule level that holds an intermediate at a level.
+def _refuse_level_reference(result: TMLEResult, request: _RefuteRequest) -> Refusal | None:
+    """R3: refuse the placebo of a learned-rule level whose estimated reference cannot be fitted.
 
-    The placebo permutes the treatment alone, so the intermediate ``Z`` and the outcome keep
-    their joint law with the covariates. Under that law the value of every rule at level
-    ``z`` is ``E_W E(Y | Z = z, W)``, which is ``E[Y]`` only when ``Z`` carries no
-    information on ``Y`` given ``W``. Reading the refit against ``E[Y]`` would print a false
-    statistic, and the true value needs its own regression, so no exact null exists. A
-    contrast beside the rule keeps its null 0 and runs.
+    The placebo of a level at a level of the intermediate reads against a TMLE with the
+    intermediate as the treatment (:mod:`cleverly.validation._level_placebo`). This rule reads
+    its configuration only, the build of the derived design and its refit preflight, as the
+    ``refute`` capability row does for every request rule. The data check runs in the call,
+    before any permutation.
     """
     if "placebo" not in request.tests or not _is_learned_rule_level(result, request.estimand):
         return None
     if not declares_intermediate(result):
         return None
-    return Refusal(
-        RefusalReason.IMPLEMENTATION_GAP,
-        f"the placebo has no exact null for {request.estimand!r}. The fit holds the "
-        "intermediate at a level z, and the placebo permutes the treatment alone, so the "
-        "intermediate keeps its law given the covariates and every rule's value at z is "
-        "E_W E(Y | Z = z, W), not the outcome mean. That value needs its own outcome "
-        "regression, so it is no fixed reference the refits can be read against (X11 (j4) in "
-        "docs/roadmap.md).",
-        alternative=(
-            f"The stability tests run on this fit: refute(result, estimand="
-            f"{request.estimand!r}, tests=('random_common_cause', 'subset')). The placebo "
-            "runs on a contrast of the learned rule with a known regime, whose null is 0."
-        ),
-        roadmap="X11",
-    )
+    from ._level_placebo import level_reference_refusal
+
+    return level_reference_refusal(result, request.estimand, data_check=False)
 
 
 def _refuse_no_effect_null(result: TMLEResult, request: _RefuteRequest) -> Refusal | None:
@@ -1782,6 +1826,21 @@ def _refuse_row_set_under_plan(result: TMLEResult, request: _RefuteRequest) -> R
         f"{resampled} from tests=, or refit the result without split_plan= to refute "
         "a fit whose folds are drawn from the data each time"
     )
+
+
+def _refuse_replicate_rows(result: TMLEResult, request: _RefuteRequest) -> Refusal | None:
+    """Refuse a test that refits on rows drawn with replacement from a replicate design.
+
+    A duplicated row carries its replicate weights twice, so the columns stop describing
+    the design (:data:`~cleverly.data.replicates.REPEATED_ROWS_REFUSAL`).
+    """
+    if getattr(result.data, "replicates", None) is None:
+        return None
+    if not any(name in _PLAN_REFUSING_TESTS for name in request.tests):
+        return None
+    from ..data.replicates import REPEATED_ROWS_REFUSAL
+
+    return REPEATED_ROWS_REFUSAL
 
 
 #: The tests that hold a learned-rule fit's realized rules fixed on every refit (X82 part F4).
@@ -1918,6 +1977,39 @@ def _refuse_generated_budget(result: TMLEResult, request: _RefuteRequest) -> Ref
     )
 
 
+#: The refutation tests that draw a new outcome, which a sampling design refuses.
+_GENERATED_OUTCOME_TESTS = frozenset(
+    {"dummy_outcome", "simulated_outcome", "plasmode", "negative_control_outcome"}
+)
+#: The refutation tests that resample rows with fixed weights.
+_BOOTSTRAP_TESTS = frozenset({"bootstrap_stability", "bootstrap_measurement_error"})
+
+
+def _refuse_sampling_design(result: TMLEResult, request: _RefuteRequest) -> Refusal | None:
+    """Refuse a test that a two-phase or case-control fit has no adapter for (X7).
+
+    A generated outcome and the bootstrap tests are refused on either design, and the
+    placebo on a two-phase fit whose treatment is a phase-one column.
+    """
+    data = getattr(result, "data", None)
+    two_phase = getattr(data, "two_phase", None)
+    case_control = getattr(data, "case_control", None)
+    if two_phase is None and case_control is None:
+        return None
+    from ..estimators import two_phase as design
+
+    tests = set(request.tests)
+    if tests & _GENERATED_OUTCOME_TESTS:
+        if two_phase is not None:
+            return design.TWO_PHASE_GENERATED_REFUSAL
+        return design.CASE_CONTROL_GENERATED_REFUSAL
+    if tests & _BOOTSTRAP_TESTS:
+        return design.BOOTSTRAP_REFUSAL
+    if "placebo" in tests and two_phase is not None and two_phase.treatment_in_phase_one:
+        return design.PLACEBO_REFUSAL
+    return None
+
+
 def _refuse_sampling(result: TMLEResult, request: _RefuteRequest) -> Refusal | None:
     """Refuse a sampled request whose rule disagrees with the fit, or too few units."""
     return sampling_refusal(result, request.sample_limit, request.sampling)
@@ -1930,16 +2022,19 @@ def _refuse_sampling(result: TMLEResult, request: _RefuteRequest) -> Refusal | N
 _REQUEST_RULES: tuple[tuple[str, Callable[[TMLEResult, _RefuteRequest], Refusal | None]], ...] = (
     ("estimator", _refuse_missing_estimator),
     ("estimand", _refuse_unreported_estimand),
+    ("learner_tools", _refuse_learner_tools),
     ("structural_tests", _refuse_structural_tests),
+    ("sampling_design", _refuse_sampling_design),
     ("longitudinal_tests", _refuse_longitudinal_tests),
     ("placebo_mode", _refuse_placebo_mode),
     ("placebo_kernel", _refuse_placebo_kernel),
     ("noise_nodes", _refuse_noise_nodes),
     ("negative_control_design", _refuse_negative_control_design),
     ("future_treatment", _refuse_future_treatment),
-    ("learned_rule_placebo", _refuse_learned_rule_intermediate_placebo),
+    ("level_reference", _refuse_level_reference),
     ("no_effect_null", _refuse_no_effect_null),
     ("row_set_under_plan", _refuse_row_set_under_plan),
+    ("replicate_rows", _refuse_replicate_rows),
     ("learned_rule_splits", _refuse_learned_rule_splits),
     ("generated_rule", _refuse_generated_rule),
     ("generated_eligibility", _refuse_generated_eligibility),
@@ -1970,10 +2065,20 @@ def refute_refusal(
     n_replicates: int | None = None,
     negative_control_outcome: Any = None,
     dummy_outcome: (
-        GaussianIndependentOutcome | LogisticHazardOutcome | MultinomialHazardOutcome | None
+        GaussianIndependentOutcome
+        | BernoulliAdjustmentOutcome
+        | BoundedAdjustmentOutcome
+        | LogisticHazardOutcome
+        | MultinomialHazardOutcome
+        | None
     ) = None,
     simulated_outcome: (
-        GaussianAdjustmentOutcome | LogisticHazardOutcome | MultinomialHazardOutcome | None
+        GaussianAdjustmentOutcome
+        | BernoulliAdjustmentOutcome
+        | BoundedAdjustmentOutcome
+        | LogisticHazardOutcome
+        | MultinomialHazardOutcome
+        | None
     ) = None,
     outcome_bands: EquivalenceBands = EquivalenceBands(),
     bootstrap_measurement_error: BootstrapMeasurementError | None = None,
@@ -1986,6 +2091,7 @@ def refute_refusal(
     future_treatment_node: int = 1,
     sample_limit: int | None = None,
     sampling: str | None = None,
+    subset_fraction: float | tuple[float, ...] = 0.7,
 ) -> Refusal | None:
     """Return the refusal a :func:`refute` request meets before any refit.
 
@@ -2011,9 +2117,11 @@ def refute_refusal(
         Replicates per randomized test.
     negative_control_outcome : Any
         The outcome required by the negative-control test.
-    dummy_outcome : GaussianIndependentOutcome, LogisticHazardOutcome or None
+    dummy_outcome : GaussianIndependentOutcome, BernoulliAdjustmentOutcome, \
+BoundedAdjustmentOutcome, LogisticHazardOutcome, MultinomialHazardOutcome or None
         Independent process declaration.
-    simulated_outcome : GaussianAdjustmentOutcome, LogisticHazardOutcome or None
+    simulated_outcome : GaussianAdjustmentOutcome, BernoulliAdjustmentOutcome, \
+BoundedAdjustmentOutcome, LogisticHazardOutcome, MultinomialHazardOutcome or None
         Adjustment-dependent process declaration.
     outcome_bands : EquivalenceBands
         Bands applied to generated-outcome readings.
@@ -2037,6 +2145,8 @@ def refute_refusal(
         The most independent units a sampled refutation reads.
     sampling : str or None
         The inclusion rule of a sampled refutation.
+    subset_fraction : float or tuple of float
+        The subset test's fraction, or a ladder of fractions.
 
     Returns
     -------
@@ -2059,6 +2169,7 @@ def refute_refusal(
             sample_limit,
             sampling,
         )
+        subset_fractions(subset_fraction)
     except ValueError:
         return None
     request = _RefuteRequest(
@@ -2079,11 +2190,16 @@ def refute_refusal(
         negative_control_floor=float(negative_control_floor),
         sample_limit=None if sample_limit is None else int(sample_limit),
         sampling=sampling,
+        subset_ladder=isinstance(subset_fraction, (tuple, list)),
     )
     if is_continuous_survival(result):
         from ._continuous_survival_refute import continuous_survival_rules
 
-        return continuous_survival_rules(result, request) or _refuse_sampling(result, request)
+        return (
+            _refuse_learner_tools(result, request)
+            or continuous_survival_rules(result, request)
+            or _refuse_sampling(result, request)
+        )
     return _first_refusal(result, request)
 
 
@@ -2096,9 +2212,12 @@ def _classification_only_learner(learner: Any) -> Any | None:
     """Return a saved learner only when it has no regression-capable route."""
     if learner is None:
         return None
-    from sklearn.base import is_classifier
+    from ..learners._fitting import estimator_type
 
-    if getattr(learner, "task", None) == "classification" or is_classifier(learner):
+    if (
+        getattr(learner, "task", None) == "classification"
+        or estimator_type(learner) == "classifier"
+    ):
         return learner
     library = getattr(learner, "library", None)
     if library is None:
@@ -2357,7 +2476,7 @@ def _longitudinal_plasmode_target(
     there and returns ``None``, so the request rules, the capability row and the refit preview
     fit nothing, and :func:`refute` builds the law once (X106 part G2).
     """
-    from ..longitudinal.regimen import declares_tilt, declares_tuned
+    from ..longitudinal.regimen import declares_data_dependent, declares_tilt
     from ._longitudinal_plasmode import (
         MAX_DRAWS,
         MONTE_CARLO_SHARE,
@@ -2372,7 +2491,10 @@ def _longitudinal_plasmode_target(
         (data.known_mechanisms is not None, "a declared known mechanism"),
         (data.cluster is not None, "a clustered panel"),
         (bool(data.is_weighted), "a weighted panel"),
-        (declares_tuned(result.config.regimens), "a regimen with a tuned cap"),
+        (
+            declares_data_dependent(result.config.regimens),
+            "a regimen with a tuned cap or a fitted policy",
+        ),
         (declares_tilt(result.config.regimens), "an odds tilt of the treatment mechanism"),
         (
             bool(data.has_mixed_node)
@@ -4025,8 +4147,8 @@ _STABILITY_SENTENCE = (
     "The draws describe how far the estimate moves under resampling of units that keep their "
     "folds. Copy-fold resampling trains on fewer distinct units, so the spread tends to exceed "
     "the standard error. No result covers a refit bootstrap of a cross-fitted estimator, so "
-    'the report states no verdict. The random-subsamples test ("subset") is the calibrated '
-    "stability check."
+    'the report states no verdict. The random-subsamples test ("subset") reads the spread '
+    "against the standard error's own sampling reference."
 )
 
 
@@ -4161,18 +4283,32 @@ def _read_configuration(result: Any, estimand: str) -> FitConfiguration | None:
 _READING_LABELS = {"bias": "standardized bias", "se_ratio": "se_ratio", "coverage": "coverage"}
 
 
-def _band_sentence(sentence: str, inside: bool) -> str:
-    """The registry sentence of a band reading, stated for the side of the band it fell on.
+def _band_place(reading: Any) -> str:
+    """Where a band reading's interval fell: ``inside``, ``not shown inside`` or ``outside``."""
+    if reading.inside:
+        return "inside"
+    low, high = reading.band
+    return "outside" if reading.upper < low or reading.lower > high else "not shown inside"
 
-    Every ``generated_outcome`` and ``plasmode`` row words its sentence for a reading that
-    lies inside its band. A reading outside the band reads ``lies outside`` instead.
+
+def _band_sentence(sentence: str, reading: Any) -> str:
+    """The registry sentence of a band reading, stated for where its interval fell.
+
+    Every ``generated_outcome`` and ``plasmode`` row words its sentence
+    for a reading that lies inside its band. The band rule fails a reading whose interval is
+    not wholly inside, which a valid pipeline often is, so the sentence has three states: an
+    interval wholly outside the band reads ``lies outside``, and one that crosses an edge reads
+    ``is not shown inside``.
     """
-    if inside:
+    if reading.inside:
         return sentence
-    outside = sentence.replace("lies inside", "lies outside")
-    if outside == sentence:  # pragma: no cover - the registry test pins the wording
+    place = _band_place(reading)
+    replaced = sentence.replace(
+        "lies inside", "lies outside" if place == "outside" else "is not shown inside"
+    )
+    if replaced == sentence:  # pragma: no cover - the registry test pins the wording
         raise ValueError(f"a band sentence must say 'lies inside': {sentence!r}")
-    return outside
+    return replaced
 
 
 def _resolve(
@@ -4364,7 +4500,7 @@ def _generated_outcome_test(
                 licensed_plain = licensed_plain or resolution.plain
             if resolution.licensed and calibrated:
                 licensed_inside.append(reading.inside)
-                sentences.append(_band_sentence(resolution.sentence, reading.inside))
+                sentences.append(_band_sentence(resolution.sentence, reading))
                 resolved.add(sentences[-1])
         if licensed_inside:
             passed = all(licensed_inside)
@@ -4405,7 +4541,7 @@ def _generated_outcome_test(
         detail = "; ".join(
             f"{_READING_LABELS[reading.name]} {reading.estimate:.4g} "
             f"[{reading.lower:.4g}, {reading.upper:.4g}] "
-            f"{'inside' if reading.inside else 'outside'} "
+            f"{_band_place(reading)} "
             f"[{reading.band[0]:g}, {reading.band[1]:g}]"
             for reading in readings
         )
@@ -4621,11 +4757,15 @@ def _placebo_record(
     plain_length: int,
     withheld: str,
     status: InferenceStatus,
+    level_reference: float | None = None,
 ) -> RefutationTest:
     """The placebo record every family's loop builds from its refits and reading.
 
     ``detail[plain_length:]`` holds the design clauses, which become the reading's
-    conditions. The verdict prints only where ``resolution`` licenses it.
+    conditions. The verdict prints only where ``resolution`` licenses it. A learned-rule level
+    at a level of the intermediate passes its estimated ``level_reference``: the expectation
+    names it as estimated, and the record prints no p-value, because the reading states no
+    reference law for its ``t``.
     """
     passed: bool | None = None
     if reading is not None and resolution.licensed:
@@ -4635,7 +4775,13 @@ def _placebo_record(
         estimand=estimand,
         original=original,
         values=tuple(psi for psi, _ in fits),
-        expectation="no exact value" if np.isnan(null) else f"~ {null:g}",
+        expectation=(
+            f"~ {level_reference:g} (estimated)"
+            if level_reference is not None
+            else "no exact value"
+            if np.isnan(null)
+            else f"~ {null:g}"
+        ),
         passed=passed,
         detail=detail,
         standard_errors=tuple(se for _, se in fits),
@@ -4647,7 +4793,7 @@ def _placebo_record(
         withheld=withheld if resolution.licensed else "",
         statistic=None if reading is None else reading.t,
         statistic_name="t",
-        statistic_pvalue=None if reading is None else reading.pvalue,
+        statistic_pvalue=None if reading is None or level_reference is not None else reading.pvalue,
         extras=()
         if reading is None or reading.scale_ratio is None
         else ((f"mean {_reported_spread(status)} over SD of the draws", reading.scale_ratio),),
@@ -4690,6 +4836,40 @@ def _noise_record(
     )
 
 
+def subset_fractions(subset_fraction: Any) -> tuple[float, ...]:
+    """The subset fractions of ``subset_fraction``, largest first.
+
+    Parameters
+    ----------
+    subset_fraction : float or sequence of float
+        One fraction, or a ladder.
+
+    Returns
+    -------
+    tuple of float
+        The distinct fractions, in decreasing order.
+
+    Raises
+    ------
+    ValueError
+        If a fraction is not a number in ``(0, 1)``, or a ladder is empty.
+    """
+    items = (
+        tuple(subset_fraction) if isinstance(subset_fraction, (tuple, list)) else (subset_fraction,)
+    )
+    if not items:
+        raise ValueError("subset_fraction must name at least one fraction")
+    fractions: list[float] = []
+    for item in items:
+        if isinstance(item, bool) or not isinstance(item, (int, float, np.integer, np.floating)):
+            raise ValueError(f"subset_fraction must hold numbers; got {item!r}")
+        value = float(item)
+        if not 0.0 < value < 1.0:
+            raise ValueError(f"subset_fraction must lie in (0, 1); got {value:g}")
+        fractions.append(value)
+    return tuple(sorted(set(fractions), reverse=True))
+
+
 def _subset_scatter(
     fits: Sequence[tuple[float, float]], std_error: float, units: int, size: int, is_ratio: bool
 ) -> SubsetReading | None:
@@ -4711,10 +4891,29 @@ def _subset_record(
     units: int,
     size: int,
     status: InferenceStatus,
+    ladder: Sequence[tuple[float, int, SubsetReading | None]] = (),
+    reading_only: bool = False,
 ) -> RefutationTest:
-    """The subset record: the scatter ratio ``rho``, with a verdict only where licensed."""
+    """The subset record: the scatter ratio ``rho``, with a verdict only where licensed.
+
+    A ladder's rungs print as extras, each ``rho`` with its interval and p-value, and the record
+    reads the first rung, the largest fraction. A ladder gives no verdict, and neither does any
+    subset test with ``reading_only``: a point or longitudinal fit (X130 plan 2.2).
+    Only the continuous-time survival path, which leaves ``reading_only`` at its default,
+    keeps one.
+    """
     passed: bool | None = None
-    if reading is not None and np.isfinite(reading.rho) and resolution.licensed:
+    # A ladder is a reading at every rung (X130 plan 2.2): rho scatters across data sets enough
+    # that its rejection is common for a valid pipeline. The same scatter makes the scalar test
+    # a reading on point and longitudinal fits: its false-reject rate depends on the data law,
+    # which no scope axis reads (X130 plan 2.2, the scalar default).
+    if (
+        not ladder
+        and not reading_only
+        and reading is not None
+        and np.isfinite(reading.rho)
+        and resolution.licensed
+    ):
         passed = bool(reading.pvalue >= 0.05)
     spread = float("nan") if reading is None else reading.spread
     expectation = (
@@ -4742,19 +4941,115 @@ def _subset_record(
         standard_errors=tuple(se for _, se in fits),
         spread_kind="log" if is_ratio else "reported",
         rung=resolution.rung,
-        scope_sentence=f"{_SUBSET_SENTENCE} {resolution.sentence}",
         conditions=(_SUBSET_SENTENCE,),
-        evidence=resolution.plain,
+        evidence=(
+            _LADDER_PLAIN if ladder else _SUBSET_READING_PLAIN if reading_only else resolution.plain
+        ),
         withheld=(
-            ""
-            if passed is not None or not resolution.licensed
+            _LADDER_WITHHELD
+            if ladder
             else "fewer than two subsamples have no spread"
-            if reading is None
+            if reading is None and (reading_only or resolution.licensed)
+            else _SUBSET_READING_WITHHELD
+            if reading_only
+            else ""
+            if passed is not None or not resolution.licensed
             else "the spread ratio is undefined"
         ),
         statistic=None if reading is None else reading.rho,
         statistic_name="scatter ratio rho",
         statistic_pvalue=None if reading is None else reading.pvalue,
+        extras=_ladder_extras(ladder),
+        scope_sentence=" ".join(
+            part
+            for part in (
+                _SUBSET_SENTENCE,
+                _ladder_sentence(ladder, units),
+                "" if ladder else _SUBSET_READING_SENTENCE if reading_only else resolution.sentence,
+            )
+            if part
+        ),
+    )
+
+
+#: What a ladder's rungs read (X130 plan 2.2).
+_LADDER_SENTENCE = (
+    "The ladder refits at each fraction and gives no verdict: every step is a reading, rho with "
+    "its 95% interval and p-value given the data. At the largest fraction the reference is "
+    "exact for the linear term only, so rho there reads whether the estimator is asymptotically "
+    "linear with the influence curve whose standard error the fit reports. rho varies from one "
+    "data set to the next even for a valid pipeline, enough that a valid pipeline on a "
+    "realistic law is often rejected, so a small p-value is a reason to look further, not "
+    "proof that the standard error is wrong."
+)
+
+#: What a ladder's record says, in plain words for a printed summary.
+_LADDER_PLAIN = (
+    "This check is a reading, not a pass or fail: at 120 refits per share a sound standard "
+    "error was flagged in 43% to 50% of data sets in a pre-study measurement, so a flag is a "
+    "reason to look further."
+)
+
+#: Why a ladder's record states no verdict.
+_LADDER_WITHHELD = "a subsample ladder is a reading and gives no verdict"
+
+#: Why a point or longitudinal fit's subset record states no verdict (X130 plan 2.2).
+_SUBSET_READING_WITHHELD = (
+    "the subset test is a reading on this fit and gives no verdict (pilots on other laws)"
+)
+
+#: The measurements behind it.
+_SUBSET_READING_SENTENCE = (
+    "The subset test gives no verdict on this fit. Its rejection rate for a valid pipeline "
+    "depends on the data law, not only on the configuration: calibration studies measured "
+    "0.025 to 0.07 on their own laws, and pilots on other laws inside the same configurations "
+    "measured 0.14 over 1,200 data sets (TMLE, GLM nuisances, five folds) and 0.127 over 600 "
+    "(SDR, GLM nuisances, two nodes, five folds). Read rho with its interval and p-value as a "
+    "reason to look further."
+)
+
+#: The same, in plain words for a printed summary.
+_SUBSET_READING_PLAIN = (
+    "This check is a reading here, not a pass or fail: on realistic data it flags a sound "
+    "standard error often enough (about 1 data set in 7 or 8 in two measured cases) that a "
+    "flag is a reason to look further."
+)
+
+#: The share of units below which a rung reads nearer the ``b/n -> 0`` regime.
+_SMALL_RUNG_SHARE = 0.1
+
+
+def _ladder_extras(
+    ladder: Sequence[tuple[float, int, SubsetReading | None]],
+) -> tuple[tuple[str, float], ...]:
+    """Each rung's ``rho``, interval and p-value, as named numbers."""
+    extras: list[tuple[str, float]] = []
+    for fraction, size, reading in ladder:
+        if reading is None:
+            continue
+        label = f"rho at fraction {fraction:.3g} ({size} units)"
+        extras.extend(
+            (
+                (label, reading.rho),
+                (f"{label}, 95% lower", reading.lower),
+                (f"{label}, 95% upper", reading.upper),
+                (f"{label}, p-value", reading.pvalue),
+            )
+        )
+    return tuple(extras)
+
+
+def _ladder_sentence(ladder: Sequence[tuple[float, int, SubsetReading | None]], units: int) -> str:
+    """The ladder's scope sentence, naming a rung nearer the ``b/n -> 0`` regime."""
+    if not ladder:
+        return ""
+    small = [size for _, size, _ in ladder[1:] if units and size / units <= _SMALL_RUNG_SHARE]
+    if not small:
+        return _LADDER_SENTENCE
+    return (
+        f"{_LADDER_SENTENCE} The step of {small[-1]} of {units} units is nearer the b/n -> 0 "
+        "regime of subsampling (Politis and Romano 1994), where the scatter estimates the "
+        "sampling spread of a root-n estimator whatever its limit law."
     )
 
 
@@ -5190,14 +5485,42 @@ def _placebo_preflight(result: Any, replacement: Any) -> None:
         check(replacement)
 
 
+def _evaluated_maps(result: Any, policies: tuple[object, ...]) -> tuple[object, ...]:
+    """The maps a point fit evaluated for its declared policies, from the stored policy set.
+
+    A fixed policy is itself; a data-dependent one is its in-sample map or its fold maps.
+    """
+    stored = getattr(
+        getattr(getattr(result, "nuisance", None), "policies", None), "fold_policies", ()
+    )
+    if len(stored) != len(policies):
+        raise CapabilityError(
+            "the fit stores no evaluated map of its data-dependent policies, so the band "
+            "check cannot read them",
+            reason=RefusalReason.INVALID_DECLARATION,
+        )
+    out: list[object] = []
+    for policy, entry in zip(policies, stored, strict=True):
+        if entry is None:
+            out.append(policy)
+        elif isinstance(entry, tuple):
+            out.extend(entry)
+        else:
+            out.append(entry)
+    return tuple(out)
+
+
 def _band_extremes_check(result: Any, bands: PointBands | PanelBands) -> None:
     """Refuse a policy that leaves the band at a pooled extreme position (R-a1).
 
     The check is deterministic. On a point fit it maps the smallest and the largest pooled
     position on every row. On a panel it maps each corner of :meth:`PanelBands.extremes`, so a
-    band that reads an earlier dose is checked with that dose low and high. A tuned point policy
-    is checked at its in-sample cap. A tuned regimen is not checked here: its cap is fitted on the
-    refit's split, so it relies on the per-draw preflight of :func:`_band_placebo_states`.
+    band that reads an earlier dose is checked with that dose low and high. A tuned or fitted
+    point policy is checked at each map the fit evaluated (``PolicySet.fold_policies``): its
+    in-sample map on the population target, every fold's map on the fold-average target, over
+    every pooled row, as the fit checks every fold map over every row. No tuner is refitted and
+    no ``fit`` is called. A tuned or fitted regimen is not checked here: its maps are fitted on
+    the refit's split, so it relies on the per-draw preflight of :func:`_band_placebo_states`.
     """
     from ..interventions.policy import (
         ModifiedPolicy,
@@ -5216,10 +5539,10 @@ def _band_extremes_check(result: Any, bands: PointBands | PanelBands) -> None:
         policies = tuple(getattr(estimator, "policies", None) or ())
         if extremes is None or not policies:
             return
-        from ..estimators._tuned_policies import declares_tuned, in_sample_policies
+        from ..estimators._tuned_policies import declares_data_dependent
 
-        if declares_tuned(policies):
-            policies = in_sample_policies(policies, data)
+        if declares_data_dependent(policies):
+            policies = _evaluated_maps(result, policies)
         frame = lazy_frame(
             lambda: data.frame_like(
                 {name: data.covariates[:, j] for j, name in enumerate(data.covariate_names)}
@@ -5243,7 +5566,7 @@ def _band_extremes_check(result: Any, bands: PointBands | PanelBands) -> None:
     from functools import partial
 
     from ..longitudinal.regimen import DynamicRegimen, resolve_regimens
-    from ..longitudinal.regimen import declares_tuned as declares_tuned_regimens
+    from ..longitudinal.regimen import declares_data_dependent as data_dependent_regimens
 
     declared = getattr(estimator, "regimens", None)
     if declared is None:
@@ -5251,7 +5574,7 @@ def _band_extremes_check(result: Any, bands: PointBands | PanelBands) -> None:
     regimens = resolve_regimens(
         declared, data.n_decisions, held_nodes=data.n_times if data.treatment_held else None
     )
-    if declares_tuned_regimens(regimens):
+    if data_dependent_regimens(regimens):
         return
     for matrix in bands.extremes(data):
         extreme = replace(data, treatment=matrix)
@@ -5304,6 +5627,19 @@ def _subset_draw(
     tuple
         The selected row positions, the number of sampling units, and the number drawn.
     """
+    case_control = getattr(data, "case_control", None)
+    if case_control is not None and data.cluster is None:
+        # Design I fixed the case and control counts, so a subset keeps their ratio: each
+        # stratum is drawn at the same rate.
+        outcome = np.asarray(data.outcome, dtype=float)
+        units = int(data.n)
+        drawn: list[np.ndarray] = []
+        for level in (0.0, 1.0):
+            rows = np.flatnonzero(outcome == level)
+            count = min(rows.size, max(10, int(fraction * rows.size)))
+            drawn.append(rng.choice(rows, size=count, replace=False))
+        index = np.sort(np.concatenate(drawn))
+        return index, units, int(index.size)
     if data.cluster is None:
         units = int(data.n)
         size = min(units, max(20, int(fraction * units)))
@@ -5401,6 +5737,7 @@ def _refute_preflight(
     measurement_error_rule: EmpiricalInclusionRule,
     sample_limit: int | None = None,
     sampling: str | None = None,
+    subset_fraction: float | tuple[float, ...] = 0.7,
 ) -> _RefuteRequest:
     """Every check :func:`refute` runs before its first draw, in order; the parsed request.
 
@@ -5416,25 +5753,28 @@ def _refute_preflight(
         If a request rule refuses the request.
     """
     refuse_augmented_trial(result, "refute", "refutation")
+    refuse_continuous_longitudinal(result, "refute")
     # The malformed arguments first, and the refusals of a well-formed request after them.
     # Every refusal is decided before any refit, so a mixed call does not pay for placebo
     # fits and only then discover that its outcome process has no effect derivation. The
     # ``refute`` capability row reads the same table, so a row that reads available is a
     # request this line admits.
+    validated = _validated_tests(
+        tests,
+        n_replicates,
+        negative_control_outcome,
+        placebo_mode,
+        negative_control_kind,
+        negative_control_floor,
+        future_treatment_control,
+        future_treatment_node,
+        sample_limit,
+        sampling,
+    )
+    subset_fractions(subset_fraction)
     request = _RefuteRequest(
         estimand,
-        _validated_tests(
-            tests,
-            n_replicates,
-            negative_control_outcome,
-            placebo_mode,
-            negative_control_kind,
-            negative_control_floor,
-            future_treatment_control,
-            future_treatment_node,
-            sample_limit,
-            sampling,
-        ),
+        validated,
         n_replicates,
         dummy_outcome,
         simulated_outcome,
@@ -5450,13 +5790,18 @@ def _refute_preflight(
         negative_control_floor=float(negative_control_floor),
         sample_limit=None if sample_limit is None else int(sample_limit),
         sampling=sampling,
+        subset_ladder=isinstance(subset_fraction, (tuple, list)),
     )
     if is_continuous_survival(result):
         # A continuous-time fit has its own request rules, which never read ``result.data``
         # as point-treatment data (X101).
         from ._continuous_survival_refute import continuous_survival_rules
 
-        refusal = continuous_survival_rules(result, request) or _refuse_sampling(result, request)
+        refusal = (
+            _refuse_learner_tools(result, request)
+            or continuous_survival_rules(result, request)
+            or _refuse_sampling(result, request)
+        )
     else:
         refusal = _first_refusal(result, request)
     if refusal is not None:
@@ -5632,7 +5977,7 @@ def refute(
     estimand: str = "ate",
     tests: Sequence[str] = DEFAULT_TESTS,
     n_replicates: int | None = None,
-    subset_fraction: float = 0.7,
+    subset_fraction: float | tuple[float, ...] = 0.7,
     placebo_mode: Literal["permute", "draw", "markov"] | None = None,
     seed_spread: bool = False,
     noise_nodes: bool = False,
@@ -5642,10 +5987,20 @@ def refute(
     future_treatment_control: Any = None,
     future_treatment_node: int = 1,
     dummy_outcome: (
-        GaussianIndependentOutcome | LogisticHazardOutcome | MultinomialHazardOutcome | None
+        GaussianIndependentOutcome
+        | BernoulliAdjustmentOutcome
+        | BoundedAdjustmentOutcome
+        | LogisticHazardOutcome
+        | MultinomialHazardOutcome
+        | None
     ) = None,
     simulated_outcome: (
-        GaussianAdjustmentOutcome | LogisticHazardOutcome | MultinomialHazardOutcome | None
+        GaussianAdjustmentOutcome
+        | BernoulliAdjustmentOutcome
+        | BoundedAdjustmentOutcome
+        | LogisticHazardOutcome
+        | MultinomialHazardOutcome
+        | None
     ) = None,
     outcome_bands: EquivalenceBands = EquivalenceBands(),
     bootstrap_measurement_error: BootstrapMeasurementError | None = None,
@@ -5690,8 +6045,12 @@ def refute(
         ``bootstrap_measurement_error``, and 400 for each generated-outcome test. Any check
         that needs more than 20 refits is opt-in. The generated-outcome readings print at
         ``L1`` below 400 draws, and a budget below ten is refused before any refit.
-    subset_fraction : float
-        Share of rows the subset test refits on.
+    subset_fraction : float or tuple of float
+        Share of rows the subset test refits on. A tuple is a ladder: the test refits
+        ``n_replicates`` subsamples at each fraction and prints the scatter ratio ``rho`` with
+        its interval and p-value at each. A ladder gives no verdict: every rung is a reading,
+        because ``rho`` scatters across data sets enough that a valid pipeline is often
+        rejected. A ladder runs on TMLE fits only.
     placebo_mode : {"permute", "draw", "markov"} or None
         On a point-treatment fit, ``"permute"`` permutes the recorded treatment and
         ``"draw"`` draws i.i.d. from its empirical marginal. Both keep the marginal law, and
@@ -5831,6 +6190,7 @@ def refute(
         measurement_error_rule=measurement_error_rule,
         sample_limit=sample_limit,
         sampling=sampling,
+        subset_fraction=subset_fraction,
     )
     # The package convention for a stochastic operation on a fitted object: an explicit seed
     # wins, ``None`` inherits the fit's own.  ``is None`` rather than truthiness, because
@@ -5922,7 +6282,7 @@ def _sampled_refute(
     checkpoint: RefutationCheckpoint | None,
     progress: Callable[[RefutationProgress], Any] | None,
     drawn: bool,
-    subset_fraction: float,
+    subset_fraction: float | tuple[float, ...],
     seed_spread: bool,
 ) -> RefutationResult:
     """Run ``request`` on a simple random sample of the fit's units (X106 part H).
@@ -6053,7 +6413,7 @@ def _refute_fit(
     *,
     seed: int,
     session: CheckpointSession | None,
-    subset_fraction: float,
+    subset_fraction: float | tuple[float, ...],
     seed_spread: bool,
 ) -> RefutationResult:
     """Run the admitted tests of ``request`` on ``result`` at the root ``seed``.
@@ -6069,7 +6429,8 @@ def _refute_fit(
             result,
             request,
             seed=seed,
-            subset_fraction=subset_fraction,
+            # The ladder is refused on this family (X130 Part D), so one fraction reaches it.
+            subset_fraction=subset_fractions(subset_fraction)[0],
             seed_spread=seed_spread,
         )
     estimand = request.estimand
@@ -6096,7 +6457,23 @@ def _refute_fit(
 
     original = result[estimand].psi
     no_effect_null = _no_effect_null(result, estimand)
-    placebo_null = _placebo_null(result, estimand)
+    null_or_marker = _placebo_null(result, estimand)
+    level_reference: float | None = None
+    placebo_null: float | None
+    if null_or_marker is _ESTIMATED_LEVEL_REFERENCE:
+        if "placebo" in requested:
+            # Estimated once, before any permutation, on the original rows (R3 first).
+            from ._level_placebo import level_reference as estimate_level_reference
+            from ._level_placebo import level_reference_refusal
+
+            refusal = level_reference_refusal(result, estimand)
+            if refusal is not None:
+                raise CapabilityError.from_refusal(refusal)
+            level_reference = estimate_level_reference(result, estimand)
+        placebo_null = level_reference
+    else:
+        assert not isinstance(null_or_marker, _Estimated)
+        placebo_null = null_or_marker
     msm_reference = _working_model_reference(result, estimand)
     estimate_scale = getattr(result[estimand], "scale", None)
     declaration = _target_declaration(result, estimand)
@@ -6279,10 +6656,26 @@ def _refute_fit(
                     "coefficient has no exact placebo value under this design and weight, so "
                     "the report states no verdict"
                 )
+            elif level_reference is not None and reading is not None:
+                detail = (
+                    f"{mean_kind} mean placebo estimate {mean:+.5g} beside the estimated "
+                    f"reference {level_reference:.5g}"
+                ) + (
+                    ": the estimate does not move with the treatment"
+                    if reading.kind == "constant_zero"
+                    else f"; the t statistic of the {replicate_count} draws is {reading.t:+.4g}"
+                )
             else:
                 detail = _placebo_detail(mean_kind, mean, placebo_null, reading, replicate_count)
             plain_length = len(detail)
-            if learned:
+            if learned and level_reference is not None:
+                detail += (
+                    ". The reference is the TMLE of E_W E(Y | Z = z, W) with the intermediate "
+                    "as the treatment, the value of every rule at Z = "
+                    f"{float(result.intermediate_value):g} under the placebo law, estimated on "
+                    "these rows. The reading is descriptive"
+                )
+            elif learned:
                 detail += (
                     f". The reference is the outcome mean {placebo_null:.5g}, the value of "
                     "every rule under the placebo law"
@@ -6335,6 +6728,7 @@ def _refute_fit(
                     plain_length=plain_length,
                     withheld=placebo_withheld,
                     status=status,
+                    level_reference=level_reference,
                 )
             )
 
@@ -6401,24 +6795,29 @@ def _refute_fit(
                     hold_rule=True,
                 )
 
-            fits = []
-            subset_states: list[dict[str, Any]] = []
-            units = size = 0
-            for _ in range(replicate_count):
-                if structural:
-                    subset_states.append(generator_state(rng))
-                index, units, size = _subset_draw(data, rng, subset_fraction)
-                if structural:
-                    thin = structural_subset_refusal(result, [index])
-                    if thin is not None:
-                        # A draw that would stop at the Jacobian floor part way through the
-                        # test refuses it before the first refit.
-                        raise CapabilityError.from_refusal(thin)
-                else:
-                    fits.append(subset_fit(index))
-                del index
-            for state in subset_states:
-                fits.append(subset_fit(_subset_draw(data, replay(state), subset_fraction)[0]))
+            rungs: list[tuple[float, list[tuple[float, float]], int, int]] = []
+            for fraction in subset_fractions(subset_fraction):
+                fits = []
+                subset_states: list[dict[str, Any]] = []
+                units = size = 0
+                for _ in range(replicate_count):
+                    if structural:
+                        subset_states.append(generator_state(rng))
+                    index, units, size = _subset_draw(data, rng, fraction)
+                    if structural:
+                        thin = structural_subset_refusal(result, [index])
+                        if thin is not None:
+                            # A draw that would stop at the Jacobian floor part way through
+                            # the test refuses it before the first refit.
+                            raise CapabilityError.from_refusal(thin)
+                    else:
+                        fits.append(subset_fit(index))
+                    del index
+                for state in subset_states:
+                    fits.append(subset_fit(_subset_draw(data, replay(state), fraction)[0]))
+                rungs.append((fraction, fits, units, size))
+            # The record reads the largest fraction; a ladder gives no verdict (X130 plan 2.2).
+            _, fits, units, size = rungs[0]
             outcomes.append(
                 _subset_record(
                     estimand=estimand,
@@ -6430,6 +6829,19 @@ def _refute_fit(
                     units=units,
                     size=size,
                     status=status,
+                    reading_only=True,
+                    ladder=(
+                        tuple(
+                            (
+                                fraction,
+                                size,
+                                _subset_scatter(rung, std_error, units, size, is_ratio),
+                            )
+                            for fraction, rung, units, size in rungs
+                        )
+                        if request.subset_ladder
+                        else ()
+                    ),
                 )
             )
 

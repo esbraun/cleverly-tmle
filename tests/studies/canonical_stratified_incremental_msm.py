@@ -201,7 +201,7 @@ STUDY = StudyRecord(
     slug="canonical-stratified-incremental-msm",
     artifacts=ROOT / "tests" / "canonical" / "npcausal_stratified_incremental",
     document="docs/technical-reference/method-evidence/stratified-incremental-msm.md",
-    anchor="stratified-incremental-msm",
+    anchor="stratified-incremental-and-msm-targeting",
     scenarios={SCENARIO: ESTIMANDS},
     replicates=PRIMARY_REPLICATES,
     n=PRIMARY_N,
@@ -282,6 +282,9 @@ class CellFrequency(BaseEstimator, ClassifierMixin):
     parameter per cell, which is what ``SL.glm.interaction`` spans inside a stratum.  A design
     row the fit never saw falls back to the overall share.
     """
+
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
 
     def fit(self, design: Any, target: Any, sample_weight: Any = None) -> CellFrequency:
         matrix = np.round(np.asarray(design, dtype=float), 9)

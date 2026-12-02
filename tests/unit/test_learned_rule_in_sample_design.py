@@ -239,12 +239,12 @@ def test_the_support_row_options() -> None:
     """The row the registering change may add names both nuisance families and nothing else:
     no cell fits a rule learner or passes ``treatment_probabilities=``."""
     assert study.SUPPORT_OPTIONS == {
-        "outcome_learner_family": "parametric",
-        "treatment_learner_family": "parametric",
+        "outcome_learner_family": "donsker",
+        "treatment_learner_family": "donsker",
     }
     assert law.FAMILIES["declared"] == {
-        "outcome_learner_family": "parametric",
-        "treatment_learner_family": "parametric",
+        "outcome_learner_family": "donsker",
+        "treatment_learner_family": "donsker",
     }
 
 
@@ -360,6 +360,10 @@ def _other_x11_sample_seeds() -> set[int]:
     from tests.studies import fold_evaluated_strata_properties as e1_properties
     from tests.studies import learned_regimen_ltmle as k
     from tests.studies import learned_regimen_ltmle_properties as k_properties
+    from tests.studies import learned_regimen_ltmle_three_node as k3
+    from tests.studies import learned_regimen_ltmle_three_node_adaptive as k3a
+    from tests.studies import learned_regimen_ltmle_three_node_adaptive_properties as k3a_properties
+    from tests.studies import learned_regimen_ltmle_three_node_properties as k3_properties
     from tests.studies import learned_rule_arms as h
     from tests.studies import learned_rule_arms_properties as h_properties
     from tests.studies import learned_rule_compositions_properties as composition_properties
@@ -380,6 +384,8 @@ def _other_x11_sample_seeds() -> set[int]:
     from tests.studies import learned_rule_optimal_compositions_properties as f3_properties
     from tests.studies import learned_rule_optimal_value as i
     from tests.studies import learned_rule_optimal_value_properties as i_properties
+    from tests.studies import learned_rule_ovb_limits as n2
+    from tests.studies import learned_rule_ovb_limits_properties as n2_properties
     from tests.studies import learned_rule_split_mean_properties as split_mean_properties
     from tests.studies import learned_rule_stacked as f1
     from tests.studies import learned_rule_stacked_properties as f1_properties
@@ -393,6 +399,7 @@ def _other_x11_sample_seeds() -> set[int]:
         (split_mean, split_mean_properties),
         (learners, learner_properties),
         (ep_rule, ep_rule_properties),
+        (n2, n2_properties),
         (e1, e1_properties),
         (e2, e2_properties),
         (f1, f1_properties),
@@ -403,6 +410,8 @@ def _other_x11_sample_seeds() -> set[int]:
         (g2, g2_properties),
         (j, j_properties),
         (k, k_properties),
+        (k3, k3_properties),
+        (k3a, k3a_properties),
     ):
         seeds |= base.declared_sample_seeds(
             record.STUDY,

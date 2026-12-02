@@ -19,6 +19,7 @@ from cleverly.data.known_mechanism import KnownMechanism
 from cleverly.estimators import AdaptiveIPTW
 from cleverly.estimators.iptw import refuse_untrainable_mechanism_pairs
 from cleverly.exceptions import DataError
+from cleverly.interventions import Static
 from cleverly.learners.crossfit import Folds
 
 
@@ -57,7 +58,7 @@ def _frame(n: int = 90) -> pd.DataFrame:
     )
 
 
-def _fit(frame: pd.DataFrame, seed: int, **kwargs: Any) -> Any:
+def _fit(frame: pd.DataFrame, seed: int, *, regimes: bool = False, **kwargs: Any) -> Any:
     estimator = AdaptiveIPTW(
         treatment_learner=Spy(),
         missingness_learner=Spy(),
@@ -67,6 +68,7 @@ def _fit(frame: pd.DataFrame, seed: int, **kwargs: Any) -> Any:
         random_state=seed,
         simultaneous=False,
         stratify_folds="none",
+        interventions=[Static(0, name="never"), Static(1, name="always")] if regimes else None,
     )
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -106,16 +108,33 @@ CASES = {
 }
 
 
-@pytest.mark.parametrize("factor", list(CASES))
-def test_a_pair_that_holds_every_row_of_a_class_is_refused_before_any_fit(factor: str) -> None:
-    build, kwargs, label = CASES[factor]
+#: The regime keys cross-fit with missing data too (X81 (b)). Every ``Delta = 0`` row, or
+#: every ``DeltaA = 0`` row, sits in two rows, so some pair of folds leaves none outside it.
+REGIME_CASES = {
+    "outcome observation": (
+        lambda f: _rare(f, "Delta", [3, 50], 0.0),
+        {"delta": "Delta"},
+        "Delta = 0",
+    ),
+    "treatment observation": CASES["treatment observation"],
+}
+
+
+@pytest.mark.parametrize(
+    ("factor", "regimes"),
+    [*((factor, False) for factor in CASES), *((factor, True) for factor in REGIME_CASES)],
+)
+def test_a_pair_that_holds_every_row_of_a_class_is_refused_before_any_fit(
+    factor: str, regimes: bool
+) -> None:
+    build, kwargs, label = (REGIME_CASES if regimes else CASES)[factor]
     frame = build(_frame())
     messages = []
     for seed in range(8):
         Spy.calls = []
         SpyRegressor.calls = []
         with pytest.raises(DataError) as raised:
-            _fit(frame, seed, **kwargs)
+            _fit(frame, seed, regimes=regimes, **kwargs)
         # Zero fits: a single complement or a pair refused it before the first learner.
         assert Spy.calls == [] and SpyRegressor.calls == []
         messages.append(str(raised.value))

@@ -15,7 +15,6 @@ from sklearn.pipeline import Pipeline, make_pipeline
 
 from cleverly.exceptions import CapabilityError, DataError
 from cleverly.learners import (
-    CorrelationScreener,
     CrossFitPlan,
     Folds,
     SuperLearner,
@@ -27,7 +26,6 @@ from cleverly.learners import (
     predict_mean,
     refuse_scheme,
     resolve_n_folds,
-    screen_by_correlation,
     supports_sample_weight,
 )
 from tests.conftest import fast_tmle
@@ -745,35 +743,6 @@ class TestStratifyingOnARareOutcome:
             fast_tmle(stratify_folds="outcome")
 
 
-class TestScreening:
-    def test_associated_columns_are_kept_and_noise_dropped(self) -> None:
-        rng = np.random.default_rng(0)
-        n = 800
-        x = rng.normal(size=(n, 5))
-        a = rng.binomial(1, 1.0 / (1.0 + np.exp(-2.0 * x[:, 0]))).astype(float)
-        keep = screen_by_correlation(x, a, threshold=0.01, min_retain=1)
-        assert keep[0]
-        assert keep.sum() < 5
-
-    def test_min_retain_is_a_floor(self) -> None:
-        rng = np.random.default_rng(1)
-        x = rng.normal(size=(200, 6))
-        a = rng.binomial(1, 0.5, 200).astype(float)
-        # Nothing is associated, but screening must never empty the model.
-        keep = screen_by_correlation(x, a, threshold=1e-12, min_retain=3)
-        assert keep.sum() == 3
-
-    def test_screener_works_inside_a_pipeline(self, sample) -> None:
-        x, _, a = sample
-        model = make_pipeline(CorrelationScreener(min_retain=2), LogisticRegression())
-        model.fit(x, a)
-        assert model.predict_proba(x).shape == (len(a), 2)
-
-    def test_unfitted_screener_refuses_to_transform(self) -> None:
-        with pytest.raises(AttributeError, match="not been fitted"):
-            CorrelationScreener().get_support()
-
-
 class TestFittingHelpers:
     def test_sample_weight_support_is_detected(self) -> None:
         assert supports_sample_weight(LinearRegression())
@@ -839,6 +808,108 @@ class TestLibrary:
         assert isinstance(library[0][1], HistGradientBoostingRegressor)
         assert isinstance(library[1][1], RandomForestRegressor)
         assert isinstance(library[2][1], Pipeline)
+
+    def test_the_classification_lasso_fits_without_a_future_warning(self) -> None:
+        """The lasso candidate uses the scikit-learn 1.8 form, so a fit warns about nothing.
+
+        The old ``penalty="l1"`` form printed three ``FutureWarning`` lines per fit, 90 on a
+        five-fold default fit, under every notebook cell that fits the default library.
+        """
+        import warnings
+
+        rng = np.random.default_rng(4)
+        x = rng.normal(size=(300, 3))
+        a = (rng.uniform(size=300) < 1 / (1 + np.exp(-x[:, 0]))).astype(float)
+        lasso = dict(default_library("classification", random_state=4))["lasso"]
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", FutureWarning)
+            lasso.fit(x, a)
+
+    def test_the_classification_lasso_predicts_as_the_l1_penalty_form(self) -> None:
+        """``l1_ratios=(1.0,)`` is the same estimator as the deprecated ``penalty="l1"``."""
+        from sklearn.base import clone
+        from sklearn.linear_model import LogisticRegressionCV
+
+        rng = np.random.default_rng(5)
+        x = rng.normal(size=(300, 3))
+        a = (rng.uniform(size=300) < 1 / (1 + np.exp(-x[:, 0] + 0.5 * x[:, 1]))).astype(float)
+        lasso = dict(default_library("classification", random_state=5))["lasso"]
+        old = clone(lasso)
+        model = old.named_steps["model"]
+        try:
+            old.set_params(
+                model=LogisticRegressionCV(
+                    Cs=model.Cs,
+                    cv=model.cv,
+                    penalty="l1",
+                    solver=model.solver,
+                    scoring=model.scoring,
+                    max_iter=model.max_iter,
+                    random_state=5,
+                )
+            )
+            with pytest.warns(FutureWarning):
+                old.fit(x, a)
+        except (TypeError, ValueError):  # pragma: no cover - a release that removed `penalty`
+            pytest.skip("this scikit-learn no longer accepts penalty='l1'")
+        new = lasso.fit(x, a).predict_proba(x)[:, 1]
+        np.testing.assert_allclose(new, old.predict_proba(x)[:, 1], rtol=1e-10, atol=0.0)
+
+    def test_the_default_lasso_runs_as_a_standalone_treatment_learner(self) -> None:
+        """Its scalar ``C_`` reaches the mechanism record, which once indexed a legacy array."""
+        from cleverly.datasets import make_binary_outcome
+
+        frame, _ = make_binary_outcome(n=300, seed=6)
+        lasso = dict(default_library("classification", random_state=6))["lasso"]
+        result = (
+            fast_tmle(
+                outcome_learner=LogisticRegression(max_iter=1000),
+                treatment_learner=lasso,
+                random_state=6,
+            )
+            .fit(frame, outcome="Y", treatment="A", covariates=["W1", "W2"])
+            .single()
+        )
+        assert np.isfinite(result["ate"].psi)
+
+    @pytest.mark.parametrize("legacy", [True, False])
+    def test_the_mechanism_record_reads_either_layout_of_c(self, legacy: bool) -> None:
+        """``C_`` is an array per class under the legacy layout and a float otherwise."""
+        from sklearn.linear_model import LogisticRegressionCV
+
+        from cleverly.estimators._mechanism_fit import describe_mechanism
+
+        rng = np.random.default_rng(7)
+        x = rng.normal(size=(200, 2))
+        a = (rng.uniform(size=200) < 1 / (1 + np.exp(-x[:, 0]))).astype(float)
+        model = LogisticRegressionCV(
+            Cs=4,
+            cv=3,
+            l1_ratios=(0.0,),
+            scoring="neg_log_loss",
+            use_legacy_attributes=legacy,
+            max_iter=1000,
+        ).fit(x, a)
+        assert np.ndim(model.C_) == (1 if legacy else 0)
+        recorded = describe_mechanism(model).C
+        assert recorded == pytest.approx(float(np.ravel(model.C_)[0]))
+
+    def test_the_mechanism_record_reads_the_lasso_l1_ratio(self) -> None:
+        """The default lasso records ``l1_ratio`` 1.0, so its penalty never reads as L2.
+
+        ``LogisticRegressionCV`` names the grid ``l1_ratios``; reading ``l1_ratio`` from its
+        parameters recorded None, which the mechanism stack resolves to an L2 penalty.
+        """
+        from cleverly.estimators._mechanism_fit import describe_mechanism
+        from cleverly.sensitivity._mechanism_stack import _resolved_penalty
+
+        rng = np.random.default_rng(8)
+        x = rng.normal(size=(200, 2))
+        a = (rng.uniform(size=200) < 1 / (1 + np.exp(-x[:, 0]))).astype(float)
+        lasso = dict(default_library("classification", random_state=8))["lasso"].fit(x, a)
+        record = describe_mechanism(lasso)
+        assert record.l1_ratio == 1.0
+        assert _resolved_penalty(record) == "other"
 
     def test_bare_estimators_get_names(self) -> None:
         from cleverly.learners.library import _resolve_library
@@ -1126,7 +1197,8 @@ class TestCrossFitRouting:
         wrapped one silently did not -- running both is what makes the fix visible as a
         difference rather than as a bare assertion.
         """
-        from cleverly.estimators._nuisance import _screened, cross_fit_predictions
+        from cleverly.estimators._nuisance import cross_fit_predictions
+        from cleverly.learners.screeners import OutcomeScreen, ScreenedLearner
 
         n = 240
         rng = np.random.default_rng(1)
@@ -1144,8 +1216,23 @@ class TestCrossFitRouting:
             random_state=0,
             clip=(0.0, 1.0),
         )
+        outcome = design[:, 1] + treatment + rng.normal(size=n)
+        screened = ScreenedLearner(
+            learner,
+            OutcomeScreen(
+                # A floor of every column: the spy reads row ids from column 0.
+                design,
+                treatment,
+                (True,),
+                outcome,
+                np.ones(n, bool),
+                np.ones(n),
+                cluster,
+                3,
+            ),
+        )
         cross_fit_predictions(
-            _screened(learner, 0.1, None) if screen else learner,
+            screened if screen else learner,
             design,
             treatment,
             np.ones(n),
@@ -1169,7 +1256,7 @@ class TestCrossFitRouting:
 
     def test_weights_still_reach_a_pipeline_wrapped_learner(self) -> None:
         """The routing rewrite must not lose the parameter it already handled."""
-        from cleverly.estimators._nuisance import _screened
+        from cleverly.learners.screeners import ScreenMask
 
         n = 200
         rng = np.random.default_rng(2)
@@ -1177,8 +1264,11 @@ class TestCrossFitRouting:
         outcome = design[:, 0] + rng.normal(scale=0.5, size=n)
         weights = rng.uniform(0.2, 2.0, n)
 
-        wrapped = _screened(
-            SuperLearner(library=[LinearRegression()], n_folds=3, random_state=0), 0.1, None
+        wrapped = Pipeline(
+            [
+                ("screen", ScreenMask(np.array([True, True, False]))),
+                ("model", SuperLearner(library=[LinearRegression()], n_folds=3, random_state=0)),
+            ]
         )
         plain = fit_learner(wrapped, design, outcome, None)
         weighted = fit_learner(wrapped, design, outcome, weights)

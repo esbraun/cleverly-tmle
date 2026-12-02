@@ -26,6 +26,7 @@ import cleverly.longitudinal.estimator as estimator_module
 from cleverly import _support
 from cleverly._support_rows import LONGITUDINAL_ROWS
 from cleverly.utils.bounds import DEFAULT_LTMLE_G_BOUNDS
+from tests.pilot_rows import Pilot
 from tests.studies import canonical_hazard_time_varying as study
 from tests.studies import hazard_time_varying_law as law
 from tests.studies import hazard_time_varying_pilot as pilot
@@ -498,14 +499,20 @@ class TestTheRobustnessCells:
 # ---------------------------------------------------------------------------- wrong learner
 
 
-PILOT = pd.read_csv(pilot.OUTPUT) if pilot.OUTPUT.exists() else pd.DataFrame()
+#: Read on first use (:mod:`tests.pilot_rows`), not at import.
+PILOT = Pilot(pilot.OUTPUT)
 
 
 def _pilot(label: str) -> pd.DataFrame:
-    return PILOT.loc[PILOT["label"] == label] if not PILOT.empty else PILOT
+    return PILOT.rows(label)
 
 
-CALIBRATION_PILOTED = not PILOT.empty and PILOT["label"].str.startswith("calibration_").any()
+def _skip_if_calibration_piloted() -> None:
+    """Skip once the committed calibration pilot sizes R, which replaces this reading."""
+    if PILOT.has_prefix("calibration_"):
+        pytest.skip("the committed calibration pilot sizes R")
+
+
 #: The pilot label groups whose readings are read together.  A group with some labels committed
 #: and others not fails, naming the missing labels; a group with none committed skips.
 PILOT_GROUPS = {
@@ -716,9 +723,9 @@ class TestTheSizes:
             )
             assert probability >= sizing.discrimination_floor(2)
 
-    @pytest.mark.skipif(CALIBRATION_PILOTED, reason="the committed calibration pilot sizes R")
     def test_the_calibration_replicates_at_a_calibrated_pilot(self) -> None:
         """The arm-pooled rule at a pilot of the declared size that reads a ratio of one."""
+        _skip_if_calibration_piloted()
         arms = sum(len(properties.COEFFICIENTS[label]) for label in properties.CALIBRATION_FITS)
         assert arms == 8
         replicates, cell, family = mtp_study_tools.smallest_replicates(
@@ -972,6 +979,7 @@ def _fit_key(fit_label: str, monkeypatch: pytest.MonkeyPatch) -> Any:
             "outcome_kind",
             "cross_fitted",
             "known_factors",
+            "known_nodes",
             "has_msm",
             "regimen_kinds",
             "tuned_cap",
@@ -1104,13 +1112,13 @@ def test_a_partial_pilot_group_fails_and_names_the_missing_labels(
     """A group with some labels committed fails, naming the rest; with none it skips."""
     module = __import__(__name__, fromlist=["PILOT"])
     partial = pd.DataFrame({"label": ["calibration_one_cause", "wrong_learner_competing"]})
-    monkeypatch.setattr(module, "PILOT", partial)
+    monkeypatch.setattr(module, "PILOT", Pilot(partial))
     for name, missing in (
         ("calibration", "calibration_competing"),
         ("wrong learner", "wrong_learner_one_cause"),
     ):
         with pytest.raises(pytest.fail.Exception, match=missing):
             _group(name)
-    monkeypatch.setattr(module, "PILOT", pd.DataFrame({"label": ["ic_gap"]}))
+    monkeypatch.setattr(module, "PILOT", Pilot(pd.DataFrame({"label": ["ic_gap"]})))
     with pytest.raises(pytest.skip.Exception):
         _group("calibration")

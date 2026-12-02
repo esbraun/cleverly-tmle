@@ -10,12 +10,13 @@ key holds the declaration hash, the git state and the package versions.  A run t
 reclaimed container that keeps ``~/.cache``, a kill or a crash) resumes when the same command
 runs again at the same commit with a new empty ``--output``.  ``run.log`` then records what the
 run reused.  ``--fresh`` discards the checkpoints first.  A container that loses ``~/.cache``
-restarts the run: the full Python run costs about 4 CPU-hours.
+restarts the run: the full Python run costs about 10 to 15 CPU-hours at the Fix-7 sizes.
 
-The R ``drtmle`` comparator is pending (``STUDY.pending_reference``).  The driver starts no
+The R ``drtmle`` comparator ran in the separate study ``adaptive-iptw-pairing``.  This study
+keeps ``STUDY.pending_reference`` on purpose (``PAIRED_ELSEWHERE`` in
+``tests/studies/evidence/navigation.py`` points the reader there), and the driver starts no
 reference process.  :data:`REFERENCE` names the pinned image and its runner, which the manifest
-records as declared sources.  They are a placeholder until ``adaptive-iptw-pairing`` lands and
-clears ``pending_reference`` and ``comparison``.
+records as declared sources.
 
 **Red-row reading** (declared before any run, ``X21-plan.md`` 3.5 rev 3.9 and ``AGENT-BRIEF.md``,
 "Reading a red calibration row").  :data:`tests.studies.canonical_adaptive_iptw.RED_READING`
@@ -30,8 +31,9 @@ holds the text.
   rows of its scene agree with their own ``b``, and the diagnosis finds no defect.
 * A red displacement row, or a control that does not fail, is a defect suspect and never a
   finite-sample red.
-* About 3.4 red rows are expected by chance in a correct run (2.0 calibration and 1.5 bias,
-  ladder and necessity rows, ``EXPECTED_CHANCE_REDS``).  That count is no defect.
+* About 0.04 red rows are expected by chance at target in a correct run (0.00 calibration and
+  0.04 bias, ladder and necessity rows, ``EXPECTED_CHANCE_REDS``; Fix-7 part E), and about 0.3
+  given the committed prefixes.  That count is no defect.
 * No margin, sample size, replicate count, law, learner, fold count or seed moves after a verdict
   is seen.
 """

@@ -444,6 +444,10 @@ def _other_x11_sample_seeds() -> set[int]:
     """Every sample seed a declared run of the RM30 and other X11 studies draws."""
     from tests.studies import learned_regimen_ltmle as k
     from tests.studies import learned_regimen_ltmle_properties as k_properties
+    from tests.studies import learned_regimen_ltmle_three_node as k3
+    from tests.studies import learned_regimen_ltmle_three_node_adaptive as k3a
+    from tests.studies import learned_regimen_ltmle_three_node_adaptive_properties as k3a_properties
+    from tests.studies import learned_regimen_ltmle_three_node_properties as k3_properties
     from tests.studies import learned_rule_arms as h
     from tests.studies import learned_rule_arms_properties as h_properties
     from tests.studies import learned_rule_compositions as compositions
@@ -467,6 +471,8 @@ def _other_x11_sample_seeds() -> set[int]:
     from tests.studies import learned_rule_optimal_compositions_properties as f3_properties
     from tests.studies import learned_rule_optimal_value as i
     from tests.studies import learned_rule_optimal_value_properties as i_properties
+    from tests.studies import learned_rule_ovb_limits as n2
+    from tests.studies import learned_rule_ovb_limits_properties as n2_properties
     from tests.studies import learned_rule_split_mean as split_mean
     from tests.studies import learned_rule_split_mean_properties as split_mean_properties
     from tests.studies import learned_rule_stacked as f1
@@ -481,6 +487,7 @@ def _other_x11_sample_seeds() -> set[int]:
         (split_mean, split_mean.PRIMARY_REPLICATES, split_mean_properties),
         (learners, learners.PRIMARY_REPLICATES, learner_properties),
         (ep_rule, ep_rule.PRIMARY_REPLICATES, ep_rule_properties),
+        (n2, n2.PRIMARY_REPLICATES, n2_properties),
         (e2, e2.PRIMARY_REPLICATES, e2_properties),
         (f1, f1.PRIMARY_REPLICATES, f1_properties),
         (f2, f2.PRIMARY_REPLICATES, f2_properties),
@@ -491,6 +498,8 @@ def _other_x11_sample_seeds() -> set[int]:
         (g2, g2.PRIMARY_REPLICATES, g2_properties),
         (j, j.PRIMARY_REPLICATES, j_properties),
         (k, k.PRIMARY_REPLICATES, k_properties),
+        (k3, k3.PRIMARY_REPLICATES, k3_properties),
+        (k3a, k3a.PRIMARY_REPLICATES, k3a_properties),
     ):
         seeds |= base.declared_sample_seeds(
             record.STUDY, primary, module.PROPERTY_DRAWS, module.suffixes(record.STUDY)

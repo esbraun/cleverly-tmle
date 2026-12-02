@@ -48,6 +48,7 @@ from cleverly.utils.parallel import map_parallel
 from tests.parallel import STUDY_JOBS
 from tests.studies.evidence.inference import (
     bootstrap,
+    bootstrap_each,
     clopper_pearson,
     lower_bound,
     percentile_interval,
@@ -193,7 +194,9 @@ def bound_consistent(
 
     A stated key must equal the record's ``failure_bound``.  A manifest without the key is a
     run under bound 0.  It is consistent only when the run recorded no failure, because then
-    no bound decided any of its verdicts.  A record may declare a bound for its next run.
+    no bound decided any of its verdicts.  A record may declare a bound for its next run,
+    and a manifest written before a pending comparator's first run need not state that
+    comparator's bound.
 
     Parameters
     ----------
@@ -210,7 +213,14 @@ def bound_consistent(
         ``True`` when the manifest and the record agree.
     """
     if BOUND_KEY in configuration:
-        return dict(configuration[BOUND_KEY]) == dict(record.failure_bound)
+        stated = dict(configuration[BOUND_KEY])
+        expected = dict(record.failure_bound)
+        pending = record.pending_reference
+        if pending is not None and pending not in stated:
+            # The pending comparator has not run, so its bound decided no committed verdict;
+            # the record declares it for that comparator's first run.
+            expected.pop(pending, None)
+        return stated == expected
     return not failures_recorded
 
 
@@ -408,12 +418,16 @@ def _band_slack(interval: Any, low: float, high: float) -> float:
     return float(min(interval.low - low, high - interval.high))
 
 
+def _ratio_of_means_to_spread(draw: dict[str, np.ndarray]) -> np.ndarray:
+    return draw["std_error"].mean(axis=1) / draw["spread"].std(axis=1, ddof=1)
+
+
 def _se_ratio(
     spread: np.ndarray, std_errors: np.ndarray, *, replicates: int, seed: int
 ) -> np.ndarray:
     samples = bootstrap(
         {"spread": spread, "std_error": std_errors},
-        {"ratio": lambda draw: draw["std_error"].mean(axis=1) / draw["spread"].std(axis=1, ddof=1)},
+        {"ratio": _ratio_of_means_to_spread},
         replicates=replicates,
         seed=seed,
     )["ratio"]
@@ -480,25 +494,26 @@ def truth_legs(group: pd.DataFrame, k: int, *, record: StudyRecord, seed: int) -
     low, high = margins.se_ratio_sanity
     replicates = margins.bootstrap_replicates
 
-    def band(spread_values: np.ndarray, se_values: np.ndarray) -> float:
-        samples = _se_ratio(spread_values, se_values, replicates=replicates, seed=seed)
+    def band(samples: np.ndarray) -> float:
         return _band_slack(percentile_interval(samples, confidence_level=confidence), low, high)
 
     mean_spread = float(np.mean(spread))
-    candidates = [
-        (
-            "SE at max, estimates at mean",
-            band(filled(spread, k, mean_spread), filled(std_errors, k, np.max(std_errors))),
-        )
+    # Every candidate has the requested length and the cell's seed, so one draw of indices
+    # serves them all (``bootstrap_each``); the SE-at-min column is one array for every j.
+    se_at_min = filled(std_errors, k, np.min(std_errors))
+    names = ["SE at max, estimates at mean"] + [
+        f"SE at min, estimates j={j} at min" for j in range(k + 1)
     ]
-    candidates += [
-        (
-            f"SE at min, estimates j={j} at min",
-            band(vertex(spread, k, j), filled(std_errors, k, np.min(std_errors))),
-        )
-        for j in range(k + 1)
-    ]
-    ratio = _worst("se ratio", band(spread, std_errors), candidates)
+    columns = [
+        {
+            "spread": filled(spread, k, mean_spread),
+            "std_error": filled(std_errors, k, np.max(std_errors)),
+        }
+    ] + [{"spread": vertex(spread, k, j), "std_error": se_at_min} for j in range(k + 1)]
+    sampled = bootstrap_each(columns, _ratio_of_means_to_spread, replicates=replicates, seed=seed)
+    candidates = [(name, band(samples)) for name, samples in zip(names, sampled, strict=True)]
+    complete = band(_se_ratio(spread, std_errors, replicates=replicates, seed=seed))
+    ratio = _worst("se ratio", complete, candidates)
     return [bias, coverage, ratio]
 
 

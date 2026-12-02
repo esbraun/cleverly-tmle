@@ -7,8 +7,9 @@ Each facade's `run_all()` runs the analyses that need no further arguments, and 
 moderate retargets unless you ask for them. Each facade's `capabilities` lists every analysis,
 whether the fit supports it, and why not.
 
-The functions listed below take the result as their first argument. [Results and
-assessment](../user-guide/results-assessment.md) shows the common calls, and [validation
+The functions listed below take the result as their first argument. [Sensitivity
+analysis](../user-guide/sensitivity.md) and [Refutation](../user-guide/refutation.md)
+show the common calls, and [validation
 methods](../technical-reference/validation-methods.md) states the conditions of each.
 
 ## Sensitivity
@@ -57,7 +58,8 @@ methods](../technical-reference/validation-methods.md) states the conditions of 
 generated-outcome tests, and judges each reading against its `EquivalenceBands`.
 `planned_refits()` counts the refits and model fits a `refute()` call would make, before it runs.
 `RefutationCheckpoint` keeps each finished draw of the long tests, so a stopped call resumes.
-A `progress=` callback receives a `RefutationProgress` after each draw. `CoverageStudy`
+A `progress=` callback receives a `RefutationProgress` after each draw.
+`result.diagnostics.learners()` returns a `LearnerAssessment` of `LearnerCheck`s. `CoverageStudy`
 measures bias and coverage over repeated draws from a law you declare.
 
 ```{eval-rst}
@@ -89,6 +91,8 @@ measures bias and coverage over repeated draws from a law you declare.
    cleverly.validation.PlannedRefitTest
    cleverly.validation.RefutationCheckpoint
    cleverly.validation.RefutationProgress
+   cleverly.validation.LearnerAssessment
+   cleverly.validation.LearnerCheck
    cleverly.validation.CoverageStudy
    cleverly.validation.StudyResult
    cleverly.validation.ReplicationRecord

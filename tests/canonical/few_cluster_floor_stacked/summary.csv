@@ -1,0 +1,2 @@
+implementation,scenario,estimand,n,replicates,truth,mean_estimate,bias,bias_se,root_n_bias,rmse,empirical_se,mean_std_error,se_ratio,coverage,coverage_se,inference_bias,standardized_bias
+cleverly,floor_stacked_d5_estimated_unequal_informative_j10,ate,100,1000,-0.12132713974225823,-0.09672192474861833,0.02460521499363985,0.005770510579453805,0.2460521499363985,0.18404051227956286,0.18247956693172057,0.20459544491003664,1.1211964624323736,0.955,0.00655553201502365,0.024605214993639893,0.1348381926117052

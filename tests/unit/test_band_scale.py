@@ -38,7 +38,7 @@ from cleverly.inference.multiplier import (
 from cleverly.targets import TARGETS
 from tests.studies.evidence import property_failures, property_verdicts
 from tests.studies.evidence import simultaneous as joint
-from tests.studies.evidence.manifest import read_rows
+from tests.studies.evidence.manifest import read_rows, row_file_exists
 from tests.studies.evidence.registry import ROOT
 
 N = 400
@@ -523,8 +523,11 @@ def test_every_committed_band_row_is_its_statistic_inside_its_critical_value() -
     Restricted to that suffix: a ``targeting_curves`` row means something else.
     """
     read = 0
-    for path in sorted((ROOT / "tests" / "canonical").glob("*/property-replicates.parquet")):
-        rows = read_rows(path)
+    for directory in sorted((ROOT / "tests" / "canonical").iterdir()):
+        path = directory / "property-replicates.parquet"
+        if not row_file_exists(path):
+            continue
+        rows = read_rows(path, columns=["cell", "covered", "estimate", "std_error"])
         band = rows.loc[rows["cell"].astype(str).str.endswith(f"__{joint.BAND}")]
         if band.empty:
             continue

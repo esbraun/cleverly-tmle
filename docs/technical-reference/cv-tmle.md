@@ -32,7 +32,8 @@ The last condition is the one a *variant* of the estimator can weaken. That vari
 [DR-TMLE](dr-tmle/index.md).
 
 A worked applied analysis is in the [CV-TMLE tutorial](../examples/cross-fitting.ipynb). It
-measures what an in-sample interval costs under a flexible learner.
+measures what an in-sample interval costs under a flexible learner, declares shared teams with
+grouped folds and a team-level standard error, and checks that interval with a team bootstrap.
 
 ## The algorithm as implemented
 
@@ -156,6 +157,10 @@ The omitted-variable bound of a marginal target reads the fit's mixture estimate
 the feature `fold_evaluated_strata`, which no `ovb_limit` row covers, so its limits print as
 descriptive and its plug-in limits refuse. `tests/unit/test_fold_evaluated_strata_refusals.py` runs that bound,
 the robustness value, the truncation curve and the default simultaneous band on such a fit.
+
+The interval's shape follows the estimate: [small-sample scale](inference.md#small-sample-scale)
+states when an unclustered estimate takes the logit interval, correlated MOVER or the skew-widened
+$t$, and the `interval_scale` column of `to_frame()` names the one each estimate used.
 
 Implementation:
 [`estimators/tmle.py`](https://github.com/esbraun/cleverly-tmle/blob/main/src/cleverly/estimators/tmle.py),
@@ -578,8 +583,9 @@ whose smallest training complement holds fewer positive-mass clusters takes
 clusters, the count from which
 [`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md) passes a fold-evaluated fit,
 and a fit below it keeps `"few_cluster_plugin"` even when every complement holds 4 or more. The arm
-means, the ATT and the ATC keep 10, so at 8 or 9 clusters they take
-`"few_cluster_estimand_plugin"`.
+means share that floor of 8
+([`few-cluster-arm-means`](method-evidence/few-cluster-arm-means.md)). No study measured the ATT
+or the ATC below 40 clusters, so from 8 to 39 they take `"unmeasured_estimand_plugin"`.
 
 Below 40 clusters with positive weight mass, intervals use a Student $t$ reference. The table gives
 what each source recommends. $J$ is the cluster count, which Nugent et al. write as $N$.
@@ -593,12 +599,17 @@ what each source recommends. $J$ is the cluster count, which Nugent et al. write
 The package follows Nugent et al. Below 40 positive-mass clusters, in the fit or in the stratum
 an estimate reads, each estimate uses $t$ with $J-2$ degrees of freedom, and a fold-evaluated
 estimate uses $J-V$ at every count. Below the fit's interval floor the fit takes the
-`"few_cluster_plugin"` status. For the ATE the floor is 6 in sample, 10 stacked and 8
+`"few_cluster_plugin"` status. For the ATE the floor is 6 in sample, 6 stacked and 8
 fold-evaluated, the counts from which
-[`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md) passes each fit.
+[`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md) and
+[`few-cluster-floor-stacked`](method-evidence/few-cluster-floor-stacked.md) pass each fit. The
+stacked floor holds for an estimated mechanism at `g_bounds="auto"` or at fixed bounds at least as
+wide as `(0.01, 0.99)`; a narrower fixed bound keeps 10.
 
-Every other estimate keeps 10 and takes `"few_cluster_estimand_plugin"` below it, because the study
-cells read the ATE alone. The floor studies use parametric nuisance learners;
+The arm means take the floor
+[`few-cluster-arm-means`](method-evidence/few-cluster-arm-means.md) measures: 10 in sample and
+stacked, 8 fold-evaluated. Every other estimate reads 40 and takes
+`"unmeasured_estimand_plugin"` below it, because no study cell reads it. The floor studies use parametric nuisance learners;
 [`few-cluster-adaptive-learners`](method-evidence/few-cluster-adaptive-learners.md) measures
 stacked `TMLE` with the default learner library at 10, 20 and 40 clusters. A fold-evaluated fit
 with a data-adaptive learner below 40 clusters is not measured and reads experimental.
@@ -606,7 +617,7 @@ with a data-adaptive learner below 40 clusters is not measured and reads experim
 [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) records the measured limits
 and keeps fits below 4, and
 [X54](../roadmap.md#x54-small-sample-evidence-for-clustered-intervals-and-boundary-nodes) holds the
-stacked redeclaration and the arm-mean cells.
+cells for the other estimates.
 
 ### Clusters of unequal mass
 

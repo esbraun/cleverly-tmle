@@ -31,6 +31,7 @@ from cleverly._inference_status import (
 from cleverly._summary.vocabulary import SPREAD_LABELS
 from cleverly.inference import influence
 from cleverly.inference.influence import spread_name
+from cleverly.inference.policy import VarianceSource
 
 ROOT = Path(__file__).resolve().parents[2]
 INFERENCE_PAGE = ROOT / "docs" / "technical-reference" / "inference.md"
@@ -49,11 +50,14 @@ PRECEDENCE = (
     "adaptive_baseline_plugin",
     "no_cluster_variance_plugin",
     "few_cluster_plugin",
+    "unmeasured_estimand_plugin",
     "few_cluster_estimand_plugin",
     "low_dose_support_plugin",
     "constant_node_plugin",
     "stack_failure_plugin",
     "jackknife_refit_plugin",
+    "replicate_refit_plugin",
+    "replicate_refit_floor_plugin",
     "constant_arm_cell_plugin",
     "out_of_range_plugin",
     "working_model_projection",
@@ -63,10 +67,12 @@ PRECEDENCE = (
 #: 2026-10-15 keeps the other labelled statuses point-only. The adaptive TMLE of a trial
 #: with external data (X90) shows its working-model projection interval. An estimate of a
 #: measured few-cluster family other than its measured contrast shows its interval as the
-#: few-cluster status does (X54 post-run ruling 2, R1).
+#: few-cluster status does (X54 post-run ruling 2, R1), and so does an estimate no study
+#: measured below 40 clusters (X54 (l)).
 SHOWN = (
     "estimated_weight_plugin",
     "few_cluster_plugin",
+    "unmeasured_estimand_plugin",
     "few_cluster_estimand_plugin",
     "low_dose_support_plugin",
     "working_model_projection",
@@ -332,9 +338,8 @@ class TestTheFewClusterThreshold:
         point = _inference_status.DEFAULT_POINT_INTERVAL_CLUSTERS
         longitudinal = _inference_status.DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS
         assert table.endswith(
-            "every other estimate of a point-treatment fit, and every other point-treatment fit, "
-            f"{point}, every other estimate of a longitudinal fit, and every other longitudinal "
-            f"fit, {longitudinal}"
+            f"every other point-treatment fit, {point}, every other longitudinal fit, "
+            f"{longitudinal}"
         )
         for family, contrast in _inference_status.MEASURED_CONTRASTS.items():
             floor = _inference_status.CLUSTER_INTERVAL_FLOORS[family]
@@ -349,6 +354,52 @@ class TestTheFewClusterThreshold:
         assert f"fewer than {threshold}" in _inference_status.T_REFERENCE_NOTE
         assert f"fewer than {threshold}" in _inference_status.NO_T_REFERENCE_BANDS
 
+    def test_every_estimand_floor_is_a_measured_count_of_a_measured_family(self) -> None:
+        """X54 (l) test 6: an estimate-kind floor belongs to a floor family, lies in [its
+        contrast floor, 40], names a kind of its fit kind, and an ``LTMLE`` key names a measured
+        design. A follow-share bound belongs to a key with an entry."""
+        status = _inference_status
+        families = status.CLUSTER_INTERVAL_FLOORS
+        for (family, kind), floor in status.POINT_ESTIMAND_FLOORS.items():
+            assert not family.startswith("ltmle") and family in families
+            assert kind in status.POINT_ESTIMAND_KINDS
+            assert families[family] <= floor <= status.FEW_CLUSTER_THRESHOLD
+        for (family, design, kind), floor in status.LONGITUDINAL_ESTIMAND_FLOORS.items():
+            assert family.startswith("ltmle") and family in families
+            assert design in status.MEASURED_DESIGNS
+            assert kind in status.LONGITUDINAL_ESTIMAND_KINDS
+            assert families[family] <= floor <= status.FEW_CLUSTER_THRESHOLD
+        entries = {*status.POINT_ESTIMAND_FLOORS, *status.LONGITUDINAL_ESTIMAND_FLOORS}
+        assert set(status.MEASURED_FOLLOW_SHARES) <= entries
+        assert set(status.MEASURED_SHIFT_BOUNDS) <= {
+            key for key in status.POINT_ESTIMAND_FLOORS if key[1].startswith("shift")
+        }
+
+    def test_an_unmeasured_configuration_reads_the_default_floor(self) -> None:
+        """A fit outside the floor families keeps the default floor of its kind and the
+        measured-estimate status, so its fit status alone applies."""
+        status = _inference_status
+        for longitudinal, default in (
+            (False, status.DEFAULT_POINT_INTERVAL_CLUSTERS),
+            (True, status.DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS),
+        ):
+            assert status.estimand_interval_floor(None, None, longitudinal=longitudinal) == (
+                default,
+                status.FEW_CLUSTER_ESTIMAND_STATUS,
+                None,
+            )
+
+    def test_the_floor_table_names_the_estimate_tables(self) -> None:
+        """X54 (l): the table prints each family's contrast floor, then names the per-estimate
+        tables and the floor of an estimate without an entry. The shipped reason holds it."""
+        shipped = _inference_status.floor_table()
+        names = _inference_status.FLOOR_FAMILY_NAMES
+        for family, floor in _inference_status.CLUSTER_INTERVAL_FLOORS.items():
+            assert f"{names[family]} {floor}" in shipped
+        assert "POINT_ESTIMAND_FLOORS and LONGITUDINAL_ESTIMAND_FLOORS" in shipped
+        assert f"without an entry, {_inference_status.FEW_CLUSTER_THRESHOLD}" in shipped
+        assert f"The floors by fit are: {shipped}." in STATUS_RECORDS["few_cluster_plugin"].reason
+
     @pytest.mark.parametrize(
         ("literal", "constant"),
         [
@@ -362,3 +413,12 @@ class TestTheFewClusterThreshold:
         code = [line for line in source.splitlines() if not line.lstrip().startswith("#")]
         written = [line for line in code if re.search(rf"\b{literal}\b", line)]
         assert written == [constant]
+
+
+class TestVarianceSourcesAreDocumented:
+    def test_every_variance_source_is_named_where_the_page_routes_them(self) -> None:
+        """``inference.md`` names each ``VarianceSource`` value where it routes the variance rules."""
+        text = INFERENCE_PAGE.read_text(encoding="utf-8")
+        section = text.split("## What is not on this page", 1)[1].split("\n## ", 1)[0]
+        named = set(re.findall(r'`"([a-z_]+)"`', section))
+        assert set(get_args(VarianceSource)) <= named

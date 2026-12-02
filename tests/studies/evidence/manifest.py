@@ -15,14 +15,20 @@ import contextlib
 import hashlib
 import io
 import json
+import os
+import re
 import subprocess
-from collections.abc import Iterable, Iterator, Mapping
+import tempfile
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import IO, Any
 
+import numpy as np
 import pandas as pd
 import pyarrow as pa
+import pyarrow.compute as pc
 import pyarrow.parquet as pq
+from pandas.api.types import union_categoricals
 
 from tests.studies.evidence.registry import ROOT, StudyRecord
 
@@ -42,8 +48,15 @@ NEWLINE = "\n"
 
 
 def hashes(paths: Iterable[Path]) -> dict[str, str]:
-    """Digest each published artefact, keyed by the name it has in the study's directory."""
-    return {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in paths}
+    """Digest each published artefact, keyed by the name it has in the study's directory.
+
+    A row file published in parts (:func:`row_parts`) is hashed part by part.
+    """
+    return {
+        part.name: hashlib.sha256(part.read_bytes()).hexdigest()
+        for path in paths
+        for part in row_parts(path)
+    }
 
 
 def reference_hashes(paths: Iterable[Path]) -> dict[str, str]:
@@ -74,6 +87,84 @@ def write_csv(frame: Any, path: Path, **options: Any) -> None:
 COMPACT_BYTES = 90_000_000
 
 
+#: A row file still larger than this in its compact form is published as numbered parts
+#: (:func:`row_parts`), each of at most this many bytes.
+PART_BYTES = COMPACT_BYTES
+
+#: The size :func:`row_parts` cuts toward, at a cell boundary.
+PART_TARGET_BYTES = 75_000_000
+
+#: The columns whose run of equal values a part never splits: one ``(property, cell)``.
+PART_KEYS = ("property", "cell")
+
+_PART = re.compile(r"\.part-(\d{3})$")
+
+
+def part_path(path: Path, number: int) -> Path:
+    """The ``number``-th part of the row file ``path``, counted from one."""
+    return path.with_name(f"{path.stem}.part-{number:03d}{path.suffix}")
+
+
+def row_parts(path: Path) -> list[Path]:
+    """The files that hold the row file ``path``: itself, else its numbered parts in order.
+
+    A path that is neither comes back alone, so a read of it fails as a missing file.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        The row file, such as ``property-replicates.parquet``.
+
+    Returns
+    -------
+    list of pathlib.Path
+        ``[path]``, or the parts.
+    """
+    if path.exists() or not path.parent.is_dir():
+        return [path]
+    parts = sorted(
+        (
+            candidate
+            for candidate in path.parent.glob(f"{path.stem}.part-*{path.suffix}")
+            if _PART.search(candidate.stem)
+        ),
+        key=lambda candidate: candidate.name,
+    )
+    return parts or [path]
+
+
+def row_file_exists(path: Path) -> bool:
+    """Whether the row file ``path`` is published, whole or in parts."""
+    return row_parts(path)[0].exists()
+
+
+def remove_row_file(path: Path) -> None:
+    """Delete the row file ``path`` and every part of it."""
+    path.unlink(missing_ok=True)
+    for part in path.parent.glob(f"{path.stem}.part-*{path.suffix}"):
+        if _PART.search(part.stem):
+            part.unlink()
+
+
+def row_schema(path: Path) -> pa.Schema:
+    """The Arrow schema of the row file ``path``, whole or in parts."""
+    return pq.read_schema(row_parts(path)[0])
+
+
+def row_count(path: Path) -> int:
+    """The rows of the row file ``path``, whole or in parts."""
+    return sum(pq.read_metadata(part).num_rows for part in row_parts(path))
+
+
+#: A frame of more cells than this is written through its CSV text on disk
+#: (:func:`write_spooled_rows`), so the text, the frame read back and the table are never in
+#: memory whole beside it.
+SPOOL_CELLS = 20_000_000
+
+#: About how many bytes of read-back columns one pass over a spooled CSV text holds.
+SPOOL_PASS_BYTES = 1 << 30
+
+
 def write_rows(frame: pd.DataFrame, path: Path, dtype: Mapping[str, Any] | None = None) -> None:
     """Write one published row file as Parquet, as a function of the rows' CSV text.
 
@@ -81,8 +172,11 @@ def write_rows(frame: pd.DataFrame, path: Path, dtype: Mapping[str, Any] | None 
     before it writes.  Two frames with one CSV text therefore give one table and one schema,
     whatever their in-memory dtypes.  The file holds no index and no pandas schema metadata,
     and zstd compresses it.  A file above :data:`COMPACT_BYTES` is rewritten in a compact
-    form that decodes to the same table.  :func:`read_rows` returns the rows, and :func:`csv_text` returns
-    their CSV text.
+    form that decodes to the same table.  A compact form above :data:`PART_BYTES` is
+    published as numbered compact parts instead, cut between cells (:func:`row_parts`).
+    :func:`read_rows` returns the rows, and :func:`csv_text` returns
+    their CSV text.  A frame of more than :data:`SPOOL_CELLS` cells goes through
+    :func:`spool_rows` and :func:`write_spooled_rows`, which write the same bytes.
 
     Parameters
     ----------
@@ -94,22 +188,160 @@ def write_rows(frame: pd.DataFrame, path: Path, dtype: Mapping[str, Any] | None 
         The column types the CSV text is read with, such as text for a column that can hold
         only missing values.  The default infers each type.
     """
+    if frame.size > SPOOL_CELLS:
+        write_spooled_rows(spool_rows(frame, path.parent), path, dtype)
+        return
     rows = pd.read_csv(io.BytesIO(csv_text(frame)), float_precision="round_trip", dtype=dtype)
-    table = pa.Table.from_pandas(rows, preserve_index=False).replace_schema_metadata(None)
+    _write_table(pa.Table.from_pandas(rows, preserve_index=False), path)
+
+
+def spool_rows(frame: pd.DataFrame, directory: Path) -> Path:
+    """Write the CSV text of ``frame`` (:func:`csv_text`) to a new file in ``directory``.
+
+    pandas writes the text in chunks, so it is never in memory whole.  The file is the input
+    of :func:`write_spooled_rows`, and a caller may drop ``frame`` in between.
+
+    Parameters
+    ----------
+    frame : pandas.DataFrame
+        The rows.
+    directory : pathlib.Path
+        Where the file goes, on disk rather than in a memory-backed temporary directory.
+
+    Returns
+    -------
+    pathlib.Path
+        The file.
+    """
+    handle, name = tempfile.mkstemp(prefix=".rows-", suffix=".csv", dir=directory)
+    os.close(handle)
+    frame.to_csv(name, index=False, lineterminator=NEWLINE)
+    return Path(name)
+
+
+def write_spooled_rows(spooled: Path, path: Path, dtype: Mapping[str, Any] | None = None) -> None:
+    """:func:`write_rows` for the frame whose CSV text :func:`spool_rows` wrote, then delete it.
+
+    The text is read back a few columns per pass (``usecols``).  The parser infers each
+    column alone, in row chunks whose length depends on the width of the whole text, so each
+    column is the one a read of every column gives.  Each column's Arrow array goes to a file
+    beside ``spooled`` and is memory-mapped back, so the table that Parquet takes is held in
+    file pages, not in the process's own memory.
+
+    Parameters
+    ----------
+    spooled : pathlib.Path
+        The CSV text, from :func:`spool_rows`.
+    path : pathlib.Path
+        The file to write.
+    dtype : mapping of str to type, optional
+        As :func:`write_rows` takes it.
+    """
+    try:
+        names = list(pd.read_csv(spooled, nrows=0).columns)
+        # A column read back takes about as many bytes as its text.
+        per_pass = max(1, SPOOL_PASS_BYTES * len(names) // max(1, spooled.stat().st_size))
+        with tempfile.TemporaryDirectory(prefix=".columns-", dir=spooled.parent) as scratch:
+            columns: list[pa.ChunkedArray] = []
+            for start in range(0, len(names), per_pass):
+                positions = list(range(start, min(start + per_pass, len(names))))
+                part = pd.read_csv(
+                    spooled, usecols=positions, float_precision="round_trip", dtype=dtype
+                )
+                table = pa.Table.from_pandas(part, preserve_index=False)
+                del part
+                for position in positions:
+                    column = table.column(position - start)
+                    file = Path(scratch) / f"{position}.arrow"
+                    schema = pa.schema([pa.field("value", column.type)])
+                    with pa.OSFile(str(file), "wb") as sink, pa.ipc.new_file(sink, schema) as out:
+                        for chunk in column.chunks:
+                            out.write_batch(pa.record_batch([chunk], schema=schema))
+                del table
+                pa.default_memory_pool().release_unused()
+            for position in range(len(names)):
+                mapped = pa.ipc.open_file(pa.memory_map(str(Path(scratch) / f"{position}.arrow")))
+                columns.append(mapped.read_all().column(0))
+            _write_table(pa.Table.from_arrays(columns, names=names), path)
+            del columns
+    finally:
+        spooled.unlink(missing_ok=True)
+
+
+def _write_table(table: pa.Table, path: Path) -> None:
+    table = table.replace_schema_metadata(None)
+    # A run's file replaces every part an earlier run left, and its parts replace the file.
+    remove_row_file(path)
     pq.write_table(table, path, compression="zstd")
     if path.stat().st_size > COMPACT_BYTES:
-        # GitHub refuses a file over 100 MB. The compact form stores the same table: floats
-        # byte-stream split, one row group, zstd at its highest level.
-        floats = [field.name for field in table.schema if pa.types.is_floating(field.type)]
-        pq.write_table(
-            table,
-            path,
-            compression="zstd",
-            compression_level=19,
-            use_dictionary=[field.name for field in table.schema if field.name not in floats],
-            column_encoding=dict.fromkeys(floats, "BYTE_STREAM_SPLIT"),
-            row_group_size=max(table.num_rows, 1),
-        )
+        # GitHub refuses a file over 100 MB.
+        _write_compact(table, path)
+    if path.stat().st_size > PART_BYTES:
+        compact = path.stat().st_size
+        path.unlink()
+        _write_parts(table, path, compact)
+
+
+def _write_compact(table: pa.Table, path: Path) -> None:
+    """The compact form of a row file: the same table, its floats byte-stream split, one row
+    group, zstd at its highest level."""
+    floats = [field.name for field in table.schema if pa.types.is_floating(field.type)]
+    pq.write_table(
+        table,
+        path,
+        compression="zstd",
+        compression_level=19,
+        use_dictionary=[field.name for field in table.schema if field.name not in floats],
+        column_encoding=dict.fromkeys(floats, "BYTE_STREAM_SPLIT"),
+        row_group_size=max(table.num_rows, 1),
+    )
+
+
+def _cell_starts(table: pa.Table) -> np.ndarray:
+    """The rows of ``table`` that begin a run of one :data:`PART_KEYS` value, then its end."""
+    rows = table.num_rows
+    keys = [name for name in PART_KEYS if name in table.schema.names]
+    if not keys or rows < 2:
+        return np.arange(rows + 1) if not keys else np.array([0, rows])
+    changed = np.zeros(rows - 1, dtype=bool)
+    for name in keys:
+        column = table.column(name)
+        before, after = column.slice(0, rows - 1), column.slice(1)
+        differs = pc.fill_null(pc.not_equal(before, after), False)
+        nulls = pc.xor(pc.is_null(before), pc.is_null(after))
+        changed |= pc.or_(differs, nulls).to_numpy(zero_copy_only=False)
+    return np.concatenate([[0], np.flatnonzero(changed) + 1, [rows]])
+
+
+def _write_parts(table: pa.Table, path: Path, compact: int) -> None:
+    """Write ``table`` in compact parts of at most :data:`PART_BYTES`, cut between cells.
+
+    Each part takes the whole cells, in the table's order, that bring it nearest
+    :data:`PART_TARGET_BYTES` at the compact file's ``compact`` bytes per row, and fewer when
+    its own compact form is too large.  A single cell larger than the limit is refused.
+    """
+    starts = _cell_starts(table)
+    per_row = compact / max(1, table.num_rows)
+    start, number = 0, 1
+    while start < table.num_rows:
+        # The end of the first whole cell from ``start``: the shortest part there is.
+        shortest = int(starts[np.searchsorted(starts, start, side="right")])
+        target = float(PART_TARGET_BYTES)
+        while True:
+            wanted = start + max(1, int(target / per_row))
+            end = max(shortest, int(starts[np.searchsorted(starts, wanted, side="right") - 1]))
+            part = part_path(path, number)
+            _write_compact(table.slice(start, end - start), part)
+            size = part.stat().st_size
+            if size <= PART_BYTES:
+                break
+            if end == shortest:
+                raise ValueError(
+                    f"{path.name}: the cell at row {start} takes {size} bytes in compact form, "
+                    f"over the part limit of {PART_BYTES}"
+                )
+            target = 0.9 * target * PART_BYTES / size
+        start, number = end, number + 1
 
 
 def read_rows(path: Path | IO[bytes], columns: list[str] | None = None) -> pd.DataFrame:
@@ -125,9 +357,18 @@ def read_rows(path: Path | IO[bytes], columns: list[str] | None = None) -> pd.Da
     Returns
     -------
     pandas.DataFrame
-        The rows, with a default index.
+        The rows, with a default index.  A file published in parts (:func:`row_parts`) reads
+        as the whole file would.
     """
-    table = pq.read_table(path, columns=columns)
+    if isinstance(path, Path):
+        parts = row_parts(path)
+        if parts != [path]:
+            return _read_parts(parts, columns)
+    return read_rows_table(pq.read_table(path, columns=columns))
+
+
+def read_rows_table(table: pa.Table) -> pd.DataFrame:
+    """The frame :func:`read_rows` makes of a row file's Arrow ``table``."""
     for position, field in enumerate(table.schema):
         column = table.column(position)
         if column.num_chunks > 1 and (
@@ -142,6 +383,67 @@ def read_rows(path: Path | IO[bytes], columns: list[str] | None = None) -> pd.Da
     # study of millions of rows, and the evidence tests hold the frame for a whole study.
     pa.default_memory_pool().release_unused()
     return frame
+
+
+def read_row_columns(path: Path, columns: Sequence[str]) -> pd.DataFrame:
+    """Some columns of a row file, each text column as a ``Categorical`` of sorted categories.
+
+    A check that reads a few columns of a study of tens of millions of rows holds its text
+    keys as codes, a byte or two a row where the text took tens.  Grouping by a column gives
+    the groups :func:`read_rows` gives, in the same order.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        The row file, whole or in parts.
+    columns : Sequence of str
+        The columns to read.
+
+    Returns
+    -------
+    pandas.DataFrame
+        The columns, with a default index.
+    """
+    names = list(columns)
+    schema = row_schema(path)
+    texts = [
+        name
+        for name in names
+        if pa.types.is_string(schema.field(name).type)
+        or pa.types.is_large_string(schema.field(name).type)
+    ]
+    frames = [
+        pq.read_table(part, columns=names, read_dictionary=texts).to_pandas(split_blocks=True)
+        for part in row_parts(path)
+    ]
+    out: dict[str, pd.Series] = {}
+    for name in names:
+        pieces = [frame.pop(name) for frame in frames]
+        out[name] = (
+            pd.Series(union_categoricals(pieces, sort_categories=True))
+            if name in texts
+            else pd.concat(pieces, ignore_index=True)
+        )
+        # Each part's column goes as soon as the joined column holds it.
+        del pieces
+    pa.default_memory_pool().release_unused()
+    return pd.DataFrame(out, copy=False)
+
+
+def _read_parts(parts: list[Path], columns: list[str] | None) -> pd.DataFrame:
+    """The rows of a file published in parts, read one column at a time.
+
+    Each column is its parts' chunks joined, converted as a read of the whole file converts
+    it, so the process holds the frame and one column's table, not the frame twice.
+    """
+    names = pq.read_schema(parts[0]).names if columns is None else list(columns)
+    out: dict[str, pd.Series] = {}
+    for name in names:
+        column = pa.concat_tables(pq.read_table(part, columns=[name]) for part in parts)
+        out[name] = read_rows_table(column)[name]
+        del column
+        pa.default_memory_pool().release_unused()
+    return pd.DataFrame(out, copy=False)
 
 
 def csv_text(frame: pd.DataFrame) -> bytes:
@@ -250,6 +552,27 @@ def declared_stack(stack: Mapping[str, str]) -> Iterator[None]:
         _DECLARED_STACK = previous
 
 
+#: The shards a merged run joins, which :func:`merged_shards` sets.
+_SHARDS: list[dict[str, Any]] | None = None
+
+
+@contextlib.contextmanager
+def merged_shards(shards: Iterable[Mapping[str, Any]]) -> Iterator[None]:
+    """Record ``shards`` in each manifest written inside, as ``generated_with.shards``.
+
+    A declared run split across machines (``continuous-time-longitudinal``'s ``--shard`` and
+    ``--merge``) fits each shard at the same commit and joins their checkpoints.  Each entry
+    names a shard, the commit it ran at and its runtime.  Every other field of the manifest is
+    the one an unsharded run writes.
+    """
+    global _SHARDS
+    previous, _SHARDS = _SHARDS, [dict(shard) for shard in shards]
+    try:
+        yield
+    finally:
+        _SHARDS = previous
+
+
 def study_module_hashes(record: StudyRecord) -> dict[str, str]:
     """The study's own modules, so a reader can tell which analysis wrote these numbers.
 
@@ -307,6 +630,9 @@ def write_manifest(
     records ``generated_with.declared_stack``: the study's declared versions and each one the
     run differs from.
 
+    Inside :func:`merged_shards`, it records ``generated_with.shards``: the shards a merged run
+    joined, with the commit and runtime of each.
+
     A record whose comparator is pending (:attr:`StudyRecord.comparator_state`) records no
     reference provenance and an empty ``reference_sha256``, because no reference ran.  Its
     ``comparator`` block names the pending implementation, the reason, the declared reference
@@ -352,6 +678,7 @@ def write_manifest(
                 if record.reference is None
                 else {"implementation": record.reference, **dict(reference_metadata or {})}
             ),
+            **({} if _SHARDS is None else {"shards": [dict(shard) for shard in _SHARDS]}),
         },
         "configuration": {
             "replicates": record.replicates,

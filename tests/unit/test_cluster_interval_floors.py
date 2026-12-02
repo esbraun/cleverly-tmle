@@ -112,7 +112,7 @@ def expected_df(family: str, clusters: int) -> int:
 
 def fit_longitudinal(family: str, clusters: int, *, estimator: type = LTMLE) -> Any:
     """An end-of-study fit of ``family`` on ``clusters`` clusters, on the family's measured
-    design (:data:`~cleverly._inference_status.MEASURED_LONGITUDINAL_DESIGNS`): one binary
+    design (:func:`~cleverly.longitudinal._estimand_kinds.panel_design`): one binary
     node without censoring in sample, two binary nodes with censoring cross-fitted."""
     if family == "ltmle_in_sample":
         frame, columns = (
@@ -275,6 +275,57 @@ def test_a_point_tmle_floor_holds_for_both_mechanisms(
     lowered(**{family: LOWERED})
     assert_keeps_inference(fit_point(family, LOWERED, known=False))
     assert_keeps_inference(fit_point(family, LOWERED, known=True))
+
+
+class TestTheStackedFloorNeedsMeasuredTruncation:
+    """An estimated stacked fit takes its family floor only at bounds the study measured.
+
+    ``few-cluster-floor-stacked`` measured an estimated mechanism at ``g_bounds="auto"`` and at
+    :data:`~cleverly._inference_status.STACKED_MEASURED_G_BOUNDS`. A narrower fixed bound is the
+    nonzero witness: at the shipped floor it keeps the default floor and is labelled.
+    """
+
+    NARROW = (0.025, 0.975)
+
+    def stacked(self, *, known: bool, g_bounds: Any) -> Any:
+        roles: dict[str, Any] = {"outcome": "Y", "treatment": "A", "id": "cluster"}
+        if known:
+            roles["treatment_probabilities"] = {1: "p1", 0: "p0"}
+        floor = CLUSTER_INTERVAL_FLOORS["tmle_stacked"]
+        settings = linear_in_sample(
+            estimands=("ate",),
+            cross_fit=True,
+            n_folds=min(5, floor),
+            q_bounds=(-25.0, 25.0),
+            g_bounds=g_bounds,
+        )
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            return TMLE(**settings).fit(point_frame(floor), **roles).single()
+
+    def test_the_bound_class(self) -> None:
+        measured = _inference_status.measured_truncation
+        assert measured("auto")
+        assert measured(_inference_status.STACKED_MEASURED_G_BOUNDS)
+        assert measured((0.005, 0.995))
+        assert not measured(self.NARROW)
+        assert not measured((0.01, 0.975))
+
+    def test_a_narrow_bound_keeps_the_default_floor(self) -> None:
+        assert CLUSTER_INTERVAL_FLOORS["tmle_stacked"] < DEFAULT_POINT_INTERVAL_CLUSTERS
+        assert_keeps_inference(self.stacked(known=False, g_bounds="auto"))
+        assert_keeps_inference(
+            self.stacked(known=False, g_bounds=_inference_status.STACKED_MEASURED_G_BOUNDS)
+        )
+        assert self.stacked(known=False, g_bounds=self.NARROW).inference_status == FEW
+
+    def test_a_declared_mechanism_reads_no_bound(self) -> None:
+        assert_keeps_inference(self.stacked(known=True, g_bounds=self.NARROW))
+
+    def test_a_hook_that_ignores_the_bounds_fails(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(support_module, "measured_truncation", lambda _: True)
+        with pytest.raises(AssertionError):
+            assert self.stacked(known=False, g_bounds=self.NARROW).inference_status == FEW
 
 
 class TestUnmeasuredFitsKeepTheDefault:

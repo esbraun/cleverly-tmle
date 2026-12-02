@@ -52,7 +52,7 @@ from typing import Any, Final, Literal
 import numpy as np
 
 from .._inference_status import (
-    FEW_CLUSTER_ESTIMAND_STATUS,
+    ESTIMAND_FLOOR_STATUSES,
     JACKKNIFE_REFIT_STATUS,
     OUT_OF_RANGE_STATUS,
     PARAMETER_STATUSES,
@@ -64,12 +64,19 @@ from ..learners.crossfit import Folds
 
 __all__ = [
     "CLUSTER_VARIANCES",
+    "IPSI_JACKKNIFE_CONSTRUCTION",
     "JACKKNIFE_FAMILY_REFUSALS",
     "JACKKNIFE_LEARNER_REFUSAL",
     "JACKKNIFE_TRUNCATION_REFUSAL",
+    "REFIT_LEARNER_REFUSAL",
+    "SDR_JACKKNIFE_CONSTRUCTION",
+    "STACKED_JACKKNIFE_CLUSTERS",
+    "STACKED_JACKKNIFE_REFUSAL",
     "ClusterVariance",
     "JackknifeCovariance",
     "JackknifeVariance",
+    "RefitRoute",
+    "jackknife_count_refusal",
     "jackknife_covariance",
     "jackknife_estimates",
     "jackknife_family_refusal",
@@ -91,6 +98,13 @@ ClusterVariance = Literal["influence_curve", "jackknife"]
 #: The accepted values of ``cluster_variance=``.
 CLUSTER_VARIANCES: Final[tuple[str, ...]] = ("influence_curve", "jackknife")
 
+#: The construction :func:`jackknife_learner_refusal` names for an SDR fit, on the engine and on
+#: :class:`~cleverly.SDRMethod`, so both layers give one reason.
+SDR_JACKKNIFE_CONSTRUCTION: Final[str] = "the SDR recursion, whose pseudo-outcomes are not a GLM's"
+
+#: The construction :func:`jackknife_learner_refusal` names for an IPSI fit.
+IPSI_JACKKNIFE_CONSTRUCTION: Final[str] = "an incremental propensity-score intervention"
+
 #: The R5 refusal of a nuisance the jackknife has no linearization for. ``{what}`` names it.
 JACKKNIFE_LEARNER_REFUSAL: Final[str] = (
     "cluster_variance='jackknife' refits every nuisance with one cluster left out and redoes "
@@ -106,6 +120,26 @@ JACKKNIFE_ALTERNATIVE: Final[str] = (
     "Use the default cluster variance (cluster_variance='influence_curve'), or pass GLM learners."
 )
 
+#: The learner refusal of ``replicate_variance="refit"``, the jackknife's adapted to the
+#: replicate refit (roadmap X2). ``{what}`` names the nuisance or construction.
+REFIT_LEARNER_REFUSAL: Final[str] = (
+    "replicate_variance='refit' refits every nuisance under each replicate weight column and "
+    "redoes the targeting. Its variance agrees with the linearized replicate variance to first "
+    "order when each nuisance is a finite-dimensional model fitted by smooth estimating "
+    "equations: a GLM, a Super Learner of GLMs, or a declared known mechanism. This fit's "
+    "refits would include {what}, and no published result read here shows that such refits "
+    "under replicate weights linearize."
+)
+
+#: The alternative every refit-route refusal names.
+REFIT_ALTERNATIVE: Final[str] = (
+    "Use the default replicate_variance='linearized', or pass GLM learners."
+)
+
+#: Which refit variance a route check speaks for: the cluster jackknife, or the refitted
+#: replicate variance.
+RefitRoute = Literal["jackknife", "refit"]
+
 #: The R5 refusal of a cross-fitted split with a fold of fewer than two positive-mass clusters.
 JACKKNIFE_FOLD_REFUSAL: Final[str] = (
     "cluster_variance='jackknife' on a cross-fitted fit holds the drawn split fixed and removes "
@@ -120,8 +154,8 @@ JACKKNIFE_FOLD_REFUSAL: Final[str] = (
 #: roadmap item that reopens it. ``few-cluster-floor-tmle`` compares the jackknife interval with
 #: the influence-curve interval on the same draws (X54 part (c)). For in-sample ``TMLE`` the
 #: jackknife is not non-inferior at the family's floor of 6 clusters, so the option is refused
-#: (plan rule 5). For stacked ``TMLE`` it is admissible from 10 clusters, but the family's floor
-#: and control reading are being redeclared, and the option waits for that redeclaration.
+#: (plan rule 5). Stacked ``TMLE`` takes the option from :data:`STACKED_JACKKNIFE_CLUSTERS`
+#: (:func:`jackknife_count_refusal`).
 JACKKNIFE_FAMILY_REFUSALS: Final[Mapping[str, tuple[str, str]]] = MappingProxyType(
     {
         "tmle_in_sample": (
@@ -134,15 +168,49 @@ JACKKNIFE_FAMILY_REFUSALS: Final[Mapping[str, tuple[str, str]]] = MappingProxyTy
             "known.",
             "F28",
         ),
-        "tmle_stacked": (
-            "cluster_variance='jackknife' is not yet offered for a stacked cross-fitted TMLE. "
-            "The registered few-cluster-floor-tmle study admits it from 10 clusters, but the "
-            "family's interval floor is being redeclared (its five-covariate IID control is "
-            "red at 10 clusters), and the option waits for that redeclaration.",
-            "X54",
-        ),
     }
 )
+
+#: The fewest positive-mass clusters from which a stacked cross-fitted ``TMLE`` takes
+#: ``cluster_variance="jackknife"``: ``few-cluster-floor-stacked`` finds the jackknife admissible
+#: from 10 clusters on every stacked configuration, its five-covariate one included (X54 part
+#: (j)), and measures no count below.
+STACKED_JACKKNIFE_CLUSTERS: Final[int] = 10
+
+#: The refusal of a stacked ``TMLE`` jackknife below :data:`STACKED_JACKKNIFE_CLUSTERS`.
+#: ``{clusters}`` is the fit's positive-mass cluster count.
+STACKED_JACKKNIFE_REFUSAL: Final[str] = (
+    "cluster_variance='jackknife' on a stacked cross-fitted TMLE is measured from "
+    f"{STACKED_JACKKNIFE_CLUSTERS} positive-mass clusters: the registered "
+    "few-cluster-floor-stacked study finds it admissible there and measures no smaller count. "
+    "The data hold {clusters}."
+)
+
+
+def jackknife_count_refusal(family: str | None, clusters: int) -> Refusal | None:
+    """The refusal of the jackknife on ``family`` at ``clusters``, or ``None``.
+
+    Parameters
+    ----------
+    family : str or None
+        A floor family, or ``None``.
+    clusters : int
+        The fit's positive-mass cluster count.
+
+    Returns
+    -------
+    Refusal or None
+        Code ``inference_gap`` for a stacked ``TMLE`` fit below
+        :data:`STACKED_JACKKNIFE_CLUSTERS`, else ``None``.
+    """
+    if family != "tmle_stacked" or clusters >= STACKED_JACKKNIFE_CLUSTERS:
+        return None
+    return Refusal(
+        RefusalReason.INFERENCE_GAP,
+        STACKED_JACKKNIFE_REFUSAL.format(clusters=clusters),
+        alternative="Use the default cluster variance (cluster_variance='influence_curve').",
+        roadmap="F28",
+    )
 
 
 def jackknife_family_refusal(family: str | None) -> Refusal | None:
@@ -202,7 +270,7 @@ def jackknife_fit(result: Any) -> bool:
     return any(getattr(item, "jackknife", None) is not None for item in estimates.values())
 
 
-def jackknife_learner_refusal(what: str) -> Refusal:
+def jackknife_learner_refusal(what: str, route: RefitRoute = "jackknife") -> Refusal:
     """The R5 refusal for a nuisance or a construction the jackknife does not cover.
 
     Parameters
@@ -210,12 +278,23 @@ def jackknife_learner_refusal(what: str) -> Refusal:
     what : str
         The first offending learner or construction, for example ``"the outcome learner
         HistGradientBoostingClassifier"``.
+    route : {"jackknife", "refit"}, default="jackknife"
+        The refit variance refused: ``cluster_variance="jackknife"``, or
+        ``replicate_variance="refit"``, whose text names that keyword and the linearized
+        alternative.
 
     Returns
     -------
     Refusal
         Code ``inference_gap``, reopened by F28.
     """
+    if route == "refit":
+        return Refusal(
+            RefusalReason.INFERENCE_GAP,
+            REFIT_LEARNER_REFUSAL.format(what=what),
+            alternative=REFIT_ALTERNATIVE,
+            roadmap="F28",
+        )
     return Refusal(
         RefusalReason.INFERENCE_GAP,
         JACKKNIFE_LEARNER_REFUSAL.format(what=what),
@@ -547,7 +626,8 @@ def refit_withheld(status: str) -> bool:
     A fit-level status, such as the cluster-count statuses a refit on ``J - 1`` clusters
     takes, says nothing about the point value, and an estimate on or outside its range keeps
     a finite value, so neither counts. Nor does the cluster-count parameter status
-    ``"few_cluster_estimand_plugin"``, which only labels a shown interval.
+    ``"few_cluster_estimand_plugin"`` or ``"unmeasured_estimand_plugin"``, which only label a
+    shown interval.
 
     Parameters
     ----------
@@ -557,12 +637,13 @@ def refit_withheld(status: str) -> bool:
     Returns
     -------
     bool
-        ``True`` for a parameter status other than ``"out_of_range_plugin"`` and
-        ``"few_cluster_estimand_plugin"``.
+        ``True`` for a parameter status other than ``"out_of_range_plugin"``,
+        ``"few_cluster_estimand_plugin"`` and ``"unmeasured_estimand_plugin"``.
     """
-    return status in PARAMETER_STATUSES and status not in (
-        OUT_OF_RANGE_STATUS,
-        FEW_CLUSTER_ESTIMAND_STATUS,
+    return (
+        status in PARAMETER_STATUSES
+        and status != OUT_OF_RANGE_STATUS
+        and status not in ESTIMAND_FLOOR_STATUSES
     )
 
 

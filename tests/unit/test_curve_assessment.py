@@ -80,8 +80,51 @@ def test_the_rows_are_the_curve_family(fitted: Any) -> None:
     rows = {row.operation: row for row in fitted.diagnostics.capabilities}
     assert set(CURVE_OPERATIONS) <= set(rows)
     assert all(rows[name].available for name in (*CURVE_OPERATIONS, "support"))
-    assert not rows["refute"].available and rows["refute"].refusal == CURVE_REFUTE_REFUSAL
+    assert not rows["refute"].available
+    assert rows["refute"].refusal.alternative == (
+        "Run refute on the fit that produced the curve, naming a coefficient such as "
+        "'cate_projection[W2]'."
+    )
+    assert rows["refute"].refusal.reason is CURVE_REFUTE_REFUSAL.reason
     assert rows["calibration"].execution == "refit" and rows["calibration"].accepts_random_state
+
+
+def _refute_messages(curve: Any) -> list[str]:
+    """What the curve's ``refute`` row says, and what its refute and preview calls raise."""
+    messages = [
+        str(_raised(curve.diagnostics.refute)),
+        str(_raised(curve.diagnostics.planned_refits)),
+    ]
+    refusal = curve.diagnostics.capability("refute").refusal
+    return [*messages, f"{refusal.condition} {refusal.alternative}"]
+
+
+@pytest.mark.parametrize(
+    ("scale", "coefficient"),
+    [("difference", "cate_projection[W2]"), ("log_ratio", "log_crr_projection[W2]")],
+)
+def test_a_curve_s_refute_row_names_one_of_its_own_coefficients(
+    scale: str, coefficient: str
+) -> None:
+    """Nonzero witness: the named coefficient is this curve's, at its scale and basis.
+
+    A constant example name (the record once named 'cate_projection[W1]' for every curve)
+    fails both cases, since neither curve has that coefficient.
+    """
+    fitted = curve(frame(), scale=scale, basis=Linear(["W2"]))
+    for message in _refute_messages(fitted):
+        assert f"'{coefficient}'" in message
+        assert "[W1]" not in message
+
+
+def test_an_ep_curve_s_refute_row_redirects_to_the_same_basis_projection(
+    sieve_curve: Any,
+) -> None:
+    """An EP fit has no coefficients, so the row names the projection on its basis."""
+    for message in _refute_messages(sieve_curve):
+        assert "model=curve.model.basis" in message
+        assert "method='tmle'" in message
+        assert "projection[" not in message
 
 
 def test_a_held_out_fold_never_sees_its_own_outcomes(fitted: Any) -> None:
@@ -240,24 +283,170 @@ def test_the_curve_is_a_diagnostics_facade_with_the_shared_gates(fitted: Any) ->
     assert {rows[name].requires_replay for name in CURVE_OPERATIONS} == {"refit_nuisances"}
 
 
-def test_every_sensitivity_route_refuses_a_curve_with_p1(fitted: Any, sieve_curve: Any) -> None:
-    """Every route refuses with the curve record, by row and by call, on both methods."""
-    from cleverly.assessment import SENSITIVITY_ROUTES, curve_sensitivity_refusal
-    from cleverly.exceptions import RefusalReason
+def test_every_sensitivity_route_refuses_a_curve_by_row_and_by_call(
+    fitted: Any, sieve_curve: Any
+) -> None:
+    """Every route refuses on both curve kinds, and each call raises the row's record."""
+    from cleverly.assessment import SENSITIVITY_ROUTES
 
     for result in (fitted, sieve_curve):
         sensitivity = result.sensitivity
         assert {row.operation for row in sensitivity.capabilities} == set(SENSITIVITY_ROUTES)
         for operation in SENSITIVITY_ROUTES:
             row = sensitivity.capability(operation)
-            assert not row.available and row.refusal == curve_sensitivity_refusal(operation)
-            assert row.refusal.reason is RefusalReason.IMPLEMENTATION_GAP
-            assert row.refusal.roadmap == "P1"
-            assert "conditional contrast curve" in row.refusal.condition
+            assert not row.available
+            assert row.refusal.roadmap != "P1"
             for arguments in ({}, {"estimand": "ate"}):
                 error = _raised(getattr(sensitivity, operation), **arguments)
                 assert row.refusal.condition in str(error)
                 assert error.refusal.alternative == row.refusal.alternative
+
+
+def _sensitivity_record(result: Any, operation: str) -> Any:
+    return result.sensitivity.capability(operation).refusal
+
+
+def test_a_projection_curve_redirects_where_its_fit_runs_and_carries_its_record_otherwise(
+    fitted: Any,
+) -> None:
+    """A redirection names a call that runs; a refused fit row is carried, code and owner."""
+    from cleverly.assessment import projection_sensitivity_refusal
+    from cleverly.exceptions import RefusalReason
+
+    assert fitted.fit.sensitivity._gated_map["omitted_confounding"].available
+    redirected = _sensitivity_record(fitted, "omitted_confounding")
+    assert redirected.reason is RefusalReason.API_REDIRECTION
+    assert redirected.roadmap is None
+    assert redirected.condition == (
+        "A curve is computed from a fit and reports no estimand of its own. Run "
+        "omitted_confounding on the fit that produced the curve."
+    )
+    assert redirected.alternative == (
+        "Call it on the producing fit, naming a coefficient such as 'cate_projection[W2]'."
+    )
+    # The call it names runs on the producing fit.
+    assert fitted.fit.sensitivity.omitted_confounding(estimand="cate_projection[W2]")
+    carried = _sensitivity_record(fitted, "missingness")
+    assert carried == fitted.fit.sensitivity._gated_map["missingness"].refusal
+    assert carried == projection_sensitivity_refusal("missingness")
+    assert (carried.reason, carried.roadmap) == (RefusalReason.IMPLEMENTATION_GAP, "X82")
+
+
+def test_a_log_ratio_projection_curve_carries_its_fit_s_bound_refusal() -> None:
+    """Nonzero witness for a bound row: the log-ratio fit refuses the bound, so no redirect."""
+    from cleverly.exceptions import RefusalReason
+
+    ratio = curve(frame(), scale="log_ratio")
+    target = ratio.fit.sensitivity._gated_map["omitted_confounding"]
+    assert not target.available
+    record = _sensitivity_record(ratio, "omitted_confounding")
+    assert record == target.refusal
+    assert (record.reason, record.roadmap) == (RefusalReason.IMPLEMENTATION_GAP, "X82")
+
+
+def test_an_ep_curve_redirects_to_the_projection_on_its_basis_or_carries_its_record(
+    sieve_curve: Any,
+) -> None:
+    """The EP versions of both outcomes: the same-basis projection decides each row."""
+    from cleverly.assessment import projection_sensitivity_refusal
+    from cleverly.exceptions import RefusalReason
+
+    redirected = _sensitivity_record(sieve_curve, "omitted_confounding")
+    assert redirected.reason is RefusalReason.API_REDIRECTION
+    assert redirected.roadmap is None
+    assert redirected.condition == (
+        "An EP curve has no influence curve, and omitted_confounding is defined for a fit that "
+        "has one. The projection on the same basis, curve.model.basis, the basis the curve "
+        "used at its size (3 terms), is the related estimand it is defined for."
+    )
+    assert redirected.alternative == (
+        "Fit ConditionalContrast(..., model=curve.model.basis) with method='tmle' and run "
+        "omitted_confounding on that fit."
+    )
+    carried = _sensitivity_record(sieve_curve, "missingness")
+    r9 = projection_sensitivity_refusal("missingness")
+    assert (carried.reason, carried.roadmap, carried.alternative) == (
+        r9.reason,
+        "X82",
+        r9.alternative,
+    )
+    assert carried.condition == (
+        "An EP curve has no influence curve. On the projection on the same basis, " + r9.condition
+    )
+    truncation = sieve_curve.diagnostics.capability("truncation_curve").refusal
+    assert truncation.reason is RefusalReason.API_REDIRECTION
+    assert truncation.condition.startswith(
+        "The truncation curve reports an estimate and its interval at each bound, and an EP "
+        "curve has no interval."
+    )
+
+
+def test_the_redirection_of_a_cv_sized_ep_curve_names_a_basis_tmle_fits() -> None:
+    """A CV-sized curve's alternative names its fixed basis, so the call it names runs.
+
+    Nonzero witness: the sieve the curve was declared with is refused by ``tmle`` (R4), and
+    the basis the record names is not.
+    """
+    from cleverly.bases import Modifiers
+
+    cv = ep_curve(None)
+    assert cv.sieve.mode == "cv"
+    record = _sensitivity_record(cv, "omitted_confounding")
+    assert "model=curve.model.basis" in record.alternative
+    assert f"({len(cv.model.terms)} terms)" in record.condition
+    study = CausalStudy(
+        frame(), design=PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2"))
+    )
+    modifiers = Modifiers(["W1"], domains={"W1": (-1, 1)})
+    declared = study.identify(ConditionalContrast(modifiers)).available_methods()
+    assert not {m.name: m for m in declared}["tmle"].available
+    effect = study.identify(ConditionalContrast(modifiers, model=cv.model.basis))
+    assert {m.name: m for m in effect.available_methods()}["tmle"].available
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        projection = effect.estimate(
+            outcome_learner=LogisticRegression(),
+            treatment_learner=LogisticRegression(),
+            n_folds=2,
+            random_state=0,
+        )
+    slope = list(projection.estimates)[-1]
+    assert projection.sensitivity.omitted_confounding(estimand=slope) is not None
+    assert projection.diagnostics.capability("truncation_curve").available
+
+
+@pytest.mark.parametrize(
+    "edits",
+    [
+        [("ep = _is_ep_curve(curve)", "ep = not _is_ep_curve(curve)")],
+        [("if not target.available:", "if False:")],
+    ],
+    ids=["inverted_ep_predicate", "always_redirect"],
+)
+def test_each_resolver_mutation_fails_a_witness(
+    monkeypatch: pytest.MonkeyPatch, fitted: Any, sieve_curve: Any, edits: Any
+) -> None:
+    """Mutation controls: each broken resolver changes a record the witnesses pin."""
+    import cleverly.assessment as assessment
+    from tests.unit._source_mutation import mutate
+
+    expected = {
+        (id(result), operation): _sensitivity_record(result, operation)
+        for result in (fitted, sieve_curve)
+        for operation in ("omitted_confounding", "missingness")
+    }
+    mutate(monkeypatch, assessment, assessment, "curve_sensitivity_record", edits)
+    moved = [
+        key
+        for key, record in expected.items()
+        for result in (fitted, sieve_curve)
+        if key[0] == id(result)
+        and assessment.curve_sensitivity_rows(result)[
+            [row.operation for row in assessment._STRUCTURAL_SENSITIVITY].index(key[1])
+        ].refusal
+        != record
+    ]
+    assert moved
 
 
 def test_assess_composes_the_three_surfaces(fitted: Any) -> None:
@@ -473,3 +662,114 @@ def test_modifier_stability_runs_on_a_tensor_basis_and_refuses_a_user_basis() ->
         "UserBasis evaluates one function"
         in user.diagnostics.capability("modifier_stability").reason
     )
+
+
+GROUPS = ("home", "alone", "carer")
+
+
+def text_group_frame(n: int = 600, seed: int = 11) -> pd.DataFrame:
+    """A group column stored as text, whose levels carry effects 0.05, 0.35 and -0.15."""
+    rng = np.random.default_rng(seed)
+    w = rng.uniform(-1, 1, n)
+    group = rng.choice(np.array(GROUPS, dtype=object), size=n)
+    effect = pd.Series(group).map({"home": 0.05, "alone": 0.35, "carer": -0.15}).to_numpy()
+    a = rng.binomial(1, 1 / (1 + np.exp(-0.5 * w)))
+    y = rng.binomial(1, 0.4 + 0.1 * w + a * effect)
+    return pd.DataFrame({"Y": y, "A": a, "W1": w, "G": group})
+
+
+def text_group_curve(data: pd.DataFrame) -> Any:
+    from cleverly.bases import Additive, Indicators
+
+    study = CausalStudy(
+        data, design=PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "G"))
+    )
+    contrast = ConditionalContrast(
+        Modifiers(["G", "W1"], levels={"G": GROUPS}),
+        model=Additive(Indicators("G"), Linear(["W1"])),
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        fit = study.identify(contrast).estimate(
+            outcome_learner=LogisticRegression(),
+            treatment_learner=LogisticRegression(),
+            n_folds=2,
+            random_state=0,
+        )
+    return fit.effect_curve()
+
+
+@pytest.fixture(scope="module")
+def text_group() -> tuple[pd.DataFrame, Any]:
+    data = text_group_frame()
+    return data, text_group_curve(data)
+
+
+def _held_out_matches_the_raw_rows(data: pd.DataFrame, fitted: Any) -> bool:
+    """Whether each out-of-fold prediction is the fold refit's curve at the caller's own row.
+
+    The expected values read the text column the caller passed, not the indicators the
+    data layer made of it, so a frame that rebuilds the levels wrongly disagrees.
+    """
+    diagnostics = fitted.diagnostics
+    predictions, folds = diagnostics._out_of_fold(2, 0)
+    fit = fitted.fit
+    expected = np.empty(len(predictions))
+    for k in range(2):
+        test = folds == k
+        refit = fit.estimator.refit(fit.data.subset(np.flatnonzero(~test)), random_state=k)
+        expected[test] = refit.effect_curve().predict(data.loc[test, ["G", "W1"]])
+    return bool(np.allclose(predictions, expected, rtol=0.0, atol=1e-12))
+
+
+def test_the_held_out_checks_run_on_a_group_column_stored_as_text(
+    text_group: tuple[pd.DataFrame, Any],
+) -> None:
+    """Every refit reading of a text-coded ``Indicators`` curve runs, where it used to raise.
+
+    The covariate matrix holds the group as indicators, so a frame built from it alone
+    lacks the column the basis reads, and each call raised ``DataError``.
+    """
+    from cleverly.assessment import AssessmentStatus
+
+    _, fitted = text_group
+    diagnostics = fitted.diagnostics
+    calibration = diagnostics.calibration(n_folds=2, random_state=0)
+    risks = diagnostics.risk_comparison(n_folds=2, random_state=0).risks
+    stability = diagnostics.stability(n_seeds=2, random_state=0)
+    dropped = diagnostics.modifier_stability(n_folds=2, random_state=0).to_frame()
+    targeting = diagnostics.targeting_curve(n_half_samples=20, random_state=0)
+    assert np.isfinite([calibration.slope, calibration.intercept, *risks.values()]).all()
+    assert np.isfinite(stability.relative_sd)
+    assert list(dropped["dropped"]) == ["G", "W1"]
+    assert targeting.n_eval == 300
+    report = fitted.assess(include_refits=True, arguments=CHEAP, random_state=0)
+    rows = {item.name: item for item in report.diagnostics.items}
+    for name in CURVE_OPERATIONS:
+        assert rows[name].status is not AssessmentStatus.UNAVAILABLE, name
+
+
+def test_the_held_out_curve_reads_the_caller_s_levels(
+    text_group: tuple[pd.DataFrame, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Nonzero witness: the held-out predictions differ by group and match the raw rows.
+
+    Mutation control: rebuild the group column with its levels rotated by one row, and
+    the predictions no longer match the caller's rows.
+    """
+    import cleverly.effect_modification as effect_modification
+
+    data, fitted = text_group
+    predictions, _ = fitted.diagnostics._out_of_fold(2, 0)
+    by_group = pd.Series(predictions).groupby(data["G"].to_numpy()).mean()
+    assert by_group["alone"] - by_group["carer"] > 0.2
+    assert _held_out_matches_the_raw_rows(data, fitted)
+
+    original = effect_modification.modifier_frame
+
+    def rotated(rows: Any, columns: tuple[str, ...]) -> dict[str, np.ndarray]:
+        values = original(rows, columns)
+        return {**values, "G": np.roll(values["G"], 1)}
+
+    monkeypatch.setattr(effect_modification, "modifier_frame", rotated)
+    assert not _held_out_matches_the_raw_rows(data, fitted)

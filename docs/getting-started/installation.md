@@ -17,9 +17,18 @@ threadpoolctl. It holds no data-frame library, so the quickstart and the example
 | `polars` | polars tables |
 | `plot` | matplotlib, for `cleverly.plotting` |
 | `all` | the three above |
+| `torch` | PyTorch, for the training core of `cleverly.learners.torch`. It ships no learner; bring your own scikit-learn-compatible one |
 
 ```bash
 python -m pip install "cleverly[all]"
+```
+
+The `torch` extra is not part of `all`, because the default PyTorch wheel on Linux carries the
+CUDA runtime, several gigabytes. For the CPU build, install it first:
+
+```bash
+python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+python -m pip install "cleverly[torch]"
 ```
 
 Without a data-frame library, the dataset generators raise an `ImportError` that names
@@ -28,10 +37,10 @@ frame, needs `pyarrow`, which no extra installs: run `python -m pip install pyar
 Install third-party learners such as XGBoost or LightGBM separately and pass their
 scikit-learn-compatible objects directly.
 
-Pin the complete version you analysed with, for example 0.2.8:
+Pin the complete version you analysed with, for example 0.2.9:
 
 ```bash
-python -m pip install "cleverly[all]==0.2.8"
+python -m pip install "cleverly[all]==0.2.9"
 ```
 
 A later release can still contain a public API change. A result that one release saves loads in another release with a warning, and

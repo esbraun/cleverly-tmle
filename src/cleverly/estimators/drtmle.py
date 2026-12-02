@@ -153,13 +153,12 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
-from sklearn.base import is_classifier
 
 from .._inference_status import InferenceStatus, precedent_status
 from .._planned_fits import Count, FitCounter, PlanBuilder, PlanItem
 from .._summary._learners import learner_name
 from .._support import Preflight
-from .._typing import BoolArray, FloatArray
+from .._typing import BoolArray, FloatArray, Learner
 from ..data.causal_data import CausalData
 from ..data.known_mechanism import (
     KNOWN_EVALUATION_REFUSAL,
@@ -175,13 +174,13 @@ from ..exceptions import (
     Refusal,
     RefusalReason,
 )
-from ..learners._fitting import Task
+from ..learners._fitting import Task, estimator_type
 from ..learners.crossfit import Folds
 from ..learners.library import _validate_learner
 from ..learners.super_learner import SuperLearnerDiagnostics
 from ..utils.bounds import OutcomeScaler
 from ..utils.frames import as_frame
-from ._nuisance import NuisanceEstimates, _screened, fit_inner_designs
+from ._nuisance import NuisanceEstimates, fit_inner_designs, screened_learner
 from ._strata import refuse_untrainable_leave_two_out, refuse_untrainable_stratum_folds
 from .base import MEAN_GROUP_ESTIMANDS, TMLEConfig, resolve_estimands
 from .composite import (
@@ -366,7 +365,7 @@ PROJECTION_RATIO_REFUSAL = Refusal(
     "reduced regressions would regress on a target the fit changes, and no derivation here "
     "covers that.",
     alternative="Fit scale='difference' with method='drtmle', or the log ratio with method='tmle'.",
-    roadmap="P1",
+    roadmap="F5",
 )
 
 #: R-dr-bivariate.
@@ -376,7 +375,7 @@ PROJECTION_BIVARIATE_REFUSAL = Refusal(
     "conditions on (Qbar, g), and no derivation here says what it must condition on when each "
     "basis term weights the target.",
     alternative="Use reduction='univariate'.",
-    roadmap="P1",
+    roadmap="F5",
 )
 
 #: R-dr-missing.
@@ -389,7 +388,7 @@ PROJECTION_MISSING_REFUSAL = Refusal(
         "Fit method='tmle' with model=: missing outcomes in sample or cross-fitted, a missing "
         "treatment in sample."
     ),
-    roadmap="P1",
+    roadmap="X62",
 )
 
 #: R-dr-strata.
@@ -398,7 +397,7 @@ PROJECTION_STRATA_REFUSAL = Refusal(
     "DRTMLE fits a projection without strata=. The stratified projection fluctuation has no "
     "reduced regressions per stratum and basis term.",
     alternative="Fit method='tmle' with strata=, or add the stratum to the basis as a modifier.",
-    roadmap="P1",
+    roadmap="X62",
 )
 
 #: R-dr-one-step.
@@ -408,7 +407,7 @@ PROJECTION_ONE_STEP_REFUSAL = Refusal(
     "one-step update and the companion carry one scalar per arm, and the projection needs one "
     "per arm and basis term.",
     alternative="Use targeting='iterative' and drop evaluation=.",
-    roadmap="P1",
+    roadmap="X62",
 )
 
 
@@ -639,8 +638,10 @@ class DRTMLE(TMLE):
         is near constant (X83 measured about +0.2 SD of ATE bias that does not shrink
         with ``n``).  **A classifier cannot serve** :math:`Q_r` or :math:`g_{r,2}`, whose
         targets are signed.  A guarded fit refuses one in either regression slot before any
-        learner fits.  On a binary outcome ``outcome_learner=`` is often a classifier, so pass
-        a regressor to both regression slots.
+        learner fits, and refuses a :class:`~cleverly.learners.ParametricOutcome` there too,
+        whose design is the treatment columns followed by the covariates.  On a binary
+        outcome ``outcome_learner=`` is often a classifier, so pass a regressor to both
+        regression slots.
     randomized:
         Declare that treatment was randomized for a fit with ``delta=``, at any number of
         arms, which selects Díaz & van der Laan (2017)'s construction.  The treatment learner
@@ -819,6 +820,11 @@ class DRTMLE(TMLE):
         :func:`~cleverly._inference_status.precedent_status`, so the order of the two lives in the
         table.
 
+        A guarded fit with an estimated treatment mechanism takes
+        ``"reduced_regression_plugin"`` on a conditional contrast's projection, and on every
+        target of a replicate design: neither variance removes the linear conditioning term
+        of the reduced regressions. A declared mechanism keeps the interval.
+
         Parameters
         ----------
         data : CausalData
@@ -833,10 +839,12 @@ class DRTMLE(TMLE):
         """
         estimated = bool(self.guard) and data.declares_estimated_weights
         # A guarded projection with an estimated mechanism keeps the conditioning term of
-        # the reduced regressions, which no fit can check (P1 PR 3 plan, 2.1).
+        # the reduced regressions, which no fit can check (P1 PR 3 plan, 2.1). A replicate
+        # design keeps it on every guarded target: the replicate variance re-reads the same
+        # curve and does not remove the linear remainder.
         projection = (
             bool(self.guard)
-            and self.effect_modification is not None
+            and (self.effect_modification is not None or data.replicates is not None)
             and data.known_treatment is None
         )
         return precedent_status(
@@ -1106,10 +1114,8 @@ class DRTMLE(TMLE):
                     ),
                     # Screened inside each training set exactly as the production
                     # mechanism is, so a slab's arrays come from the production learner.
-                    treatment_learner=(
-                        _screened(treatment, self.screen_threshold, self.min_retain)
-                        if self.screen_treatment
-                        else treatment
+                    treatment_learner=screened_learner(
+                        treatment, data, self.screen_treatment, self.min_retain
                     ),
                     n_jobs=self.n_jobs,
                     outcome_by_arm=self.outcome_by_arm,
@@ -1380,8 +1386,7 @@ class DRTMLE(TMLE):
         outcome_task: Task = "classification" if data.family == "binomial" else "regression"
         outcome = self._resolve_learner(self.outcome_learner, task=outcome_task, seed=seed)
         mechanism = self._resolve_learner(self.treatment_learner, task="classification", seed=seed)
-        if self.screen_treatment:
-            mechanism = _screened(mechanism, self.screen_threshold, self.min_retain)
+        # The screen selects columns and fits no learner, so the count reads the bare one.
         weights = np.asarray(data.weights, dtype=float)
         target = np.asarray(data.outcome, dtype=float)
         known = data.known_treatment is not None
@@ -1624,6 +1629,44 @@ class DRTMLE(TMLE):
             task="regression",
             fallback=self.outcome_learner,
         )
+        kept_roles = {
+            "outcome": _field_role(self.reduced_outcome_learner, "outcome"),
+            "treatment": _field_role(self.reduced_treatment_learner, "treatment"),
+            "mechanism_residual": _field_role(
+                self.reduced_mechanism_residual_learner, "mechanism_residual", "outcome"
+            ),
+        }
+        return self._fit_reduced_at(
+            data,
+            nuisance,
+            g_bounds,
+            regression,
+            classification,
+            mechanism_residual,
+            kept_roles,
+            missingness_bound=missingness_bound,
+            families=families,
+        )
+
+    def _fit_reduced_at(
+        self,
+        data: CausalData,
+        nuisance: NuisanceEstimates,
+        g_bounds: tuple[float, float],
+        regression: Learner,
+        classification: Learner,
+        mechanism_residual: Learner,
+        kept_roles: dict[str, str],
+        *,
+        missingness_bound: float | None,
+        families: tuple[ReducedFamily, ...] | None,
+    ) -> tuple[
+        ReducedSet | MissingOutcomeReducedSet,
+        dict[str, list[SuperLearnerDiagnostics]],
+        tuple[ReducedSet | MissingOutcomeReducedSet, ...],
+        tuple[ReducedSet, ...],
+    ]:
+        """:meth:`_fit_reduced` with its learners resolved."""
         if (
             not data.composite_view
             and missing_data_route(self, data) == "randomized_missing_outcome"
@@ -1639,6 +1682,7 @@ class DRTMLE(TMLE):
                     self.nuisance_bound if missingness_bound is None else missingness_bound
                 ),
                 n_jobs=self.n_jobs,
+                kept_roles=kept_roles,
             )
             return reduced, diagnostics, (), ()
         return fit_reduced(
@@ -1663,6 +1707,7 @@ class DRTMLE(TMLE):
                 if nuisance.effect_modification is None
                 else np.asarray(nuisance.effect_modification.design, dtype=float)
             ),
+            kept_roles=kept_roles,
         )
 
     def _resolve_estimands_for_data(self, data: CausalData) -> Preflight:
@@ -1858,9 +1903,21 @@ class DRTMLE(TMLE):
             )
         for name, learner, regression in slots:
             resolved = self.outcome_learner if learner is None else learner
+            source = f"{name}=None takes outcome_learner=, which" if learner is None else f"{name}="
+            if _is_parametric_outcome(resolved):
+                raise CapabilityError(
+                    f"{source} is a ParametricOutcome, which models the outcome on the "
+                    "treatment columns followed by the covariates. The reduced regression "
+                    f"{regression} reads one fitted nuisance column and no treatment column, so "
+                    "that model cannot fit it.",
+                    reason=RefusalReason.INVALID_DECLARATION,
+                    alternative=(
+                        f"Pass a regressor that takes any design as {name}=, such as "
+                        "LinearRegression(). The two regression slots resolve independently."
+                    ),
+                )
             if not _is_classifier(resolved):
                 continue
-            source = f"{name}=None takes outcome_learner=, which" if learner is None else f"{name}="
             raise CapabilityError(
                 f"{source} is a classifier. The reduced regression {regression} has a "
                 "signed target, so it needs a regressor.",
@@ -1872,13 +1929,24 @@ class DRTMLE(TMLE):
             )
 
 
+def _is_parametric_outcome(learner: Any) -> bool:
+    """Whether a learner is :class:`~cleverly.learners.ParametricOutcome`, whose design is fixed."""
+    from ..learners.parametric import ParametricOutcome
+
+    return isinstance(learner, ParametricOutcome)
+
+
 def _is_classifier(learner: Any) -> bool:
     """Whether an explicitly passed learner predicts classes."""
     if learner is None:
         return False
     if getattr(learner, "task", None) == "classification":
         return True
-    try:
-        return bool(is_classifier(learner))
-    except Exception:  # pragma: no cover - a learner that sklearn cannot inspect
-        return False
+    return estimator_type(learner) == "classifier"
+
+
+def _field_role(value: object, field: str, fallback: str | None = None) -> str:
+    """The method field a reduced learner is read from: its own, or the primary it falls back to."""
+    if value is not None:
+        return f"reduced_{field}_learner"
+    return f"{fallback or field}_learner"

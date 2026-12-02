@@ -361,6 +361,10 @@ def _x11_modules() -> list[tuple[Any, Any]]:
     from tests.studies import fold_evaluated_strata_properties as e1_properties
     from tests.studies import learned_regimen_ltmle as k
     from tests.studies import learned_regimen_ltmle_properties as k_properties
+    from tests.studies import learned_regimen_ltmle_three_node as k3
+    from tests.studies import learned_regimen_ltmle_three_node_adaptive as k3a
+    from tests.studies import learned_regimen_ltmle_three_node_adaptive_properties as k3a_properties
+    from tests.studies import learned_regimen_ltmle_three_node_properties as k3_properties
     from tests.studies import learned_rule_compositions as compositions
     from tests.studies import learned_rule_compositions_properties as composition_properties
     from tests.studies import learned_rule_contrast as g
@@ -381,6 +385,8 @@ def _x11_modules() -> list[tuple[Any, Any]]:
     from tests.studies import learned_rule_optimal_compositions_properties as f3_properties
     from tests.studies import learned_rule_optimal_value as optimal
     from tests.studies import learned_rule_optimal_value_properties as optimal_properties
+    from tests.studies import learned_rule_ovb_limits as n2
+    from tests.studies import learned_rule_ovb_limits_properties as n2_properties
     from tests.studies import learned_rule_split_mean as split_mean
     from tests.studies import learned_rule_split_mean_properties as split_mean_properties
     from tests.studies import learned_rule_stacked as f1
@@ -394,6 +400,7 @@ def _x11_modules() -> list[tuple[Any, Any]]:
         (split_mean, split_mean_properties),
         (learners, learner_properties),
         (ep_rule, ep_rule_properties),
+        (n2, n2_properties),
         (e1, e1_properties),
         (e2, e2_properties),
         (f1, f1_properties),
@@ -404,6 +411,8 @@ def _x11_modules() -> list[tuple[Any, Any]]:
         (g2, g2_properties),
         (j, j_properties),
         (k, k_properties),
+        (k3, k3_properties),
+        (k3a, k3a_properties),
     ]
 
 

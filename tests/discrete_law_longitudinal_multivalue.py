@@ -194,6 +194,9 @@ def first_row_of() -> np.ndarray:
 class CellProbabilities(BaseEstimator):
     """Weighted categorical probabilities within each distinct design row."""
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> CellProbabilities:
         matrix = np.round(np.asarray(X, dtype=float), 9)
         target = np.asarray(y, dtype=float)

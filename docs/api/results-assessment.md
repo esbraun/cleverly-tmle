@@ -11,6 +11,7 @@ rows as a dataframe.
    cleverly.CausalResult
    cleverly.estimators.TMLEResult
    cleverly.estimators.DoseResponseResult
+   cleverly.estimators.MediationResult
    cleverly.estimators.PairSupport
    cleverly.estimators.dose_response.DoseResponseSupportReport
    cleverly.estimators.dose_response.DoseResponseScoreReport
@@ -35,12 +36,12 @@ rows as a dataframe.
    cleverly.ValidationReport
    cleverly.Replayability
    cleverly.TruncationCurve
-   cleverly.VariableImportanceEntry
-   cleverly.VariableImportanceResult
-   cleverly.ImportanceFacts
+   cleverly.ExposureRankingEntry
+   cleverly.ExposureRankingResult
+   cleverly.ExposureRankingFacts
    cleverly.assessment.CandidateReports
-   cleverly.variable_importance
-   cleverly.variable_importance_plan
+   cleverly.rank_exposures
+   cleverly.rank_exposures_plan
    cleverly.load
    cleverly.effect_curves.EffectCurveResult
    cleverly.effect_curves.CurveBand
@@ -55,12 +56,20 @@ rows as a dataframe.
 `estimate()` returns one of them. The adaptive fit's diagnostics return the four
 `cleverly.estimators.atmle_result` reports listed above.
 
+Every result has `fitted_learners`: under `keep_learners=True` a
+`cleverly.learners.kept.FittedLearners` of the reported draw's fold learners, and `None`
+otherwise or on a result that keeps none. A `LongitudinalResult` holds its first draw's there,
+and each draw's in `result.repeats[r].fitted_learners`
+([fitted learners on the result](../technical-reference/nuisance-learners.md#fitted-learners-on-the-result)).
+`cleverly.load()` raises `ImportError` naming a module the saved result needs and this
+environment cannot import.
+
 `TMLEResult.fluctuations` returns one `Fluctuation` for each target group. A fold-targeted
 cross-validated fit fills that record's `folds` field with one `FoldFluctuation` for each
 validation fold.
 
 `DoseResponseResult.diagnostics.support()` returns a `DoseResponseSupportReport`, and
-`score_equations()` returns a `DoseResponseScoreReport`. On a `VariableImportanceResult`, each
+`score_equations()` returns a `DoseResponseScoreReport`. On an `ExposureRankingResult`, each
 `diagnostics` and `sensitivity` call runs on every candidate's fit and returns a
 `CandidateReports`, which maps each candidate to its own report.
 

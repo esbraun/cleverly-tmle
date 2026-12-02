@@ -483,6 +483,12 @@ SUPPORT_QUALIFIERS: Final[Mapping[str, str]] = MappingProxyType(
         "known_mechanism": "a known treatment mechanism",
         "tilted_mechanism": "a known treatment mechanism read in the weighted sample",
         "unequal_clusters": "clusters of unequal size",
+        "unbalanced_psu_folds": (
+            "cross-fitting folds that do not spread the PSUs evenly within the design strata"
+        ),
+        "unmeasured_truncation": "fixed treatment bounds narrower than the measured ones",
+        "in_sample_adaptive": "a flexible learner fitted and evaluated on the same rows",
+        "adaptive_nuisance": "a flexible learner below 40 clusters",
         "known_regimes": "the fixed rules reported beside the learned rule",
         "known_stochastic_regimes": "a random treatment plan reported beside the learned rule",
         "natural_course": "current practice (the observed treatment) beside the learned rule",
@@ -492,8 +498,8 @@ SUPPORT_QUALIFIERS: Final[Mapping[str, str]] = MappingProxyType(
     }
 )
 
-#: Plain words for the qualifiers of a longitudinal fit, which name the treatment and
-#: censoring columns whose mechanism the data declares known.
+#: Plain words for the qualifiers of a longitudinal fit, which name each treatment and
+#: censoring factor the data declares known by role and node (``known_treatment@1``).
 SUPPORT_KNOWN_FACTORS: Final = "which treatment and censoring mechanisms are declared known"
 
 #: Fit-time warnings a note already states, by that note's code: when the note prints, a
@@ -573,6 +579,21 @@ BOOTSTRAP_DIAGNOSTIC: Final[Mapping[str, str]] = MappingProxyType(
     }
 )
 
+#: The ``weighted_population`` note of a fit whose weights a sampling design builds (X7).
+WEIGHTED_POPULATION_DESIGN: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "two_phase": (
+            "The estimate describes the whole cohort, which the two-phase design weights "
+            "C / pi* represent, not the phase-two rows as drawn. "
+            "result.data.weight_report() describes the weights."
+        ),
+        "case_control": (
+            "The estimate describes the source population, at the declared case "
+            "prevalence that the case-control design weights represent, not the cases and "
+            "controls as drawn. result.data.weight_report() describes the weights."
+        ),
+    }
+)
 #: Appended to a quoted warning the fit raised more than once.
 REPEATS: Final = " ({count} times)"
 
@@ -1579,7 +1600,7 @@ T3_MODEL_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "result.diagnostics.support()."
         ),
         "calibration_finding": (
-            "The {model}'s out-of-fold predictions are {direction} than the observed rates "
+            "The {model}'s out-of-fold predictions are {direction} than the observed {observed} "
             "(calibration slope {slope}, {level} interval {low} to {high}{extra}).{noise} "
             "Review the learner before you change the model."
         ),
@@ -1622,12 +1643,29 @@ NOTE_TEXTS = MappingProxyType({**NOTE_TEXTS, **T3_MODEL_NOTE_TEXTS})
 
 #: Sentences of the ``calibration`` note.
 CALIBRATION_IN_SAMPLE: Final = (
-    "Calibration slopes are in sample and carry no test: an unpenalized logistic model with "
-    "an intercept has an in-sample slope of {one} by construction."
+    "Calibration slopes are in sample and carry no test: a slope read on the rows a model "
+    "was fitted to says nothing about how it predicts new rows."
+)
+CALIBRATION_SLOPE_ONE: Final[Mapping[bool, str]] = MappingProxyType(
+    {
+        False: (
+            "The {models} is an unpenalized logistic regression with an intercept, so its "
+            "in-sample slope is {one} by construction."
+        ),
+        True: (
+            "The {models} are unpenalized logistic regressions with an intercept, so their "
+            "in-sample slopes are {one} by construction."
+        ),
+    }
 )
 CALIBRATION_OUT_OF_FOLD: Final = (
     "The calibration slope refits the out-of-fold predictions by logistic regression with "
     "one intercept per fold; {one} means the predictions are as spread as the outcomes."
+)
+CALIBRATION_OUT_OF_FOLD_REGRESSION: Final = (
+    "The outcome regression's calibration slope refits the outcome on its out-of-fold "
+    "predictions by least squares with one intercept per fold; {one} means the predictions "
+    "are as spread as the conditional means."
 )
 CALIBRATION_RULE: Final = (
     "A finding needs the {level} interval to lie above {zero} and exclude {one}, a "
@@ -1677,7 +1715,13 @@ PROBABILITY_COLUMNS: Final[Mapping[str, str]] = MappingProxyType(
     }
 )
 REGRESSION_COLUMNS: Final[Mapping[str, str]] = MappingProxyType(
-    {"r2": "R2", "mse": "MSE", "regression_slope": "regression slope"}
+    {
+        "r2": "R2",
+        "mse": "MSE",
+        "regression_slope": "regression slope",
+        "calibration_slope": "calib. slope",
+        "calibration_slope_se": "slope SE",
+    }
 )
 LEARNER_TABLE: Final = "Super learner weights"
 SPREAD_TABLE: Final = "Spread between splits"
@@ -1745,9 +1789,13 @@ T3_OVERLAP_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
         ),
         "equation_concentration": (
             "In the estimating equation the weights concentrate most for {group}: {effective} "
-            "effective rows of {rows} ({share}). This describes how unevenly rows are "
-            "weighted; it is not the estimator's sample size, its precision or a test of "
-            "overlap."
+            "effective rows of {rows} ({share}), counting the rows with a nonzero weight in "
+            "that equation. This describes how unevenly rows are weighted; it is not the "
+            "estimator's sample size, its precision or a test of overlap."
+        ),
+        "equation_concentration_empty": (
+            "In the estimating equation no row carries weight for {group}: every row's term "
+            "in equation {equation} is zero."
         ),
         "simplex": (
             "With more than two arms each arm's probability is capped on its own and not "
@@ -2143,6 +2191,19 @@ NOTE_TEXTS = MappingProxyType({**NOTE_TEXTS, **T3_BATTERY_NOTE_TEXTS})
 #: The battery's label of the nuisance row of a continuous-time survival fit, whose models are
 #: the cause hazards, the censoring hazard and the treatment model.
 CONTINUOUS_SURVIVAL_NUISANCE_NAME: Final = "hazard, censoring and treatment models"
+
+#: The battery's label of the nuisance row of a continuous-time longitudinal fit.
+CONTINUOUS_LONGITUDINAL_NUISANCE_NAME: Final = "hazard, visit, censoring and treatment models"
+
+#: The battery's label of the nuisance row of an adaptive TMLE fit, which adds the
+#: trial-membership model (and, with missing outcomes, the missingness model) to the two models
+#: the default label names. Short enough to keep the checks table's finding column whole.
+ATMLE_NUISANCE_NAME: Final = "the three prediction models"
+ATMLE_NUISANCE_NAME_MISSING: Final = "the four prediction models"
+
+#: The battery's label of the corrections row of an adaptive TMLE fit: the effect- and
+#: bias-model steps and the trial-membership passes after selection, not DR-TMLE corrections.
+ATMLE_CORRECTIONS_NAME: Final = "targeting updates"
 
 #: The name a reader recognises for each operation, the battery's row label (X89 T3 2.3).
 CHECK_NAMES: Final[Mapping[str, str]] = MappingProxyType(
@@ -2755,6 +2816,15 @@ CONDITION_WORDS: Final[tuple[tuple[str, tuple[str, str, Checkable]], ...]] = (
         ),
     ),
     (
+        "positivity over the dose interval:",
+        (
+            "overlap",
+            "Every group of units that share the adjusted-for values had some chance of "
+            "every dose near each declared dose inside the declared range.",
+            "partly",
+        ),
+    ),
+    (
         "positivity: ",
         (
             "overlap",
@@ -3352,6 +3422,16 @@ LONGITUDINAL_MEANINGS: Final[Mapping[str, str]] = MappingProxyType(
             "that probability under plan {r}"
         ),
         "msm": "coefficient of {term} in the working model of the plan means",
+        "rmst": "mean event-free time up to time {t} if every unit followed plan {d}",
+        "rmst_ate": (
+            "mean event-free time up to time {t} if every unit followed plan {d}, minus that "
+            "mean under plan {r}"
+        ),
+        "rmtl": "mean time lost to {cause} before time {t} if every unit followed plan {d}",
+        "rmtl_ate": (
+            "mean time lost to {cause} before time {t} if every unit followed plan {d}, minus "
+            "that mean under plan {r}"
+        ),
     }
 )
 
@@ -3376,6 +3456,12 @@ LONGITUDINAL_QUESTIONS: Final[Mapping[str, str]] = MappingProxyType(
         "cif": "risk of {cause} by time {t} under plan {d}",
         "cif_ate": "change in the risk of {cause} by time {t}, plan {d} instead of {r}",
         "msm": "working-model coefficient of {term}",
+        "rmst": "mean event-free time up to time {t} under plan {d}",
+        "rmst_ate": "change in the mean event-free time up to time {t}, plan {d} instead of {r}",
+        "rmtl": "mean time lost to {cause} before time {t} under plan {d}",
+        "rmtl_ate": (
+            "change in the mean time lost to {cause} before time {t}, plan {d} instead of {r}"
+        ),
     }
 )
 
@@ -3585,6 +3671,8 @@ SEARCH: Final = "Search"
 SEARCH_WORK: Final = "Search work"
 COVARIATES_SEARCHED: Final = "Covariates searched"
 ADJUSTMENT: Final = "Multiple testing"
+#: What a step-down max-T note adds before its label's reason when the label is experimental.
+ADJUSTMENT_EXPERIMENTAL: Final = "This claim is experimental."
 LOSS: Final = "Loss"
 BEST: Final = "Best candidate"
 ENSEMBLE_RISK: Final = "Ensemble CV risk"
@@ -3652,7 +3740,7 @@ BANDS_TITLE: Final = "Simultaneous {level} bands"
 SPREAD_TITLE: Final = "Spread across cross-fitting splits"
 SEARCH_TITLE: Final = "Collaborative treatment-model search"
 ENSEMBLE_TITLE: Final = "Super learner"
-IMPORTANCE_TITLE: Final = "Variable importance"
+EXPOSURE_RANKING_TITLE: Final = "Exposure ranking"
 OAT_TITLE: Final = "Outcome-adaptive treatment model"
 DERIVATIVE_TITLE: Final = "Collaborative TMLE, derivative form"
 REDUCED_TITLE: Final = "DR-TMLE extra regressions"
@@ -3874,6 +3962,7 @@ T1_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "stacked_interval": "note",
         "ordinary_tmle": "note",
         "multiple_testing": "note",
+        "multiple_testing_bh": "note",
         "separate_fits": "note",
         "learners_failed": "warning",
         "ensemble_risk": "note",
@@ -3962,10 +4051,16 @@ T1_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "ordinary TMLE."
         ),
         "multiple_testing": (
-            "The adjusted p-values control the false discovery rate over the {count} tests "
-            "({method}) if the tests are independent or positively dependent, which these "
-            "fits do not guarantee. The intervals and the unadjusted p-values are not "
-            "adjusted."
+            "The adjusted p-values control the family-wise error rate, the chance of any "
+            "false finding among the {count} tests. They use the correlation of the "
+            "candidates' fits, and they also bound the false discovery rate. The intervals and "
+            "the unadjusted p-values are each candidate's own."
+        ),
+        "multiple_testing_bh": (
+            "The adjusted p-values aim at a false discovery rate over the {count} tests "
+            "(Benjamini-Hochberg). No theorem guarantees that rate for two-sided tests that "
+            "share rows, and correlated two-sided tests can exceed it, so this claim is "
+            "experimental. adjustment='max_t' controls the family-wise error rate instead."
         ),
         "separate_fits": (
             "Each row comes from its own fit with that candidate as the treatment; the "
@@ -4104,6 +4199,7 @@ T4_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "learned_rule_reading": "note",
         "learned_rule_bound": "note",
         "optimal_rule_reading": "note",
+        "uniform_benchmark": "note",
         "optimal_rule_bound": "note",
         "observation_reads": "note",
         "bounded_rows": "note",
@@ -4339,15 +4435,41 @@ T4_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "The bound keeps the rules the fit learned fixed, so it reads confounding of the "
             "value of those fixed rules, not of the procedure that learned them."
         ),
+        "rule_limits": (
+            "Each one-sided limit adds the sampling uncertainty of the estimate and of the "
+            "bias to its end of the range."
+        ),
+        "rule_limits_fold": (
+            "The bias the limits read for the learned rules scores each fold's rule only on "
+            "the rows that rule was not learned from."
+        ),
+        "optimal_rule_limits_exact": (
+            "The limit on the side the best rule's value pushes reads the same largest bias "
+            "as the range, read exactly from the known treatment probabilities."
+        ),
+        "optimal_rule_limits_majorant": (
+            "The limit on the side the best rule's value pushes reads a doubly robust upper "
+            "bound on the largest bias of the range, because that largest bias has no "
+            "standard error when the treatment probabilities are estimated."
+        ),
         "optimal_rule_reading": (
             "Each cell learns the rule again from its altered data, so it reads confounding "
             "of the value of the best rule, and the rule itself moves with the confounding."
         ),
         "optimal_rule_bound": (
             "The bound reads the strengths as limits that hold for every rule, random rules "
-            "included. Its lower side is the bound of the value of the rules the fit learned, "
-            "and its upper side adds the largest bias any rule can carry, so the interval is "
-            "not symmetric."
+            "included. One side is the bound of the value of the rules the fit learned, and "
+            "the side the best rule's value pushes adds the largest bias any rule can carry, "
+            "so the interval is not symmetric."
+        ),
+        "optimal_rule_bound_natural_course": (
+            "The bound reads the strengths as limits that hold for every fixed rule and for "
+            "the average of the rules the fit learned, not for every random rule: compared "
+            "with current practice, a random rule could copy current practice, and then no limit "
+            "short of "
+            "the largest strength would hold. One side is the bound of the learned rules' "
+            "gap, and the side the best rule's value pushes adds the largest bias any fixed "
+            "rule can carry, so the interval is not symmetric."
         ),
         "observation_reads": (
             "The cells that move the treatment are valid only if whether a value is recorded "
@@ -4388,23 +4510,35 @@ T4_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "assume_consistent_mechanism=True the bound is a point bound, and no cited "
             "source gives its standard error. {alternative}"
         ),
-        "limits_withheld_learned_rule": (
-            "No one-sided limits or limit robustness value: the bound of a learned rule's "
-            "value is a point bound, because the estimate of the average squared weight "
-            "applies each fold's rule to rows that rule was learned on, and no standard "
-            "error is derived for that. {alternative}"
+        "limits_withheld_fold_norm": (
+            "No one-sided limits or limit robustness value: in at least one fold too few "
+            "held-out rows carry the bias scale the learned-rule limits read (the rows where "
+            "the rule differs from the comparator, or for a value the fold's rows in its "
+            "population), so that scale has no usable standard error. Both limits are "
+            "withheld as a pair. {alternative}"
         ),
-        "limits_withheld_optimal_rule": (
-            "No one-sided limits or limit robustness value: the bound of the value of the "
-            "best rule is a point bound. Its upper side reads the average of the largest "
-            "inverse treatment probability over arms, a maximum with no derived standard "
-            "error, and its lower side is the point bound of the learned rules' value. "
+        "limits_withheld_fold_precision": (
+            "No one-sided limits or limit robustness value: in at least one fold the "
+            "estimate of the bias scale the learned-rule limits read is too close to zero, "
+            "given its sampling error, for the square root the limits take. Both limits are "
+            "withheld as a pair. {alternative}"
+        ),
+        "limits_withheld_fold_mechanism": (
+            "No one-sided limits or limit robustness value: in at least one fold the "
+            "estimate of the bias scale the learned-rule limits read lies well below zero, "
+            "further than sampling error usually reaches. That points to a treatment model "
+            "the limits' derivation does not cover. Both limits are withheld as a pair. "
             "{alternative}"
         ),
         "limits_withheld_jackknife": (
             "No one-sided limits or limit robustness value: the fit reports the "
             "delete-one-cluster jackknife variance, and the limits would read the influence "
             "curves, which do not carry it. {alternative}"
+        ),
+        "limits_withheld_replicate_refit": (
+            "No one-sided limits or limit robustness value: the fit reports the refitted "
+            "replicate variance, and the limits would read the influence curves, which do not "
+            "carry it. {alternative}"
         ),
         "limits_withheld_zero": (
             "No one-sided limits or limit robustness value: the bias scale is zero on this "
@@ -4413,6 +4547,15 @@ T4_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
         "limits_descriptive": (
             "No validation study licenses the {what} for this kind of fit, so read it as "
             "descriptive."
+        ),
+        "uniform_benchmark": (
+            "The value of the best rule has a bound that holds for every rule, so this "
+            "treatment-side strength is the largest gain that leaving out {covariates} gives "
+            "over every rule of the remaining variables. No single rule defines the alignment, "
+            "so rho is one, the worst case. Error in the fitted mechanisms raises this maximum, "
+            "so in a finite sample even a covariate unrelated to treatment gets a positive "
+            "gain. The estimate without them is the value of the best rule learned without "
+            "them, over the default sieve of the remaining modifiers for an EP rule."
         ),
         "joint_strength": (
             "Here the treatment-side strength measures how much the left-out variables add "
@@ -4667,12 +4810,20 @@ CURVE_BAND_MEASURED: Final = (
     "multipliers and {draws} draws."
 )
 
+#: The clause both readings of an unmeasured band open with, naming its configuration.
+_CURVE_BAND_UNMEASURED_CLAUSE: Final = (
+    "No registered study measures its joint coverage in this kind of fit with {kind} "
+    "multipliers and {draws} draws"
+)
+
 #: The ``{coverage}`` sentence when it does not, naming the band's configuration.
 CURVE_BAND_UNMEASURED: Final = (
-    "No registered study measures its joint coverage in this kind of fit with {kind} "
-    "multipliers and {draws} draws, so the status above covers the coefficients and not the "
-    "band."
+    f"{_CURVE_BAND_UNMEASURED_CLAUSE}, so the status above covers the coefficients and not "
+    "the band."
 )
+
+#: The same sentence in the band note of ``curve.plot()``, which prints no status line.
+CURVE_BAND_UNMEASURED_FIGURE: Final = f"{_CURVE_BAND_UNMEASURED_CLAUSE}, so it is experimental."
 
 # ------------------------------------------------------------ targeting curves (X92 PR-5)
 
@@ -4777,38 +4928,60 @@ BALANCE_SPREAD_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
     }
 )
 #: How a unit counts after weighting, by estimand and by whether the data carry weights.
+#: ``{own}`` and ``{prob}`` name where the probabilities come from (BALANCE_PROBABILITY_WORDS).
 BALANCE_WEIGHT_TEXTS: Final[Mapping[tuple[str, bool], str]] = MappingProxyType(
     {
         ("ate", False): (
-            "After weighting, each unit counts as the inverse of the probability the fit "
-            "gave its own arm{limits}. Before weighting, every unit counts once."
+            "After weighting, each unit counts as the inverse of {own}{limits}. Before "
+            "weighting, every unit counts once."
         ),
         ("ate", True): (
-            "After weighting, each unit counts as its data weight divided by the probability "
-            "the fit gave its own arm{limits}. Before weighting, units count as the data's "
-            "weights say."
+            "After weighting, each unit counts as its data weight divided by {own}{limits}. "
+            "Before weighting, units count as the data's weights say."
         ),
         ("att", False): (
             "After weighting, units of the first group count once and units of the second "
-            "as the fit's probability of the first group's arm over that of their own"
+            "as {prob} of the first group's arm over that of their own"
             "{limits}. Before weighting, every unit counts once."
         ),
         ("att", True): (
             "After weighting, units of the first group count as their data weight and units "
-            "of the second as their data weight times the fit's probability of the first "
+            "of the second as their data weight times {prob} of the first "
             "group's arm over that of their own{limits}. Before weighting, units count as "
             "the data's weights say."
         ),
         ("atc", False): (
             "After weighting, units of the second group count once and units of the first "
-            "as the fit's probability of the second group's arm over that of their own"
+            "as {prob} of the second group's arm over that of their own"
             "{limits}. Before weighting, every unit counts once."
         ),
         ("atc", True): (
             "After weighting, units of the second group count as their data weight and units "
-            "of the first as their data weight times the fit's probability of the second "
+            "of the first as their data weight times {prob} of the second "
             "group's arm over that of their own{limits}. Before weighting, units count as "
             "the data's weights say."
+        ),
+    }
+)
+#: The words for the probabilities, by whether the fit estimated them or the data declared them.
+BALANCE_PROBABILITY_WORDS: Final[Mapping[str, Mapping[str, str]]] = MappingProxyType(
+    {
+        "fitted": MappingProxyType(
+            {
+                "own": "the probability the fit gave its own arm",
+                "prob": "the fit's probability",
+                "weights": "the fitted weights",
+                "cause": "the treatment model has not made the groups alike on it",
+            }
+        ),
+        "declared": MappingProxyType(
+            {
+                "own": "the declared probability of its own arm",
+                "prob": "the declared probability",
+                "weights": "the weights from the declared probabilities",
+                "cause": "weighting by the declared probabilities has not made the groups "
+                "alike on it",
+            }
         ),
     }
 )
@@ -4816,6 +4989,9 @@ BALANCE_WEIGHT_TEXTS: Final[Mapping[tuple[str, bool], str]] = MappingProxyType(
 BALANCE_SOURCE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
     {
         "in_sample": "The probabilities are in-sample predictions; the fit was not cross-fitted.",
+        "declared": (
+            "The probabilities are the ones the data declare; no treatment model was fitted."
+        ),
         "out_of_fold": "The probabilities are out-of-fold predictions.",
         "repeats": (
             "The probabilities are the first of {repeats} cross-fitting repeats' out-of-fold "
@@ -4838,7 +5014,7 @@ NOTE_CODES = MappingProxyType({**NOTE_CODES, **BALANCE_NOTE_CODES})
 BALANCE_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
     {
         "balance_descriptive": (
-            "These differences describe the data and the fitted weights and carry no "
+            "These differences describe the data and {weights} and carry no "
             "interval or test. Each is the mean in the first group minus the mean in the "
             "second, divided by {spread}."
         ),
@@ -4863,8 +5039,7 @@ BALANCE_READINGS: Final[Mapping[str, str]] = MappingProxyType(
         ),
         "residual": (
             "{before} of {total} covariate differences are larger than {threshold} before "
-            "weighting and {after} after. The largest left is {worst} ({size}), so the "
-            "treatment model has not made the groups alike on it."
+            "weighting and {after} after. The largest left is {worst} ({size}), so {cause}."
         ),
     }
 )
@@ -5051,6 +5226,53 @@ CONTINUOUS_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
 )
 NOTE_TEXTS = MappingProxyType({**NOTE_TEXTS, **CONTINUOUS_NOTE_TEXTS})
 
+# ------------------------------------------- continuous-time longitudinal (X6 part (e))
+
+CONTINUOUS_LONGITUDINAL_TITLE: Final = "Risk by time under regimes, irregular visits (TMLE)"
+CONTINUOUS_LONGITUDINAL_QUESTION: Final = "risk of {causes} by each time under each regime"
+CONTINUOUS_REGIMES: Final = "Regimes"
+CONTINUOUS_REGIMES_TEXT: Final = "{others}, each against {reference}"
+CONTINUOUS_LONGITUDINAL_METHOD: Final = "one-step TMLE, one walk per visit"
+VISIT_MODEL: Final = "Visit model"
+VISIT_CAP: Final = "Visits modelled"
+VISIT_CAP_TEXT: Final = "{regime}: first {cap}"
+CONTINUOUS_LONGITUDINAL_TARGETING_LINES: Final[tuple[str, ...]] = (
+    "Distinct follow-up times in the window: {grid}",
+    "Largest |mean influence-curve value| / its standard deviation: {worst} (stopping rule "
+    "{cutoff})",
+    "Share of followed (row, time) cells where the chance of following the regime times "
+    "staying uncensored was raised to its floor: {bounded}",
+    "Share of rows whose fitted chance of an event, or of a visit, at one time reached one "
+    "and was lowered: {death} (event), {visit} (visit)",
+    "History each model reads: {window}",
+)
+#: The assumptions a continuous-time longitudinal fit states.
+CONTINUOUS_LONGITUDINAL_ASSUMPTIONS: Final[tuple[str, ...]] = (
+    "no unmeasured confounding: at each visit, given the history the models read, the "
+    "treatment a unit got is unrelated to its later event times",
+    "censoring and visits at random: given that history, whether and when a unit is seen or "
+    "still followed is unrelated to when its event would happen",
+    "each regime possible: units with the same history could follow the regime at every visit",
+    "the history window: every model reads the last visit's covariates and treatment, the one "
+    "before, the baseline covariates, the visit count and the visit time, and nothing older",
+)
+CONTINUOUS_LONGITUDINAL_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
+    {
+        "continuous_longitudinal_not_converged": "warning",
+    }
+)
+NOTE_CODES = MappingProxyType({**NOTE_CODES, **CONTINUOUS_LONGITUDINAL_NOTE_CODES})
+CONTINUOUS_LONGITUDINAL_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "continuous_longitudinal_not_converged": (
+            "Some walk stopped before its mean scores fell below its stopping rule; the "
+            "largest total is {worst} times the rule. The intervals may be too narrow. "
+            "result.diagnostics.score_equations() lists each node's score."
+        ),
+    }
+)
+NOTE_TEXTS = MappingProxyType({**NOTE_TEXTS, **CONTINUOUS_LONGITUDINAL_NOTE_TEXTS})
+
 # ----------------------------------------------------------------- planned fits (X106 I)
 
 PLANNED_FITS_TITLE: Final = "Planned model fits"
@@ -5107,3 +5329,94 @@ HEADER_LABELS = HEADER_LABELS | {
     PLANNED_BOUND,
     PLANNED_FOLDS,
 }
+
+# ----------------------------------------------------------------- dose-response curve (X123)
+
+DOSE_RESPONSE_TITLE: Final = "Smoothed dose-response curve"
+DOSE_RESPONSE_QUESTION: Final = "mean outcome averaged over doses near each declared dose"
+DOSE_RANGE: Final = "Dose range"
+DOSE_KERNEL: Final = "Kernel"
+DOSE_COUNT: Final = "Doses"
+DOSE_BANDWIDTHS: Final = "Bandwidths"
+DOSE_FOLDS_WORD: Final = "{k} folds"
+DOSE_SETTINGS_DECLARATION: Final = (
+    "Declared doses {doses}; bandwidths {bandwidths}; dose range [{low}, {high}]; kernel "
+    "{kernel}. Each row is the curve averaged over doses within one bandwidth of its dose."
+)
+DOSE_SETTINGS_BAND: Final = "The band over every row reads {label}."
+DOSE_SETTINGS_BAND_REASON: Final = "Why the band is experimental: {reason}"
+DOSE_SETTINGS_ROWS_REASON: Final = "Why the rows are experimental: {reason}"
+#: The conditions a direct fit rests on, which a fit through a study reads off its
+#: identification record instead.
+DOSE_RESPONSE_ASSUMPTIONS: Final[tuple[str, ...]] = (
+    "consistency: the observed outcome is the outcome under the dose the unit received",
+    "no interference: one unit's dose does not change another unit's outcome",
+    "no unmeasured confounding: given the adjusted-for columns, the dose a unit received is "
+    "unrelated to the outcomes it would have had at every dose in the declared range",
+    "positivity over the dose interval: units at every value of the adjusted-for columns "
+    "had some chance of every dose near each declared dose inside the declared range",
+)
+HEADER_LABELS = HEADER_LABELS | {DOSE_RANGE, DOSE_KERNEL, DOSE_COUNT, DOSE_BANDWIDTHS}
+
+# ------------------------------------------------------------------ learner checks (X130)
+
+LEARNER_TITLE: Final = "Learner checks"
+LEARNER_TABLE_TITLE: Final = "Checks"
+LEARNER_CHECK_NAMES: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "calibration": "calibration",
+        "overfit_gap": "overfit gap",
+        "drift": "training-size drift",
+        "swaps": "learner swaps",
+        "subsample": "subsample ladder",
+    }
+)
+#: The scope sentence every learner assessment prints.
+LEARNER_SCOPE: Final = (
+    "You chose the learners behind this estimate and own their validation. These checks are "
+    "tools for it: each reports what it measured and what it cannot show, and none of them "
+    "shows that a learner is adequate."
+)
+LEARNER_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
+    {
+        "learner_calibration": "note",
+        "learner_overfit_gap": "note",
+        "learner_drift": "note",
+        "learner_swaps": "note",
+        "learner_subsample": "note",
+        "learner_scope": "note",
+    }
+)
+NOTE_CODES = MappingProxyType({**NOTE_CODES, **LEARNER_NOTE_CODES})
+HEADER_LABELS = HEADER_LABELS | {"Estimand", "Estimate", "Standard error", "Refits"}
+
+# ----------------------------------------------------------------- mediation effects (X5)
+
+MEDIATION_TITLE: Final = "Mediation effects"
+MEDIATION_QUESTIONS: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "interventional": "interventional direct and indirect effects",
+        "natural": "natural direct and indirect effects",
+    }
+)
+MEDIATION_MEDIATORS: Final = "Mediators"
+MEDIATION_CONFOUNDER: Final = "Confounder"
+MEDIATION_CONTRAST: Final = "Contrast"
+MEDIATION_CONTRAST_WORDS: Final = "{treated} against {control}"
+MEDIATION_FOLDS_WORD: Final = "{k} folds"
+MEDIATION_SETTINGS_BOUND: Final = (
+    "g, h and r are bounded below at {bound:.3g}; the largest relative score of any tilt is "
+    "{tol:.2g}."
+)
+MEDIATION_SETTINGS_REASON: Final = "Why the rows are experimental: {reason}"
+#: The conditions a direct fit rests on, which a fit through a study reads off its
+#: identification record instead.
+MEDIATION_ASSUMPTIONS: Final[tuple[str, ...]] = (
+    "no unmeasured confounding of the treatment with the confounder, the mediators and the "
+    "outcome, given the adjusted-for columns",
+    "no unmeasured confounding of the mediators with the outcome, given the treatment, the "
+    "confounder and the adjusted-for columns",
+    "positivity: every unit had some chance of both compared treatment levels, and of every "
+    "mediator value it could have had under the control level",
+)
+HEADER_LABELS = HEADER_LABELS | {MEDIATION_MEDIATORS, MEDIATION_CONFOUNDER, MEDIATION_CONTRAST}
