@@ -47,8 +47,9 @@ stitched initial (``result.repeats[0].joint.stitched``) against ``law_q`` on the
 (S-c's pooling), and ``q_n1`` to ``q_n5`` by node.  A stacked arm adds its network weight
 (``weight``, and ``w_n<t>``) and the held-out risks of the network, the recursion and the stack
 by node (``risk_network_n<t>``, ``risk_recursion_n<t>``, ``risk_stacked_n<t>``).  Network arms
-carry the heads' ``g_error`` and ``c_error``, and ``gcum_n<t>``, the RMSE of the cumulative
-inverse weight to node ``t``.  The remainder reading (``JS - KS``) and these columns tell a
+carry the heads' ``g_error`` and ``c_error``; ``gcum_n<t>``, the probability-scale RMSE of the
+cumulative treatment probability to node ``t``; and ``wratio_n<t>``, the RMSE of the relative
+error of the cumulative inverse weight with censoring (:func:`network_errors`).  The remainder reading (``JS - KS``) and these columns tell a
 learner miss from a construction defect, node by node.
 
 **Limit.**  The declared ``S`` reads the law's own Markov set ``(W, L_t)``; JSn shows what a
@@ -462,14 +463,19 @@ def network_errors(frame: pd.DataFrame, cache: Mapping[str, Any]) -> dict[str, d
 
     As :func:`tests.studies.deep_ltmle_crossfit.nuisance_errors`: ``g_error``, the treatment head
     against ``_g``, and ``c_error``, the censoring head against ``1 - _c``, on every row that
-    reaches its node; and ``g_cumulative``, by node, the RMSE of the cumulative product
-    :math:`\\hat g_{1:t}` of the observed arms' probabilities against the law's, on the rows
-    that reach node ``t``.  A cache entry is matched to its configuration by its member count.
+    reaches its node; ``g_cumulative``, by node, the RMSE of the cumulative product
+    :math:`\\hat g_{1:t}` of the observed arms' probabilities against the law's, on the
+    probability scale, on the rows that reach node ``t``; and ``weight_ratio``, by node, the RMSE
+    of :math:`g_{1:t} c_{1:t} / (\\hat g_{1:t} \\hat c_{1:t}) - 1`, the relative error of the
+    cumulative inverse weight with the censoring factor, which is the factor the remainder
+    carries.  A cache entry is matched to its configuration by its member count.
     """
     reached = ~np.isnan(frame[COLUMNS["treatment"]].to_numpy())
     arms = frame[COLUMNS["treatment"]].to_numpy()
     truth = frame[base.TRUE_G].to_numpy()
     true_cum = np.cumprod(np.where(reached, np.where(arms == 1, truth, 1.0 - truth), 1.0), axis=1)
+    retention = frame[base.RETENTION].to_numpy()
+    true_weight = true_cum * np.cumprod(np.where(reached, retention, 1.0), axis=1)
     n = len(frame)
     out: dict[str, dict[str, Any]] = {}
     for fitted in cache.values():
@@ -482,12 +488,18 @@ def network_errors(frame: pd.DataFrame, cache: Mapping[str, Any]) -> dict[str, d
         g = (treatment - truth)[reached]
         c = (censoring - (1.0 - frame[base.RETENTION].to_numpy()))[reached]
         fitted_arm = np.where(reached, np.where(arms == 1, treatment, 1.0 - treatment), 1.0)
-        gap = np.cumprod(fitted_arm, axis=1) - true_cum
+        fitted_cum = np.cumprod(fitted_arm, axis=1)
+        gap = fitted_cum - true_cum
+        fitted_weight = fitted_cum * np.cumprod(np.where(reached, 1.0 - censoring, 1.0), axis=1)
+        ratio = true_weight / fitted_weight - 1.0
         out["ensemble" if members > 1 else "canonical"] = {
             "g_error": float(np.sqrt(np.mean(g**2))),
             "c_error": float(np.sqrt(np.mean(c**2))),
             "g_cumulative": [
                 float(np.sqrt(np.mean(gap[reached[:, t], t] ** 2))) for t in range(base.N_NODES)
+            ],
+            "weight_ratio": [
+                float(np.sqrt(np.mean(ratio[reached[:, t], t] ** 2))) for t in range(base.N_NODES)
             ],
         }
     return out

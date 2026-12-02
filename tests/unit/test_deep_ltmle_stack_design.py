@@ -64,7 +64,8 @@ class TestTheArms:
 
 class TestTheStreams:
     def test_the_streams_are_disjoint_from_s_c_and_the_screen(self) -> None:
-        from tests.studies.evidence.seeds import stream_seed
+        from tests.studies import deep_ltmle_crossfit_properties as sc_properties
+        from tests.studies.evidence.seeds import replicate_seed, stream_seed
 
         draws = range(study.EXTENSION_DRAWS)
         timing = range(20)
@@ -75,7 +76,12 @@ class TestTheStreams:
         sc_draws = range(base.EXTENSION_DRAWS + 10_000 + len(timing))
         theirs = {base_pilot.pilot_seed(r) for r in sc_draws}
         theirs |= {base_pilot.pilot_fit_seed(r) for r in sc_draws}
-        theirs |= {base.fit_seed(r) for r in range(base.AT_TARGET_REPLICATES * 2)}
+        theirs |= {base_pilot.pilot_seed(r) + 1 for r in sc_draws}  # S-c's law seeds
+        primary = range(base.AT_TARGET_REPLICATES * 2)
+        theirs |= {base.fit_seed(r) for r in primary}
+        theirs |= {replicate_seed(base.STUDY, base.SCENARIO, r) for r in primary}
+        theirs |= {sc_properties.sample_seed(r) for r in primary}
+        theirs |= {sc_properties.fit_seed(r) for r in primary}
         theirs |= {base.TRUTH_SEED}
         screen = set(range(7_740_000, 7_742_000))
         assert not mine & theirs and not mine & screen
@@ -226,9 +232,10 @@ class TestThePilotReading:
         gates = pilot.select_gates(_synthetic_rows(200, 0.05, 0.3, toward=-0.03), 3_600)
         assert not gates["toward_ji"].any()
 
-    def test_no_xs1_or_xs2_shift_refuses_the_declaration(self) -> None:
-        with pytest.raises(RuntimeError, match="paired-shift floor"):
-            pilot.declare(_synthetic_rows(1_600, 0.0, 0.3))
+    def test_no_xs1_or_xs2_shift_is_diagnosed_with_its_report(self) -> None:
+        report = pilot.declare(_synthetic_rows(1_600, 0.0, 0.3))
+        assert report["status"] == "diagnose" and not report["shift_floor"]
+        assert "declared_replicates" not in report and report["sizing"]["R"] is not None
 
     def test_a_calibrated_pilot_declares_at_target(self) -> None:
         report = pilot.declare(_synthetic_rows(1_600, 0.05, 0.3))
@@ -250,6 +257,22 @@ class TestThePilotReading:
         ratios = pilot.se_ratios(rows).set_index(["arm", "target"])
         assert (ratios.loc["JS", "standardized_bias"] > 0.3).all()
 
+    def test_a_moderate_bias_raises_r_within_its_cap(self) -> None:
+        report = pilot.declare(_synthetic_rows(1_600, 0.05, 0.3, js_bias=0.16))
+        sizing = report["sizing"]
+        assert base.AT_TARGET_REPLICATES < sizing["R"] <= 2 * base.AT_TARGET_REPLICATES
+        assert report["status"] == "declare" and not sizing["bias_short"]
+        assert sizing["family_wise"] >= 0.95
+
+    def test_a_bias_at_0_22_extends_then_declares_unconfirmed_at_its_cap(self) -> None:
+        early = pilot.declare(_synthetic_rows(400, 0.05, 0.3, js_bias=0.22))
+        assert early["status"] == "extend" and early["sizing"]["bias_short"]
+        late = pilot.declare(_synthetic_rows(1_600, 0.05, 0.3, js_bias=0.22))
+        sizing = late["sizing"]
+        assert sizing["bias_short"] and not sizing["bias_confirmed"]
+        assert late["status"] == "declare"
+        assert sizing["R"] == base.AT_TARGET_REPLICATES and sizing["family_wise"] < 0.95
+
     def test_a_biased_gated_row_extends_then_is_diagnosed(self) -> None:
         early = pilot.declare(_synthetic_rows(400, 0.05, 0.3, js_bias=0.35))
         assert early["status"] == "extend"
@@ -269,15 +292,13 @@ class TestTheReadings:
         assert none < 0.01 and mild > 0.5 and wide < 0.01
 
     def test_a_js_ratio_of_1_05_fires_the_conservative_trigger(self) -> None:
+        # KS calibrated but noisy (its pilot ratios sit 0.98 to 1.02 from draw noise).
         rows = _synthetic_rows(1_600, 0.05, 0.3, js_ratio=1.06)
-        # KS calibrated exactly, so the trigger's KS clause holds whatever the draw noise.
-        ratios = pilot.se_ratios(rows).set_index(["arm", "target"])["se_ratio"]
-        ks = rows["arm"] == "KS"
-        rows.loc[ks, "std_error"] /= rows.loc[ks, "target"].map(ratios.loc["KS"])
         reading = pilot.js_readings(rows, 3_600)
         assert reading["conservative_trigger"]
         assert min(reading["two_sided"]) < 0.90 and min(reading["conservative"]) > 0.5
         assert reading["conservative_R"] is not None
+        assert not any(reading["ks_confirmed_off"])
         gap = np.array(reading["gap"])
         assert ((gap >= -1e-12) & (gap <= 1.0)).all()
 
@@ -288,6 +309,12 @@ class TestTheReadings:
             either = two + pilot.conservative_pass(rho, replicates)
             union = either - pilot.both_pass(rho, replicates)
             assert (union <= 1.0 + 1e-12).all() and (union >= two - 1e-12).all()
+
+    def test_a_ks_confirmed_off_blocks_the_trigger(self) -> None:
+        rows = _synthetic_rows(1_600, 0.05, 0.3, js_ratio=1.06)
+        rows.loc[rows["arm"] == "KS", "std_error"] *= 1.15
+        reading = pilot.js_readings(rows, 3_600)
+        assert all(reading["ks_confirmed_off"]) and not reading["conservative_trigger"]
 
     def test_a_calibrated_js_does_not_fire_the_trigger(self) -> None:
         reading = pilot.js_readings(_synthetic_rows(1_600, 0.05, 0.3), 3_600)

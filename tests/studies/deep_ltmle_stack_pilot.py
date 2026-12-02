@@ -5,7 +5,8 @@ n = 2,000 from the stream ``stream_seed(STUDY, "pilot", "sample", r)``, under S-
 no draw is S-c's or the exploration screen's.  It writes one row per draw, arm and target:
 estimate, SE, interval, coverage, seconds, the fit's warnings by kind, and the per-node nuisance
 readings of :mod:`tests.studies.deep_ltmle_stack` (``q_n<t>``, ``w_n<t>``, the three held-out
-risks, ``gcum_n<t>``).
+risks, ``gcum_n<t>``, ``wratio_n<t>``; XS2's risks are negated with its mutation).  A reading
+that raises is NaN for that draw, as a failed fit's rows are.
 
 **Where it writes** (:data:`PILOT_HOME`), as S-c's pilot: ``pilot/n2000/part-r<first>.csv.gz``,
 one part per :data:`CHUNK` draws, each refused on read unless it holds exactly its own draws, and
@@ -78,6 +79,8 @@ BIAS_MARGIN = STUDY.margins.standardized_bias
 Q_RATIO = STUDY.margins.rmse_noninferiority
 #: A gated bias whose 99% interval lies beyond this many SD is confirmed off.
 BIAS_CONFIRMED = 0.21
+#: The bias cells may raise ``R`` to this many times the calibration family's ``R``, no further.
+BIAS_R_FACTOR = 2
 
 # The generic pieces of S-c's pilot, used unchanged.
 upper_coverage = base_pilot.upper_coverage
@@ -138,13 +141,23 @@ def draw_rows(replicate: int, n: int = study.PRIMARY_N) -> list[dict]:
     """One pilot draw's rows: each arm at each target, with the per-node readings."""
     frame = base.sample(n, pilot_seed(replicate))
     fits, seconds, counts, cache = timed_fits(frame, pilot_fit_seed(replicate))
-    law, noise = study.law_reference(frame, law_seed(replicate))
-    heads = study.network_errors(frame, cache)
+    try:
+        law, noise = study.law_reference(frame, law_seed(replicate))
+        heads = study.network_errors(frame, cache)
+    except Exception:  # a failed reading is NaN, not a stop
+        law = noise = None
+        heads = {}
     rows = []
     for arm, result in fits.items():
         failed = isinstance(result, str)
-        q_error = {} if failed else study.initial_errors(result, law, noise)
-        stack = {} if failed else study.stack_readings(result)
+        try:
+            q_error = {} if failed or law is None else study.initial_errors(result, law, noise)
+        except Exception:
+            q_error = {}
+        try:
+            stack = {} if failed else study.stack_readings(result)
+        except Exception:
+            stack = {}
         configuration = study.ARMS[arm].network
         reads_heads = study.NETWORK_ARMS[configuration] == arm and configuration in heads
         head = heads[configuration] if reads_heads else None
@@ -178,6 +191,7 @@ def draw_rows(replicate: int, n: int = study.PRIMARY_N) -> list[dict]:
                 "c_error": np.nan if head is None else head["c_error"],
                 **_node_columns("q", None if q is None else q[1:]),
                 **_node_columns("gcum", None if head is None else head["g_cumulative"]),
+                **_node_columns("wratio", None if head is None else head["weight_ratio"]),
             }
             for name, prefix in zip(study.STACK_READINGS, STACK_PREFIXES, strict=True):
                 values = readings.get(name)
@@ -408,12 +422,14 @@ def _gated_bias(rows: pd.DataFrame) -> np.ndarray:
     return ratios[ratios["arm"].isin(study.GATED_ARMS)]["standardized_bias"].to_numpy()
 
 
-def _family(rows: pd.DataFrame, replicates: int, cells: Sequence[float]) -> tuple[float, Any]:
-    """The family product at ``replicates``: the calibration ``cells``, the twelve gated bias
-    cells at their pilot plug-in, and the gated X coverage controls."""
+def _family(
+    rows: pd.DataFrame, replicates: int, cells: Sequence[float], *, bias: bool = True
+) -> tuple[float, Any]:
+    """The family product at ``replicates``: the calibration ``cells``, the gated X coverage
+    controls, and with ``bias`` the twelve gated bias cells at their pilot plug-in."""
     chosen = select_gates(rows, replicates)
     chosen = chosen[chosen["gated"]]
-    biases = bias_pass(_gated_bias(rows), replicates)
+    biases = bias_pass(_gated_bias(rows), replicates) if bias else np.ones(1)
     return float(np.prod(cells) * np.prod(biases) * np.prod(chosen["coverage_pass"])), chosen
 
 
@@ -434,10 +450,12 @@ def sizing(rows: pd.DataFrame) -> dict[str, Any]:
         "draws": draws,
         "pooled": {key: value for key, value in pooled.items() if key != "screened"},
     }
-    found = None
-    if pooled_ok:
-        for replicates in range(pooled["R"] or tools.R_MAX, tools.R_MAX + 1, tools.R_STEP):
-            cell, calibration = tools.pass_probabilities(
+
+    def calibration_at(replicates: int) -> tuple[list[float], float, list[float]]:
+        """Each calibration cell's pass chance at ``replicates``, their family factor, and the
+        factors that enter the family product."""
+        if pooled_ok:
+            cell, family = tools.pass_probabilities(
                 replicates,
                 pooled["mean"],
                 sigma**2 / len(values),
@@ -445,32 +463,50 @@ def sizing(rows: pd.DataFrame) -> dict[str, Any]:
                 len(values),
                 tools.C_FIT,
             )
-            cells = [float(cell)] * len(values)
-            family, chosen = _family(rows, replicates, [float(calibration)])
-            if family >= tools.FAMILY_TARGET and min(cells) >= tools.CELL_TARGET:
-                found = (replicates, cells, float(calibration), family, chosen)
-                break
-    else:
-        for replicates in range(at_target_replicates(len(values)), tools.R_MAX + 1, tools.R_STEP):
-            cell = float(tools.cell_pass(np.array([1.0]), replicates, tools.C_FIT)[0])
-            cells = [cell] * len(values)
-            family, chosen = _family(rows, replicates, cells)
-            if family >= tools.FAMILY_TARGET:
-                found = (replicates, cells, float(np.prod(cells)), family, chosen)
-                break
+            return [float(cell)] * len(values), float(family), [float(family)]
+        cell = float(tools.cell_pass(np.array([1.0]), replicates, tools.C_FIT)[0])
+        return [cell] * len(values), cell ** len(values), [cell] * len(values)
+
+    found = None
+    first_r = (pooled["R"] or tools.R_MAX) if pooled_ok else at_target_replicates(len(values))
+    for replicates in range(first_r, tools.R_MAX + 1, tools.R_STEP):
+        cells, _, factors = calibration_at(replicates)
+        family, _ = _family(rows, replicates, factors, bias=False)
+        if family >= tools.FAMILY_TARGET and min(cells) >= tools.CELL_TARGET:
+            found = replicates
+            break
+    # The bias cells are sized after the calibration family: R rises for them up to
+    # BIAS_R_FACTOR times the calibration R, and no further (S-d re-review finding 1).
     bias = gated["standardized_bias"].to_numpy()
+    bias_short = False
+    if found is not None:
+        sized = None
+        for replicates in range(found, BIAS_R_FACTOR * found + 1, tools.R_STEP):
+            cells, _, factors = calibration_at(replicates)
+            family, _ = _family(rows, replicates, factors)
+            if family >= tools.FAMILY_TARGET and min(cells) >= tools.CELL_TARGET:
+                sized = replicates
+                break
+        bias_short = sized is None
+        replicates = found if bias_short else sized
+        cells, calibration, factors = calibration_at(replicates)
+        family, chosen = _family(rows, replicates, factors)
+        found = (replicates, cells, calibration, family, chosen)
     bias_plug_in = bias_pass(bias, found[0] if found else tools.R_MAX)
     bias_failing = [
         (row.arm, row.target)
         for row, value in zip(gated.itertuples(), bias_plug_in, strict=True)
         if value < tools.CELL_TARGET
     ]
-    # A bias cell is confirmed off when its 99% interval lies beyond 0.21 SD, where a pass at
-    # any R is unlikely (the margin less the half-width at the at-target R).
-    bias_confirmed = bool(np.any(np.abs(bias) - Z / np.sqrt(draws) > BIAS_CONFIRMED))
+    # A bias cell is confirmed off when its pilot bias, less the one-sided family-wise
+    # half-width over the twelve cells, exceeds 0.21 SD: a pass is then unlikely at any R up to
+    # the cap (the 99% interval's edge is 0.22 SD at twice the at-target R).
+    z_family = float(norm.ppf(1.0 - 0.01 / len(bias)))
+    bias_confirmed = bool(np.any(np.abs(bias) - z_family / np.sqrt(draws) > BIAS_CONFIRMED))
     out |= {
         "bias_plug_in": [float(value) for value in bias_plug_in],
         "bias_failing": bias_failing,
+        "bias_short": bias_short,
         "bias_confirmed": bias_confirmed,
     }
     if found is None:
@@ -489,7 +525,7 @@ def sizing(rows: pd.DataFrame) -> dict[str, Any]:
         for i, row in enumerate(gated.itertuples())
     ]
     failing = [entry for entry in screen if entry["plug_in_pass"] < tools.CELL_TARGET]
-    if (pooled_ok or not failing) and not bias_failing:
+    if (pooled_ok or not failing) and not bias_short:
         status = "declare"
     elif draws < study.EXTENSION_DRAWS:
         status = "extend"
@@ -517,9 +553,10 @@ def js_readings(rows: pd.DataFrame, replicates: int) -> dict[str, Any]:
     conservative reading, and of neither (the gap between them; the two overlap, see
     :func:`both_pass`).  Also how often ``R`` reads a
     true 1.10 as conservative, whether the pre-stated trigger of the conservative reading holds
-    (every JS ratio above 1, some JS two-sided plug-in below 0.90, every KS two-sided plug-in at
-    least 0.90; the diagnosis that finds no defect is the declaration's), and the smallest ``R``
-    at which the family with JS read conservatively reaches 0.95.  KS keeps the two-sided band.
+    (every JS ratio above 1, some JS two-sided plug-in below 0.90, no KS ratio confirmed off 1
+    at the pilot's 99% level; the diagnosis that finds no defect is the declaration's), and the
+    smallest ``R`` at which the family with JS read conservatively, KS at a ratio of 1, reaches
+    0.95.  KS keeps the two-sided band.
     """
     ratios = se_ratios(rows).set_index(["arm", "target"])
     js = np.array([ratios.loc[("JS", target), "se_ratio"] for target in study.TARGETS])
@@ -535,16 +572,17 @@ def js_readings(rows: pd.DataFrame, replicates: int) -> dict[str, Any]:
         }
 
     ks_two = tools.cell_pass(ks, replicates, tools.C_FIT)
+    draws = int(ratios.loc[[("KS", target) for target in study.TARGETS], "draws"].min())
+    ks_off = np.abs(ks - 1.0) > Z * tools.pilot_sigma(draws)
     at = table(replicates)
     trigger = bool(
-        (js > 1.0).all()
-        and min(at["two_sided"]) < tools.CELL_TARGET
-        and (ks_two >= tools.CELL_TARGET).all()
+        (js > 1.0).all() and min(at["two_sided"]) < tools.CELL_TARGET and not ks_off.any()
     )
     conservative_r = None
     for size in range(replicates, tools.R_MAX + 1, tools.R_STEP):
+        # KS at a ratio of 1, as the at-target rule models a calibrated row.
         cells = [
-            *tools.cell_pass(ks, size, tools.C_FIT),
+            *tools.cell_pass(np.ones(len(ks)), size, tools.C_FIT),
             *conservative_pass(js, size),
         ]
         family, _ = _family(rows, size, cells)
@@ -558,6 +596,7 @@ def js_readings(rows: pd.DataFrame, replicates: int) -> dict[str, Any]:
         **at,
         "true_1_10_reads_conservative": float(conservative_pass(np.array([1.10]), replicates)[0]),
         "ks_two_sided": [float(v) for v in ks_two],
+        "ks_confirmed_off": [bool(v) for v in ks_off],
         "conservative_trigger": trigger,
         "conservative_R": conservative_r,
     }
@@ -624,10 +663,14 @@ def declare(rows: pd.DataFrame) -> dict[str, Any]:
     replicates = size["R"] or tools.R_MAX
     gates = select_gates(rows, replicates)
     shift = gates[gates["shift_gated"] & gates["arm"].isin(("XS1", "XS2"))]
-    if size["status"] != "extend" and shift.empty:
-        raise RuntimeError("neither XS1 nor XS2 reaches the paired-shift floor on any target")
+    status = size["status"]
+    shift_floor = size["status"] == "extend" or not shift.empty
+    if not shift_floor:
+        # Neither XS1 nor XS2 reaches the paired-shift floor on any target: a design failure.
+        status = "diagnose"
     report: dict[str, Any] = {
-        "status": size["status"],
+        "status": status,
+        "shift_floor": shift_floor,
         "draws": draws,
         "sizing": size,
         "gates": gates.to_dict(orient="records"),
@@ -637,7 +680,7 @@ def declare(rows: pd.DataFrame) -> dict[str, Any]:
         "q_readings": q_readings(rows),
         "remainder": remainder_readings(rows),
     }
-    if size["status"] == "declare":
+    if status == "declare":
         report["declared_replicates"] = size["R"]
         report["shift_gated"] = {
             (row.arm, row.target): int(row.shift_sign)
@@ -646,7 +689,7 @@ def declare(rows: pd.DataFrame) -> dict[str, Any]:
         report["x_gated"] = frozenset(
             (row.arm, row.target) for row in gates[gates["gated"]].itertuples()
         )
-    elif size["status"] == "extend":
+    elif status == "extend":
         report["next"] = {"start": draws, "draws": study.EXTENSION_DRAWS - draws}
     return report
 
