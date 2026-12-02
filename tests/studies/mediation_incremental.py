@@ -32,11 +32,14 @@ so they keep their kinds.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from functools import cache
 
 import numpy as np
 
 from tests.studies import _mediation_incremental_law as law
+from tests.studies import _mediation_static_law as static
+from tests.studies.evidence.seeds import stream_seed
 
 SLUG = "mediation-incremental"
 N = law.N
@@ -132,3 +135,66 @@ def truths(name: str) -> dict[str, float]:
     blocks = law.truth(law.LAWS[name])
     values = np.concatenate([blocks, law.effects(blocks)])
     return dict(zip((*law.block_names(), *law.effect_names()), values.tolist(), strict=True))
+
+
+# ----------------------------------------------------------------------- seeds
+
+#: The record's seeds, unused by every registered study (the design test checks).
+SEED = 20261341
+RESAMPLING_SEED = 20261342
+#: The engine pilot's seed root: every pilot stream, its ``-fit`` stream and every pilot
+#: bootstrap tag is read under ``"<label>/<root>"``, so a later fresh pilot declares a new root.
+PILOT_SEED_ROOT = "ipsi-1"
+#: The named streams of plan 5.4, and the pilots'.
+STREAMS = {
+    "calibration": "x5i-calibration",
+    "robustness": "x5i-robustness",
+    "g_targeting": "x5i-gtilt",
+    "g_slow": "x5i-gslow",
+    "type_i": "x5i-typei",
+    "power": "x5i-power",
+    "pilot": "x5i-pilot",
+    "extended_pilot": "x5i-extpilot",
+    "calibration_pilot": "x5i-calpilot",
+}
+
+
+@dataclass(frozen=True)
+class _Seeds:
+    """The two seeds :func:`~tests.studies.evidence.seeds.stream_seed` reads, until the
+    study's record is registered (plan 8, PR 2 step 4)."""
+
+    seed: int = SEED
+    resampling_seed: int | None = RESAMPLING_SEED
+
+
+SEEDS = _Seeds()
+
+
+def sample_seed(stream: str, name: str, cell: str, replicate: int) -> int:
+    """The sample seed of one draw of a named stream."""
+    return stream_seed(SEEDS, stream, name, cell, replicate)  # type: ignore[arg-type]
+
+
+def fit_seed(stream: str, name: str, cell: str, replicate: int) -> int:
+    """The ``random_state`` of one fit: its folds."""
+    return stream_seed(SEEDS, f"{stream}-fit", name, cell, replicate) % (2**31)  # type: ignore[arg-type]
+
+
+@cache
+def efficient_sds(name: str) -> dict[str, float]:
+    """Each block's and effect's efficient SD at n = 2000: the SD of its influence curve at
+    the truth on the law's quadrature, over ``sqrt(n)``."""
+    target = law.LAWS[name]
+    fits = law.initial(target, static.grid(target), "truth", seed=0, population=True)
+    targeting = fits.target()
+    weights = np.asarray(fits.data.weights, dtype=float)
+    weights = weights / weights.sum()
+    curves = np.column_stack(
+        [
+            targeting.influence,
+            *(targeting.influence[:, i] - targeting.influence[:, k] for i, k in law.contrasts()),
+        ]
+    )
+    sd = np.sqrt(weights @ curves**2 / N)
+    return dict(zip((*law.block_names(), *law.effect_names()), sd.tolist(), strict=True))

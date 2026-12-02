@@ -392,9 +392,11 @@ class Initial:
         return np.asarray(initial.psi) + correction, np.asarray(initial.influence) - correction
 
 
-def initial(law: Law, frame: pd.DataFrame, cell: str, *, seed: int) -> Initial:
+def initial(
+    law: Law, frame: pd.DataFrame, cell: str, *, seed: int, population: bool = False
+) -> Initial:
     """The engine's initial fits of ``cell`` on ``frame``, as its ``fit`` makes them."""
-    estimator = engine(law, cell, seed=seed)
+    estimator = engine(law, cell, seed=seed, population=population)
     data = static.mediation_data(law, frame)
     outcome = estimator._outcome(data)
     folds = draw_folds(data, estimator.n_folds, estimator.cross_fit, estimator.random_state)

@@ -310,3 +310,33 @@ def test_the_cell_lists_are_declared_once() -> None:
         assert set(incremental.LIMITS[name]) == set(incremental.MUST_FAIL[name]) | set(
             incremental.READING[name]
         )
+
+
+def test_pilot_summary_reads_every_cell_and_child(tmp_path) -> None:
+    import json
+
+    from tests.studies import mediation_incremental_pilot as pilot
+
+    rng = np.random.default_rng(0)
+    lines = []
+    for name in pilot.LAWS:
+        truths = incremental.truths(name)
+        for r in range(5):
+            fits = {}
+            for cell in (*pilot.pilot_cells(name), *pilot.CHILDREN):
+                if cell in pilot.CHILDREN and pilot.CHILDREN[cell] not in incremental.CELLS[name]:
+                    continue
+                readings = {
+                    label: [truths[label] + 0.01 * rng.normal(), 0.01] for label in pilot.labels()
+                }
+                fits[cell] = {"readings": readings, "passes": 10 + r, "codes": {}, "seconds": 0.1}
+            fits["q1"] = {"error": "DataError: unsolved", "seconds": 0.1}
+            lines.append(json.dumps({"mode": "pilot", "law": name, "replicate": r, "fits": fits}))
+    (tmp_path / "p.jsonl").write_text("\n".join(lines) + "\n")
+    table = pilot.summarize([tmp_path], draws=5, write=False)
+    s = table[table["law"] == "S"]
+    assert set(s["cell"]) == {"truth", *incremental.CELLS["S"], *pilot.CHILDREN}
+    assert (s.loc[s["cell"] == "q1", "refused"] == 5).all()
+    assert (s.loc[s["cell"] == "g1", "passes_max"] == 14).all()
+    assert s.loc[s["cell"] == "g1", "minus_truth_low_99"].notna().all()
+    assert "b4" not in set(s["cell"])
