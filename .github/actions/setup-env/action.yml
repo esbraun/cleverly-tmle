@@ -31,6 +31,12 @@ runs:
   steps:
     - uses: astral-sh/setup-uv@v5
 
+    # Install with bytecode compiled, in parallel, once. Without it every pytest worker of a
+    # shard compiles the same numpy, scipy and pandas modules on first import, during
+    # collection, and writes them over one another.
+    - run: echo "UV_COMPILE_BYTECODE=1" >> "$GITHUB_ENV"
+      shell: bash
+
     - run: uv python install "${PYTHON_VERSION}"
       shell: bash
       env:
