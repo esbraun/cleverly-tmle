@@ -112,7 +112,7 @@ def expected_df(family: str, clusters: int) -> int:
 
 def fit_longitudinal(family: str, clusters: int, *, estimator: type = LTMLE) -> Any:
     """An end-of-study fit of ``family`` on ``clusters`` clusters, on the family's measured
-    design (:data:`~cleverly._inference_status.MEASURED_LONGITUDINAL_DESIGNS`): one binary
+    design (:func:`~cleverly.longitudinal._estimand_kinds.panel_design`): one binary
     node without censoring in sample, two binary nodes with censoring cross-fitted."""
     if family == "ltmle_in_sample":
         frame, columns = (

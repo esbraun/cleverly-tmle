@@ -28,9 +28,11 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Final, Literal
 
+import numpy as np
+
 from ._inference_status import (
-    ADAPTIVE_MEASURED_CLUSTERS,
     FEW_CLUSTER_THRESHOLD,
+    REPLICATE_DF_FLOOR,
     STATUS_RECORDS,
     cluster_interval_floor,
     longitudinal_floor_family,
@@ -47,11 +49,11 @@ from .data.known_mechanism import (
 
 __all__ = [
     "ADAPTIVE_IN_SAMPLE_REASON",
-    "ADAPTIVE_MEASURED",
-    "ADAPTIVE_MEASURED_CLUSTERS",
     "ADAPTIVE_NUISANCE",
     "ADAPTIVE_UNMEASURED_REASON",
     "DEFAULT_BAND_OPTION",
+    "IN_SAMPLE_ADAPTIVE",
+    "IN_SAMPLE_ADAPTIVE_REASON",
     "KEY_AXES",
     "LEARNER_FAMILY_MARKER",
     "RECORD_ENVIRONMENT_VARIABLE",
@@ -269,6 +271,16 @@ def _combine(records: tuple[Support, ...]) -> Support:
     first = records[0]
     if all(record == first for record in records[1:]):
         return first
+    bare = first.reason.removesuffix(f" {RATE_CONDITION_SENTENCE}")
+    if all(
+        record.label == "supported"
+        and record.reason.removesuffix(f" {RATE_CONDITION_SENTENCE}") == bare
+        and replace(record, reason=first.reason) == first
+        for record in records
+    ):
+        # One record but for its reason: a point-only estimate's reason lacks the interval's
+        # rate sentence (RATE_CONDITION_SENTENCE).
+        return max(records, key=lambda record: len(record.reason))
     experimental = [record for record in records if record.label == "experimental"]
     if experimental:
         return Support(
@@ -351,16 +363,19 @@ class SupportKey:
         The treatment kind and arm count, or ``vector`` for a vector with a dose. A
         longitudinal key holds the level count of each node, led by ``held`` when one baseline
         treatment is held over every node.
-    weighting : {"none", "fixed", "estimated"}
+    weighting : {"none", "fixed", "estimated", "two_phase", "case_control"}
         How the observation weights are read.
     splitting : tuple of str
         ``in_sample``, ``stacked``, ``fold_evaluated``, ``fold_targeted``,
         ``fold_targeted_evaluated`` or ``cross_fitted``, followed by ``repeated`` (``repeats`` above
         1) and ``supplied_plan`` where they apply.
-    dependence : {"iid", "clustered", "t", "below_floor"}
+    dependence : {"iid", "clustered", "t", "below_floor", "replicate", "replicate_below_floor"}
         ``clustered`` from 40 clusters with positive weight mass, ``t`` from the interval floor
         to 39, ``below_floor`` under the floor. The floor is the fit's floor family's
-        (:func:`interval_floor`).
+        (:func:`interval_floor`). A fit on a replicate-weight design reads ``replicate`` when
+        its smallest design df (:func:`replicate_design_df`) is at least
+        :data:`~cleverly._inference_status.REPLICATE_DF_FLOOR`, and ``replicate_below_floor``
+        otherwise.
     qualifiers : frozenset of str
         ``strata``, ``known_mechanism``, ``tilted_mechanism`` (a declaration read in the
         weighted sample, ``mechanism_law="sample"``, which the fit estimates as a tilt) and, on a
@@ -376,9 +391,10 @@ class SupportKey:
         by role and 1-based node ``t`` and never by column name, and ``tilted_mechanism`` when
         a declared node is read in the weighted sample. A clustered key on the ``t`` tier adds
         ``adaptive_nuisance`` when a nuisance learner the fit uses is data-adaptive
-        (:func:`adaptive_nuisance`), and with it ``adaptive_nuisance_measured`` inside the
-        ground ``few-cluster-adaptive-learners`` measured (:data:`ADAPTIVE_MEASURED`); a row
-        that does not declare either still covers the fit (:data:`SOFT_QUALIFIERS`).
+        (:func:`adaptive_nuisance`). An in-sample key adds ``in_sample_adaptive`` when a
+        nuisance learner the fit uses is outside the Donsker classes (:func:`donsker`;
+        :data:`IN_SAMPLE_ADAPTIVE`). A row that does not declare either still covers the fit
+        (:data:`SOFT_QUALIFIERS`).
     options : tuple of tuple
         Sorted ``(name, value)`` pairs of the options that change the estimator's arithmetic. A
         point key holds the ``stopping`` rule, whether the fit declares ``outcome_by_arm=True``, the
@@ -560,8 +576,125 @@ def _dependence(clusters: int | None, floor: int) -> str:
 
 
 def _with_dependence(key: SupportKey, data: Any) -> SupportKey:
-    """``key`` with its dependence tier, read against the floor of its floor family."""
+    """``key`` with its dependence tier, read against the floor of its floor family.
+
+    A replicate fit reads ``"replicate"`` when the smallest design df over the whole design and
+    each declared baseline stratum is at least
+    :data:`~cleverly._inference_status.REPLICATE_DF_FLOOR`, and ``"replicate_below_floor"``
+    otherwise. Those are the rows the point estimates read before the fit; an estimate on a
+    smaller df of its own reads below the floor at :func:`support_for`
+    (:func:`replicate_below_floor`, X2).
+    """
+    if getattr(data, "replicates", None) is not None:
+        tier = (
+            "replicate"
+            if replicate_design_df(data) >= REPLICATE_DF_FLOOR
+            else "replicate_below_floor"
+        )
+        return replace(key, dependence=tier)
     return replace(key, dependence=_dependence(_positive_mass_clusters(data), interval_floor(key)))
+
+
+def replicate_below_floor(key: SupportKey, reference_df: float | None) -> bool:
+    """Whether one estimate of a replicate fit reads below :data:`REPLICATE_DF_FLOOR`.
+
+    The fit's key reads the design and each declared baseline stratum before the fit. An
+    estimate whose curve is zero on whole PSUs outside any declared stratum, such as an
+    indicator projection over a few PSUs, has a smaller design df of its own, and its
+    ``reference_df`` reads it (X2, plan 3.4).
+
+    Parameters
+    ----------
+    key : SupportKey
+        The fit's key.
+    reference_df : float or None
+        The estimate's t-reference df, or ``None`` when it shows no interval.
+
+    Returns
+    -------
+    bool
+        ``True`` when the key reads ``"replicate_below_floor"``, or reads ``"replicate"`` and
+        the estimate's own df is below the floor.
+    """
+    if key.dependence == "replicate_below_floor":
+        return True
+    return (
+        key.dependence == "replicate"
+        and reference_df is not None
+        and reference_df < REPLICATE_DF_FLOOR
+    )
+
+
+def replicate_design_df(data: Any) -> float:
+    """The smallest design df of a replicate fit: over the design and each baseline stratum.
+
+    Parameters
+    ----------
+    data : CausalData
+        Data with ``replicates``.
+
+    Returns
+    -------
+    float
+        The smallest :func:`~cleverly.inference.replicate.estimate_df`.
+    """
+    from .inference.replicate import estimate_df
+
+    rw = data.replicates
+    values = [estimate_df(rw)]
+    strata = getattr(data, "strata", None)
+    if strata is not None:
+        values.extend(estimate_df(rw, (strata == code).astype(float)) for code in np.unique(strata))
+    return float(min(values))
+
+
+#: The replicate types whose designs are stratified, so folds drawn without ``strata=`` do not
+#: meet Karim's (C2) balance.
+_STRATIFIED_REPLICATE_TYPES: Final = frozenset({"BRR", "Fay", "JKn", "bootstrap"})
+
+
+def unbalanced_psu_folds(estimator: Any, data: Any) -> bool:
+    """Whether a cross-fitted replicate fit's folds miss Karim's (C2) balance within strata.
+
+    Two cases: no design ``strata=`` on a stratified type, or a declared split plan with
+    more folds than the smallest stratum's PSU groups, or with a stratum whose groups some
+    repeat of the plan does not spread evenly over the folds. A generated split under
+    ``strata=`` is drawn balanced (:func:`~cleverly.learners.crossfit.psu_balanced_folds`) and
+    takes no qualifier.
+
+    Parameters
+    ----------
+    estimator : TMLE
+        The estimator.
+    data : CausalData
+        The prepared data.
+
+    Returns
+    -------
+    bool
+        ``True`` in either case.
+    """
+    rw = getattr(data, "replicates", None)
+    if rw is None or not getattr(estimator, "cross_fit", False):
+        return False
+    if rw.strata is None:
+        return rw.type in _STRATIFIED_REPLICATE_TYPES
+    plan = getattr(estimator, "split_plan", None)
+    if plan is None:
+        return False
+    groups = np.asarray(data.cluster)
+    live = np.asarray(rw.positive)
+    folds = int(plan.n_folds)
+    for h in np.unique(rw.strata):
+        members = np.unique(groups[live & (rw.strata == h)])
+        if members.size < folds:
+            return True
+        rows = np.array([np.flatnonzero(groups == g)[0] for g in members])
+        for drawn in plan.assignments:
+            counts = np.bincount(np.asarray(drawn)[rows], minlength=folds)
+            if int(counts.max() - counts.min()) > 1:
+                return True
+    return False
 
 
 def _positive_mass_clusters(data: Any) -> int | None:
@@ -575,7 +708,14 @@ def _positive_mass_clusters(data: Any) -> int | None:
 
 
 def _weighting(data: Any) -> str:
-    """``"estimated"``, ``"fixed"`` or ``"none"``, as the data declares its weights."""
+    """``"estimated"``, ``"fixed"`` or ``"none"``, as the data declares its weights.
+
+    A sampling design reads its own value, ``"two_phase"`` or ``"case_control"``.
+    """
+    if getattr(data, "two_phase", None) is not None:
+        return "two_phase"
+    if getattr(data, "case_control", None) is not None:
+        return "case_control"
     if not data.is_weighted:
         return "none"
     return "estimated" if data.weight_spec.estimated else "fixed"
@@ -685,8 +825,10 @@ def _donsker_classes() -> tuple[type, ...]:
     """The learner classes :func:`nuisance_class` reads as ``"donsker"`` without a marker.
 
     Each fits inside one linear or generalized-linear class of the fixed design it is given,
-    and selects at most a penalty or a stopping point, so its fit never leaves that class.
+    and selects at most a penalty or a stopping point, so its fit never leaves that class. A
+    dummy estimator fits a constant.
     """
+    from sklearn.dummy import DummyClassifier, DummyRegressor
     from sklearn.linear_model import (
         ElasticNet,
         ElasticNetCV,
@@ -707,6 +849,8 @@ def _donsker_classes() -> tuple[type, ...]:
     from .learners.parametric import ParametricMechanism, ParametricOutcome
 
     return (
+        DummyClassifier,
+        DummyRegressor,
         ElasticNet,
         ElasticNetCV,
         GammaRegressor,
@@ -821,7 +965,8 @@ def nuisance_class(learner: Any) -> NuisanceClass:
     if cls is Pipeline:
         *transforms, (_, final) = learner.steps
         fixed = all(
-            step == "passthrough" or type(step) in _donsker_basis() for _, step in transforms
+            step is None or step == "passthrough" or type(step) in _donsker_basis()
+            for _, step in transforms
         )
         if not fixed:
             return "adaptive"
@@ -883,14 +1028,11 @@ def learner_family(learner: Any) -> Literal["parametric", "adaptive"]:
 #: changes a label only through :func:`adaptive_nuisance_shortfall`.
 ADAPTIVE_NUISANCE: Final[str] = "adaptive_nuisance"
 
-#: The qualifier of an ``adaptive_nuisance`` fit inside the ground that
-#: ``few-cluster-adaptive-learners`` measured: every adaptive learner is the default library
-#: (:func:`default_library_learner`), and the fit reads at least
-#: :data:`~cleverly._inference_status.ADAPTIVE_MEASURED_CLUSTERS` positive-mass clusters for
-#: its kind. The rows the study
-#: reaches (:data:`cleverly._support_rows.ADAPTIVE_LEARNER_CELLS`) keep their label only for a
-#: fit that carries it.
-ADAPTIVE_MEASURED: Final[str] = "adaptive_nuisance_measured"
+#: The qualifier of an in-sample fit whose nuisance learners include one outside the Donsker
+#: classes (:func:`donsker`), on any dependence tier (X129, B2). A row that does not declare it
+#: still covers the fit (:data:`SOFT_QUALIFIERS`), so the qualifier changes a label only
+#: through :func:`adaptive_nuisance_shortfall`.
+IN_SAMPLE_ADAPTIVE: Final[str] = "in_sample_adaptive"
 
 #: Qualifiers that a row which does not declare them still covers. Each records a property of
 #: the fit that a registered study reads as a measured limit, not as a configuration the rows
@@ -902,7 +1044,21 @@ ADAPTIVE_MEASURED: Final[str] = "adaptive_nuisance_measured"
 UNMEASURED_TRUNCATION: Final[str] = "unmeasured_truncation"
 
 SOFT_QUALIFIERS: Final[frozenset[str]] = frozenset(
-    {ADAPTIVE_NUISANCE, ADAPTIVE_MEASURED, UNMEASURED_TRUNCATION}
+    {ADAPTIVE_NUISANCE, IN_SAMPLE_ADAPTIVE, UNMEASURED_TRUNCATION}
+)
+
+#: The reason a replicate fit or estimate below :data:`REPLICATE_DF_FLOOR` reads experimental (X2).
+REPLICATE_BELOW_FLOOR_REASON: Final[str] = (
+    f"This estimate reads fewer than {REPLICATE_DF_FLOOR} design degrees of freedom, on the "
+    "design, on a declared baseline stratum or on the PSUs its own curve reads, below the "
+    "smallest df the registered replicate-weight-tmle study measured."
+)
+
+#: What a ``supported`` interval still assumes (X129, 3.2): the row covers the configuration,
+#: and the analyst brings the learners, so the rate condition on their fits is theirs to check.
+RATE_CONDITION_SENTENCE: Final[str] = (
+    "The interval assumes learner fits that converge fast enough (the rate condition); "
+    "check them with result.assess()."
 )
 
 #: The theory reason of an in-sample ``t``-tier fit with an adaptive nuisance learner.
@@ -911,20 +1067,29 @@ ADAPTIVE_IN_SAMPLE_REASON: Final[str] = (
     "in-sample fit with an adaptive nuisance learner has no Donsker argument: each learner, "
     "and each Super Learner candidate, predicts from its fit to the full sample, so the "
     "residuals the interval reads shrink at any cluster count. Cross-fitting "
-    "(cross_fit=True) removes that term: few-cluster-adaptive-learners measures stacked TMLE "
-    "at 10 to 40 clusters and cross-fitted LTMLE at 20 clusters, with the default library, "
-    "and reports its in-sample cells below nominal coverage."
+    "(cross_fit=True) removes that term, though below 40 clusters the label still covers no "
+    "adaptive learner."
 )
 
-#: The reason of a cross-fitted ``t``-tier fit with an adaptive nuisance learner outside the
-#: measured ground.
+#: The reason of a cross-fitted ``t``-tier fit with an adaptive nuisance learner.
 ADAPTIVE_UNMEASURED_REASON: Final[str] = (
-    "Row {row} is measured with parametric nuisance learners only below 40 clusters, and this "
-    "composition is not measured with an adaptive learner. few-cluster-adaptive-learners "
-    "measures stacked TMLE at 10 to 40 clusters and cross-fitted LTMLE at 20 clusters, with "
-    "the default library (a SuperLearner with no library named). Another adaptive learner, "
-    "fewer clusters, and the fold-evaluated, DR-TMLE and SDR estimators with an adaptive "
-    "outcome or treatment learner have no measurement."
+    "Row {row} is measured with parametric nuisance learners only below 40 clusters, and the "
+    "label does not cover an adaptive learner there: the analyst brings the learner and checks "
+    "it. For information, few-cluster-adaptive-learners measured the default library "
+    "cross-fitted: stacked TMLE at 10 to 40 clusters covered 0.937 to 0.953, and LTMLE at 20 "
+    "clusters 0.941."
+)
+
+#: The reason of an in-sample fit with a nuisance learner outside the Donsker classes, off the
+#: ``t`` tier (X129, B2).
+IN_SAMPLE_ADAPTIVE_REASON: Final[str] = (
+    "Row {row} covers this configuration, but the fit is in-sample and a learner it uses "
+    "is outside the Donsker classes. Fitted and predicted on the same rows, "
+    "the interval's remainder vanishes only for a Donsker class: a parametric or penalized "
+    "fit, a fixed basis, or a fixed library of them. Cross-fit (cross_fit=True on a point "
+    "fit, where a continuous outcome then needs q_bounds; n_folds of 2 or more on a "
+    "longitudinal fit), or set cleverly_learner_family = 'donsker' on a learner class that "
+    "is one."
 )
 
 
@@ -1035,23 +1200,23 @@ def default_library_learner(learner: Any) -> bool:
     return learner is None or (type(learner) is SuperLearner and learner.library is None)
 
 
-def _adaptive_qualifiers(key: SupportKey, learners: Sequence[Any], data: Any) -> frozenset[str]:
-    """The X54 part (h) qualifiers of a ``t``-tier fit that uses ``learners``.
+def _adaptive_qualifiers(
+    key: SupportKey, learners: Sequence[Any], in_sample: Sequence[Any] | None = None
+) -> frozenset[str]:
+    """The adaptive-learner qualifiers of a fit that uses ``learners``.
 
-    ``adaptive_nuisance`` when one of them is adaptive, and with it ``adaptive_nuisance_measured``
-    when every adaptive one is the default library and the fit reads at least
-    :data:`~cleverly._inference_status.ADAPTIVE_MEASURED_CLUSTERS` clusters for its kind.
+    ``adaptive_nuisance`` on a ``t``-tier key when one of ``learners`` is adaptive by
+    :func:`nuisance_family` (X54 part (h), a frozen reader), and ``in_sample_adaptive`` on an
+    in-sample key when one of ``in_sample`` (``learners`` when it is ``None``) is outside the
+    Donsker classes by :func:`donsker` (X129, B2).
     """
-    if key.dependence != "t" or not adaptive_nuisance(learners):
-        return frozenset()
-    adaptive = [learner for learner in learners if nuisance_family(learner) == "adaptive"]
-    floor = ADAPTIVE_MEASURED_CLUSTERS["point" if key.kind == "point" else "longitudinal"]
-    clusters = _positive_mass_clusters(data)
-    if all(default_library_learner(learner) for learner in adaptive) and (
-        clusters is not None and clusters >= floor
-    ):
-        return frozenset({ADAPTIVE_NUISANCE, ADAPTIVE_MEASURED})
-    return frozenset({ADAPTIVE_NUISANCE})
+    qualifiers = set()
+    if key.dependence == "t" and adaptive_nuisance(learners):
+        qualifiers.add(ADAPTIVE_NUISANCE)
+    gated = learners if in_sample is None else in_sample
+    if "in_sample" in key.splitting and not all(donsker(learner) for learner in gated):
+        qualifiers.add(IN_SAMPLE_ADAPTIVE)
+    return frozenset(qualifiers)
 
 
 def _point_nuisance_learners(estimator: Any, data: Any) -> list[Any]:
@@ -1059,9 +1224,8 @@ def _point_nuisance_learners(estimator: Any, data: Any) -> list[Any]:
 
     The treatment learner is not used when the data declare the treatment probabilities. The
     missingness learner falls back to the treatment learner, as the estimator resolves it, and
-    is used only with a missing outcome or treatment. The DR-TMLE reduced regressions are not
-    read: a DR-TMLE row is never one ``few-cluster-adaptive-learners`` reaches, so a DR-TMLE fit
-    with an adaptive outcome or treatment learner already takes the unmeasured shortfall.
+    is used only with a missing outcome or treatment. The ``t``-tier reader reads this list;
+    the Donsker gate reads :func:`_in_sample_learners`, which adds the reduced regressions.
     """
     used = [estimator.outcome_learner]
     treatment = getattr(estimator, "treatment_learner", None)
@@ -1071,7 +1235,49 @@ def _point_nuisance_learners(estimator: Any, data: Any) -> list[Any]:
         missingness = getattr(estimator, "missingness_learner", None)
         used.append(treatment if missingness is None else missingness)
     if getattr(data, "has_intermediate", False):
-        used.append(getattr(estimator, "intermediate_learner", None))
+        # The intermediate's mechanism falls back to the treatment learner, as the fit does.
+        intermediate = getattr(estimator, "intermediate_learner", None)
+        used.append(treatment if intermediate is None else intermediate)
+    return used
+
+
+#: The C-TMLE strategies whose treatment mechanism is the package's own L1 logistic path.
+_L1_MECHANISM_STRATEGIES: Final[frozenset[str]] = frozenset({"lasso", "derivative"})
+
+
+def _in_sample_learners(estimator: Any, data: Any) -> list[Any]:
+    """The learners whose class the Donsker gate reads on a point fit (X129, B2).
+
+    Those of :func:`_point_nuisance_learners`, and the reduced regressions of a DR-TMLE or
+    AdaptiveIPTW fit, each resolved as the estimator resolves it: an unset reduced outcome or
+    mechanism-residual regression falls back to the outcome learner, and an unset reduced
+    treatment regression to the treatment learner. DR-TMLE fits the treatment-side reduced
+    regression on the fitted outcome regression even when the data declare the treatment
+    probabilities, so that fallback is read whether or not the treatment learner is. The
+    C-TMLE lasso and derivative strategies read no treatment learner.
+    """
+    used = _point_nuisance_learners(estimator, data)
+    if getattr(estimator, "strategy", None) in _L1_MECHANISM_STRATEGIES and (
+        getattr(data, "known_treatment", None) is None
+    ):
+        # The C-TMLE lasso and derivative strategies fit the treatment mechanism on their own
+        # L1-penalized logistic path, a Donsker class, and read no treatment learner. A
+        # derivative fit given its own (mechanism, partner) learners reads those instead;
+        # declared probability arrays are not fitted.
+        del used[1]
+        candidates = getattr(estimator, "treatment_candidates", None)
+        if estimator.strategy == "derivative" and candidates is not None:
+            used.extend(learner for learner in candidates if hasattr(learner, "fit"))
+    fallbacks = {
+        "reduced_outcome_learner": "outcome_learner",
+        "reduced_treatment_learner": "treatment_learner",
+        "reduced_mechanism_residual_learner": "outcome_learner",
+    }
+    for name, fallback in fallbacks.items():
+        if not hasattr(estimator, name):
+            continue
+        reduced = getattr(estimator, name)
+        used.append(getattr(estimator, fallback, None) if reduced is None else reduced)
     return used
 
 
@@ -1107,26 +1313,16 @@ def _longitudinal_nuisance_learners(
 
 
 def _adaptive_iptw_learners(estimator: Any, data: Any) -> dict[str, str]:
-    """The learner families of an AdaptiveIPTW fit, as two options of its key.
+    """The mechanism and reduced-regression options of an AdaptiveIPTW fit's key.
 
-    ``mechanism_learner`` is ``"known"`` when every key's whole mechanism is declared. It is
-    ``"parametric"`` when every mechanism learner that the fit uses is parametric, and
-    ``"adaptive"`` otherwise. The fit uses the treatment learner when the data declare no
-    treatment probabilities, and the missingness learner (or the treatment learner in its
-    place) when an outcome or a treatment is missing. ``reduced_learner`` is ``"fixed_basis"``
-    when the reduced regression is parametric and ``"selecting"`` otherwise.
+    ``mechanism_learner`` is ``"known"`` when every key's whole mechanism is declared and
+    ``"estimated"`` otherwise: no row names a mechanism learner (X129), and an in-sample fit
+    with one outside the Donsker classes takes the B2 shortfall through its qualifier.
+    ``reduced_learner`` is ``"fixed_basis"`` when the reduced regression is parametric
+    (:func:`learner_family`) and ``"selecting"`` otherwise, because the interval stacks its
+    score.
     """
-    if estimator._has_known_keys(data):
-        mechanism = "known"
-    else:
-        used = []
-        if data.known_treatment is None:
-            used.append(estimator.treatment_learner)
-        if data.has_missing_outcome or data.has_missing_treatment:
-            missingness = estimator.missingness_learner
-            used.append(estimator.treatment_learner if missingness is None else missingness)
-        parametric = all(learner_family(learner) == "parametric" for learner in used)
-        mechanism = "parametric" if parametric else "adaptive"
+    mechanism = "known" if estimator._has_known_keys(data) else "estimated"
     reduced = estimator.reduced_outcome_learner
     if reduced is None:
         reduced = estimator.outcome_learner
@@ -1465,6 +1661,9 @@ def point_key(
         # times a weighted classification, a construction of its own, so only a row of a study
         # of that route covers it, and its rows never cover an ordinary weighted fit.
         qualifiers.add("tilted_mechanism")
+    if unbalanced_psu_folds(estimator, data):
+        # Karim's (C2) balance is not met as stated, so no replicate row covers the fit (X2).
+        qualifiers.add("unbalanced_psu_folds")
     if getattr(estimator, "learned_rule", None) is not None and _unequal_clusters(data):
         # Unequal sizes that depend on the outcome put a ratio bias in the fold-evaluated point,
         # so a learned-rule row never covers unequal sizes unless it declares them. Only the
@@ -1508,6 +1707,11 @@ def point_key(
         # The delete-one-cluster jackknife is another variance of the interval (X54 (c)). No
         # registered row lists it, so the fit reads experimental until its study registers.
         options["cluster_variance"] = "jackknife"
+    if getattr(data, "replicates", None) is not None:
+        # A replicate design replaces the variance of every estimate (X2): its type and route
+        # are what a replicate row measured.
+        options["replicate_type"] = data.replicates.type
+        options["replicate_variance"] = getattr(estimator, "replicate_variance", "linearized")
     if method == "drtmle":
         for name in ("guard", "reduction", "update_order", "randomized"):
             options[name] = getattr(estimator, name)
@@ -1574,6 +1778,19 @@ def point_key(
             # declared policies never covers it.
             options["fitted_policy"] = True
 
+    two_phase = getattr(data, "two_phase", None)
+    if two_phase is not None:
+        # A declared sampling probability is known; a fitted one adds the sampling model's
+        # score to the curve. That is a different influence curve, not a learner's class, so
+        # a row of one route never covers the other. No key reads the sampling or phase-one
+        # learner (X129: no row certifies a nuisance learner).
+        options["sampling"] = two_phase.route
+    case_control = getattr(data, "case_control", None)
+    if case_control is not None:
+        # A prevalence declared with a standard error adds its term to the curve, which no
+        # case-control cell measured, so a row of an exact prevalence never covers it.
+        options["prevalence"] = "estimated" if case_control.prevalence_se > 0.0 else "declared"
+
     key = SupportKey(
         kind="point",
         engine=engine,
@@ -1588,8 +1805,11 @@ def point_key(
         options=tuple(sorted((name, _option(value)) for name, value in options.items())),
     )
     key = _with_dependence(key, data)
-    # X54 part (h): the clustered evidence of every row fits parametric nuisances.
-    adaptive = _adaptive_qualifiers(key, _point_nuisance_learners(estimator, data), data)
+    # X54 part (h): the clustered evidence of every row fits parametric nuisances; X129 B2:
+    # an in-sample fit needs Donsker nuisances.
+    adaptive = _adaptive_qualifiers(
+        key, _point_nuisance_learners(estimator, data), _in_sample_learners(estimator, data)
+    )
     key = replace(key, qualifiers=key.qualifiers | adaptive)
     learners = {
         "outcome": _learner_type(estimator.outcome_learner),
@@ -1862,7 +2082,7 @@ def longitudinal_key(
     # X54 part (h), as for a point fit.
     # The learners are chosen by column name; the key holds node positions.
     adaptive = _adaptive_qualifiers(
-        key, _longitudinal_nuisance_learners(estimator, data, known_factors), data
+        key, _longitudinal_nuisance_learners(estimator, data, known_factors)
     )
     key = replace(key, qualifiers=key.qualifiers | adaptive)
     learners = {
@@ -2276,7 +2496,7 @@ def _sentence(text: str) -> str:
 def support_for(
     classification: Classification | None,
     status: str,
-    reference_df: int | None = None,
+    reference_df: float | None = None,
     kind: Kind | None = None,
     *,
     policy: bool = False,
@@ -2298,7 +2518,7 @@ def support_for(
         fit, which keeps :data:`UNCLASSIFIED`.
     status : str
         The final inference status of the estimate.
-    reference_df : int or None, default None
+    reference_df : float or None, default None
         The degrees of freedom of the estimate's t reference, or ``None`` for the normal
         reference.
     kind : str or None, default None
@@ -2358,11 +2578,15 @@ def support_for(
         adaptive = adaptive_nuisance_shortfall(classification, kind)
         if adaptive is not None:
             reasons.append(adaptive)
-            evidence.append("F28")
+            if classification.key.dependence == "t":
+                # The few-cluster regime gate cites its finding; B2 is theory and cites none.
+                evidence.append("F28")
     for condition in classification.conditions:
         reasons.append(_sentence(condition.condition))
         if condition.roadmap is not None:
             evidence.append(condition.roadmap)
+    if replicate_below_floor(classification.key, reference_df):
+        reasons.append(REPLICATE_BELOW_FLOOR_REASON)
     if record is not None and record.interval == "shown":
         applied = {status}
         if classification.key.dependence == "below_floor":
@@ -2383,7 +2607,8 @@ def support_for(
     assert row is not None
     return Support(
         "supported",
-        f"Row {row.id} covers this configuration.",
+        f"Row {row.id} covers this configuration."
+        + ("" if kind == "point" else f" {RATE_CONDITION_SENTENCE}"),
         row.evidence,
         row=row.id,
         limits=row.limits,
@@ -2391,18 +2616,16 @@ def support_for(
 
 
 def adaptive_nuisance_shortfall(classification: Classification, kind: Kind) -> str | None:
-    """The shortfall of a clustered fit with an adaptive nuisance learner, if any.
+    """The shortfall of a fit with an adaptive nuisance learner, if any.
 
-    It applies to every kind but ``point``, on a ``t``-tier fit whose key carries
-    ``adaptive_nuisance`` and has a row. An in-sample fit takes
-    :data:`ADAPTIVE_IN_SAMPLE_REASON`, by theory: no Donsker argument covers it at any cluster
-    count. A cross-fitted fit takes none when its row is one
-    ``few-cluster-adaptive-learners`` reaches
-    (:data:`cleverly._support_rows.ADAPTIVE_LEARNER_CELLS`) and its key carries
-    ``adaptive_nuisance_measured``: stacked ``TMLE`` at 10 to 40 clusters and cross-fitted
-    ``LTMLE`` at 20 or more, with the default library. Every other one takes
-    :data:`ADAPTIVE_UNMEASURED_REASON`. The sentence makes the estimate experimental; its
-    interval stays shown.
+    It applies to every kind but ``point``, on a key that has a row. On the ``t`` tier, a key
+    with ``adaptive_nuisance`` takes :data:`ADAPTIVE_IN_SAMPLE_REASON` in sample with a learner
+    outside the Donsker classes, and :data:`ADAPTIVE_UNMEASURED_REASON` otherwise: below 40
+    clusters the label covers no adaptive learner (X54 part (h)). Off it, an in-sample key with
+    ``in_sample_adaptive`` takes :data:`IN_SAMPLE_ADAPTIVE_REASON` (X129, B2): no Donsker
+    argument covers its remainder. An in-sample learned-rule key reads its learners itself
+    (condition C5a), so B2 adds nothing there. The sentence makes the estimate experimental;
+    its interval stays shown.
 
     Parameters
     ----------
@@ -2416,19 +2639,17 @@ def adaptive_nuisance_shortfall(classification: Classification, kind: Kind) -> s
     str or None
         The sentence, or ``None`` when no shortfall applies.
     """
-    from ._support_rows import ADAPTIVE_LEARNER_CELLS
-
     row = classification.row
     key = classification.key
-    if row is None or kind == "point" or ADAPTIVE_NUISANCE not in key.qualifiers:
+    if row is None or kind == "point":
         return None
-    if key.dependence != "t":
-        return None
-    if "in_sample" in key.splitting:
-        return ADAPTIVE_IN_SAMPLE_REASON.format(row=row.id)
-    if row.id in ADAPTIVE_LEARNER_CELLS and ADAPTIVE_MEASURED in key.qualifiers:
-        return None
-    return ADAPTIVE_UNMEASURED_REASON.format(row=row.id)
+    if key.dependence == "t" and ADAPTIVE_NUISANCE in key.qualifiers:
+        if "in_sample" in key.splitting and IN_SAMPLE_ADAPTIVE in key.qualifiers:
+            return ADAPTIVE_IN_SAMPLE_REASON.format(row=row.id)
+        return ADAPTIVE_UNMEASURED_REASON.format(row=row.id)
+    if IN_SAMPLE_ADAPTIVE in key.qualifiers and "outcome_learner_family" not in dict(key.options):
+        return IN_SAMPLE_ADAPTIVE_REASON.format(row=row.id)
+    return None
 
 
 def classify(

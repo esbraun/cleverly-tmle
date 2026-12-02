@@ -42,6 +42,7 @@ from cleverly import (
     PointTreatment,
     RegimeContrast,
     RegimeMean,
+    ReplicateDesign,
     SplitPlan,
     TimeToEvent,
     assessment,
@@ -946,6 +947,50 @@ def fit_tmle_known_sample_weights() -> Any:
     )
 
 
+def fit_tmle_two_phase() -> Any:
+    """An augmented two-phase TMLE on an outcome-dependent subsample (X7 part A)."""
+    from tests.unit import _two_phase_support as two_phase_law
+
+    return (
+        TMLE(
+            **linear_in_sample(
+                outcome_learner=LogisticRegression(max_iter=1000),
+                # Explicit single-fit design learners, as for the outcome and treatment, so
+                # the refit plan prices one candidate per fit.
+                sampling_learner=LogisticRegression(max_iter=1000),
+                phase_one_learner=LinearRegression(),
+            )
+        )
+        .fit(
+            two_phase_law.cohort(600, 5),
+            outcome="Y",
+            treatment="A",
+            covariates=["W1", "W2"],
+            phase_two="C",
+            phase_one=["W1", "Y"],
+        )
+        .single()
+    )
+
+
+def fit_tmle_case_control() -> Any:
+    """A design I case-control TMLE with a known prevalence (X7 part B)."""
+    from cleverly import CaseControl
+    from tests.unit import _two_phase_support as two_phase_law
+
+    return (
+        TMLE(**linear_in_sample(outcome_learner=LogisticRegression(max_iter=1000)))
+        .fit(
+            two_phase_law.case_control_sample(200, 300, 2),
+            outcome="Y",
+            treatment="A",
+            covariates=["W1", "W2"],
+            case_control=CaseControl(prevalence=two_phase_law.prevalence()),
+        )
+        .single()
+    )
+
+
 def fit_known_score() -> Any:
     """A TMLE fit with a declared mechanism and the known-score ATT and ATC (X35).
 
@@ -1182,6 +1227,113 @@ def fit_drtmle(evaluation: Any = None) -> Any:
 def fit_drtmle_companion() -> Any:
     """:func:`fit_drtmle` with the frame of :func:`drtmle_companion_frame` as its companion."""
     return fit_drtmle(drtmle_companion_frame())
+
+
+def _replicate_frame(
+    frame: Any, kind: str, *, strata: str | None = None, n_strata: int = 16
+) -> tuple[Any, ReplicateDesign]:
+    """``frame`` with survey weights ``wt`` and replicate columns over ``2 n_strata`` PSUs (X2).
+
+    Rows are dealt to the PSUs in turn, two PSUs per design stratum ``st``.  ``"BRR"`` and
+    ``"Fay"`` (rho 0.5) read columns 2 to ``n_strata + 1`` of a Hadamard matrix, and ``"JKn"``
+    deletes each PSU once.  Sixteen strata give 16 degrees of freedom, at or above the
+    refit route's floor.
+    """
+    from scipy.linalg import hadamard
+
+    frame = frame.copy()
+    n = len(frame)
+    psu = np.arange(n) % (2 * n_strata)
+    stratum = psu // 2
+    weights = np.random.default_rng(0).uniform(1.0, 2.0, n)
+    frame["wt"] = weights
+    frame["st"] = stratum
+    if kind == "JKn":
+        multipliers = np.column_stack(
+            [
+                np.where(psu == g, 0.0, np.where(stratum == g // 2, 2.0, 1.0))
+                for g in range(2 * n_strata)
+            ]
+        )
+    else:
+        size = 1
+        while size < n_strata + 1:
+            size *= 2
+        signs = hadamard(size)[:, 1 : n_strata + 1][:, stratum].T > 0
+        low = 0.5 if kind == "Fay" else 0.0
+        multipliers = np.where((psu % 2 == 0)[:, None] == signs, 2.0 - low, low)
+    names = tuple(f"rep{r}" for r in range(multipliers.shape[1]))
+    for name, column in zip(names, multipliers.T, strict=True):
+        frame[name] = weights * column
+    design = ReplicateDesign(
+        columns=names, type=kind, rho=0.5 if kind == "Fay" else None, strata=strata
+    )
+    return frame, design
+
+
+def _replicate_fit(
+    estimator: Any, frame: Any, kind: str, *, strata: str | None = None, **columns: Any
+) -> Any:
+    """``estimator`` fitted on ``frame`` under a replicate design of ``kind`` (X2)."""
+    frame, design = _replicate_frame(frame, kind, strata=strata)
+    columns.setdefault("covariates", [c for c in ("W1", "W2", "W3", "W4") if c in frame])
+    data = CausalData.from_frame(
+        frame, outcome="Y", treatment="A", weights="wt", replicates=design, **columns
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return estimator.fit(data).single()
+
+
+def fit_replicate_brr(**settings: Any) -> Any:
+    """An in-sample ATE fit under 16 BRR half-samples (X2), linearized unless ``settings`` say."""
+    return _replicate_fit(
+        TMLE(**linear_in_sample(estimands=("ate",), **settings)), _linear_frame(), "BRR"
+    )
+
+
+def fit_replicate_brr_refit() -> Any:
+    """:func:`fit_replicate_brr` with the replicate refit, one refit per half-sample."""
+    return fit_replicate_brr(replicate_variance="refit")
+
+
+def fit_replicate_fay_crossfit() -> Any:
+    """A two-fold cross-fitted ATE fit under Fay's BRR, its groups read from the pattern."""
+    estimator = TMLE(**linear_in_sample(cross_fit=True, n_folds=2, estimands=("ate",)))
+    return _replicate_fit(estimator, make_binary_outcome(n=400, seed=17)[0], "Fay", strata="st")
+
+
+def fit_replicate_jkn_missing() -> Any:
+    """A missing-outcome fit under the stratified jackknife (JKn) with its design strata."""
+    return _replicate_fit(
+        TMLE(**linear_in_sample(missingness_learner=LogisticRegression(max_iter=1000))),
+        _missing_frame(),
+        "JKn",
+        strata="st",
+        delta="Delta",
+    )
+
+
+def fit_replicate_brr_repeats() -> Any:
+    """A BRR fit cross-fitted on two folds over two splits: the median rule carries the record."""
+    estimator = TMLE(**linear_in_sample(cross_fit=True, n_folds=2, repeats=2))
+    return _replicate_fit(estimator, make_binary_outcome(n=400, seed=17)[0], "BRR", strata="st")
+
+
+def fit_replicate_drtmle_known() -> Any:
+    """A DR-TMLE fit with a declared mechanism under BRR, which keeps its interval (X2, 2.5)."""
+    frame = known_mechanism.point_frame().drop(columns="wt").iloc[::6].reset_index(drop=True)
+    estimator = DRTMLE(**linear_drtmle(n_folds=3, estimands=("ate",)))
+    return _replicate_fit(
+        estimator,
+        frame,
+        # No design strata: PSU-balanced folds would cap the split at the two PSUs of a
+        # stratum, and the foldwise reduced regressions need three folds.
+        "BRR",
+        covariates=["W1", "W2"],
+        treatment_probabilities={0.0: "p0", 1.0: "p1"},
+        mechanism_law="target",
+    )
 
 
 def _missing_drtmle(frame: Any) -> Any:
@@ -1708,6 +1860,108 @@ def fit_dose_response() -> Any:
         ).fit(
             pd.DataFrame({"Y": y, "A": dose, "W": w}), outcome="Y", treatment="A", covariates=["W"]
         )
+
+
+def _mediation_frame(*, arms: int = 2, confounder: bool = True, continuous: bool = False) -> Any:
+    """A 400-row mediation draw: W, A, a binary Z, a binary and a continuous mediator, Y."""
+    rng = np.random.default_rng(0)
+    n = 400
+    w = rng.normal(size=n)
+    a = rng.binomial(1, expit(0.3 * w)) if arms == 2 else rng.integers(0, arms, size=n)
+    z = rng.binomial(1, expit(-0.2 + 0.6 * a + 0.3 * w)) if confounder else np.zeros(n)
+    m1 = rng.binomial(1, expit(-0.3 + 0.7 * a + 0.6 * z - 0.4 * w))
+    m2 = rng.normal(0.4 * a + 0.5 * z + 0.3 * m1 + 0.2 * w)
+    eta = -0.5 + 0.4 * a + 0.5 * z + 0.5 * m1 + 0.3 * m2 + 0.3 * w
+    y = np.clip(rng.normal(eta, 0.5), -3.0, 3.0) if continuous else rng.binomial(1, expit(eta))
+    frame = pd.DataFrame({"Y": y, "A": a, "M1": m1, "M2": m2, "W": w})
+    if confounder:
+        frame["Z"] = z
+    return frame
+
+
+def _mediation_learners() -> dict[str, Any]:
+    return {
+        "outcome_learner": LogisticRegression(max_iter=1000),
+        "treatment_learner": LogisticRegression(max_iter=1000),
+        "intermediate_learner": LogisticRegression(max_iter=1000),
+        "pseudo_learner": LinearRegression(),
+    }
+
+
+def fit_mediation_interventional() -> Any:
+    """Interventional mediation effects with a binary confounder, through ``CausalStudy``."""
+    from cleverly import CausalStudy, InterventionalMediation, MediatedTreatment
+
+    study = CausalStudy(
+        _mediation_frame(),
+        design=MediatedTreatment(
+            outcome="Y",
+            treatment="A",
+            mediators=("M1", "M2"),
+            adjustment=("W",),
+            intermediate_confounder="Z",
+        ),
+    )
+    return study.identify(InterventionalMediation()).estimate(
+        **_mediation_learners(), n_folds=2, random_state=0
+    )
+
+
+def fit_mediation_natural() -> Any:
+    """Natural mediation effects on the ratio scale, no confounder, fitted by the engine."""
+    from cleverly.data.mediation_data import MediationData
+    from cleverly.estimators import MediationTMLE
+
+    data = MediationData.from_design(
+        _mediation_frame(confounder=False),
+        outcome="Y",
+        treatment="A",
+        covariates=["W"],
+        mediators=["M1", "M2"],
+        confounder=None,
+    )
+    return MediationTMLE(
+        functional="natural", scale="ratio", n_folds=2, random_state=0, **_mediation_learners()
+    ).fit(data)
+
+
+def fit_mediation_three_arm() -> Any:
+    """Interventional effects of arm 2 against arm 0 of a three-arm treatment."""
+    from cleverly import CausalStudy, InterventionalMediation, MediatedTreatment
+
+    study = CausalStudy(
+        _mediation_frame(arms=3),
+        design=MediatedTreatment(
+            outcome="Y",
+            treatment="A",
+            mediators=("M1", "M2"),
+            adjustment=("W",),
+            intermediate_confounder="Z",
+        ),
+    )
+    return study.identify(InterventionalMediation(treated=2, control=0)).estimate(
+        **_mediation_learners(), n_folds=2, random_state=0
+    )
+
+
+def fit_mediation_continuous_outcome() -> Any:
+    """Interventional effects of a bounded continuous outcome, declared by ``q_bounds``."""
+    from cleverly import CausalStudy, InterventionalMediation, MediatedTreatment
+
+    study = CausalStudy(
+        _mediation_frame(continuous=True),
+        design=MediatedTreatment(
+            outcome="Y",
+            treatment="A",
+            mediators=("M1", "M2"),
+            adjustment=("W",),
+            intermediate_confounder="Z",
+        ),
+    )
+    learners = {**_mediation_learners(), "outcome_learner": LinearRegression()}
+    return study.identify(InterventionalMediation()).estimate(
+        **learners, n_folds=2, random_state=0, q_bounds=(-3.0, 3.0)
+    )
 
 
 def fit_dose_response_study() -> Any:
@@ -2675,6 +2929,18 @@ def fit_learned_regimen() -> Any:
     return learned_regimen.fit()
 
 
+def fit_learned_regimen_three_node() -> Any:
+    """A learned regimen at three nodes, ``LTMLE(LearnedRegimen())`` (family learned, X11 (b2)).
+
+    The panel and settings of :mod:`tests.unit.test_longitudinal_learned_regimen_k`. Every
+    surface answers as the two-node kind does: the truncation and refutation rows refuse with
+    the F27 record.
+    """
+    from tests.unit import test_longitudinal_learned_regimen_k as learned_regimen_k
+
+    return learned_regimen_k.fit()
+
+
 #: The treated nodes of each regimen of :func:`fit_longitudinal_msm`.
 _DURATION = {"always": 2.0, "never": 0.0}
 
@@ -3365,6 +3631,21 @@ _MTP_ROWS: dict[str, tuple[str, ...]] = {
 KINDS: dict[str, Kind] = {
     "ordinary": _kind(fit_ordinary, "marginal_bounds", *_ARM),
     "tmle_known_sample_weights": _kind(fit_tmle_known_sample_weights, *_LIVE, *_BOUND),
+    # X2: replicate-weight designs. Each reads the replicate variance where a row reads one.
+    "replicate_brr": _kind(fit_replicate_brr, "marginal_bounds", *_ARM),
+    "replicate_brr_refit": _kind(fit_replicate_brr_refit, *_READ, "refute", "evalue"),
+    "replicate_fay_crossfit": _kind(fit_replicate_fay_crossfit, "marginal_bounds", *_ARM),
+    "replicate_jkn_missing": _kind(
+        fit_replicate_jkn_missing, "marginal_bounds", *_LIVE, *_TILT, *_BOUND
+    ),
+    "replicate_brr_repeats": _kind(fit_replicate_brr_repeats, *_READ),
+    "replicate_drtmle_known": _kind(
+        fit_replicate_drtmle_known, "marginal_bounds", *_LIVE, "corrections"
+    ),
+    # The sampling designs (X7) answer the rows that read their curves; the omitted-variable
+    # and marginal bounds refuse with the X7 bound refusal.
+    "tmle_two_phase": _kind(fit_tmle_two_phase, *_LIVE, "evalue"),
+    "tmle_case_control": _kind(fit_tmle_case_control, *_LIVE, "evalue"),
     # AdaptiveIPTW fits no outcome regression: the bound and tilt rows refuse it by name, and
     # the rows that read the treatment mechanism run. Refute refits the estimator on every
     # kind (X82 part I). The truncation curve retargets, refitting the reduced regressions at
@@ -3769,6 +4050,7 @@ KINDS: dict[str, Kind] = {
     "eliminated": _kind(fit_eliminated, *_READ, *_POINT),
     "separable": _kind(fit_separable, *_READ, *_POINT),
     "learned_regimen": _kind(fit_learned_regimen, *_READ),
+    "learned_regimen_three_node": _kind(fit_learned_regimen_three_node, *_READ),
     # The stored estimator refits on the stored data (X101): refute answers through the first
     # reported estimate, an arm risk, so it runs the noise test. The E-value reads the risk
     # ratio of the pair of risks the sweep names. The simulated common cause replays event and
@@ -3899,7 +4181,7 @@ KINDS: dict[str, Kind] = {
     # The structural rows redirect to the fit-time record; refute reruns the estimator.
     "snmm": _kind(fit_snmm, "refute"),
     # Each node's working-model fit answers the read rows; the curve refits every node at a
-    # bound. Refutation and sensitivity are refused (X82 part L).
+    # bound. Refutation and sensitivity are refused (X82 part M).
     "blip_projection": _kind(
         fit_blip_projection,
         *_READ,
@@ -3916,6 +4198,11 @@ KINDS: dict[str, Kind] = {
     # No refutation or sensitivity analysis is implemented for a dose-response curve.
     "dose_response": _kind(fit_dose_response, *_READ),
     "dose_response_study": _kind(fit_dose_response_study, *_READ),
+    # No refutation, truncation curve or sensitivity analysis is built for mediation (X5).
+    "mediation_interventional": _kind(fit_mediation_interventional, *_READ),
+    "mediation_natural": _kind(fit_mediation_natural, *_READ),
+    "mediation_three_arm": _kind(fit_mediation_three_arm, *_READ),
+    "mediation_continuous_outcome": _kind(fit_mediation_continuous_outcome, *_READ),
     # Exposure ranking: each row runs on every candidate's own fit, so a run answers the
     # rows its candidates' point fits answer.
     "exposure_ranking": _kind(fit_exposure_ranking, "marginal_bounds", *_ARM),
@@ -4041,7 +4328,12 @@ def sweep_arguments(
     refusal: the rows and the calls resolve the axis alone. ``kind_arguments`` is the
     kind's own (:attr:`Kind.arguments`), laid over these.
     """
-    arguments: dict[str, dict[str, Any]] = {"refute": {"n_replicates": 1}}
+    # The learner checks run in their cheapest form, the calibration check, which reads the
+    # fit and refits nothing, so the sweep's group stays within its CI budget (X130 test 18).
+    arguments: dict[str, dict[str, Any]] = {
+        "refute": {"n_replicates": 1},
+        "learners": {"checks": ("calibration",)},
+    }
     curve = result.diagnostics.capability("truncation_curve")
     if curve.result_family in ("point", "exposure_ranking") and curve.execution == "refit":
         arguments["truncation_curve"] = {"bounds": (0.05,)}
@@ -4304,10 +4596,13 @@ MUTATIONS: dict[str, Mutation] = {
                 "learned_rule_known",
                 "learned_rule_contrast_study",
                 "learned_rule_natural_course",
+                # The refit replicate rule (F28) came after RM23 too.
+                "replicate_brr_refit",
                 *OPTIMAL_RULE_KINDS,
             )
         ),
-        _RAISED.format("missingness") + "missingness_tilt ",
+        _RAISED.format("missingness")
+        + "(missingness_tilt |this fit reports the refitted replicate variance)",
     ),
     "M2": Mutation(
         "the truncation row ignores the predicate",
@@ -4326,13 +4621,16 @@ MUTATIONS: dict[str, Mutation] = {
                 # Over several splits the curve would read the rules of one split (X11).
                 "learned_rule+repeats",
                 "optimal_rule+repeats",
+                # A refit replicate fit has no linearized limit to retarget the curve on (F28).
+                "replicate_brr_refit",
             }
         ),
         "("
         + _RAISED.format("truncation_curve")
         + r"(the propensity g is \*inside\* the estimand|"
         + r"the truncation curve re-targets the fitted nuisances"
-        + "|this fit's policies divide by a density ratio that no g\\(W\\) bound reaches)"
+        + "|this fit's policies divide by a density ratio that no g\\(W\\) bound reaches"
+        + "|this fit reports the refitted replicate variance)"
         + "|truncation_curve declined: .*which reads the rules of its one split)",
     ),
     "M3": Mutation(

@@ -377,11 +377,14 @@ estimator.
 `cleverly.validation.refute` runs the placebo, `random_common_cause`, `subset`,
 `bootstrap_stability`, and `negative_control_outcome` tests. The placebo and the negative control
 read every blip coefficient and every regimen contrast against 0. The [refutation operations](validation-methods.md#refutation-operations) page gives
-each draw, reference, and witness. The cell SN1 of the
+each draw, reference, and witness.
+
+The cell SN1 of the
 [longitudinal refutation study](method-evidence/refuter-calibration-longitudinal.md) calibrates
-the placebo, subset and negative-control rules on the regimen contrast. Its scope is
-intercept-only blips with GLM nuisances, five folds, two nodes, and $n \ge 1000$. Outside that
-scope, every test prints its numbers with `passed=None`.
+the placebo and negative-control rules on the regimen contrast; its subset row was withdrawn. Its scope is
+intercept-only blips, five folds, two nodes, no censoring, and $n \ge 1000$. The cell ran GLM
+nuisances; another learner is covered under the product-rate condition, which no cell measured.
+Outside that scope, every test prints its numbers with `passed=None`.
 
 The interval of this estimator has no linear-remainder exposure. Every nuisance regresses an
 observed variable on $H_t$, and the remainder $R_t$ of [the estimating

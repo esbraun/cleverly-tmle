@@ -73,6 +73,9 @@ HEAVY: dict[str, int] = {
     "[few-cluster-floor-tmle]": 5827,
     "tests/unit/test_interval_audit.py::test_each_screen_row_recomputes_from_the_committed_rows"
     "[few-cluster-arm-means-cross-fitted-ltmle]": 1699,
+    # The arm-mean study's property rows, read whole to recompute each screen row.
+    "tests/unit/test_interval_audit.py::test_each_screen_row_recomputes_from_the_committed_rows"
+    "[few-cluster-arm-means]": 6075,
     "tests/unit/test_few_cluster_adaptive_design.py::test_the_l2_truth_agrees_across_resolutions": (
         4871
     ),
@@ -88,11 +91,26 @@ HEAVY: dict[str, int] = {
     "test_the_replication_file_satisfies_the_shared_contract[few-cluster-floor-tmle]": 2427,
     "tests/unit/test_method_evidence.py::TestArtifacts::"
     "test_the_row_files_are_parquet_and_the_writer_reproduces_them[few-cluster-floor-tmle]": 2370,
+    "tests/unit/test_method_evidence.py::TestPublishedVerdicts::"
+    "test_paper_property_verdicts_are_recomputed_from_the_replication_rows"
+    "[few-cluster-floor-tmle]": 2978,
+    # The arm-mean study's property rows, read whole by the artifact, verdict, gap and truth checks.
+    "tests/unit/test_method_evidence.py::TestArtifacts::"
+    "test_the_row_files_are_parquet_and_the_writer_reproduces_them[few-cluster-arm-means]": 2124,
+    "tests/unit/test_method_evidence.py::TestPublishedVerdicts::"
+    "test_paper_property_verdicts_are_recomputed_from_the_replication_rows"
+    "[few-cluster-arm-means]": 2424,
+    "tests/unit/test_method_evidence.py::TestPropertyFailures::"
+    "test_the_records_explain_every_gap_in_the_property_rows[few-cluster-arm-means]": 1923,
+    "tests/unit/test_method_evidence.py::TestPropertyTruthsAreTheDeclaredLawsOwn::"
+    "test_each_committed_truth_is_the_declared_laws_integral[few-cluster-arm-means]": 1558,
     # The 3.2 million property rows of the study, read whole to recompute its verdicts; 1,408
     # MiB on a 4-core cloud machine, 1,551 on the CI runner.
     "tests/unit/test_method_evidence.py::TestPublishedVerdicts::"
     "test_paper_property_verdicts_are_recomputed_from_the_replication_rows"
     "[few-cluster-arm-means-cross-fitted-ltmle]": 1551,
+    # The S1 design test's exact quadrature readings of both families.
+    "tests/unit/test_two_phase_tmle_design.py::test_the_exact_readings": 1717,
     "tests/unit/test_mtp_pricing_design.py::test_the_derived_controls_expected_ratio[dose_quantile]": (
         1561
     ),

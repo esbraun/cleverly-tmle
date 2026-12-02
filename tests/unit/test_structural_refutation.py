@@ -214,6 +214,7 @@ def test_every_operation_runs_or_refuses_with_a_code(structural_result) -> None:
         "corrections",
         "truncation_curve",
         "refute",
+        "learners",
     }
     assert all(row.methods == ("snmm",) for row in rows)
     facades = (DiagnosticsFacade(structural_result), structural_result.sensitivity)
@@ -298,7 +299,7 @@ def test_the_sensitivity_rows_follow_the_matrix(structural_result) -> None:  # t
 
 def test_the_capability_table_declares_one_row_per_operation_for_structural() -> None:
     structural = [row for row in ASSESSMENT_CAPABILITIES if row.result_family == "structural"]
-    assert len(structural) == len({row.operation for row in structural}) == 6
+    assert len(structural) == len({row.operation for row in structural}) == 7
 
 
 def test_replayability_offers_the_rerun_only(structural_result) -> None:  # type: ignore[no-untyped-def]

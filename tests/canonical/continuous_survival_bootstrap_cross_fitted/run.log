@@ -1,0 +1,25 @@
+=== continuous-survival-bootstrap-cross-fitted declared run
+command: 'C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\.venv\Scripts\python.exe' 'C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\tests\canonical\continuous_survival_bootstrap_cross_fitted\regenerate.py' --output C:/Users/erics/x6boot/cf-out2 --jobs 16
+commit: 9a480a64801d178e32d070889691d39601238ebb; upstream 9a480a64801d178e32d070889691d39601238ebb
+clean tree: True
+cleverly 0.2.8 from C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\src\cleverly\__init__.py
+python 3.13.16; numpy 2.5.4; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 112, sha256 47851f89a1f3a194e94f6d72b7785d0ed8eeab0198ecb9cf9ec82944e5d16976
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 16
+started: 2026-11-28T18:54:06+00:00
+finished: 2026-12-01T07:48:03+00:00
+wall seconds: 219236.5
+exit code: 0
+sha256 calibration.csv: fd7c049505002cec9c4944f49565edaead4572d2caba71d4160d5cabd3a11a07
+sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
+sha256 failure-accounting.csv: e8fc021d1d375f598b798959d91d4063f6d0196fa4ee249c6e4b4f1c25eaee3c
+sha256 failures.csv: 65eee408620f7c8a026375cb27535da971bf7eba31ebed1133b13d9e081f1d5e
+sha256 manifest.json: ba2d833ba64e264eda5b5bee6c9e76f1b1ceadcc5059b0e77c72263e00259199
+sha256 performance-tests.csv: 249a4350b7f3bc8d8ff3062c0830a32c1f21fc2e1c7f49d1f5befdd2fe285d36
+sha256 properties.csv: f9941c012c9d4382c92fe56bb4f353058b90d77dd321c10ee9db895b180b293a
+sha256 property-replicates.parquet: dd8a47681fd2920201f8b0d2016db74dbd4c45f019231350e31532ea17bde3d8
+sha256 replicates.parquet: 4ae74d21f160bb1c2dca9aa59e9bd269a9076b29722eee80b7972ae1e5577bee
+sha256 summary.csv: a1d9fec19ed782b220d837bd99afe890fdc293ebd941638e81aad37ea41dbbba
+sha256 targeting-readings.csv: 588299b7186ae6387bce0aebce3426b4105e8ab6ea2a1c8f744a25997a27a74b
+

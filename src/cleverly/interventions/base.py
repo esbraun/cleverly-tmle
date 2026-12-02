@@ -341,8 +341,13 @@ class Rule:
         It runs :func:`refuse_regime_densities` before it calls ``rule``, because a
         modified rule can reach it directly with a declaration this version refuses.
         """
+        from ..learners._keeping import inside_learner
+
         refuse_regime_densities((self,))
-        assigned = _as_array(self.rule(_covariate_frame(data)))
+        # A rule's own fits are part of the intervention: they keep nothing.
+        with inside_learner():
+            returned = self.rule(_covariate_frame(data))
+        assigned = _as_array(returned)
         if assigned.shape[0] != data.n or assigned.ndim > 1:
             raise DataError(
                 f"rule {self.name!r} returned {assigned.shape} assignments for {data.n} "
@@ -852,9 +857,9 @@ _ESTIMATED_RULE = Refusal(
         "sample, and declare rule_kind='known'. For a point treatment, LearnedRuleValue "
         "estimates the average value of rules learned inside each training fold, or with "
         "cross_fit=False the value of one rule learned on every row "
-        "(docs/technical-reference/point-treatment-tmle.md, Learned rules). For two "
-        "longitudinal nodes, LTMLE(regimens=LearnedRegimen()) estimates the value of the rule "
-        "pairs learned inside each training fold "
+        "(docs/technical-reference/point-treatment-tmle.md, Learned rules). For two or "
+        "more longitudinal nodes, LTMLE(regimens=LearnedRegimen()) estimates the value of the "
+        "rules learned inside each training fold "
         "(docs/technical-reference/longitudinal-tmle.md, Learned regimens)."
     ),
     roadmap="X11",

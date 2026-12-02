@@ -105,8 +105,10 @@ def test_the_committed_learners_are_the_study_estimators() -> None:
         "censoring=[" + ", ".join(repr(m) for m in estimator.censoring_library) + "]",
         "treatment=default",
     ) == LEARNERS
+    # The learners are a record, not an axis (X129 PR 4): the rows exclude only an in-sample
+    # fit with a library outside the Donsker classes.
     for row in _rows():
-        assert row.scope.learners == frozenset(LEARNERS)
+        assert not row.scope.in_sample_adaptive
 
 
 def test_the_study_registers_one_placebo_and_one_subset_row() -> None:
@@ -179,7 +181,7 @@ def test_the_scalar_axes_match_the_size_cells(instrument: str) -> None:
         ("event_share_range", (0.40, 0.7946)),
         ("event_share_range", (0.4336, 0.85)),
         ("event_share_range", None),
-        ("learners", frozenset({*LEARNERS, "hazard=[CoxHazard('main')]"})),
+        ("in_sample_adaptive", True),
     ],
 )
 def test_a_wider_row_fails_containment(axis: str, widened: Any) -> None:
@@ -200,7 +202,8 @@ def test_the_recorded_configuration_is_licensed_and_its_neighbours_are_not(
 ) -> None:
     # The size cell's own configuration resolves to the row. Each changed axis leaves it
     # descriptive: the influence-curve variance (design review M2), one cause, an event share
-    # outside the measured range, too few events, and a reduced hazard or censoring library.
+    # outside the measured range, too few events, and an in-sample library outside the Donsker
+    # classes.
     recorded = CELLS.loc[(CELLS["cell"] == "c1_t1.12") & (CELLS["law"] == "size")].iloc[0]
     # The cell records its smallest trial share, the edge of the covered range.
     fit = _configuration(recorded)
@@ -212,11 +215,7 @@ def test_the_recorded_configuration_is_licensed_and_its_neighbours_are_not(
         "causes": replace(fit, causes=1),
         "share": replace(fit, event_share=0.30),
         "events": replace(fit, min_event_count=16),
-        # A subset of a default library is a different fit (implementation review 1).
-        "hazard library": replace(fit, learners=("hazard=[CoxHazard('main')]", *fit.learners[1:])),
-        "censoring library": replace(
-            fit, learners=(fit.learners[0], "censoring=[CoxHazard('main')]", fit.learners[2])
-        ),
+        "in-sample adaptive library": replace(fit, in_sample_adaptive=True),
     }
     for name, other in outside.items():
         assert not resolve(instrument, rule, other).licensed, name
@@ -263,15 +262,18 @@ def test_the_configuration_reads_the_fits_variance_rule(variance: str) -> None:
     assert continuous_survival_configuration(result, name).variance == variance
 
 
-def test_a_fit_with_a_reduced_library_is_not_licensed() -> None:
-    # The fit's own reader names a one-member library whole, so the scope, which names the
-    # three-member defaults, leaves it descriptive. Before the libraries were named whole,
-    # CoxHazard('main') was a member of the default and this fit's learners were covered.
+def test_a_fit_with_a_reduced_library_is_licensed() -> None:
+    # X129 PR 4: the libraries are a record, not an axis. A one-member Cox library is in the
+    # Donsker classes, so the in-sample fit reads the row like the study's three-member one.
     result = _small("switched")
     name = next(name for name in result if name.startswith("ate_regimen"))
-    reduced = continuous_survival_configuration(result, name).learners
-    assert reduced[:2] == ("hazard=[CoxHazard('main')]", "censoring=[CoxHazard('main')]")
+    configuration = continuous_survival_configuration(result, name)
+    assert configuration.learners[:2] == (
+        "hazard=[CoxHazard('main')]",
+        "censoring=[CoxHazard('main')]",
+    )
+    assert not configuration.in_sample_adaptive
     recorded = CELLS.loc[(CELLS["cell"] == "c1_t1.12") & (CELLS["law"] == "size")].iloc[0]
     fit = _configuration(recorded)
     assert resolve("subset", "rho", fit).licensed
-    assert not resolve("subset", "rho", replace(fit, learners=reduced)).licensed
+    assert resolve("subset", "rho", replace(fit, learners=configuration.learners)).licensed

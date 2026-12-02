@@ -847,6 +847,10 @@ _SAFE = {
     ("sensitivity/simulated_confounding.py", "SeedSequence([root_seed"): "list seed",
     ("sensitivity/simulated_confounding.py", "default_rng(latent_seed)"): "spawned int",
     ("learners/crossfit.py", "RandomState(seed)"): "seed validated as an integer",
+    ("learners/crossfit.py", "RandomState(int(seed))"): (
+        "psu_balanced_folds takes an int seed; its caller TMLE._folds resolves None through "
+        "_fresh_seed, which marks the fresh entropy"
+    ),
     (
         "learners/torch/_core.py",
         "SeedSequence(seed).generate_state",
@@ -870,6 +874,12 @@ _SAFE = {
         "constant: the noise frame's columns only, for counting"
     ),
     ("validation/refute.py", "default_rng(seed)"): "child seed from the resolved root",
+    ("validation/_learner_assessment.py", "default_rng(seed)"): (
+        "resolve_assessment_seed's root or its child ints"
+    ),
+    ("learners/_training_share.py", "default_rng(int(self.seed))"): (
+        "the share draw's int seed, set by the drift check"
+    ),
     ("validation/refute.py", "np.random.default_rng(seed), observed"): "child seed",
     ("longitudinal/structural.py", "SeedSequence([int(random_state)"): "list seed",
     ("longitudinal/frequency.py", "default_rng(0)"): "constant",
@@ -992,6 +1002,7 @@ _DIRECT_FITS = {
     "estimators/tmle.py": (1, "fit time"),
     "interventions/fitted.py": (1, "fit time: the user's fit, one call per outer fold"),
     "interventions/tuning.py": (2, "fit time"),
+    "learners/library.py": (2, "inside a library learner's own fit: its inner model"),
     "learners/screeners.py": (1, "fit time and refit rows, the screen inside a nuisance fit"),
     "learners/super_learner.py": (1, "inside fit_learner's own learner"),
     "longitudinal/blip.py": (3, "fit time, each node's inner fit and the refit truncation curve"),
@@ -1003,7 +1014,7 @@ _DIRECT_FITS = {
     "sensitivity/_simulated_confounding_longitudinal.py": (1, "simulated_confounding, a refit"),
     "sensitivity/_simulated_confounding_survival.py": (2, "simulated_confounding, a refit"),
     "sensitivity/simulated_confounding.py": (3, "simulated_confounding, a refit"),
-    "study.py": (6, "fit time"),
+    "study.py": (7, "fit time, including the mediation fit"),
     "survival/cox.py": (2, "fit time and the refit truncation curve"),
     "survival/engine.py": (3, "fit time and the refit truncation curve"),
     "survival/_longitudinal_nuisance.py": (6, "fit time; the engine refuses every refit"),

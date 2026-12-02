@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, fields, replace
+from types import MappingProxyType
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -37,6 +38,8 @@ from .data.known_mechanism import (
     divides_by_declaration,
     probability_columns,
 )
+from .data.mediation_data import MediationData
+from .data.replicates import ReplicateDesign
 from .data.treatment_covariates import (
     check_treatment_covariates,
     known_and_restricted,
@@ -61,6 +64,8 @@ from .estimators import (
     AdaptiveIPTW,
     DoseResponseResult,
     DoseResponseTMLE,
+    MediationResult,
+    MediationTMLE,
     TMLEResult,
 )
 from .estimators import iptw as iptw_estimator
@@ -83,6 +88,7 @@ from .inference.multiplier import (
     median_bands,
     simultaneous_bands,
 )
+from .inference.replicate import INTERIM_LONGITUDINAL_REFUSAL
 from .interventions import Incremental, IPSISet, Policy, PolicySet, RegimeSet, Stochastic
 from .interventions.base import (
     InterventionKind,
@@ -156,6 +162,7 @@ from .methods import (
     SDRMethod,
     TMLEMethod,
     dose_response_estimator_kwargs,
+    mediation_estimator_kwargs,
 )
 from .msm import (
     MSM,
@@ -171,8 +178,11 @@ from .survival.data import ContinuousSurvivalData, continuous_kwargs, static_arm
 from .targets import TARGETS
 from .targets.base import (
     INTERMEDIATE_MECHANISM,
+    MEDIATED_INTERMEDIATE_MECHANISM,
+    MEDIATED_TREATMENT_MECHANISM,
     MISSINGNESS_MECHANISM,
     OUTCOME_REGRESSION,
+    PSEUDO_REGRESSION,
     TREATMENT_MECHANISM,
     TREATMENT_OBSERVATION_MECHANISM,
     TRIAL_MEMBERSHIP_MECHANISM,
@@ -222,14 +232,17 @@ __all__ = [
     "IdentifiedEffect",
     "IncrementalEffect",
     "IncrementalMean",
+    "InterventionalMediation",
     "LearnedRuleContrast",
     "LearnedRuleValue",
     "LongPanel",
     "LongitudinalTreatment",
     "MSMProjection",
+    "MediatedTreatment",
     "ModifiedTreatmentPolicy",
     "ModifiedTreatmentPolicyEffect",
     "NaturalCourseMean",
+    "NaturalMediation",
     "OddsRatio",
     "OptimalRuleContrast",
     "OptimalRuleValue",
@@ -301,6 +314,10 @@ class CausalResult(Protocol):
         Saved diagnostic and sensitivity artifacts.
     assessment_family : str
         Result-owned capability family declaration.
+    fitted_learners : FittedLearners or None
+        The reported fit's fold learners under ``keep_learners=True``
+        (:mod:`cleverly.learners.kept`), else ``None``. A family that keeps none returns
+        ``None``.
     estimate : ParameterEstimate
         The sole parameter estimate. A concrete result raises ``ValueError`` here when it
         reports more than one parameter, so ``isinstance`` does not presence-check it.
@@ -325,6 +342,7 @@ class CausalResult(Protocol):
     provenance: Any
     assessment_cache: Mapping[str, Any]
     assessment_family: str
+    fitted_learners: Any
 
     if TYPE_CHECKING:  # pragma: no cover - kept out of the runtime presence check
 
@@ -559,7 +577,8 @@ class PointTreatment:
     weights_estimated : bool
         Whether the supplied weights were estimated from these data.
     cluster : str or None
-        Independent-cluster identifier used for variance estimation.
+        Independent-cluster identifier used for variance estimation. Beside ``replicates``,
+        the PSU or variance pseudo-PSU the replicate weights were built on.
     strata : sequence of str
         Baseline strata columns, each also an adjustment column.  They define
         stratum-specific parameters, such as ``ate[S=1]``, reported beside the marginal
@@ -618,6 +637,23 @@ class PointTreatment:
         The doses of a continuous treatment with a recorded point mass, as
         :meth:`cleverly.TMLE.fit` takes them.  A vector treatment maps each continuous
         component to its atoms.
+    replicates : ReplicateDesign or None
+        The survey's replicate weight columns, which carry its design.  The weight column
+        is the full-sample weight, and the variance comes from the replicate columns
+        applied to the influence curve.  ``cluster`` then names the PSU the replicates
+        were built on; without it the PSUs are read from the replicate pattern.
+    phase_two : str or None
+        The 0/1 phase-two indicator of a two-phase cohort, as :meth:`cleverly.TMLE.fit`
+        takes it.  The point TMLE then fits the augmented two-phase TMLE of
+        :mod:`cleverly.estimators.two_phase`.
+    phase_one : sequence of str
+        The columns recorded on every row of a two-phase cohort.
+    sampling_probability : str or None
+        The column of a two-phase design's known sampling probability.
+    certain : str or None
+        The 0/1 column of the rows a two-phase design samples with certainty.
+    case_control : CaseControl or None
+        A case-control sample with a known prevalence, :class:`~cleverly.CaseControl`.
 
     Attributes
     ----------
@@ -686,9 +722,20 @@ class PointTreatment:
     continuous_treatment: Sequence[str] = field(default_factory=tuple)
     treatment_support: Any = None
     dose_atoms: Sequence[float] | Mapping[str, Sequence[float]] = field(default_factory=tuple)
+    replicates: ReplicateDesign | None = None
+    phase_two: str | None = None
+    phase_one: Sequence[str] = field(default_factory=tuple)
+    sampling_probability: str | None = None
+    certain: str | None = None
+    case_control: Any = None
 
     def __post_init__(self) -> None:
         check_mechanism_law(self.mechanism_law)
+        object.__setattr__(
+            self,
+            "phase_one",
+            (self.phase_one,) if isinstance(self.phase_one, str) else tuple(self.phase_one),
+        )
         if self.mechanism_law is not None and self.treatment_probabilities is None:
             raise DataError(
                 "PointTreatment(mechanism_law=) says how treatment_probabilities= is read "
@@ -747,6 +794,34 @@ class PointTreatment:
             )
             if self.treatment_probabilities is not None:
                 raise known_and_restricted("treatment_adjustment")
+        self._check_sampling_design()
+
+    def _check_sampling_design(self) -> None:
+        """Refuse a malformed or unsupported two-phase or case-control declaration (X7)."""
+        from .estimators import two_phase
+
+        two_phase.check_design_declaration(
+            phase_two=self.phase_two,
+            phase_one=self.phase_one,
+            sampling_probability=self.sampling_probability,
+            certain=self.certain,
+            case_control=self.case_control,
+            cluster=self.cluster,
+            delta=self.missingness,
+            treatment_delta=self.treatment_missingness,
+            weights=self.weights,
+            mechanism_law=self.mechanism_law,
+            roles=(self.outcome, *self.treatment_columns, *self.adjustment),
+        )
+        if (self.phase_two is not None or self.case_control is not None) and (
+            self.strata or self.intermediate is not None
+        ):
+            raise CapabilityError.from_refusal(two_phase.OPTION_REFUSAL)
+
+    @property
+    def sampling_design(self) -> bool:
+        """Whether the design declares a two-phase or case-control sample."""
+        return self.phase_two is not None or self.case_control is not None
 
     @property
     def treatment_columns(self) -> tuple[str, ...]:
@@ -795,6 +870,12 @@ class PointTreatment:
                 )
             data = frame.with_columns(nw.lit(0.0).alias(RANDOMIZED_INTERCEPT)).to_native()
             covariates = (RANDOMIZED_INTERCEPT,)
+        if self.sampling_design:
+            return self._prepare_sampling_design(data, covariates)
+        return self._from_frame(data, covariates)
+
+    def _from_frame(self, data: Any, covariates: Sequence[str], cluster: Any = ...) -> CausalData:
+        """The ``CausalData`` of this design's roles, read from a frame."""
         vector = not isinstance(self.treatment, str)
         return CausalData.from_frame(
             data,
@@ -806,7 +887,7 @@ class PointTreatment:
             weights=self.weights,
             weights_type=self.weights_type,
             weights_estimated=self.weights_estimated,
-            id=self.cluster,
+            id=self.cluster if cluster is ... else cluster,
             strata=self.strata,
             family=self.outcome_family,
             treatment_kind=None if vector else self.treatment_kind,
@@ -817,7 +898,37 @@ class PointTreatment:
             ),
             mechanism_law=self.mechanism_law,
             treatment_covariates=self.treatment_adjustment,
+            replicates=self.replicates,
         ).with_dose_declarations(self.treatment_support, _declared_atoms(self.dose_atoms))
+
+    def _prepare_sampling_design(self, data: Any, covariates: Sequence[str]) -> CausalData:
+        """The cohort or case-control ``CausalData`` of a sampling design (X7)."""
+        from .estimators import two_phase
+
+        if self.case_control is not None:
+            return two_phase.prepare_case_control(
+                data,
+                design=self.case_control,
+                build=lambda frame, cluster: self._from_frame(frame, covariates, cluster),
+            )
+        assert self.phase_two is not None
+        return two_phase.prepare_two_phase(
+            data,
+            outcome=self.outcome,
+            treatment=self.treatment_columns,
+            roles=[
+                self.outcome,
+                *self.treatment_columns,
+                *covariates,
+                *([self.weights] if self.weights else []),
+            ],
+            weights=self.weights,
+            phase_two=self.phase_two,
+            phase_one=self.phase_one,
+            sampling_probability=self.sampling_probability,
+            certain=self.certain,
+            build=lambda frame: self._from_frame(frame, covariates),
+        )
 
     def _check_prepared(self, data: CausalData) -> None:
         """Reconcile an already-built container with the roles this design declares.
@@ -836,6 +947,23 @@ class PointTreatment:
                 "a point-treatment design reads every row as one population; declare "
                 "TrialWithExternalData to estimate the trial's effect with external data"
             )
+        record = data.two_phase
+        held_design = (
+            None if record is None else record.phase_two_name,
+            None if data.case_control is None else data.case_control.declaration,
+        )
+        if held_design != (self.phase_two, self.case_control):
+            raise DataError(
+                "the supplied CausalData declares the sampling design "
+                f"phase_two={held_design[0]!r}, case_control={held_design[1]!r}, but this "
+                f"design declares phase_two={self.phase_two!r}, "
+                f"case_control={self.case_control!r}; build the data from this design"
+            )
+        matched_set = (
+            None
+            if data.case_control is None or data.case_control.design != "matched"
+            else data.case_control.declaration.matched_set
+        )
         expected: tuple[tuple[str, Any, Any], ...] = (
             ("outcome", self.outcome, data.outcome_name),
             ("treatment", self.treatment_name, data.treatment_name),
@@ -855,7 +983,7 @@ class PointTreatment:
             ("missingness", self.missingness, data.delta_name),
             ("treatment_missingness", self.treatment_missingness, data.treatment_delta_name),
             ("intermediate", self.intermediate, data.intermediate_name),
-            ("cluster", self.cluster, data.cluster_name),
+            ("cluster", self.cluster if matched_set is None else matched_set, data.cluster_name),
             ("weights", self.weights, data.weights_name),
             ("strata", tuple(self.strata), tuple(data.strata_names)),
             ("treatment_kind", self.support, data.treatment_kind),
@@ -869,6 +997,15 @@ class PointTreatment:
             # disagreement here is as consequential as a mis-named column.
             ("weights_type", self.weights_type, data.weight_spec.kind),
             ("weights_estimated", self.weights_estimated, data.weight_spec.estimated),
+            (
+                "replicates",
+                None
+                if self.replicates is None
+                else (self.replicates.columns, self.replicates.type),
+                None
+                if data.replicates is None
+                else (data.replicates.columns, data.replicates.type),
+            ),
         )
         for role, declared, held in expected:
             if declared != held:
@@ -946,6 +1083,178 @@ TRIAL_BINARY_TREATMENT_REFUSAL = Refusal(
 )
 
 
+#: Why a mediation design refuses a missingness, weights, cluster or strata column (X5).
+_MEDIATION_ROLE_TEXT = (
+    "MediatedTreatment({role}=) is not implemented: the mediation targeting step of Díaz et "
+    "al. (2021) is fitted on complete, unweighted, independent rows, and no {what} enters "
+    "its clever covariates or its influence curve."
+)
+
+_MEDIATION_ROLES: Mapping[str, str] = MappingProxyType(
+    {
+        "missingness": "observation mechanism",
+        "weights": "sampling weight",
+        "cluster": "cluster structure",
+        "strata": "stratum",
+    }
+)
+
+
+@dataclass(frozen=True)
+class MediatedTreatment:
+    """Declare column roles for a point treatment whose effect runs through mediators.
+
+    The design of the interventional and natural mediation effects of Díaz, Hejazi, Rudolph
+    and van der Laan (2021): a discrete treatment ``A`` given once, baseline covariates
+    ``W``, mediators ``M`` and an optional binary mediator-outcome confounder ``Z`` that the
+    treatment affects.  It is separate from ``PointTreatment(intermediate=)``, which holds
+    one binary intermediate fixed for a controlled direct effect.
+
+    Parameters
+    ----------
+    outcome : str
+        Outcome column.  A continuous outcome is read on the range that
+        ``Targeting(q_bounds=)`` declares.
+    treatment : str
+        Discrete treatment column.
+    mediators : sequence of str
+        The mediator columns ``M``, at least one, of any type.
+    adjustment : sequence of str
+        Baseline adjustment columns ``W``.  Supply at least one unless ``randomized=True``.
+    intermediate_confounder : str or None
+        The binary mediator-outcome confounder ``Z`` that the treatment affects, or
+        ``None``.  With it only the interventional effects are identified.
+    randomized : bool
+        Whether the treatment was randomized and an empty adjustment set is intentional.
+    outcome_family : {"auto", "gaussian", "binomial"}
+        The outcome family.
+    missingness : None
+        Refused when set: not implemented (roadmap X5).
+    weights : None
+        Refused when set: not implemented (roadmap X5).
+    cluster : None
+        Refused when set: not implemented (roadmap X5).
+    strata : None
+        Refused when set: not implemented (roadmap X5).
+
+    See Also
+    --------
+    InterventionalMediation : The interventional direct and indirect effects.
+    NaturalMediation : The natural direct and indirect effects, without a confounder.
+    PointTreatment : The design of a controlled direct effect.
+
+    Examples
+    --------
+    >>> from cleverly import MediatedTreatment
+    >>> design = MediatedTreatment(
+    ...     outcome="Y", treatment="A", mediators=("M",), adjustment=("W",)
+    ... )
+    >>> design.mediators
+    ('M',)
+    """
+
+    outcome: str
+    treatment: str
+    mediators: Sequence[str]
+    adjustment: Sequence[str] = field(default_factory=tuple)
+    intermediate_confounder: str | None = None
+    randomized: bool = False
+    outcome_family: Family = "auto"
+    missingness: None = None
+    weights: None = None
+    cluster: None = None
+    strata: None = None
+
+    def __post_init__(self) -> None:
+        for role, what in _MEDIATION_ROLES.items():
+            if getattr(self, role) is not None:
+                raise CapabilityError(
+                    _MEDIATION_ROLE_TEXT.format(role=role, what=what),
+                    reason=RefusalReason.IMPLEMENTATION_GAP,
+                    alternative=f"Drop {role}=.",
+                    roadmap="X5",
+                )
+        if not isinstance(self.treatment, str):
+            raise DataError(
+                "MediatedTreatment(treatment=) takes one discrete treatment column",
+                reason=RefusalReason.INVALID_DECLARATION,
+            )
+        mediators = (self.mediators,) if isinstance(self.mediators, str) else self.mediators
+        object.__setattr__(self, "mediators", tuple(map(str, mediators)))
+        object.__setattr__(self, "adjustment", tuple(map(str, self.adjustment)))
+        if not self.mediators:
+            raise DataError(
+                "MediatedTreatment(mediators=) names at least one mediator column",
+                reason=RefusalReason.INVALID_DECLARATION,
+            )
+        roles = [self.outcome, self.treatment, *self.mediators, *self.adjustment]
+        if self.intermediate_confounder is not None:
+            roles.append(self.intermediate_confounder)
+        repeated = sorted({name for name in roles if roles.count(name) > 1})
+        if repeated:
+            raise DataError(
+                f"MediatedTreatment gives the columns {repeated} more than one role",
+                reason=RefusalReason.INVALID_DECLARATION,
+            )
+
+    @property
+    def treatment_name(self) -> str:
+        """The treatment column."""
+        return self.treatment
+
+    def prepare(self, data: Any) -> MediationData:
+        """Validate data and encode the declared column roles.
+
+        Parameters
+        ----------
+        data : dataframe or MediationData
+            Pandas or Polars data, or a container built for these roles.
+
+        Returns
+        -------
+        MediationData
+            The validated container.
+
+        Raises
+        ------
+        DataError
+            When a prepared container's roles differ from this design's, or the data refuse.
+        """
+        if isinstance(data, CausalData):
+            if not (
+                isinstance(data, MediationData)
+                and data.outcome_name == self.outcome
+                and data.treatment_name == self.treatment
+                and tuple(data.mediator_columns) == self.mediators
+                and data.confounder_name == self.intermediate_confounder
+            ):
+                raise DataError(
+                    "the supplied container was not built for this MediatedTreatment's "
+                    "roles; pass the dataframe instead",
+                    reason=RefusalReason.INVALID_DECLARATION,
+                )
+            return data
+        covariates = self.adjustment
+        if self.randomized and not covariates:
+            frame = as_frame(data)
+            if RANDOMIZED_INTERCEPT in frame.columns:
+                raise DataError(
+                    f"reserved internal column {RANDOMIZED_INTERCEPT!r} is already present; "
+                    "rename it"
+                )
+            data = frame.with_columns(nw.lit(0.0).alias(RANDOMIZED_INTERCEPT)).to_native()
+            covariates = (RANDOMIZED_INTERCEPT,)
+        return MediationData.from_design(
+            data,
+            outcome=self.outcome,
+            treatment=self.treatment,
+            covariates=covariates,
+            mediators=self.mediators,
+            confounder=self.intermediate_confounder,
+            family=self.outcome_family,
+        )
+
+
 def _trial_role_refusal(role: str, reason: str) -> Refusal:
     """The record of one ``TrialWithExternalData`` role the adaptive TMLE has no form for."""
     return Refusal(
@@ -1012,6 +1321,14 @@ TRIAL_ROLE_REFUSALS: Final[tuple[tuple[str, Refusal], ...]] = (
             "treatment_missingness",
             "reads the treatment of every row; a missing-treatment mechanism has no adaptive "
             "form here.",
+        ),
+    ),
+    (
+        "replicates",
+        _trial_role_refusal(
+            "replicates",
+            "treats the pooled rows as independent draws; its interval reads no survey "
+            "replicate weights, and no replicate form is derived here.",
         ),
     ),
     (
@@ -1085,6 +1402,8 @@ class TrialWithExternalData:
         trial-membership mechanisms, which a known trial probability does not fix. To use
         the probability, fit the trial rows alone with
         ``PointTreatment(treatment_probabilities=...)``.
+    replicates : ReplicateDesign or None, default=None
+        Refused when set: the adaptive TMLE treats the pooled rows as independent draws.
 
     Raises
     ------
@@ -1123,6 +1442,7 @@ class TrialWithExternalData:
     intermediate: str | None = field(default=None, kw_only=True)
     treatment_missingness: str | None = field(default=None, kw_only=True)
     treatment_probabilities: Any = field(default=None, kw_only=True)
+    replicates: ReplicateDesign | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         # Every refused role has a plain default; a default_factory would read MISSING here.
@@ -1437,6 +1757,9 @@ class LongitudinalTreatment:
         A statistical-model restriction of order ``k``.  Every nuisance model at node ``t``
         reads the baseline covariates and the last ``k + 1`` nodes only.  The estimand does
         not change.  ``None`` uses the full history.
+    replicates : ReplicateDesign or None
+        The survey's replicate weight columns.  Refused until the sequential estimators
+        read them (roadmap X2); :class:`PointTreatment` takes them now.
 
     See Also
     --------
@@ -1485,9 +1808,12 @@ class LongitudinalTreatment:
     markov_order: int | None = None
     dose_atoms: Mapping[str, Sequence[float]] | None = None
     eliminate: Sequence[str] = ()
+    replicates: ReplicateDesign | None = None
 
     def __post_init__(self) -> None:
         _check_node_law(self)
+        if self.replicates is not None:
+            raise CapabilityError.from_refusal(INTERIM_LONGITUDINAL_REFUSAL)
         object.__setattr__(self, "eliminate", tuple(str(cause) for cause in self.eliminate))
         check_markov_order(self.markov_order)
         continuous = self.continuous_treatment
@@ -1771,6 +2097,10 @@ class TimeToEvent:
         probabilities from them with the node's learner and counts the node as estimated.
         :meth:`cleverly.longitudinal.LTMLE.fit` states the condition its interval then
         needs.  It needs ``treatment_probabilities`` or ``censoring_probabilities``.
+    replicates : ReplicateDesign or None
+        The survey's replicate weight columns.  Refused until the binned survival
+        estimators read them (roadmap X2), and refused under ``grid="continuous"``
+        (roadmap X6); :class:`PointTreatment` takes them now.
 
     Attributes
     ----------
@@ -1810,6 +2140,7 @@ class TimeToEvent:
     eliminate: Sequence[str] = ()
     censoring_probabilities: Mapping[float, str] | None = None
     mechanism_law: MechanismLaw | None = None
+    replicates: ReplicateDesign | None = None
 
     def __post_init__(self) -> None:
         _check_node_law(self)
@@ -1869,6 +2200,7 @@ class TimeToEvent:
                     ("dose_atoms", self.dose_atoms, ()),
                     ("eliminate", self.eliminate, ()),
                     ("censoring_probabilities", self.censoring_probabilities, None),
+                    ("replicates", self.replicates, None),
                 )
                 if value != default
             ]
@@ -1883,6 +2215,8 @@ class TimeToEvent:
                     ),
                     roadmap="X6",
                 )
+        elif self.replicates is not None:
+            raise CapabilityError.from_refusal(INTERIM_LONGITUDINAL_REFUSAL)
         elif self.grid is not None:
             object.__setattr__(self, "grid", tuple(float(g) for g in self.grid))
         if self.causes is not None:
@@ -2080,6 +2414,9 @@ class LongPanel:
         remaining cause had the named causes been prevented (Young et al. 2020): their events
         are treated as censoring, and the fit models them beside the censoring.  Needs the
         mapping form of ``event=``.
+    replicates : ReplicateDesign or None
+        The survey's replicate weight columns.  Refused until the sequential estimators
+        read them (roadmap X2); :class:`PointTreatment` takes them now.
 
     See Also
     --------
@@ -2124,9 +2461,12 @@ class LongPanel:
     treatment_support: Any = None
     dose_atoms: Sequence[float] = ()
     eliminate: Sequence[str] = ()
+    replicates: ReplicateDesign | None = None
 
     def __post_init__(self) -> None:
         _check_node_law(self)
+        if self.replicates is not None:
+            raise CapabilityError.from_refusal(INTERIM_LONGITUDINAL_REFUSAL)
         object.__setattr__(self, "dose_atoms", tuple(float(atom) for atom in self.dose_atoms))
         object.__setattr__(self, "eliminate", tuple(str(cause) for cause in self.eliminate))
         if (self.outcome is None) == (self.event is None):
@@ -3467,6 +3807,115 @@ class DoseResponseCurve:
         )
 
 
+def _check_mediation_scale(owner: str, scale: str, treated: Any, control: Any) -> None:
+    if scale not in ("difference", "ratio"):
+        raise DataError(
+            f"{owner}(scale=) is 'difference' or 'ratio'; got {scale!r}",
+            reason=RefusalReason.INVALID_DECLARATION,
+        )
+    if treated == control:
+        raise DataError(
+            f"{owner}(treated=, control=) name two different treatment levels",
+            reason=RefusalReason.INVALID_DECLARATION,
+        )
+
+
+@dataclass(frozen=True)
+class InterventionalMediation:
+    """Ask for the interventional direct and indirect effects of a discrete treatment.
+
+    The effects of Díaz, Hejazi, Rudolph and van der Laan (2021), from the building blocks
+    ``theta(a', a*)``: the mean outcome with treatment at ``a'`` and the mediators drawn from
+    their law under ``a*`` given the covariates.  ``ide = theta(1, 0) - theta(0, 0)``,
+    ``iie = theta(1, 1) - theta(1, 0)``, and ``ite`` is their sum.
+
+    Parameters
+    ----------
+    treated : Any
+        The treated level ``a'``.
+    control : Any
+        The control level ``a*``.
+    scale : {"difference", "ratio"}
+        The effect scale.  ``"ratio"`` reports ``ide_rr``, ``iie_rr`` and ``ite_rr`` and
+        needs a binary outcome.
+
+    See Also
+    --------
+    NaturalMediation : The natural effects, identified only without a confounder.
+    MediatedTreatment : The design these effects are identified on.
+
+    Examples
+    --------
+    >>> from cleverly import InterventionalMediation
+    >>> InterventionalMediation().definition
+    'interventional direct and indirect effects of 1 against 0'
+    """
+
+    treated: Any = 1
+    control: Any = 0
+    scale: Literal["difference", "ratio"] = "difference"
+    name: str = field(default="interventional_mediation", init=False)
+
+    def __post_init__(self) -> None:
+        _check_mediation_scale(type(self).__name__, self.scale, self.treated, self.control)
+
+    @property
+    def definition(self) -> str:
+        """Return the effects' definition."""
+        return (
+            f"interventional direct and indirect effects of {self.treated} against {self.control}"
+        )
+
+
+@dataclass(frozen=True)
+class NaturalMediation:
+    """Ask for the natural direct and indirect effects of a discrete treatment.
+
+    Without a treatment-affected mediator-outcome confounder, the natural effects are
+    identified by the same building blocks as the interventional ones and are reported as
+    ``nde``, ``nie`` and ``nte``.  They also need the cross-world independence of the
+    potential outcomes and mediators, which no experiment can check.
+
+    Parameters
+    ----------
+    treated : Any
+        The treated level.
+    control : Any
+        The control level.
+    scale : {"difference", "ratio"}
+        The effect scale; ``"ratio"`` needs a binary outcome.
+
+    See Also
+    --------
+    InterventionalMediation : The effects identified with a confounder too.
+    MediatedTreatment : The design these effects are identified on.
+
+    Examples
+    --------
+    >>> from cleverly import NaturalMediation
+    >>> NaturalMediation(scale="ratio").definition
+    'natural direct and indirect effects of 1 against 0, as ratios'
+    """
+
+    treated: Any = 1
+    control: Any = 0
+    scale: Literal["difference", "ratio"] = "difference"
+    name: str = field(default="natural_mediation", init=False)
+
+    def __post_init__(self) -> None:
+        _check_mediation_scale(type(self).__name__, self.scale, self.treated, self.control)
+
+    @property
+    def definition(self) -> str:
+        """Return the effects' definition."""
+        tail = ", as ratios" if self.scale == "ratio" else ""
+        return f"natural direct and indirect effects of {self.treated} against {self.control}{tail}"
+
+
+#: The mediation estimands, which only :class:`MediatedTreatment` identifies.
+MEDIATION_ESTIMANDS = (InterventionalMediation, NaturalMediation)
+
+
 @dataclass(frozen=True)
 class ControlledDirectEffect:
     """Compare treatments while fixing a binary intermediate variable.
@@ -3541,6 +3990,8 @@ PointEstimand = (
     | IncrementalEffect
     | MSMProjection
     | DoseResponseCurve
+    | InterventionalMediation
+    | NaturalMediation
     | ControlledDirectEffect
     | TrialATE
     | ConditionalContrast
@@ -4046,6 +4497,86 @@ class BackdoorMeanContrast:
         return (
             f"identified {self.axis}-indexed plug-in functional of {regression()}{support} "
             "corrected by its influence function"
+        )
+
+
+@dataclass(frozen=True)
+class MediationFunctional(BackdoorMeanContrast):
+    """The observed-data functional of a mediation estimand: three building blocks.
+
+    Users normally receive this object through :meth:`CausalStudy.identify`.  The blocks are
+    ``theta(a', a*) = E sum_z int b(a', z, m, W) q(z | a', W) p(m | a*, W) dm`` at
+    ``(treated, treated)``, ``(treated, control)`` and ``(control, control)``.
+
+    Parameters
+    ----------
+    outcome : Any
+        Outcome column.
+    treatment : Any
+        Treatment column.
+    adjustment : tuple of str
+        Baseline adjustment columns.
+    target : str
+        ``"mediation"``.
+    axis : str
+        ``"mediation"``.
+    reference : Any or None
+        The control level.
+    interventions : Any
+        The ``(treated, control)`` levels.
+    horizons : tuple of int or None
+        ``None``.
+    msm : MSM or None
+        ``None``.
+    effect_modification : EffectModification or None
+        ``None``.
+    intermediate : float or None
+        ``None``.
+    longitudinal : bool
+        ``False``.
+    missingness : str or None
+        ``None``.
+    treatment_missingness : str or None
+        ``None``.
+    intermediate_name : str or None
+        ``None``; the confounder is :attr:`confounder`.
+    treatment_levels : tuple
+        The declared treatment levels.
+    treatment_value : Any or None
+        ``None``.
+    history : tuple of tuple
+        Empty.
+    restricted_horizons : tuple of float
+        Empty.
+    mediators : tuple of str
+        The mediator columns.
+    confounder : str or None
+        The mediator-outcome confounder, or ``None``.
+    functional : {"interventional", "natural"}
+        Which effects the blocks are contrasted into.
+    scale : {"difference", "ratio"}
+        The effect scale.
+    family : str
+        The outcome family.
+    """
+
+    mediators: tuple[str, ...] = ()
+    confounder: str | None = None
+    functional: str = "interventional"
+    scale: str = "difference"
+    family: str = "auto"
+
+    @property
+    def expression(self) -> str:
+        """Return a readable expression for the three building blocks."""
+        treated, control = self.interventions
+        mediators = ", ".join(self.mediators)
+        z = "" if self.confounder is None else f"sum_z q({self.confounder}=z | A=a', W) "
+        b = f"E({self.outcome} | A=a'{'' if self.confounder is None else ', Z=z'}, M=m, W)"
+        return (
+            f"theta(a', a*) = E_W[{z}int {b} p(M=m | A=a*, W) dm] with M = ({mediators}), "
+            f"at (a', a*) = ({treated!r}, {treated!r}), ({treated!r}, {control!r}) and "
+            f"({control!r}, {control!r})"
         )
 
 
@@ -5515,6 +6046,69 @@ def _dose_response_identification(design: PointTreatment, curve: DoseResponse) -
     )
 
 
+def _mediation_identification(
+    design: MediatedTreatment, estimand: InterventionalMediation | NaturalMediation
+) -> Identification:
+    """The identification record of a mediation estimand on :class:`MediatedTreatment`.
+
+    The conditions are those of Díaz, Hejazi, Rudolph and van der Laan (2021), Section 2, and
+    the robustness statement is the corrected second-order remainder that
+    ``tests/unit/test_remainder_mediation.py`` pins on a finite law.
+
+    Parameters
+    ----------
+    design : MediatedTreatment
+        The design.
+    estimand : InterventionalMediation or NaturalMediation
+        The estimand.
+
+    Returns
+    -------
+    Identification
+        The assumptions, the nuisances, the remainder condition and the sources.
+    """
+    z = design.intermediate_confounder
+    assumptions = [
+        "consistency: the outcome, the mediators and the confounder equal their potential "
+        "values under the treatment received, and the outcome its value under the received "
+        "treatment and mediators",
+        "no interference between units",
+        "no unmeasured treatment-outcome confounding given W",
+        "no unmeasured treatment-mediator confounding given W",
+        "no unmeasured mediator-outcome confounding given the treatment, W"
+        + ("" if z is None else f" and {z}"),
+        "positivity: g(a | W) and P(A = a | M, W) are bounded away from zero at the treated "
+        "and control levels"
+        + ("" if z is None else f", and so is P({z} = z | A, M, W) at both levels"),
+    ]
+    if isinstance(estimand, NaturalMediation):
+        assumptions.append(
+            "cross-world independence: Y(a, m) is independent of M(a*) given W, for every "
+            "a, a* and m, which no experiment can check"
+        )
+    return Identification(
+        assumptions=tuple(assumptions),
+        required_nuisances=(
+            OUTCOME_REGRESSION,
+            TREATMENT_MECHANISM,
+            MEDIATED_TREATMENT_MECHANISM,
+            *(() if z is None else (INTERMEDIATE_MECHANISM, MEDIATED_INTERMEDIATE_MECHANISM)),
+            PSEUDO_REGRESSION,
+        ),
+        dr_condition=(
+            "the remainder of each block is second order in the nuisance errors: the estimate "
+            "is consistent when any one of g, q, h, r, b and the pseudo-regressions is wrong, "
+            "and under the pairs g+h, g+r, q+h, q+r, h+r, h+p, r+p and b+p; the pairs g+q, "
+            "g+b, g+p, q+b, q+p, h+b and r+b are not robust; the interval needs every "
+            "product of errors below n^(-1/2)"
+        ),
+        references=(
+            "Díaz, Hejazi, Rudolph & van der Laan (2021), arXiv:1912.09936v2, Sections 2-4",
+            "Avin, Shpitser & Pearl (2005), for the natural effects under a confounder",
+        ),
+    )
+
+
 @dataclass(frozen=True)
 class ExplicitAdjustmentProvider:
     """Identify effects from declared adjustment sets or sequential histories.
@@ -5543,6 +6137,8 @@ class ExplicitAdjustmentProvider:
             Functional, assumptions, and method availability for the question.
         """
         design = study.design
+        if isinstance(design, MediatedTreatment) or isinstance(estimand, MEDIATION_ESTIMANDS):
+            return self._identify_mediation(study, estimand)
         if isinstance(estimand, DoseResponseCurve):
             return self._identify_dose_response(study, estimand)
         if isinstance(design, TrialWithExternalData):
@@ -5578,6 +6174,80 @@ class ExplicitAdjustmentProvider:
             estimand=estimand,
             functional=functional,
             identification=_dose_response_identification(design, estimand.curve),
+            provider=self,
+            _study=study,
+        )
+
+    def _identify_mediation(self, study: CausalStudy, estimand: PointEstimand) -> IdentifiedEffect:
+        """Bind a mediation estimand, redirecting any other pairing of design and estimand."""
+        design = study.design
+        if not isinstance(design, MediatedTreatment):
+            raise CapabilityError(
+                f"{type(estimand).__name__} is identified on a design that declares mediators, "
+                f"and {type(design).__name__} declares none.",
+                reason=RefusalReason.API_REDIRECTION,
+                alternative=(
+                    "Declare MediatedTreatment(outcome=, treatment=, mediators=, adjustment=)."
+                ),
+            )
+        if isinstance(estimand, ControlledDirectEffect):
+            raise CapabilityError(
+                "ControlledDirectEffect holds one binary intermediate fixed, which "
+                "PointTreatment(intermediate=) declares; MediatedTreatment identifies the "
+                "interventional and natural effects.",
+                reason=RefusalReason.API_REDIRECTION,
+                alternative="Declare PointTreatment(intermediate=...).",
+            )
+        if not isinstance(estimand, MEDIATION_ESTIMANDS):
+            raise CapabilityError(
+                f"MediatedTreatment identifies InterventionalMediation and NaturalMediation; "
+                f"{type(estimand).__name__} reads no mediator.",
+                reason=RefusalReason.API_REDIRECTION,
+                alternative=f"Declare PointTreatment to estimate {type(estimand).__name__}.",
+            )
+        data = study.data
+        assert isinstance(data, MediationData)
+        if isinstance(estimand, NaturalMediation) and data.has_confounder:
+            raise CapabilityError(
+                "a natural effect is not identified when a mediator-outcome confounder is "
+                "affected by treatment (Avin, Shpitser and Pearl 2005); the interventional "
+                "effects are.",
+                reason=RefusalReason.INVALID_DECLARATION,
+                alternative="Identify InterventionalMediation().",
+            )
+        for role in ("treated", "control"):
+            level = getattr(estimand, role)
+            if level not in data.treatment_levels:
+                raise DataError(
+                    f"{role}={level!r} is not a level of {data.treatment_name!r}; choose from "
+                    f"{list(data.treatment_levels)}",
+                    reason=RefusalReason.INVALID_DECLARATION,
+                )
+        if estimand.scale == "ratio" and data.family != "binomial":
+            raise CapabilityError(
+                "the ratio scale needs a binary outcome.",
+                reason=RefusalReason.INVALID_DECLARATION,
+                alternative="Report the effects on scale='difference'.",
+            )
+        functional = MediationFunctional(
+            outcome=design.outcome,
+            treatment=design.treatment,
+            adjustment=tuple(design.adjustment),
+            target="mediation",
+            axis="mediation",
+            reference=estimand.control,
+            interventions=(estimand.treated, estimand.control),
+            treatment_levels=tuple(data.treatment_levels),
+            mediators=tuple(design.mediators),
+            confounder=design.intermediate_confounder,
+            functional="natural" if isinstance(estimand, NaturalMediation) else "interventional",
+            scale=estimand.scale,
+            family=data.family,
+        )
+        return IdentifiedEffect(
+            estimand=estimand,
+            functional=functional,
+            identification=_mediation_identification(design, estimand),
             provider=self,
             _study=study,
         )
@@ -5871,13 +6541,14 @@ class ExplicitAdjustmentProvider:
         assert isinstance(design, (LongitudinalTreatment, TimeToEvent, LongPanel))
         if isinstance(estimand, LEARNED_RULE_ESTIMANDS):
             raise CapabilityError(
-                f"{type(estimand).__name__} is a point-treatment target. A learned two-node "
+                f"{type(estimand).__name__} is a point-treatment target. A learned "
                 "regimen (X11 (b)) has no study estimand: CausalStudy.identify does not "
                 "declare one (X11 (b2) in docs/roadmap.md).",
                 reason=RefusalReason.IMPLEMENTATION_GAP,
                 alternative=(
                     "LTMLE(regimens=LearnedRegimen()) from cleverly.longitudinal fits a learned "
-                    "two-node regimen, and DynamicRegimen(..., rule_kind='known') a fixed one."
+                    "regimen at two or more nodes, and DynamicRegimen(..., rule_kind='known') a "
+                    "fixed one."
                 ),
                 roadmap="X11",
             )
@@ -5980,8 +6651,23 @@ def _longitudinal_tilts(estimand: IncrementalMean | IncrementalEffect) -> dict[s
 
 
 #: Every design a :class:`CausalStudy` accepts.
+#: Why ``assess_score`` and ``targeting_curve`` do not apply to a mediation effect.
+_MEDIATION_CURVE_TOOLS_REFUSAL = Refusal(
+    RefusalReason.INVALID_DECLARATION,
+    "assess_score and targeting_curve rank rows by a score of the modifiers of a conditional "
+    "contrast; a mediation effect is a marginal contrast of building blocks and has no "
+    "modifiers, so neither applies to it.",
+    alternative="Read the blocks and effects from estimate().",
+)
+
+
 StudyDesign = (
-    PointTreatment | LongitudinalTreatment | TimeToEvent | LongPanel | TrialWithExternalData
+    PointTreatment
+    | MediatedTreatment
+    | LongitudinalTreatment
+    | TimeToEvent
+    | LongPanel
+    | TrialWithExternalData
 )
 
 
@@ -5992,8 +6678,9 @@ class CausalStudy:
     ----------
     data : dataframe, CausalData, or LongitudinalData
         Observed study data. Pandas and Polars dataframes are supported.
-    design : PointTreatment, LongitudinalTreatment, TimeToEvent, LongPanel, or TrialWithExternalData
-        Column roles and treatment-time structure.
+    design : StudyDesign
+        One of PointTreatment, MediatedTreatment, LongitudinalTreatment, TimeToEvent, LongPanel
+        or TrialWithExternalData: the column roles and treatment-time structure.
     protocol : StudyProtocol or None
         Scientific study protocol. ``None`` records that no protocol was supplied.
 
@@ -6032,11 +6719,7 @@ class CausalStudy:
         self,
         data: Any,
         *,
-        design: PointTreatment
-        | LongitudinalTreatment
-        | TimeToEvent
-        | LongPanel
-        | TrialWithExternalData,
+        design: StudyDesign,
         protocol: StudyProtocol | None = None,
     ) -> None:
         if protocol is not None and not isinstance(protocol, StudyProtocol):
@@ -6049,9 +6732,7 @@ class CausalStudy:
         self._source = data
 
     @property
-    def design(
-        self,
-    ) -> PointTreatment | LongitudinalTreatment | TimeToEvent | LongPanel | TrialWithExternalData:
+    def design(self) -> StudyDesign:
         """Return the immutable study design."""
         return self._design
 
@@ -6173,6 +6854,14 @@ class CausalStudy:
 
     @overload
     def estimate(
+        self,
+        estimand: InterventionalMediation | NaturalMediation,
+        method: str | EstimationMethod | None = None,
+        **overrides: Any,
+    ) -> MediationResult: ...
+
+    @overload
+    def estimate(
         self, estimand: PointEstimand, method: Literal["ep"] | EPMethod, **overrides: Any
     ) -> EffectCurveResult: ...
 
@@ -6195,6 +6884,7 @@ class CausalStudy:
         | EffectCurveResult
         | AdaptiveTMLEResult
         | DoseResponseResult
+        | MediationResult
     ):
         """Identify and estimate one causal quantity.
 
@@ -6523,6 +7213,8 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         estimand = self.estimand
         if isinstance(estimand, ControlledDirectEffect):
             raise CapabilityError.from_refusal(CDE_CURVE_TOOLS_REFUSAL)
+        if isinstance(estimand, MEDIATION_ESTIMANDS):
+            raise CapabilityError.from_refusal(_MEDIATION_CURVE_TOOLS_REFUSAL)
         if not isinstance(estimand, ConditionalContrast) or self._study is None:
             raise CapabilityError(
                 "assess_score assesses a score of the modifiers of a ConditionalContrast "
@@ -6698,6 +7390,8 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         estimand = self.estimand
         if isinstance(estimand, ControlledDirectEffect):
             raise CapabilityError.from_refusal(CDE_CURVE_TOOLS_REFUSAL)
+        if isinstance(estimand, MEDIATION_ESTIMANDS):
+            raise CapabilityError.from_refusal(_MEDIATION_CURVE_TOOLS_REFUSAL)
         if not isinstance(estimand, ConditionalContrast) or self._study is None:
             raise CapabilityError(
                 "targeting_curve ranks the rows by a score of the modifiers of a "
@@ -6712,6 +7406,11 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
             scores[compare] = self._external_score(compare, compare_computed_from, score_kind)
         data = self._study.data
         assert isinstance(data, CausalData)
+        if data.replicates is not None:
+            # Before the ATE fit: the half-sample draws cannot read the design (X2).
+            from .inference.replicate import TARGETING_CURVE_REFUSAL
+
+            raise CapabilityError(refusal=TARGETING_CURVE_REFUSAL)
         pair = _resolve_pair(
             EffectModification(
                 Constant(),
@@ -6782,6 +7481,8 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
             return self._trial_methods()
         if self.functional.axis == "dose_response":
             return self._dose_response_methods()
+        if self.functional.axis == "mediation":
+            return self._mediation_methods()
         if isinstance(getattr(self._study, "data", None), ContinuousSurvivalData):
             return self._continuous_methods()
         point = not self.functional.longitudinal
@@ -7005,6 +7706,62 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
                     "the direct-Riesz engine and intervention-state representer are not "
                     "implemented.",
                     alternative="Fit method='tmle'.",
+                    roadmap="R1",
+                ),
+            ),
+            MethodAvailability("ep", False, EP_OTHER_ESTIMAND_REFUSAL),
+            MethodAvailability("atmle", False, ATMLE_POINT_REFUSAL),
+        )
+        return MethodAvailabilities(records, question=question_text(self))
+
+    def _mediation_methods(self) -> MethodAvailabilities:
+        """The methods of a mediation estimand: the cross-fitted TMLE alone (plan X5 3.1)."""
+        from ._summary._setup import question_text
+
+        def gap(text: str, roadmap: str = "X5") -> Refusal:
+            return Refusal(
+                RefusalReason.IMPLEMENTATION_GAP,
+                text,
+                alternative="Fit method='tmle'.",
+                roadmap=roadmap,
+            )
+
+        variant = gap(
+            "no collaborative or doubly robust variant is derived for the three mediation "
+            "building blocks."
+        )
+        plug_in = gap(
+            "a substitution or weighting estimator of the mediation building blocks needs the "
+            "mediator density, and none is built; the TMLE reads the mediators through "
+            "P(A | M, W) instead."
+        )
+        not_longitudinal = gap(
+            "the sequential estimators fit a longitudinal design; a mediation effect is a "
+            "point-treatment functional with its own targeting step."
+        )
+        records = (
+            MethodAvailability("tmle", True, None),
+            MethodAvailability("adaptive_iptw", False, plug_in),
+            MethodAvailability("collaborative_tmle", False, variant),
+            MethodAvailability("drtmle", False, variant),
+            MethodAvailability("sdr", False, not_longitudinal),
+            MethodAvailability(
+                "ipsi",
+                False,
+                gap(
+                    "the incremental mediation effects of Hejazi, Rudolph, van der Laan and "
+                    "Díaz (2023) are not implemented yet."
+                ),
+            ),
+            MethodAvailability("gcomp", False, plug_in),
+            MethodAvailability("ipw", False, plug_in),
+            MethodAvailability("parametric_gformula", False, plug_in),
+            MethodAvailability(
+                "riesz_tmle",
+                False,
+                gap(
+                    "the direct-Riesz engine refuses mediation: no representer of the "
+                    "building blocks' nested regression is derived.",
                     roadmap="R1",
                 ),
             ),
@@ -7496,7 +8253,9 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
     @overload
     def estimate(
         self, method: str | EstimationMethod | None = None, **overrides: Any
-    ) -> TMLEResult | LongitudinalResult | AdaptiveTMLEResult | DoseResponseResult: ...
+    ) -> (
+        TMLEResult | LongitudinalResult | AdaptiveTMLEResult | DoseResponseResult | MediationResult
+    ): ...
 
     @records_fit
     def estimate(
@@ -7509,6 +8268,7 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         | EffectCurveResult
         | AdaptiveTMLEResult
         | DoseResponseResult
+        | MediationResult
     ):
         """Estimate the identified functional.
 
@@ -7567,6 +8327,8 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
             return self._estimate_trial(normalized)
         if self.functional.axis == "dose_response":
             return self._estimate_dose_response(normalized)
+        if self.functional.axis == "mediation":
+            return self._estimate_mediation(normalized)
         if isinstance(self._study.data, ContinuousSurvivalData):
             return self._estimate_continuous(normalized)
         if self.functional.longitudinal:
@@ -7643,6 +8405,9 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         assert self._study is not None
         if self.functional.axis == "dose_response":
             return self._dose_response_estimator(normalized)._planned_fits(self._study.data)
+        if self.functional.axis == "mediation":
+            assert isinstance(self._study.data, MediationData)
+            return self._mediation_estimator(normalized)._planned_fits(self._study.data)
         if isinstance(self._study.data, ContinuousSurvivalData):
             return self._continuous_engine(normalized)._planned_fit_data(self._study.data)
         if self.functional.longitudinal:
@@ -7781,6 +8546,71 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
                 stratum=None if row.stratum is None else levels[row.stratum],
             )
             for row in result.pair_support
+        }
+        provenance = result.provenance
+        return replace(
+            result,
+            identified_effect=self,
+            method=method,
+            parameter_keys=keys,
+            provenance=(
+                None
+                if provenance is None
+                else replace(
+                    provenance,
+                    protocol_fingerprint=(
+                        None if self.protocol is None else self.protocol.fingerprint
+                    ),
+                )
+            ),
+        )
+
+    def _mediation_estimator(self, method: EstimationMethod) -> MediationTMLE:
+        """The engine :meth:`_estimate_mediation` fits and :meth:`planned_fits` counts.
+
+        :func:`~cleverly.methods.mediation_estimator_kwargs` refuses, before any learner,
+        every method field a mediation fit does not read.
+        """
+        functional = self.functional
+        assert isinstance(functional, MediationFunctional)
+        if not isinstance(method, TMLEMethod):
+            raise CapabilityError(
+                f"a method named {method.name!r} that is not TMLEMethod cannot fit a "
+                "mediation effect: only the cross-fitted TMLE is built for its blocks.",
+                reason=RefusalReason.INVALID_DECLARATION,
+                alternative="Pass method='tmle' or a TMLEMethod.",
+            )
+        treated, control = functional.interventions
+        return MediationTMLE(
+            functional=cast("Any", functional.functional),
+            treated=treated,
+            control=control,
+            scale=cast("Any", functional.scale),
+            **mediation_estimator_kwargs(method),
+        )
+
+    def _estimate_mediation(self, method: EstimationMethod) -> MediationResult:
+        """Fit the blocks on the study's data and stamp the study's record onto the result."""
+        assert self._study is not None and isinstance(self._study.data, MediationData)
+        result = self._mediation_estimator(method).fit(self._study.data)
+        treated, control = self.functional.interventions
+        blocks = {
+            name: (a, m)
+            for name, (a, m) in zip(
+                list(result.estimates)[:3],
+                ((treated, treated), (treated, control), (control, control)),
+                strict=True,
+            )
+        }
+        keys = {
+            name: ParameterKey(
+                name,
+                "mediation",
+                axis="mediation",
+                value=blocks.get(name),
+                reference=None if name in blocks else control,
+            )
+            for name in result.estimates
         }
         provenance = result.provenance
         return replace(

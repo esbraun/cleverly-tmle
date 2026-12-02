@@ -657,6 +657,9 @@ class ConstantProbability(BaseEstimator):
     truth.  Every term the test computes from ``p`` is then exact.
     """
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def __init__(self, p: float) -> None:
         self.p = p
 
@@ -675,6 +678,9 @@ class OracleOutcome(BaseEstimator):
     Only valid for a binary outcome, where the estimator does not rescale ``Y`` and the
     true conditional mean is directly on the ``[0, 1]`` scale the fluctuation uses.
     """
+
+    #: The law's exact function, not a fit (X129).
+    cleverly_learner_family = "known"
 
     def __init__(self, dgp: Any) -> None:
         self.dgp = dgp
@@ -711,6 +717,9 @@ class OracleOutcomeContinuous(BaseEstimator):
     :class:`OracleOutcome` is the binary counterpart, where the scaler is the identity and
     none of this is needed.
     """
+
+    #: The law's exact function, not a fit (X129).
+    cleverly_learner_family = "known"
 
     def __init__(self, dgp: Any) -> None:
         self.dgp = dgp
@@ -761,6 +770,9 @@ class OracleOutcomeUnit(BaseEstimator):
     :func:`tests.studies.bounded_cv_laws.assert_unit_outcome_scaler`.
     """
 
+    #: The law's exact function, not a fit (X129).
+    cleverly_learner_family = "known"
+
     def __init__(self, dgp: Any) -> None:
         self.dgp = dgp
 
@@ -801,6 +813,9 @@ class OracleMissingness(BaseEstimator):
     :class:`OracleTreatment`'s.
     """
 
+    #: The law's exact function, not a fit (X129).
+    cleverly_learner_family = "known"
+
     def __init__(self, dgp: Any) -> None:
         self.dgp = dgp
 
@@ -824,6 +839,9 @@ class OracleIntermediate(BaseEstimator):
     -- and predicted at both arms, so it follows :class:`OracleMissingness`'s convention of
     reading the arm out of the first column rather than :class:`OracleTreatment`'s.
     """
+
+    #: The law's exact function, not a fit (X129).
+    cleverly_learner_family = "known"
 
     def __init__(self, dgp: Any) -> None:
         self.dgp = dgp
@@ -855,6 +873,9 @@ class OracleDoseMechanism(BaseEstimator):
     mechanisms; they have the same signature and differ only in what they mean.
     """
 
+    #: The law's exact function, not a fit (X129).
+    cleverly_learner_family = "known"
+
     def __init__(self, dgp: Any, role: str = "missingness") -> None:
         self.dgp = dgp
         self.role = role
@@ -882,6 +903,9 @@ class OracleDoseOutcome(BaseEstimator):
     ``has_intermediate`` has to be declared rather than inferred: the width of the design
     is not enough to tell an intermediate column from a further covariate.
     """
+
+    #: The law's exact function, not a fit (X129).
+    cleverly_learner_family = "known"
 
     def __init__(self, dgp: Any, has_intermediate: bool = False) -> None:
         self.dgp = dgp
@@ -931,6 +955,9 @@ class OracleDirectOutcome(BaseEstimator):
 
     Only valid for a binary outcome, for the reason :class:`OracleOutcome` gives.
     """
+
+    #: The law's exact function, not a fit (X129).
+    cleverly_learner_family = "known"
 
     def __init__(self, dgp: Any) -> None:
         self.dgp = dgp

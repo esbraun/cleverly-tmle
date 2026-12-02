@@ -530,6 +530,8 @@ def _group_fields() -> list[tuple[str, str]]:
 _UNREAD_VALUES: dict[str, Any] = {
     "missingness_learner": LogisticRegression(),
     "intermediate_learner": LogisticRegression(),
+    "mediated_treatment_learner": LogisticRegression(),
+    "mediated_intermediate_learner": LogisticRegression(),
     "pseudo_learner": LinearRegression(),
     "censoring_learner": LogisticRegression(),
     "competing_learner": LogisticRegression(),
@@ -566,9 +568,13 @@ _UNREAD_VALUES: dict[str, Any] = {
     "bootstrap_interval": "bca",
     "variance": "policy_weighted",
     "cluster_variance": "jackknife",
+    "replicate_variance": "refit",
     "hazard_library": (LogisticRegression(),),
     "censoring_library": (LogisticRegression(),),
     "norm": "euclidean",
+    "sampling_learner": LogisticRegression(),
+    "phase_one_learner": LinearRegression(),
+    "sampling_bounds": 0.02,
     "max_memory_bytes": 2**30,
 }
 

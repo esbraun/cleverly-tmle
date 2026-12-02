@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import functools
 import importlib
+import pathlib
 import warnings
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -1635,22 +1636,6 @@ def _long_cases() -> tuple[RowCase, ...]:
     seeded(
         "G07", "few-cluster-cross-fitted-ltmle", few, "few_cluster_crossfit_ltmle.py:192", few, 800
     )
-    # few-cluster-adaptive-learners: the study's own gated fits with the default learner
-    # library, stopped where the classifier reads the key. Stacked TMLE lands on T11.stacked
-    # below 40 clusters and cross-fitted LTMLE on G07. At 40 clusters the stacked fit is on the
-    # clustered tier, whose row T10.unweighted rests on its own unequal-size evidence.
-    for row, fit, law, clusters in (
-        ("T11.stacked", "tmle_stacked", "equal10", 20),
-        ("G07", "ltmle_crossfit", "equal40", 20),
-    ):
-        observed(
-            row,
-            "few-cluster-adaptive-learners",
-            f"{fit}__{law}__j{clusters}__t_reference",
-            "few_cluster_adaptive_learners.py:452",
-            lambda study, law=law, clusters=clusters: study.draw(law, clusters, 0),
-            lambda study, frame, fit=fit: study.fit_one(fit, frame),
-        )
     cat = "categorical_end_of_study"
     seeded(
         "G08.in_sample",
@@ -2860,7 +2845,7 @@ def _learned_rule_optimal_compositions_cases() -> tuple[RowCase, ...]:
 
 
 def _learned_regimen_cases() -> tuple[RowCase, ...]:
-    """The case of ``learned-regimen-ltmle`` (X11 PR K, X11 (b)).
+    """The cases of ``learned-regimen-ltmle`` (X11 PR K, X11 (b)) and its three-node study.
 
     It runs the study's own declared fit, ``LTMLE(LearnedRegimen(), n_folds=10)`` with the
     declared learners, on a draw of its law at the declared size, up to the classifier (G47).
@@ -2875,6 +2860,24 @@ def _learned_regimen_cases() -> tuple[RowCase, ...]:
             module,
             lambda study: study.draw(2_000, 0),
             lambda study, frame: study.fit(frame, "declared", 0),
+        ),
+        _observed(
+            "G66",
+            "learned-regimen-ltmle-three-node",
+            "three_node",
+            "_learned_regimen_k3_law.py:532",
+            "_learned_regimen_k3_law",
+            lambda study: study.draw(3_200, 0),
+            lambda study, frame: study.fit(frame, "declared", 0),
+        ),
+        _observed(
+            "G66",
+            "learned-regimen-ltmle-three-node-adaptive",
+            "adaptive_three_node",
+            "_learned_regimen_k3_law.py:532",
+            "_learned_regimen_k3_law",
+            lambda study: study.draw(3_200, 0),
+            lambda study, frame: study.fit(frame, "adaptive", 0),
         ),
     )
 
@@ -3044,6 +3047,49 @@ def _known_sample_weights_cases() -> tuple[RowCase, ...]:
             lambda law, frame: law.fit_longitudinal(frame, "ltmle_sample"),
         ),
     )
+
+
+def _replicate_weight_cases() -> tuple[RowCase, ...]:
+    """The cases of ``replicate-weight-tmle`` (X2 S1): one per ``T59`` row.
+
+    Each runs the study's own estimator (:func:`tests.studies.replicate_weight_tmle.estimator`) of the
+    row's first cell, on a draw of that cell's layout, with the arm-mean and ATE estimands the
+    property family reads.
+    """
+    module, slug = "replicate_weight_tmle", "replicate-weight-tmle"
+    rows = importlib.import_module("cleverly._support_rows")
+    source = (pathlib.Path(__file__).parent / f"{module}.py").read_text(encoding="utf-8")
+    line = next(
+        i for i, text in enumerate(source.splitlines(), 1) if text.startswith("def estimator(")
+    )
+    where = f"{module}.py:{line}"
+
+    def fit(cell: str, kind: str, refit: bool) -> Callable[[Any, Any], Any]:
+        def run(study: Any, frame: Any) -> Any:
+            declared = study.CELLS[cell]
+            built = study.build_designs(declared, frame, 1)
+            estimator = study.estimator(declared.config, 0, refit=refit)
+            estimator.estimands = ("ey0", "ey1", "ate")
+            return estimator.fit(study.causal_data(built, kind))
+
+        return run
+
+    def case(row: str, cell: str, kind: str, refit: bool) -> RowCase:
+        return _observed(
+            row,
+            slug,
+            cell,
+            where,
+            module,
+            lambda study: study.draw(study.CELLS[cell], 0),
+            fit(cell, kind, refit),
+        )
+
+    cases = [
+        case(f"T59.{route}_{splitting}_{kind.lower()}", cells[0], kind, route == "refit")
+        for (route, splitting, kind), cells in rows._REPLICATE_CELLS.items()
+    ]
+    return tuple(cases)
 
 
 def _hazard_multinode_cases() -> tuple[RowCase, ...]:
@@ -3778,6 +3824,55 @@ def _x35_known_score_cases() -> tuple[RowCase, ...]:
     )
 
 
+def _two_phase_cases() -> tuple[RowCase, ...]:
+    """The cases of ``two-phase-tmle`` (X7 S1): ``T-two-phase-tmle``.
+
+    Each runs the study's own augmented fit of one family and route on a draw of its law.
+    """
+    module, slug = "_two_phase_tmle_law", "two-phase-tmle"
+
+    def case(family: str, route: str, arm: str) -> RowCase:
+        return _observed(
+            f"T-two-phase-tmle.{family.replace('_', '-')}.{route}",
+            slug,
+            f"augmented_{arm}_{family}",
+            f"{module}.py:466",
+            module,
+            lambda law: law.draw(family, 400, 0),
+            lambda law, frame: law.fit(f"augmented_{arm}", family, frame, 0),
+        )
+
+    return tuple(
+        case(family, route, arm)
+        for family in ("shift", "case_cohort")
+        for route, arm in (("declared", "declared"), ("fitted", "parametric"))
+    )
+
+
+def _case_control_cases() -> tuple[RowCase, ...]:
+    """The cases of ``case-control-known-prevalence`` (X7 S2): ``T-case-control``.
+
+    Each runs the study's primary fit of one design on a draw of its law.
+    """
+    module, slug = "_case_control_known_prevalence_law", "case-control-known-prevalence"
+
+    def case(row: str, design: str) -> RowCase:
+        return _observed(
+            row,
+            slug,
+            f"case_control_{design}_ate",
+            f"{module}.py:290",
+            module,
+            lambda law: law.draw(design, 300, 0),
+            lambda law, frame: law.fit("case_control", design, frame, 0),
+        )
+
+    return (
+        case("T-case-control.design-i", "design_i_j1"),
+        case("T-case-control.design-ii", "design_ii_j2"),
+    )
+
+
 def _x76_adjustment_cases() -> tuple[RowCase, ...]:
     """The cases of ``option-treatment-adjustment`` (X76 part (d)): ``T54``.
 
@@ -3956,6 +4051,7 @@ CASES: tuple[RowCase, ...] = (
     *_hazard_msm_cases(),
     *_hazard_mtp_cases(),
     *_known_sample_weights_cases(),
+    *_replicate_weight_cases(),
     *_hazard_multinode_cases(),
     *_hazard_time_varying_cases(),
     *_hazard_time_varying_multinode_cases(),
@@ -3976,6 +4072,8 @@ CASES: tuple[RowCase, ...] = (
     *_x76_stopping_long_cases(),
     *_x76_trim_cases(),
     *_x80_trim_hazard_cases(),
+    *_two_phase_cases(),
+    *_case_control_cases(),
     *_x76_markov_cases(),
     *_x76_isotonic_cases(),
 )

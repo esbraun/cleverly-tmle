@@ -149,6 +149,9 @@ class PooledHazardGLM(BaseEstimator, ClassifierMixin):
     ``"trt*(W1 + W2) + t"`` (``X22-plan.md`` II-3.4, P2).  Any other width raises.
     """
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def __init__(self, *, max_iter: int = 1000) -> None:
         self.max_iter = max_iter
 

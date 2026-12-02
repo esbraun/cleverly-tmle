@@ -1,0 +1,269 @@
+"""The panel design and regimen kind each ``LTMLE`` estimate's few-cluster floor is keyed on.
+
+X54 (l): an ``LTMLE`` estimate's floor is the entry of
+:data:`~cleverly._inference_status.LONGITUDINAL_ESTIMAND_FLOORS` at its fit's family, its panel
+design (:func:`panel_design`) and its kind, which the regimen or the pair of regimens it reads
+decides (:func:`regimen_kind`, :func:`contrast_kind`). Neither reads a learner.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Final, Literal
+
+import numpy as np
+
+from .._inference_status import MEASURED_DESIGNS, PanelDesign
+from ..inference.cluster import follow_share
+from .regimen import DynamicRegimen, Regimen
+
+__all__ = ["contrast_kind", "level_kind", "panel_design", "regimen_kind"]
+
+RegimenClass = Literal["always", "never", "static", "rule", "stochastic", "policy"]
+OUTSIDE: Final[str] = "outside the measured magnitudes"
+NO_STUDY: Final[str] = "no study"
+DESIGNS: Final[str] = "outside the measured designs"
+
+#: The kind of a level, by its regimen class.
+_LEVEL_KINDS: Final[dict[str, str]] = {
+    "always": "arm_mean_always_never",
+    "never": "arm_mean_always_never",
+    "static": "arm_mean_static",
+    "rule": "rule_mean",
+    "stochastic": "stochastic_mean",
+    "policy": "policy_mean",
+}
+_STATIC: Final[frozenset[str]] = frozenset({"always", "never", "static"})
+
+
+def panel_design(data: Any) -> PanelDesign | None:
+    """The fit's panel design, or ``None`` outside the measured designs.
+
+    ``levels`` is :math:`L` when every node is categorical and every node observing more than one
+    value observes exactly :math:`\\{0, \\dots, L-1\\}`. A node observed at one value is a
+    constant node, which the fit already labels, and sets no level. ``levels`` is
+    ``"continuous"`` for one uncensored continuous node or two censored ones. ``censoring`` is
+    ``"censored"`` when the panel holds a realized censoring event (``has_censoring``).
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The fit's prepared panel.
+
+    Returns
+    -------
+    PanelDesign or None
+        A member of :data:`~cleverly._inference_status.MEASURED_DESIGNS`, or ``None``.
+    """
+    nodes = int(data.n_times)
+    if nodes > 3 or data.treatment_held or data.is_repeated:
+        return None
+    censoring: Literal["none", "censored"] = "censored" if data.has_censoring else "none"
+    outcome: Literal["end", "survival", "competing"] = (
+        "competing" if data.is_competing else "survival" if data.is_survival else "end"
+    )
+    kinds = {data.node_kind(time) for time in range(1, nodes + 1)}
+    if kinds == {"continuous"}:
+        design = PanelDesign(nodes, "continuous", censoring, outcome)
+        return design if design in MEASURED_DESIGNS else None
+    if kinds != {"categorical"}:
+        return None
+    sets = set()
+    for time in range(1, nodes + 1):
+        values = np.asarray(data.treatment[:, time - 1], dtype=float)
+        observed = frozenset(np.unique(values[np.isfinite(values)]).tolist())
+        if len(observed) > 1:
+            sets.add(observed)
+    if len(sets) != 1:
+        return None
+    (observed,) = sets
+    levels = len(observed)
+    if observed != frozenset(float(code) for code in range(levels)) or levels not in (2, 3):
+        return None
+    design = PanelDesign(nodes, levels, censoring, outcome)
+    return design if design in MEASURED_DESIGNS else None
+
+
+def _code(data: Any, time: int, value: object) -> int | None:
+    try:
+        return list(data.treatment_levels[time - 1]).index(value)
+    except (ValueError, IndexError):
+        return None
+
+
+def _static_class(regimen: Any, design: PanelDesign | None, data: Any) -> RegimenClass:
+    """``"always"``, ``"never"`` or ``"static"`` for a plan of constants."""
+    if design is None or design.levels == "continuous":
+        # A panel outside the measured designs, a mixed node included, reads no level set.
+        return "static"
+    values = regimen.values if isinstance(regimen, Regimen) else regimen.plan
+    codes = [_code(data, time, value) for time, value in enumerate(values, start=1)]
+    if None in codes:
+        return "static"
+    top = int(design.levels) - 1
+    if all(code == top for code in codes):
+        return "always"
+    if all(code == 0 for code in codes):
+        return "never"
+    return "static"
+
+
+def _reached(data: Any) -> tuple[np.ndarray, np.ndarray]:
+    """The ``(n, T)`` nodes each row reaches, and whether each row is under observation there."""
+    treatment = np.asarray(data.treatment, dtype=float)
+    reached = np.isfinite(treatment)
+    event = getattr(data, "event", None)
+    if event is not None:
+        before = np.zeros_like(reached)
+        before[:, 1:] = np.asarray(event, dtype=bool)[:, :-1]
+        reached &= ~before
+    nodes = reached.shape[1]
+    last = np.where(reached.any(axis=1), nodes - 1 - np.argmax(reached[:, ::-1], axis=1), 0)
+    uncensored = np.asarray(data.uncensored, dtype=bool)
+    counted = uncensored[np.arange(uncensored.shape[0]), last]
+    return reached, counted
+
+
+def _follow(fit: Any, data: Any) -> float:
+    """The follow share of a rule or stochastic regimen on the fit's rows."""
+    treatment = np.asarray(data.treatment, dtype=float)
+    reached, counted = _reached(data)
+    nodes = treatment.shape[1]
+    q = np.full(treatment.shape, np.nan)
+    assignment = np.asarray(fit.assignment, dtype=float)
+    policy = tuple(fit.policy) if fit.policy else (None,) * nodes
+    for k in range(nodes):
+        rows = reached[:, k]
+        density = policy[k] if k < len(policy) else None
+        if density is not None:
+            values = np.asarray(density, dtype=float)
+            codes = np.where(rows, treatment[:, k], 0).astype(int)
+            q[rows, k] = values[np.arange(values.shape[0]), codes][rows]
+        else:
+            q[rows, k] = (treatment[rows, k] == assignment[rows, k]).astype(float)
+    weights = np.asarray(data.weights, dtype=float) if data.is_weighted else None
+    return follow_share(q, weights=weights, counted=counted)
+
+
+def regimen_kind(
+    regimen: Any, design: PanelDesign | None, data: Any, fit: Any = None
+) -> tuple[RegimenClass | None, str | None, float | None]:
+    """The class of one regimen, the reason it has none, and its follow share.
+
+    Parameters
+    ----------
+    regimen : Regimen or DynamicRegimen
+        The plan.
+    design : PanelDesign or None
+        The fit's design (:func:`panel_design`).
+    data : LongitudinalData
+        The fit's prepared panel.
+    fit : RegimenFit or None, default None
+        The plan's fit, read for the arms a rule assigned this sample and a stochastic node's
+        densities; ``None`` leaves the follow share unset.
+
+    Returns
+    -------
+    tuple of (str or None, str or None, float or None)
+        ``"always"``, ``"never"``, ``"static"``, ``"rule"``, ``"stochastic"`` or ``"policy"``;
+        the reason when the class is ``None``; the follow share of a rule or stochastic plan.
+    """
+    from ..interventions import Shift, Stochastic
+    from ..interventions.tuning import is_tuner
+
+    if isinstance(regimen, Regimen):
+        return _static_class(regimen, design, data), None, None
+    if not isinstance(regimen, DynamicRegimen):
+        return None, NO_STUDY, None
+    from ..interventions import Incremental
+
+    plan = regimen.plan
+    if any(isinstance(node, Incremental) for node in plan):
+        return None, NO_STUDY, None
+    if not any(callable(node) or isinstance(node, Stochastic) for node in plan) and not any(
+        regimen.is_mtp(time) for time in range(1, len(plan) + 1)
+    ):
+        return _static_class(regimen, design, data), None, None
+    mtp = [regimen.is_mtp(time) for time in range(1, len(plan) + 1)]
+    if any(mtp):
+        shifts = [node for node in plan if isinstance(node, Shift)]
+        if not all(mtp) or len(shifts) != len(plan):
+            return None, OUTSIDE, None
+        if any(is_tuner(node.cap) for node in shifts):
+            return None, "data-tuned policy", None
+        if fit is not None and getattr(fit, "ratio_trim", None) is not None:
+            return None, OUTSIDE, None
+        return "policy", None, None
+    stochastic = [isinstance(node, Stochastic) for node in plan]
+    follow = None if fit is None else _follow(fit, data)
+    if any(stochastic):
+        if any(isinstance(node, Stochastic) and node.density_kind != "known" for node in plan):
+            return None, NO_STUDY, None
+        return "stochastic", None, follow
+    if regimen.rule_kind != "known":
+        return None, NO_STUDY, None
+    return "rule", None, follow
+
+
+def level_kind(
+    regimen: Any, design: PanelDesign | None, data: Any, fit: Any = None
+) -> tuple[str | None, str | None, float | None]:
+    """The kind of a regimen's level (mean, risk or incidence), its reason and follow share."""
+    klass, reason, follow = regimen_kind(regimen, design, data, fit)
+    if klass is None:
+        return None, reason, None
+    return _LEVEL_KINDS[klass], None, follow
+
+
+def _natural(regimen: Any) -> bool:
+    from ..interventions import Shift
+
+    plan = getattr(regimen, "plan", ())
+    return bool(plan) and all(isinstance(node, Shift) and float(node.delta) == 0.0 for node in plan)
+
+
+def contrast_kind(
+    first: Any,
+    second: Any,
+    design: PanelDesign | None,
+    data: Any,
+    fits: tuple[Any, Any] = (None, None),
+) -> tuple[str | None, str | None, float | None]:
+    """The kind of the contrast of two regimens, its reason, and the non-static side's follow share.
+
+    Parameters
+    ----------
+    first, second : Regimen or DynamicRegimen
+        The regimen and the reference.
+    design : PanelDesign or None
+        The fit's design.
+    data : LongitudinalData
+        The fit's prepared panel.
+    fits : tuple of (RegimenFit or None, RegimenFit or None), default (None, None)
+        The two plans' fits, read for the follow share.
+
+    Returns
+    -------
+    tuple of (str or None, str or None, float or None)
+        The kind, the reason when it is ``None``, and the follow share of a rule or stochastic
+        side.
+    """
+    one, one_reason, one_follow = regimen_kind(first, design, data, fits[0])
+    two, two_reason, two_follow = regimen_kind(second, design, data, fits[1])
+    if one is None or two is None:
+        return None, one_reason if one is None else two_reason, None
+    if {one, two} == {"always", "never"}:
+        return "contrast_always_never", None, None
+    if one in _STATIC and two in _STATIC:
+        return "contrast_static", None, None
+    if one == "policy" and two == "policy":
+        if _natural(second) or _natural(first):
+            return "policy_contrast", None, None
+        return None, "two non-static regimens", None
+    if one in _STATIC or two in _STATIC:
+        other, follow = (two, two_follow) if one in _STATIC else (one, one_follow)
+        if other == "rule":
+            return "rule_contrast", None, follow
+        if other == "stochastic":
+            return "stochastic_contrast", None, follow
+        return None, NO_STUDY, None
+    return None, "two non-static regimens", None

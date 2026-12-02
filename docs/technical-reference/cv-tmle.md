@@ -584,8 +584,8 @@ clusters, the count from which
 [`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md) passes a fold-evaluated fit,
 and a fit below it keeps `"few_cluster_plugin"` even when every complement holds 4 or more. The arm
 means share that floor of 8
-([`few-cluster-arm-means`](method-evidence/few-cluster-arm-means.md)). The ATT and the ATC keep 10,
-so at 8 or 9 clusters they take `"few_cluster_estimand_plugin"`.
+([`few-cluster-arm-means`](method-evidence/few-cluster-arm-means.md)). No study measured the ATT
+or the ATC below 40 clusters, so from 8 to 39 they take `"unmeasured_estimand_plugin"`.
 
 Below 40 clusters with positive weight mass, intervals use a Student $t$ reference. The table gives
 what each source recommends. $J$ is the cluster count, which Nugent et al. write as $N$.
@@ -608,8 +608,8 @@ wide as `(0.01, 0.99)`; a narrower fixed bound keeps 10.
 
 The arm means take the floor
 [`few-cluster-arm-means`](method-evidence/few-cluster-arm-means.md) measures: 10 in sample and
-stacked, 8 fold-evaluated. Every other estimate keeps 10 and takes
-`"few_cluster_estimand_plugin"` below it, because no study cell reads it. The floor studies use parametric nuisance learners;
+stacked, 8 fold-evaluated. Every other estimate reads 40 and takes
+`"unmeasured_estimand_plugin"` below it, because no study cell reads it. The floor studies use parametric nuisance learners;
 [`few-cluster-adaptive-learners`](method-evidence/few-cluster-adaptive-learners.md) measures
 stacked `TMLE` with the default learner library at 10, 20 and 40 clusters. A fold-evaluated fit
 with a data-adaptive learner below 40 clusters is not measured and reads experimental.

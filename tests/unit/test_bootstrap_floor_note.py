@@ -45,7 +45,8 @@ def test_a_point_fit_below_its_floor_names_the_floor_of_ten() -> None:
 
 
 def test_a_fit_above_the_floor_carries_no_floor() -> None:
-    estimate = next(iter(_longitudinal(20).estimates.values()))
-    assert estimate.bootstrap is not None
-    assert not estimate.bootstrap.below_floor
-    assert estimate.bootstrap.cluster_floor is None
+    """At 40 clusters every estimate clears its floor, an unmeasured one's 40 included."""
+    for estimate in _longitudinal(40).estimates.values():
+        assert estimate.bootstrap is not None
+        assert not estimate.bootstrap.below_floor
+        assert estimate.bootstrap.cluster_floor is None

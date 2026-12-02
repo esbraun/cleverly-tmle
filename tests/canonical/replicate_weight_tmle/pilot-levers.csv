@@ -1,0 +1,6 @@
+target,value,threshold,side,met
+A31 iid_control paired ratio,0.6822706451204383,0.72,at_most,True
+A31 cluster_ic_witness paired ratio,1.5737575251102158,1.15,at_least,True
+B31 iid_control paired ratio,0.6981586453852677,0.72,at_most,True
+B31 cluster_ic_witness paired ratio,1.5555941217296883,1.15,at_least,True
+UW |bias|/SD,4.693645386772105,1.5,at_least,True

@@ -175,7 +175,9 @@ accepted steps, at `2 * max_iter` rejected ones, or at a step below $10^{-8}$, w
 
 Two departures from `concrete` 1.0.5 are deliberate. Each arm's hazard is tilted for every unit,
 as the source's submodel tilts the hazard function; `concrete` tilts only the units whose received
-arm is the target's arm, which a mutation test shows is not doubly robust. And a step that would
+arm is the target's arm, which a mutation test shows is not doubly robust, and which the
+[`concrete` comparator phase](method-evidence/continuous-time-survival.md#the-concrete-comparator-phase)
+confirms against `concrete` itself. And a step that would
 take some unit's survival at the grid's end below $10^{-8}$, or below the initial fit's smallest
 survival there when that is lower, holds that (unit, arm) pair
 still for that step and tries the step again; the pair moves on the next step. The record's
@@ -361,12 +363,16 @@ bootstrap SE is 0.985 to 1.030 times the mean Wald SE, and the percentile interv
 declared bound of 32. The study also reports the six first-quartile targets, as the registered
 `continuous-survival` study does.
 
-`continuous-survival-bootstrap-cross-fitted`
-(`tests/studies/continuous_survival_bootstrap_cross_fitted.py`) reports the cross-fitted fit on all
-18 targets at 1,000 fits and gates nothing. It is still running on a local machine
-([roadmap X6](../roadmap.md#x6-continuous-time-survival-and-competing-risks)). Neither study sets a
-label alone: the in-sample label waits on the reading of the theorem's conditions, and the
-cross-fitted label on a theorem.
+The registered record [continuous-time survival full-refit bootstrap,
+cross-fitted](method-evidence/continuous-survival-bootstrap-cross-fitted.md)
+(`tests/studies/continuous_survival_bootstrap_cross_fitted.py`) reports the default cross-fitted
+fit on all 18 targets, the first quartile included, at 1,000 fits and gates nothing. On 998 fits
+the percentile interval covers 0.927 to 0.960 with SE ratio 0.965 to 1.046, and every row meets
+the primary rule as a reading. The SE half of the calibration rule is not powered at 1,000 fits,
+and both the percentile and Wald intervals mildly undercover the risks of cause 2. Two fits were
+lost to the 1% failure rule, inside the published bound of 10. Neither study sets a label alone:
+the in-sample label waits on the reading of the theorem's conditions, and the cross-fitted label
+on a theorem.
 `tests/unit/test_continuous_survival_bootstrap.py` checks the shared folds of a unit's copies
 against a witness of more than 1,000 shared training copies, that a replicate equals the fit
 refitted on its resample and plan, the 1% boundary and the refusal's text, and the percentile and
@@ -686,7 +692,7 @@ rebuilds the first four columns from the code.
 | request | why |
 | --- | --- |
 | a treatment with more than two levels, a rule, a stochastic policy | every source has two static arms |
-| `TimeToEvent(grid="continuous")` with clusters, weights, a dose, declared mechanisms or eliminated causes | the continuous-time TMLE has no source or study for them ([X6](../roadmap.md#x6-continuous-time-survival-and-competing-risks)); declare `grid=` for the binned survival estimators, which take them |
+| `TimeToEvent(grid="continuous")` with clusters, weights, replicate weights, a dose, declared mechanisms or eliminated causes | the continuous-time TMLE has no source or study for them ([X6](../roadmap.md#x6-continuous-time-survival-and-competing-risks)); declare `grid=` for the binned survival estimators, which take them |
 | a target time before the first event of some cause in some arm | that risk's influence curve is zero and its interval undefined |
 | a target time past one arm's follow-up | the risk there would be an extrapolation of the hazard model |
 | a declared cause with no event | its risk is zero by construction |
@@ -811,7 +817,9 @@ order moves the curve off the Gateaux derivative.
 
 The registered study [continuous-time survival full-refit
 bootstrap](method-evidence/continuous-survival-bootstrap.md) gates the in-sample fit's percentile
-interval at n = 1,000 with 500 refits, and its 12 rows pass. The percentile, BCa and band still
+interval at n = 1,000 with 500 refits, and its 12 rows pass; the [cross-fitted
+record](method-evidence/continuous-survival-bootstrap-cross-fitted.md) reports the default fit's
+interval with no verdict. The percentile, BCa and band still
 read experimental, for the reasons given in [The full-refit bootstrap](#the-full-refit-bootstrap):
 the in-sample label waits on a first-hand reading of the bootstrap delta method's conditions, the
 cross-fitted fit has no theorem, and no study measures the band.
