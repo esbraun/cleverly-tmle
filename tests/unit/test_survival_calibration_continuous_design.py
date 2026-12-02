@@ -1,10 +1,13 @@
 """The declared design of the X131 study (``survival-calibration-continuous``), before any run.
 
-Checks the cells, counts, gates and seeds against X131 plan rev 5, section 5; recomputes from the
+Checks the cells, counts, gates and seeds against X131 plan rev 7, section 5; recomputes from the
 law each law's target time, event share and expected event count; recomputes the Wilson pass
 probabilities and the family-wise number; reads the committed noncentrality search of the switch
 sizes (:mod:`tests.studies.survival_calibration_continuous_switch`) and recomputes one of its
-pairs; and reads the pilot P0's committed summary where it exists.
+pairs; reads the pilot P0's committed summary; and holds the declared state: the decisions P0
+and plan Q4 to Q6 fixed (``m = 10``, the chi-square reference, F3 and O3 gated, the stop rule
+overridden on the pooled oracle evidence), the primary sanity row, and the record the declared
+run (``tests/canonical/survival_calibration_continuous/regenerate.py``) reads.
 """
 
 from __future__ import annotations
@@ -25,6 +28,8 @@ from tests.studies import survival_calibration_continuous as study
 from tests.studies import survival_calibration_continuous_pilot as pilot
 from tests.studies import survival_calibration_continuous_properties as properties
 from tests.studies import survival_calibration_continuous_switch as switch
+from tests.studies.evidence import manifest, property_verdicts
+from tests.studies.evidence.seeds import replicate_seed
 
 # ---- cells, counts and gates -------------------------------------------------------------------
 
@@ -59,8 +64,9 @@ def test_the_cells_are_the_plans() -> None:
 
 
 def test_the_merge_threshold_is_the_shipped_constant() -> None:
-    """``m`` is a module constant of ``_pit`` (plan Q3), provisional at 10 until P0 fixes it."""
-    assert study.MERGE_EVENTS == _pit.MERGE_EVENTS
+    """``m`` is a module constant of ``_pit`` (plan Q3), fixed at 10 by P0 (plan rev 7)."""
+    assert study.MERGE_EVENTS == _pit.MERGE_EVENTS == 10
+    assert study.BINS == _pit.DEFAULT_BINS == 10
     assert study.MERGE_EVENTS in pilot.M_GRID
     assert pilot.M_GRID == (5, 10, 20)
 
@@ -308,10 +314,14 @@ def test_every_sample_seed_of_the_run_and_the_pilot_is_distinct() -> None:
     seeds += [
         study.sample_seed(study.SMOKE_STREAM, cell, i) for cell in study.CELLS for i in range(20)
     ]
+    seeds += [
+        replicate_seed(study.STUDY, study.PRIMARY_SCENARIO, i)
+        for i in range(study.PRIMARY_REPLICATES)
+    ]
     for law in switch.BROKEN_RUN:
         for pair in range(switch.PAIRS):
             seeds += list(switch.pair_seeds(law, pair))
-    assert len(seeds) == 24_500 + 82_000 + 20 * len(study.CELLS) + 8 * switch.PAIRS
+    assert len(seeds) == 24_500 + 82_000 + 20 * len(study.CELLS) + 8 * switch.PAIRS + 1_000
     assert len(set(seeds)) == len(seeds)
 
 
@@ -429,6 +439,158 @@ def test_the_fitted_laws_merge_in_most_fits() -> None:
     for law in ("C", "Cc", "Ch"):
         reading = summary["groups"][f"fit-{law}"]["m"][m]
         assert max(reading[run]["merged_share"] for run in study.RUNS) > 0.5, law
+
+
+def test_the_p0_stop_rule_fired_on_c_and_the_pooled_rule_overrides_it() -> None:
+    """Plan rev 7: P0's oracle part read ``C`` above 0.055 at every ``m``, so the stop rule
+    fired; the override pools the three independent chi-square draw sets of ``C`` at ``m =
+    10`` and proceeds while the pooled point estimate and its Wilson lower limit are both at
+    most 0.055 (Eric chose this on the Q6 card, 2026-12-02)."""
+    summary = _summary()
+    assert summary is not None
+    assert summary["stop_rule"]["stop"] and summary["stop_rule"]["C"]["stop"]
+    assert not summary["stop_rule"]["Cc"]["stop"]
+    p0 = summary["groups"]["oracle-C"]["m"][str(study.MERGE_EVENTS)]
+    assert study.POOLED_ORACLE["P0"] == (p0["survival"]["rate"], p0["censoring"]["rate"])
+    assert summary["groups"]["oracle-C"]["keys"] == study.POOLED_DRAWS
+    draws = study.POOLED_DRAWS * len(study.POOLED_ORACLE)
+    for position, plan in enumerate((0.0543, 0.0538)):
+        pooled = sum(rates[position] for rates in study.POOLED_ORACLE.values()) / 3
+        assert pooled == pytest.approx(plan, abs=1e-4)
+        low, high = study.wilson(round(pooled * draws), draws)
+        assert pooled <= study.POOLED_CEILING
+        assert low <= study.POOLED_CEILING
+        assert high < 0.0562
+    assert study.DECLARATION_PENDING == ""
+
+
+def test_the_declared_decisions_are_p0s() -> None:
+    """``m = 10``, the chi-square reference, F3 and O3 gated (``Ch`` at ``m = 10`` at most
+    0.055 in both runs), D2 and D5 ungated readings (plan Q5)."""
+    summary = _summary()
+    assert summary is not None
+    heavy = summary["groups"]["oracle-Ch"]["m"][str(study.MERGE_EVENTS)]
+    assert max(heavy[run]["rate"] for run in study.RUNS) <= 0.055
+    assert study.HEAVY_ROLE == study.SIZE
+    assert study.CELLS["F3"].role("survival") == study.CELLS["O3"].role("censoring") == study.SIZE
+    for cell in ("D2", "D5"):
+        assert {study.CELLS[cell].role(run) for run in study.RUNS} == {study.READING}
+    # The Wald's p-value is the chi-square tail at the statistic and its degrees of freedom.
+    groups = np.random.default_rng(3).choice(4, size=400, p=[0.31, 0.19, 0.25, 0.25])
+    statistic, df, p = _pit.null_wald(np.eye(4)[groups], np.full(4, 0.25))
+    assert df == 3 and p is not None
+    assert p == pytest.approx(float(stats.chi2.sf(statistic, df)), rel=1e-12)
+
+
+def test_p0_confirms_the_switch_strengths_and_the_budget() -> None:
+    """P0's 200 confirmation fits read the broken run's rejection rate of ``NPH`` and ``CW`` at
+    or above the family-wise assumption of 0.85, and the per-fit seconds the budget uses."""
+    summary = _summary()
+    assert summary is not None
+    m = str(study.MERGE_EVENTS)
+    nph = summary["groups"]["fit-NPH"]["m"][m]["survival"]["rate"]
+    cw = summary["groups"]["fit-CW"]["m"][m]["censoring"]["rate"]
+    assert summary["groups"]["fit-NPH"]["keys"] == summary["groups"]["fit-CW"]["keys"] == 200
+    assert nph >= 0.85 and cw >= 0.85
+    assert study.power_pass_probability(study.POWER_REPLICATES, min(nph, cw)) > 0.99
+    seconds = {
+        law: summary["groups"][f"fit-{law}"]["seconds_mean"]
+        for law in ("C", "Cc", "Ch", "NPH", "CW")
+    }
+    budget = (
+        3000 * (seconds["C"] + seconds["Cc"] + seconds["Ch"])
+        + 1000 * (2 * seconds["NPH"] + 2 * seconds["CW"] + seconds["NPH"] + seconds["Cc"])
+        + 500 * seconds["C"]
+        + study.PRIMARY_REPLICATES * seconds["C"]
+    )
+    assert budget / 3600 < 20
+
+
+# ---- the declared record -----------------------------------------------------------------------
+
+
+def test_the_record_is_the_declared_runs() -> None:
+    record = study.STUDY
+    assert record.slug == "survival-calibration-continuous"
+    assert record.publication_policy == "gated"
+    assert record.reference is None
+    assert record.failure_bound == {study.SUBJECT: 0.01}
+    assert properties.FAILURE_BOUND == 0.01
+    assert properties.PROPERTY_WITNESS is property_verdicts.SAMPLE_WITNESS
+    assert record.nuisance_count == 3
+    assert record.n == study.PRIMARY_N == study.N == 2000
+    assert record.replicates == study.PRIMARY_REPLICATES == 1000
+    assert dict(record.scenarios) == {"C": ("ate_regimen[1 vs 0 @ t=1.29545]",)}
+    assert study.PRIMARY_SCENARIO in record.scenarios
+    assert record.property_artifacts == (study.GATES_ARTIFACT,)
+    assert dict(record.property_cells) == dict(study.PROPERTY_CELLS)
+    assert record.runner_module == study.__name__
+    assert record.properties_module == properties.__name__
+    assert not set(study.CONFIGURATION) & manifest.RECORD_CONFIGURATION_KEYS
+    assert study.CONFIGURATION["merge_events"] == 10
+    assert study.CONFIGURATION["heavy_role"] == study.SIZE
+
+
+def test_the_estimator_is_the_declared_fit() -> None:
+    from cleverly.survival.cox import CoxHazard
+
+    for law in laws.LAWS:
+        fitted = study.estimator(law, 1)
+        assert fitted.cross_fit and fitted.n_folds == 10
+        for library in (fitted.hazard_library, fitted.censoring_library):
+            assert len(library) == 1 and isinstance(library[0], CoxHazard)
+            assert library[0].terms == "main"
+
+
+def test_the_primary_truth_is_the_laws_risk_difference() -> None:
+    """``E_L[F(t | 1, L) - F(t | 0, L)]`` at ``t80`` of ``C``, against a closed-form Monte Carlo
+    over the baseline law (standard error about 1e-4)."""
+    rng = np.random.default_rng(20261202)
+    n = 1_000_000
+    l1, l2 = rng.standard_normal((2, n))
+    l3 = rng.binomial(1, 0.5, n).astype(float)
+    t = study.TARGET_TIME["C"]
+    risk = [
+        float(
+            np.mean(
+                1.0
+                - np.exp(
+                    -laws.EVENT_SCALE
+                    * np.exp(0.5 * l1 + 0.3 * l2 - 0.4 * a + 0.3 * l3)
+                    * t**laws.SHAPE
+                )
+            )
+        )
+        for a in (0.0, 1.0)
+    ]
+    assert study.primary_truth() == pytest.approx(risk[1] - risk[0], abs=5e-4)
+    frame, truth = study.draw_from_seed("C", 50, 7)
+    assert len(frame) == 50 and truth == {study.PRIMARY_ESTIMAND: study.primary_truth()}
+
+
+def test_a_smoke_never_draws_a_declared_key() -> None:
+    smoke = properties.payloads(3)
+    assert {key[3] for key in smoke} == {study.SMOKE_STREAM}
+    assert len(smoke) == 3 * len(study.CELLS)
+    assert {key[3] for key in properties.payloads()} == set(study.STREAMS.values())
+
+
+def test_the_sharded_run_holds_every_checkpoint_once() -> None:
+    """The declared run's shards (:mod:`tests.canonical.sharded_run`) hold every property key
+    once, and the last shard also holds the primary phase."""
+    from tests.canonical.survival_calibration_continuous.regenerate import RUN
+
+    every = RUN.checkpoint_files(study.PRIMARY_REPLICATES, None)
+    assert len(every) == len(set(every)) == 24_500 + study.PRIMARY_REPLICATES
+    for total in (2, 4):
+        shards = [
+            RUN.checkpoint_files(study.PRIMARY_REPLICATES, (i, total)) for i in range(1, total + 1)
+        ]
+        joined = [path for shard in shards for path in shard]
+        assert sorted(joined) == sorted(every)
+        primary = [p for p in shards[-1] if p.parts[1] == "primary"]
+        assert len(primary) == study.PRIMARY_REPLICATES
+        assert all(p.parts[1] == "properties" for shard in shards[:-1] for p in shard)
 
 
 # ---- the module list ---------------------------------------------------------------------------

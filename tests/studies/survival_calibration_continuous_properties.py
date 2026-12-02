@@ -1,8 +1,11 @@
-"""The property cells of ``survival-calibration-continuous`` (X131 plan rev 5, section 5).
+"""The property cells of ``survival-calibration-continuous`` (X131 plan rev 7, section 5).
 
 One family, :data:`~tests.studies.survival_calibration_continuous.FAMILY`. A key is ``(cell,
 index, requested, stream)``: replicate ``index`` of a declared cell, ``requested`` the cell's
-count (smaller in a smoke) and ``stream`` the seed stream (``SMOKE_STREAM`` in a smoke). Each key
+count and ``stream`` the seed stream. A smoke passes a ``budget``, which caps every cell at
+that count and reads the smoke stream
+(:data:`~tests.studies.survival_calibration_continuous.SMOKE_STREAM`), so a smoke never draws a
+declared key. Each key
 draws its own sample from :func:`~tests.studies.survival_calibration_continuous.sample_seed`,
 outside the fit, so a key's rows are a function of the key alone: the run checkpoints each key
 in the shared driver's scratch and resumes from it, and a shard (:func:`shard_payloads`) fits
@@ -14,7 +17,9 @@ unfavourable side of its gate, :func:`~tests.studies.survival_calibration_contin
 and ``<cell>__either``, whether either run rejects. The rows carry the per-fit record of
 :data:`~tests.studies.survival_calibration_continuous.RECORD_COLUMNS` as side columns, which
 :func:`fit_records` keeps for the published per-fit table; :func:`summarize_properties` reads
-the gates of :func:`~tests.studies.survival_calibration_continuous.gate_verdicts`.
+the gates of :func:`~tests.studies.survival_calibration_continuous.gate_verdicts`, which
+:func:`generate_property_artifacts` also publishes as
+:data:`~tests.studies.survival_calibration_continuous.GATES_ARTIFACT`.
 """
 
 from __future__ import annotations
@@ -42,17 +47,20 @@ READINGS = (*study.RUNS, "either")
 Key = tuple[str, int, int, str]
 
 
-def payloads(scale: float = 1.0, stream: str | None = None) -> list[Key]:
-    """Every property key, cell-major. A smoke passes ``scale < 1`` and the smoke stream."""
+def payloads(budget: int | None = None) -> list[Key]:
+    """Every property key, cell-major: the declared run, or a smoke capped at ``budget`` per
+    cell on the smoke stream."""
     keys: list[Key] = []
     for name, cell in study.CELLS.items():
-        count = max(2, round(cell.replicates * scale)) if scale < 1.0 else cell.replicates
-        chosen = study.STREAMS[name] if stream is None else stream
+        if budget:
+            count, chosen = min(budget, cell.replicates), study.SMOKE_STREAM
+        else:
+            count, chosen = cell.replicates, study.STREAMS[name]
         keys += [(name, index, count, chosen) for index in range(count)]
     return keys
 
 
-def shard_payloads(shard: tuple[int, int], scale: float = 1.0) -> list[Key]:
+def shard_payloads(shard: tuple[int, int], budget: int | None = None) -> list[Key]:
     """Shard ``(index, total)`` of the run: the ``index``-th contiguous replicate block of every
     cell, so each shard carries its share of every cost.
 
@@ -64,7 +72,7 @@ def shard_payloads(shard: tuple[int, int], scale: float = 1.0) -> list[Key]:
     index, total = shard
     if not 1 <= index <= total:
         raise ValueError(f"shard {index}/{total} is not one of 1/{total} to {total}/{total}")
-    return [key for key in payloads(scale) if key[1] * total // key[2] == index - 1]
+    return [key for key in payloads(budget) if key[1] * total // key[2] == index - 1]
 
 
 def _draw(key: Key) -> pd.DataFrame:
@@ -131,26 +139,22 @@ def _fit(keys: list[Key], n_jobs: int) -> pd.DataFrame:
     return pd.DataFrame([row for records in outcomes for row in records])
 
 
-def generate_property_rows(
-    *, n_jobs: int = STUDY_JOBS, scale: float = 1.0, stream: str | None = None
-) -> pd.DataFrame:
+def generate_property_rows(*, n_jobs: int = STUDY_JOBS, budget: int | None = None) -> pd.DataFrame:
     """Fit every key; one row per cell reading and key, with the per-fit record as side columns.
 
     Parameters
     ----------
     n_jobs : int
         Worker processes.
-    scale : float
-        Share of every declared count to run, for a smoke; 1 is the declared run.
-    stream : str or None
-        ``None`` reads each cell's declared stream; a smoke passes ``SMOKE_STREAM``.
+    budget : int or None
+        ``None`` for the declared run; a smoke's cap on every cell, on the smoke stream.
 
     Returns
     -------
     pandas.DataFrame
         The property rows.
     """
-    rows = _fit(payloads(scale, stream), n_jobs)
+    rows = _fit(payloads(budget), n_jobs)
     cells = set(rows["cell"])
     declared = set(study.PROPERTY_CELLS[FAMILY])
     if cells != declared:
@@ -158,18 +162,27 @@ def generate_property_rows(
     return rows
 
 
+def generate_property_artifacts(
+    *, n_jobs: int = STUDY_JOBS, budget: int | None = None
+) -> tuple[pd.DataFrame, dict[str, pd.DataFrame]]:
+    """The property rows and, from the same fits, the published table of the declared gates."""
+    rows = generate_property_rows(n_jobs=n_jobs, budget=budget)
+    return rows, {study.GATES_ARTIFACT: study.gate_verdicts(fit_records(rows))}
+
+
 def generate_shard_rows(
-    shard: tuple[int, int], *, n_jobs: int = STUDY_JOBS, scale: float = 1.0
+    shard: tuple[int, int], *, n_jobs: int = STUDY_JOBS, budget: int | None = None
 ) -> pd.DataFrame:
-    """Fit one shard's keys (:func:`shard_payloads`), for a run split across machines."""
-    return _fit(shard_payloads(shard, scale), n_jobs)
+    """Fit one shard's keys (:func:`shard_payloads`), for a run split across machines
+    (:mod:`tests.canonical.sharded_run`)."""
+    return _fit(shard_payloads(shard, budget), n_jobs)
 
 
 def shard_checkpoints(
-    shard: tuple[int, int] | None, scale: float = 1.0
+    shard: tuple[int, int] | None, budget: int | None = None
 ) -> list[tuple[str, str, int]]:
     """The ``(label, cell, replicate)`` of every property checkpoint of one shard, or the run."""
-    keys = payloads(scale) if shard is None else shard_payloads(shard, scale)
+    keys = payloads(budget) if shard is None else shard_payloads(shard, budget)
     return [("properties", _cell_of(key), _replicate_of(key)) for key in keys]
 
 
@@ -200,6 +213,7 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
 __all__ = [
     "FAILURE_BOUND",
     "fit_records",
+    "generate_property_artifacts",
     "generate_property_rows",
     "generate_shard_rows",
     "payloads",

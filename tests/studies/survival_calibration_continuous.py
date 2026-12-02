@@ -5,7 +5,7 @@ about a fit's own nuisance curves: the censored probability integral transform o
 survival curve and of the censoring curve, each binned into :data:`BINS` bins, merged from the
 lowest bin up until a group holds :data:`MERGE_EVENTS` observed occurrences, and compared with
 the bins' widths by a Wald statistic centred at the null (:mod:`cleverly.survival._pit`). The
-study validates the test, not any learner (X131 plan rev 5, section 5, plans repository): the
+study validates the test, not any learner (X131 plan rev 7, section 5, plans repository): the
 correct arms fit correctly specified main-terms Cox hazards as known-correct nuisances, the
 wrong arms deliberately wrong ones.
 
@@ -50,6 +50,23 @@ routed like a red cell. A withheld test (too few events, or a degenerate covaria
 a rejection in a size reading and as a non-rejection in a power or mutation reading, the
 unfavourable side of each gate; the per-fit record keeps the reason.
 
+**Declared state** (plan rev 7, section 5, "P0 oracle outcome and stop-rule override", and Q4
+to Q6). P0's oracle part fired the plan's stop rule on ``C`` (above 0.055 at every ``m``); the
+diagnosis found no defect, and the rule is overridden on pooled evidence: three independent
+chi-square draw sets of 20,000 on ``C`` at ``m = 10`` read .0543 (survival) and .0538
+(censoring) together (:data:`POOLED_ORACLE`), and the restated rule (pooled point estimate and
+Wilson lower limit both at most 0.055) holds. So ``m = 10`` (:data:`MERGE_EVENTS`, the shipped
+constant), the Wald reads the chi-square reference, F3 and O3 are gated (:data:`HEAVY_ROLE`,
+``Ch`` at ``m = 10`` reads .0542/.0524), and D2 and D5 stay ungated readings of the global
+test's blind spot. :data:`DECLARATION_PENDING` is empty, so the declared run may start.
+
+**The primary phase** is a sanity row, not a reading of the test: :data:`PRIMARY_REPLICATES`
+fits of law ``C`` with the study's estimator, each reporting the risk difference at ``t80``
+against its exact value (:func:`primary_truth`), on the record's own primary seeds. It shows the
+fit whose curves the test reads is the correctly specified fit it is declared to be; no verdict
+of the censored PIT reads it, and as a row of a gated record it gates the run like any
+primary.
+
 **Seeds.** Each cell has its own named stream (:data:`STREAMS`); the pilot P0
 (:mod:`tests.studies.survival_calibration_continuous_pilot`) and smokes draw from their own
 (:data:`PILOT_STREAM`, :data:`SMOKE_STREAM`). A key's sample seed is a 64-bit value
@@ -87,9 +104,12 @@ from scipy import stats
 
 from cleverly.survival import ContinuousSurvivalTMLE, _pit
 from cleverly.survival.cox import CoxHazard
+from tests.parallel import STUDY_JOBS
 from tests.studies import _survival_calibration_laws as laws
+from tests.studies.evidence import replication
 from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
-from tests.studies.evidence.seeds import stream_seed
+from tests.studies.evidence.schema import REPLICATE_COLUMNS
+from tests.studies.evidence.seeds import draw_replicate, replicate_seed, stream_seed
 
 N: Final[int] = 2_000
 #: The row count of every fit, as the shared driver reads it.
@@ -211,8 +231,9 @@ class Cell:
         return law.censoring_kind == "cox"
 
 
-#: Whether F3 and O3 are gated (``SIZE``) or declared readings: P0 decides before the
-#: declaration (plan Q4: readings if P0's oracle rate on Ch exceeds 0.055 at the chosen ``m``).
+#: Whether F3 and O3 are gated (``SIZE``) or declared readings. P0 decided it (plan Q4:
+#: readings if P0's oracle rate on Ch exceeds 0.055 at ``m = 10``; it read .0542/.0524), so
+#: both are gated.
 HEAVY_ROLE: Final[str] = SIZE
 SIZE_REPLICATES: Final[int] = 3_000
 POWER_REPLICATES: Final[int] = 1_000
@@ -246,6 +267,26 @@ POWER_FLOOR: Final[float] = 0.75
 MUTATION_FLOOR: Final[float] = 0.90
 WILSON_Z: Final[float] = float(stats.norm.ppf(0.975))
 
+#: Why a declared run is refused, or ``""`` once the pre-run decisions are made.
+#: ``regenerate.py`` refuses a declared run while it is set. Empty: P0 fixed ``m``, the
+#: reference and the role of F3 and O3, and Eric chose to proceed on the pooled oracle
+#: evidence (plan Q6, 2026-12-02).
+DECLARATION_PENDING: Final[str] = ""
+
+#: The independent oracle readings of ``C`` at ``m = 10`` under the chi-square reference, 20,000
+#: draws each, ``(survival, censoring)`` rejection rates: the abandoned seed root, P0's draws
+#: and the Wald diagnosis's (plan rev 7, section 5). Their pool is the restated rule's input.
+POOLED_ORACLE: Final[Mapping[str, tuple[float, float]]] = {
+    "abandoned root": (0.0541, 0.0524),
+    "P0": (0.05625, 0.05595),
+    "diagnosis": (0.0524, 0.0532),
+}
+#: The draws of each oracle reading in :data:`POOLED_ORACLE`.
+POOLED_DRAWS: Final[int] = 20_000
+#: The restated rule's ceiling: the pooled point estimate and its Wilson lower limit both at
+#: most this.
+POOLED_CEILING: Final[float] = 0.055
+
 FAMILY: Final[str] = "censored_pit"
 #: Each cell's rows: one per run, and the ``either`` reading.
 PROPERTY_CELLS: Final[Mapping[str, tuple[str, ...]]] = {
@@ -266,21 +307,33 @@ STREAMS: Final[Mapping[str, str]] = {name: f"x131-{name}" for name in CELLS}
 PILOT_STREAM: Final[str] = "x131-p0"
 SMOKE_STREAM: Final[str] = "x131-smoke"
 
+#: The primary phase: the sanity row on law ``C`` (module docstring).
+PRIMARY_SCENARIO: Final[str] = "C"
+#: The risk difference at ``t80`` of law ``C``, as the fit names it.
+PRIMARY_ESTIMAND: Final[str] = f"ate_regimen[1 vs 0 @ t={TARGET_TIME['C']:g}]"
+PRIMARY_REPLICATES: Final[int] = 1_000
+SCENARIOS: Final[Mapping[str, tuple[str, ...]]] = {PRIMARY_SCENARIO: (PRIMARY_ESTIMAND,)}
+SUBJECT: Final[str] = "cleverly-censored-pit"
+#: The published table of every declared reading's count, rate, Wilson interval and verdict
+#: (:func:`gate_verdicts`), written from the property rows' per-fit records.
+GATES_ARTIFACT: Final[str] = "gates.csv"
+
 STUDY = StudyRecord(
     name="censored PIT of continuous-time survival curves",
     slug="survival-calibration-continuous",
     artifacts=ROOT / "tests" / "canonical" / "survival_calibration_continuous",
     document="docs/technical-reference/method-evidence/survival-calibration-continuous.md",
     anchor="censored-pit-of-continuous-time-survival-curves",
-    scenarios={"C": ("pit",)},
-    replicates=SIZE_REPLICATES,
+    scenarios=SCENARIOS,
+    replicates=PRIMARY_REPLICATES,
     n=N,
     seed=SEED,
     resampling_seed=RESAMPLING_SEED,
     margins=Margins(),
-    implementation="cleverly-censored-pit",
+    implementation=SUBJECT,
     reference=None,
-    failure_bound={"cleverly-censored-pit": 0.01},
+    failure_bound={SUBJECT: 0.01},
+    nuisance_count=3,
     modules=(
         "tests/studies/survival_calibration_continuous.py",
         "tests/studies/survival_calibration_continuous_properties.py",
@@ -293,8 +346,39 @@ STUDY = StudyRecord(
     runner_module="tests.studies.survival_calibration_continuous",
     properties_module="tests.studies.survival_calibration_continuous_properties",
     property_cells=PROPERTY_CELLS,
+    property_artifacts=(GATES_ARTIFACT,),
     publication_policy="gated",
 )
+
+CONFIGURATION: Final[Mapping[str, Any]] = {
+    "folds": N_FOLDS,
+    "learners": 'CoxHazard("main") for the hazard and the censoring; main-terms logistic '
+    "treatment model",
+    "bins": BINS,
+    "merge_events": MERGE_EVENTS,
+    "level": LEVEL,
+    "reference": "chi-square (the shipped _pit reference)",
+    "target_times": dict(TARGET_TIME),
+    "switch_sizes": dict(laws.SWITCH),
+    "cells": {
+        name: {
+            "law": cell.law,
+            "oracle": cell.oracle,
+            "replicates": cell.replicates,
+            "survival": cell.survival,
+            "censoring": cell.censoring,
+            "mutation": cell.mutation,
+        }
+        for name, cell in CELLS.items()
+    },
+    "size_gate": f"95% Wilson upper limit <= {SIZE_CEILING}",
+    "power_gate": f"95% Wilson lower limit >= {POWER_FLOOR}",
+    "mutation_gate": f"95% Wilson lower limit >= {MUTATION_FLOOR}",
+    "withheld": "a rejection in a size reading, none in a power or mutation reading",
+    "heavy_role": HEAVY_ROLE,
+    "primary": f"sanity row: {PRIMARY_REPLICATES} fits of law C, {PRIMARY_ESTIMAND}",
+    "streams": dict(STREAMS),
+}
 
 
 def _digest(*labels: str | int) -> int:
@@ -570,6 +654,101 @@ def cell_records(
     )
 
 
+# ---- the primary phase --------------------------------------------------------------------------
+
+
+def primary_truth() -> float:
+    """The exact risk difference at ``t80`` of law ``C``: ``E_L[S(t | 0, L) - S(t | 1, L)]``.
+
+    The baseline law is the population's, not the treated or the control arm's; the sum is
+    Gauss-Hermite over ``(L1, L2)`` and exact over ``L3``.
+    """
+    points, weights = np.polynomial.hermite_e.hermegauss(laws.QUADRATURE_NODES)
+    weights = weights / weights.sum()
+    l1, l2 = (v.ravel() for v in np.meshgrid(points, points, indexing="ij"))
+    w12 = np.outer(weights, weights).ravel()
+    law = laws.LAWS[PRIMARY_SCENARIO]
+    t = np.asarray(TARGET_TIME[PRIMARY_SCENARIO])
+    risk = {}
+    for a in (0.0, 1.0):
+        total = 0.0
+        for l3 in (0.0, 1.0):
+            event, _ = laws.cumulative_hazards(
+                law, t, np.full(l1.size, a), l1, l2, np.full(l1.size, l3)
+            )
+            total += 0.5 * float(np.sum(w12 * (1.0 - np.exp(-event))))
+        risk[a] = total
+    return risk[1.0] - risk[0.0]
+
+
+def draw_from_seed(scenario: str, n: int, seed: int) -> tuple[pd.DataFrame, dict[str, float]]:
+    """One primary sample from an explicit seed, with its exact truth."""
+    if scenario not in SCENARIOS:
+        raise KeyError(f"{STUDY.slug} has no scenario {scenario!r}")
+    return laws.draw(scenario, n, seed), {PRIMARY_ESTIMAND: primary_truth()}
+
+
+def draw_scenario(scenario: str, n: int, replicate: int) -> tuple[pd.DataFrame, dict[str, float]]:
+    """Replication ``replicate`` of the primary scenario, from this study's seed."""
+    return draw_replicate(STUDY, draw_from_seed, scenario, n, replicate)
+
+
+def primary_rows(
+    frame: pd.DataFrame, truth_map: Mapping[str, float], scenario: str, replicate: int, seed: int
+) -> list[dict[str, Any]]:
+    """The risk difference of one fit of law ``C`` as a primary row."""
+    result = fit(scenario, frame, seed)
+    estimate = result[PRIMARY_ESTIMAND]
+    low, high = (float(value) for value in estimate.ci)
+    reference = float(truth_map[PRIMARY_ESTIMAND])
+    return [
+        {
+            "implementation": SUBJECT,
+            "scenario": scenario,
+            "replicate": replicate,
+            "n": int(result.n),
+            "estimand": PRIMARY_ESTIMAND,
+            "truth": reference,
+            "estimate": float(estimate.psi),
+            "inference_estimate": float(estimate.psi),
+            "std_error": float(estimate.std_error),
+            "ci_lower": low,
+            "ci_upper": high,
+            "inference_scale": "identity",
+            "covered": int(low <= reference <= high),
+            "initial_estimate": float(result.initial_estimates[PRIMARY_ESTIMAND]),
+        }
+    ]
+
+
+def _primary_draw(key: tuple[str, int, int]) -> tuple[pd.DataFrame, dict[str, float]]:
+    scenario, index, n = key
+    return draw_scenario(scenario, n, index)
+
+
+def _primary_fit(
+    key: tuple[str, int, int], drawn: tuple[pd.DataFrame, dict[str, float]]
+) -> list[dict[str, Any]]:
+    scenario, index, _ = key
+    frame, truth_map = drawn
+    return primary_rows(frame, truth_map, scenario, index, replicate_seed(STUDY, scenario, index))
+
+
+def draw_and_fit(*, replicates: int, n: int, n_jobs: int = STUDY_JOBS) -> replication.PhaseResult:
+    """Draw and fit every primary replication of the sanity row."""
+    outcomes = replication.fit_primary(
+        [(scenario, index, n) for scenario in STUDY.scenarios for index in range(replicates)],
+        _primary_fit,
+        draw=_primary_draw,
+        rows_at=None,
+        n_jobs=n_jobs,
+        implementation=STUDY.implementation,
+        seed_of=lambda key: replicate_seed(STUDY, key[0], key[1]),
+    )
+    built = pd.DataFrame([row for records in outcomes.kept for row in records])
+    return replication.result(outcomes, built.loc[:, list(REPLICATE_COLUMNS)])
+
+
 # ---- the gates ---------------------------------------------------------------------------------
 
 
@@ -677,6 +856,8 @@ def gate_verdicts(records: pd.DataFrame) -> pd.DataFrame:
 
 __all__ = [
     "CELLS",
+    "CONFIGURATION",
+    "DECLARATION_PENDING",
     "FAMILY",
     "MERGE_EVENTS",
     "PROPERTY_CELLS",
@@ -686,10 +867,14 @@ __all__ = [
     "TARGET_TIME",
     "Cell",
     "cell_records",
+    "draw_and_fit",
+    "draw_from_seed",
+    "draw_scenario",
     "estimator",
     "fit",
     "gate_verdicts",
     "key_records",
+    "primary_truth",
     "read_fit",
     "read_oracle",
     "sample_seed",
