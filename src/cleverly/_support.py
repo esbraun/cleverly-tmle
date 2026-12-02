@@ -662,9 +662,9 @@ def unbalanced_psu_folds(estimator: Any, data: Any) -> bool:
 
     Parameters
     ----------
-    estimator : TMLE
-        The estimator.
-    data : CausalData
+    estimator : TMLE or LTMLE or SDR or IPSI
+        The estimator; a longitudinal one cross-fits when ``n_folds > 1``.
+    data : CausalData or LongitudinalData
         The prepared data.
 
     Returns
@@ -673,7 +673,11 @@ def unbalanced_psu_folds(estimator: Any, data: Any) -> bool:
         ``True`` in either case.
     """
     rw = getattr(data, "replicates", None)
-    if rw is None or not getattr(estimator, "cross_fit", False):
+    # A longitudinal estimator cross-fits when it draws more than one fold.
+    cross_fit = getattr(estimator, "cross_fit", None)
+    if cross_fit is None:
+        cross_fit = int(getattr(estimator, "n_folds", 1)) > 1
+    if rw is None or not cross_fit:
         return False
     if rw.strata is None:
         return rw.type in _STRATIFIED_REPLICATE_TYPES
@@ -2038,6 +2042,9 @@ def longitudinal_key(
                 # A declared node read in the weighted sample is an estimated factor of its own
                 # construction (``mechanism_law="sample"``), as on the point key.
                 *(("tilted_mechanism",) if tilts_node_declarations(data) else ()),
+                # Karim's (C2) balance is not met as stated, so no replicate row covers the fit
+                # (X2), as on the point key.
+                *(("unbalanced_psu_folds",) if unbalanced_psu_folds(estimator, data) else ()),
             )
         ),
         options=(
@@ -2072,6 +2079,19 @@ def longitudinal_key(
             *(
                 (("cluster_variance", "jackknife"),)
                 if getattr(estimator, "cluster_variance", "influence_curve") == "jackknife"
+                else ()
+            ),
+            # A replicate design replaces the variance of every estimate (X2): its type and
+            # route are what a replicate row measured, as on the point key.
+            *(
+                (
+                    ("replicate_type", data.replicates.type),
+                    (
+                        "replicate_variance",
+                        getattr(estimator, "replicate_variance", "linearized"),
+                    ),
+                )
+                if getattr(data, "replicates", None) is not None
                 else ()
             ),
         ),

@@ -282,6 +282,7 @@ from ..learners.crossfit import (
     SplitPlan,
     _fresh_seed,
     check_integrity,
+    psu_balanced_folds,
     random_partition,
 )
 from ..learners.glm import GLM
@@ -10190,9 +10191,11 @@ class _SequentialEstimator:
         """One unstratified draw of the outer split at ``seed``, or the in-sample single fold.
 
         The split reads ``n``, the seed and, with ``id=``, the cluster labels, and nothing
-        else.  With ``id=`` the draw is grouped: every cluster lands whole in one fold, so a
-        validation fold shares no cluster with its training complement.  It used to be stratified on
-        the first treatment node, which made the assignment a function of the treatment
+        else.  On a replicate design with design strata, whole PSU groups are dealt within
+        strata (:func:`~cleverly.learners.crossfit.psu_balanced_folds`).  With ``id=`` the draw
+        is grouped: every cluster lands whole in one fold, so a validation fold shares no
+        cluster with its training complement.  It used to be stratified on the first
+        treatment node, which made the assignment a function of the treatment
         the fit then conditions on; what that stratification bought -- every training
         complement carrying every first-node arm -- is now *checked* on the realized draw
         by :func:`~cleverly.longitudinal.sequential.preflight_mechanism_support`, before
@@ -10200,6 +10203,18 @@ class _SequentialEstimator:
         """
         if self.n_folds <= 1:
             return Folds.single(data.n)
+        rw = data.replicates
+        if rw is not None and rw.strata is not None:
+            # Whole PSU groups dealt within design strata, V = min(n_folds, min_h n_h), which
+            # meets Karim's (C2) balance (X2), as on the point fit.
+            assert data.cluster is not None
+            return psu_balanced_folds(
+                data.cluster,
+                rw.strata,
+                self.n_folds,
+                _fresh_seed() if seed is None else int(seed),
+                positive=rw.positive,
+            )
         return random_partition(
             data.n,
             self.n_folds,
