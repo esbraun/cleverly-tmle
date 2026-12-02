@@ -1,0 +1,509 @@
+"""Replicate-weight designs on the longitudinal estimators (roadmap X2, PR 2).
+
+LTMLE, SDR, IPSI and the binned survival route read a replicate design from their container.
+Each identity is checked against a computation on its own construction, and each mutation
+control replaces the named piece with a plausible wrong one and asserts that the identity then
+breaks by more than :data:`MUTATION_FLOOR` relative.
+"""
+
+from __future__ import annotations
+
+import warnings
+from typing import Any
+
+import numpy as np
+import pandas as pd
+import pytest
+from scipy.linalg import hadamard
+from scipy.special import expit
+from sklearn.linear_model import LinearRegression, LogisticRegression
+
+import cleverly
+from cleverly import ReplicateDesign
+from cleverly._inference_status import REPLICATE_REFIT_STATUS
+from cleverly.exceptions import CapabilityError, DataError, MethodConfigurationError
+from cleverly.inference.cluster_jackknife import (
+    IPSI_JACKKNIFE_CONSTRUCTION,
+    SDR_JACKKNIFE_CONSTRUCTION,
+    jackknife_learner_refusal,
+)
+from cleverly.inference.replicate import (
+    BOOTSTRAP_REFUSAL,
+    CROSS_FIT_REFIT_REFUSAL,
+    POLICY_WEIGHTED_REFUSAL,
+    REFIT_WITHOUT_REPLICATES_REFUSAL,
+    baseline_refusal,
+    jackknife_beside_replicates,
+    replicate_covariance,
+    replicate_variance,
+)
+from cleverly.interventions import Incremental
+from cleverly.learners import GLM
+from cleverly.longitudinal import (
+    IPSI,
+    LTMLE,
+    SDR,
+    LongitudinalData,
+    SequentialGComputation,
+)
+
+MUTATION_FLOOR = 1e-6
+
+pytestmark = pytest.mark.filterwarnings("ignore")
+
+REGIMENS = {"always": [1, 1], "never": [0, 0]}
+KW = {
+    "outcome": "y",
+    "treatment": ["a1", "a2"],
+    "baseline": ["w"],
+    "time_varying": [[], ["l1"]],
+    "weights": "wt",
+}
+
+
+# ---- constructions ---------------------------------------------------------------------------
+
+
+def _jk1(psu: np.ndarray) -> np.ndarray:
+    J = np.unique(psu).size
+    return np.column_stack([np.where(psu == g, 0.0, J / (J - 1)) for g in range(J)])
+
+
+def _brr(psu: np.ndarray, stratum: np.ndarray, L: int) -> np.ndarray:
+    size = 4
+    while size < L + 1:
+        size *= 2
+    H = hadamard(size)[:, 1 : L + 1]
+    first = (psu % 2 == 0)[:, None]
+    return np.where(first == (H[:, stratum].T > 0), 2.0, 0.0)
+
+
+def _frame(n_psu: int, per: int, seed: int) -> pd.DataFrame:
+    """Two binary nodes and one time-varying covariate, with PSU-level dependence."""
+    rng = np.random.default_rng(seed)
+    psu = np.repeat(np.arange(n_psu), per)
+    n = psu.size
+    w = rng.normal(size=n) + rng.normal(size=n_psu)[psu]
+    a1 = rng.binomial(1, expit(0.3 * w))
+    l1 = rng.binomial(1, expit(0.2 + 0.5 * a1 + 0.3 * w))
+    a2 = rng.binomial(1, expit(-0.2 + a1 + 0.4 * l1))
+    y = rng.binomial(1, expit(-0.3 + 0.4 * w + 0.5 * l1 + 0.4 * a2))
+    wt = rng.uniform(1.0, 3.0, n)
+    return pd.DataFrame(
+        {"w": w, "a1": a1, "l1": l1, "a2": a2, "y": y, "wt": wt, "psu": psu, "st": psu // 2}
+    )
+
+
+def _jk1_frame(J: int = 9, per: int = 40, seed: int = 3) -> tuple[pd.DataFrame, ReplicateDesign]:
+    frame = _frame(J, per, seed)
+    for g, column in enumerate(_jk1(frame["psu"].to_numpy()).T):
+        frame[f"jk{g}"] = frame["wt"] * column
+    return frame, ReplicateDesign(columns=tuple(f"jk{g}" for g in range(J)), type="JK1")
+
+
+def _brr_frame(L: int = 8, per: int = 25, seed: int = 5) -> tuple[pd.DataFrame, ReplicateDesign]:
+    frame = _frame(2 * L, per, seed)
+    multipliers = _brr(frame["psu"].to_numpy(), frame["st"].to_numpy(), L)
+    names = []
+    for r, column in enumerate(multipliers.T):
+        frame[f"brr{r}"] = frame["wt"] * column
+        names.append(f"brr{r}")
+    return frame, ReplicateDesign(columns=tuple(names), type="BRR")
+
+
+def _ltmle(**kwargs: Any) -> LTMLE:
+    kwargs.setdefault("n_folds", 1)
+    return LTMLE(
+        REGIMENS,
+        outcome_learner=GLM(family="binomial"),
+        treatment_learner=LogisticRegression(),
+        random_state=0,
+        **kwargs,
+    )
+
+
+def _fit(estimator: Any, data: Any) -> Any:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return estimator.fit(data)
+
+
+def _relative(a: float, b: float) -> float:
+    return abs(a - b) / max(abs(b), 1e-300)
+
+
+@pytest.fixture(scope="module")
+def jk1_fits() -> tuple[Any, Any]:
+    frame, design = _jk1_frame()
+    replicate = _fit(_ltmle(), LongitudinalData.from_frame(frame, replicates=design, **KW))
+    clustered = _fit(_ltmle(), LongitudinalData.from_frame(frame, id="psu", **KW))
+    return replicate, clustered
+
+
+@pytest.fixture(scope="module")
+def brr_data() -> LongitudinalData:
+    frame, design = _brr_frame()
+    return LongitudinalData.from_frame(frame, replicates=design, **KW)
+
+
+# ---- T21: JK1 reproduces the cluster fit ----------------------------------------------------
+
+
+def test_t21_jk1_replicates_reproduce_the_cluster_fit(jk1_fits: tuple[Any, Any]) -> None:
+    replicate, clustered = jk1_fits
+    assert set(replicate) == set(clustered)
+    for name in replicate:
+        mine, theirs = replicate[name], clustered[name]
+        assert mine.psi == theirs.psi
+        assert mine.std_error == pytest.approx(theirs.std_error, rel=1e-10)
+        assert mine.variance_source == "replicate"
+        assert mine.reference_df == 8
+        # The cluster-count statuses speak of the cluster variance, which is not reported.
+        assert mine.inference == "influence_curve"
+
+
+def test_t21_mutation_stamp_another_curve(jk1_fits: tuple[Any, Any]) -> None:
+    replicate, clustered = jk1_fits
+    rw = replicate.data.replicates
+    names = list(replicate)
+    contrast = next(name for name in names if name.startswith("ate"))
+    wrong = replicate_variance(replicate[names[0]].influence_curve, rw)
+    assert _relative(np.sqrt(wrong), clustered[contrast].std_error) > MUTATION_FLOOR
+
+
+# ---- T22: linearity, SDR and IPSI -----------------------------------------------------------
+
+
+def test_t22_contrast_reads_the_replicate_covariance(brr_data: LongitudinalData) -> None:
+    result = _fit(_ltmle(), brr_data)
+    rw = brr_data.replicates
+    means = [name for name in result if name.startswith("ey")]
+    contrast = next(name for name in result if name.startswith("ate"))
+    curves = np.column_stack([result[name].influence_curve for name in means])
+    sigma = replicate_covariance(curves, rw)
+    # ate = second regimen minus the reference (the first declared).
+    gradient = np.array([-1.0, 1.0]) if "never vs always" in contrast else np.array([1.0, -1.0])
+    assert result[contrast].variance == pytest.approx(gradient @ sigma @ gradient, rel=1e-10)
+    assert result[contrast].reference_df == 8
+    np.testing.assert_allclose(result.covariance(means), sigma, rtol=1e-10)
+
+
+@pytest.mark.parametrize("engine", ["sdr", "ipsi"])
+def test_t22_sdr_and_ipsi_stamp_their_own_curves(engine: str, brr_data: LongitudinalData) -> None:
+    common: dict[str, Any] = {
+        "outcome_learner": LinearRegression(),
+        "treatment_learner": LogisticRegression(),
+        "n_folds": 1,
+        "random_state": 0,
+    }
+    estimator = (
+        SDR(REGIMENS, **common)
+        if engine == "sdr"
+        else IPSI([Incremental(1.0), Incremental(2.0)], **common)
+    )
+    result = _fit(estimator, brr_data)
+    rw = brr_data.replicates
+    clustered = _fit(estimator, _clustered(brr_data))
+    for name in result:
+        item = result[name]
+        assert item.variance_source == "replicate"
+        assert item.variance == pytest.approx(
+            replicate_variance(item.influence_curve, rw), rel=1e-12
+        )
+        # BRR over 8 strata reads the paired-PSU variance, not the cluster variance over 16
+        # independent PSUs, which the clustered fit reports on the same curve.
+        assert item.psi == clustered[name].psi
+        assert _relative(item.variance, clustered[name].variance) > MUTATION_FLOOR
+
+
+def _clustered(data: LongitudinalData) -> LongitudinalData:
+    from dataclasses import replace
+
+    return replace(data, replicates=None)
+
+
+# ---- T23: folds and repeats -----------------------------------------------------------------
+
+
+def test_t23_psu_balanced_folds_and_the_median_record() -> None:
+    frame, design = _brr_frame(L=8, per=20)
+    stratified = ReplicateDesign(design.columns, "BRR", strata="st")
+    data = LongitudinalData.from_frame(frame, replicates=stratified, **KW)
+    result = _fit(_ltmle(n_folds=5, repeats=2, simultaneous=False), data)
+    for estimate in result.values():
+        assert estimate.replicate is not None
+        assert estimate.variance_source == "replicate"
+    for repeat in result.repeats:
+        folds = repeat.folds
+        # V = min(5, 2) folds, one PSU of each stratum in each fold.
+        assert folds.n_folds == 2
+        for h in range(8):
+            rows = data.replicates.strata == h
+            held = {int(folds.assignment[i]) for i in np.flatnonzero(rows)}
+            assert held == {0, 1}
+    assert "unbalanced_psu_folds" not in result.config.support_key.qualifiers
+    plain = LongitudinalData.from_frame(frame, replicates=design, **KW)
+    key = _fit(_ltmle(n_folds=2, simultaneous=False), plain).config.support_key
+    assert "unbalanced_psu_folds" in key.qualifiers
+
+
+# ---- T24: the refit route -------------------------------------------------------------------
+
+
+def _glm_ltmle(**kwargs: Any) -> LTMLE:
+    return LTMLE(
+        REGIMENS,
+        outcome_learner=GLM(family="binomial"),
+        treatment_learner=LogisticRegression(penalty=None, max_iter=1000),
+        n_folds=1,
+        random_state=0,
+        **kwargs,
+    )
+
+
+def test_t24_jk1_refits_are_the_delete_one_psu_refits() -> None:
+    frame, design = _jk1_frame(J=7, per=40)
+    data = LongitudinalData.from_frame(frame, replicates=design, **KW)
+    result = _fit(_glm_ltmle(replicate_variance="refit"), data)
+    record = next(iter(result.values())).replicate
+    assert record.route == "refit"
+    covariance = record.covariance
+    plain = _glm_ltmle()
+    psu = frame["psu"].to_numpy()
+    for g in range(7):
+        kept = _fit(plain, LongitudinalData.from_frame(frame[psu != g], id="psu", **KW))
+        for column, name in enumerate(covariance.names):
+            assert covariance.values[g, column] == pytest.approx(
+                kept[name].inference_value, rel=1e-6
+            )
+    for item in result.values():
+        assert item.inference == "influence_curve"
+        assert item.variance == pytest.approx(item.replicate.refit_variance, rel=1e-12)
+
+
+def test_t24_mutation_refit_with_full_weights() -> None:
+    """Refitting under the full-sample weights in place of replicate r's leaves no spread."""
+    frame, _ = _jk1_frame(J=7, per=40)
+    full = _fit(_glm_ltmle(), LongitudinalData.from_frame(frame, id="psu", **KW))
+    kept = _fit(_glm_ltmle(), LongitudinalData.from_frame(frame[frame["psu"] != 0], **KW))
+    name = next(iter(full))
+    assert _relative(full[name].inference_value, kept[name].inference_value) > MUTATION_FLOOR
+
+
+def test_t24_a_failed_replicate_withholds_and_is_not_dropped() -> None:
+    frame, design = _brr_frame(L=4, per=25)
+    # Replicate 0 gives no weight to any unit that follows "always" through both nodes.
+    follows = (frame["a1"] == 1) & (frame["a2"] == 1)
+    frame.loc[follows, "brr0"] = 0.0
+    data = LongitudinalData.from_frame(frame, replicates=design, **KW)
+    result = _fit(_glm_ltmle(replicate_variance="refit"), data)
+    withheld = [item for item in result.values() if item.inference == REPLICATE_REFIT_STATUS]
+    assert withheld
+    for item in withheld:
+        assert 0 in item.replicate.failed_replicates
+        assert not item.supplies_inference
+
+
+def test_t24_no_floor_on_ltmle_at_six_psus() -> None:
+    frame, design = _jk1_frame(J=6, per=50)
+    data = LongitudinalData.from_frame(frame, replicates=design, **KW)
+    result = _fit(_glm_ltmle(replicate_variance="refit"), data)
+    for item in result.values():
+        assert item.inference == "influence_curve"
+        assert item.reference_df == 5
+
+
+# ---- T25: refusals --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("build", "refusal"),
+    [
+        (lambda: _ltmle(replicate_variance="refit", n_folds=3), CROSS_FIT_REFIT_REFUSAL),
+        (lambda: _ltmle(replicate_variance="refit", n_bootstrap=5), BOOTSTRAP_REFUSAL),
+        (
+            lambda: _ltmle(replicate_variance="refit", cluster_variance="jackknife"),
+            jackknife_beside_replicates(),
+        ),
+        (
+            lambda: _ltmle(
+                replicate_variance="refit", variance="policy_weighted", simultaneous=False
+            ),
+            POLICY_WEIGHTED_REFUSAL,
+        ),
+        (
+            lambda: SDR(REGIMENS, n_folds=1, replicate_variance="refit"),
+            jackknife_learner_refusal(SDR_JACKKNIFE_CONSTRUCTION, "refit"),
+        ),
+        (
+            lambda: IPSI([Incremental(2.0)], n_folds=1, replicate_variance="refit"),
+            jackknife_learner_refusal(IPSI_JACKKNIFE_CONSTRUCTION, "refit"),
+        ),
+    ],
+)
+def test_t25_construction_refusals(build: Any, refusal: Any) -> None:
+    with pytest.raises(CapabilityError) as raised:
+        build()
+    assert raised.value.refusal == refusal
+
+
+@pytest.mark.parametrize(
+    ("estimator", "refusal"),
+    [
+        (lambda: _ltmle(n_bootstrap=5), BOOTSTRAP_REFUSAL),
+        (lambda: _ltmle(variance="policy_weighted", simultaneous=False), POLICY_WEIGHTED_REFUSAL),
+        (lambda: _ltmle(cluster_variance="jackknife"), jackknife_beside_replicates()),
+        (
+            lambda: SequentialGComputation(REGIMENS, outcome_learner=GLM(family="binomial")),
+            baseline_refusal("SequentialGComputation"),
+        ),
+        (
+            lambda: LTMLE(REGIMENS, n_folds=1, replicate_variance="refit"),
+            jackknife_learner_refusal("the outcome learner the default library", "refit"),
+        ),
+    ],
+)
+def test_t25_data_refusals(estimator: Any, refusal: Any, brr_data: LongitudinalData) -> None:
+    with pytest.raises(CapabilityError) as raised:
+        _fit(estimator(), brr_data)
+    assert raised.value.refusal == refusal
+
+
+def test_t25_refit_without_replicates_refuses() -> None:
+    frame, _ = _jk1_frame()
+    data = LongitudinalData.from_frame(frame, id="psu", **KW)
+    with pytest.raises(CapabilityError) as raised:
+        _fit(_ltmle(replicate_variance="refit"), data)
+    assert raised.value.refusal == REFIT_WITHOUT_REPLICATES_REFUSAL
+
+
+def test_t25_the_mutation_gate_on_cluster_variance_alone() -> None:
+    """Gating the route on cluster_variance alone would let the SDR refit run."""
+    estimator = SDR.__new__(SDR)
+    estimator.cluster_variance = "influence_curve"
+    estimator.replicate_variance = "refit"
+    assert estimator._refit_route() == "refit"
+
+
+def test_t25_methods_refuse_the_sdr_and_ipsi_refit() -> None:
+    inference = cleverly.methods.Inference(replicate_variance="refit")
+    with pytest.raises(MethodConfigurationError) as raised:
+        cleverly.methods.SDRMethod(inference=inference)
+    assert raised.value.refusal == jackknife_learner_refusal(SDR_JACKKNIFE_CONSTRUCTION, "refit")
+    with pytest.raises(MethodConfigurationError):
+        cleverly.methods.IPSIMethod(inference=inference).estimator_kwargs(longitudinal=True)
+
+
+def test_t25_the_continuous_grid_keeps_its_x6_refusal() -> None:
+    design = ReplicateDesign(columns=("r0", "r1"), type="BRR")
+    with pytest.raises(CapabilityError) as raised:
+        cleverly.TimeToEvent(
+            time="t", event="e", treatment="a", baseline=["w"], grid="continuous", replicates=design
+        )
+    assert raised.value.refusal.roadmap == "X6"
+
+
+def test_t25_a_long_panel_replicate_column_varying_within_a_unit_refuses() -> None:
+    panel = pd.DataFrame(
+        {
+            "i": np.repeat(np.arange(12), 2),
+            "t": np.tile([1, 2], 12),
+            "a": np.tile([0, 1], 12),
+            "w": np.repeat(np.linspace(0, 1, 12), 2),
+            "y": np.repeat(np.tile([0.0, 1.0], 6), 2),
+            "wt": 1.0,
+            "r0": np.tile([0.0, 2.0], 12),
+            "r1": 1.0,
+        }
+    )
+    design = ReplicateDesign(columns=("r0", "r1"), type="JK1")
+    with pytest.raises(DataError, match="more than one value"):
+        LongitudinalData.from_long_panel(
+            panel,
+            unit="i",
+            time="t",
+            treatment="a",
+            baseline=["w"],
+            outcome="y",
+            weights="wt",
+            replicates=design,
+        )
+
+
+# ---- T26: the data layer --------------------------------------------------------------------
+
+
+def test_t26_containers_resolve_the_same_design() -> None:
+    frame, design = _brr_frame(L=4, per=10)
+    wide = LongitudinalData.from_frame(frame, replicates=design, **KW)
+    point = cleverly.data.CausalData.from_frame(
+        frame, outcome="y", treatment="a1", covariates=["w"], weights="wt", replicates=design
+    )
+    np.testing.assert_array_equal(wide.cluster, point.cluster)
+    np.testing.assert_allclose(wide.replicates.multipliers, point.replicates.multipliers)
+    frame = frame.assign(
+        ftime=np.where(frame["y"] == 1, 1.0, 2.0), ftype=frame["y"].astype(int), i=frame.index
+    )
+    survival = LongitudinalData.from_time_to_event(
+        frame,
+        time="ftime",
+        event="ftype",
+        treatment="a1",
+        baseline=["w"],
+        weights="wt",
+        grid=[1.0, 2.0],
+        replicates=design,
+    )
+    np.testing.assert_array_equal(survival.cluster, point.cluster)
+    long = frame.loc[frame.index.repeat(2)].assign(t=np.tile([1, 2], len(frame)))
+    long["a"] = np.where(long["t"] == 1, long["a1"], long["a2"])
+    panel = LongitudinalData.from_long_panel(
+        long,
+        unit="i",
+        time="t",
+        treatment="a",
+        baseline=["w"],
+        outcome="y",
+        weights="wt",
+        replicates=design,
+    )
+    np.testing.assert_array_equal(panel.cluster, point.cluster)
+
+
+def test_t26_subset_and_replicate_weights(brr_data: LongitudinalData) -> None:
+    keep = np.flatnonzero(brr_data.cluster < 6)
+    sub = brr_data.subset(keep)
+    assert sub.replicates is not None
+    np.testing.assert_array_equal(sub.replicates.multipliers, brr_data.replicates.multipliers[keep])
+    with pytest.raises(CapabilityError):
+        brr_data.subset(np.r_[keep, keep[:1]])
+    refit = brr_data.with_replicate_weights(0)
+    assert refit.replicates is None
+    np.testing.assert_array_equal(refit.cluster, brr_data.cluster)
+    expected = brr_data.replicates.multipliers[:, 0] * brr_data.weights
+    np.testing.assert_allclose(refit.weights, expected / expected.mean())
+
+
+# ---- T28: support key and serialization -----------------------------------------------------
+
+
+def test_t28_the_key_records_the_type_and_route(jk1_fits: tuple[Any, Any]) -> None:
+    replicate, _ = jk1_fits
+    key = replicate.config.support_key
+    options = dict(key.options)
+    assert options["replicate_type"] == "JK1"
+    assert options["replicate_variance"] == "linearized"
+    assert key.dependence == "replicate_below_floor"
+
+
+def test_t16b_a_longitudinal_replicate_fit_round_trips(
+    jk1_fits: tuple[Any, Any], tmp_path: Any
+) -> None:
+    replicate, _ = jk1_fits
+    path = tmp_path / "fit.cleverly"
+    replicate.save(path)
+    loaded = cleverly.load(path)
+    for name in replicate:
+        assert loaded[name].variance == replicate[name].variance
+        assert loaded[name].replicate is not None
+        assert loaded[name].reference_df == replicate[name].reference_df

@@ -51,7 +51,6 @@ from cleverly.inference.multiplier import simultaneous_bands
 from cleverly.inference.replicate import (
     CROSS_FIT_REFIT_REFUSAL,
     FOLD_EVALUATION_REFUSAL,
-    INTERIM_LONGITUDINAL_REFUSAL,
     REFIT_LIMIT_REFUSAL,
     REFIT_WITHOUT_REPLICATES_REFUSAL,
     centring_bound,
@@ -1347,27 +1346,6 @@ def test_t14_fit_refusals_beside_replicates(
 def test_t14_fold_evaluation_text_is_the_registered_one() -> None:
     assert FOLD_EVALUATION_REFUSAL.reason is RefusalReason.INFERENCE_GAP
     assert FOLD_EVALUATION_REFUSAL.roadmap is None
-
-
-@pytest.mark.parametrize(
-    "build",
-    [
-        lambda d: cleverly.LongitudinalTreatment(
-            outcome="y", treatment=["a"], baseline=["w1"], replicates=d
-        ),
-        lambda d: cleverly.TimeToEvent(
-            time="t", event="e", treatment="a", baseline=["w1"], grid=[1.0], replicates=d
-        ),
-        lambda d: cleverly.LongPanel(
-            unit="i", time="t", treatment="a", baseline=["w1"], outcome="y", replicates=d
-        ),
-    ],
-)
-def test_t14_the_interim_longitudinal_refusal(build: Any) -> None:
-    with pytest.raises(CapabilityError) as raised:
-        build(_design(4, "BRR"))
-    assert raised.value.refusal == INTERIM_LONGITUDINAL_REFUSAL
-    assert raised.value.refusal.roadmap == "X2"
 
 
 def test_t14_inherited_x6_and_f40_rows() -> None:

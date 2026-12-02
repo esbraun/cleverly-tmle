@@ -66,7 +66,6 @@ __all__ = [
     "CLUSTER_STATUSES",
     "CROSS_FIT_REFIT_REFUSAL",
     "FOLD_EVALUATION_REFUSAL",
-    "INTERIM_LONGITUDINAL_REFUSAL",
     "POLICY_WEIGHTED_REFUSAL",
     "REFIT_LIMIT_REFUSAL",
     "REFIT_WITHOUT_REPLICATES_REFUSAL",
@@ -161,19 +160,6 @@ SECOND_MOMENT_REFUSAL: Final[Refusal] = Refusal(
     "This estimate reports the uncentred second moment of its curve, which has no replicate "
     "form here.",
     alternative="Fit it in sample (cross_fit=False).",
-)
-
-#: The interim refusal of PR 1: the longitudinal engines take replicate designs in PR 2.
-INTERIM_LONGITUDINAL_REFUSAL: Final[Refusal] = Refusal(
-    RefusalReason.IMPLEMENTATION_GAP,
-    "replicates= reaches the point-treatment TMLE estimators. LTMLE, SDR, IPSI and the binned "
-    "survival route read it once their replicate wiring lands, and until then a fit would "
-    "report the cluster variance of the PSU groups in place of the replicate variance.",
-    alternative=(
-        "Fit a point-treatment TMLE with the same design, or pass id= with the PSU and no "
-        "replicates= for the cluster-robust variance."
-    ),
-    roadmap="X2",
 )
 
 #: A targeting curve on a replicate design: its intervals and band come from half-sample draws
