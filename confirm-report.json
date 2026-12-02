@@ -1,0 +1,130 @@
+{
+  "j_reproduces_pilot_max_abs_gap": 0.0,
+  "draws": 120,
+  "targets": [
+    {
+      "target": "risk_always_t3",
+      "J": {
+        "draws": 120,
+        "failed": 0,
+        "se_ratio": 1.1874818075392968,
+        "median_se_ratio": 1.1609780772229155,
+        "coverage": 0.9833333333333333,
+        "bias": 0.0032998221916902873
+      },
+      "JG": {
+        "draws": 120,
+        "failed": 0,
+        "se_ratio": 1.2132361730447163,
+        "median_se_ratio": 1.1981170549263715,
+        "coverage": 0.9833333333333333,
+        "bias": -0.0009978100924408313
+      }
+    },
+    {
+      "target": "risk_never_t3",
+      "J": {
+        "draws": 120,
+        "failed": 0,
+        "se_ratio": 1.0648007230537768,
+        "median_se_ratio": 1.0238542179559043,
+        "coverage": 0.9416666666666667,
+        "bias": -0.0038637432294894238
+      },
+      "JG": {
+        "draws": 120,
+        "failed": 0,
+        "se_ratio": 1.0014538250501233,
+        "median_se_ratio": 0.9755114931161605,
+        "coverage": 0.9333333333333333,
+        "bias": 0.004237623663809551
+      }
+    },
+    {
+      "target": "ate_t3",
+      "J": {
+        "draws": 120,
+        "failed": 0,
+        "se_ratio": 1.0363839336058844,
+        "median_se_ratio": 0.9937035034580162,
+        "coverage": 0.9583333333333334,
+        "bias": 0.007163565421179711
+      },
+      "JG": {
+        "draws": 120,
+        "failed": 0,
+        "se_ratio": 1.0432099586458248,
+        "median_se_ratio": 1.0160049501532262,
+        "coverage": 0.9416666666666667,
+        "bias": -0.005235433756250382
+      }
+    },
+    {
+      "target": "risk_always_t5",
+      "J": {
+        "draws": 120,
+        "failed": 0,
+        "se_ratio": 1.2050284990838138,
+        "median_se_ratio": 1.1276726688095495,
+        "coverage": 0.975,
+        "bias": 0.006531640020343676
+      },
+      "JG": {
+        "draws": 120,
+        "failed": 0,
+        "se_ratio": 1.0999470164226979,
+        "median_se_ratio": 0.9831630738097411,
+        "coverage": 0.9916666666666667,
+        "bias": -0.0015831974707736173
+      }
+    },
+    {
+      "target": "risk_never_t5",
+      "J": {
+        "draws": 120,
+        "failed": 0,
+        "se_ratio": 1.057070437239531,
+        "median_se_ratio": 1.0143212502525203,
+        "coverage": 0.9333333333333333,
+        "bias": -0.006164139745384753
+      },
+      "JG": {
+        "draws": 120,
+        "failed": 0,
+        "se_ratio": 1.0961534711153038,
+        "median_se_ratio": 1.0148639695599104,
+        "coverage": 0.9833333333333333,
+        "bias": 0.008245218093191635
+      }
+    },
+    {
+      "target": "ate_t5",
+      "J": {
+        "draws": 120,
+        "failed": 0,
+        "se_ratio": 1.078829145790463,
+        "median_se_ratio": 1.0357276914013345,
+        "coverage": 0.95,
+        "bias": 0.012695779765728442
+      },
+      "JG": {
+        "draws": 120,
+        "failed": 0,
+        "se_ratio": 1.1045640448990852,
+        "median_se_ratio": 1.0088376999770756,
+        "coverage": 0.9583333333333334,
+        "bias": -0.00982841556396524
+      }
+    }
+  ],
+  "seconds": 5623.4,
+  "argv": [
+    "/home/user/cleverly-tmle/tests/studies/deep_ltmle_crossfit_confirm.py",
+    "--draws",
+    "120",
+    "--jobs",
+    "4",
+    "--report",
+    "confirm-report.json"
+  ]
+}
