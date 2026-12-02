@@ -751,6 +751,7 @@ def target_incremental(
     alpha: float,
     tol: float,
     max_passes: int = INCREMENTAL_MAX_PASSES,
+    targeted: bool = True,
 ) -> IncrementalTargeting:
     r"""Run the incremental targeting loop of plan X5 2.3 (IPSI) and return the estimates.
 
@@ -790,6 +791,9 @@ def target_incremental(
         The relative score bar of every column.
     max_passes : int
         The passes the loop may run.
+    targeted : bool
+        ``False`` runs no pass: the estimates are the plug-in at the initial fits, and each
+        influence curve is the EIF there, uncentred, whose mean is the one-step correction.
 
     Returns
     -------
@@ -876,7 +880,7 @@ def target_incremental(
 
     passes = 0
     final = relative_scores(state)
-    while passes < max_passes:
+    while targeted and passes < max_passes:
         passes += 1
         g1 = expit(state.g)
         state.g = state.g + _g_columns(g1, expit(state.ubar), q2, deltas) @ solve("g", state)
@@ -894,7 +898,7 @@ def target_incremental(
             )
         if max(final.values()) <= tol:
             break
-    else:
+    if targeted and max(final.values()) > tol:
         unsolved = sorted(name for name, value in final.items() if not value <= tol)
         worst = max(unsolved, key=lambda name: final[name])
         raise DataError(
