@@ -10,8 +10,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {python-version: "3.12", resolution: locked}
-          - {python-version: "3.13", resolution: latest}
+          - {python-version: "3.12", resolution: locked, n: 1}
+          - {python-version: "3.12", resolution: locked, n: 2}
+          - {python-version: "3.12", resolution: locked, n: 3}
+          - {python-version: "3.12", resolution: locked, n: 4}
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-env

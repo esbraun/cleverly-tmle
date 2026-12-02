@@ -16,10 +16,10 @@ full.path(grid[29:30])
 gram, linear, penalty, start = captured[0]
 np.set_printoptions(precision=17)
 slack = atmle._slack(linear, penalty)
-print("slack", slack, "penalty", penalty)
+print("slack", slack, "penalty", penalty); print("start", start.tolist())
 c = start.copy(); d = np.diag(gram).copy(); grad = gram @ c - linear
 seen = {}; prev = c.copy()
-for s in range(20000):
+for s in range(100000):
     for j in range(c.size):
         rho = d[j]*c[j]-grad[j]; new = np.sign(rho)*max(abs(rho)-penalty, 0.0)/d[j]; ch = new-c[j]
         if ch != 0.0: grad += ch*gram[:, j]; c[j] = new
@@ -31,9 +31,9 @@ for s in range(20000):
         cons = bool(np.all(np.sign(pol[active]) == np.sign(c[active])))
         res = atmle._optimality(gram, linear, penalty, pol); resc = atmle._optimality(gram, linear, penalty, c)
         key = c.tobytes()
-        if b < 12 or b % 200 == 0 or key in seen:
+        if b < 15 or b % 1000 == 0:
             print(b, "active", active.tolist(), "cons", cons, "res_pol %.3e res_c %.3e" % (res, resc), "max|dc| %.3e" % np.max(np.abs(c-prev)), "recur", seen.get(key))
-        if key in seen and seen[key] < b - 50: break
+        if key in seen and b > 20: print('recurs at', b, 'first', seen[key]); break
         seen.setdefault(key, b); prev = c.copy()
         grad = gram @ c - linear
 print("distinct states", len(seen))
