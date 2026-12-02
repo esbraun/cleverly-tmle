@@ -76,8 +76,9 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     return finish(summary, rates)
 
 
-def cells_of_fit(fit: str, option: str, name: str, clusters: int) -> list[str]:
-    """Every arm cell of one fit, from the declared cells (review 6 m3)."""
+def cells_of_fit(fit: str, option: str, name: str, clusters: int, estimand: str = "") -> list[str]:
+    """Every arm cell of one fit, or of one of its estimates, from the declared cells
+    (review 6 m3)."""
     table = study.declared_cells()
     chosen = table.loc[
         (table["fit"] == fit)
@@ -85,6 +86,8 @@ def cells_of_fit(fit: str, option: str, name: str, clusters: int) -> list[str]:
         & (table["law"] == name)
         & (table["clusters"] == clusters)
     ]
+    if estimand:
+        chosen = chosen.loc[chosen["estimand"] == estimand]
     return [cell for row in chosen.itertuples() for cell, _ in study.arm_cells(row)]
 
 
@@ -95,9 +98,13 @@ def records_of(lost: pd.DataFrame) -> pd.DataFrame | None:
         return None
     out = []
     for index, row in enumerate(
-        lost.sort_values(["fit", "option", "law", "clusters", "replicate"]).itertuples()
+        lost.sort_values(["fit", "option", "law", "clusters", "replicate", "estimand"]).itertuples()
     ):
-        cells = cells_of_fit(str(row.fit), str(row.option), str(row.law), int(row.clusters))
+        estimand = getattr(row, "estimand", "")
+        estimand = "" if not isinstance(estimand, str) else estimand
+        cells = cells_of_fit(
+            str(row.fit), str(row.option), str(row.law), int(row.clusters), estimand
+        )
         error = str(row.error)
         out.append(
             {

@@ -689,6 +689,21 @@ def probe_costs() -> dict[tuple[str, str, int], float]:
     return {k: measured.get(k, estimated_cost(k)) for k in keys()}
 
 
+@functools.cache
+def _declared_estimands() -> dict[tuple[str, str, str, int], frozenset[str]]:
+    table = declared_cells()
+    out: dict[tuple[str, str, str, int], set[str]] = {}
+    for row in table.itertuples():
+        key = (str(row.fit), str(row.option), str(row.law), int(row.clusters))
+        out.setdefault(key, set()).add(str(row.estimand))
+    return {key: frozenset(names) for key, names in out.items()}
+
+
+def declared_estimands(fit: str, option: str, name: str, clusters: int) -> frozenset[str]:
+    """The declared estimands of one fit (:data:`CELLS`)."""
+    return _declared_estimands().get((fit, option, name, clusters), frozenset())
+
+
 def declared_cells() -> pd.DataFrame:
     """:data:`CELLS` as a frame."""
     from pathlib import Path
@@ -741,6 +756,7 @@ def key_rows(key: tuple[str, str, int], *, stream: str, replicates: int) -> pd.D
                         "clusters": clusters,
                         "replicate": replicate,
                         "error": f"{type(error).__name__}: {str(error)[:200]}",
+                        "estimand": "",
                     }
                 )
                 continue
@@ -748,6 +764,22 @@ def key_rows(key: tuple[str, str, int], *, stream: str, replicates: int) -> pd.D
             for row in fitted:
                 row["cpu_seconds"] = spent
             rows += fitted
+            # A declared estimate the fit did not report (a fold that cannot evaluate it drops
+            # it, as ``paf`` at a fold with no event) is a lost draw of that estimate's cells.
+            prefix = f"{fit}-{option}-"
+            reported = {str(row["cell"]).split("__")[0].removeprefix(prefix) for row in fitted}
+            for estimand in sorted(declared_estimands(fit, option, name, clusters) - reported):
+                lost.append(
+                    {
+                        "fit": fit,
+                        "option": option,
+                        "law": name,
+                        "clusters": clusters,
+                        "replicate": replicate,
+                        "error": f"NotReported: the fit did not report {estimand}",
+                        "estimand": estimand,
+                    }
+                )
     out = pd.DataFrame(rows)
     out.attrs["lost"] = lost
     return out
@@ -866,9 +898,13 @@ def run_shard(
             continue
         rows_path = scratch_root / f"{label}.parquet"
         lost_path = scratch_root / f"{label}.lost.csv"
-        if rows_path.exists() and lost_path.exists():
+        cached = rows_path.exists() and lost_path.exists()
+        if cached:
+            lost = pd.read_csv(lost_path, keep_default_na=False, na_values=[""])
+            # Rows written before the unreported-estimate record (57f774ee) are refitted.
+            cached = "estimand" in lost.columns
+        if cached:
             rows = pd.read_parquet(rows_path)
-            lost = pd.read_csv(lost_path)
         else:
             rows = key_rows(key, stream=stream, replicates=replicates)
             lost = pd.DataFrame(rows.attrs["lost"], columns=list(LOST_COLUMNS))
@@ -947,7 +983,15 @@ def combine(output: Any) -> dict[str, pd.DataFrame]:
 
 
 #: The columns of a key's lost-fit table.
-LOST_COLUMNS: Final[tuple[str, ...]] = ("fit", "option", "law", "clusters", "replicate", "error")
+LOST_COLUMNS: Final[tuple[str, ...]] = (
+    "fit",
+    "option",
+    "law",
+    "clusters",
+    "replicate",
+    "error",
+    "estimand",
+)
 
 
 # --------------------------------------------------------------------------------- the record
