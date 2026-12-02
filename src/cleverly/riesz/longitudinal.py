@@ -71,6 +71,7 @@ from ..longitudinal.sequential import (
     Mechanism,
     NodeInputs,
     RegimenFit,
+    SuppliedFactors,
     _clever_covariate,
     _finish_regimen_fit,
     _targeted_step,
@@ -865,6 +866,7 @@ class RieszLTMLE(LTMLE):
         censoring_learner: Learner,
         competing_learner: Learner | None = None,
         folds: Folds,
+        supplied: SuppliedFactors | None = None,
     ) -> Mechanism:
         """The shipped mechanism for the analytic route; none for the direct route.
 
@@ -882,6 +884,9 @@ class RieszLTMLE(LTMLE):
             The learner of an eliminated competing event.
         folds : Folds
             The realized outer split.
+        supplied : SuppliedFactors or None
+            Factors a joint learner supplies. ``joint_learner=`` is refused on this subclass of
+            ``LTMLE``, so it is always ``None`` here.
 
         Returns
         -------
@@ -898,6 +903,7 @@ class RieszLTMLE(LTMLE):
             censoring_learner=censoring_learner,
             competing_learner=competing_learner,
             folds=folds,
+            supplied=supplied,
         )
 
     def _warn_on_truncation(self, draws: Sequence[Any]) -> None:  # type: ignore[override]
