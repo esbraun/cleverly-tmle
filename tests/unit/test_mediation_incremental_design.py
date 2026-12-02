@@ -14,6 +14,7 @@ from __future__ import annotations
 import functools
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from cleverly.estimators import _mediation_targeting
@@ -1000,3 +1001,95 @@ def test_the_slow_g_primary_is_a_reported_scenario() -> None:
     from tests.studies import mediation_incremental_slow_g as slow
 
     assert slow.STUDY.reported_scenarios == frozenset(slow.SCENARIOS)
+
+
+def test_reading_predictions_are_the_slow_g_pilots_truth_cell_at_n_8000() -> None:
+    table = pd.read_csv(incremental.ROOT / "tests/studies/mediation_incremental_pilot_gslow.csv")
+    truth = table[(table["cell"] == "truth") & (table["n"] == incremental.CALIBRATION_READING_N)]
+    assert len(truth) == 6
+    for row in truth.itertuples():
+        short = {engine: short for short, engine in incremental.ENGINE.items()}[row.label]
+        key = f"S_{short}__{incremental.S_READING}"
+        assert incremental.READING_PREDICTIONS[key] == (
+            round(row.se_over_sd, 3),
+            round(row.coverage, 3),
+        )
+    for short in incremental.SHORT[:5]:
+        assert incremental.READING_PREDICTIONS[f"S_{short}__{incremental.S_READING}"] == (1.0, 0.95)
+
+
+def test_the_route_chances_are_recomputed_from_the_stage_2_readings() -> None:
+    from tests.studies import mediation_incremental_sizing as sizing
+
+    assert abs(sizing.ROUTE_BOUNDARY - 0.952) < 5e-4
+    table = pd.read_csv(
+        incremental.ROOT / "tests/studies/mediation_incremental_pilot_calibration_extended.csv"
+    )
+    stage_2 = table[(table["law"] == "S") & (table["stage"] == 2)].set_index("label")
+    family = 1.0
+    assert set(incremental.ROUTE_CHANCES) == set(incremental.ROUTE_LABELS)
+    for label, (red, taken) in incremental.ROUTE_CHANCES.items():
+        stem, delta = label.removeprefix("S_").split("_x")
+        row = stage_2.loc[incremental.ENGINE[f"{stem}_x{delta}"]]
+        got_red, got_taken = sizing.route_chances(row["se_ratio"], row["c"], row["coverage"])
+        assert got_red == pytest.approx(red, abs=5e-4)
+        assert got_taken == pytest.approx(taken, abs=5e-4)
+        family *= 1 - got_red * (1 - got_taken)
+    assert family == pytest.approx(incremental.ROUTE_FAMILY, abs=5e-4)
+    # The nonzero witness: a row whose SE ratio sits wholly below the boundary is rarely taken.
+    assert sizing.route_chances(0.90, 0.6, 0.935)[1] < 0.01
+
+
+def _route_summary(rows: list[tuple[str, float, float, float, bool]]) -> pd.DataFrame:
+    return pd.DataFrame(
+        [
+            {
+                "property": "interval_calibration",
+                "cell": f"{label}__{incremental.POSITIVE}",
+                "se_ratio_ci_lower": low,
+                "se_ratio_ci_upper": high,
+                "coverage": coverage,
+                "replicates": 8_000,
+                "failed_replicates": 0,
+                "passed": passed,
+            }
+            for label, low, high, coverage, passed in rows
+        ]
+    )
+
+
+def test_the_calibration_route_takes_only_the_diagnosed_shortfall() -> None:
+    from tests.studies import mediation_incremental_properties as properties
+
+    summary = _route_summary(
+        [
+            ("S_ie_x2", 0.928, 0.972, 0.938, False),  # the diagnosed shortfall: taken
+            ("S_ie_x2", 0.905, 0.950, 0.938, False),  # wholly below 0.952: a defect suspect
+            ("S_de_x0.5", 0.935, 0.980, 0.925, False),  # coverage below the band: suspect
+            ("S_de_x2", 0.928, 1.075, 0.950, False),  # fails at the upper end too: suspect
+            ("S_te_x2", 0.928, 0.972, 0.940, False),  # not a route row: suspect
+            ("S0_ie_x2", 0.928, 0.972, 0.940, False),  # not on S: suspect
+            ("S_ie_x0.5", 0.95, 1.0, 0.95, True),  # green: no route
+        ]
+    )
+    properties.calibration_route(summary)
+    assert list(summary["calibration_route"].iloc[:6]) == [
+        incremental.ROUTE_TAKEN,
+        *["defect_suspect"] * 5,
+    ]
+    assert pd.isna(summary["calibration_route"].iloc[6])
+
+
+def test_the_route_is_declared_with_its_owner_and_mechanism() -> None:
+    route = incremental.CALIBRATION_ROUTE
+    for phrase in (
+        "Eric's decision (2026-12-02",
+        "ACCEPTED_BY_EXCEPTION",
+        "ROUTE_OWNER",
+        "replicates_sha256",
+        "no calibrated interval",
+        "decide nothing",
+    ):
+        assert phrase in route
+    assert incremental.ROUTE_OWNER == "X5-ipsi-finite-se"
+    assert incremental.CALIBRATION_READING_REPLICATES == 4_000

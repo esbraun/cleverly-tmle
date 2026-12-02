@@ -155,3 +155,28 @@ def slow_g_predictive_pass(
             ratio = max(se_ratio + r_node * se_ratio_sd, 1e-6)
             total += b_weight * r_weight * slow_g_pass(b, ratio, replicates)
     return float(total)
+
+
+#: The run's defect-suspect boundary below the SE band at R = 8,000 and ``c = 0.572`` (0.952):
+#: a red S de or ie row whose SE-ratio interval lies wholly below it is not taken by the
+#: calibration route (``mediation_incremental.CALIBRATION_ROUTE``).
+ROUTE_BOUNDARY = shared.refusal_bounds(shared.C_PLAN, CALIBRATION_R)[0]
+
+
+def route_chances(
+    se_ratio: float, c: float, coverage: float, replicates: int = CALIBRATION_R
+) -> tuple[float, float]:
+    """``(P(red), P(the calibration route takes the row, given red))`` of one row.
+
+    The row's SE-ratio estimate is normal about ``se_ratio`` with SD ``sqrt(max(0.572, c) / R)``.
+    It is red on the SE leg when its 99% interval's lower end falls below 0.93; the route takes
+    it when that interval does not lie wholly below :data:`ROUTE_BOUNDARY` and its coverage
+    interval is inside the band, read as independent of the SE leg (plan 5.1 and 5.6 as amended,
+    ``mediation_incremental.CALIBRATION_ROUTE``).  A red through the coverage leg alone is left
+    out: at the stage-2 coverages it is below 0.001 a row.
+    """
+    sd = math.sqrt(shared.row_c(c) / replicates)
+    half = shared.Z99 * sd
+    red = float(norm.cdf((shared.SE_BAND[0] + half - se_ratio) / sd))
+    taken = red - float(norm.cdf((ROUTE_BOUNDARY - half - se_ratio) / sd))
+    return red, taken / red * coverage_row_pass(coverage, replicates)

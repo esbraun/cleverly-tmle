@@ -27,6 +27,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import numpy as np
 import pandas as pd
 from scipy.stats import norm
 
@@ -34,12 +35,15 @@ from tests.parallel import STUDY_JOBS
 from tests.studies import _mediation_incremental_law as law
 from tests.studies import _mediation_static_law as static
 from tests.studies import mediation_incremental as study
+from tests.studies import mediation_incremental_sizing as sizing
 from tests.studies.evidence import property_verdicts
+from tests.studies.evidence.inference import clopper_pearson
 from tests.studies.evidence.properties import (
     REPLICATE_COLUMNS,
     PropertyCell,
     control_row,
     replicate_row,
+    summary_interval,
 )
 from tests.studies.evidence.property_verdicts import (
     apply_shared_verdicts,
@@ -545,12 +549,53 @@ def _side(family: str, cell: str) -> int:
     return control_side(cell, family)
 
 
+def calibration_route(summary: pd.DataFrame) -> None:
+    """Write each gated calibration row's ``calibration_route`` (``study.CALIBRATION_ROUTE``).
+
+    A red S de or ie row (``study.ROUTE_LABELS``) reads ``study.ROUTE_TAKEN`` when its SE-ratio
+    interval fails the band only at its lower end and does not lie wholly below
+    ``sizing.ROUTE_BOUNDARY``, and its coverage interval lies inside the band at both extreme
+    splits of its lost draws; any other red gated row reads ``defect_suspect``.  A green row,
+    and every row outside the gated calibration family, stays missing.  The verdict is the band
+    rule's either way: the column only says which route a red row takes.
+    """
+    margins = STUDY.margins
+    low, high = margins.calibration_se_ratio
+    floor, ceiling = margins.calibration_coverage
+    summary["calibration_route"] = pd.Series(
+        [np.nan] * len(summary), dtype=object, index=summary.index
+    )
+    gated = (summary["property"] == "interval_calibration") & summary["cell"].astype(
+        str
+    ).str.endswith(f"__{study.POSITIVE}")
+    for index in summary.index[gated & ~summary["passed"].astype(bool)]:
+        label = str(summary.loc[index, "cell"]).rsplit("__", 1)[0]
+        ratio = summary_interval(summary, index, "se_ratio")
+        survivors = int(summary.loc[index, "replicates"])
+        lost = int(summary.loc[index, "failed_replicates"])
+        covered = round(float(summary.loc[index, "coverage"]) * survivors)
+        coverage_inside = all(
+            clopper_pearson(
+                covered + j, survivors + lost, confidence_level=margins.confidence_level
+            ).within(floor, ceiling)
+            for j in sorted({0, lost})
+        )
+        taken = (
+            label in study.ROUTE_LABELS
+            and ratio.low < low
+            and ratio.high <= high
+            and ratio.high >= sizing.ROUTE_BOUNDARY
+            and coverage_inside
+        )
+        summary.at[index, "calibration_route"] = study.ROUTE_TAKEN if taken else "defect_suspect"
+
+
 def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     """Every family's verdicts, and the readings published without one.
 
     Each gated calibration row also carries its ``calibration_reading`` (plan 5.1 at IPSI's R):
-    calibrated, conservative, a finite-sample red or a defect suspect.  Its verdict stays the
-    band rule's.
+    calibrated, conservative, a finite-sample red or a defect suspect, and a red one its
+    ``calibration_route`` (:func:`calibration_route`).  Its verdict stays the band rule's.
     """
     summary, rates = apply_shared_verdicts(
         rows,
@@ -571,6 +616,7 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
         families=(study.CALIBRATION_READING,),
         efficiency_bounds=study.EFFICIENCY_BOUNDS,
     )
+    calibration_route(summary)
     necessity_verdicts(summary, rows, TARGETING_NECESSITY)
     reported_verdicts(summary, families=(READING, G_TILT_READING, study.CALIBRATION_READING))
     return finish(summary, rates)

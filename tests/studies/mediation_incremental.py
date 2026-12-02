@@ -32,9 +32,14 @@ pilots (:func:`~tests.studies.mediation_incremental_pilot.classify_committed`):
   defect suspect at R = 8,000 (plan 5.1).  Prediction: the ``S0`` rows and the ``S`` blocks and
   ``te`` rows read calibrated; the ``S`` ``de`` and ``ie`` rows read SE ratios of 0.953 to 0.974
   (stage 2, 16,000 draws), at the band's edge, and the chance that none of them reads a defect
-  suspect is about 0.35 to 0.39.  Their route is :data:`CALIBRATION_ROUTE`, declared here.
-- ``calibration_reading``, no verdict: the 11 ``S`` rows at n = 8000 on their own 1,000 draws,
-  each against :data:`READING_PREDICTIONS`; they show whether the ``S`` shortfall closes with n.
+  suspect is about 0.35 to 0.39 on the stage-2 readings (0.71 on the 12,000 follow-up draws
+  alone, and about 1.00 halfway to nominal).  Their route is :data:`CALIBRATION_ROUTE`, an
+  amendment of plan 5.1 and 5.6 declared after the ipsi-1 pilot by Eric's decision
+  (2026-12-02); with it the chance that no S row reads a defect suspect is about 0.996
+  (:data:`ROUTE_CHANCES`, :data:`ROUTE_FAMILY`).
+- ``calibration_reading``, no verdict: the 11 ``S`` rows at n = 8000 on their own 4,000 draws
+  (an SE-ratio SD of about 0.012), each against :data:`READING_PREDICTIONS`; they are read
+  beside the ``S`` shortfall at n = 2000 and decide nothing.
 - ``mediation_robustness``: the consistent family at :data:`CONSISTENT_REPLICATES` (4,400, by
   the fixed path of 5.1 within R_max 5,600; designed pass 0.951 at the rule's s = 0.003, 0.916
   at s = 0.005, 0.982 with every extended mean) and every other cell at
@@ -50,7 +55,10 @@ pilots (:func:`~tests.studies.mediation_incremental_pilot.classify_committed`):
   whose ``te[0.5]`` is the control on the side of its limit (pilot +0.71 on S, +0.81 on S0).
   The paired displacement, untilted minus tilted on ``te[0.5]``, is a reading
   (``..._te_x0.5__displacement``; pilot 0.87 and 0.91 of the tilted arm's SD, 2.9 and 2.8 of its
-  own), which shows the tilt is what moves the estimate.
+  own), which shows the tilt is what moves the estimate.  The displacement row is written with
+  truth 0 and the tilted fit's SE, so its published ``coverage`` and ``se_ratio`` mean nothing and
+  no verdict reads them; its ``standardized_bias`` is the displacement in its own SD (the 2.9 and
+  2.8), and the 0.87 and 0.91 are its ``bias`` over the tilted row's own SD.
 - ``targeting_necessity``: the ``b3`` cell's draws read twice, targeted (a positive) and as the
   untargeted plug-in on the same fits (a control), on ``de`` and ``ie`` at both deltas; the
   smallest predicted displacement is S0 ``de[0.5]``, about 0.33 against 0.25.  The plug-in row
@@ -66,8 +74,9 @@ The primary phase fits the truth cell on ``S`` and ``S0``, :data:`PRIMARY_REPLIC
 is predicted to pass with about 0.98.  The comparator, ``medshift`` on ``S0``, runs in a later
 local phase, so the record declares it pending.
 
-**Reading, declared before the run** (plan 5.6).  A red calibration row follows
-:data:`CALIBRATION_ROUTE`; a wider band is never the fix.  A red consistent robustness row
+**Reading, declared before the run** (plan 5.6, with the calibration route amended after the
+ipsi-1 pilot).  A red calibration row follows :data:`CALIBRATION_ROUTE`; a wider band is never
+the fix.  A red consistent robustness row
 withdraws its claim from the contract.  A must-fail control that passes is a design defect and
 is redesigned from a recomputed prediction.  A red untilted M12 control or plug-in control
 falsifies the prediction that the tilt is needed there: the prediction is recomputed and the
@@ -217,7 +226,7 @@ _Q_REMAINDER = (
     " -0.14, -0.07 own SD, q2 te[2] +0.35, +0.15, +0.08 and q2 te[0.5] -0.35, -0.17, -0.08 "
     "at n = 500, 2000, 8000; rows/X5/pilots/ipsi-1/qscale.txt), so it is O(1/n) and leaves "
     "the root-n theory intact.  q1+h1 was not on the n-ladder; its te[2] row moves with "
-    "q1's (q1+h1 te[2] -0.140 against q1 te[2] -0.139 on the extended pilots)."
+    "q1's (q1+h1 te[2] -0.140 against q1 te[2] -0.147 on the extended pilots)."
 )
 _SE_FINITE = (
     "Finite-sample spread, no defect: the IC SE estimates the efficient SD (SE ratio times "
@@ -395,11 +404,12 @@ POWER_REPLICATES = 1_000
 #: The primary phase: the truth cell on ``S`` and ``S0`` (medshift's comparator law is S0).
 PRIMARY_REPLICATES = 1_200
 PRIMARY_N = N
-#: The S calibration readings at n = 8000 (no verdict), on their own 1,000 draws: they show
-#: whether the S de and ie SE shortfall at n = 2000 closes with n (design review ipsi-1, M1).
+#: The S calibration readings at n = 8000 (no verdict), on their own 4,000 draws, read beside
+#: the S de and ie SE shortfall at n = 2000; they decide nothing (design reviews ipsi-1 M1 and
+#: ipsi-2, finding 2).
 CALIBRATION_READING = "calibration_reading"
 CALIBRATION_READING_N = 8_000
-CALIBRATION_READING_REPLICATES = 1_000
+CALIBRATION_READING_REPLICATES = 4_000
 S_READING = "n_8000"
 #: Each reading's prediction ``(SE ratio, coverage)``: the ipsi-1 slow-g pilot's truth cell at
 #: n = 8000 (1,000 draws, ``mediation_incremental_pilot_gslow.csv``), effects only; a block's
@@ -413,16 +423,42 @@ READING_PREDICTIONS: dict[str, tuple[float, float]] = {
     "S_ie_x2__n_8000": (0.996, 0.943),
     "S_te_x2__n_8000": (0.965, 0.937),
 }
-#: The route of a red S de or ie calibration row at n = 2000, declared before the run.
+#: The S rows the route can take: the de and ie calibration rows, diagnosed in DIAGNOSED.
+ROUTE_LABELS = tuple(f"S_{stem}_x{d}" for d in ("0.5", "2") for stem in ("de", "ie"))
+#: The value of a gated row's ``calibration_route`` column when the route takes it.
+ROUTE_TAKEN = "finite_sample_shortfall"
+#: The owner row of a red row the route takes.
+ROUTE_OWNER = "X5-ipsi-finite-se"
+#: The route of a red S de or ie calibration row at n = 2000.
 CALIBRATION_ROUTE = (
-    "A red S de or ie interval_calibration row at n = 2000 whose SE ratio interval lies below "
-    "the band, with coverage within 0.01 of 0.95 and the n = 8000 reading moving toward 1, is "
-    "the finite-sample SE shortfall diagnosed before the run (DIAGNOSED, _SE_FINITE), not a "
-    "defect: it is published red with that diagnosis under an owner row (X5-ipsi-finite-se) "
-    "and its claim in red_cells.CLAIMS, added in the PR that registers the result.  Any other "
-    "red calibration row, or one whose n = 8000 reading does not move toward 1, is a defect "
-    "suspect and blocks the family's interval for its law until diagnosed."
+    "Plan 5.1 and 5.6, amended after the ipsi-1 pilot by Eric's decision (2026-12-02, on design "
+    "review ipsi-1 M1; re-reviewed in ipsi-2).  A gated S de or ie interval_calibration row at "
+    "n = 2000 (ROUTE_LABELS) that is red only through its SE-ratio interval's lower end, with its "
+    "coverage interval inside the band and its SE-ratio interval not wholly below the run's "
+    "defect-suspect boundary (0.952 at R = 8,000, sizing.ROUTE_BOUNDARY), is the finite-sample "
+    "SE shortfall diagnosed before the run (DIAGNOSED, _SE_FINITE), not a defect.  The summary "
+    "marks it calibration_route = ROUTE_TAKEN (mediation_incremental_properties"
+    ".calibration_route); the row stays red.  It is admitted by an ACCEPTED_BY_EXCEPTION entry "
+    "owned by ROUTE_OWNER, granted by that decision, whose replicates_sha256 the PR that "
+    "registers the result fills in; that PR also adds the owner row and its claim in "
+    "red_cells.CLAIMS.  The contract claims no calibrated interval for that effect on S at "
+    "n = 2000: the evidence page states an SE short by about 3 to 5% and coverage about 0.94, "
+    "with the heavy-tailed influence curve as cause, beside the n = 8000 reading.  Any other red "
+    "calibration row is a defect suspect and blocks the family's interval for its law until "
+    "diagnosed.  The n = 8000 readings decide nothing."
 )
+#: The route's designed chances at R = 8,000 on each row's stage-2 reading (SE ratio, c and
+#: coverage, ``mediation_incremental_pilot_calibration_extended.csv``):
+#: ``(P(red), P(the route takes it, given red))``.  The design test recomputes them through
+#: :func:`~tests.studies.mediation_incremental_sizing.route_chances`.  With the route the chance
+#: that no S row reads a defect suspect is :data:`ROUTE_FAMILY`, against 0.35 to 0.39 without.
+ROUTE_CHANCES = {
+    "S_de_x0.5": (0.004, 1.000),
+    "S_ie_x0.5": (0.187, 0.999),
+    "S_de_x2": (0.079, 1.000),
+    "S_ie_x2": (0.474, 0.992),
+}
+ROUTE_FAMILY = 0.996
 #: Consistent rows the ipsi-1 pilot reads (``b_u`` at or above 0.25 after diagnosis), as
 #: ``(law, cell, engine effect name)`` as :data:`DIAGNOSED` keys them.
 PILOT_READINGS: frozenset[tuple[str, str, str]] = frozenset({("S", "q2", "te_ipsi[odds x0.5]")})
