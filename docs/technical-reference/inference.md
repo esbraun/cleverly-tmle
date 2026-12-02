@@ -885,7 +885,9 @@ puts each critical value on the estimate's design df. A fit reports no default b
 clustered fit with a t reference does.
 
 Study [`replicate-weight-tmle`](method-evidence/replicate-weight-tmle.md) supports the point
-`TMLE` arm means and ATE on the configurations its support rows (`T59`) name
+`TMLE` arm means and ATE on the configurations its support rows (`T59`) name, and study
+[`replicate-weight-ltmle`](method-evidence/replicate-weight-ltmle.md) supports in-sample `LTMLE`
+regimen means and their difference on the configurations of rows `G67`
 ([replicate weights](replicate-weights.md#validation)); every other replicate fit reads
 experimental. A fit whose design and declared baseline strata are at or above
 `REPLICATE_DF_FLOOR` reads the `"replicate"` dependence tier, and one below it

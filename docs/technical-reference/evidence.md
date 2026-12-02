@@ -117,7 +117,7 @@ property laws include separate controls for omitting weights from the full estim
 nuisance learners alone. These are reporting rows: their committed red cells remain limitations,
 not hidden successes.
 
-Survey replicate weights change only the variance of a point-treatment fit, not its target. The
+Survey replicate weights change only the variance of a fit, not its target. The
 gated [replicate-weight study](method-evidence/replicate-weight-tmle.md) measures the arm means
 and the ATE under BRR, Fay, JKn, JK1 and bootstrap replicate weights, by the linearized and the
 refit routes, in sample and cross-fitted, at 15, 31 and 63 design degrees of freedom, with no
@@ -126,7 +126,12 @@ the wrong constants, replicate weights not recalibrated, the linearized variance
 misspecified model needs the refit, and an unweighted fit that must be biased.
 `tests/unit/test_replicate_weights.py` holds the exact
 replicate-variance identities and refusals, and [replicate weights](replicate-weights.md#validation)
-states which compositions the study supports.
+states which compositions the study supports. Over time, the gated
+[LTMLE replicate-weight study](method-evidence/replicate-weight-ltmle.md) measures in-sample
+`LTMLE` regimen means and their difference under BRR and JKn, by both routes, at 31 design
+degrees of freedom, with an IID control, a cluster witness and the JKn mutation, and
+`tests/unit/test_replicate_weights_longitudinal.py` holds the longitudinal identities, the
+centring bound and the refusals.
 
 ## Estimator variants over registered targets
 

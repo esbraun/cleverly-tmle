@@ -3065,6 +3065,35 @@ def _replicate_weight_cases() -> tuple[RowCase, ...]:
     return tuple(cases)
 
 
+def _replicate_weight_long_cases() -> tuple[RowCase, ...]:
+    """The cases of ``replicate-weight-ltmle`` (X2 S2): one per ``G67`` row.
+
+    Each runs the study's own fit (:func:`tests.studies.replicate_weight_ltmle._fit`) on a draw
+    of the L31 layout, read through the row's replicate type and route.
+    """
+    module, slug = "replicate_weight_ltmle", "replicate-weight-ltmle"
+
+    def fit(kind: str, refit: bool) -> Callable[[Any, Any], Any]:
+        def run(study: Any, frame: Any) -> Any:
+            built = study.build_designs(frame)
+            return study._fit(study.longitudinal_data(built, kind), 0, refit=refit)
+
+        return run
+
+    def case(route: str, kind: str) -> RowCase:
+        return _observed(
+            f"G67.{route}_in_sample_{kind.lower()}",
+            slug,
+            "L31",
+            f"{module}.py:534",
+            module,
+            lambda study: study.draw(study.CELLS["L31"], study.draw_seed("L31", 0)),
+            fit(kind, route == "refit"),
+        )
+
+    return tuple(case(route, kind) for route in ("linearized", "refit") for kind in ("BRR", "JKn"))
+
+
 def _hazard_multinode_cases() -> tuple[RowCase, ...]:
     """The cases of ``hazard-multinode`` (X70 part (a)): ``G62``.
 
@@ -4025,6 +4054,7 @@ CASES: tuple[RowCase, ...] = (
     *_hazard_mtp_cases(),
     *_known_sample_weights_cases(),
     *_replicate_weight_cases(),
+    *_replicate_weight_long_cases(),
     *_hazard_multinode_cases(),
     *_hazard_time_varying_cases(),
     *_hazard_time_varying_multinode_cases(),

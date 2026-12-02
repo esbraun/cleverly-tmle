@@ -236,6 +236,7 @@ ordinary-weighted-end-of-study-longitudinal-tmle
 parametric-gformula
 repeated-outcome-longitudinal-tmle
 repeated-outcome-sdr
+replicate-weight-ltmle
 sequential-baselines
 sequentially-doubly-robust-estimation
 structural-nested-mean

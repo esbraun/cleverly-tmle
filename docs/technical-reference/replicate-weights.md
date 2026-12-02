@@ -179,6 +179,18 @@ condition. Every other composition reads experimental, including the bootstrap a
 whose design df is below the floor. The R `survey` comparison of the variance arithmetic is
 pending.
 
+The registered study [`replicate-weight-ltmle`](method-evidence/replicate-weight-ltmle.md)
+measured in-sample `LTMLE` of two binary treatment nodes and a binary end-of-study outcome, with
+correctly specified logistic node models, on one survey law at 31 strata of two PSUs. Its 7 gated
+rows passed over 5,600 draws: the linearized and the refitted route on BRR and JKn, and an IID
+control, a cluster witness and the JKn mutation, each failing its paired positive as declared.
+The refitted BRR route withheld 95 of 5,600 draws, where a half-sample separated a node's
+logistic fit, inside its declared allowance. The support rows `G67` cover the linearized and the
+refitted route on BRR and JKn, in sample, with fixed weights and no censoring. At two PSUs per
+stratum the linearized JKn equals the linearized BRR exactly, so JKn at three or more PSUs per
+stratum rests on the exact tests. `SDR`, `IPSI`, the other types, cross-fitting, censoring,
+survival and repeated outcomes read experimental. An R comparison is pending.
+
 ## Conditions
 
 - PSUs independent, with bounded size, and a number of PSUs that grows. Within a PSU, rows may
