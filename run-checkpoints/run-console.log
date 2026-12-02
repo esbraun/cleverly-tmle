@@ -1,2 +1,5 @@
 run scratch: /root/.cache/cleverly/runs/learner-assessment-dose/d3d71b7dac89
 regenerating learner-assessment readings on a dose: 1000 x n=1000
+wrote 6 artefacts and a manifest to /tmp/lad-run-1
+kept the host scratch /root/.cache/cleverly/runs/learner-assessment-dose/d3d71b7dac89 for audit
+copied 8 files from /tmp/lad-run-1 to /root/lad/tests/canonical/learner_assessment_dose
