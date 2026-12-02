@@ -989,7 +989,10 @@ def _cell_reports(data: Any, nuisance: Any, folds: IntArray) -> list[NuisanceMod
 
     The categorical factor of a vector treatment on the density route is a multinomial over
     the observed cells of its categorical components. Each cell's out-of-fold probability is
-    reported against the indicator of that cell, as a K-armed propensity is (X130 Part B).
+    reported against the indicator of that cell, as a K-armed propensity is (X130 Part B). Each
+    report is named ``density[cells: <cell>]``, after the nuisance that fits the factor: the
+    joint density files the cell model under ``density`` (component ``cells``), so a kept
+    learner and its report share one name.
     With two cells the first is left out: its probability and indicator are the second's
     complements, so its calibration slope is the second's and would count twice in the
     Bonferroni family.
@@ -1004,7 +1007,7 @@ def _cell_reports(data: Any, nuisance: Any, folds: IntArray) -> list[NuisanceMod
     observed = observed_cells(data, joint.cells)
     return [
         _binary_report(
-            f"treatment_cell[{cell_label(data, cell)}]",
+            f"density[cells: {cell_label(data, cell)}]",
             probabilities[:, index],
             (observed == index).astype(float),
             data.weights,

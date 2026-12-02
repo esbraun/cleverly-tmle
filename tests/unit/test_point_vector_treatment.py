@@ -845,7 +845,7 @@ def test_h1_every_reader_of_a_vector_result_equals_its_scalar_reading(
     for name in shared:
         _same(ours_models[name].metrics, their_models[name].metrics, f"nuisance_models[{name}]")
     extra = set(ours_models) - set(their_models)
-    assert all(name.startswith("treatment_cell[") for name in extra), extra
+    assert all(name.startswith("density[cells: ") for name in extra), extra
     _same_learner_columns(vector, scalar)
     learner_options = _arguments(vector, "diagnostics", tmp_path)["learners"][1]
     ours_checks = vector.diagnostics.learners(**learner_options)

@@ -1575,16 +1575,16 @@ class _Flattened(LogisticRegression):
 
 def test_t9_a_two_level_factor_reports_one_cell_model() -> None:
     models = [m.name for m in vector_fit().diagnostics.nuisance_models().models]
-    cells = [name for name in models if name.startswith("treatment_cell[")]
+    cells = [name for name in models if name.startswith("density[cells: ")]
     # The first level's model is the complement of the second's, with the same slope.
-    assert cells == ["treatment_cell[F=1]"], models
+    assert cells == ["density[cells: F=1]"], models
 
 
 def test_t9_a_miscalibrated_cell_model_is_flagged_by_its_cell_slope() -> None:
     def slopes(learner: Any) -> tuple[bool | None, dict[str, float]]:
         fit = vector_fit(1500, 9, treatment_learner=learner)
         check = learner_assessment(fit, checks=("calibration",))["calibration"]
-        return check.flagged, {k: v for k, v in check.values.items() if "treatment_cell" in k}
+        return check.flagged, {k: v for k, v in check.values.items() if "density[cells: " in k}
 
     flagged, values = slopes(_Flattened(max_iter=2000))
     assert flagged
