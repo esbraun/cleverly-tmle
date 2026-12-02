@@ -4642,15 +4642,19 @@ class DiagnosticsFacade(_CapabilityFacade):
         You bring the nuisance learners and own their validation; this runs the checks that
         read them. The default checks are the outcome calibration, the overfit gap, the
         training-size drift and the learner swaps. ``checks=("subsample",)`` adds the
-        subsample ladder, and ``plan_only=True`` counts the refits without running them. No
-        check certifies a learner.
+        subsample ladder, and ``checks=("reassignment",)`` adds the reassignment plasmode,
+        which reports a confident fail or nothing (its ``flagged`` is ``True`` or ``None``).
+        ``plan_only=True`` counts the refits without running them. No check certifies a
+        learner.
 
         Parameters
         ----------
         **kwargs
             ``checks`` (a sequence of check names, ``"all"``, or ``None`` for the four
             defaults), ``estimand`` (the reported alias to read; the first by default),
-            ``alternatives`` (name to learner for the swaps), ``random_state`` and
+            ``alternatives`` (name to learner for the swaps), ``n_replicates`` (the draws of
+            the reassignment plasmode, 400 by default), ``reassignment`` (a
+            :class:`~cleverly.validation.ReassignmentLaw`), ``random_state`` and
             ``plan_only`` (count the refits without fitting).
 
         Returns
