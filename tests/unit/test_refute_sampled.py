@@ -893,6 +893,10 @@ SAMPLE_REFUSALS: dict[str, str] = {
     # Half the PSUs carry fewer design degrees of freedom than the full design's 16, and the
     # refit route refuses below REPLICATE_DF_FLOOR (15).
     "replicate_brr_refit": "replicate_variance='refit' is refused for an in-sample TMLE",
+    # Half the units, and the noise covariate the default dictionary takes in, leave a direct
+    # representer's cell fewer rows than columns on an inner fold at every penalty.
+    "riesz:direct-mar": "has no minimum-distance solution at any penalty of the grid",
+    "riesz:direct-contrast": "has no minimum-distance solution at any penalty of the grid",
 }
 
 

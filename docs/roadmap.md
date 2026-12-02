@@ -71,7 +71,7 @@ tier is the one the legend lists.
 | fix | evidence for an option or an interval that already ships; see [Fixes](#fixes) |
 | 2 | survival targets, in this order: X91, X6. Most trial endpoints are times to an event |
 | 3 | gaps in shipped functionality, in this order: X54 parts (h) and (l), X11 |
-| 4 | one engine for the Riesz representer of later targets |
+| 4 | Riesz catalog expansion |
 | 5 | further estimands, designs and nuisance learners, in this order: X5, X2, X99, X94 |
 | 6 | compositions of advanced options, and the on-demand designs of X7. An item here starts when a user or a higher item needs it |
 
@@ -156,8 +156,7 @@ The readiness labels are defined under
 
 | item | tier | readiness | depends on |
 | --- | --- | --- | --- |
-| [R1](#r1-nested-riesz-engine-and-initial-catalog) Nested Riesz engine and initial catalog | 4 | published support; source audit complete | typed study, identification, result, and assessment contracts; a concrete analysis need |
-| [R2](#r2-evidence-gated-riesz-catalog-expansion) Evidence-gated Riesz catalog expansion | 4, target by target | source audit for each target | R1 and a target-specific derivation |
+| [R2](#r2-evidence-gated-riesz-catalog-expansion) Evidence-gated Riesz catalog expansion | 4, target by target | source audit for each target | the delivered Riesz engine and a target-specific derivation |
 
 ### Scaling and efficiency
 
@@ -1915,178 +1914,29 @@ that proof.
 Acceptance: structural tests that read the plot's artists, one honesty test with a mutation
 control per applicable rule, a docstring example and a render check.
 
-### R1. Nested Riesz engine and initial catalog
-
-#### Purpose and scientific boundary
-
-Add the general nested Riesz engine as one scientific review unit. Direct Riesz learning replaces
-the analytic construction of a representer from propensity or density components; it does not
-generally replace the outcome regression. The single-stage form remains a plug-in term plus
-`alpha * (Y - f)`. Engine expressibility is not permission to register a causal target.
-
-The governing nested-TMLE source is Balkus, Testa & Hejazi (2026), arXiv:2604.21721v1: Theorems
-1–2, Algorithm 1, and Sections 4 and 5. Chernozhukov, Newey & Singh (2022), Econometrica 90(3),
-governs the direct representer moment problem and product-bias identity. RieszCML is pinned only as
-secondary implementation evidence; paper/code discrepancies must be recorded and tested.
-
-Stages are stored **innermost first**, matching the order the backward recursion *executes* in.
-Two nearby orderings run the other way and neither is the storage convention. Theorem 2 indexes
-outermost first, so the paper's *prefix* product is a *suffix* product here:
-
-```text
-paper order:       outer 1, ..., inner T
-stored order:      inner 0, ..., outer J-1
-```
-
-And `longitudinal/sequential.py` reverses its steps before returning them, so the stored
-`SequentialStep` tuple is time-ascending. `steps[0]` is the outermost stage whose targeted
-prediction is averaged into the estimate. Do not mirror it. Every public description, serialized
-manifest, fixture, and diagnostic names the storage direction.
-
-#### Contracts and public surface
-
-Introduce immutable advanced contracts under a Riesz namespace.
-
-| contract | what it declares |
-| --- | --- |
-| `FunctionalStage` | the regression, plug-in map, representer problem, intervention evaluation, residual source, identification metadata, targeting map, stage name, and history |
-| `NestedFunctional` | ordered stages, evidence ID, output shape, parameter key, and causal metadata |
-| `AnalyticRepresenter`, `DirectRiesz`, `ProvidedRepresenter`, internal `ComposedRepresenter` | the mechanism-derived, directly learned, externally supplied, and cumulative stagewise representers |
-| fitted stage artifacts | observed and intervention regression predictions, `alpha`, `alpha_star`, component and cumulative products, residual sources, masks, folds, targeting coefficients, losses, balance diagnostics, row identity, and training provenance |
-| `RieszTMLEMethod` | a scalar `RieszResult` satisfying `CausalResult` and the shared inference, contrast, identification, assessment, persistence, and provenance protocols |
-
-A custom statistical functional may use `NestedFunctional`. Causal prose and intervals need a
-registered evidence ID and a complete influence construction. `RieszTMLEMethod` never fabricates a
-propensity object for a direct fit.
-
-A provided representer must establish row identity, folds, training provenance, and
-counterfactual evaluation. Missing `alpha_star` is refused rather than replaced by observed
-`alpha`. Built-in estimands construct stages internally; advanced custom builders validate roles,
-shapes, histories, intervention evaluation, and identification metadata before fitting.
-
-#### Folds, fitting, and targeting
-
-Use one validated outer fold plan for regression and representer fits. Each row is predicted only
-by models not trained on it; learner tuning remains inside the outer training fold; supplied folds
-must prove coverage, disjointness, grouping, cluster integrity, and row identity. Independent
-nuisance folds remain unavailable until their theory and diagnostic implications are specified.
-
-For stored stages `0..J-1`, innermost first, construct:
-
-```text
-omega_observed[j] = product(alpha[k], k=j..J-1)
-omega_plugin[j]   = alpha_star[j] * product(alpha[k], k=j+1..J-1)
-```
-
-The plug-in product changes only the current stage to its intervention state; it is not a product
-of every `alpha_star`. Store all components separately. Fit initial regressions from the observed
-outcome outward, fit or construct each stage's observed and intervention representers on the same
-training fold, and pass each plug-in output outward as the next target.
-
-A direct strategy solves an explicit empirical Riesz moment problem. A generic supervised
-regression of an estimated inverse propensity score is not a direct-Riesz implementation and is
-not labelled one. It is the nearest wrong construction, and it fits and predicts without
-complaint.
-
-Target innermost first. Solve the fluctuation with `omega_observed[j]`, update observed predictions
-with that product and plug-in predictions with `omega_plugin[j]`, and pass the targeted plug-in
-outward. Identity and logistic fluctuations are supported initially. Logistic targeting requires
-a validated scaler and preserved bounds; a degenerate direction raises `CleverlyError`.
-
-The targeted uncentered curve is:
-
-```text
-outermost_targeted_plugin
-+ sum_j omega_observed[j] * (
-      targeted_residual_source[j] - targeted_observed_regression[j]
-  )
-```
-
-Center it at the targeted plug-in estimate, then apply declared Hájek weights, outcome scaling,
-cluster aggregation, covariance, smooth contrasts, and simultaneous inference through existing
-infrastructure. Recompute stage scores and the complete influence-curve mean from stored arrays.
-Do not use an untargeted curve for a targeted estimate's standard error.
-
-Repeated splitting follows only after a single split is correct. Take marginal medians over
-repeats with the registered split-dispersion variance. Retain repeat IDs on artifacts. Refuse joint
-covariance where coordinatewise medians break identities. Reject equal-fold averaging with an
-unequal-fold-size test.
-
-#### Initial catalog and refusals
-
-The implementation PR must support each initial cell with full evidence or retain its named
-pre-fit refusal.
-
-| typed estimand or design | analytic Riesz | direct Riesz | decision |
-| --- | --- | --- | --- |
-| point `CounterfactualMean` | yes | yes | canonical single-stage functional |
-| point `ATE` | yes | yes | joint contrast of counterfactual means |
-| point `RiskRatio` and `OddsRatio` | yes | yes | existing joint delta method; binary outcome only |
-| point outcome missing at random | yes | yes | missingness stage composed with each treatment-specific mean |
-| longitudinal static and dynamic `RegimeMean` | yes | yes | evidenced sequential instances after history and arm mutations pass |
-| longitudinal `RegimeContrast` | yes | yes | joint contrast of evidenced regimen means |
-| point `ModifiedTreatmentPolicy` | yes | yes | evidenced invertible policies with target-specific moment map |
-| smooth contrasts of initial rows | yes | yes | existing delta-method infrastructure |
-| `ATT` and `ATC` | gated | gated | ratio or conditional-functional stage and variance audit required |
-| `NaturalCourseMean`, `PopulationAttributableRisk`, and `PopulationAttributableFraction` | gated | gated | composition and parameter-key audit required |
-| one-point stochastic `RegimeMean` | gated | gated | density-valued direct-loss audit required |
-| `IncrementalMean` and `IncrementalEffect` | refused | refused | intervention depends on the treatment mechanism |
-| point or longitudinal `MSMProjection` | gated | gated | target-specific projection and coefficient-EIF adapter required |
-| mediation and `ControlledDirectEffect` | refused | refused | outside the first catalog |
-| survival and competing-risk results | refused | refused | separate at-risk/event audit required |
-| arbitrary custom nonlinear functional | refused as causal | refused as causal | statistical label only after validation |
-
-Analytic Riesz is the existing evidenced mechanism-derived estimator expressed through the new
-contract. Its gate is identity with the normalized existing engine for targeted predictions,
-influence curve, standard error, and interval. Point estimate parity alone is insufficient.
-
-#### Diagnostics and persistence
-
-Default cheap validation covers stage scores, influence-curve mean, direct objective improvement,
-held-out moments, representer tails and leverage, regression loss, and fold/provenance integrity.
-Analytic fits may report mechanisms and truncation; direct fits report representer loss, balance,
-tails, leverage, regularization, and clipping; composed fits report components and products.
-Direct-only fits must not reconstruct a propensity model for diagnostics or sensitivity.
-
-Store ordered stage definitions and evidence IDs, every fitted array, reconstructible strategy
-configuration, fingerprints, settings, structured identification and parameter keys, cached reports,
-and replayability. Unknown types fail allowlist decoding. Custom callables are descriptive and
-non-reconstructible; cache-only operations remain possible only when stored predictions and
-provenance suffice. Losing `alpha_star`, stage order, or component products is a load error. Round
-trips compare every artifact, score, diagnostic, estimate, influence curve, metadata record, and
-cached assessment.
-
-#### Evidence and implementation sequence
-
-Every registered functional needs the full instrument set. That is exact finite-support laws,
-Gateaux derivatives, and product remainders with both nuisance errors nonzero. It is also score
-checks, union-model witnesses where derived, and nonzero targeting. The mutations are sign,
-`alpha_star`, stage and product order, mask, and counterfactual. Leakage spies, analytic
-regressions, and a pinned secondary fixture complete it.
-Direct fits additionally require loss improvement, held-out moments, same-fold observed and
-intervention predictions, provenance, and extreme-representer diagnostic response.
-
-Nested evidence uses nonconstant two- and three-stage laws and rejects reversed stages, reversed
-products, all-starred products, wrong signs, and masks. Missingness evidence makes observation
-depend on treatment/history and proves unobserved rows receive the correct plug-in update.
-Longitudinal evidence covers dynamic-history restriction, third-arm categorical mutations,
-treatment/censoring products, clusters, repeats, and persistence. Registered studies cover point
-means/ATE under both union-model halves, direct consistency and coverage, static/dynamic regimen
-means, and weak overlap with thresholds fixed before the final run.
-
-Implement in one review PR with gated commits: contracts and pre-fit refusals; analytic
-single-stage parity; direct single-stage learning; nested and missingness composition;
-longitudinal adapters; then persistence, assessment, documentation, and the secondary fixture. No
-commit merges independently. Handoff requires the enabled/refused catalog, source locators,
-implementation revision and discrepancies, evidence instruments, local commands/results, and
-path-based reasons for omitted validation studies.
-
 ### R2. Evidence-gated Riesz catalog expansion
 
-Expand target by target after the engine lands. Mediation, additional longitudinal targets,
-sampling designs, and other nested functionals each require a governing derivation, typed adapter,
-registry entry, evidence row, refusal boundary, documentation, and applicable statistical study.
-Do not expose a generic engine capability as a certified causal estimand.
+Expand target by target from the delivered engine of R1, described in the
+[Riesz TMLE reference](technical-reference/riesz-tmle.md). Mediation, additional longitudinal
+targets, sampling designs, and other nested functionals each require a governing derivation, typed
+adapter, registry entry, evidence row, refusal boundary, documentation, and applicable statistical
+study. Do not expose a generic engine capability as a certified causal estimand.
+
+Each refusal of a `riesz_tmle` fit that names R2 is one of these items, deferred from R1:
+
+- targets: the ATT and ATC; the natural course and the population attributable risk and fraction;
+  stochastic regimes; working-model (MSM) projections; point regimes; controlled direct effects;
+  survival and competing-risk targets, horizons and separable targets; dose-response curves;
+- policies outside the initial catalog: longitudinal policies, atom-valued policies, tuned caps
+  and vector doses, and learned and optimal rules;
+- fits: single-fold longitudinal fits and in-sample direct fits; direct cumulative
+  representers; a provided representer; sieves beyond 4,096 columns; the bootstrap; fold
+  evaluation and fold targeting; independent nuisance folds;
+- assessment: truncation curves and simulated confounding; the missingness tilt and the
+  marginal sensitivity bounds of an analytic fit; the balance over time of a direct regimen fit;
+- the default-deny adapter gap (R-G0), which every functional outside the catalog meets;
+- a restricted unpickler: a `RieszResult` loads through cloudpickle with a post-load validity
+  check, which runs after the stream has executed and so limits loading to trusted files.
 
 ## Future investigation contracts
 

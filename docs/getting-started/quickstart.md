@@ -351,7 +351,7 @@ so the cross-fitted route, which needs `q_bounds`, is not available.
 
 ### Other methods for the same question
 
-The Methods table lists four estimators of the same ATE; they differ in how they handle a hard
+The Methods table lists five estimators of the same ATE; they differ in how they handle a hard
 case. This page uses `tmle`. Collaborative TMLE (`collaborative_tmle`) chooses how much of the
 treatment model to use, which helps when one covariate almost decides who gets the offer
 ([a strong predictor of treatment](../examples/collaborative-tmle.ipynb)). With its default search
@@ -368,6 +368,10 @@ probabilities are known, as in a trial
 `effect.available_methods()` lists every method with the reason the others do not fit, and the
 [methods and learners guide](../user-guide/methods-learners.md#one-treatment-outcome-measured-once) lists the
 methods for this design and what each is for.
+
+Riesz-representer TMLE (`riesz_tmle`) learns the weight of the update directly instead of from a
+treatment model. No validation study covers it yet, so its results read experimental
+([capabilities](../user-guide/capabilities.md)).
 
 ## Choose the next path
 

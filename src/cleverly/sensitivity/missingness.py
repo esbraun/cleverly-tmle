@@ -417,6 +417,19 @@ def _refuse_untiltable_parameters(result: Any) -> Refusal | None:
     )
 
 
+def _refuse_riesz(result: Any) -> Refusal | None:
+    """Refuse a regimen ``riesz_tmle`` fit, or a point one with a missing outcome (plan 6.2).
+
+    A point fit with every outcome recorded meets the ``missing_outcome`` rule instead,
+    which says the functional has no observation mechanism.
+    """
+    from ..riesz.assessment import tilt_refusal
+
+    if getattr(result, "assessment_family", None) == "point" and _refuse_complete_outcome(result):
+        return None
+    return tilt_refusal(result)
+
+
 #: Every missingness-tilt refusal that no argument of the call can lift, in the one order
 #: the two entry points and the two capability rows use.  The table is ordered, and each
 #: rule assumes its predecessors returned ``None``: ``longitudinal`` establishes that the
@@ -426,6 +439,7 @@ def _refuse_untiltable_parameters(result: Any) -> Refusal | None:
 #: reads the name to choose its status, and a test pins the order without respelling a
 #: message.
 _FIT_WIDE_TILT_RULES: tuple[tuple[str, Callable[[Any], Refusal | None]], ...] = (
+    ("riesz_tmle", _refuse_riesz),
     ("longitudinal", _refuse_longitudinal),
     ("adaptive_iptw", _refuse_adaptive_iptw),
     ("replicate_refit", _refuse_replicate_refit),
@@ -696,11 +710,6 @@ def _tilt_payload(
     if refusal is not None:
         raise CapabilityError.from_refusal(refusal)
     data = result.data
-    if result.nuisance.missingness is None:  # pragma: no cover - guarded above
-        raise CapabilityError(
-            "missingness_tilt requires a fitted missingness mechanism",
-            reason=RefusalReason.INVALID_DECLARATION,
-        )
 
     tiltable = _tilt_targets(result)
     requested = tuple(estimands if estimands is not None else result.estimates)

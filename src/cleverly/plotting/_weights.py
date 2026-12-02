@@ -265,6 +265,23 @@ def weights(
             counterfactual=counterfactual,
             title=title or None,
         )
+    if getattr(result, "fitted_method", None) == "riesz_tmle":
+        from . import _riesz
+
+        if counterfactual or cause is not None:
+            raise ValueError(
+                "counterfactual= and cause= read a survival fit's weights; a riesz_tmle fit's "
+                "weight is its representer, which has neither"
+            )
+        return _riesz.weights(
+            result,
+            regimens=regimens,
+            horizon=horizon,
+            repeat=repeat,
+            labels=labels,
+            time_label=time_label,
+            title=title or None,
+        )
     if not isinstance(result, LongitudinalResult):
         point_fit = hasattr(result, "nuisance") and hasattr(result, "repeats")
         raise CapabilityError(

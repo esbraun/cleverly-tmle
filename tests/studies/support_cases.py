@@ -4019,6 +4019,116 @@ def _x76_isotonic_cases() -> tuple[RowCase, ...]:
     )
 
 
+# ----------------------------------------------------------------------------- R1: riesz_tmle
+
+
+def _riesz_smooth_fit(study: Any, frame: pd.DataFrame) -> Any:
+    """``riesz_study_tools.fit_dose`` with P-smooth alone, the policy ``RZ03`` covers.
+
+    The study fits P-smooth beside P-cap in one fit, whose key reads ``policy_form="other"``
+    for the cap; every other setting is the study's.
+    """
+    from cleverly.interventions import Support
+    from cleverly.riesz.engine import RieszTMLE
+    from tests.studies import _riesz_flex as flex
+    from tests.studies import _riesz_laws as laws
+    from tests.studies import riesz_study_tools as tools
+
+    arm = study.ARMS["D-sieve"]
+    return (
+        RieszTMLE(
+            representer=tools.representer_of(arm),
+            outcome_learner=flex.declared(tools.training_size(len(frame)), binary=False),
+            policies=[tools.smooth_policy()],
+            q_bounds=laws.DOSE_Q_BOUNDS,
+            n_folds=tools.N_FOLDS,
+            random_state=0,
+        )
+        .fit(
+            frame,
+            outcome="Y",
+            treatment="A",
+            covariates=["W1", "W3"],
+            treatment_kind="continuous",
+            treatment_support=Support(0.0, 1.0),
+        )
+        .single()
+    )
+
+
+def _riesz_cases() -> tuple[RowCase, ...]:
+    """The Riesz rows ``RZ01`` to ``RZ05`` (R1 plan 6.4).
+
+    ``RZ01`` to ``RZ03`` stand for direct point fits, ``RZ04`` and ``RZ05`` for the analytic and
+    direct regimen fits.
+
+    Each runs the study's own fit of a gated direct cell on a draw of its law, up to the
+    classifier.
+    """
+    tools = "riesz_study_tools.py"
+    return (
+        _observed(
+            "RZ01",
+            "riesz-point",
+            "interval_calibration/D-both_ate_n2000__declared",
+            f"{tools}:320",
+            "riesz_point",
+            lambda study: study.draw_from_seed(study.SCENARIO, 400, 0)[0],
+            lambda study, frame: _study("riesz_study_tools").fit_arm(
+                study.ARMS["D-both"], frame, 0
+            ),
+        ),
+        _observed(
+            "RZ01",
+            "riesz-direct",
+            "interval_calibration/dl_point__D-sieve_ate_n4000__declared",
+            "riesz_direct.py:259",
+            "riesz_direct",
+            lambda study: study.draw("dl_point", 400, 0),
+            lambda study, frame: study.fit("dl_point", "D-sieve", frame, 0),
+        ),
+        _observed(
+            "RZ01",
+            "riesz-weak-overlap",
+            "coverage_floor/direct_moderate",
+            "riesz_weak_overlap.py:179",
+            "riesz_weak_overlap",
+            lambda study: study.draw_from_seed(study.SCENARIO, 400, 0)[0],
+            lambda study, frame: study.fit("direct", frame, 0),
+        ),
+        _observed(
+            "RZ02",
+            "riesz-direct",
+            "interval_calibration/dl_mar__D-sieve_ate_n4000__declared",
+            "riesz_direct.py:259",
+            "riesz_direct",
+            lambda study: study.draw("dl_mar", 400, 0),
+            lambda study, frame: study.fit("dl_mar", "D-sieve", frame, 0),
+        ),
+        _observed(
+            "RZ03",
+            "riesz-direct",
+            "interval_calibration/dl_mtp__D-sieve_smooth_n4000__declared",
+            f"{tools}:363",
+            "riesz_direct",
+            lambda study: study.draw("dl_mtp", 400, 0),
+            _riesz_smooth_fit,
+        ),
+        *(
+            _observed(
+                row,
+                "riesz-regimen",
+                f"interval_calibration/{arm}_contrast_n2000__declared",
+                "riesz_regimen.py:316",
+                "riesz_regimen",
+                lambda study: study.draw_from_seed(study.SCENARIO, 1_000, 0)[0],
+                lambda study, frame, arm=arm: study.fit_arm(study.ARMS[arm], frame, 0),
+            )
+            for row, arm in (("RZ04", "A-both"), ("RZ05", "D-both"))
+        ),
+    )
+
+
 #: The point-treatment cases: ordinary TMLE, DR-TMLE and C-TMLE.
 CASES: tuple[RowCase, ...] = (
     *_t_cases(),
@@ -4079,4 +4189,5 @@ CASES: tuple[RowCase, ...] = (
     *_case_control_cases(),
     *_x76_markov_cases(),
     *_x76_isotonic_cases(),
+    *_riesz_cases(),
 )

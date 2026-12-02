@@ -354,6 +354,12 @@ BUILTIN_ALLOWED: dict[tuple[str, str], str] = {
     "longitudinal fit) is a malformed argument; a check the fit omits raises a coded "
     "CapabilityError just above",
     (
+        "src/cleverly/_support.py",
+        "only a direct representer's point MTP key names its policy_form",
+    ): "riesz_options argument: a private support-key builder called with an option the "
+    "representer does not carry is a malformed call inside the package; no public argument "
+    "reaches it",
+    (
         "src/cleverly/datasets/synthetic.py",
         "This is refused rather than clipped",
     ): "make_* generator argument: an outcome_mean outside the probability range is a "

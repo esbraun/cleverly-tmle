@@ -944,18 +944,22 @@ def test_method_availability_is_structured_and_refuses_before_fitting(monkeypatc
     effect = _study().identify(ATE())
     methods = {record.name: record for record in effect.available_methods()}
     assert methods["tmle"].available
-    assert not methods["riesz_tmle"].available
-    assert "representer" in (methods["riesz_tmle"].reason or "")
+    assert methods["riesz_tmle"].available
     assert not methods["atmle"].available
     assert "TrialWithExternalData" in (methods["atmle"].reason or "")
+    refused = _study().identify(ATT())
+    record = {item.name: item for item in refused.available_methods()}["riesz_tmle"]
+    assert not record.available
+    assert "the ATT and ATC divide" in (record.reason or "")
 
     class MustNotConstruct:
         def __init__(self, **kwargs) -> None:
             raise AssertionError("nuisance fitting path was reached")
 
     monkeypatch.setattr("cleverly.study.TMLE", MustNotConstruct)
-    with pytest.raises(CapabilityError, match="direct-Riesz engine"):
-        effect.estimate(method="riesz_tmle")
+    monkeypatch.setattr("cleverly.riesz.engine.RieszTMLE", MustNotConstruct)
+    with pytest.raises(CapabilityError, match="the ATT and ATC divide"):
+        refused.estimate(method="riesz_tmle")
 
 
 def test_a_controlled_direct_effect_refuses_the_variants_before_fitting(monkeypatch) -> None:

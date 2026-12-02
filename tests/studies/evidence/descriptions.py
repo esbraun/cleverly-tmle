@@ -14855,6 +14855,415 @@ def _lr_ovb_cells() -> dict[tuple[str, str, str], tuple[str, str]]:
 STUDY_CELLS.update(_lr_ovb_cells())
 
 
+# ------------------------------------------------------------------ R1: riesz_tmle studies
+#: ``riesz-point``, ``riesz-regimen`` and ``riesz-weak-overlap`` (R1 plan 5.2, 5.4, 5.5).
+#: Mirrored from the study modules' ``ARMS``, ladders and estimands, which this module cannot
+#: import (descriptions stay out of every study's hashed module list).
+_RZ_POINT = "riesz-point"
+_RZ_REGIMEN = "riesz-regimen"
+_RZ_OVERLAP = "riesz-weak-overlap"
+_RZ_NO_VERDICT = "reported with no verdict"
+_RZ_BIAS = "standardized-bias interval inside +/- 0.25 SDs"
+_RZ_BIAS_CONTROL = "standardized-bias interval must fall wholly outside +/- 0.25 SDs"
+_RZ_CALIBRATION = (
+    "control-variate SE-ratio interval inside 0.93 to 1.07 and coverage interval inside "
+    "0.92 to 0.98"
+)
+_RZ_CALIBRATION_CONTROL = "control-variate SE-ratio interval must fall wholly below 0.93"
+_RZ_ORACLE = (
+    "the pooled variance of the oracle term over the variance of the influence curve at the "
+    "truth within 0.005 of 1, and its mean within 4 SEs of 0"
+)
+_RZ_FLOOR = "exact 99% lower bound of coverage at least 0.90"
+_RZ_POINT_ARMS = {
+    "A-both": "correct outcome GLM, analytic representer from the correct propensity GLM",
+    "A-Qwrong": "main-terms outcome GLM, analytic representer from the correct propensity GLM",
+    "A-gwrong": "correct outcome GLM, analytic representer from a main-terms propensity GLM",
+    "D-both": "correct outcome GLM, direct representer on the default cosine dictionary",
+    "D-Qwrong": "main-terms outcome GLM, direct representer on the default cosine dictionary",
+    "D-alphawrong": "correct outcome GLM, direct representer on a fixed main-terms dictionary",
+    "C-additive": "main-terms outcome GLM, direct representer on the fixed additive dictionary",
+    "C-bothwrong-A": "main-terms outcome GLM, analytic representer from a main-terms propensity GLM",
+    "C-bothwrong-D": "main-terms outcome GLM, direct representer on a fixed main-terms dictionary",
+    "C-invalid": "the A-both fit read with the plug-in-only standard error",
+}
+_RZ_POINT_ESTIMANDS = {
+    "ey1": "arm-1 mean",
+    "ey0": "arm-0 mean",
+    "ate": "average treatment effect",
+    "rr": "marginal risk ratio, on the log scale",
+    "or": "marginal odds ratio, on the log scale",
+}
+_RZ_REGIMEN_ARMS = {
+    "A-both": "correct node-2 outcome GLM, analytic representer from the correct mechanisms",
+    "A-Qwrong": "node-2 outcome GLM without L1, analytic representer from the correct mechanisms",
+    "D-both": "correct node-2 outcome GLM, direct representer on the default cosine dictionary",
+    "D-Qwrong": "node-2 outcome GLM without L1, direct representer on the default dictionary",
+    "C-bothwrong": "node-2 outcome GLM without L1, analytic representer from intercept-only mechanisms",
+    "C-invalid": "the A-both fit read with the plug-in-only standard error",
+}
+_RZ_REGIMEN_ESTIMANDS = {
+    "s11": "mean under the static regimen (1, 1)",
+    "s00": "mean under the static regimen (0, 0)",
+    "d": "mean under the dynamic regimen (1{W > 0}, L1)",
+    "contrast": "the (1, 1) mean minus the (0, 0) mean",
+}
+_RZ_OVERLAP_ARMS = {
+    "analytic": "correct outcome GLM, analytic representer from the correct propensity GLM",
+    "direct": "correct outcome GLM, direct representer on the default cosine dictionary",
+}
+_RZ_OVERLAP_RUNGS = {
+    "moderate": "overlap scale 1 (smallest true propensity 0.109)",
+    "weak": "overlap scale 1.8 (smallest true propensity 0.022)",
+    "severe": "overlap scale 2.6 (smallest true propensity 0.0042)",
+}
+
+IMPLEMENTATIONS.update(
+    {
+        "cleverly-riesz-point": (
+            '`cleverly` `RieszTMLE` (`method="riesz_tmle"`), analytic representer, ten folds'
+        ),
+        "cleverly-riesz-regimen": (
+            '`cleverly` `RieszLTMLE` (`method="riesz_tmle"`), analytic representer, ten folds'
+        ),
+        "cleverly-riesz-weak-overlap": (
+            '`cleverly` `RieszTMLE` (`method="riesz_tmle"`), analytic representer, ten folds'
+        ),
+    }
+)
+STUDY_SCENARIOS.update(
+    {
+        (_RZ_POINT, "na_n2000"): (
+            "law NA at n = 2,000: W1, W2 ~ U(-1, 1), W3 ~ Bern(0.5), a binary treatment whose "
+            "inverse propensity is not additive, and a binary outcome; correct outcome and "
+            "propensity GLMs"
+        ),
+        (_RZ_REGIMEN, "rl_n2000"): (
+            "law RL at n = 2,000: two treatment nodes, a binary L1 between them, censoring at "
+            "node 2 and a binary outcome; correct node-2 outcome and mechanism GLMs, and a "
+            "fixed sieve for the node-1 pseudo-outcome"
+        ),
+        (_RZ_OVERLAP, "wo_moderate_n2000"): (
+            "law WO at overlap scale 1 (moderate, smallest true propensity 0.109), n = 2,000; "
+            "correct outcome and propensity GLMs with the shipped propensity bounds"
+        ),
+    }
+)
+STUDY_ESTIMANDS.update(
+    {
+        **{(_RZ_POINT, key): words for key, words in _RZ_POINT_ESTIMANDS.items()},
+        **{(_RZ_REGIMEN, key): words for key, words in _RZ_REGIMEN_ESTIMANDS.items()},
+        (_RZ_OVERLAP, "ate"): "average treatment effect",
+    }
+)
+PROPERTIES.update(
+    {
+        "union_bias": (
+            "the estimate is unbiased when either the outcome regression or the representer is "
+            "right, and biased when both are wrong"
+        ),
+        "regimen_bias": (
+            "each regimen mean and the contrast are unbiased when either the outcome "
+            "regressions or the node representers are right, and biased when both are wrong"
+        ),
+        "coverage_floor": (
+            "the Wald interval keeps at least 90% coverage when only the representer is right"
+        ),
+        "oracle_condition": (
+            "the oracle term of the control-variate calibration reading has the variance of the "
+            "influence curve at the truth and mean zero on the run's own draws"
+        ),
+        "paired_separation": (
+            "a direct fit with a wrong outcome regression stays well below the bias of the "
+            "additive dictionary that misses the representer, on the same draws"
+        ),
+        "c1_edges": (
+            "the share of the direct learner's penalty selections at the edges of its grid, "
+            "reported with no verdict"
+        ),
+        "direct_analytic_se": (
+            "the direct fit's mean standard error over the analytic fit's on the same draws, "
+            "reported with no verdict"
+        ),
+        "unsolved_fits": "the share of fits whose stage score was not solved, reported with no verdict",
+        "diagnostic_response": (
+            "the shipped extreme-representer flag fires under severe overlap and stays quiet "
+            "under moderate overlap"
+        ),
+    }
+)
+
+
+def _rz_ladder_cell(arms: dict[str, str], estimands: dict[str, str], cell: str) -> str:
+    """``<arm>_<estimand>_n<n>`` in words."""
+    arm, rest = cell.split("_", 1)
+    estimand, size = rest.rsplit("_n", 1)
+    return f"{estimands[estimand]}: {arms[arm]}, at n = {int(size):,}"
+
+
+def _rz_cells() -> dict[tuple[str, str, str], tuple[str, str]]:
+    """Every property cell of the three registered R1 studies, keyed as ``STUDY_CELLS`` is."""
+    table: dict[tuple[str, str, str], tuple[str, str]] = {}
+    point = (_RZ_POINT, _RZ_POINT_ARMS, _RZ_POINT_ESTIMANDS, (500, 1_000, 2_000, 4_000), "na")
+    regimen = (_RZ_REGIMEN, _RZ_REGIMEN_ARMS, _RZ_REGIMEN_ESTIMANDS, (1_000, 2_000, 4_000), "rl")
+    for slug, arms, estimands, ladder, law in (point, regimen):
+        for arm in arms:
+            for estimand in estimands:
+                for n in ladder:
+                    key = f"{arm}_{estimand}_n{n}"
+                    words = _rz_ladder_cell(arms, estimands, key)
+                    bias_family = "union_bias" if slug == _RZ_POINT else "regimen_bias"
+                    control = arm.startswith("C-")
+                    table[(slug, bias_family, key)] = (
+                        words,
+                        _RZ_BIAS_CONTROL if control else _RZ_BIAS,
+                    )
+                    table[(slug, "coverage_floor", key)] = (words, _RZ_FLOOR)
+                    table[(slug, "reported", key)] = (words, _RZ_NO_VERDICT)
+                    table[(slug, "c1_edges", key)] = (
+                        f"{words}: share of c1 selections at the grid's low and high edges",
+                        _RZ_NO_VERDICT,
+                    )
+                    table[(slug, "unsolved_fits", key)] = (
+                        f"{words}: share of fits with an unsolved stage score",
+                        _RZ_NO_VERDICT,
+                    )
+                    table[(slug, "paired_separation", key)] = (
+                        words,
+                        (
+                            "99% lower bound of the absolute bias above half its exact limit "
+                            "(the detection check)"
+                            if arm == "C-additive"
+                            else "99% upper bound of the absolute bias below half the smaller of "
+                            "C-additive's lower bound and its exact limit"
+                        ),
+                    )
+                    if n == 2_000:
+                        declared = f"{key}__declared"
+                        table[(slug, "interval_calibration", declared)] = (
+                            f"{words}, the declared calibration cell",
+                            _RZ_CALIBRATION,
+                        )
+                        table[(slug, "oracle_condition", declared)] = (
+                            f"{words}, the declared calibration cell",
+                            _RZ_ORACLE,
+                        )
+                        for family in ("c1_edges", "unsolved_fits"):
+                            tested, required = table[(slug, family, key)]
+                            table[(slug, family, declared)] = (
+                                f"{tested}, the declared calibration cell",
+                                required,
+                            )
+                        control_key = f"{key}__plugin_only_control"
+                        table[(slug, "interval_calibration", control_key)] = (
+                            f"{words}, read with the plug-in-only standard error",
+                            _RZ_CALIBRATION_CONTROL,
+                        )
+                        table[(slug, "oracle_condition", control_key)] = (
+                            f"{words}, read with the plug-in-only standard error",
+                            _RZ_ORACLE,
+                        )
+                        table[(slug, "unsolved_fits", control_key)] = (
+                            f"{words}, read with the plug-in-only standard error: share of fits "
+                            "with an unsolved stage score",
+                            _RZ_NO_VERDICT,
+                        )
+            for estimand in estimands:
+                for n in ladder:
+                    key = f"{law}__D-both_over_A-both_{estimand}_n{n}"
+                    table[(slug, "direct_analytic_se", key)] = (
+                        f"{estimands[estimand]}: mean SE of the direct fit (D-both) over the "
+                        f"analytic fit (A-both) on the same draws, at n = {n:,}",
+                        _RZ_NO_VERDICT,
+                    )
+    for arm, arm_words in _RZ_OVERLAP_ARMS.items():
+        for rung, rung_words in _RZ_OVERLAP_RUNGS.items():
+            key = f"{arm}_{rung}"
+            words = f"average treatment effect on law WO at {rung_words}, n = 2,000: {arm_words}"
+            table[(_RZ_OVERLAP, "coverage_floor", key)] = (words, _RZ_FLOOR)
+            table[(_RZ_OVERLAP, "reported", key)] = (words, _RZ_NO_VERDICT)
+            table[(_RZ_OVERLAP, "oracle_condition", key)] = (words, _RZ_ORACLE)
+            table[(_RZ_OVERLAP, "diagnostic_response", key)] = (
+                f"{words}: the share of draws on which Tails.extreme fires on any stage",
+                (
+                    "exact 99% lower bound of the firing rate at least 0.80"
+                    if rung == "severe"
+                    else "exact 99% upper bound of the firing rate at most 0.10"
+                ),
+            )
+    return table
+
+
+STUDY_CELLS.update(_rz_cells())
+
+
+# ------------------------------------------------------------------ R1: riesz-direct
+#: ``riesz-direct`` (R1 plan 5.3). Mirrored from :mod:`tests.studies.riesz_direct`'s ``ARMS``,
+#: ``LAW_ARMS`` and ladder, which this module cannot import.
+_RZ_DIRECT = "riesz-direct"
+_RZ_DIRECT_LAWS = {
+    "dl_point": "law DL-point (a kinked outcome term outside FLEX's span)",
+    "dl_mar": "law DL-mar (DL-point with the outcome missing at random)",
+    "dl_mtp": "law DL-mtp (a continuous dose with a bounded density ratio)",
+    "dl_na": "law NA",
+}
+_RZ_DIRECT_ARMS = {
+    "D-sieve": "FLEX outcome fit, direct representer on the default cosine dictionary and tuning",
+    "R-additive": "FLEX outcome fit, direct representer on the fixed rev-1 additive dictionary",
+    "C-fixed": "FLEX outcome fit, direct representer on a fixed main-terms dictionary",
+    "D-appendix": "FLEX outcome fit, direct representer on the default dictionary with "
+    'tuning="appendix"',
+    "C-invalid": "the D-sieve fit read with the plug-in-only standard error",
+}
+_RZ_DIRECT_ESTIMANDS = {
+    "ate": "average treatment effect",
+    "smooth": "mean under the smooth policy P-smooth, d(a) = a + 0.5 a (1 - a)",
+    "cap": "mean under the capped policy P-cap, Shift(0.2, cap=1.0)",
+}
+_RZ_DIRECT_MEMBERS = {
+    "1": "the arm-1 representer",
+    "0": "the arm-0 representer",
+    "smooth": "the P-smooth representer",
+    "cap": "the P-cap representer",
+}
+_RZ_DIRECT_LEVEL = "99% upper bound of the mean relative representer error below 0.20"
+_RZ_DIRECT_LEVEL_CONTROL = "99% upper bound of the mean relative representer error at or above 0.20"
+_RZ_ROOT_N_SLOPE = "slope interval inside the root-n band and excluding -1/4"
+
+IMPLEMENTATIONS.update(
+    {
+        "cleverly-riesz-direct": (
+            '`cleverly` `RieszTMLE` (`method="riesz_tmle"`), direct representer on the default '
+            "dictionary, ten folds"
+        ),
+    }
+)
+STUDY_SCENARIOS.update(
+    {
+        (_RZ_DIRECT, "dl_point_n4000"): (
+            "law DL-point at n = 4,000: W1, W2 ~ U(-1, 1), W3 ~ Bern(0.5), a binary treatment and "
+            "a binary outcome with a kink at W1 = 0.2; the FLEX sieve outcome fit and the direct "
+            "representer on the default dictionary"
+        ),
+    }
+)
+STUDY_ESTIMANDS.update({(_RZ_DIRECT, key): words for key, words in _RZ_DIRECT_ESTIMANDS.items()})
+PROPERTIES.update(
+    {
+        "ladder_bias": "the estimate is unbiased at every rung of the sample-size ladder",
+        "outcome_limit": (
+            "the mean distance of the outcome fit from FLEX's declared population limit, "
+            "reported with no verdict"
+        ),
+        "representer_level": (
+            "the learned representer's relative error is small on a law whose representer the "
+            "default dictionary can approximate, and a dictionary that misses it fails the bound"
+        ),
+        "representer_rate": (
+            "the slope of the representer's log mean relative error on log n, reported with no "
+            "verdict"
+        ),
+    }
+)
+
+
+def _rz_direct_cell(law: str, arm: str, estimand: str, n: int) -> str:
+    """One ``riesz-direct`` cell in words."""
+    return (
+        f"{_RZ_DIRECT_ESTIMANDS[estimand]} on {_RZ_DIRECT_LAWS[law]} at n = {n:,}: "
+        f"{_RZ_DIRECT_ARMS[arm]}"
+    )
+
+
+def _rz_direct_cells() -> dict[tuple[str, str, str], tuple[str, str]]:
+    """Every property cell of ``riesz-direct``, keyed as ``STUDY_CELLS`` is."""
+    table: dict[tuple[str, str, str], tuple[str, str]] = {}
+    ladder = (1_000, 2_000, 4_000)
+    gated = {"dl_point": "ate", "dl_mar": "ate", "dl_mtp": "smooth", "dl_na": "ate"}
+    law_arms = {
+        "dl_point": ("D-sieve", "C-fixed", "D-appendix"),
+        "dl_mar": ("D-sieve",),
+        "dl_mtp": ("D-sieve",),
+        "dl_na": ("D-sieve", "R-additive"),
+    }
+
+    def edges(key: str, words: str) -> None:
+        table[(_RZ_DIRECT, "c1_edges", key)] = (
+            f"{words}: share of c1 selections at the grid's low and high edges",
+            _RZ_NO_VERDICT,
+        )
+
+    for law, estimand in gated.items():
+        for n in ladder:
+            key = f"{law}__D-sieve_{estimand}_n{n}"
+            words = _rz_direct_cell(law, "D-sieve", estimand, n)
+            family = "ladder_bias" if law == "dl_mtp" else "root_n_and_efficiency"
+            table[(_RZ_DIRECT, family, key)] = (words, _RZ_BIAS)
+            edges(key, words)
+            table[(_RZ_DIRECT, "outcome_limit", f"{law}__D-sieve_n{n}")] = (
+                f"{_RZ_DIRECT_LAWS[law]} at n = {n:,}: the mean outcome-limit statistic of the "
+                f"FLEX fit on the {_RZ_DIRECT_ESTIMANDS[estimand]}, in SD units",
+                _RZ_NO_VERDICT,
+            )
+            if n == 4_000:
+                declared = f"{key}__declared"
+                table[(_RZ_DIRECT, "interval_calibration", declared)] = (
+                    f"{words}, the declared calibration cell",
+                    _RZ_CALIBRATION,
+                )
+                table[(_RZ_DIRECT, "oracle_condition", declared)] = (
+                    f"{words}, the declared calibration cell",
+                    _RZ_ORACLE,
+                )
+                edges(declared, f"{words}, the declared calibration cell")
+            for arm in law_arms[law][1:]:
+                other = f"{law}__{arm}_ate_n{n}"
+                other_words = _rz_direct_cell(law, arm, "ate", n)
+                table[(_RZ_DIRECT, "reported", other)] = (other_words, _RZ_NO_VERDICT)
+                edges(other, other_words)
+        if law == "dl_mtp":
+            for n in ladder:
+                key = f"{law}__D-sieve_cap_n{n}"
+                words = _rz_direct_cell(law, "D-sieve", "cap", n)
+                table[(_RZ_DIRECT, "reported", key)] = (words, _RZ_NO_VERDICT)
+                edges(key, words)
+        members = ("smooth", "cap") if law == "dl_mtp" else ("1", "0")
+        for member in members:
+            table[(_RZ_DIRECT, "representer_rate", f"{law}__D-sieve_{member}")] = (
+                f"{_RZ_DIRECT_LAWS[law]}, D-sieve: slope of the log mean relative error of "
+                f"{_RZ_DIRECT_MEMBERS[member]} on log n over n = 1,000, 2,000 and 4,000",
+                _RZ_NO_VERDICT,
+            )
+        if law != "dl_mtp":
+            table[(_RZ_DIRECT, "root_n_rate", f"{law}__empirical_sd")] = (
+                f"{_RZ_DIRECT_LAWS[law]}, D-sieve: log empirical spread of the ATE estimates "
+                "regressed on log n across three sizes",
+                _RZ_ROOT_N_SLOPE,
+            )
+            table[(_RZ_DIRECT, "root_n_rate", f"{law}__reported_se")] = (
+                f"{_RZ_DIRECT_LAWS[law]}, D-sieve: the same regression applied to the mean "
+                "reported standard error",
+                _RZ_ROOT_N_SLOPE,
+            )
+    for arm in ("D-sieve", "R-additive"):
+        for member in ("1", "0"):
+            table[(_RZ_DIRECT, "representer_level", f"dl_na__{arm}_arm{member}_n4000")] = (
+                f"law NA at n = 4,000: {_RZ_DIRECT_ARMS[arm]}: mean relative error of "
+                f"{_RZ_DIRECT_MEMBERS[member]}",
+                _RZ_DIRECT_LEVEL if arm == "D-sieve" else _RZ_DIRECT_LEVEL_CONTROL,
+            )
+    control = "dl_point__C-invalid_ate_n4000__plugin_only_control"
+    control_words = (
+        f"{_rz_direct_cell('dl_point', 'C-invalid', 'ate', 4_000)}, read with the plug-in-only "
+        "standard error"
+    )
+    table[(_RZ_DIRECT, "interval_calibration", control)] = (control_words, _RZ_CALIBRATION_CONTROL)
+    table[(_RZ_DIRECT, "oracle_condition", control)] = (control_words, _RZ_ORACLE)
+    edges(control, control_words)
+    return table
+
+
+STUDY_CELLS.update(_rz_direct_cells())
 #: ``point-mtp-tuning`` (X75 S2): ``Shift(1.0, cap=DoseQuantile(q))`` fitted by point ``TMLE``
 #: on the point law of ``tests/law_q_point_tuning.py``, with the X75 compositions.  The labels,
 #: fit sets and controls are those of ``tests/studies/canonical_point_mtp_tuning.py``.
