@@ -1,0 +1,363 @@
+"""The stacked initial of the Deep LTMLE joint path (``LTMLE(joint_initial="stack")``).
+
+Each cell's initial is :math:`\\operatorname{expit}(w_t \\operatorname{logit} N_t + (1 - w_t)
+\\operatorname{logit} S_t)`, with ``w_t`` chosen on held-out risk against the common target
+:math:`\\tilde Z_t = Y_t + (1 - Y_t) \\tilde Q_{t+1}`.  The network is the seam stub
+(``tests/unit/_joint_seam_support.py``), the shipped fit's own numbers, so no PyTorch training
+runs.  Each part that can vanish when the two candidates agree (the weight's direction, the
+common target, a fold constant, the clip) has a test on candidates that differ.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import functools
+from typing import Any
+
+import numpy as np
+import pytest
+
+import cleverly.longitudinal.joint as joint_module
+import cleverly.longitudinal.sequential as sequential_module
+from cleverly._support import _longitudinal_nuisance_learners
+from cleverly.exceptions import CapabilityError, MethodConfigurationError
+from cleverly.learners import GLM
+from cleverly.learners.torch import TDTransformer
+from cleverly.longitudinal import LTMLE
+from cleverly.longitudinal.estimator import longitudinal_truncation_curve
+from cleverly.longitudinal.joint import STACK_GRID, StackRecord, stack_cell
+from cleverly.longitudinal.sequential import _pseudo_outcome, seed_carried
+from tests.unit._joint_seam_support import REGIMENS, fit_kwargs, shipped_stub, simulate
+
+N = 1500
+NODES = 3
+HORIZONS = (2, 3)
+ALPHA = 0.995
+
+
+@functools.cache
+def _frame() -> Any:
+    return simulate(N, n_nodes=NODES, seed=4)
+
+
+@functools.cache
+def _shipped() -> Any:
+    return LTMLE(
+        REGIMENS,
+        n_folds=3,
+        horizons=HORIZONS,
+        outcome_learner=GLM(),
+        treatment_learner=GLM(),
+        random_state=7,
+    ).fit(_frame(), **fit_kwargs(NODES))
+
+
+def _stacked(**kwargs: Any) -> LTMLE:
+    return LTMLE(
+        REGIMENS,
+        n_folds=3,
+        horizons=HORIZONS,
+        joint_learner=TDTransformer(),
+        joint_initial="stack",
+        random_state=7,
+        **{"outcome_learner": GLM(), **kwargs},
+    )
+
+
+@functools.cache
+def _captured() -> tuple[Any, list[dict[str, Any]]]:
+    """A stacked fit whose two candidates are the same GLM recursion, and each cell's inputs."""
+    calls: list[dict[str, Any]] = []
+    original = joint_module.stack_cell
+
+    def record(data: Any, plan: Any, horizon: int, network: Any, recursion: Any, **kw: Any) -> Any:
+        calls.append(
+            {"data": data, "plan": plan, "horizon": horizon, "network": network, **kw}
+            | {"recursion": recursion}
+        )
+        return original(data, plan, horizon, network, recursion, **kw)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(joint_module, "fit_networks", shipped_stub(_shipped()))
+        patch.setattr(joint_module, "stack_cell", record)
+        result = _stacked().fit(_frame(), **fit_kwargs(NODES))
+    return result, calls
+
+
+def _cell(index: int = 1) -> dict[str, Any]:
+    return _captured()[1][index]
+
+
+def _shifted(initial: Any, shift: float) -> Any:
+    """``initial`` with every node's logit moved by ``shift``: a worse candidate."""
+    moved = {}
+    for time, values in initial.initial.items():
+        p = np.clip(values, 1e-6, 1 - 1e-6)
+        moved[time] = 1.0 / (1.0 + np.exp(-(np.log(p) - np.log1p(-p) + shift)))
+    return dataclasses.replace(initial, initial=moved, constant_folds={})
+
+
+def _run(cell: dict[str, Any], network: Any, recursion: Any) -> tuple[Any, StackRecord]:
+    return stack_cell(
+        cell["data"],
+        cell["plan"],
+        cell["horizon"],
+        network,
+        recursion,
+        folds=cell["folds"],
+        scaler=cell["scaler"],
+        alpha=ALPHA,
+    )
+
+
+def _logit(p: Any) -> Any:
+    p = np.clip(p, 1 - ALPHA, ALPHA)
+    return np.log(p) - np.log1p(-p)
+
+
+def _bce(z: Any, p: Any, w: Any) -> float:
+    return float(np.sum(w * -(z * np.log(p) + (1 - z) * np.log1p(-p))) / np.sum(w))
+
+
+def _common_target(cell: dict[str, Any], later: Any, time: int) -> Any:
+    data, masks, horizon = cell["data"], cell["plan"].masks(cell["data"]), cell["horizon"]
+    if time == horizon:
+        carried = seed_carried(data, cell["scaler"], horizon=horizon)
+    else:
+        carried = np.where(masks.at_risk(time + 1), later, 0.5)
+    return np.asarray(_pseudo_outcome(data, carried, time, None), dtype=float)
+
+
+# ------------------------------------------------------------------------------- the choice
+
+
+def test_equal_candidates_keep_the_network_clipped() -> None:
+    result, calls = _captured()
+    assert calls, "the stacked fit must stack every cell"
+    for key, record in result.repeats[0].joint.stacks.items():
+        assert set(record.weights.values()) == {1.0}, key
+    cell = calls[0]
+    stacked, _ = _run(cell, cell["network"], cell["recursion"])
+    for time, values in stacked.initial.items():
+        free = ~np.isin(
+            np.asarray(cell["folds"].assignment),
+            [f - 1 for f in stacked.constant_folds.get(time, ())],
+        )
+        at_risk = cell["plan"].masks(cell["data"]).at_risk(time)
+        expected = np.clip(cell["network"].initial[time], 1 - ALPHA, ALPHA)
+        np.testing.assert_allclose(values[at_risk & free], expected[at_risk & free], rtol=1e-12)
+
+
+def test_equal_candidates_reproduce_the_shipped_estimates() -> None:
+    result, _ = _captured()
+    for name, estimate in result.estimates.items():
+        assert estimate.psi == pytest.approx(_shipped().estimates[name].psi, abs=1e-6)
+
+
+@pytest.mark.parametrize("worse", ["recursion", "network"])
+def test_the_weight_moves_toward_the_better_candidate(worse: str) -> None:
+    cell = _cell()
+    good = cell["network"]
+    bad = _shifted(good, 1.5)
+    network, recursion = (good, bad) if worse == "recursion" else (bad, good)
+    _, record = _run(cell, network, recursion)
+    weights = np.array(list(record.weights.values()))
+    # A mutation that returned 1 - w would put every weight on the wrong side.
+    if worse == "recursion":
+        assert np.all(weights >= 0.8)
+    else:
+        assert np.all(weights <= 0.2)
+    for time in record.weights:
+        assert record.stacked_risk[time] <= min(
+            record.network_risk[time], record.recursion_risk[time]
+        )
+
+
+def _grid_choice(z: Any, rows: Any, weights: Any, network: Any, recursion: Any) -> float:
+    """The grid weight with the least risk, the largest of any tie."""
+    n_logit, s_logit = _logit(network)[rows], _logit(recursion)[rows]
+    risks = np.array(
+        [
+            _bce(z[rows], 1 / (1 + np.exp(-(s_logit + w * (n_logit - s_logit)))), weights[rows])
+            for w in STACK_GRID
+        ]
+    )
+    return float(np.max(STACK_GRID[risks <= risks.min() * (1 + 1e-12)]))
+
+
+def test_the_weight_minimizes_the_risk_against_the_common_target() -> None:
+    cell = _cell()
+    good, horizon = cell["network"], cell["horizon"]
+    # The network is wrong at the horizon only and the recursion everywhere else, so the
+    # horizon's weight leaves 1 and the common target parts from the network's one-step one.
+    late, early = _shifted(good, 1.5), _shifted(good, 0.4)
+    network = dataclasses.replace(
+        good, initial={**good.initial, horizon: late.initial[horizon]}, constant_folds={}
+    )
+    recursion = dataclasses.replace(
+        early, initial={**early.initial, horizon: good.initial[horizon]}
+    )
+    stacked, record = _run(cell, network, recursion)
+    assert record.weights[horizon] <= 0.2
+    masks = cell["plan"].masks(cell["data"])
+    weights = np.asarray(cell["data"].weights, dtype=float)
+    one_step_differs = False
+    for time in range(cell["horizon"], 0, -1):
+        rows = masks.following(time) & (weights > 0)
+        n_t, s_t = network.initial[time], recursion.initial[time]
+        z = _common_target(cell, stacked.initial.get(time + 1), time)
+        assert record.weights[time] == pytest.approx(
+            _grid_choice(z, rows, weights, n_t, s_t), abs=1e-12
+        )
+        # Mutation: score against the one-step target the network's own next node composes.
+        if time < cell["horizon"]:
+            z_one = _common_target(cell, network.initial[time + 1], time)
+            mutated = _grid_choice(z_one, rows, weights, n_t, s_t)
+            one_step_differs |= abs(mutated - record.weights[time]) > 1e-12
+    assert one_step_differs, "the law must separate the common target from the one-step one"
+
+
+def test_the_regression_target_is_the_common_target() -> None:
+    cell = _cell()
+    stacked, _ = _run(cell, cell["network"], _shifted(cell["network"], 0.8))
+    for time in range(1, cell["horizon"] + 1):
+        expected = _common_target(cell, stacked.initial.get(time + 1), time)
+        np.testing.assert_array_equal(stacked.regression_target[time], expected)
+    assert all(diagnostics == () for diagnostics in stacked.diagnostics.values())
+
+
+def test_a_constant_fold_keeps_its_constant_and_leaves_the_risk() -> None:
+    cell = _cell()
+    network = cell["network"]
+    recursion = _shifted(network, 0.8)
+    time = cell["horizon"]
+    assignment = np.asarray(cell["folds"].assignment)
+    held = assignment == 0
+    at_risk = cell["plan"].masks(cell["data"]).at_risk(time)
+    constant = dataclasses.replace(
+        recursion,
+        initial={**recursion.initial, time: np.where(held, 1.0, recursion.initial[time])},
+        constant_folds={time: (1,)},
+    )
+    stacked, record = _run(cell, network, constant)
+    assert stacked.constant_folds[time] == (1,)
+    np.testing.assert_array_equal(stacked.initial[time][held & at_risk], 1.0)
+    assert record.recursion_constant_folds == {time: (1,)}
+    # The risk reads only the other folds, so it matches the fit on candidates without the fold.
+    _, plain = _run(cell, network, recursion)
+    masks = cell["plan"].masks(cell["data"])
+    weights = np.asarray(cell["data"].weights, dtype=float)
+    rows = masks.following(time) & ~held & (weights > 0)
+    z = _common_target(cell, None, time)
+    assert record.network_risk[time] == pytest.approx(
+        _bce(z[rows], np.clip(network.initial[time], 1 - ALPHA, ALPHA)[rows], weights[rows])
+    )
+    assert record.network_risk[time] != pytest.approx(plain.network_risk[time])
+
+
+def test_a_zero_one_candidate_is_clipped_before_the_logit() -> None:
+    cell = _cell()
+    network = cell["network"]
+    hard = {time: np.where(values > 0.5, 1.0, 0.0) for time, values in network.initial.items()}
+    stacked, record = _run(cell, network, dataclasses.replace(network, initial=hard))
+    for values in stacked.initial.values():
+        assert np.all(np.isfinite(values)) and np.all((values > 0) & (values < 1))
+    assert all(np.isfinite(risk) for risk in record.recursion_risk.values())
+
+
+# ------------------------------------------------------------------------------- the fit
+
+
+def test_the_targeting_solves_the_score_equation() -> None:
+    result, _ = _captured()
+    for estimate in result.estimates.values():
+        assert abs(float(np.mean(estimate.influence_curve))) < 1e-6
+
+
+def test_a_truncation_replay_retargets_the_stacked_initials(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    result, _ = _captured()
+
+    def refuse(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("a truncation replay must refit neither candidate")
+
+    monkeypatch.setattr(joint_module, "fit_networks", refuse)
+    monkeypatch.setattr(joint_module, "untargeted_fold_recursions", refuse)
+    monkeypatch.setattr(sequential_module, "untargeted_fold_recursions", refuse)
+    fitted = longitudinal_truncation_curve(result, [(0.01, 1.0)])
+    for name, estimate in result.estimates.items():
+        row = fitted[fitted["estimand"] == name]
+        assert float(row["psi"].iloc[0]) == pytest.approx(estimate.psi, abs=1e-12)
+
+
+def test_the_support_key_names_the_construction_and_no_setting() -> None:
+    result, _ = _captured()
+    options = result.config.support_key.options
+    assert options[-2:] == (("joint_learner", "deep_ltmle"), ("joint_initial", "stack"))
+    text = repr(result.config.support_key)
+    assert "td_lambda" not in text and "n_networks" not in text
+
+
+def test_the_stacked_recursion_learners_reach_the_qualifiers() -> None:
+    outcome, pseudo = GLM(), GLM()
+    estimator = _stacked(outcome_learner=outcome, pseudo_learner=pseudo)
+    from cleverly.longitudinal import LongitudinalData
+
+    data = LongitudinalData.from_frame(_frame(), **fit_kwargs(NODES))
+    used = _longitudinal_nuisance_learners(estimator, data, ())
+    assert any(learner is outcome for learner in used)
+    assert any(learner is pseudo for learner in used)
+    network = _stacked(outcome_learner=outcome, pseudo_learner=pseudo)
+    network.joint_initial = "network"
+    assert not any(
+        learner is pseudo for learner in _longitudinal_nuisance_learners(network, data, ())
+    )
+
+
+def test_the_preview_counts_both_candidates(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(joint_module, "fit_networks", shipped_stub(_shipped()))
+    plan = _stacked()._planned_fits(_frame(), **fit_kwargs(NODES))
+    rows = {row.role: row.fits for row in plan.rows}
+    assert rows["joint_learner"] == 3
+    assert rows.get("outcome_learner", 0) > 0 and rows.get("pseudo_learner", 0) > 0
+
+
+# ------------------------------------------------------------------------------- refusals
+
+
+def test_one_fold_is_refused() -> None:
+    with pytest.raises(MethodConfigurationError, match="one-fold fit has none"):
+        LTMLE(REGIMENS, n_folds=1, joint_learner=TDTransformer(), joint_initial="stack")
+
+
+def test_a_stack_without_a_joint_learner_is_refused() -> None:
+    with pytest.raises(MethodConfigurationError, match="no `joint_learner` is set"):
+        LTMLE(REGIMENS, joint_initial="stack")
+
+
+def test_an_unknown_initial_is_refused() -> None:
+    with pytest.raises(ValueError, match="joint_initial must be"):
+        LTMLE(REGIMENS, joint_learner=TDTransformer(), joint_initial="average")
+
+
+def test_the_stack_accepts_the_recursion_learners_and_the_network_does_not() -> None:
+    LTMLE(REGIMENS, joint_learner=TDTransformer(), joint_initial="stack", pseudo_learner=GLM())
+    with pytest.raises(MethodConfigurationError, match="have nothing to fit"):
+        LTMLE(REGIMENS, joint_learner=TDTransformer(), outcome_learner=GLM())
+
+
+@pytest.mark.parametrize("name", ["SDR", "IPSI", "SequentialGComputation", "SequentialIPW"])
+def test_other_estimators_refuse_the_stack(name: str) -> None:
+    import cleverly.longitudinal as longitudinal
+
+    regimens = {"tilt": 2.0} if name == "IPSI" else REGIMENS
+    with pytest.raises(CapabilityError, match="replaces the untargeted iterated-mean recursion"):
+        getattr(longitudinal, name)(regimens, joint_initial="stack")
+
+
+def test_an_ltmle_subclass_refuses_the_stack() -> None:
+    from cleverly.longitudinal import SurvivalCTMLE
+
+    with pytest.raises(CapabilityError, match="accepted by `LTMLE` itself, not a subclass"):
+        SurvivalCTMLE(REGIMENS, joint_learner=TDTransformer(), joint_initial="stack")
