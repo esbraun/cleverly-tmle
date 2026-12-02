@@ -859,3 +859,72 @@ def test_m7_an_identically_zero_curve_is_not_a_fit_status(brr_data: Longitudinal
     assert stamped["zero"].variance == 0.0
     assert stamped["zero"].reference_df == estimate_df(brr_data.replicates)
     assert all(item.supplies_inference for item in stamped.values())
+
+
+# ---- review remediation: refusals and derived estimates ---------------------------------------
+
+
+def test_t25_a_structural_nested_mean_refuses_a_replicate_design(
+    brr_data: LongitudinalData,
+) -> None:
+    from cleverly.longitudinal.structural import StructuralNestedMean
+
+    estimator = StructuralNestedMean(
+        REGIMENS,
+        outcome_learner=LinearRegression(),
+        treatment_learner=LogisticRegression(),
+        n_folds=1,
+    )
+    with pytest.raises(CapabilityError) as caught:
+        estimator.fit(brr_data)
+    assert str(caught.value) == baseline_refusal("StructuralNestedMean").message()
+
+
+def test_t25_survival_ctmle_refuses_a_replicate_design() -> None:
+    from dataclasses import replace
+
+    from cleverly.longitudinal.collaborative import (
+        CLUSTER_REFUSAL,
+        REPLICATES_REFUSAL,
+        survival_design_refusal,
+    )
+
+    frame, design = _survival_frame(n_psu=8, per=25, seed=4)
+    data = LongitudinalData.from_time_to_event(frame, weights="wt", replicates=design, **SURVIVAL)
+    regimens = {"a1": 1, "a0": 0}
+    assert survival_design_refusal(data, regimens) == REPLICATES_REFUSAL
+    assert "replicates=" in REPLICATES_REFUSAL.condition
+    # The mutation: without the replicate check the container's PSU groups meet the cluster
+    # row, whose text names id= and not the design the user passed.
+    assert data.cluster is not None
+    assert survival_design_refusal(replace(data, replicates=None), regimens) == CLUSTER_REFUSAL
+
+
+@pytest.mark.parametrize("route", ["linearized", "refit"])
+def test_b2_a_ratio_reads_the_replicate_records(route: str, brr_data: LongitudinalData) -> None:
+    result = _fit(_glm_ltmle(replicate_variance=route), brr_data)
+    top, bottom = "ey_regimen[always]", "ey_regimen[never]"
+    ratio = result.ratio(top, bottom)
+    assert ratio.variance_source == "replicate"
+    assert ratio.replicate is not None
+    assert ratio.reference_df == 8
+    # The log-ratio delta method on the route's own covariance of the two means.
+    sigma = result.covariance([top, bottom])
+    gradient = np.array([1.0 / result[top].psi, -1.0 / result[bottom].psi])
+    expected = float(np.sqrt(gradient @ sigma @ gradient))
+    assert ratio.std_error == pytest.approx(expected, rel=1e-10)
+    if route == "refit":
+        # The mutation: the linearized curve's variance is not the refit record's.
+        linear = np.sqrt(replicate_variance(ratio.influence_curve, brr_data.replicates))
+        assert _relative(float(linear), ratio.std_error) > MUTATION_FLOOR
+
+
+def test_m2_derived_estimates_take_no_estimand_floor(brr_data: LongitudinalData) -> None:
+    """A contrast and a ratio of replicate estimates read their curve, not a plug-in floor."""
+    result = _fit(_glm_ltmle(), brr_data)
+    contrast = next(name for name in result if name.startswith("ate"))
+    ratio = result.ratio("ey_regimen[always]", "ey_regimen[never]")
+    for item in (result[contrast], ratio):
+        assert item.inference == "influence_curve"
+        assert item.supplies_inference
+        assert item.floor_family is None and item.estimand_floor is None

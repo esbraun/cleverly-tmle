@@ -777,6 +777,12 @@ def with_linearized(
         variance=float(variance),
         inference=status,
         reference_df=reference,
+        # The cluster-count floor fields speak of the PSU groups as clusters, which the
+        # replicate interval never reads, so no derived estimate inherits them (X2).
+        floor_family=None,
+        floor_count=None,
+        estimand_floor=None,
+        floor_reason=None,
         support=estimate.support if support_of is None else support_of(status, reference),
     )
 

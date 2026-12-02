@@ -1945,3 +1945,21 @@ def test_a_sampling_design_beside_replicates_refuses_naming_the_replicates() -> 
         )
     assert raised.value.refusal == REPLICATES_REFUSAL
     assert raised.value.refusal != CLUSTER_REFUSAL
+
+
+def test_t11_ratio_of_two_means_reads_the_replicate_covariance() -> None:
+    """``ratio()`` of a replicate fit: the log-ratio delta method on the replicate covariance
+    (X2 PR 2 review, B2: it read the PSU cluster rule before)."""
+    frame, design = _brr_frame()
+    result = _fit(_tmle(), _data(frame, replicates=design))
+    rw = result.data.replicates
+    ratio = result.ratio("ey1", "ey0")
+    curves = np.column_stack([result["ey1"].influence_curve, result["ey0"].influence_curve])
+    sigma = replicate_covariance(curves, rw)
+    gradient = np.array([1.0 / result["ey1"].psi, -1.0 / result["ey0"].psi])
+    assert ratio.variance_source == "replicate"
+    assert ratio.reference_df == 16
+    assert ratio.std_error == pytest.approx(float(np.sqrt(gradient @ sigma @ gradient)), rel=1e-10)
+    # The mutation: the PSU cluster variance of the same curve is another number.
+    clustered = np.sqrt(influence_variance(ratio.influence_curve, frame["psu"].to_numpy()))
+    assert _relative(float(clustered), ratio.std_error) > MUTATION_FLOOR

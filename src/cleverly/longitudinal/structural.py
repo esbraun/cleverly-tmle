@@ -98,6 +98,7 @@ from ..inference.multiplier import (
     out_of_range,
     simultaneous_bands,
 )
+from ..inference.replicate import baseline_refusal
 from ..inference.results import (
     estimate_covariance,
     estimate_curves,
@@ -1664,6 +1665,9 @@ class StructuralNestedMean:
 
     @staticmethod
     def _refuse_design(data: LongitudinalData) -> None:
+        if data.replicates is not None:
+            # A structural nested mean is not a TMLE: no replicate variance is read (X2).
+            raise CapabilityError.from_refusal(baseline_refusal("StructuralNestedMean"))
         if data.is_competing:
             raise CapabilityError.from_refusal(_SURVIVAL_REFUSAL)
         if data.is_survival:
