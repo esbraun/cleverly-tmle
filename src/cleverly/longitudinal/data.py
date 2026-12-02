@@ -172,6 +172,8 @@ _ROW_FIELDS: tuple[str, ...] = (
     "known_mechanisms",
     "component_values",
     "unit_ids",
+    # A domain of the same replicates (:meth:`ReplicateWeights.subset`).
+    "replicates",
 )
 _SHARED_FIELDS: tuple[str, ...] = (
     "validation_warnings",
