@@ -1331,6 +1331,26 @@ def test_the_arm_mean_floor_is_the_kind_floor_of_the_arm_mean_kind():
     assert licensed == by_kind
 
 
+def test_an_estimate_entry_gates_clause_one_for_that_estimate_only():
+    """X54 (l) S-l1, ``pilot-clause-one.csv``: a kind licensed per estimate gates clause 1 for a
+    ``(law, estimand)`` entry on that estimate alone. A clause-1-only red of ``ey0`` on the
+    licensed law moves no floor when only ``ey1`` is licensed there, and raises it when ``ey0``
+    is; a plain law entry still gates every estimate on that law."""
+    controls = {("arm_law", "ey0", 30): CLAUSE_ONE_ONLY}
+    cells = _arm_cells({}, controls=controls)
+    other = floor.kind_floor(
+        cells, **_kind_settings(), clause_one_laws={"regime_mean": (("arm_law", "ey1"),)}
+    )
+    assert (other.floor, other.route) == (6, "lowered: 6")
+    name = "arm_family/x_known__arm_law__j30__ey0__iid_t_control"
+    assert other.owners[name] == ("X54-estimand-floor", floor.UNPOWERED_READING)
+    for entry in (("arm_law", "ey0"), "arm_law"):
+        gated = floor.kind_floor(
+            cells, **_kind_settings(), clause_one_laws={"regime_mean": (entry,)}
+        )
+        assert (gated.floor, gated.route) == (39, "raised: 39")
+
+
 @pytest.mark.parametrize(
     ("red", "shipped", "expected", "route"),
     [

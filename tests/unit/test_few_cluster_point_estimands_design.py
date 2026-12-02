@@ -14,6 +14,7 @@ import pandas as pd
 import pytest
 
 from tests.studies import few_cluster_point_estimands as study
+from tests.studies import few_cluster_point_estimands_pilot as pilot
 from tests.studies import few_cluster_point_estimands_properties as properties
 
 
@@ -83,3 +84,220 @@ def test_a_ratio_is_read_on_its_log_interval_scale():
     assert same.psi == 0.1 and truth == 0.2
     with pytest.raises(ValueError, match="not declared"):
         study.on_interval_scale(SimpleNamespace(psi=0.1, interval_scale="logit"), 0.2)
+
+
+# ------------------------------------------------------------------- the pilot reading (test 13)
+
+PILOT_TABLES = (
+    pilot.CELLS,
+    pilot.CLAUSE_ONE,
+    pilot.STEPS,
+    pilot.TIMING,
+    pilot.FOLLOW,
+    pilot.WITNESS,
+    pilot.DATA,
+)
+committed = pytest.mark.skipif(
+    not (study.STUDY.artifacts / pilot.SIZING).exists(),
+    reason="the pilot tables land with the declaration (plan 5.0)",
+)
+
+
+def _table(name: str) -> pd.DataFrame:
+    return pd.read_csv(study.STUDY.artifacts / name, keep_default_na=False, na_values=[""])
+
+
+def _tables() -> dict[str, pd.DataFrame]:
+    return {name: _table(name) for name in PILOT_TABLES}
+
+
+def _keys() -> pd.DataFrame:
+    sizing = _table(pilot.SIZING)
+    return sizing.loc[sizing["row"] == "key"].set_index(["family", "kind"])
+
+
+def _study_value(row: str) -> float:
+    sizing = _table(pilot.SIZING)
+    return float(sizing.loc[sizing["row"] == row, "value"].iloc[0])
+
+
+@committed
+def test_the_committed_sizing_is_the_pilot_reading():
+    """Test 13: ``pilot-sizing.csv`` and ``pilot-clause-one.csv`` are what the sizing code reads
+    off the committed pilot tables."""
+    tables = _tables()
+    pd.testing.assert_frame_equal(
+        pilot.sizing(tables), _table(pilot.SIZING), check_dtype=False, rtol=1e-9
+    )
+    pd.testing.assert_frame_equal(
+        pilot.clause_one_table(tables[pilot.CELLS]),
+        tables[pilot.CLAUSE_ONE],
+        check_dtype=False,
+        rtol=1e-12,
+    )
+
+
+@committed
+def test_every_key_reaches_the_per_key_target_at_the_study_r():
+    """Plan 5.0: each key's boundary pass probability at R = 8,000 over its cells at or above
+    its predicted floor reaches :math:`1 - 0.5/740`, no key is listed at the cap, and the
+    worst-case expected chance raises of the study are at most 0.5."""
+    keys = _keys()
+    target = floor_target()
+    assert (keys["boundary_pass"] >= target).all(), keys.loc[keys["boundary_pass"] < target]
+    assert _study_value("keys below target") == 0
+    assert _study_value("chance raises") <= 0.5
+    assert (keys["reds_at_or_above"] == 0).all()
+    assert set(keys.index) == set(
+        study.declared_cells()
+        .assign(family=lambda t: t["fit"].map(study.family_of))
+        .groupby(["family", "kind"])
+        .groups
+    )
+
+
+def floor_target() -> float:
+    from tests.studies import few_cluster_floor as floor
+
+    return floor.key_target(pilot.PART_L_KEYS)
+
+
+@committed
+def test_the_follow_share_bounds_and_their_gated_noise():
+    """Plan 1.2 items 2 and 3, test 13: each regime and learned-rule key's :math:`f_{min}` is
+    the largest over the ladder of the smallest per-(regimen, law) 5th percentile; the six
+    favourable regimes and :math:`1\\{W_1 < 0\\}` fall below it on at most 0.01 of their draws
+    at every count, and so does a neutral rule (a fair coin per row) on the regime laws."""
+    follow = _table(pilot.FOLLOW)
+    _, bounds = pilot.follow_table_bounds(follow)
+    for (family, kind), bound in bounds.items():
+        assert (
+            follow.loc[(follow["family"] == family) & (follow["kind"] == kind), "bound"]
+            .eq(bound)
+            .all()
+        )
+        assert _keys().loc[(family, kind), "bound"] == pytest.approx(bound, abs=1e-12)
+    regimes = follow.loc[follow["kind"].isin(pilot.REGIME_KINDS)]
+    favourable = regimes.loc[regimes["regimen"].isin(pilot.FAVOURABLE)]
+    assert set(favourable["regimen"]) == set(pilot.FAVOURABLE)
+    assert (favourable["share_below"] <= pilot.FOLLOW_NOISE_BOUND).all()
+    data = _table(pilot.DATA)
+    neutral = data.loc[data["reading"] == "neutral"]
+    cells = _table(pilot.CELLS)
+    for family, kind in bounds:
+        if kind not in pilot.REGIME_KINDS:
+            continue
+        laws_ = set(cells.loc[(cells["family"] == family) & (cells["kind"] == kind), "law"])
+        rows = neutral.loc[
+            neutral["law"].isin(laws_) & neutral["clusters"].isin(study.LADDERS[family])
+        ]
+        below = (rows["value"] < bounds[(family, kind)]).groupby(rows["clusters"]).mean()
+        assert (below <= pilot.FOLLOW_NOISE_BOUND).all(), (family, kind, below)
+
+
+@committed
+def test_the_learned_rule_witness_bounds_the_learned_floors():
+    """Test 13: the witness covers every learned-rule pilot cell, and each learned-rule kind's
+    predicted floor is at least the smallest count from which every cell of its family passes
+    (the declared consequence of a failed witness)."""
+    witness = _table(pilot.WITNESS)
+    cells = _table(pilot.CELLS)
+    learned = cells.loc[cells["kind"] == "learned_rule_mean"]
+    assert len(witness) == len(learned)
+    assert (witness["draws"] == study.PILOT_REPLICATES).all()
+    floors = pilot.witness_floors(witness)
+    keys = _keys()
+    for (family, kind), row in keys.iterrows():
+        if kind in pilot.WITNESS_KINDS:
+            assert row["predicted_floor"] >= floors[family]
+
+
+def test_the_witness_fails_a_constant_or_lopsided_rule():
+    """The witness's mutation control: a rule constant on a tenth of the draws, or one whose
+    treated share sits at 0.9, fails it; a rule treating about half the rows passes."""
+
+    def frame(shares: list[float]) -> pd.DataFrame:
+        return pd.DataFrame(
+            {
+                "kind": "learned_rule_mean",
+                "family": "tmle_in_sample",
+                "fit": "tmle_in_sample_known",
+                "law": "equal10_rule",
+                "clusters": 10,
+                "treated_share": shares,
+                "zero_se": False,
+            }
+        )
+
+    half = [0.4 + 0.2 * (i % 5) / 4 for i in range(400)]
+    constant = [1.0 if i % 10 == 0 else s for i, s in enumerate(half)]
+    lopsided = [0.9 + 0.04 * (i % 2) for i in range(400)]
+    assert pilot.witness_table(frame(half))["passed"].all()
+    assert not pilot.witness_table(frame(constant))["passed"].any()
+    assert not pilot.witness_table(frame(lopsided))["passed"].any()
+
+
+@committed
+def test_the_primary_is_the_first_candidate_that_passes_at_its_size():
+    """Plan 5.0: the declared primary count is the first candidate whose pilot predictive G1
+    pass probability at 3,000 reaches 0.90."""
+    assert _study_value("primary") == study.PRIMARY_CLUSTERS
+
+
+@committed
+def test_the_pilot_projects_the_property_run_inside_its_budget():
+    """Plan 5.1: the pilot's per-draw CPU seconds of every key at R = 8,000 stay within the
+    budget's tolerance."""
+    hours = _study_value("property cpu hours")
+    assert hours <= pilot.BUDGET_TOLERANCE * pilot.DECLARED_PROPERTY_CPU_HOURS
+    timing = _table(pilot.TIMING)
+    assert len(timing) == len(study.keys())
+
+
+@committed
+def test_the_shift_bounds_cover_the_measured_shift():
+    """Plan 1.2: :math:`b_{shift}` is the smallest over the ladder of the 95th percentile of the
+    realized ratio, above the dose laws' population ratio 0.5 / 1.446."""
+    keys = _keys()
+    shift = keys.loc[keys.index.get_level_values("kind").isin(pilot.SHIFT_KINDS), "bound"]
+    population = 0.5 / float(study.laws.DOSE_SD)
+    assert (shift > population).all()
+    assert pilot.shift_bounds(_table(pilot.DATA)) == pytest.approx(shift.to_dict())
+
+
+@pytest.mark.parametrize(
+    ("hits", "lost", "reading"),
+    [(372, 0, ""), (340, 0, "coverage"), (380, 8, "failure bound"), (380, 2, "")],
+)
+def test_a_pilot_cell_is_a_predicted_red_for_coverage_or_its_failure_bound(hits, lost, reading):
+    """Plan 5.0: G1's Jeffreys 99% upper end below 0.90, or a posterior median lost share above
+    the study's 0.01 bound."""
+    row = SimpleNamespace(hits=hits, draws=400, lost=lost)
+    assert pilot.predicted_red(row) == reading
+    assert properties.FAILURE_BOUND == 0.01
+
+
+def test_a_kind_is_licensed_per_estimate():
+    """Plan 5.0 read per estimate: an estimate licenses clause 1 on a law when its largest
+    pilot paired ratio there is at most 0.70; another estimate of the kind on the same law
+    does not license it."""
+    cells = pd.DataFrame(
+        {
+            "estimate_cell": [
+                "tmle_in_sample_known-regime-ey_regime[treat]__equal10_share__j6",
+                "tmle_in_sample_known-regime-ey_regime[treat]__equal10_share__j39",
+                "tmle_in_sample_known-regime-ey_regime[w1 < 0]__equal10_share__j6",
+                "tmle_in_sample_known-regime-ey_regime[w1 < 0]__equal10_share__j39",
+            ],
+            "family": "tmle_in_sample",
+            "kind": "regime_mean",
+            "law": "equal10_share",
+            "paired_ratio": [0.55, 0.52, 0.95, 0.71],
+        }
+    )
+    table = pilot.clause_one_table(cells)
+    laws_ = pilot.clause_one_laws(table)
+    assert laws_ == {("tmle_in_sample", "regime_mean"): (("equal10_share", "ey_regime[treat]"),)}
+    assert pilot.size_types_missing(table) == {("tmle_in_sample", "regime_mean"): ()}
+    unlicensed = table.assign(licensed=False)
+    assert pilot.size_types_missing(unlicensed) == {("tmle_in_sample", "regime_mean"): ("equal",)}

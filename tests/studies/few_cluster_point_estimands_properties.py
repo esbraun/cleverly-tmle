@@ -34,7 +34,7 @@ from tests.studies.evidence.property_verdicts import (
 STUDY = study.STUDY
 FAMILY: Final[str] = study.FAMILY
 #: The property cells' failure bound (plan 5.0).
-FAILURE_BOUND = floor.FAILURE_BOUND
+FAILURE_BOUND: Final[float] = 0.01
 #: The registered rule, shown-only, with the spread of errors (plan 5.7).
 PROPERTY_RULES = (property_verdicts.few_cluster_rule(shown_only=True, truth_varies=True),)
 
@@ -91,7 +91,7 @@ def cells_of_fit(fit: str, option: str, name: str, clusters: int, estimand: str 
     return [cell for row in chosen.itertuples() for cell, _ in study.arm_cells(row)]
 
 
-def records_of(lost: pd.DataFrame) -> pd.DataFrame | None:
+def records_of(lost: pd.DataFrame, stream: str = "property") -> pd.DataFrame | None:
     """The property failure records of a shard's lost fits, one per fit and draw, each costing
     every arm cell of the fit one replicate; ``None`` when nothing was lost."""
     if lost.empty:
@@ -118,7 +118,7 @@ def records_of(lost: pd.DataFrame) -> pd.DataFrame | None:
                 "call": f"{row.fit}/{row.option}",
                 "message": error,
                 "seed": study.draw_seed(
-                    str(row.law), str(row.option), int(row.clusters), int(row.replicate), "property"
+                    str(row.law), str(row.option), int(row.clusters), int(row.replicate), stream
                 ),
             }
         )
@@ -126,7 +126,7 @@ def records_of(lost: pd.DataFrame) -> pd.DataFrame | None:
 
 
 def summarize_shard(
-    rows: pd.DataFrame, lost: pd.DataFrame
+    rows: pd.DataFrame, lost: pd.DataFrame, stream: str = "property"
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame | None]:
     """The summary, failure accounting and records of one shard's complete rows.
 
@@ -136,7 +136,7 @@ def summarize_shard(
     import sys
 
     rows = rows.sort_values(["property", "cell", "replicate"], ignore_index=True)
-    records = records_of(lost)
+    records = records_of(lost, stream)
     stamped = property_failures.stamp(rows, records)
     exhausted = property_failures.exhausted(stamped, records)
     kept, kept_records, aside, aside_accounting = property_failures.set_aside(

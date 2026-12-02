@@ -2012,6 +2012,20 @@ def arm_mean_floor(
     )
 
 
+def _gated_laws(
+    laws: Iterable[str | tuple[str, str]] | None, estimand: str
+) -> Iterable[str] | None:
+    """The laws on which clause 1 gates one estimate: every plain law entry, and each
+    ``(law, estimand)`` entry of that estimate (a kind licensed per estimate, X54 (l) S-l1)."""
+    if laws is None:
+        return None
+    return {
+        entry if isinstance(entry, str) else entry[0]
+        for entry in laws
+        if isinstance(entry, str) or entry[1] == estimand
+    }
+
+
 def kind_floor(
     cells: Mapping[tuple[str, str, str, int], tuple[Mapping[str, Any], Mapping[str, Any]]],
     *,
@@ -2022,7 +2036,7 @@ def kind_floor(
     ladder: Iterable[int],
     owner: str,
     prefix: str,
-    clause_one_laws: Mapping[str, Iterable[str]] | None = None,
+    clause_one_laws: Mapping[str, Iterable[str | tuple[str, str]]] | None = None,
     lost: Collection[str] = frozenset(),
 ) -> Route:
     """The floor of one estimand kind of one family, its route and its red owners (X54 (l) 3.2).
@@ -2032,7 +2046,7 @@ def kind_floor(
     static level, a regime mean, a working-model coefficient). A cell passes when its positive
     passes and its control's :func:`control_verdict` does, clause 1 gated on
     ``clause_one_laws[kind]`` only (every law when ``clause_one_laws`` is ``None`` or holds no
-    entry for ``kind``); a count passes when every cell at it passes, every estimate of the kind
+    entry for ``kind``; an entry ``(law, estimand)`` gates that estimate on that law only); a count passes when every cell at it passes, every estimate of the kind
     included. No other kind's floor bounds this one (plan 1.2 item 3). The floor :math:`F_m` is
     the smallest ``ladder`` count, at least
     ``contrast_floor``, from which every count passes. Unlike :func:`family_floor` it is not
@@ -2068,7 +2082,8 @@ def kind_floor(
         raise ValueError(f"{family}: no ladder count reaches the contrast floor {contrast_floor}")
     laws = None if clause_one_laws is None else clause_one_laws.get(kind)
     controls = {
-        key: control_verdict(control, key[1], laws, lost) for key, (_, control) in cells.items()
+        key: control_verdict(control, key[1], _gated_laws(laws, key[2]), lost)
+        for key, (_, control) in cells.items()
     }
     red = {
         key[3]
@@ -2173,7 +2188,7 @@ def transfer_floor(
     ladder: Iterable[int],
     owner: str,
     prefix: str,
-    clause_one_laws: Mapping[str, Iterable[str]] | None = None,
+    clause_one_laws: Mapping[str, Iterable[str | tuple[str, str]]] | None = None,
     lost: Collection[str] = frozenset(),
 ) -> Route:
     """A transfer key's floor (X54 (l) 5.4): ``max(shipped, kind_floor(...))``.

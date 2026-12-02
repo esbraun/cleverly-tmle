@@ -954,7 +954,7 @@ def run_shard(
             rows.to_parquet(rows_path.with_suffix(".partial"), index=False)
             lost.to_csv(lost_path, index=False)
             rows_path.with_suffix(".partial").replace(rows_path)
-        summary, accounting, records = properties.summarize_shard(rows, lost)
+        summary, accounting, records = properties.summarize_shard(rows, lost, stream)
         here.mkdir(parents=True, exist_ok=True)
         write_csv(summary, here / "properties.csv")
         write_csv(accounting, here / "property-failure-accounting.csv")
@@ -1101,6 +1101,7 @@ STUDY = StudyRecord(
     modules=(
         "tests/studies/few_cluster_point_estimands.py",
         "tests/studies/few_cluster_point_estimands_properties.py",
+        "tests/studies/few_cluster_point_estimands_pilot.py",
         "tests/studies/few_cluster_point_laws.py",
         "tests/studies/few_cluster_learned_rule.py",
         "tests/studies/few_cluster_moments.py",
