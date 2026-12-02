@@ -752,6 +752,7 @@ def target_incremental(
     tol: float,
     max_passes: int = INCREMENTAL_MAX_PASSES,
     targeted: bool = True,
+    mutation: str = "",
 ) -> IncrementalTargeting:
     r"""Run the incremental targeting loop of plan X5 2.3 (IPSI) and return the estimates.
 
@@ -794,6 +795,12 @@ def target_incremental(
     targeted : bool
         ``False`` runs no pass: the estimates are the plug-in at the initial fits, and each
         influence curve is the EIF there, uncentred, whose mean is the one-step correction.
+    mutation : str
+        A test-only deliberate defect of plan X5 4.2, ``""`` for none: ``"no_g_tilt"`` (M12,
+        ``g`` held at its initial fit, its score left out of the stopping rule),
+        ``"s4_g"`` (M13, the supplement's typeset ``g`` covariates, without the
+        :math:`\theta_{1,0}` column), ``"no_u_intercept"`` (M14) and ``"u_initial"`` (M18,
+        :math:`\tilde u` held at the initial :math:`\hat u`).
 
     Returns
     -------
@@ -829,8 +836,19 @@ def target_incremental(
         q=_shrunk_logit(view.q, alpha),
         b=_shrunk_logit(view.b, alpha),
     )
+    if mutation not in ("", "no_g_tilt", "s4_g", "no_u_intercept", "u_initial"):
+        raise ValueError(f"no incremental mutation {mutation!r}")
     codes: dict[str, dict[str, int]] = {}
     tilts: dict[str, TiltSolve] = {}
+    initial_u = _u_tilde(expit(state.q), expit(state.b))
+
+    def g_columns(g1: FloatArray, ubar: FloatArray) -> FloatArray:
+        columns = _g_columns(g1, ubar, q2, deltas)
+        return columns[:, 1:] if mutation == "s4_g" else columns
+
+    def u_columns(g1: FloatArray) -> FloatArray:
+        columns = _u_columns(g1, deltas)
+        return columns[:, :, 1:] if mutation == "no_u_intercept" else columns
 
     def q_level(q: FloatArray) -> FloatArray:
         return np.stack([1.0 - q, q], axis=2) if has_z else np.ones((n, 2, 1))
@@ -838,14 +856,13 @@ def target_incremental(
     def problems(st: _IncrementalState) -> dict[str, tuple[FloatArray, FloatArray, FloatArray]]:
         """Each tilt's ``(offset, columns, outcome)`` on the observed rows at ``st``."""
         g1, ubar, q, b = st.probabilities
+        pseudo_u = initial_u if mutation == "u_initial" else _u_tilde(q, b)
         out = {
-            "g": (st.g, _g_columns(g1, ubar, q2, deltas), treatment),
-            "u": (
-                st.ubar[rows, a_obs],
-                _u_columns(g1, deltas)[rows, a_obs],
-                _u_tilde(q, b)[rows, a_obs],
-            ),
+            "g": (st.g, g_columns(g1, ubar), treatment),
+            "u": (st.ubar[rows, a_obs], u_columns(g1)[rows, a_obs], pseudo_u[rows, a_obs]),
         }
+        if mutation == "no_g_tilt":
+            del out["g"]
         if has_z:
             out["q"] = (st.q[rows, a_obs], _q_columns(g1, dv, ds, deltas)[rows, a_obs], z_obs)
         ratio = q_level(q) / r_level
@@ -883,9 +900,10 @@ def target_incremental(
     while targeted and passes < max_passes:
         passes += 1
         g1 = expit(state.g)
-        state.g = state.g + _g_columns(g1, expit(state.ubar), q2, deltas) @ solve("g", state)
-        g1 = expit(state.g)
-        state.ubar = state.ubar + _u_columns(g1, deltas) @ solve("u", state)
+        if mutation != "no_g_tilt":
+            state.g = state.g + g_columns(g1, expit(state.ubar)) @ solve("g", state)
+            g1 = expit(state.g)
+        state.ubar = state.ubar + u_columns(g1) @ solve("u", state)
         if has_z:
             state.q = state.q + _q_columns(g1, dv, ds, deltas) @ solve("q", state)
         ratio = q_level(expit(state.q)) / r_level

@@ -303,3 +303,55 @@ def test_the_summary_support_and_saved_result_read_the_incremental_fit(tmp_path:
     loaded = cleverly.load(result.save(tmp_path / "fit.joblib"))
     assert loaded["de_ipsi[odds x2]"].psi == result["de_ipsi[odds x2]"].psi
     assert loaded.interventions == INTERVENTIONS
+
+
+def _retarget(name: str, wrong: str, mutation: str) -> np.ndarray:
+    """Each block's mean influence curve, ``P_n D``, of the fit re-targeted under ``mutation``.
+
+    The influence curve is centred at the substitution estimate, so its mean is the part of the
+    EIF's empirical mean the targeting left unsolved: zero to rounding when every score is.
+    """
+    result = _cached(name, wrong)
+    data = result.data
+    estimator = MediationTMLE(functional="incremental", interventions=INTERVENTIONS, tol=1e-13)
+    targeting = _mediation_targeting.target_incremental(
+        data,
+        estimator._outcome(data),
+        result.nuisance,
+        mediation.fit_incremental_pseudo(data, result.nuisance).oof,
+        law_module.DELTAS,
+        bound=1e-6,
+        alpha=estimator.submodel_alpha,
+        tol=1e-13,
+        mutation=mutation,
+    )
+    weights = np.asarray(data.weights, dtype=float)
+    return np.average(targeting.influence, axis=0, weights=weights)
+
+
+@pytest.mark.parametrize(
+    ("mutation", "wrong", "blocks"),
+    [
+        # M12: g held at a wrong initial fit leaves every block's g-score unsolved.
+        ("no_g_tilt", "g", (0, 1, 2, 3, 4)),
+        # M13: the typeset covariates leave the theta_{1,0} g-score unsolved.
+        ("s4_g", "g", (0,)),
+        # M14: without an intercept the theta_{1,0} u-bar score is unsolved.
+        ("no_u_intercept", "b", (0,)),
+        # M18: u-tilde held at u-hat leaves the theta_{1,delta} u-bar scores unsolved once b moves.
+        ("u_initial", "b", (1, 3)),
+    ],
+)
+def test_each_engine_mutation_leaves_a_score_unsolved(
+    mutation: str, wrong: str, blocks: tuple[int, ...]
+) -> None:
+    shipped = _retarget("with_z", wrong, "")
+    assert np.max(np.abs(shipped)) < 1e-12
+    mutated = _retarget("with_z", wrong, mutation)
+    for block in blocks:
+        assert abs(mutated[block]) > 1e-6, (mutation, block, mutated)
+
+
+def test_an_unknown_mutation_is_refused() -> None:
+    with pytest.raises(ValueError, match="no incremental mutation"):
+        _retarget("with_z", "", "typo")
