@@ -759,6 +759,11 @@ def _risk_figure(
         "over the fit's estimated probability of remaining uncensored just before it.",
         *chosen[0].caveats,
     ]
+    if any(np.isnan(table.observed).any() for table in chosen):
+        found.append(
+            "A bin with no point holds an event row whose estimated probability of remaining "
+            "uncensored is 0, so its weight is infinite and its observed risk undefined."
+        )
     if chosen[0].in_sample:
         found.append(
             "The curves of an in-sample fit were fitted on the rows the table reads, so it "

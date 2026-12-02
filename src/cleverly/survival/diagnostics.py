@@ -381,12 +381,14 @@ class RiskCalibration:
     predicted : tuple of float
         Each bin's mean predicted risk.
     observed : tuple of float
-        Each bin's IPCW observed risk.
+        Each bin's IPCW observed risk; ``nan`` (undefined) in a bin with an event row at
+        :math:`\\hat G(\\tilde T_i^-) = 0`, whose weight is infinite, which
+        :attr:`below_floor` counts.
     events : tuple of int
         Each bin's rows with an event of the cause at or before the target time.
     largest_weight : tuple of float
         The largest weight :math:`1 / \\hat G(\\tilde T_i^-)` among those rows, ``nan`` with
-        none.
+        none and ``inf`` with one at :math:`\\hat G(\\tilde T_i^-) = 0`.
     below_floor : tuple of float
         The share of those rows with :math:`\\hat G(\\tilde T_i^-)` below
         :attr:`weight_floor`, ``nan`` with none.

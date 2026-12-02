@@ -572,7 +572,10 @@ $\hat F_j(t_k \mid A_i, L_i)$ (duplicate edges collapse, so tied rows share a bi
 predicted risk and its IPCW observed risk $n_b^{-1}\sum_{i \in b} \mathbb 1(\tilde T_i \le t_k,
 D_i = j) / \hat S_c(\tilde T_i^- \mid A_i, L_i)$, with the largest weight among the bin's events
 (`largest_weight`) and
-the share of them with $\hat S_c(\tilde T_i^-)$ below the fit's `weight_floor`. The weights are
+the share of them with $\hat S_c(\tilde T_i^-)$ below the fit's `weight_floor`. The censoring
+curve is clipped, not bounded away from 0, so an event row can have $\hat S_c(\tilde T_i^-) = 0$;
+its weight is infinite, its bin's observed risk is reported as `nan` (undefined) and its
+`largest_weight` as `inf`, and the below-floor share counts it. The weights are
 the event half of those of Mogensen, Ishwaran and Gerds (2012, Section 4.1, eq 3); given $x$, the
 weighted indicator has mean $F_j(t_k \mid x)$ when $\hat S_c$ is the true censoring curve. No source
 gives a variance, so the table is descriptive, and it is biased when the censoring model is wrong

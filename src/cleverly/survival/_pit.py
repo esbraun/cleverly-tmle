@@ -354,12 +354,14 @@ class RiskTable:
         ``(bins,)`` the mean predicted risk.
     observed : ndarray
         ``(bins,)`` the IPCW observed risk
-        :math:`n_b^{-1}\\sum_{i \\in b} 1(\\tilde T_i \\le t, D_i = j) / \\hat G(\\tilde T_i^-)`.
+        :math:`n_b^{-1}\\sum_{i \\in b} 1(\\tilde T_i \\le t, D_i = j) / \\hat G(\\tilde T_i^-)`,
+        ``nan`` in a bin with such a row at :math:`\\hat G(\\tilde T_i^-) = 0`, whose weight
+        is infinite.
     events : ndarray
         ``(bins,)`` the rows with an event of the cause at or before the target time.
     largest_weight : ndarray
         ``(bins,)`` the largest :math:`1 / \\hat G(\\tilde T_i^-)` among those rows, ``nan``
-        with none.
+        with none and ``inf`` with one at :math:`\\hat G(\\tilde T_i^-) = 0`.
     below_floor : ndarray
         ``(bins,)`` the share of those rows with :math:`\\hat G(\\tilde T_i^-)` below the
         floor, ``nan`` with none.
@@ -421,7 +423,11 @@ def risk_table(
     index = np.searchsorted(edges, predicted, side="left")
     event = (time <= horizon) & (status == cause)
     weight = np.zeros_like(predicted)
-    weight[event] = 1.0 / retention[event]
+    # An event row at G(T-) = 0 has an infinite weight (the clipped censoring curve reaches 0
+    # once a censoring jump of one or more occurs), and its bin's observed risk is undefined.
+    weight[event] = np.divide(
+        1.0, retention[event], out=np.full(int(event.sum()), np.inf), where=retention[event] != 0
+    )
     columns: dict[str, list[float]] = {
         key: []
         for key in (
@@ -442,7 +448,8 @@ def risk_table(
         columns["high"].append(float(predicted[rows].max()))
         columns["rows"].append(int(rows.sum()))
         columns["predicted"].append(float(predicted[rows].mean()))
-        columns["observed"].append(float(weight[rows].sum() / rows.sum()))
+        infinite = bool(np.isinf(weight[hits]).any())
+        columns["observed"].append(np.nan if infinite else float(weight[rows].sum() / rows.sum()))
         columns["events"].append(int(hits.sum()))
         columns["largest_weight"].append(float(weight[hits].max()) if hits.any() else np.nan)
         columns["below_floor"].append(

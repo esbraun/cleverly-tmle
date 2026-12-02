@@ -325,6 +325,37 @@ def test_the_largest_weight_and_the_share_below_the_floor() -> None:
     assert table.observed.tolist() == pytest.approx([(1.25 + 25.0) / 3, 4.0 / 3])
 
 
+def test_an_event_row_at_zero_retention_makes_its_bin_undefined_without_a_warning() -> None:
+    """A clipped censoring curve can reach 0; that row's weight 1 / G(T-) is infinite."""
+    predicted = np.array([0.1, 0.1, 0.1, 0.9, 0.9, 0.9])
+    time = np.array([1.0, 2.0, 2.5, 1.0, 1.5, 2.5])
+    status = np.array([1, 1, 0, 1, 1, 0])
+    retention = np.array([0.5, 0.0, 0.3, 0.2, 0.25, 0.0])
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        table = _pit.risk_table(predicted, time, status, retention, 3.0, 1, 0.05)
+    # Bin one holds the event at G(T-) = 0; bin two's zero belongs to a censored row, unread.
+    assert np.isnan(table.observed[0]) and table.observed[1] == pytest.approx((5.0 + 4.0) / 3)
+    assert table.largest_weight[0] == np.inf and table.largest_weight[1] == pytest.approx(5.0)
+    assert table.below_floor.tolist() == pytest.approx([0.5, 0.0])
+    assert table.events.tolist() == [2, 2]
+
+
+def test_the_risk_plot_skips_an_undefined_bin_and_says_why(crossfit: Any) -> None:
+    report = crossfit.diagnostics.nuisance_models()
+    first = report.risk_calibration[0]
+    undefined = dataclasses.replace(first, observed=(np.nan, *first.observed[1:]))
+    report = dataclasses.replace(report, risk_calibration=(undefined, *report.risk_calibration[1:]))
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        fig = plotting.calibration(report, horizon=0, cause=first.cause)
+    try:
+        assert np.isfinite(fig.axes[0].get_ylim()).all()
+        assert any("its observed risk undefined" in line for line in _core.notes(fig))
+    finally:
+        plt.close(fig)
+
+
 # --------------------------------------------------------------------------- fits
 
 
