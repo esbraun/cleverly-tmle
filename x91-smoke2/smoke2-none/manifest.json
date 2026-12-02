@@ -1,0 +1,209 @@
+{
+  "schema_version": 2,
+  "study": "eliminated competing events longitudinal TMLE",
+  "slug": "eliminated-competing-events",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly-eliminated-ltmle",
+      "cleverly_version": "0.2.0",
+      "cleverly_commit": "f9650869616ec6fa5edce1cda72dcbf36c3f596b",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.18",
+      "numpy": "2.5.3",
+      "scipy": "1.18.1",
+      "pandas": "3.0.5",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "97129a1a44cd0790553fb022322da2d2f02b173723c6e8fadda8a84544278c22"
+    },
+    "reference": {
+      "implementation": "lmtp",
+      "lmtp_version": "1.5.4",
+      "lmtp_source_commit": "f04a2b47f46debc515ce4ae778e05ebfde922c44",
+      "lmtp_tarball_sha256": "fd49d9f291d4ddabb78c36d152b25aaa234a7204b645b9921f998c152e3d2ba5",
+      "r_base_image": "rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c",
+      "reference_construction": "lmtp TMLE, one fold, compete=NULL, censoring column 1{C_t = 1, D_t = 0}; supplied saturated per-node ratios; saturated cell-mean outcome regressions (lmtp_saturated_learner.R)",
+      "environment": {
+        "CLEVERLY_X91_MUTATION": "none"
+      },
+      "input_module_sha256": {
+        "tests/discrete_law_competing.py": "cd24ff5b1177f25206f3b29115e645e63749823f7440117deb267fbd733a7092",
+        "tests/discrete_law_longitudinal.py": "29a16f4302234e3b8b169e33a40de2c6df5ffca789d0d3fe728354e521dc7735",
+        "tests/discrete_law_longitudinal_multivalue.py": "7afbe627e3c349d224821b7fd0b56f25444a67ca32b93fb51bdf1fcf160f88d9",
+        "tests/discrete_law_point_survival.py": "291adeeb88e0a34c768aa722966ec03a8dc0727775afed742a54159afb09f388",
+        "tests/studies/canonical_ltmle.py": "38549ae22bb68f170bd78174fbd9e04ad663dd67c6da0c95e06df32ff2903a74",
+        "tests/studies/canonical_point_survival.py": "dedd35c5ee735ee4ebf8a93acb090bf921d5890ae568ad838dc8892146f077ee",
+        "tests/studies/canonical_point_survival_hazard.py": "4df9dd4de5a4cf2b801a2c7f53d14dd9c2e0a16ebd943333e8494b4885127fba",
+        "tests/studies/eliminated_competing_events.py": "4f7e1d2e7d17e2476971d8bc564644159ced3f52b76094393efa1f5e380c59dc",
+        "tests/studies/eliminated_competing_events_properties.py": "447421c8c0cc63961335c31d9926b8b6212389410aaed6ed09baca235136e789",
+        "tests/studies/eliminated_competing_law.py": "6e83fd66f27286becb8d8eb9ce34c24198c224fd0dbdaade0590642f6bb76763",
+        "tests/studies/evidence/inference.py": "d41bee2f4b470485fc48e9ce8fe206053fc30da376d463fbee76bc7e2b01ecc4",
+        "tests/studies/evidence/performance.py": "b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b",
+        "tests/studies/evidence/properties.py": "00f607611544bd299570d65373bc557831548e57dc7841a141f4aabe3292245b",
+        "tests/studies/evidence/property_verdicts.py": "1f09b47342c974a67a9c4415660590c55625b1f884f73acd78fa3a23ad5a1297",
+        "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+        "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5",
+        "tests/studies/fractional_glm.py": "aa9091c113f82c135a5479e2c16eb9ef3cf46b5e22f4d1188f21f60fb3f4dcbb",
+        "tests/studies/point_survival_common.py": "b8b6ad4db0f284e3668966d0197be8afaacc825cf7ab354a15f8910213fa57f2"
+      }
+    }
+  },
+  "configuration": {
+    "replicates": 2800,
+    "n": 16000,
+    "seed": 20261191,
+    "resampling_seed": 2026119101,
+    "publication_policy": "gated",
+    "failure_bound": {
+      "cleverly-eliminated-ltmle": 0.01,
+      "lmtp": 0.01
+    },
+    "scenarios": {
+      "ltmle_time_varying": [
+        "risk_regimen[never @ t=1]",
+        "risk_regimen[never @ t=2]",
+        "risk_regimen[always @ t=1]",
+        "risk_regimen[always @ t=2]",
+        "risk_regimen[continue_if_l2 @ t=2]",
+        "ate_regimen[always vs never @ t=1]",
+        "ate_regimen[always vs never @ t=2]",
+        "ate_regimen[continue_if_l2 vs never @ t=2]"
+      ],
+      "ltmle_time_varying_crossfit": [
+        "risk_regimen[never @ t=1]",
+        "risk_regimen[never @ t=2]",
+        "risk_regimen[always @ t=1]",
+        "risk_regimen[always @ t=2]",
+        "risk_regimen[continue_if_l2 @ t=2]",
+        "ate_regimen[always vs never @ t=1]",
+        "ate_regimen[always vs never @ t=2]",
+        "ate_regimen[continue_if_l2 vs never @ t=2]"
+      ],
+      "hazard_held_baseline": [
+        "risk_regimen[a0 @ t=1]",
+        "risk_regimen[a0 @ t=2]",
+        "risk_regimen[a0 @ t=3]",
+        "risk_regimen[a1 @ t=1]",
+        "risk_regimen[a1 @ t=2]",
+        "risk_regimen[a1 @ t=3]",
+        "risk_regimen[a2 @ t=1]",
+        "risk_regimen[a2 @ t=2]",
+        "risk_regimen[a2 @ t=3]",
+        "ate_regimen[a1 vs a0 @ t=1]",
+        "ate_regimen[a1 vs a0 @ t=2]",
+        "ate_regimen[a1 vs a0 @ t=3]",
+        "ate_regimen[a2 vs a0 @ t=1]",
+        "ate_regimen[a2 vs a0 @ t=2]",
+        "ate_regimen[a2 vs a0 @ t=3]"
+      ]
+    },
+    "reference_scenarios": {
+      "ltmle_time_varying": [
+        "risk_regimen[never @ t=1]",
+        "risk_regimen[never @ t=2]",
+        "risk_regimen[always @ t=1]",
+        "risk_regimen[always @ t=2]",
+        "risk_regimen[continue_if_l2 @ t=2]",
+        "ate_regimen[always vs never @ t=1]",
+        "ate_regimen[always vs never @ t=2]",
+        "ate_regimen[continue_if_l2 vs never @ t=2]"
+      ]
+    },
+    "construction": "eliminated competing events (Young 2020, eq. 23)",
+    "eliminate": [
+      "death"
+    ],
+    "within_node_order": [
+      "censoring",
+      "death",
+      "relapse"
+    ],
+    "engines": {
+      "ltmle_time_varying": "LTMLE iterated mean, one fold",
+      "ltmle_time_varying_crossfit": "LTMLE iterated mean, two outer folds",
+      "hazard_held_baseline": "LTMLE survival_model='hazard', one fold"
+    },
+    "sizes": {
+      "ltmle_time_varying": 16000,
+      "ltmle_time_varying_crossfit": 16000,
+      "hazard_held_baseline": 16000
+    },
+    "learners": "CellMeans (outcome, pseudo, censoring, competing), CellProbabilities (treatment)",
+    "competing_learner": {
+      "ltmle_time_varying": "CellMeans, passed",
+      "ltmle_time_varying_crossfit": "not passed: the censoring learner's clone",
+      "hazard_held_baseline": "CellMeans, passed"
+    },
+    "initial_estimate": "the untargeted plug-in: SequentialGComputation with the same learners, fitted in sample, on the iterated scenarios (on the cross-fitted scenario the displacement also holds the gap between in-sample and two-fold fits, so it is not a targeting displacement there); the initial hazards' plug-in on the hazard scenario",
+    "g_bounds": [
+      0.001,
+      1.0
+    ],
+    "simultaneous_intervals": false,
+    "variance_method": "ic",
+    "property_failure_bound": 0.01,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.25,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "tests/studies/eliminated_competing_events.py": "6a682a949f73e62e8a6dd2e33041cf616956e77ce10b5d2baa5ea2885f9fe099",
+    "tests/studies/eliminated_competing_events_properties.py": "447421c8c0cc63961335c31d9926b8b6212389410aaed6ed09baca235136e789",
+    "tests/studies/eliminated_competing_law.py": "6e83fd66f27286becb8d8eb9ce34c24198c224fd0dbdaade0590642f6bb76763",
+    "tests/discrete_law_competing.py": "cd24ff5b1177f25206f3b29115e645e63749823f7440117deb267fbd733a7092",
+    "tests/discrete_law_point_survival.py": "80ace818e92b0f618c563f216d4d8e3914532716d12b70142ace8a9b7d3637f9",
+    "tests/discrete_law_longitudinal.py": "39c27bffaafbd8f3aabfe7a5524db21764f7628cb591ceef9efe1af30807e4ad",
+    "tests/discrete_law_longitudinal_multivalue.py": "cfa103e239b345376cab2f2cd5d1dc43fee365893d6885c1a2a9ea0f5f4cac79",
+    "tests/studies/canonical_ltmle.py": "fa6fb1791c08f2ab67ed672b5d225d9fe213b705e7cd23e683fec7a3d3c147f9",
+    "tests/studies/canonical_point_survival.py": "dedd35c5ee735ee4ebf8a93acb090bf921d5890ae568ad838dc8892146f077ee",
+    "tests/studies/canonical_point_survival_hazard.py": "ed441a9c316d8daba353aa9425516b4bd84b7cbad8e62aa3af931339c4388f34",
+    "tests/studies/fractional_glm.py": "7ae9da4d0b99c8a267b9c353aff5f8523bea223921328cc2c783ce2b48680072",
+    "tests/studies/point_survival_common.py": "62af3d7ffb412864671a6bf2d0b5eda54420a0ca98775f7c657bf5fe160dac2b",
+    "tests/studies/evidence/inference.py": "a7218e074c494502f360a31e68a0f64f0f447fd6f70967a559270b177b2df18d",
+    "tests/studies/evidence/performance.py": "9240d2569b567fc10e0db520a062ef6ae8e3f31814facbbe6fecc818bfccbb50",
+    "tests/studies/evidence/properties.py": "878ae87721b9512fa60dcba3d039858c7761c3d9a7d8a3b2f3c98ef338f99b85",
+    "tests/studies/evidence/property_verdicts.py": "c23ec6ca777d6bd662b759bdf3e09bd98afef526ba9ef7f2b3527e8a83146fea",
+    "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
+  },
+  "reference_sha256": {
+    "tests/canonical/lmtp_crossfit/Dockerfile": "a083e24a15a8a80bd28b491edfb425d791be3f39f10ffd6b1430c6f4ff1db9b1",
+    "tests/canonical/eliminated_competing_events/run_study.R": "c5856c3f791fcfe383436b32cdef3767205e2d5d6aaf577db4ebe357a7e45a27",
+    "tests/canonical/lmtp_crossfit_adapter.R": "2298699d254e09b342ce071213d9fb020d4776a30ccc5b1cbc29ffa778de289d",
+    "tests/canonical/lmtp_competing_adapter.R": "da2215c307efd3fe3b72ddbb5aa9d9caea48994a829e2de6970cf0fc9bc5c47d",
+    "tests/canonical/study_harness.R": "ef78795459f0d41a7e112435bee900b1a982b39044a6d44b66be0fb599664b51",
+    "tests/canonical/lmtp_saturated_learner.R": "f4ed892fbeec6ad048520cf393f57aee3b4f6674da3ebc1298fbbe87ef1f3842"
+  },
+  "sha256": {
+    "replicates.parquet": "a3d322d73a8d547db6b98af019dce9148819c21266499b38ae37c45850aeb725",
+    "summary.csv": "dfc894e09034dfd7e1e1f981b2c5ffa0255d22d41cae9fecd56071a44817d4a1",
+    "equivalence.csv": "efd621bf1b1385fb8bca4f1b909042e605ddb2a97d666cae932f4301db09d0a4",
+    "performance-tests.csv": "ae5190972b11c034deb6ebf25de522cc9844ebaff6c581f17238672bf9fbcc75",
+    "property-replicates.parquet": "242aa7b9304ccf0109a7a976fc328aac079138a60689211713a68678cb041ddc",
+    "properties.csv": "392fed75ec07c3506c5f549aaddd9471698486bde1607d84547f8b66f0e7d455",
+    "parity.csv": "140cb5f85a9a7e43fb12146b129b5f60dc1b7bdf785ee70824cc7cd3f5b8af06",
+    "parity-replicates.csv": "ac27915741c0b4b6dc390bd0fba883ee625e5a909a116dbf0de7d667f03b784e"
+  }
+}
