@@ -373,12 +373,95 @@ def options_of(fit: str, name: str) -> tuple[str, ...]:
     raise KeyError(name)
 
 
+#: How plan 5.0's clause-1 rule ends for each key that lacks a licensed estimate on a size type
+#: it has (design review M1), read off the step pilot (``pilot-steps.csv``; test 13 recomputes
+#: it): ``"step 1"`` when the first latent step licenses one there, :data:`CLAUSE_ONE_TERMINAL`
+#: otherwise (the structural kinds, and keys no step licenses), when clause 1 is reported on the
+#: missing size type with its computed power and gates only where a law licenses it.
+CLAUSE_ONE_TERMINAL: Final[str] = "terminal"
+CLAUSE_ONE_DISPOSITIONS: Final[dict[tuple[str, str], str]] = {
+    **{
+        ("drtmle_known", kind): CLAUSE_ONE_TERMINAL
+        for kind in (
+            "arms3_contrast",
+            "arms3_mean",
+            "arms3_or",
+            "arms3_rr",
+            "ate",
+            "cate_projection",
+            "or",
+            "paf",
+            "par",
+            "rr",
+            "stratum_arm_mean",
+            "stratum_ate",
+            "stratum_ey_obs",
+            "stratum_or",
+            "stratum_paf",
+            "stratum_par",
+            "stratum_rr",
+        )
+    },
+    ("tmle_fold_evaluated", "known_regime_mean"): "step 1",
+    ("tmle_fold_evaluated", "learned_rule_contrast_natural"): CLAUSE_ONE_TERMINAL,
+    ("tmle_fold_evaluated", "learned_rule_mean"): "step 1",
+    ("tmle_fold_evaluated", "shift_contrast"): CLAUSE_ONE_TERMINAL,
+    ("tmle_in_sample", "learned_rule_contrast_natural"): CLAUSE_ONE_TERMINAL,
+    ("tmle_in_sample", "shift_contrast"): CLAUSE_ONE_TERMINAL,
+    ("tmle_in_sample", "stratum_ey_obs"): CLAUSE_ONE_TERMINAL,
+    ("tmle_stacked", "att"): "step 1",
+    ("tmle_stacked", "known_regime_mean"): "step 1",
+    ("tmle_stacked", "learned_rule_contrast_natural"): CLAUSE_ONE_TERMINAL,
+    ("tmle_stacked", "learned_rule_mean"): "step 1",
+    ("tmle_stacked", "shift_contrast"): CLAUSE_ONE_TERMINAL,
+    ("tmle_stacked", "stratum_ey_obs"): CLAUSE_ONE_TERMINAL,
+}
+#: The step-law cells that join the study for a key whose clause-1 rule ends at a step: the
+#: step's ``(law, estimate)`` pairs whose pilot paired ratio licenses clause 1 on the key's
+#: missing size type (test 13 recomputes them). Only that key's estimate is declared on the
+#: step law, and only the key's family fits it.
+CLAUSE_ONE_STEP_CELLS: Final[dict[tuple[str, str], tuple[tuple[str, str], ...]]] = {
+    ("tmle_fold_evaluated", "known_regime_mean"): (
+        ("equal10_ruleanti_step1", "ey_known_regime[treat]"),
+    ),
+    ("tmle_fold_evaluated", "learned_rule_mean"): (
+        ("equal10_ruleweak_step1", "ey_learned_rule[learned rule]"),
+    ),
+    ("tmle_stacked", "att"): (("unequal_share_step1", "att"),),
+    ("tmle_stacked", "known_regime_mean"): (("equal10_ruleanti_step1", "ey_known_regime[treat]"),),
+    ("tmle_stacked", "learned_rule_mean"): (
+        ("equal10_ruleweak_step1", "ey_learned_rule[learned rule]"),
+        ("unequal_ruleweak_step1", "ey_learned_rule[learned rule]"),
+    ),
+}
+
+
+def step_estimands(fit: str, name: str) -> frozenset[str]:
+    """The estimates :data:`CLAUSE_ONE_STEP_CELLS` declares for ``fit`` on step law ``name``."""
+    return frozenset(
+        estimand
+        for (family, _), pairs in CLAUSE_ONE_STEP_CELLS.items()
+        if family == family_of(fit)
+        for law_name, estimand in pairs
+        if law_name == name
+    )
+
+
 def grid() -> tuple[tuple[str, str, str, int], ...]:
-    """Every ``(configuration, option, law, J)`` of the study."""
+    """Every ``(configuration, option, law, J)`` of the study: the declared laws, then the
+    step laws of :data:`CLAUSE_ONE_STEP_CELLS` for the families that declare cells there."""
+    steps = sorted({name for pairs in CLAUSE_ONE_STEP_CELLS.values() for name, _ in pairs})
     return tuple(
         (fit, option, name, clusters)
         for fit in CONFIGURATIONS
         for name in LAWS
+        for option in options_of(fit, name)
+        for clusters in ladder(fit)
+    ) + tuple(
+        (fit, option, name, clusters)
+        for fit in CONFIGURATIONS
+        for name in steps
+        if step_estimands(fit, name)
         for option in options_of(fit, name)
         for clusters in ladder(fit)
     )
@@ -802,17 +885,23 @@ def key_label(key: tuple[str, str, int]) -> str:
     return f"{name}__{option}__j{clusters}"
 
 
-def key_rows(key: tuple[str, str, int], *, stream: str, replicates: int) -> pd.DataFrame:
+def key_rows(
+    key: tuple[str, str, int], *, stream: str, replicates: int, every_fit: bool = False
+) -> pd.DataFrame:
     """Every arm row of every draw of one key, each draw fitted by every configuration that
     runs it, with each fit's CPU seconds. A fit that raises writes no arm row at that draw (a
     lost draw of each of its cells, counted from ``requested_replicates``) and one row in the
-    frame's ``attrs["lost"]``."""
+    frame's ``attrs["lost"]``. On a clause-1 step law only the declared cells are fitted
+    (:data:`CLAUSE_ONE_STEP_CELLS`), unless ``every_fit`` (the step pilot, :func:`run_steps`)."""
     import time
 
     name, option, clusters = key
     rows: list[dict[str, Any]] = []
     lost: list[dict[str, Any]] = []
     fits = [f for f in CONFIGURATIONS if option in options_of(f, name) and clusters in ladder(f)]
+    step = not every_fit and name in laws.CLAUSE_ONE_STEP_LAWS
+    if step:  # a clause-1 step law: only its declared cells (CLAUSE_ONE_STEP_CELLS)
+        fits = [f for f in fits if step_estimands(f, name)]
     for replicate in range(replicates):
         frame = draw(name, clusters, option, draw_seed(name, option, clusters, replicate, stream))
         for fit in fits:
@@ -835,12 +924,19 @@ def key_rows(key: tuple[str, str, int], *, stream: str, replicates: int) -> pd.D
                 )
                 continue
             spent = time.process_time() - started
+            prefix = f"{fit}-{option}-"
+            if step:
+                keep = step_estimands(fit, name)
+                fitted = [
+                    row
+                    for row in fitted
+                    if str(row["cell"]).split("__")[0].removeprefix(prefix) in keep
+                ]
             for row in fitted:
                 row["cpu_seconds"] = spent
             rows += fitted
             # A declared estimate the fit did not report (a fold that cannot evaluate it drops
             # it, as ``paf`` at a fold with no event) is a lost draw of that estimate's cells.
-            prefix = f"{fit}-{option}-"
             reported = {str(row["cell"]).split("__")[0].removeprefix(prefix) for row in fitted}
             for estimand in sorted(declared_estimands(fit, option, name, clusters) - reported):
                 lost.append(
@@ -1317,7 +1413,7 @@ def run_steps(*, replicates: int, output: Any, keys_: list[tuple[str, str, int]]
         folder = root / key_label(key)
         if (folder / "done").exists():
             continue
-        rows = key_rows(key, stream="pilot", replicates=replicates)
+        rows = key_rows(key, stream="pilot", replicates=replicates, every_fit=True)
         folder.mkdir(parents=True, exist_ok=True)
         step_cells(rows).to_csv(folder / "step-cells.csv", index=False)
         name, option, clusters = key

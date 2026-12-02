@@ -417,13 +417,69 @@ def step_dispositions(
     return out
 
 
+def timing_table(directory: Path, steps: Path) -> pd.DataFrame:
+    """``pilot-timing.csv``: each property key's pilot CPU seconds. A clause-1 step key that
+    joins the study (``CLAUSE_ONE_STEP_CELLS``) takes its step-pilot timing, which fitted every
+    configuration of the key where the property run fits only the declared ones: an upper
+    bound on its cost."""
+    keys = set(study.keys())
+    step = _read(steps, "key.csv")
+    step = step.loc[
+        [
+            (str(r.law), str(r.option), int(r.clusters)) in keys
+            and r.law in laws.CLAUSE_ONE_STEP_LAWS
+            for r in step.itertuples()
+        ]
+    ]
+    return pd.concat([_read(directory, "key.csv"), step], ignore_index=True).sort_values(
+        ["law", "option", "clusters"], ignore_index=True
+    )
+
+
+def joining_step_cells(
+    steps: pd.DataFrame,
+    dispositions: Mapping[tuple[str, str], str],
+    missing: Mapping[tuple[str, str], tuple[str, ...]],
+) -> dict[tuple[str, str], tuple[tuple[str, str], ...]]:
+    """The step-law cells that join the study (``study.CLAUSE_ONE_STEP_CELLS``): per key whose
+    disposition is ``"step N"``, the step-N ``(law, estimate)`` pairs that license clause 1 on
+    a size type the key misses."""
+    out: dict[tuple[str, str], tuple[tuple[str, str], ...]] = {}
+    for key, disposition in sorted(dispositions.items()):
+        if not disposition.startswith("step "):
+            continue
+        step = int(disposition.split()[1])
+        table = clause_one_table(steps.loc[steps["step"] == step])
+        chosen = table.loc[
+            (table["family"] == key[0])
+            & (table["kind"] == key[1])
+            & table["licensed"]
+            & table["size"].isin(missing[key])
+        ]
+        out[key] = tuple(sorted(zip(chosen["law"], chosen["estimand"], strict=True)))
+    return out
+
+
+def clause_one_licensing(
+    clause_one: pd.DataFrame,
+) -> dict[tuple[str, str], tuple[tuple[str, str], ...]]:
+    """The ``(law, estimate)`` pairs on which each key's control gates clause 1 at
+    registration (design review M4): the committed pilot's licensing
+    (:func:`clause_one_laws` of ``pilot-clause-one.csv``) and the joining step cells."""
+    out = dict(clause_one_laws(clause_one))
+    for key, pairs in study.CLAUSE_ONE_STEP_CELLS.items():
+        out[key] = tuple(sorted({*out.get(key, ()), *pairs}))
+    return out
+
+
 def compact(directory: Path, steps: Path, mutation: Path) -> dict[str, pd.DataFrame]:
     """The committed pilot tables off a pilot directory (plan 5.7's ``diag/l-pilot2``), the
     clause-1 step pilot (``diag/l-steps``) and the witness mutation (``diag/l-witness-mutation``)."""
     missing = [
         study.key_label(key)
         for key in study.keys()  # noqa: SIM118 (a function, not a dict)
-        if not (directory / study.key_label(key) / "done").exists()
+        if key[0] not in laws.CLAUSE_ONE_STEP_LAWS
+        and not (directory / study.key_label(key) / "done").exists()
     ]
     if missing:
         raise ValueError(f"{len(missing)} pilot keys are not done, e.g. {missing[:3]}")
@@ -435,9 +491,7 @@ def compact(directory: Path, steps: Path, mutation: Path) -> dict[str, pd.DataFr
         CLAUSE_ONE: clause_one_table(cells),
         STEPS: step_table(steps),
         MUTATION: pd.read_csv(mutation / "witness-mutation.csv"),
-        TIMING: _read(directory, "key.csv").sort_values(
-            ["law", "option", "clusters"], ignore_index=True
-        ),
+        TIMING: timing_table(directory, steps),
         FOLLOW: follow,
         WITNESS: witness_table(draws),
         DATA: data_table(),

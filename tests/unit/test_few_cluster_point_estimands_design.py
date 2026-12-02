@@ -27,7 +27,7 @@ def test_declared_cells_cover_every_fit_of_the_grid():
     }
     assert fits == set(study.grid())
     assert not cells.duplicated(["fit", "option", "law", "clusters", "estimand"]).any()
-    assert len(cells) == 22_555
+    assert len(cells) == 22_673
 
 
 def test_every_key_lands_in_exactly_one_shard():
@@ -133,6 +133,28 @@ def test_the_committed_sizing_is_the_pilot_reading():
         check_dtype=False,
         rtol=1e-12,
     )
+
+
+def test_the_declared_clause_one_dispositions_are_the_step_pilot_reading():
+    """Design review M1: the study module declares how each key's clause-1 rule ends and which
+    step-law cells join, as the step pilot reads them; the joining cells are declared for that
+    key's estimate only, and registration gates clause 1 on them (M4)."""
+    tables = _tables()
+    clause_one = tables[pilot.CLAUSE_ONE]
+    missing = pilot.size_types_missing(clause_one)
+    dispositions = pilot.step_dispositions(tables[pilot.STEPS], missing)
+    assert {k: v for k, v in dispositions.items() if v} == study.CLAUSE_ONE_DISPOSITIONS
+    joining = pilot.joining_step_cells(tables[pilot.STEPS], dispositions, missing)
+    assert joining == study.CLAUSE_ONE_STEP_CELLS
+    assert all(joining.values())
+    cells = study.declared_cells()
+    on_steps = cells.loc[cells["law"].isin(study.laws.CLAUSE_ONE_STEP_LAWS)]
+    for row in on_steps.itertuples():
+        key = (study.family_of(row.fit), row.kind)
+        assert (row.law, row.estimand) in study.CLAUSE_ONE_STEP_CELLS[key]
+    licensing = pilot.clause_one_licensing(clause_one)
+    for key, pairs in joining.items():
+        assert set(pairs) <= set(licensing[key])
 
 
 def test_every_key_reaches_the_per_key_target_at_the_study_r():
