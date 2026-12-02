@@ -4879,6 +4879,22 @@ def _continuous_survival_item(operation: str, report: Any) -> AssessmentItem:
     chosen = "; ".join(f"{row.role}: {row.chosen}" for row in report.rows)
     where = f"first of {report.n_folds} folds" if report.cross_fitted else "full sample"
     detail = f"{len(report.rows)} selection(s) ({where}); {chosen}"
+    readings = []
+    for reading in report.calibration:
+        if reading.p_value is None:
+            readings.append(f"{reading.curve} curve test withheld")
+        else:
+            verdict = {None: "no verdict", True: "not rejected", False: "rejected"}[reading.passed]
+            readings.append(f"{reading.curve} curve p = {reading.p_value:.3g} ({verdict})")
+    detail = f"{detail}; censored PIT: {', '.join(readings)}"
+    # Only a licensed rejection warns: a non-rejection never certifies a curve.
+    if any(reading.passed is False for reading in report.calibration):
+        return AssessmentItem(
+            operation,
+            AssessmentStatus.WARNING,
+            detail,
+            ("inspect result.diagnostics.nuisance_models().calibration",),
+        )
     return AssessmentItem(operation, AssessmentStatus.COMPLETED, detail)
 
 
