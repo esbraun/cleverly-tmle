@@ -1376,11 +1376,12 @@ def test_a_bounded_pair_takes_its_own_walk_floor(monkeypatch: pytest.MonkeyPatch
 
 
 def test_a_bounded_survival_that_underflows_is_refused() -> None:
-    """Rows with ``w0 < -1.8`` jump by 30 per cause at every time: each cell is bounded to
-    1 - 1e-8, and the survival, 1e-8 to the power of the times, underflows."""
+    """Rows with ``w0 < -1.8`` jump by 30 per cause at every time, at both arms: each cell is
+    bounded to 1 - 1e-8, and the survival, 1e-8 to the power of the times, underflows at the
+    received arm of such a row before its own time, where the score divides by it."""
     name = "two causes"
     extra = {"hazard_library": [Wrapped("refuse", 1.0)], "censoring_library": [Wrapped()]}
-    with pytest.raises(DataError, match="survival falls below") as caught:
+    with pytest.raises(DataError, match="falls below 1e-250 by its own observed time") as caught:
         _fit(name, rows=ROWS, **extra)
     # The refusal names the bound, since a refused fit returns nothing to warn about.
     message = str(caught.value)
