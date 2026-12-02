@@ -101,11 +101,17 @@ def test_ltmle_hands_the_learner_the_designs_the_specification_reads(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     widths: list[int] = []
+    fractional: list[tuple[int, int]] = []
     original = study.BinaryCellLogistic.fit
 
     def spy(self: Any, x: Any, y: Any, sample_weight: Any = None) -> Any:
-        widths.append(np.asarray(x).shape[1])
-        return original(self, x, y, sample_weight)
+        width = np.asarray(x).shape[1]
+        widths.append(width)
+        out = original(self, x, y, sample_weight)
+        target = np.asarray(y, dtype=float)
+        if np.any((target > 0.0) & (target < 1.0)):
+            fractional.append((width, self.interactions))
+        return out
 
     monkeypatch.setattr(study.BinaryCellLogistic, "fit", spy)
     cell = study.CELLS["L31"]
@@ -113,6 +119,8 @@ def test_ltmle_hands_the_learner_the_designs_the_specification_reads(
     study.fit_rows("L31", 0, "linearized", frame, budget=1, stream="design")
     assert set(widths) <= {3, 4, 5}
     assert 3 in widths and 4 in widths
+    # The sequential regressions (fractional targets) read (W, V, S) and are fitted saturated.
+    assert fractional and set(fractional) == {(3, 3)}
 
 
 @pytest.fixture(scope="module")
@@ -142,6 +150,35 @@ def test_two_psu_strata_make_linearized_brr_and_jkn_one_number(
     brr, jkn = draw_rows["linearized_brr"], draw_rows["linearized_jkn"]
     assert jkn["std_error"] == pytest.approx(brr["std_error"], rel=1e-10)
     assert draw_rows["refit_jkn"]["std_error"] != pytest.approx(brr["std_error"], rel=1e-6)
+
+
+def test_the_identity_arm_is_not_sized() -> None:
+    cell = study.CELLS["L31"]
+    assert study.identical_to(cell, "linearized_jkn") == "linearized_brr"
+    assert study.sized_arms(cell) == ("linearized_brr", "refit_brr", "refit_jkn")
+    assert study.CONFIGURATION["identities"]["rows"] == {"linearized_jkn": "linearized_brr"}
+
+
+def test_the_refit_measures_its_own_variance(
+    draw_rows: dict[str, dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """(R) BRR agrees with (L) BRR to first order and is not the same number; a refit route
+    that silently returned the linearized variance would be (the deliberate mutation)."""
+    from cleverly.inference.replicate import replicate_estimates
+
+    refit, linear = draw_rows["refit_brr"]["std_error"], draw_rows["linearized_brr"]["std_error"]
+    assert refit == pytest.approx(linear, rel=0.1)
+    assert abs(refit / linear - 1.0) > 1e-4
+    monkeypatch.setattr(
+        study.LTMLE,
+        "_replicate_refit",
+        lambda self, data, estimates, *args, **kwargs: replicate_estimates(
+            estimates, data.replicates
+        ),
+    )
+    frame = study.draw(study.CELLS["L31"], study.draw_seed("L31", 0, "design"))
+    (mutated,) = study.fit_rows("L31", 0, "refit_brr", frame, budget=1, stream="design")
+    assert mutated["std_error"] == pytest.approx(linear, rel=1e-10)
 
 
 def test_the_mutation_ratio_is_exact(draw_rows: dict[str, dict[str, Any]]) -> None:
@@ -201,7 +238,89 @@ def test_the_keys_cover_every_arm_once() -> None:
     }
 
 
+def _synthetic_pilot(withheld: int = 0, centre_shift: float = 0.0) -> Any:
+    """Pilot rows from a calibrated normal model: (L) on 4,000 draws, (R) on 400."""
+    import pandas as pd
+
+    rng = np.random.default_rng(7)
+    cell = study.CELLS["L31"]
+    sd = 0.05
+    psi = study.TRUTHS[study.TARGET] + sd * rng.standard_normal(study.PILOT_DRAWS)
+    se = (
+        sd * (study.s1.c4(31.0) + centre_shift) * np.sqrt(rng.chisquare(31, study.PILOT_DRAWS) / 31)
+    )
+    rows = []
+    for arm in cell.arm_names():
+        draws = study.PILOT_REFIT_DRAWS if arm in study.REFIT else study.PILOT_DRAWS
+        factor = {"iid_control": 0.68, "cluster_ic_witness": 1.24, "jkn_with_jk1_constants": 1.40}
+        for r in range(draws):
+            rows.append(
+                {
+                    "cell": study.cell_name("L31", arm),
+                    "replicate": r,
+                    "estimate": psi[r],
+                    "std_error": se[r] * factor.get(arm, 1.0),
+                    "withheld": int(arm == "refit_brr" and r < withheld),
+                }
+            )
+    return pd.DataFrame(rows)
+
+
+def test_the_pilot_decision_declares_a_calibrated_pilot() -> None:
+    rows = _synthetic_pilot()
+    reading = study.pilot_reading(rows, resamples=200)
+    decision = study.pilot_decision(reading, study.control_reading(rows))
+    assert decision.iloc[-1]["value"] == "declare"
+    # At 4,000 (L) draws an exactly calibrated arm's pass clears the target; the (R) centre
+    # is the (L) centre times a paired ratio known far better than either.
+    assert (
+        reading.set_index("arm").loc[list(study.sized_arms(study.CELLS["L31"])), "g0_pass"] > 0.95
+    ).all()
+    refit = reading.set_index("arm").loc["refit_brr"]
+    assert refit["paired_ratio"] == pytest.approx(1.0) and refit["paired_ratio_se"] < 1e-12
+
+
+def test_the_pilot_decision_extends_or_diagnoses() -> None:
+    # Too many withheld refits: diagnose, never extend.
+    rows = _synthetic_pilot(withheld=40)
+    reading = study.pilot_reading(rows, resamples=200)
+    decision = study.pilot_decision(reading, study.control_reading(rows))
+    assert decision.iloc[-1]["value"] == "diagnose"
+    # A centre off the band, known well: diagnose.
+    rows = _synthetic_pilot(centre_shift=-0.08)
+    reading = study.pilot_reading(rows, resamples=200)
+    assert study.pilot_decision(reading, study.control_reading(rows)).iloc[-1]["value"] == (
+        "diagnose"
+    )
+    # The same calibrated arm on 400 (L) draws only: its centre is too uncertain, so extend.
+    short = rows = _synthetic_pilot()
+    short = short.loc[short["replicate"] < 400]
+    reading = study.pilot_reading(short, resamples=200)
+    assert study.pilot_decision(reading, study.control_reading(short)).iloc[-1]["value"] == (
+        "extend"
+    )
+
+
 def test_the_sizing_at_c4_matches_the_plan() -> None:
     """At c4(31) and normal kurtosis, each arm's G0 pass at R = 5,600 is about 0.999."""
     passed = study.g0_pass_at_pilot(study.s1.c4(31.0), 0.0, 3.0)
     assert passed > 0.999
+
+
+def test_the_committed_pilot_recomputes_and_licenses_the_run(tmp_path: Any) -> None:
+    """The pilot's reading files follow from its committed rows, and a read pilot declares."""
+    import pandas as pd
+
+    rows_path = study.PILOT_DIR / "pilot-rows.csv.gz"
+    if not rows_path.exists():
+        # Not yet piloted: the declared run must still refuse.
+        assert not study.PILOT_READ
+        return
+    study.write_pilot_reading(pd.read_csv(rows_path), tmp_path)
+    for name in ("pilot-reading.csv", "pilot-controls.csv", "pilot-decision.csv"):
+        pd.testing.assert_frame_equal(
+            pd.read_csv(tmp_path / name), pd.read_csv(study.PILOT_DIR / name), rtol=1e-10
+        )
+    decision = pd.read_csv(study.PILOT_DIR / "pilot-decision.csv")
+    if study.PILOT_READ:
+        assert decision.iloc[-1]["value"] == "declare"

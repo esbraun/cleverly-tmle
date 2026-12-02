@@ -234,9 +234,10 @@ Q_BOUND: Final[float] = 26.4
 #: with :math:`S`. The plan-time oracle (``rows/X2/checks/r3_s2law.py``) chose (2.0, 1.0) at 20
 #: rows per PSU; at that law the outcome node separated in 16 of 30 draws' BRR half-samples
 #: (V = 1 followers all with Y = 1), so the refit route withheld its interval on half the draws.
-#: (1.5, 1.0) at :data:`S2_SAMPLED` = 40 rows per PSU separated in none of 60 refit parts, and
-#: its oracle ratios are stronger: IID/stratified 0.677, cluster/stratified 1.226 (plan-pr2
-#: section 10, S2 law).
+#: At (1.5, 1.0) with :data:`S2_SAMPLED` = 40 rows per PSU, a (R) BRR refit fails on about
+#: 1.25% of draws (5 of 400 on a review stream) and (R) JKn on none, a share the declaration
+#: names (``EXPECTED_WITHHELD_SHARE``), and the oracle ratios are IID/stratified 0.677 and
+#: cluster/stratified 1.226 (plan-pr2 section 11).
 S2_C_V: Final[float] = 1.5
 S2_C_S: Final[float] = 1.0
 #: S2's layout: :math:`L = 31` strata of two PSUs, :data:`S2_SAMPLED` rows per PSU.

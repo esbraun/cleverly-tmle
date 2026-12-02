@@ -28,16 +28,18 @@ own arms one draw.
 * Paired controls (:data:`CONTROLS`), on the same draws: ``iid_control`` (the curve's IID
   variance, which ignores the PSUs: its 99% upper end below 0.80 of (L) BRR's mean SE),
   ``cluster_ic_witness`` (the curve's cluster variance over 62 independent PSUs, which ignores
-  the strata: its 99% lower end at least 1.05), and the mutation ``jkn_with_jk1_constants``
+  the strata: its 99% lower end at least 1.10), and the mutation ``jkn_with_jk1_constants``
   (JKn columns read with JK1's constant :math:`(R-1)/R` and unit rscales, expected ratio
   :math:`\sqrt{2\cdot 61/62} = 1.40`: its lower end above 1.20).
 
 **Sizing.** R = :data:`PROPERTY_REPLICATES` = 5,600 (plan 5.2). At df 31 and the law's bounded
-curve, G0 passes with probability 0.9993 per arm at :math:`c_4(31)` (``size.py``); the pilot
-measures each positive's SE-ratio centre and kurtosis on its own draws, and
-:func:`g0_pass_at_pilot` recomputes the pass at the pilot's centre and SE before the declared
-run. A positive whose predictive pass falls below :data:`ARM_TARGET` stops the declaration for
-diagnosis, as S1's ``diagnose`` route does.
+curve, G0 passes with probability 0.9993 per arm at :math:`c_4(31)` (``size.py``). The pilot
+(:func:`pilot_plan`) fits the ``linearized`` part on :data:`PILOT_DRAWS` draws and each refit
+part on :data:`PILOT_REFIT_DRAWS`; :func:`pilot_reading` reads each (L) centre directly and each
+(R) centre through its paired (R)/(L) ratio, and :func:`pilot_decision` declares, extends or
+diagnoses by its declared checks. ``linearized_jkn`` is an identity of ``linearized_brr``
+(:data:`IDENTITY_ARMS`) and the sizing omits it. A (R) BRR refit fails on about 1.25% of draws
+(:data:`EXPECTED_WITHHELD_SHARE`), inside :func:`withheld_allowance`.
 """
 
 from __future__ import annotations
@@ -104,21 +106,37 @@ COLUMNS: Final[dict[str, Any]] = {
 
 #: The property phase's replication count (plan rev 6 section 5.2).
 PROPERTY_REPLICATES: Final[int] = 5_600
-#: The pilot's draws on the ``"pilot"`` stream, every part.
-PILOT_DRAWS: Final[int] = 400
+#: The pilot's draws of the ``linearized`` part on the ``"pilot"`` stream. At 400 draws the
+#: SE-ratio centre is known to about 0.036, which alone holds an exactly calibrated arm's
+#: predictive G0 pass near 0.77 (design review S2, B1); at 4,000 it is about 0.011.
+PILOT_DRAWS: Final[int] = 4_000
+#: The pilot's draws of each ``refit_<type>`` part: its centre is read through the paired
+#: (R)/(L) ratio on these draws, whose SE is about 0.002 (the routes share the point estimate).
+PILOT_REFIT_DRAWS: Final[int] = 400
 #: The declared per-arm G0 pass the pilot's centre must support (S1's cell target).
 ARM_TARGET: Final[float] = 0.90
+#: Where the committed pilot lives (the runner's ``--pilot`` directory).
+PILOT_DIR: Final[Path] = ROOT / "tests" / "canonical" / "replicate_weight_ltmle" / "pilot"
 #: Whether the pilot is read into this declaration: the declared run refuses until it is.
 PILOT_READ: Final[bool] = False
 
-#: The withheld-refit share an (R) arm may show and stay a positive (S1's rule).
+#: The withheld-refit share an (R) arm may show and stay a positive (S1's rule): at most
+#: :func:`withheld_allowance` of its draws.
 WITHHELD_RATE: Final[float] = s1.WITHHELD_RATE
+#: The (R) BRR share of draws with a withheld interval, measured before the pilot (5 of 400 on
+#: a review stream): in some half-samples the always-arm followers with V = 1 all lie in S = 1
+#: strata and all have Y = 1, so that refit's final outcome regression separates and the refit
+#: is recorded as failed. (R) JKn withheld none of 400. The pilot measures both.
+EXPECTED_WITHHELD_SHARE: Final[dict[str, float]] = {"refit_brr": 0.0125, "refit_jkn": 0.0}
 IID_CONTROL_CEILING: Final[float] = 0.80
-CLUSTER_WITNESS_FLOOR: Final[float] = 1.05
+#: Above the G0 band's upper end, so a witness that passes is not a calibrated arm (measured
+#: 1.24 before the pilot).
+CLUSTER_WITNESS_FLOOR: Final[float] = 1.10
 JKN_MUTATION_FLOOR: Final[float] = 1.20
-#: The declared budget: 5,600 x (1 + 32 + 62) fits at 0.3 s, a 3 CPU-h pilot and 25% margin.
-BUDGET_CPU_HOURS: Final[float] = 60.0
-PILOT_CPU_HOURS: Final[float] = 3.0
+#: The declared budget: 5,600 draws at about 0.16 s (L), 0.7 s (R) BRR and 1.4 s (R) JKn
+#: (3.5 CPU-h), with about 70% margin; the pilot is 4,000 (L) and 400 of each (R) draws.
+BUDGET_CPU_HOURS: Final[float] = 6.0
+PILOT_CPU_HOURS: Final[float] = 0.5
 
 PRIMARY_SCENARIO: Final[str] = "l31_linearized_brr"
 PRIMARY_REPLICATES: Final[int] = 1_000
@@ -198,6 +216,9 @@ def estimator(seed: int, *, refit: bool = False) -> LTMLE:
 LINEARIZED: Final[tuple[str, ...]] = ("linearized_brr", "linearized_jkn")
 REFIT: Final[tuple[str, ...]] = ("refit_brr", "refit_jkn")
 #: Each paired control: the positive arm it pairs with, the side of its rule and the threshold.
+#: The mutation ``jkn_with_jk1_constants`` is an arithmetic witness: on two PSUs per stratum
+#: its ratio to (L) JKn is exactly :math:`\sqrt{2\cdot 61/62}` on every draw, so it shows the
+#: constants are read, not a sampling property.
 CONTROLS: Final[dict[str, tuple[str, Literal["below", "at_least", "above"], float]]] = {
     "iid_control": ("linearized_brr", "below", IID_CONTROL_CEILING),
     "cluster_ic_witness": ("linearized_brr", "at_least", CLUSTER_WITNESS_FLOOR),
@@ -205,6 +226,10 @@ CONTROLS: Final[dict[str, tuple[str, Literal["below", "at_least", "above"], floa
 }
 POSITIVE: Final[str] = "positive"
 CONTROL: Final[str] = "control"
+#: The (L) row that equals another (L) row by the linear identity on two PSUs per stratum: there
+#: BRR and JKn give one variance of a linear curve (S1's ``IDENTITY_ARMS``), so ``linearized_jkn``
+#: is published and gated but is not a separate measurement, and the sizing omits it.
+IDENTITY_ARMS: Final[dict[str, str]] = {"linearized_jkn": "linearized_brr"}
 #: S2 has no unweighted bias control (S1's UW covers the weighting).
 UNWEIGHTED_ARM: Final[str] = "unweighted_bias_control"
 
@@ -263,6 +288,24 @@ _ARM_TYPES: Final[dict[str, str]] = {
     "refit_jkn": "JKn",
     "jkn_with_jk1_constants": "JKn",
 }
+
+
+def identical_to(cell: Cell, arm: str) -> str | None:
+    """The arm an (L) row of ``cell`` equals by the linear identity, or ``None``."""
+    twin = IDENTITY_ARMS.get(arm)
+    if twin is None or cell.per_stratum != 2:
+        return None
+    return twin if twin in cell.arm_names() else None
+
+
+def sized_arms(cell: Cell) -> tuple[str, ...]:
+    """The positives of ``cell`` the sizing counts: every one but the identities."""
+    return tuple(arm for arm in cell.arm_names(POSITIVE) if identical_to(cell, arm) is None)
+
+
+def withheld_allowance(draws: int) -> int:
+    """The most draws with a withheld refit an (R) arm may show and stay a positive (S1)."""
+    return s1.withheld_allowance(draws, WITHHELD_RATE)
 
 
 def arm_type(arm: str) -> str:
@@ -458,7 +501,10 @@ def _estimate_row(
     se, df, trigger = _shown(estimate)
     record = getattr(estimate, "replicate", None)
     failed = 0 if record is None else len(record.failed_replicates)
-    band = _band_covered(estimates, seed) if role == POSITIVE else math.nan
+    # The band draws its multipliers on a stream of its own, not the fit's seed.
+    band = (
+        _band_covered(estimates, stream_seed(STUDY, "band", seed)) if role == POSITIVE else math.nan
+    )
     return _row(
         cell,
         arm,
@@ -550,51 +596,152 @@ def g0_pass_at_pilot(centre: float, centre_se: float, kurtosis: float) -> float:
     """A positive's predictive G0 pass at :data:`PROPERTY_REPLICATES`, from its pilot reading.
 
     S1's predictive rule (:func:`tests.studies.replicate_weight_tmle.g0_pass_at`) at the
-    formula SD of the SE ratio at df 31 and the pilot's kurtosis of the SE.
+    formula SD of the SE ratio at df 31, where ``kurtosis`` is the estimate's (the ratio's
+    denominator is the empirical SD of the estimates).
     """
     sd = s1.se_ratio_sd(PROPERTY_REPLICATES, 31.0, kurtosis, bootstrap=False)
     return s1.g0_pass_at(centre, sd, centre_se)
 
 
-def pilot_reading(rows: pd.DataFrame, resamples: int = 500, seed: int = 0) -> pd.DataFrame:
-    """Each positive's SE-ratio centre, its bootstrap SE, its SE kurtosis and predictive pass.
+def _arm(rows: pd.DataFrame, arm: str) -> pd.DataFrame:
+    return rows.loc[rows["cell"] == cell_name("L31", arm)].set_index("replicate")
 
-    ``rows`` are the pilot's property rows. The centre is the shown draws' mean SE over the
-    SD of their estimates; its SE is a bootstrap over draws.
+
+def _centre(se: np.ndarray, psi: np.ndarray, rng: np.random.Generator, resamples: int) -> tuple:
+    centre = float(se.mean() / psi.std(ddof=1))
+    boots = []
+    for _ in range(resamples):
+        pick = rng.integers(0, len(se), len(se))
+        boots.append(se[pick].mean() / psi[pick].std(ddof=1))
+    return centre, float(np.std(boots, ddof=1))
+
+
+def pilot_reading(rows: pd.DataFrame, resamples: int = 500, seed: int = 0) -> pd.DataFrame:
+    """Each positive's SE-ratio centre, its SE, the estimate's kurtosis and predictive pass.
+
+    An (L) arm's centre is its shown draws' mean SE over the SD of their estimates, with a
+    bootstrap SE over draws. An (R) arm's centre is its (L) twin's centre (BRR for both)
+    times the paired ratio of mean SEs on the draws both show; the routes share the point
+    estimate, so the ratio is known to about 0.002, and the centre's SE combines the two by
+    the delta method. Each row also carries the withheld count and its allowance, and the
+    bias over the shown draws and over all draws, in units of the estimates' SD.
     """
     rng = np.random.default_rng(seed)
+    cell = CELLS["L31"]
+    linear = _arm(rows, "linearized_brr")
+    linear_shown = linear.loc[linear["withheld"] == 0]
+    base_psi = linear["estimate"].to_numpy(dtype=float)
+    base_centre, base_se = _centre(
+        linear_shown["std_error"].to_numpy(dtype=float),
+        linear_shown["estimate"].to_numpy(dtype=float),
+        rng,
+        resamples,
+    )
+    kurtosis = float(stats.kurtosis(base_psi, fisher=False))
+    sd = float(base_psi.std(ddof=1))
     out = []
-    for arm in (*LINEARIZED, *REFIT):
-        group = rows.loc[rows["cell"] == cell_name("L31", arm)]
+    for arm in cell.arm_names(POSITIVE):
+        group = _arm(rows, arm)
         shown = group.loc[group["withheld"] == 0]
-        se = shown["std_error"].to_numpy(dtype=float)
-        psi = shown["estimate"].to_numpy(dtype=float)
-        if len(shown) < 3:
-            out.append({"arm": arm, "draws": len(group), "shown": len(shown)})
-            continue
-        centre = float(se.mean() / psi.std(ddof=1))
-        boots = []
-        for _ in range(resamples):
-            pick = rng.integers(0, len(se), len(se))
-            boots.append(se[pick].mean() / psi[pick].std(ddof=1))
-        centre_se = float(np.std(boots, ddof=1))
-        kurtosis = float(stats.kurtosis(se, fisher=False))
-        out.append(
-            {
-                "arm": arm,
-                "draws": len(group),
-                "shown": len(shown),
-                "withheld_share": 1.0 - len(shown) / len(group),
-                "centre": centre,
-                "centre_se": centre_se,
-                "c4": s1.c4(31.0),
-                "kurtosis": kurtosis,
-                "g0_pass": g0_pass_at_pilot(centre, centre_se, kurtosis),
-                "cpu_seconds": float(group["cpu_seconds"].sum())
-                if "cpu_seconds" in group
-                else math.nan,
-            }
+        psi_all = group["estimate"].to_numpy(dtype=float)
+        row: dict[str, Any] = {
+            "arm": arm,
+            "identity_of": identical_to(cell, arm) or "",
+            "draws": len(group),
+            "shown": len(shown),
+            "withheld": len(group) - len(shown),
+            "withheld_allowance": withheld_allowance(len(group)),
+            "bias_shown_sd": float((shown["estimate"].mean() - TRUTHS[TARGET]) / sd),
+            "bias_all_sd": float((psi_all.mean() - TRUTHS[TARGET]) / sd),
+            "kurtosis": kurtosis,
+            "c4": s1.c4(31.0),
+            "cpu_seconds": float(group["cpu_seconds"].sum())
+            if "cpu_seconds" in group
+            else math.nan,
+        }
+        if arm in LINEARIZED:
+            se = shown["std_error"].to_numpy(dtype=float)
+            psi = shown["estimate"].to_numpy(dtype=float)
+            centre, centre_se = _centre(se, psi, rng, resamples)
+            row.update(paired_ratio=math.nan, paired_ratio_se=math.nan)
+        else:
+            both = shown.index.intersection(linear_shown.index)
+            mine = shown.loc[both, "std_error"].to_numpy(dtype=float)
+            theirs = linear_shown.loc[both, "std_error"].to_numpy(dtype=float)
+            ratio = float(mine.mean() / theirs.mean())
+            boots = []
+            for _ in range(resamples):
+                pick = rng.integers(0, len(both), len(both))
+                boots.append(mine[pick].mean() / theirs[pick].mean())
+            ratio_se = float(np.std(boots, ddof=1))
+            centre = base_centre * ratio
+            centre_se = math.hypot(ratio * base_se, base_centre * ratio_se)
+            row.update(paired_ratio=ratio, paired_ratio_se=ratio_se)
+        row.update(
+            centre=centre,
+            centre_se=centre_se,
+            g0_pass=g0_pass_at_pilot(centre, centre_se, kurtosis),
         )
+        out.append(row)
+    return pd.DataFrame(out)
+
+
+#: The confidence of the plausible centres a short arm is extended over.
+EXTEND_CONFIDENCE: Final[float] = 0.99
+
+
+def plausible_pass(row: Mapping[str, Any]) -> float:
+    """A short arm's pass at its most favourable plausible centre, known exactly.
+
+    The centre in the arm's :data:`EXTEND_CONFIDENCE` interval closest to 1; a pass at least
+    :data:`ARM_TARGET` there means more draws can show the arm passes, so the pilot extends.
+    """
+    half = stats.norm.ppf(0.5 + EXTEND_CONFIDENCE / 2) * float(row["centre_se"])
+    centre = float(np.clip(1.0, row["centre"] - half, row["centre"] + half))
+    return g0_pass_at_pilot(centre, 0.0, float(row["kurtosis"]))
+
+
+def pilot_decision(reading: pd.DataFrame, controls: pd.DataFrame) -> pd.DataFrame:
+    """The declared reading of the pilot: one row per check and the study's next step.
+
+    Checks, each with its own row: every sized positive's predictive G0 pass at least
+    :data:`ARM_TARGET`; every positive's withheld count within :func:`withheld_allowance`;
+    every paired control on its declared side. The last row, ``next``, reads ``declare``
+    when every check passes; ``extend`` when only G0 passes fall short and each short arm's
+    :func:`plausible_pass` reaches :data:`ARM_TARGET` (guide/studies.md: extend, then
+    diagnose); and ``diagnose`` otherwise, which stops the declaration.
+    """
+    cell = CELLS["L31"]
+    out = []
+    short_g0 = []
+    for _, row in reading.iterrows():
+        if row["arm"] in sized_arms(cell):
+            ok = bool(row["g0_pass"] >= ARM_TARGET)
+            out.append({"check": f"g0_pass/{row['arm']}", "value": row["g0_pass"], "passes": ok})
+            if not ok:
+                short_g0.append(row)
+        ok = bool(row["withheld"] <= row["withheld_allowance"])
+        out.append({"check": f"withheld/{row['arm']}", "value": row["withheld"], "passes": ok})
+    for _, row in controls.iterrows():
+        side, threshold, ratio = row["side"], row["threshold"], row["ratio"]
+        ok = bool(
+            ratio < threshold
+            if side == "below"
+            else ratio >= threshold
+            if side == "at_least"
+            else ratio > threshold
+        )
+        out.append({"check": f"control/{row['control']}", "value": ratio, "passes": ok})
+    failed = [item for item in out if not item["passes"]]
+    if not failed:
+        step = "declare"
+    elif all(item["check"].startswith("g0_pass/") for item in failed) and all(
+        plausible_pass(row) >= ARM_TARGET for row in short_g0
+    ):
+        step = "extend"
+    else:
+        step = "diagnose"
+    out.append({"check": "next", "value": step, "passes": step == "declare"})
     return pd.DataFrame(out)
 
 
@@ -692,9 +839,18 @@ CONFIGURATION: Final[dict[str, Any]] = {
         for name, cell in CELLS.items()
     },
     "controls": {name: list(rule) for name, rule in CONTROLS.items()},
+    "identities": {
+        "rows": dict(IDENTITY_ARMS),
+        "reason": "two PSUs per stratum: BRR and JKn give one variance of a linear curve",
+    },
+    "sized_arms": list(sized_arms(CELLS["L31"])),
     "withheld_rate": WITHHELD_RATE,
+    "expected_withheld_share": dict(EXPECTED_WITHHELD_SHARE),
     "arm_target": ARM_TARGET,
     "pilot_draws": PILOT_DRAWS,
+    "pilot_refit_draws": PILOT_REFIT_DRAWS,
+    "pilot_dir": str(PILOT_DIR.relative_to(ROOT)),
+    "extend_confidence": EXTEND_CONFIDENCE,
     "pilot_read": PILOT_READ,
     "primary_replicates": PRIMARY_REPLICATES,
     "budget_cpu_hours": BUDGET_CPU_HOURS,
@@ -772,13 +928,29 @@ PRIMARY_N: Final[int] = CELLS["L31"].n
 # ------------------------------------------------------------------------------- pilot
 
 
-def run_pilot(output: Path, *, draws: int = PILOT_DRAWS, n_jobs: int = STUDY_JOBS) -> None:
-    """The pilot on the ``"pilot"`` stream: every part to ``draws`` draws, timed.
+def pilot_plan(
+    draws: int = PILOT_DRAWS, refit_draws: int = PILOT_REFIT_DRAWS
+) -> dict[tuple[str, str], tuple[int, int]]:
+    """Each part's pilot draw range: ``linearized`` to ``draws``, each refit to ``refit_draws``."""
+    return {
+        ("L31", part): (0, draws if part == "linearized" else refit_draws)
+        for part in parts(CELLS["L31"])
+    }
+
+
+def run_pilot(
+    output: Path,
+    *,
+    draws: int = PILOT_DRAWS,
+    refit_draws: int = PILOT_REFIT_DRAWS,
+    n_jobs: int = STUDY_JOBS,
+) -> None:
+    """The pilot on the ``"pilot"`` stream (:func:`pilot_plan`), timed.
 
     Writes ``pilot-rows.csv.gz`` (every property row, each key's CPU seconds on its first
-    row), ``pilot-reading.csv`` (:func:`pilot_reading`) and ``pilot-controls.csv``
-    (:func:`control_reading`) into ``output``. A restart resumes from the checkpoints the
-    shared runner keeps under ``output``.
+    row), ``pilot-reading.csv`` (:func:`pilot_reading`), ``pilot-controls.csv``
+    (:func:`control_reading`) and ``pilot-decision.csv`` (:func:`pilot_decision`) into
+    ``output``. A restart resumes from the checkpoints the shared runner keeps under ``output``.
     """
     from tests.studies import replicate_weight_ltmle_properties as properties
     from tests.studies.evidence import property_failures
@@ -789,25 +961,35 @@ def run_pilot(output: Path, *, draws: int = PILOT_DRAWS, n_jobs: int = STUDY_JOB
         replication.recording(IMPLEMENTATION, witness=properties.PROPERTY_WITNESS) as recorded,
     ):
         rows = properties.generate_property_rows(
-            n_jobs=n_jobs, budget=draws, stream="pilot", timed=True
+            n_jobs=n_jobs, plan=pilot_plan(draws, refit_draws), stream="pilot", timed=True
         )
     records = property_failures.frame(recorded)
     if records is not None:
         records.to_csv(output / "pilot-failures.csv", index=False)
     rows = property_failures.stamp(rows, records)
     rows.to_csv(output / "pilot-rows.csv.gz", index=False)
-    pilot_reading(rows).to_csv(output / "pilot-reading.csv", index=False)
-    control_reading(rows).to_csv(output / "pilot-controls.csv", index=False)
+    write_pilot_reading(rows, output)
+
+
+def write_pilot_reading(rows: pd.DataFrame, output: Path) -> None:
+    """The pilot's three reading files from its rows (the post-pilot test recomputes them)."""
+    reading = pilot_reading(rows)
+    controls = control_reading(rows)
+    reading.to_csv(output / "pilot-reading.csv", index=False)
+    controls.to_csv(output / "pilot-controls.csv", index=False)
+    pilot_decision(reading, controls).to_csv(output / "pilot-decision.csv", index=False)
 
 
 def main(argv: Sequence[str] | None = None) -> None:
-    """``python -m tests.studies.replicate_weight_ltmle --pilot DIR [--draws N] [--jobs J]``."""
+    """``python -m tests.studies.replicate_weight_ltmle --pilot DIR [--draws N]
+    [--refit-draws M] [--jobs J]``."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--pilot", type=Path, required=True)
     parser.add_argument("--draws", type=int, default=PILOT_DRAWS)
+    parser.add_argument("--refit-draws", type=int, default=PILOT_REFIT_DRAWS)
     parser.add_argument("--jobs", type=int, default=STUDY_JOBS)
     args = parser.parse_args(argv)
-    run_pilot(args.pilot, draws=args.draws, n_jobs=args.jobs)
+    run_pilot(args.pilot, draws=args.draws, refit_draws=args.refit_draws, n_jobs=args.jobs)
 
 
 if __name__ == "__main__":  # pragma: no cover - the pilot's entry point

@@ -2,8 +2,7 @@ r"""The ``replicate_variance`` family of ``replicate-weight-ltmle`` (X2 S2).
 
 S1's family (:mod:`tests.studies.replicate_weight_tmle_properties`) read through S2's study
 module: the same keys, gates, paired controls and rule, without S1's bias control UW, its
-oracle-referenced reporting-only positives and its shards. The text below is S1's.
-
+oracle-referenced reporting-only positives and its shards.
 
 Each key fits one *part* of one draw of a cell (:func:`tests.studies.replicate_weight_ltmle.parts`)
 and writes the rows of that part's arms (:func:`tests.studies.replicate_weight_ltmle.fit_rows`).
@@ -14,17 +13,20 @@ is a lost key: it costs that part's cells one replicate and no other part's.
 **Gated** (:func:`replicate_variance_verdicts`, the rule :func:`replicate_rule`):
 
 * each positive arm: G0, the shown draws' SE-ratio 99% bootstrap interval inside
-  :math:`[0.93, 1.07]`; G1, the exact 99% lower end of all-draw coverage at :math:`t(\nu)`
-  at least 0.90, a withheld or lost draw a miss; G2, the bias within 0.25 empirical SD;
+  :math:`[0.93, 1.07]`; G1, the exact 99% lower end of all-draw coverage at :math:`t(31)`
+  at least 0.90, a withheld or lost draw a miss; G2, the bias within 0.25 empirical SD. The
+  four positives share G2's estimates and G0's denominator (one point estimate per draw), so
+  their verdicts are not independent; ``linearized_jkn`` is an identity of ``linearized_brr``
+  (:data:`~tests.studies.replicate_weight_ltmle.IDENTITY_ARMS`), gated and published but not a
+  separate measurement;
 * each paired control (:data:`~tests.studies.replicate_weight_ltmle.CONTROLS`): the paired
   ratio of its mean SE over its positive arm's, on the draws both show, against its own side
-  and threshold;
-* the bias control UW: the 99% interval of the bias wholly beyond 0.5 empirical SD.
+  and threshold.
 
 **Reported**: normal-reference coverage, the simultaneous band's coverage, the mean df beside
-the declared one, the expected SE ratio :math:`c_4(\nu)`, the draws with a withheld interval
-and their share's exact 99% upper end, and A31m's paired (L)/(R) BRR ratio. R0 and every
-other ``diagnostic`` row state no verdict.
+the declared one, the draws with a withheld interval and their share's exact 99% upper end,
+and each (R) positive's paired mean-SE ratio over ``linearized_brr`` (``paired_se_ratio``),
+which shows the refit measured its own variance rather than returning the linearized one.
 """
 
 from __future__ import annotations
@@ -265,8 +267,8 @@ def _shown(rows: pd.DataFrame) -> pd.DataFrame:
 def _aligned(first: pd.DataFrame, second: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Two cells read on the draw range they share.
 
-    A pilot plan fits a control's part further than its pair's (A31m's shared-point (L) draws
-    past its (R) draws); the pair is then read on the first draws of the shorter one, whose
+    A pilot plan fits the ``linearized`` part further than each refit part; a pair across
+    them is then read on the first draws of the shorter one, whose
     requested count both take. A declared run requests every part alike and passes unchanged.
     """
     a = int(first["requested_replicates"].iloc[0])
@@ -359,6 +361,13 @@ def replicate_variance_verdicts(
                 and summary.loc[index, "coverage_ci_lower"] >= margins.coverage_floor
                 and summary.loc[index, "bias_equivalent"]
             )
+            if arm in study.REFIT:
+                # Reported only: the refit's own variance against the linearized one.
+                result = paired(cell, study.cell_name(spec.name, "linearized_brr"))
+                if result is not None:
+                    summary.loc[index, "paired_se_ratio"] = result.ratio
+                    summary.loc[index, "paired_se_ratio_ci_lower"] = result.interval.low
+                    summary.loc[index, "paired_se_ratio_ci_upper"] = result.interval.high
         elif role == study.CONTROL:
             result = paired(cell, positives_of[cell])
             if result is None:
