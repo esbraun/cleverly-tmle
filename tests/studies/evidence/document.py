@@ -266,11 +266,28 @@ def property_table(record: StudyRecord, data: dict[str, pd.DataFrame]) -> list[s
                 str(row.role),
                 tested,
                 required,
-                measured(row),
+                measured(row) + _ladder_sides(row, data),
                 _property_verdict(row),
             )
         )
     return _table(PROPERTY_COLUMNS, rows)
+
+
+def _ladder_sides(row: Any, data: Any) -> str:
+    """A dose ladder rung's rejections split by the side of ``rho``, counted from the row file.
+
+    The separation rules of ``learner-assessment-dose`` read the rejections with ``rho > 1``
+    only, so the measured column prints the split beside the two-sided rate (review B3, N5).
+    """
+    cell = str(row.cell)
+    if str(row.property) != "dose_ladder" or not cell.endswith(("__top", "__small")):
+        return ""
+    rows = data["property_replicates"]
+    rows = rows.loc[(rows["property"] == "dose_ladder") & (rows["cell"] == cell)]
+    rejected = rows["rejected"].astype(bool)
+    up = int((rejected & (rows["estimate"] > 1.0)).sum())
+    down = int((rejected & (rows["estimate"] < 1.0)).sum())
+    return f"; {up} rejections with rho > 1 and {down} with rho < 1 of {len(rows)}"
 
 
 def _property_verdict(row: Any) -> str:

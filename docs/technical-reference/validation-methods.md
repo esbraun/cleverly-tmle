@@ -3745,9 +3745,11 @@ the covariate part of $S$, which the edges do not fix.
 
 On the dose study's law the conservative reading did not carry over. There a cross-fitted
 logistic hazard with pairwise terms, whose free bin intercepts and shared covariate effects
-cannot represent the Gaussian dose exactly, was flagged on 0.1600 of data sets at $n = 1000$. Its pipeline's interval still covered 0.9725, and
-the same density went unflagged on 0.84 of data sets. A flag reads the density, not the
-estimate, and no flag is not a finding that the density is right.
+cannot represent the Gaussian dose exactly, was flagged on 0.1600 of data sets at $n = 1000$.
+Its pipeline's interval still covered 0.9725, and the same density went unflagged on 0.84 of
+data sets. At $n = 4000$ the study's supplement flagged it on all 200 data sets: the misfit is
+fixed, and the test resolves it as $n$ grows. A flag reads the density, not the estimate, and no
+flag is not a finding that the density is right.
 
 On a clustered fit the test reads one row per cluster, drawn uniformly, so the null stays exact;
 the 100-cluster floor is a declared power floor, not a theorem. The check is a status, not a
@@ -3802,9 +3804,15 @@ about 0.09 of data sets at $n = 1000$ (0.094 in the pilot; the design test's rec
 the dose's one covariate reads 0.12): that is the measured cost of the violated condition. Among
 the data sets it flagged the warning had fired in 0.61, against 0.88 overall, because a sample
 that misses the extreme ratios understates the SE and flags with no warning. A flag without the
-warning is therefore not evidence that the tail is harmless. On a binned density's learned ratio
-the warning can fire although the true ratio has every moment, and no study has measured that
-rate.
+warning is therefore not evidence that the tail is harmless.
+
+On a binned density's learned ratio the warning can fire although the true ratio has every
+moment, because the estimated ratio's tail follows the fitted bins. The dose study's supplement
+measured it on 0.72 of a valid density-route pipeline's ratios at $n = 1000$ and on 0.925 at
+$n = 4000$, while that pipeline's interval covered 0.9725 at $n = 1000$. It fired on none of 600
+correctly or incorrectly specified classifier-route ratios. On the density route the reading
+therefore says the warning reads the fitted bins' tail and not the fit's interval; on other
+routes it keeps the interval clause. The threshold of 2.5 is unchanged.
 
 **Evidence.** The registered [learner-assessment study on a dose](method-evidence/learner-assessment-dose.md)
 (`learner-assessment-dose`, reporting) passes every gated rule at $n = 1000$. On the true density
@@ -3826,9 +3834,14 @@ where its direct-simulation SE ratio was 1.0980. A rung whose interval lies belo
 refits scatter less than the SE predicts: the SE may be longer than needed, or the variance may
 not shrink as $1/m$. It is not the short-SE direction, which is `rho > 1`. A valid adaptive
 pipeline can thus read a ladder rejection, which is a reading about the SE, not a finding that
-the pipeline is wrong. The run's rows hold each check's flag and statistic only, so the
-tail-index warning's rate on learned ratios is not measured. `tests/unit/test_learner_assessment_dose.py`
-holds the exact checks (T1 to T10).
+the pipeline is wrong.
+
+A declared supplement replayed the 1,000 coverage and balance data sets on their committed seeds,
+reproduced every committed row, and recorded what the run's rows had dropped. The local tests
+rejected on 0.565 to 0.605 of the density fitted without $W_2$ and on 0.01 to 0.025 of the
+cross-fitted pipeline's at $n = 1000$. That density's pooled PIT histogram held between 0.0895
+and 0.1099 of the PITs in each tenth, which is why the PIT uniformity test cannot see it.
+`tests/unit/test_learner_assessment_dose.py` holds the exact checks (T1 to T10).
 
 #### Refuting a sample of the units
 

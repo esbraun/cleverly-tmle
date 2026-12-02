@@ -596,9 +596,18 @@ A flag is about the treatment model, not the estimate. The study's density-route
 hazard density that cannot represent the true dose exactly. The density check flagged that
 density on 16% of the data sets and the balance check flagged its ratio on 17%, while the
 pipeline's interval covered the truth 97% of the time. So a flag alone is not a reason to change
-the learner; drift and the swaps show whether the estimate moves. No flag is not a finding that
-the model is right either: the same inexact density went unflagged on 84% of the data sets. A
-correctly specified classifier ratio was flagged on 5.5%.
+the learner; drift and the swaps show whether the estimate moves.
+
+No flag is not a finding that the model is right either: the same inexact density went
+unflagged on 84% of the data sets. At 4,000 rows it was flagged on every data set, because a
+fixed misfit is easier to see in a larger sample. A correctly specified classifier ratio was
+flagged on 5.5%.
+
+The balance check warns when the ratio's estimated tail is heavy. On the density route that
+warning fired on 72% of the same pipeline's fits at 1,000 rows, whose interval still covered the
+truth 97% of the time: there the ratio's tail follows the fitted bins, so the warning says the
+balance test's reference is less reliable, not that your interval is. It fired on none of 600
+classifier-route fits.
 
 The subsample ladder at 70% rejected a pipeline whose standard error was about 11% too small, in
 the direction that shows it ($\rho > 1$), on 106 of 200 data sets, so it can miss a short standard

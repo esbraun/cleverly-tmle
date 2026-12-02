@@ -85,6 +85,14 @@ CONTROLS_FILE = "controls.csv"
 CONTROLS = "controls"
 REPORTED_FILE = "reported.csv"
 REPORTED = "reported"
+#: The record of a declared supplement that reads more of a registered run's own fits, in a
+#: ``supplement/`` directory beside its artefacts (``learner-assessment-dose``, review B3).
+#: Read when the file exists, so the study module, whose bytes the run's manifest hashes, need
+#: not list it; a page quotes ``supplement[<pipeline>/<n>/<reading>/<label>]:value`` or
+#: ``:count``.
+SUPPLEMENT = "supplement"
+SUPPLEMENT_FILE = "supplement/summary.csv"
+SUPPLEMENT_KEYS = ("pipeline", "n", "reading", "label")
 OPTIONAL_ARTIFACTS: dict[str, tuple[str, tuple[str, ...]]] = {
     DESIGN_GAP: (DESIGN_GAP_FILE, ("scenario", "estimand")),
     CONTROLS: (CONTROLS_FILE, ("control", "scenario")),
@@ -185,6 +193,8 @@ def load(record: StudyRecord) -> Artifacts:
         path = record.artifact(filename)
         if path.exists():
             frames[name] = pd.read_csv(path, keep_default_na=False, na_values=[""])
+    if record.artifact(SUPPLEMENT_FILE).exists():
+        frames[SUPPLEMENT] = pd.read_csv(record.artifact(SUPPLEMENT_FILE))
     return Artifacts(frames, pending)
 
 
@@ -993,6 +1003,7 @@ def value(record: StudyRecord, name: str, data: Mapping[str, pd.DataFrame] | Non
         **ARTIFACTS,
         **OPTIONAL_ARTIFACTS,
         ACCOUNTING: (failures.ACCOUNTING, ACCOUNTING_KEYS),
+        SUPPLEMENT: (SUPPLEMENT_FILE, SUPPLEMENT_KEYS),
     }
     if artifact not in known or artifact not in data:
         raise KeyError(
