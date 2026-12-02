@@ -242,6 +242,13 @@ def test_t23_psu_balanced_folds_and_the_median_record() -> None:
             held = {int(folds.assignment[i]) for i in np.flatnonzero(rows)}
             assert held == {0, 1}
     assert "unbalanced_psu_folds" not in result.config.support_key.qualifiers
+    # Every per-draw derived estimate reads the stored draws, which carry their records.
+    means = [name for name in result if name.startswith("ey")]
+    contrast = result.contrast(lambda psi: psi[0] - psi[1], means)
+    assert contrast.variance_source == "replicate"
+    assert np.all(np.isfinite(result.covariance(means)))
+    for repeat in result.repeats:
+        assert all(item.replicate is not None for item in repeat.estimates.values())
     plain = LongitudinalData.from_frame(frame, replicates=design, **KW)
     key = _fit(_ltmle(n_folds=2, simultaneous=False), plain).config.support_key
     assert "unbalanced_psu_folds" in key.qualifiers
@@ -274,7 +281,7 @@ def test_t24_jk1_refits_are_the_delete_one_psu_refits() -> None:
         kept = _fit(plain, LongitudinalData.from_frame(frame[psu != g], id="psu", **KW))
         for column, name in enumerate(covariance.names):
             assert covariance.values[g, column] == pytest.approx(
-                kept[name].inference_value, rel=1e-6
+                kept[name].inference_value, rel=1e-8
             )
     for item in result.values():
         assert item.inference == "influence_curve"
@@ -507,3 +514,243 @@ def test_t16b_a_longitudinal_replicate_fit_round_trips(
         assert loaded[name].variance == replicate[name].variance
         assert loaded[name].replicate is not None
         assert loaded[name].reference_df == replicate[name].reference_df
+
+
+def test_t23_mutation_stamp_only_the_median() -> None:
+    """Draws stored without their records give a repeated fit's contrast the cluster variance."""
+    from dataclasses import replace
+
+    frame, design = _brr_frame(L=8, per=20)
+    data = LongitudinalData.from_frame(frame, replicates=design, **KW)
+    result = _fit(_ltmle(n_folds=2, repeats=2, simultaneous=False), data)
+    bare = tuple(
+        replace(
+            repeat,
+            estimates={
+                name: replace(item, replicate=None) for name, item in repeat.estimates.items()
+            },
+        )
+        for repeat in result.repeats
+    )
+    mutated = replace(result, repeats=bare)
+    means = [name for name in result if name.startswith("ey")]
+    contrast = mutated.contrast(lambda psi: psi[0] - psi[1], means)
+    assert contrast.variance_source != "replicate"
+
+
+def test_t23_mutation_folds_drawn_over_the_groups() -> None:
+    """A random partition of the PSUs, ignoring the strata, leaves a stratum in one fold."""
+    from cleverly.learners.crossfit import random_partition
+
+    frame, design = _brr_frame(L=8, per=20)
+    stratified = ReplicateDesign(design.columns, "BRR", strata="st")
+    data = LongitudinalData.from_frame(frame, replicates=stratified, **KW)
+    strata = data.replicates.strata
+    unbalanced = 0
+    for seed in range(5):
+        assignment = random_partition(data.n, 2, cluster=data.cluster, seed=seed).assignment
+        unbalanced += sum(
+            len({int(assignment[i]) for i in np.flatnonzero(strata == h)}) < 2 for h in range(8)
+        )
+    assert unbalanced > 0
+
+
+# ---- the review's additions: summary, bands, totals, centring, more refusals ------------------
+
+
+def test_t21_the_summary_names_the_design_df_not_the_cluster_rule(
+    jk1_fits: tuple[Any, Any],
+) -> None:
+    replicate, _ = jk1_fits
+    text = str(replicate.summary())
+    assert "J - 2" not in text
+    assert "replicate" in text.lower()
+    assert "PSU groups" in text
+
+
+def test_t22_an_explicit_band_reads_the_replicate_records(brr_data: LongitudinalData) -> None:
+    from cleverly.inference.multiplier import simultaneous_bands
+
+    result = _fit(_ltmle(), brr_data)
+    assert result.simultaneous is None
+    means = {name: result[name] for name in result if name.startswith("ey")}
+    band = simultaneous_bands(means, n_replicates=40_000, random_state=0, band_reference="t")
+    assert np.isfinite(band.critical_value)
+    sigma = replicate_covariance(
+        np.column_stack([item.influence_curve for item in means.values()]),
+        brr_data.replicates,
+    )
+    se = np.sqrt(np.diag(sigma))
+    np.testing.assert_allclose([item.std_error for item in means.values()], se, rtol=1e-10)
+
+
+def _survival_frame(
+    n_psu: int, per: int, seed: int, kind: str = "JK1"
+) -> tuple[pd.DataFrame, ReplicateDesign]:
+    from cleverly.datasets.survival_point import make_point_survival
+
+    frame, _ = make_point_survival(n=n_psu * per, seed=seed, n_times=4)
+    psu = np.arange(len(frame)) % n_psu
+    frame["wt"] = np.random.default_rng(seed).uniform(1.0, 2.0, len(frame))
+    multipliers = _jk1(psu) if kind == "JK1" else _brr(psu, psu // 2, n_psu // 2)
+    names = tuple(f"rep{g}" for g in range(multipliers.shape[1]))
+    for name, column in zip(names, multipliers.T, strict=True):
+        frame[name] = frame["wt"] * column
+    return frame, ReplicateDesign(columns=names, type=kind)
+
+
+SURVIVAL = {"time": "time", "event": "event", "treatment": "A", "baseline": ["W1", "W2"]}
+
+
+def test_t22_an_isotonic_survival_fit_at_many_psus_attaches_no_cluster_band() -> None:
+    frame, design = _survival_frame(n_psu=48, per=12, seed=3)
+    data = LongitudinalData.from_time_to_event(frame, weights="wt", replicates=design, **SURVIVAL)
+    estimator = LTMLE(
+        {"a1": 1, "a0": 0},
+        reference="a0",
+        outcome_learner=GLM(family="binomial"),
+        treatment_learner=LogisticRegression(),
+        censoring_learner=LogisticRegression(),
+        n_folds=1,
+        random_state=0,
+        isotonic=True,
+        simultaneous=True,
+    )
+    result = _fit(estimator, data)
+    assert result.simultaneous is None
+    # The unprojected levels the band would be built at carry the records too: without them
+    # the cluster rule at 48 PSUs gives no t reference, and a cluster band is attached.
+    assert all(item.reference_df == 47 for item in result.values())
+
+
+def test_t25_survival_drtmle_refuses_a_replicate_design() -> None:
+    from dataclasses import replace
+
+    from cleverly.longitudinal.drift import REPLICATES_REFUSAL, drift_design_refusal
+
+    frame, design = _survival_frame(n_psu=8, per=25, seed=4)
+    # combined=False without weights=: the container's weights are all one.
+    unweighted = ReplicateDesign(design.columns, "JK1", combined=False)
+    bare = frame.assign(
+        **{name: _jk1(np.arange(len(frame)) % 8)[:, g] for g, name in enumerate(design.columns)}
+    )
+    data = LongitudinalData.from_time_to_event(bare, replicates=unweighted, **SURVIVAL)
+    assert not data.is_weighted
+    assert drift_design_refusal(data, {"a1": 1, "a0": 0}) == REPLICATES_REFUSAL
+    constant = frame.assign(wt=1.0)
+    for g, name in enumerate(design.columns):
+        constant[name] = _jk1(np.arange(len(frame)) % 8)[:, g]
+    data = LongitudinalData.from_time_to_event(
+        constant, weights="wt", replicates=design, **SURVIVAL
+    )
+    assert not data.is_weighted
+    assert drift_design_refusal(data, {"a1": 1, "a0": 0}) == REPLICATES_REFUSAL
+    # The mutation: without the replicate check the design refusal lets the fit through.
+    assert drift_design_refusal(replace(data, replicates=None), {"a1": 1, "a0": 0}) is None
+
+
+def test_t25_the_pseudo_learner_meets_the_refit_learner_rule(brr_data: LongitudinalData) -> None:
+    from sklearn.ensemble import RandomForestRegressor
+
+    estimator = _glm_ltmle(replicate_variance="refit")
+    estimator.pseudo_learner = RandomForestRegressor(n_estimators=5)
+    refusal = estimator._jackknife_data_refusal(brr_data, None, "refit")
+    assert refusal == jackknife_learner_refusal(
+        "the pseudo-outcome learner RandomForestRegressor", "refit"
+    )
+    # The mutation: the outcome learner alone passes the rule.
+    estimator.pseudo_learner = None
+    assert estimator._jackknife_data_refusal(brr_data, None, "refit") is None
+
+
+def test_t25_the_competing_risk_total_reads_the_replicate_records() -> None:
+    frame, design = _survival_frame(n_psu=16, per=25, seed=6, kind="BRR")
+    rng = np.random.default_rng(6)
+    frame["event"] = np.where(frame["event"] == 1, rng.integers(1, 3, len(frame)), 0)
+    data = LongitudinalData.from_time_to_event(
+        frame, weights="wt", replicates=design, causes={1: "c1", 2: "c2"}, **SURVIVAL
+    )
+    estimator = LTMLE(
+        {"a1": 1, "a0": 0},
+        reference="a0",
+        outcome_learner=GLM(family="binomial"),
+        treatment_learner=LogisticRegression(),
+        censoring_learner=LogisticRegression(),
+        competing_learner=GLM(family="binomial"),
+        n_folds=1,
+        random_state=0,
+        simultaneous=False,
+    )
+    result = _fit(estimator, data)
+    table = result.incidence_total()
+    column = next(name for name in table.columns if "std_err" in name)
+    row = table.iloc[-1]
+    names = [
+        name
+        for name in result
+        if name.startswith("cif_regimen")
+        and f"[{row['regimen']}" in name
+        and name.endswith(f"{int(result.config.horizons[-1])}]")
+    ]
+    curve = np.sum([result[name].influence_curve for name in names], axis=0)
+    expected = np.sqrt(replicate_variance(curve, design_of(result)))
+    assert row[column] == pytest.approx(expected, rel=1e-10)
+    # The mutation: the PSU cluster variance of the same curve differs.
+    from cleverly.inference.cluster import influence_covariance
+
+    clustered = np.sqrt(influence_covariance(curve.reshape(-1, 1), cluster=result.data.cluster))
+    assert _relative(float(clustered[0, 0]), expected) > MUTATION_FLOOR
+
+
+def design_of(result: Any) -> Any:
+    return result.data.replicates
+
+
+def _continuous_frame() -> tuple[pd.DataFrame, ReplicateDesign]:
+    rng = np.random.default_rng(5)
+    J, per = 9, 60
+    psu = np.repeat(np.arange(J), per)
+    n = psu.size
+    w = rng.normal(size=n) + rng.normal(size=J)[psu]
+    a1 = rng.binomial(1, expit(0.8 * w))
+    l1 = rng.binomial(1, expit(0.2 + 0.5 * a1 + 0.8 * w))
+    a2 = rng.binomial(1, expit(-0.2 + a1 + 0.9 * l1 + 0.5 * w))
+    y = rng.uniform(0, 100, n) * expit(w**2 - 1 + l1 + a2)
+    wt = rng.uniform(1, 3, n)
+    frame = pd.DataFrame({"w": w, "a1": a1, "l1": l1, "a2": a2, "y": y, "wt": wt, "psu": psu})
+    for g, column in enumerate(_jk1(psu).T):
+        frame[f"jk{g}"] = wt * column
+    return frame, ReplicateDesign(columns=tuple(f"jk{g}" for g in range(J)), type="JK1")
+
+
+def test_t27_the_centring_bound_on_a_loosely_targeted_fit() -> None:
+    """A non-vanishing witness: bounded steps and a loose tol leave real node scores."""
+    from cleverly.longitudinal.estimator import _longitudinal_centring_warning
+
+    frame, design = _continuous_frame()
+    data = LongitudinalData.from_frame(frame, replicates=design, **KW)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        result = _glm_ltmle(tol=1e-2, max_iter=200, step_bound=0.02).fit(data)
+    assert not [w for w in caught if "does not average" in str(w.message)]
+    span = float(result.scaler.range)
+    assert span > 50
+    for fit in result.repeats[0].fits.values():
+        scores = sum(float(np.sum(step.fluctuation.score)) for step in fit.steps)
+        t0 = float(np.mean(fit.influence_curve_scaled))
+        # The exact identity: the curve's mean is the sum of the node scores.
+        assert abs(t0 - scores) <= 1e-12
+        bound = sum(1e-2 * float(np.sum(step.fluctuation.score_scale)) for step in fit.steps)
+        assert abs(t0) <= bound
+        # The witness is not vanishing: the bound without the outcome range is exceeded on
+        # the reported scale, so dropping the range factor would warn on this fit.
+        assert abs(span * t0) > bound
+    assert _longitudinal_centring_warning(result) is None
+    # The mutation: a stamped curve shifted by more than its bound is caught.
+    from dataclasses import replace
+
+    name = next(name for name in result if name.startswith("ey"))
+    item = result[name]
+    shifted = replace(item, influence_curve=item.influence_curve + 10.0 * span)
+    mutated = replace(result, estimates={**result.estimates, name: shifted})
+    assert name in (_longitudinal_centring_warning(mutated) or "")

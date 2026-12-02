@@ -54,6 +54,7 @@ from ..estimators._point_summary import (
 from ..inference.cluster import fewest_clusters, positive_mass_clause
 from ..inference.cluster_jackknife import jackknife_summary_line
 from ..inference.multiplier import band_member, constant_arm_members, out_of_range
+from ..inference.replicate import replicate_reference_note, replicate_summary_line
 from .estimator import HORIZON_INFIX
 from .regimen import DynamicRegimen, Regimen, _is_mtp, _is_tilt
 from .separable import SeparablePlan, separable_words
@@ -629,6 +630,9 @@ def population_facts(data: Any) -> list[tuple[str, str]]:
         clusters = count_text(int(np.unique(data.cluster).size)) + positive_mass_clause(
             data.cluster, data.weights if data.is_weighted else None
         )
+        if getattr(data, "replicates", None) is not None:
+            # The groups the replicate columns read, not clusters any variance counts (X2).
+            clusters += ", the replicate design's PSU groups"
         facts.append((vocabulary.CLUSTERS, clusters))
     if data.is_weighted:
         report = data.weight_report()
@@ -1072,6 +1076,9 @@ def _settings(result: LongitudinalResult) -> SummarySection:
     jackknife = jackknife_summary_line(result.estimates)
     if jackknife is not None:
         lines.append(jackknife)
+    replicate = replicate_summary_line(result.estimates)
+    if replicate is not None:
+        lines.append(replicate)
     if config.variance == "policy_weighted":
         lifted = [
             name
@@ -1140,7 +1147,11 @@ def _settings(result: LongitudinalResult) -> SummarySection:
             str(getattr(result.estimator, "band_scale", "identity")),
         ):
             lines.append(NO_LOGIT_RANGE_BANDS.format(names=", ".join(outside)))
-    if t_reference and data.cluster is not None:
+    replicate_note = replicate_reference_note(dict(result.estimates)) if t_reference else None
+    if replicate_note is not None:
+        # A replicate fit's reference is its design df, which no cluster count sets (X2).
+        lines.append(replicate_note)
+    elif t_reference and data.cluster is not None:
         lines.append(
             T_REFERENCE_NOTE.format(
                 clusters=fewest_clusters(

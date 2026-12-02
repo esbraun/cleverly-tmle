@@ -67,7 +67,16 @@ from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field, fields, is_dataclass, replace
 from itertools import pairwise
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, ClassVar, Literal, NamedTuple, NoReturn, TypeAlias
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    ClassVar,
+    Final,
+    Literal,
+    NamedTuple,
+    NoReturn,
+    TypeAlias,
+)
 
 import numpy as np
 from sklearn.base import clone
@@ -222,10 +231,12 @@ from ..inference.replicate import (
     REFIT_WITHOUT_REPLICATES_REFUSAL,
     REPLICATE_VARIANCES,
     baseline_refusal,
+    centring_message,
     jackknife_beside_replicates,
     refit_estimates,
     refit_fit,
     replicate_estimates,
+    uncentred_estimates,
 )
 from ..inference.replicate import POLICY_WEIGHTED_REFUSAL as REPLICATE_POLICY_WEIGHTED_REFUSAL
 from ..inference.results import (
@@ -3355,9 +3366,11 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
                     f"cif_regimen[{_index(regimen.label, cause, horizon, True)}]"
                     for cause in self.config.causes
                 ]
-                if self.n_repeats > 1:
+                if self.n_repeats > 1 or self.data.replicates is not None:
                     # The sum in every draw, combined by the median rule: the total of the
-                    # median incidences is not a median of anything.
+                    # median incidences is not a median of anything.  A replicate design's
+                    # total reads the replicate records, or the refit stack, through the
+                    # same derived-estimate route, never the PSU cluster variance (X2).
                     combined = self._linear(
                         dict.fromkeys(names, 1.0), name="incidence_total", scale="level"
                     )
@@ -5555,6 +5568,102 @@ def _parameter_status(
 _WARNED_NAMES = 10
 
 
+#: Relative size, against the curve's largest entry, below which an exactly centred curve's
+#: mean counts as zero: a sum of n floating-point terms (X2, plan-pr2 2.8).
+_EXACT_CENTRING: Final[float] = 1e-10
+
+
+def _longitudinal_centring_warning(result: LongitudinalResult) -> str | None:
+    r"""The fit warning of a longitudinal replicate fit whose stamped curve is not the estimate's.
+
+    The replicate operator reads each curve uncentred, so its mean :math:`t_0` must be the
+    score the targeting left. On an iterated-mean targeted fit the regimen curve is
+    :math:`w(\hat Q_1-\hat\psi)+w\sum_t H_t(Z_t-\hat Q^*_t)`, whose plug-in part averages
+    to zero, so :math:`t_0=\sum_t\bar\epsilon_t`, the sum of the node scores. Under the
+    shipped relative rule a converged node has :math:`|\bar\epsilon_t|\le\mathrm{tol}\,s_t`
+    with :math:`s_t` its score scale, on the targeting scale, so the regimen bound is the
+    outcome range times :math:`\sum_t\mathrm{tol}\,s_t`. A contrast or any other estimate
+    whose curve is an exact linear combination of the regimen curves takes the bound its
+    combination implies (:func:`~cleverly.inference.replicate.uncentred_estimates`).
+
+    Left unchecked: a repeated fit, a declared stopping rule, a node that did not converge,
+    the hazard path, a fold-average plan (its curve sums per-fold Hájek-centred terms), and a
+    population-target tuned cap (its tuning term has no node threshold). A sequentially doubly
+    robust or incremental fit solves no fluctuation, and its curves are centred exactly by
+    construction, so each is checked against zero.
+
+    Parameters
+    ----------
+    result : LongitudinalResult
+        A fit with ``replicates=``.
+
+    Returns
+    -------
+    str or None
+        The message naming each estimate over its bound.
+    """
+    if result.data.replicates is None or result.n_repeats != 1:
+        return None
+    if result.fitted_method in ("sdr", "ipsi"):
+        flagged = [
+            name
+            for name, estimate in result.estimates.items()
+            if estimate.influence_curve is not None
+            and np.all(np.isfinite(estimate.influence_curve))
+            and abs(float(np.mean(estimate.influence_curve)))
+            > _EXACT_CENTRING * max(float(np.max(np.abs(estimate.influence_curve))), 1e-300)
+        ]
+        return centring_message(flagged)
+    tol = getattr(result.estimator, "tol", None)
+    if tol is None:
+        return None
+    span = float(result.scaler.range)
+    index = result.parameter_index or {}
+    gradients: dict[str, Mapping[int, float]] = {}
+    thresholds: list[float] = []
+    for fit in result.repeats[0].fits.values():
+        steps = fit.steps
+        if (
+            fit.hazard is not None
+            or fit.tuning_term is not None
+            or not steps
+            or any(
+                step.fluctuation is None
+                or step.fold_epsilon
+                or not step.fluctuation.converged
+                or step.fluctuation.stopping != "relative"
+                or step.fluctuation.score_scale is None
+                for step in steps
+            )
+        ):
+            continue
+        # The reported estimate of this regimen, horizon and cause: its curve is the
+        # regimen curve on the outcome's scale, so its mean is that curve's t0.
+        names = [
+            name
+            for name, (label, cause, horizon) in index.items()
+            if label == fit.regimen.label and cause == fit.cause and horizon == fit.horizon
+        ]
+        if len(names) != 1:
+            continue
+        bound = span * sum(
+            float(tol) * float(np.sum(np.asarray(step.fluctuation.score_scale, dtype=float)))
+            for step in steps
+            if step.fluctuation is not None and step.fluctuation.score_scale is not None
+        )
+        gradients[names[0]] = {len(thresholds): 1.0}
+        thresholds.append(bound)
+    if not gradients:
+        return None
+    curves = {
+        name: estimate.influence_curve
+        for name, estimate in result.estimates.items()
+        if estimate.influence_curve is not None
+    }
+    flagged = list(uncentred_estimates(curves, gradients, np.asarray(thresholds, dtype=float)))
+    return centring_message(flagged)
+
+
 def _warn_parameter_statuses(
     estimates: Mapping[str, ParameterEstimate], boundary_reach: str | None = None
 ) -> None:
@@ -6169,6 +6278,10 @@ class _SequentialEstimator:
             if not data.is_held_node(time)
         ]
         roles: list[tuple[str, Any]] = [("outcome", self.outcome_learner)]
+        pseudo = getattr(self, "pseudo_learner", None)
+        if pseudo is not None:
+            # Every node before the horizon fits the pseudo learner (_pseudo_learner).
+            roles.append(("pseudo-outcome", pseudo))
         if any(name not in known for name in decisions):
             roles.append(("treatment", self.treatment_learner))
         if data.censoring_names and any(name not in known for name in data.censoring_names):
@@ -7164,9 +7277,11 @@ class _SequentialEstimator:
             if not repeated
             else median_estimates(with_precedent_status([r.estimates for r in repeats]))
         )
-        _warn_parameter_statuses(estimates, repeats[0].replay_recipe.boundary_reach)
         if rw is not None and self.replicate_variance == "refit":
             estimates = self._replicate_refit(prepared, dict(estimates), draws[0], classification)
+        # After the replicate variance, so no warning reads a status the PSU groups gave the
+        # cluster rule (X2).
+        _warn_parameter_statuses(estimates, repeats[0].replay_recipe.boundary_reach)
         if self.cluster_variance == "jackknife" and prepared.cluster is not None:
             estimates = self._jackknife(prepared, dict(estimates), draws[0], classification)
         if self._estimator in _RANGE_CAUSE and parameter_index is not None:
@@ -7222,6 +7337,9 @@ class _SequentialEstimator:
             repeats=repeats,
             estimator=self._refit_template(),
         )
+        centring = _longitudinal_centring_warning(result)
+        if centring is not None:
+            _warn(centring, UserWarning, stacklevel=3)
         first = outcomes[0]
         if (
             not repeated

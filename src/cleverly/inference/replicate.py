@@ -78,6 +78,7 @@ __all__ = [
     "ReplicateVariance",
     "baseline_refusal",
     "centring_bound",
+    "centring_message",
     "estimate_df",
     "jackknife_beside_replicates",
     "refit_estimates",
@@ -562,6 +563,22 @@ def replicate_centring_warning(result: Any) -> str | None:
             for name in uncentred_estimates(curves, gradients, thresholds)
             if name not in flagged
         )
+    return centring_message(flagged)
+
+
+def centring_message(flagged: Sequence[str]) -> str | None:
+    """The fit warning naming each estimate whose curve mean exceeds its bound, or ``None``.
+
+    Parameters
+    ----------
+    flagged : Sequence of str
+        The estimates over their bound.
+
+    Returns
+    -------
+    str or None
+        The message, or ``None`` when nothing is flagged.
+    """
     if not flagged:
         return None
     names = ", ".join(repr(name) for name in flagged)
