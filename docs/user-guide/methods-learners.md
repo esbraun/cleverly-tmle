@@ -625,8 +625,10 @@ package's simulation: training stops early when held-out loss stops improving, b
 epoch count overfit the treatment predictions, and the treatment loss keeps weight 1, because the
 published 0.1 made those predictions worse without improving the outcome predictions.
 
-The network's intervals run wide because its outcome predictions carry error, which also biases
-the estimate a little, so `cleverly` offers an opt-in version that aims to predict better.
+The network's intervals run wide because its outcome predictions carry error. The same error
+biases the estimate: in the package's simulation the bias was 0.3 to 0.5 of the estimate's
+standard deviation, and the wide interval is what kept coverage near 95%. So `cleverly` offers an
+opt-in version that aims to predict better.
 `TDTransformer.full_path_ensemble()` trains each prediction on the person's whole observed path
 while they follow the regimen (`td_lambda=1.0`) and averages five networks trained from different
 seeds (`n_networks=5`).
@@ -635,8 +637,11 @@ seeds (`n_networks=5`).
 point, the network's predictions with those of the usual chain of regressions fitted by
 `outcome_learner`, which may be any learner or a `SuperLearner`. The blend weight is chosen on the
 people each fold held out, so a better chain earns more weight and a worse one less. A stacked fit
-needs at least two folds. Its results are also experimental until its simulation study registers,
-and `result.repeats[0].joint.stacks` records each time point's weight and held-out losses.
+needs at least two folds, and it fits the chain of regressions in every fold besides the network,
+so pass an explicit learner: the default library costs far more than a regression. Its results
+are also experimental until its simulation study registers, and
+`result.diagnostics.nuisance_models().stacks` records each time point's weight and held-out
+losses.
 
 For lower-level control, `module=` builds the network itself from a `JointSpec`, the shapes the
 fit needs, and the fit's random generator. `TDTransformerModule` with your own `encoder=` keeps

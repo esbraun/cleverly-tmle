@@ -613,9 +613,8 @@ class TDTransformer(BaseEstimator):
         The epoch whose weights were kept.
     members_ : tuple of TDTransformer
         The networks beyond member ``0`` when ``n_networks > 1``, each fitted; empty otherwise.
-        The attributes above (``state_``, ``training_record``, ...) are member ``0``'s, and
-        :meth:`build_module` builds member ``0`` only; :meth:`predict_heads` averages every
-        member.
+        The attributes above (``state_``, ``training_record``, ...) are member ``0``'s;
+        :meth:`predict_heads` and :meth:`build_module` average every member's logits.
     optimizer_state_ : dict
         Only with ``keep_optimizer_state=True``: the optimizer's ``state_dict`` at the kept
         epoch, as tensors (needs PyTorch).
@@ -886,7 +885,7 @@ class TDTransformer(BaseEstimator):
             # the numbers that enter the estimate are the ones a stored or pickled learner
             # gives: state outside `state_dict()` (a non-persistent buffer, a reference the
             # factory kept) does not reach them.
-            module = self.build_module()
+            module = self._member_module()
             probe_units = _probe_units(torch, tokens, masks, generator)
             causality_probe(torch, module, self, tokens, arms, probe_units, generator)
         self._module = module
@@ -1124,13 +1123,23 @@ class TDTransformer(BaseEstimator):
     def build_module(self) -> Any:
         """A new ``torch.nn.Module`` holding the fitted weights, in ``eval()`` mode.
 
-        Each call builds a new object, so changing it does not change the learner.
+        Each call builds a new object, so changing it does not change the learner.  On an
+        ensemble (``n_networks > 1``) the module holds every member and returns the mean of
+        their logits, as :meth:`predict_heads` does.
 
         Returns
         -------
         torch.nn.Module
-            The factory's module with ``state_`` loaded.
+            The factory's module with ``state_`` loaded, or the members' mean.
         """
+        members = getattr(self, "members_", ())
+        if not members:
+            return self._member_module()
+        torch = require_torch(type(self).__name__)
+        return _mean_heads(torch, [self._member_module(), *(m._member_module() for m in members)])
+
+    def _member_module(self) -> Any:
+        """This network's own module, without its ensemble members."""
         torch = require_torch(type(self).__name__)
         self._check_fitted()
         with user_random(torch, self._fit_seed, active=self.module is not None):
@@ -1147,7 +1156,7 @@ class TDTransformer(BaseEstimator):
 
     def _fitted_module(self) -> Any:
         if getattr(self, "_module", None) is None:
-            self._module = self.build_module()
+            self._module = self._member_module()
         return self._module
 
     def predict_heads(self, tokens: PanelTokens, *, regimen_pass: Any = None) -> JointHeads:
@@ -1346,8 +1355,31 @@ def lambda_targets(
             carried = bootstrap
         targets[t - 1] = carried
     # A non-follower's target is never read (the loss term is masked), but a NaN there would
-    # still poison the masked term's gradient, so the unread values are made finite.
-    return [target.nan_to_num(nan=0.0, posinf=1.0, neginf=0.0) for target in targets]
+    # still poison the masked term's gradient, so the unread values are made finite.  A
+    # follower's target is left as computed, so a defect that reaches it is not hidden.
+    return [
+        target.where(followers[:, t], target.nan_to_num(nan=0.0, posinf=1.0, neginf=0.0))
+        for t, target in enumerate(targets)
+    ]
+
+
+def _mean_heads(torch: Any, modules: list[Any]) -> Any:
+    """A module that runs every member and returns the mean of their logits."""
+
+    class MeanHeads(torch.nn.Module):  # type: ignore[misc,name-defined]
+        def __init__(self) -> None:
+            super().__init__()
+            self.members = torch.nn.ModuleList(modules)
+
+        def forward(self, batch: Any) -> JointHeads:
+            heads = [member(batch) for member in self.members]
+            return JointHeads(
+                q=torch.stack([h.q for h in heads]).mean(dim=0),
+                treatment=torch.stack([h.treatment for h in heads]).mean(dim=0),
+                censoring=torch.stack([h.censoring for h in heads]).mean(dim=0),
+            )
+
+    return MeanHeads().eval()
 
 
 def _joint_seed(random_state: Any) -> int:

@@ -23,7 +23,7 @@ report                                    what one row says
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
@@ -617,6 +617,11 @@ class LongitudinalNuisanceDiagnostics:
     networks : tuple of NetworkDiagnostics
         On a ``joint_learner=`` fit, what each outer fold's network training did in draw
         ``reported_repeat``: its epochs, kept epoch and loss curves.  Empty otherwise.
+    stacks : dict
+        On a ``joint_initial="stack"`` fit, by ``(regimen label, horizon)``, how draw
+        ``reported_repeat`` chose each node's stacked initial
+        (:class:`~cleverly.longitudinal.joint.StackRecord`): the network's weight, each
+        candidate's held-out risk and constant folds.  Empty otherwise.
     """
 
     rows: tuple[LongitudinalNuisanceRow, ...]
@@ -627,6 +632,7 @@ class LongitudinalNuisanceDiagnostics:
     repeat_spread: tuple[RepeatSpreadRow, ...] = ()
     repeat_spread_omission: str | None = None
     networks: tuple[Any, ...] = ()
+    stacks: dict[tuple[str, int], Any] = field(default_factory=dict)
 
     def summary(self, detail: Detail = "short") -> Summary:
         """Return the printed summary of the check.
@@ -1571,14 +1577,26 @@ def _longitudinal_nuisances(result: Any) -> LongitudinalNuisanceDiagnostics:
         repeat_spread=spread_rows,
         repeat_spread_omission=spread_omission,
         networks=_networks(result),
+        stacks=_stacks(result),
     )
+
+
+def _reported_joint(result: Any) -> Any:
+    """The reported draw's joint-path record, ``None`` off a joint fit."""
+    repeats = getattr(result, "repeats", ())
+    return getattr(repeats[REPORTED_DRAW - 1], "joint", None) if repeats else None
 
 
 def _networks(result: Any) -> tuple[Any, ...]:
     """The reported draw's per-fold network training records on a joint fit."""
-    repeats = getattr(result, "repeats", ())
-    joint = getattr(repeats[REPORTED_DRAW - 1], "joint", None) if repeats else None
+    joint = _reported_joint(result)
     return () if joint is None else tuple(joint.networks)
+
+
+def _stacks(result: Any) -> dict[tuple[str, int], Any]:
+    """The reported draw's stack records on a ``joint_initial="stack"`` fit."""
+    joint = _reported_joint(result)
+    return {} if joint is None else dict(joint.stacks)
 
 
 def _hazard_nuisances(

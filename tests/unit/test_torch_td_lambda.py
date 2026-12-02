@@ -154,6 +154,8 @@ def identity_gap(lam: float, follow_mask: np.ndarray, rows) -> float:
             cell = exact[:, t - 1] & (rows["L"][:, t - 1] == l)
             w = rows["weight"][cell]
             mean = float(np.sum(w * z[t - 1][cell]) / np.sum(w))
+            if not np.isfinite(mean):  # a follower's target read a masked position
+                return np.inf
             gap = max(gap, abs(mean - q[t][l]))
     return gap
 

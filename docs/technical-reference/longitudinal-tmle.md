@@ -2864,7 +2864,8 @@ without cross-fitting, and its coverage on the complex survival law falls to 0.7
 $n = 2000$ and $T = 5$, with five outer folds, two static regimens, censoring, and each regimen's
 risk and their difference at nodes 3 and 5. The default joint fit reports a standard error 8 to
 16% above the spread of its estimates on all six targets (each 99% interval lies above 1), with
-coverage 0.954 to 0.964 and bias under 0.015. Its median standard error is 2 to 10% above that
+coverage 0.954 to 0.964 and bias under 0.015, which is 0.29 to 0.50 of each target's standard
+deviation across draws. Its median standard error is 2 to 10% above that
 spread, so a right tail of large standard errors carries part of the excess. The same fit with the true treatment and censoring
 probabilities declared, on the same draws and networks, is calibrated: SE ratio 0.97 to 1.01,
 coverage 0.944 to 0.954. A smooth fitted treatment model in place of the network's heads leaves
@@ -2902,10 +2903,14 @@ $[0, 1]$ with the smallest held-out weighted cross-entropy against the common ta
 $\tilde Z_t = Y_t + (1 - Y_t)\tilde Q_{t+1}$, from the horizon backwards, ties going to the
 network. Both candidates are out of fold on every row, so the risk is a cross-validated one, and
 neither is refit to $\tilde Z_t$, which keeps each fold's initial a function of that fold's
-training rows. The selector is within a constant times $\log K / n$ of the better candidate's
-cross-validated risk at each node for a finite grid and a bounded loss (van der Vaart, Dudoit and
-van der Laan 2006; [references](../references.md#collaborative-tmle)); the end-to-end rate is not
-proved. A fold in which either
+training rows. The loss is strictly convex in $w$ when the two candidates differ on the
+followers, so its minimizer is unique. For the finite grid of $K = 101$ points and a loss bounded
+by the clip, the selected weight's risk at each node is at most $(1 + 2\delta)$ times the best
+grid point's plus $C(\delta) \log K / n$, for any $\delta > 0$ (van der Vaart, Dudoit and van der
+Laan 2006; [references](../references.md#collaborative-tmle)); the target $\tilde Z_t$ depends
+on the selection at later nodes, so the end-to-end rate is not proved.
+
+A fold in which either
 candidate is its training constant keeps that constant, and its rows leave the weight's risk.
 The stack is refused on one fold, where both candidates would be scored in sample, and the
 support key adds `("joint_initial", "stack")`. These settings read experimental until the study

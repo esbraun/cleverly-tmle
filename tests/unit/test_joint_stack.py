@@ -32,7 +32,6 @@ from tests.unit._joint_seam_support import REGIMENS, fit_kwargs, shipped_stub, s
 N = 1500
 NODES = 3
 HORIZONS = (2, 3)
-ALPHA = 0.995
 
 
 @functools.cache
@@ -64,18 +63,33 @@ def _stacked(**kwargs: Any) -> LTMLE:
     )
 
 
+#: The fit's probability bound, which the stack clips both candidates to.
+ALPHA = float(_stacked().alpha)
+
+
 @functools.cache
-def _captured() -> tuple[Any, list[dict[str, Any]]]:
-    """A stacked fit whose two candidates are the same GLM recursion, and each cell's inputs."""
+def _captured(
+    network_shift: float = 0.0, recursion_shift: float = 0.0, *, discard: bool = False
+) -> tuple[Any, list[dict[str, Any]]]:
+    """A stacked fit and each cell's inputs.
+
+    Both candidates are the same GLM recursion unless their logits are scaled before the
+    stack.  ``discard=True`` is a mutation that drops the stack's output and keeps the network.
+    """
     calls: list[dict[str, Any]] = []
     original = joint_module.stack_cell
 
     def record(data: Any, plan: Any, horizon: int, network: Any, recursion: Any, **kw: Any) -> Any:
+        if network_shift:
+            network = _scaled(network, network_shift)
+        if recursion_shift:
+            recursion = _scaled(recursion, recursion_shift)
         calls.append(
             {"data": data, "plan": plan, "horizon": horizon, "network": network, **kw}
             | {"recursion": recursion}
         )
-        return original(data, plan, horizon, network, recursion, **kw)
+        stacked, kept = original(data, plan, horizon, network, recursion, **kw)
+        return (network, kept) if discard else (stacked, kept)
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(joint_module, "fit_networks", shipped_stub(_shipped()))
@@ -94,6 +108,19 @@ def _shifted(initial: Any, shift: float) -> Any:
     for time, values in initial.initial.items():
         p = np.clip(values, 1e-6, 1 - 1e-6)
         moved[time] = 1.0 / (1.0 + np.exp(-(np.log(p) - np.log1p(-p) + shift)))
+    return dataclasses.replace(initial, initial=moved, constant_folds={})
+
+
+def _scaled(initial: Any, factor: float) -> Any:
+    """``initial`` with every node's logit multiplied by ``factor``.
+
+    A constant logit shift would not do here: the pooled fluctuation's intercept absorbs it, so
+    the estimate would not move.
+    """
+    moved = {}
+    for time, values in initial.initial.items():
+        p = np.clip(values, 1e-6, 1 - 1e-6)
+        moved[time] = 1.0 / (1.0 + np.exp(-(np.log(p) - np.log1p(-p)) * factor))
     return dataclasses.replace(initial, initial=moved, constant_folds={})
 
 
@@ -268,8 +295,33 @@ def test_a_zero_one_candidate_is_clipped_before_the_logit() -> None:
 # ------------------------------------------------------------------------------- the fit
 
 
-def test_the_targeting_solves_the_score_equation() -> None:
-    result, _ = _captured()
+#: Logit scales: a network too steep and a recursion too flat, so the stack lands inside
+#: ``(0, 1)``.
+SHIFTS = (2.5, 0.3)
+
+
+def test_two_different_candidates_move_the_weights_and_the_estimate() -> None:
+    result, calls = _captured(*SHIFTS)
+    stacks = result.repeats[0].joint.stacks
+    weights = [w for record in stacks.values() for w in record.weights.values()]
+    assert any(0.0 < w < 1.0 for w in weights)
+    for cell in calls:
+        expected, _ = _run(cell, cell["network"], cell["recursion"])
+        stitched = result.repeats[0].joint.stitched[(cell["plan"].label, cell["horizon"])]
+        for time, values in expected.initial.items():
+            np.testing.assert_array_equal(stitched.initial[time], values)
+    # Mutation: a fit that drops the stack's output and keeps the network's initials.
+    network_only, _ = _captured(*SHIFTS, discard=True)
+    gap = max(
+        abs(estimate.psi - network_only.estimates[name].psi)
+        for name, estimate in result.estimates.items()
+    )
+    assert gap > 1e-4
+
+
+@pytest.mark.parametrize("shifts", [(0.0, 0.0), SHIFTS])
+def test_the_targeting_solves_the_score_equation(shifts: tuple[float, float]) -> None:
+    result, _ = _captured(*shifts)
     for estimate in result.estimates.values():
         assert abs(float(np.mean(estimate.influence_curve))) < 1e-6
 
@@ -277,7 +329,8 @@ def test_the_targeting_solves_the_score_equation() -> None:
 def test_a_truncation_replay_retargets_the_stacked_initials(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    result, _ = _captured()
+    stacked, _ = _captured(*SHIFTS)
+    plain, _ = _captured(*SHIFTS, discard=True)
 
     def refuse(*args: Any, **kwargs: Any) -> Any:
         raise AssertionError("a truncation replay must refit neither candidate")
@@ -285,10 +338,17 @@ def test_a_truncation_replay_retargets_the_stacked_initials(
     monkeypatch.setattr(joint_module, "fit_networks", refuse)
     monkeypatch.setattr(joint_module, "untargeted_fold_recursions", refuse)
     monkeypatch.setattr(sequential_module, "untargeted_fold_recursions", refuse)
-    fitted = longitudinal_truncation_curve(result, [(0.01, 1.0)])
-    for name, estimate in result.estimates.items():
+    fitted = longitudinal_truncation_curve(stacked, [(0.01, 1.0)])
+    for name, estimate in stacked.estimates.items():
         row = fitted[fitted["estimand"] == name]
         assert float(row["psi"].iloc[0]) == pytest.approx(estimate.psi, abs=1e-12)
+    # At a bound that truncates, the replay of the stacked fit still reads its own initials.
+    moved = np.asarray(longitudinal_truncation_curve(stacked, [0.3])["psi"], dtype=float)
+    other = np.asarray(longitudinal_truncation_curve(plain, [0.3])["psi"], dtype=float)
+    assert np.max(np.abs(moved - other)) > 1e-4
+    psi = np.array([stacked.estimates[name].psi for name in stacked.estimates])
+    curve = longitudinal_truncation_curve(stacked, [0.3])
+    assert np.max(np.abs(np.asarray(curve["psi"], dtype=float) - psi)) > 1e-6, "0.3 truncates"
 
 
 def test_the_support_key_names_the_construction_and_no_setting() -> None:
@@ -327,7 +387,7 @@ def test_the_preview_counts_both_candidates(monkeypatch: pytest.MonkeyPatch) -> 
 
 
 def test_one_fold_is_refused() -> None:
-    with pytest.raises(MethodConfigurationError, match="one-fold fit has none"):
+    with pytest.raises(CapabilityError, match="one-fold fit has none"):
         LTMLE(REGIMENS, n_folds=1, joint_learner=TDTransformer(), joint_initial="stack")
 
 
@@ -361,3 +421,25 @@ def test_an_ltmle_subclass_refuses_the_stack() -> None:
 
     with pytest.raises(CapabilityError, match="accepted by `LTMLE` itself, not a subclass"):
         SurvivalCTMLE(REGIMENS, joint_learner=TDTransformer(), joint_initial="stack")
+
+
+def test_the_nuisance_diagnostics_report_the_stack() -> None:
+    result, _ = _captured(*SHIFTS)
+    stacks = result.diagnostics.nuisance_models().stacks
+    assert stacks == result.repeats[0].joint.stacks and stacks
+    assert _shipped().diagnostics.nuisance_models().stacks == {}
+
+
+def test_kept_learners_file_the_recursion_under_its_usual_roles(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(joint_module, "fit_networks", shipped_stub(_shipped()))
+    result = _stacked(keep_learners=True).fit(_frame(), **fit_kwargs(NODES))
+    keys = {(key.nuisance, key.node, key.regimen, key.horizon) for key in result.fitted_learners}
+    expected = {
+        ("outcome" if node == horizon else "pseudo_outcome", node, regimen, horizon)
+        for regimen in REGIMENS
+        for horizon in HORIZONS
+        for node in range(1, horizon + 1)
+    }
+    assert expected <= keys

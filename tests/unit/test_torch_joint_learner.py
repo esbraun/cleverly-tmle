@@ -204,6 +204,40 @@ class TestEnsemble:
         assert member._split_seed == transformer_module.resolve_seed(0)
         assert member.random_state != first.random_state
 
+    def test_every_member_trains_and_validates_on_the_same_rows(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        splits: list[tuple[np.ndarray, np.ndarray]] = []
+        original = transformer_module.validation_split
+
+        def spy(*args: Any, **kwargs: Any) -> Any:
+            out = original(*args, **kwargs)
+            splits.append(out)
+            return out
+
+        monkeypatch.setattr(transformer_module, "validation_split", spy)
+        _fit(n_networks=3)
+        assert len(splits) == 3
+        for train, validation in splits[1:]:
+            np.testing.assert_array_equal(train, splits[0][0])
+            np.testing.assert_array_equal(validation, splits[0][1])
+
+    def test_the_built_module_averages_the_members(self) -> None:
+        tokens, _, _ = _panel()
+        fitted = _fit(n_networks=2)
+        module = fitted.build_module()
+        with torch.no_grad():
+            heads = module(fitted.to_tensor(tokens))
+        expected = fitted.predict_heads(tokens)
+        for name in ("q", "treatment", "censoring"):
+            np.testing.assert_allclose(
+                getattr(heads, name).double().numpy(), getattr(expected, name), atol=1e-5
+            )
+        alone = fitted._member_module()
+        with torch.no_grad():
+            single = alone(fitted.to_tensor(tokens))
+        assert float((heads.q - single.q).abs().max()) > 1e-6
+
     def test_a_pickled_ensemble_predicts_the_same_heads(self) -> None:
         tokens, _, arms = _panel()
         fitted = _fit(n_networks=2)

@@ -746,7 +746,8 @@ def stack_cell(
         if rows.any():
             z, w_rows = target[rows], weights_all[rows]
             # Descending, with an improvement beyond rounding required, so a tie keeps the
-            # network.  ``s + w (n - s)`` is exact when the candidates agree.
+            # network.  ``s + w (n - s)`` is exact when the candidates agree; at ``w = 1`` it can
+            # differ from the network's clipped logit in the last place.
             gap = n_logit[rows] - s_logit[rows]
             for weight in STACK_GRID[::-1]:
                 risk = _risk(z, _expit(s_logit[rows] + weight * gap), w_rows)
@@ -755,6 +756,9 @@ def stack_cell(
             record["network"][time] = _risk(z, _expit(n_logit[rows]), w_rows)
             record["recursion"][time] = _risk(z, _expit(s_logit[rows]), w_rows)
             record["stacked"][time] = best_risk
+        else:
+            for name in ("network", "recursion", "stacked"):
+                record[name][time] = float("nan")
         record["weights"][time] = best_weight
         values = np.where(at_risk, _expit(s_logit + best_weight * (n_logit - s_logit)), _FILLER)
         for fold in union:
@@ -890,7 +894,8 @@ def joint_learner_refusal(estimator: str, *, subclass: bool = False) -> Capabili
         message = (
             "`joint_learner` replaces the untargeted iterated-mean recursion of `LTMLE` and "
             f"nothing else. {estimator} fits its own sequence of regressions or models, which "
-            "the joint learner's heads do not fit."
+            "the joint learner's heads do not fit, and so it takes neither `joint_learner` nor "
+            "`joint_initial`."
         )
     return CapabilityError.from_refusal(
         Refusal(

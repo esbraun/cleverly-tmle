@@ -1470,7 +1470,9 @@ def _validate_joint_learner(
         hook.
     MethodConfigurationError
         For ``outcome_learner`` or ``pseudo_learner`` beside it under ``"network"``, or
-        ``joint_initial="stack"`` without a joint learner or on one fold.
+        ``joint_initial="stack"`` without a joint learner.
+    CapabilityError
+        For ``joint_initial="stack"`` on one fold.
     ValueError
         For hooks that cannot be combined.
     """
@@ -1499,11 +1501,13 @@ def _validate_joint_learner(
             reason=RefusalReason.INVALID_DECLARATION,
         )
     if joint_initial == "stack" and int(n_folds) < 2:
-        raise MethodConfigurationError(
-            '`joint_initial="stack"` chooses between candidates on their out-of-fold '
-            "predictions, and a one-fold fit has none: both candidates would be scored in "
-            'sample. Use n_folds >= 2, or joint_initial="network".',
-            reason=RefusalReason.INVALID_DECLARATION,
+        raise CapabilityError.from_refusal(
+            Refusal(
+                RefusalReason.INVALID_DECLARATION,
+                '`joint_initial="stack"` chooses between candidates on their out-of-fold '
+                "predictions, and a one-fold fit has none: both candidates would be scored in "
+                'sample. Use n_folds >= 2, or joint_initial="network".',
+            )
         )
     check_joint_hooks(joint_learner)
 
