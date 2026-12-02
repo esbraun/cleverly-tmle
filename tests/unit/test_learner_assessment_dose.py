@@ -137,6 +137,28 @@ def dose_fit(
         return TMLE(**settings).fit(data, dose_atoms=dose_atoms).single()
 
 
+def intermediate_dose_fit(*, cross_fit: bool = True, ratio: Any = "density") -> Any:
+    """A ``Shift(0.5)`` fit on a dose with a binary intermediate ``Z``: a result per level."""
+    frame = d1_frame(300, 61)
+    r = np.random.default_rng(62)
+    frame["Z"] = (r.random(len(frame)) < expit(0.5 * frame["A"] + 0.3 * frame["W1"])).astype(float)
+    frame["Y"] = frame["Y"] + frame["Z"]
+    settings: dict[str, Any] = {
+        "outcome_learner": LinearRegression(),
+        "treatment_learner": LogisticRegression(max_iter=2000),
+        "intermediate_learner": LogisticRegression(max_iter=2000),
+        "ratio": ratio,
+        "cross_fit": cross_fit,
+        "n_folds": 3,
+        "random_state": 2,
+        "q_bounds": (-60.0, 60.0),
+        "policies": [Shift(0.5, cap=None)],
+    }
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return TMLE(**settings).fit(dose_data(frame, intermediate="Z"))
+
+
 def kind(name: str) -> Any:
     from tests.unit._capability_sweep_support import KINDS
 
@@ -205,6 +227,17 @@ def test_t1_the_dose_refusal_is_lifted(name: str) -> None:
     assert assessment["calibration"].status == "ran"
     row = fit.diagnostics.capability("learners")
     assert row.available, row
+
+
+def test_t1_every_check_reads_a_dose_with_an_intermediate(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(la, "DRIFT_START_DRAWS", 2)
+    monkeypatch.setattr(la, "DRIFT_MAX_DRAWS", 2)
+    fit = intermediate_dose_fit()[1.0]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        assessment = fit.diagnostics.learners(checks=None)
+    for name in ("calibration", "density", "ratio_balance", "drift"):
+        assert assessment[name].status == "ran", (name, assessment[name].reason)
 
 
 @pytest.mark.parametrize("name", ["shift", "vector_policy"])
@@ -419,6 +452,52 @@ def test_t2_mutation_without_forwarding_the_declarations_differ(
     refitted = _share_one_refit(result)
     alias = next(iter(result.estimates))
     assert abs(float(refitted[alias].psi) - float(result[alias].psi)) > 1e-8
+
+
+@pytest.mark.parametrize("cross_fit", [True, False])
+@pytest.mark.parametrize("level", [0.0, 1.0])
+def test_t2_a_share_one_refit_reproduces_a_dose_fit_at_each_intermediate_level(
+    cross_fit: bool, level: float
+) -> None:
+    result = intermediate_dose_fit(cross_fit=cross_fit)[level]
+    _same_estimates(result, _share_one_refit(result))
+
+
+def _recorded_routes(result: Any, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The route of every refit the learner checks and the ladder make of ``result``."""
+    routes: list[str] = []
+    original = TMLE.refit
+
+    def recording(self: Any, *args: Any, **kwargs: Any) -> Any:
+        refitted = original(self, *args, **kwargs)
+        routes.append(refitted.config.ratio_route.route)
+        return refitted
+
+    monkeypatch.setattr(TMLE, "refit", recording)
+    monkeypatch.setattr(la, "DRIFT_START_DRAWS", 2)
+    monkeypatch.setattr(la, "DRIFT_MAX_DRAWS", 2)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        learner_assessment(result, checks=("overfit_gap", "drift", "swaps"))
+        refute(
+            result,
+            estimand=next(iter(result.estimates)),
+            tests=("subset",),
+            subset_fraction=(0.7,),
+            n_replicates=3,
+        )
+    monkeypatch.undo()
+    return routes
+
+
+@pytest.mark.parametrize("level", [0.0, 1.0])
+def test_t2_every_refit_of_a_dose_with_an_intermediate_keeps_the_route(
+    level: float, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    result = intermediate_dose_fit(ratio=None)[level]
+    assert result.config.ratio_route.route == "classifier"
+    routes = _recorded_routes(result, monkeypatch)
+    assert routes and set(routes) == {"classifier"}
 
 
 def test_t2_every_refit_keeps_the_fits_route(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -675,18 +754,24 @@ def test_t4_atom_and_hazard_fits_keep_the_same_units(monkeypatch: pytest.MonkeyP
     seen = _recorded_units(monkeypatch)
     _mixed_fit(_TrainingShare(LogisticRegression(max_iter=2000), share=0.5, seed=21))
     keys = _keys(21, 300)
-    assert len(seen) == 4  # an atom fit and a hazard fit per fold
+    # The share fits run fold-major by target: the atom fit of each fold, then the hazard fit of
+    # each fold, so fold k's atom fit is seen[k] and its hazard fit seen[k + 2].
+    assert len(seen) == 4
     for units, kept in seen:
         assert kept == {u for u in units if keys[u] < 0.5}
-    # Mutation: the "ceil(share m) smallest keys" rule keeps different units in the atom fit
-    # (which sees every unit of its fold) and the hazard fit (the units off the atom).
-    atom_units, hazard_units = seen[0][0], seen[1][0]
 
     def smallest(units: set[int]) -> set[int]:
         ordered = sorted(units, key=lambda u: keys[u])
         return set(ordered[: math.ceil(0.5 * len(ordered))])
 
-    assert smallest(atom_units) & hazard_units != smallest(hazard_units)
+    for fold in range(2):
+        atom_units, hazard_units = seen[fold][0], seen[fold + 2][0]
+        # The hazard fit sees the fold's units off the atom, a strict subset of the atom fit's.
+        assert hazard_units < atom_units
+        atom_kept, hazard_kept = seen[fold][1], seen[fold + 2][1]
+        assert atom_kept & hazard_units == hazard_kept
+        # Mutation: the "ceil(share m) smallest keys" rule keeps different units in the two.
+        assert smallest(atom_units) & hazard_units != smallest(hazard_units)
 
 
 def test_t4_a_screened_pipeline_receives_units_at_its_final_step() -> None:
@@ -756,11 +841,11 @@ def test_t4_an_atom_fit_with_no_kept_atom_unit_is_padded(monkeypatch: pytest.Mon
         n=200,
         atom_rows=3,
     )
-    # Each atom fit (the first fit of a fold) pads the smallest-key atom unit it sees.
-    atom_fits = [entry for entry in padded[::2] if entry[0] & set(atom_units.tolist())]
-    assert atom_fits
-    for seen, units in atom_fits:
+    # The atom fits run first, one per fold; each pads the smallest-key atom unit it sees.
+    assert len(padded) == 4
+    for seen, units in padded[:2]:
         held = [u for u in atom_units.tolist() if u in seen]
+        assert held, "each fold's atom fit sees an atom unit"
         assert units == (min(held, key=lambda u: keys[u]),)
     # An empty kept set keeps the smallest-key unit.
     few = np.array([0, 0, 1, 1, 2])
@@ -860,49 +945,86 @@ def _intercept(x: np.ndarray) -> np.ndarray:
     return np.ones((len(x), 1))
 
 
+def _pairwise_covariates(x: np.ndarray, covariates: int = 4) -> np.ndarray:
+    """The pooled hazard design ``[W, bins]`` with the pairwise ``W`` terms appended."""
+    x = np.asarray(x, dtype=float)
+    pairs = [x[:, i] * x[:, j] for i in range(covariates) for j in range(i + 1, covariates)]
+    return np.column_stack([x, *pairs])
+
+
 def _pairwise_hazard() -> Any:
-    from sklearn.preprocessing import PolynomialFeatures, StandardScaler
+    """Q-drop's hazard learner: a logistic hazard with pairwise terms in the four ``W_g``."""
+    from sklearn.preprocessing import FunctionTransformer, StandardScaler
 
     return Pipeline(
         [
-            ("pairs", PolynomialFeatures(2, include_bias=False)),
+            ("pairs", FunctionTransformer(_pairwise_covariates)),
             ("scale", StandardScaler()),
-            ("logit", LogisticRegression(max_iter=3000)),
+            ("logit", LogisticRegression(C=100.0, max_iter=5000)),
         ]
     )
 
 
-def test_t6c_the_coverage_test_sees_a_density_fitted_on_a_reduction() -> None:
-    def restricted(x: np.ndarray) -> np.ndarray:
-        # The regression on the declared W_g alone (W2 is column 1), the mutation. A user basis
-        # is a fixed map, read at the rows and at the local points alike.
-        kept = np.delete(np.asarray(x, dtype=float), 1, axis=1)
-        return np.column_stack([np.ones(len(kept)), kept])
+def _reduced_pit(n: int, seed: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """D1's dose, its regressor set, and the exact PIT of the law given ``W_g`` (no ``W2``).
 
+    ``A | W ~ N(mu, 1)`` with ``-0.5 W2`` in ``mu``, and ``W2`` is standard normal and
+    independent of ``W_g``, so ``A | W_g ~ N(mu_g, 1.25)``: the density a learner on ``W_g``
+    converges to, with no learning error.
+    """
+    r = np.random.default_rng(seed)
+    w = r.standard_normal((n, 4))
+    b = r.integers(0, 2, n).astype(float)
+    mu_g = 0.6 * w[:, 0] + 0.4 * b + 0.5 * w[:, 2] * b
+    a = mu_g - 0.5 * w[:, 1] + r.standard_normal(n)
+    u = stats.norm.cdf((a - mu_g) / math.sqrt(1.25))
+    return u, np.column_stack([w, b]), a
+
+
+def _within_99(count: int, seeds: int, level: float = 0.05) -> bool:
+    low, high = stats.binom.ppf([0.005, 0.995], seeds, level)
+    return bool(low <= count <= high)
+
+
+def test_t6c_the_coverage_test_sees_the_exact_law_given_a_reduction() -> None:
+    """Theorem 1 with no learning error: the PIT of ``A | W_g`` against ``B(W)`` and ``B(W_g)``.
+
+    The PIT is uniform given ``W_g`` and not given ``W``, so the full default basis rejects and
+    the default basis on ``W_g`` alone, the study's C2, and the intercept basis, C1, hold the
+    exact 5% level.
+    """
+    indicator = [False, False, False, False, True]
+    kept = [0, 2, 3, 4]
     full = narrow = intercept = 0
-    seeds = 60
+    seeds = 80
+    for seed in range(seeds):
+        u, x, _ = _reduced_pit(1000, 500 + seed)
+        reduced = dc.coverage_basis(x[:, kept], [indicator[j] for j in kept])
+
+        def on_w_g(rows: np.ndarray, basis: Any = reduced) -> np.ndarray:
+            return np.asarray(basis.transform(np.asarray(rows, dtype=float)[:, kept]))
+
+        rng = np.random.default_rng(seed)
+        full += dc.coverage_test(u, x, indicator, rng).rejected
+        narrow += dc.coverage_test(u, x, indicator, rng, basis=on_w_g).rejected
+        intercept += dc.coverage_test(u, x, indicator, rng, basis=_intercept).rejected
+    assert full >= 0.9 * seeds, full
+    assert _within_99(narrow, seeds), narrow
+    assert _within_99(intercept, seeds), intercept
+
+
+def test_t6c_a_learned_density_on_a_reduction_is_flagged() -> None:
+    """Q-drop's hazard learner on ``W_g``: the full basis flags it (the learned case)."""
+    full = 0
+    seeds = 40
     for seed in range(seeds):
         frame = d1_frame(1000, 500 + seed)
         data = dose_data(frame, treatment_covariates=["W1", "W3", "W4", "B1"])
-        # Q-ok's hazard learner, pairwise terms on [W, bins], so the density is close to the
-        # law given the reduction and only the dropped W2 is missing.
         fit = dose_fit(
             frame, data=data, n_folds=5, random_state=seed, treatment_learner=_pairwise_hazard()
         )
         full += bool(learner_assessment(fit, checks=("density",))["density"].flagged)
-        narrow += bool(
-            learner_assessment(fit, checks=("density",), coverage_basis=restricted)[
-                "density"
-            ].flagged
-        )
-        intercept += bool(
-            learner_assessment(fit, checks=("density",), coverage_basis=_intercept)[
-                "density"
-            ].flagged
-        )
     assert full >= 0.9 * seeds, full
-    assert narrow <= _upper_99(seeds), narrow
-    assert intercept <= _upper_99(seeds), intercept
 
 
 def _uniform_mixed(n: int, seed: int) -> tuple[Any, np.ndarray]:
@@ -1304,6 +1426,7 @@ def _movement(result: Any, share: float) -> dict[str, float]:
         ("dose", ("log density", "log ratio[+0.5]")),
         ("missing treatment", ("treatment_observation",)),
         ("intermediate", ("intermediate",)),
+        ("dose with an intermediate", ("intermediate", "log density")),
     ],
 )
 def test_t8_drift_movement_is_zero_at_share_one_and_moves_below(
@@ -1313,6 +1436,7 @@ def test_t8_drift_movement_is_zero_at_share_one_and_moves_below(
         "dose": lambda: dose_fit(d1_frame(300, 43)),
         "missing treatment": lambda: kind("missing_treatment"),
         "intermediate": lambda: kind("cde"),
+        "dose with an intermediate": lambda: intermediate_dose_fit()[1.0],
     }[which]()
     full, half = _movement(fit, 1.0), _movement(fit, 0.5)
     for name in names:
