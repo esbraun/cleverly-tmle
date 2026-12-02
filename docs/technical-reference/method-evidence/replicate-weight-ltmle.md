@@ -90,7 +90,9 @@ the constants are read, not a sampling property. The package's replicate-weight 
 constants themselves.
 
 A refit can fail on a replicate. A BRR half-sample can separate a node's logistic regression, and
-the fit then withholds that draw's interval. Such a draw counts as a miss in G1. The (R) BRR arm
+the fit then withholds that draw's interval. Such a draw counts as a miss in G1.
+
+The (R) BRR arm
 withheld 95 of 5,600 draws, inside the allowance of 106 that S1's rule gives at its 1.5% rate.
 `RED_READING` names the 1.25% share the review stream measured, but the allowance the study
 computes is S1's. The observed share, 1.70%, is above both rates, so (R) BRR fails on this law

@@ -76,6 +76,7 @@ from typing import (
     NamedTuple,
     NoReturn,
     TypeAlias,
+    cast,
 )
 
 import numpy as np
@@ -6463,7 +6464,9 @@ class _SequentialEstimator:
             estimates,
             refits,
             rw,
-            support_of=lambda status, df: _support_of(classification, status, df),
+            support_of=lambda status, df: _support_of(
+                classification, cast(InferenceStatus, status), df
+            ),
             floor=None,
         )
         failed = sorted(
@@ -7375,7 +7378,9 @@ class _SequentialEstimator:
                 return replicate_estimates(
                     items,
                     rw,
-                    support_of=lambda status, df: _support_of(classification, status, df),
+                    support_of=lambda status, df: _support_of(
+                        classification, cast(InferenceStatus, status), df
+                    ),
                 )
 
             repeats = tuple(
