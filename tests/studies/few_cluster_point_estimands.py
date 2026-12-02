@@ -909,6 +909,43 @@ def run_shard(
     return [key_label(k) for k in chosen]
 
 
+def combine(output: Any) -> dict[str, pd.DataFrame]:
+    """The record of a finished run: every key's outputs under ``output`` concatenated
+    (plan 5.7, the combine step). Refuses a run with an unfinished key or a declared cell
+    missing or repeated."""
+    from pathlib import Path
+
+    root = Path(output)
+    expected = {key_label(k) for k in keys()}
+    found = {path.parent.name for path in root.glob("*/done")}
+    if found != expected:
+        missing, extra = sorted(expected - found), sorted(found - expected)
+        raise RuntimeError(f"unfinished keys {missing[:5]} ({len(missing)}); unknown {extra[:5]}")
+    parts: dict[str, list[pd.DataFrame]] = {}
+    for label in sorted(found):
+        here = root / label
+        for name in ("properties.csv", "property-failure-accounting.csv", "property-failures.csv"):
+            if (here / name).exists():
+                parts.setdefault(name, []).append(
+                    pd.read_csv(here / name, keep_default_na=False, na_values=[""])
+                )
+        for name in ("property-moments.parquet", "pilot-draws.parquet", "key.csv"):
+            if (here / name).exists():
+                reader = pd.read_csv if name.endswith(".csv") else pd.read_parquet
+                parts.setdefault(name, []).append(reader(here / name))
+    out = {name: pd.concat(frames, ignore_index=True) for name, frames in parts.items()}
+    summary = out["properties.csv"]
+    cells = summary.loc[summary["property"] == FAMILY, "cell"]
+    declared = set(published_cells())
+    if cells.duplicated().any() or set(cells) != declared:
+        raise RuntimeError(
+            f"summary cells: {int(cells.duplicated().sum())} repeated, "
+            f"{len(declared - set(cells))} missing, {len(set(cells) - declared)} undeclared"
+        )
+    out["properties.csv"] = summary.sort_values(["property", "cell"], ignore_index=True)
+    return out
+
+
 #: The columns of a key's lost-fit table.
 LOST_COLUMNS: Final[tuple[str, ...]] = ("fit", "option", "law", "clusters", "replicate", "error")
 
