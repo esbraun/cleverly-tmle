@@ -330,6 +330,7 @@ ONCE: frozenset[str] = frozenset(
         "x59_parity_records",
         "x59_reference_only",
         "x59_smoke",
+        "x94_sc_reading",
         "zepid_runner_failures",
     }
 )
