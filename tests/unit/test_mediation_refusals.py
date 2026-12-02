@@ -260,15 +260,20 @@ def test_a_cross_fitted_binary_incremental_fit_reads_supported() -> None:
     support = mediation.mediation_support(outcome="binary", cross_fitted=True, **keywords)
     assert support.label == "supported"
     assert support.evidence == ("mediation-incremental",)
+    assert "Theorem 4.1 of Hejazi et al. (2023), including its condition C4" in support.reason
+    assert "Díaz" not in support.reason
+    static = mediation.mediation_support(
+        functional="interventional", outcome="binary", cross_fitted=True, arms=2
+    )
+    assert "Theorem 3 of Díaz et al. (2021)" in static.reason
     continuous = mediation.mediation_support(outcome="continuous", cross_fitted=True, **keywords)
     assert continuous.label == "experimental"
     assert "No registered study measures incremental mediation effects of a continuous" in (
         continuous.reason
     )
-    assert (
-        mediation.mediation_support(outcome="binary", cross_fitted=False, **keywords).label
-        == "experimental"
-    )
+    in_sample = mediation.mediation_support(outcome="binary", cross_fitted=False, **keywords)
+    assert in_sample.label == "experimental"
+    assert "Theorem 4.1 of Hejazi et al. (2023) needs cross-fitting" in in_sample.reason
     ratio = mediation.mediation_support(
         outcome="binary", cross_fitted=True, scale="ratio", **keywords
     )

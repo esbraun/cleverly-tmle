@@ -653,11 +653,12 @@ from the committed results and checked at the precision printed.
 | --- | --- |
 | every nuisance correctly specified, with $h$ and $r$ on the true logit and every pseudo-regression on its true features | the interval is validated with correctly specified nuisances and holds under the rate conditions of Hejazi et al. (2023). The study does not measure the default Super Learner or any adaptive learner, and nothing in the library checks the pseudo-regressions or the rate condition |
 | the S direct and indirect effects read SE ratios of 0.964 to 0.986 at n = 2,000, inside the band | the interval can be a few percent short at this size on a law like S. The rows at n = 8,000 read 0.987 to 0.996 |
+| two odds multipliers, 0.5 and 2, at n = 2,000, with readings at 8,000 | the label reads `supported` at any $\delta$ and any $n$. A $\delta$ far from 1 and a smaller $n$ are not measured, and at n = 500 the pilot's truth cell read direct and indirect SE ratios of 0.90 to 0.94, so the SE was about 6 to 10% short |
 | perturbed oracles and dropped-covariate GLMs at fixed limits | the robustness cells test declared nuisance limits, not the detection of a realistic misspecification |
 | $g$ alone, $g + h$, $g + r$, $g + q$, $g + b$ and $r + b$ fail in theory with no visible failure at n = 2,000 | these rest on the exact-law pins. A fit with such a nuisance or pair wrong can be biased |
 | a robustness cell gates bias only | with a nuisance wrong the reported SE is not claimed |
 | a slowly learned $g$ | [the slow-g study](incremental-mediation-effects-slow-g.md) reports coverage along one declared direction and claims no rate condition |
-| a binary treatment, a binary $Z$, two mediators, a binary outcome, cross-fitted on ten folds, no weights, clusters or missing outcomes | in-sample fits, three-level treatments and a continuous outcome read experimental. Incremental effects are reported on the difference scale only. A $Z$ with more than two values is refused |
+| a binary treatment, a binary $Z$, two mediators, a binary outcome, cross-fitted on ten folds, no weights, clusters or missing outcomes | in-sample fits and a continuous outcome read experimental. A treatment with more than two levels, the ratio scale and a $Z$ with more than two values are refused |
 | the `medshift` comparison is pending | no paired row checks the estimates against an external implementation yet |
 
 ## Reproduction

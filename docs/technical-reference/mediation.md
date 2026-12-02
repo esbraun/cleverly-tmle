@@ -344,7 +344,8 @@ user's learners.
 
 The user picks the six learners: `treatment_learner` ($g$), `intermediate_learner` ($q$),
 `outcome_learner` ($b$), `mediated_treatment_learner` ($h$), `mediated_intermediate_learner`
-($r$), and `pseudo_learner`, which fits $u$ and $v$ on a real-valued target. Validating them is the
+($r$), and `pseudo_learner`, which fits $u$ and $v$ and, for the incremental effects, $\bar u$,
+$\Delta v$, $\Delta s$ and $q_2$, each on a real-valued target. Validating them is the
 user's job; tools that check every model of a mediation fit are planned and not built. The
 support label reads no learner. A fit reads `supported` when it is cross-fitted, has two treatment
 levels, and its functional and outcome type are among those `MEDIATION_MEASURED` lists, on a scale
@@ -360,7 +361,9 @@ levels, and its functional and outcome type are among those `MEDIATION_MEASURED`
 The natural effects on the ratio scale read `experimental`, with a reason that names the missing
 ratio row; the blocks of that fit are measured and read `supported`. The registered study
 validates the interval with correctly specified nuisances, so the label claims an interval that
-holds under the rate conditions above, which a user checks for their own learners. Any other
+holds under the rate conditions of [Rate conditions](#rate-conditions) for the static effects and
+of [Robustness and rate conditions](#robustness-and-rate-conditions) for the incremental effects,
+which a user checks for their own learners. Any other
 configuration reads `experimental` with each reason.
 
 ## Differences from `medoutcon` and `medshift`

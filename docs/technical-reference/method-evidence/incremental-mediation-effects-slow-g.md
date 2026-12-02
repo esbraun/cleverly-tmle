@@ -18,7 +18,7 @@ mediation support.
 ## What was compared
 
 `slow_g_coverage` reads one row per rung and effect, 2,000 draws at each size, with every rung at
-one size fitted on the same draw. Each $r = 1/3$ row is gated on its coverage: the lower end of
+one size fitted on the same draw. Each $r = 1/3$ row carries a verdict on its coverage: the lower end of
 its 99% Clopper-Pearson interval must reach 0.90. The $r = 1/5$ rows are readings, because at
 n of at most 8,000 their bias stays far below detection and the ladder cannot tell the two rates
 apart. Every row also publishes its bias, against the large-n limit of its rung in
@@ -85,10 +85,10 @@ read.
 | `slow_g_coverage` | `S_te_x2__gt0.840_n500` | positive | incremental total effect of the treatment odds multiplied by 2, theta(1,2) minus theta(1,0) on law S at n = 500, with the treatment model at expit(logit g - 0.840 2 W1 W2), the n^(-1/3) rung | lower end of the 99% coverage interval at or above 0.90 | coverage 0.9381 to 0.9633, SE ratio 1.0098, bias 0.000155 to 0.000998 | pass |
 <!-- /generated -->
 
-All 18 gated rows pass. The n = 500 rung reads the lowest coverage, 0.924 to 0.952, with SE
-ratios down to 0.89 on the indirect effect at $\delta = 2$. That is the finite-sample shortfall
-of the truth cell at that size, which the pilot read at SE ratios of 0.90 to 0.94, not a
-learner-rate effect. At n = 8,000 the $r = 1/3$ rows cover 0.940 to 0.951. Eight draws at
+All 18 rows with a verdict pass. The n = 500 rung reads the lowest coverage, 0.924 to 0.952, with SE
+ratios down to 0.89 on the indirect effect at $\delta = 2$. As declared before the run, from the
+pilot's truth cell on the same draws, that is the finite-sample shortfall of the truth cell at
+that size, which the pilot read at SE ratios of 0.90 to 0.94, not a learner-rate effect. At n = 8,000 the $r = 1/3$ rows cover 0.940 to 0.951. Eight draws at
 n = 500 and one at n = 2,000 have no fit: the targeting loop reached its pass cap or a fitted
 probability reached 0 or 1. Each is a recorded fitting failure, within the declared bound of 1%,
 and `property-failure-accounting.csv` records how each gated row's verdict holds with the lost

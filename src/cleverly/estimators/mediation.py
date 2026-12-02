@@ -203,9 +203,11 @@ def mediation_support(
     The label does not read the learners: a cross-fitted fit of a measured configuration reads
     ``supported`` whatever learners fill its slots, the default Super Learner included.  The
     claim is conditional on them.  The study validates the interval with correctly specified
-    nuisances, and the interval holds under the rate conditions of Theorem 3 of Díaz et al.
-    (2021), which you check for your own learners.  The library does not check the
-    pseudo-regressions or those conditions.
+    nuisances, and the interval holds under rate conditions you check for your own learners:
+    those of Theorem 3 of Díaz et al. (2021) for the static functionals, and for
+    ``"incremental"`` those of Theorem 4.1 of Hejazi et al. (2023), including its condition C4
+    on the error of the treatment model integrated against the pseudo-regressions.  The library
+    does not check the pseudo-regressions or those conditions.
 
     Parameters
     ----------
@@ -233,6 +235,11 @@ def mediation_support(
     ... ).label
     'supported'
     """
+    theorem = (
+        "Theorem 4.1 of Hejazi et al. (2023)"
+        if functional == "incremental"
+        else "Theorem 3 of Díaz et al. (2021)"
+    )
     reasons: list[str] = []
     if (functional, outcome) not in MEDIATION_MEASURED:
         reasons.append(
@@ -245,7 +252,7 @@ def mediation_support(
             f"scale: no {functional}-effect law has a {scale} calibration row."
         )
     if not cross_fitted:
-        reasons.append("The fit is in-sample; Theorem 3 of Díaz et al. (2021) needs cross-fitting.")
+        reasons.append(f"The fit is in-sample; {theorem} needs cross-fitting.")
     if arms > 2:
         reasons.append(f"The treatment has {arms} levels, and only two-level effects are planned.")
     if reasons:
@@ -254,8 +261,14 @@ def mediation_support(
     return Support(
         "supported",
         f"The registered {study} study measures this configuration with correctly specified "
-        "nuisances. The interval holds under the rate conditions of Theorem 3 of Díaz et al. "
-        "(2021), which the fit's own learners must meet.",
+        "nuisances. The interval holds under the rate conditions of "
+        + (
+            "Theorem 4.1 of Hejazi et al. (2023), including its condition C4 on the error of "
+            "the treatment model integrated against the pseudo-regressions"
+            if functional == "incremental"
+            else theorem
+        )
+        + ", which the fit's own learners must meet.",
         (study,),
     )
 
@@ -1202,9 +1215,13 @@ class MediationTMLE:
             estimates = self._static_estimates(data, targeting, support, effect_support, low, width)
         notes: list[str] = []
         if not self.cross_fit:
+            theorem = (
+                "Theorem 4.1 of Hejazi et al. (2023)"
+                if isinstance(targeting, IncrementalTargeting)
+                else "Theorem 3 of Díaz et al. (2021)"
+            )
             notes.append(
-                "experimental: an in-sample fit; Theorem 3 of Díaz et al. (2021) needs "
-                "cross-fitting or a Donsker class"
+                f"experimental: an in-sample fit; {theorem} needs cross-fitting or a Donsker class"
             )
         provenance = record(data, folds, random_state=self.random_state, run_id=self.run_id)
         confounder = () if data.confounder is None else (data.confounder,)

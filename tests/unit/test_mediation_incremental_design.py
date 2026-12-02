@@ -907,7 +907,9 @@ def test_the_seeds_are_fresh_and_the_streams_distinct() -> None:
     from tests.studies import mediation_incremental_slow_g as slow
     from tests.studies.evidence.registry import registered
 
-    used = {r.seed for r in registered()} | {r.resampling_seed for r in registered()}
+    others = [r for r in registered() if r.slug not in {incremental.SLUG, slow.SLUG}]
+    assert len(others) == len(registered()) - 2
+    used = {r.seed for r in others} | {r.resampling_seed for r in others}
     mine = {incremental.SEED, incremental.RESAMPLING_SEED, slow.SEED, slow.RESAMPLING_SEED}
     assert len(mine) == 4 and not mine & used
     assert len(set(incremental.STREAMS.values())) == len(incremental.STREAMS)

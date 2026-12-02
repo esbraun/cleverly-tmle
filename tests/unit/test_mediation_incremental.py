@@ -343,6 +343,21 @@ def test_the_summary_support_and_saved_result_read_the_incremental_fit(tmp_path:
     assert loaded.interventions == INTERVENTIONS
 
 
+def test_a_cross_fitted_binary_fit_carries_the_supported_label() -> None:
+    """The fit wires the measured configuration's label onto every block and effect."""
+    result = MediationTMLE(
+        functional="incremental",
+        interventions=INTERVENTIONS,
+        n_folds=2,
+        g_bounds=1e-6,
+        random_state=0,
+        **oracle_learners(""),
+    ).fit(_data("with_z"))
+    assert {e.support.label for e in result.estimates.values()} == {"supported"}
+    assert {e.support.evidence for e in result.estimates.values()} == {("mediation-incremental",)}
+    assert "Theorem 4.1 of Hejazi et al. (2023)" in result["de_ipsi[odds x2]"].support.reason
+
+
 def _retarget(name: str, wrong: str, mutation: str, submodel: str = "weighted") -> np.ndarray:
     """Each block's mean influence curve, ``P_n D``, of the fit re-targeted under ``mutation``.
 

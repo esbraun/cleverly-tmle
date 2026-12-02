@@ -25,7 +25,9 @@ The estimate rests on six prediction models, and you choose all of them:
 
 Checking those models is your job. The interval is right when each model is close enough to the
 truth, as the [rate conditions](../technical-reference/mediation.md#rate-conditions) of Theorem 3
-of Díaz et al. (2021) state, and the package cannot check that for you. `result.validate()`
+of Díaz et al. (2021) state, or for the incremental effects the
+[conditions](../technical-reference/mediation.md#robustness-and-rate-conditions) of Theorem 4.1 of
+Hejazi et al. (2023). The package cannot check that for you. `result.validate()`
 checks the out-of-fold fits of the first five models, but not the `pseudo_learner` regressions or
 the closeness condition. Validate every model as you would any
 prediction model, on held-out data; a tool that checks all six for you is planned.
@@ -160,7 +162,9 @@ interval covered 73% to 81% of the time (as little as 68% with a second model al
 
 The [incremental study](../technical-reference/method-evidence/incremental-mediation-effects.md)
 found the interval of the incremental effects calibrated on both of its laws, at odds multipliers
-of 0.5 and 2. On the law with the confounder, the reported standard error of the direct and indirect
+of 0.5 and 2 with 2,000 rows. The label reads `supported` for any multiplier and any number of
+rows, but a multiplier far from 1 and fewer rows were not checked: at 500 rows a pilot found the
+standard error of the direct and indirect effects 6% to 10% short of their real spread. On the law with the confounder, the reported standard error of the direct and indirect
 effects was a few percent smaller than their real spread at 2,000 rows, and close to it at 8,000.
 
 ## What is not supported yet
