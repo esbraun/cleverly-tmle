@@ -1131,6 +1131,12 @@ def _opt_in_reading(test: Any) -> str:
             if test.passed is False
             else FAIL_ONLY_SENTENCE.rstrip(".")
         )
+    elif test.passed is None and test.name == "reassignment":
+        # A fail-only check whose verdict is withheld: it never had a pass to give.
+        from .._summary.vocabulary import EVIDENCE_WORDS
+
+        reason = test.withheld or "no calibration covers this kind of fit"
+        verdict = "This check " + EVIDENCE_WORDS["fail_only_withheld"].format(reason=reason)
     elif test.passed is None:
         verdict = "No verdict"
         if test.withheld:

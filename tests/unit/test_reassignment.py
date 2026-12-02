@@ -329,6 +329,39 @@ class TestIdentities:
         assert np.abs(att.remainder).max() > 1e-3
         assert not np.allclose(exp_att, att.effect - att.remainder)
 
+    def test_the_att_withheld_variance_is_first_order(self) -> None:
+        # Review deviation 4: the ATT's U_n centres each row at t + b - mean(b), while the
+        # expected squared estimating equation at psi_n + mean(b) centres at
+        # t + b - e mean(b) / pbar. The gap is that closed form, and with a constant effect it
+        # shrinks with mean(b) squared.
+        frozen, states = self._law(False)
+        e = frozen.propensity
+        pbar = e.mean()
+        arms, weight = _assignments(e)
+        pair = states[0][1]
+        q = np.column_stack([np.full(8, 1.6), np.full(8, 2.9)])
+        scaled = []
+        for offset in (0.1, 0.05, 0.025):
+            g = np.clip(e + offset, 0.05, 0.95)
+            att = frozen.remainder("att", q, g)
+            b_bar = att.remainder.mean()
+            centre = att.truth + b_bar
+            first = np.zeros(8)
+            second = np.zeros(8)
+            for a, w in zip(arms, weight, strict=True):
+                y = np.where(a == 1, pair[:, 1], pair[:, 0])
+                d = a * (y - q[:, 0] - centre) / pbar - (1 - a) * g / (1 - g) * (y - q[:, 0]) / pbar
+                first += w * d
+                second += w * d**2
+            vc = float(np.sum(second - first**2)) / 64
+            gap = float(np.sum(second)) / 64 - vc - att.withheld_variance
+            row = att.effect + att.remainder
+            closed = float(np.sum((row - e * b_bar / pbar) ** 2 - (row - b_bar) ** 2)) / 64
+            assert gap == pytest.approx(closed, abs=1e-12)
+            assert abs(b_bar) > 1e-3
+            scaled.append(gap / b_bar**2)
+        assert max(scaled) / min(scaled) < 1.2
+
     def test_ratios_and_the_att_hold_to_first_order_in_a_large_simulation(self) -> None:
         rng = np.random.default_rng(7)
         n, draws = 20_000, 300
@@ -620,6 +653,38 @@ class TestRefusals:
             "law that a reassigned treatment does not follow."
         )
 
+    @pytest.mark.parametrize(
+        ("kind", "record"),
+        [
+            ("tmle_case_control", "CASE_CONTROL_GENERATED_REFUSAL"),
+            ("tmle_two_phase", "TWO_PHASE_GENERATED_REFUSAL"),
+        ],
+    )
+    def test_a_sampling_design_meets_its_own_record(self, kind: str, record: str) -> None:
+        from cleverly.estimators import two_phase
+
+        fit = _kind(kind)
+        refusal = reassignment_refusal(fit, next(iter(fit.estimates)), None, 30, EquivalenceBands())
+        assert refusal == getattr(two_phase, record)
+
+    def test_a_result_with_no_identification_metadata_says_so(self, continuous: Any) -> None:
+        bare = replace(continuous, parameter_keys={})
+        refusal = reassignment_refusal(bare, "ate", None, 30, EquivalenceBands())
+        assert refusal is not None and refusal.reason is RefusalReason.INVALID_DECLARATION
+        assert "records none. Fit through CausalStudy" in refusal.condition
+        assert "[]" not in refusal.condition
+
+    def test_an_arm_smaller_than_the_folds_is_refused(self) -> None:
+        frame = _frame(n=60)
+        frame.loc[:, "A"] = 0
+        frame.loc[:3, "A"] = 1
+        fit = _fit(frame)
+        refusal = reassignment_refusal(fit, "ate", None, 30, EquivalenceBands())
+        assert refusal is not None and refusal.reason is RefusalReason.INVALID_DECLARATION
+        assert refusal.condition.startswith(
+            "the smaller arm holds 4 row(s), fewer than the 10 folds"
+        )
+
     def test_three_arms_are_refused(self) -> None:
         refusal = _refused(_kind("multi_arm"))
         assert refusal.reason is RefusalReason.IMPLEMENTATION_GAP and refusal.roadmap == "X130"
@@ -901,6 +966,55 @@ class TestVerdicts:
         assert loud.flagged is True
         assert "a confident fail" in loud.reading
 
+    def test_learners_gives_a_withheld_fail_only_check_its_own_reason(
+        self, continuous: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from cleverly.validation import _interpretation
+
+        def reading(seed: int) -> str:
+            return continuous.diagnostics.learners(
+                checks=("reassignment",), n_replicates=10, reassignment=CHEAP, random_state=seed
+            )["reassignment"].reading
+
+        uncovered = reading(5)
+        assert uncovered.split(". ", 1)[1].startswith(
+            "This check reports a confident fail or nothing, and gives neither here because "
+            "no calibration covers this kind of fit."
+        )
+        monkeypatch.setattr(_interpretation, "VERDICT_EVIDENCE", _rows_at_ten())
+        assert (
+            reading(6)
+            .split(". ", 1)[1]
+            .startswith(
+                "This check reports a confident fail or nothing, and gives neither here because "
+                "10 draws are below the calibrated minimum of 400."
+            )
+        )
+        assert "no pass or fail" not in uncovered
+
+    def test_the_combined_report_gives_a_fail_only_test_its_own_words(
+        self, continuous: Any, verdicts: EquivalenceBands, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from cleverly.assessment import AssessmentStatus, _refute_item
+
+        monkeypatch.setattr(test_module, "band_readings", _inside)
+        quiet = _refute_item(_run(continuous, verdicts), continuous)
+        assert quiet.status is AssessmentStatus.COMPLETED
+        assert quiet.detail == (
+            "fail-only tests ['reassignment'] found no reading confidently outside its band; "
+            "they never report a pass"
+        )
+        withheld = _refute_item(_run(continuous, EquivalenceBands()), continuous)
+        assert withheld.status is AssessmentStatus.COMPLETED
+        assert withheld.detail == (
+            "the reassignment test reports a confident fail or nothing, and gives neither here "
+            "because 10 draws are below the calibrated minimum of 400"
+        )
+        assert "descriptive" not in quiet.detail + withheld.detail
+        monkeypatch.setattr(test_module, "band_readings", _outside)
+        loud = _refute_item(_run(continuous, verdicts), continuous)
+        assert loud.status is AssessmentStatus.FAILED
+
     def test_a_mixed_report_is_none_with_its_own_type_error(
         self, continuous: Any, verdicts: EquivalenceBands, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -958,6 +1072,55 @@ class TestVerdicts:
         assert seen["jitter_variance"] < 1e-15
         plain = band_readings(estimates, seen["errors"], seen["truth"], EquivalenceBands())
         assert seen["result"][2].estimate == plain[2].estimate
+
+    def test_the_withheld_variance_reads_each_refits_own_nuisance(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # A nonzero witness for U_n's plumbing (review F6): a constant propensity is far from the
+        # generated one, so b is not near zero, and an outcome far from zero with a lower q
+        # bound of 10 makes a lost unscale visible. The nuisance is recomputed here from each
+        # draw by refitting the same linear outcome model and the prior by hand.
+        from cleverly.validation.refute import _CHILD_SEED_TAGS
+
+        frame = _frame(seed=4)
+        frame["Y"] += 20.0
+        fit = _fit(frame, treatment_learner=DummyClassifier(), q_bounds=(10.0, 40.0))
+        seen: dict[str, Any] = {}
+        samples: list[Any] = []
+        draw = FrozenReassignment.draw
+
+        def recording(self: Any, seed: int) -> Any:
+            samples.append(draw(self, seed))
+            return samples[-1]
+
+        def capture(estimates: Any, errors: Any, truth: float, bands: Any, **kw: Any) -> Any:
+            seen.update(kw)
+            return band_readings(estimates, errors, truth, bands, **kw)
+
+        monkeypatch.setattr(FrozenReassignment, "draw", recording)
+        monkeypatch.setattr(test_module, "band_readings", capture)
+        _run(fit, EquivalenceBands())
+        assert len(samples) == 10
+        frozen = CHEAP.fit(fit, seed=law_seed(3, _CHILD_SEED_TAGS["reassignment"]))
+        low, high = frozen.g_bounds
+        g_rows, q_rows = [], []
+        for sample in samples:
+            arm = (np.asarray(sample.treatment, dtype=float) == frozen.arm_codes[1]).astype(float)
+            x = np.column_stack([arm, np.asarray(sample.covariates, dtype=float)])
+            model = LinearRegression().fit(x, np.asarray(sample.outcome, dtype=float))
+            q_rows.append(
+                [model.predict(np.column_stack([np.full_like(arm, a), x[:, 1:]])) for a in (0, 1)]
+            )
+            g_rows.append(np.full(arm.size, np.clip(arm.mean(), low, high)))
+        g_bar = np.mean(g_rows, axis=0)
+        q_bar = np.mean(q_rows, axis=0).T
+        terms = frozen.remainder("ate", q_bar, g_bar)
+        assert seen["withheld_variance"] == pytest.approx(terms.withheld_variance, rel=1e-6)
+        assert terms.remainder_spread > 0.01 * terms.withheld_variance
+        # Deliberate mutations: swapped arms and a lost lower bound each move U_n.
+        for wrong in (q_bar[:, ::-1], q_bar - 10.0):
+            moved = frozen.remainder("ate", wrong, g_bar).withheld_variance
+            assert moved != pytest.approx(terms.withheld_variance, rel=1e-3)
 
     def test_a_binary_law_jitters_its_coverage(
         self, binary: Any, monkeypatch: pytest.MonkeyPatch

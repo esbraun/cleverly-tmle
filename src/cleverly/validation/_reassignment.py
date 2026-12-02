@@ -22,6 +22,14 @@ term ``t`` of each shipped target, and from them the withheld variance
 
 the variance between samples that draws conditional on one sample do not show, and the coverage
 jitter ``J_n = max(0, Delta_n + 2 Cov_n(t, b)/n)``.
+
+``U_n`` is a first-order, conservative plug-in, not an exact variance. It is evaluated at the
+refits' averaged nuisances. For the levels and the ATE the expected squared estimating
+equation is exactly ``V_c + U_n``. For the ATT and ATC the estimating equation at
+``psi_n + mean(b)`` centres each row at ``t_i + b_i - e_i mean(b) / mean(e)`` rather than at
+``t_i + b_i - mean(b)``, so the two differ by a term in ``mean(b)``; with a constant effect the
+difference is of order ``mean(b)^2``. A ratio's terms are the delta-method combination of its
+levels', so its ``U_n`` is first order as well.
 """
 
 from __future__ import annotations
@@ -220,7 +228,7 @@ class RemainderTerms:
 
     @property
     def withheld_variance(self) -> float:
-        """``U_n = (1/n^2) sum (t_i + b_i - mean b)^2``."""
+        """``U_n = (1/n^2) sum (t_i + b_i - mean b)^2``, a first-order plug-in (module notes)."""
         n = self.effect.size
         centred = self.remainder - self.remainder.mean()
         return float(np.sum((self.effect + centred) ** 2) / n**2)
@@ -985,12 +993,19 @@ def reassignment_target(result: Any, estimand: str) -> PointTarget | Refusal:
     from ..study import ParameterKey
     from .refute import _contrast_codes, _resolve_arm_code
 
-    key = result.parameter_keys.get(estimand)
+    keys = dict(getattr(result, "parameter_keys", None) or {})
+    if not keys:
+        return Refusal(
+            RefusalReason.INVALID_DECLARATION,
+            "reassignment needs identification metadata for its target; this result records "
+            "none. Fit through CausalStudy",
+        )
+    key = keys.get(estimand)
     if type(key) is not ParameterKey:
         return Refusal(
             RefusalReason.INVALID_DECLARATION,
             f"reassignment needs a structured parameter key for {estimand!r}; choose one of "
-            f"{list(result.parameter_keys)}",
+            f"{list(keys)}",
         )
     kind = SHIPPED_TARGETS.get(key.estimand)
     if kind is None or key.stratum is not None:
@@ -1068,6 +1083,14 @@ def reassignment_refusal(
         return _later_part("a continuous treatment", "B")
     if refusal is not None:
         return refusal
+    # A sampling design weights rows by the outcome or a phase; its own record names why
+    # an imputed outcome breaks it, ahead of the generic weighted-fit text (X7).
+    if getattr(data, "two_phase", None) is not None or getattr(data, "case_control", None):
+        from ..estimators import two_phase as design
+
+        if getattr(data, "two_phase", None) is not None:
+            return design.TWO_PHASE_GENERATED_REFUSAL
+        return design.CASE_CONTROL_GENERATED_REFUSAL
     if data.is_weighted:
         return _gap(
             "reassignment keeps each row once, and a weighted fit's rows describe a "
@@ -1121,6 +1144,14 @@ def reassignment_refusal(
     if chosen.folds < 2:
         return Refusal(
             RefusalReason.INVALID_DECLARATION, f"folds must be at least 2; got {chosen.folds}"
+        )
+    arm_sizes = np.unique(np.asarray(data.treatment, dtype=float), return_counts=True)[1]
+    if int(arm_sizes.min()) < chosen.folds:
+        return Refusal(
+            RefusalReason.INVALID_DECLARATION,
+            f"the smaller arm holds {int(arm_sizes.min())} row(s), fewer than the "
+            f"{chosen.folds} folds the propensity selection splits each arm into; pass "
+            "ReassignmentLaw(folds=) no larger than the smaller arm",
         )
     if chosen.propensity is not None and chosen.library is not None:
         return Refusal(
