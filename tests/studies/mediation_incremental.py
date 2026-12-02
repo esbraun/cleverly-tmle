@@ -9,22 +9,33 @@ on laws ``S`` and ``S0``.  The laws, learners and truths are those of
 
 This module holds what is fixed before the engine pilot: the robustness cells, their kinds and
 their large-n limits under the shipped weighted per-block ``b`` tilt, which the declared
-``b``-tilt check (:mod:`tests.studies.mediation_incremental_btilt`) selected.  Plan 2.3 (IPSI)
-fixed that a firing check recomputes every IPSI limit under the weighted form and re-chooses
-the cells by the rules of plan 5.1 before the engine pilot; the families, the pilot and the
-record follow in later steps of plan 8 (PR 2 step 4).
+``b``-tilt check (:mod:`tests.studies.mediation_incremental_btilt`) selected, the controls'
+limits, the ``g_slow`` ladder's rungs and the pilot's seeds.  Plan 2.3 (IPSI) fixed that a
+firing check recomputes every IPSI limit under the weighted form and re-chooses the cells by
+the rules of plan 5.1 before the engine pilot; the families and the record follow in later
+steps of plan 8 (PR 2 step 4).
 
-**Kinds after the recompute.**  The must-fail cells of plan 5.4 keep their kind and effect,
-except two:
+**Kinds after the recompute.**  Plan 5.1 fixes a must-fail kind before the pilot from its
+prediction, the limit over own/eff at n = 2000, on the effect with the largest prediction.
+The own/eff come from a Monte Carlo of the shipped engine with the study's learners at
+n = 2000 (1,000 draws a cell, ``rows/X5/pilots/ipsi-weighted-limits/ownsd_engine.py`` in the
+plans); :data:`OWN_OVER_EFFICIENT` records them on each cell's declared effect.  Against plan
+5.4's pooled table:
 
-- ``S q1+b1`` stays must-fail on ``te[2]`` (limit -2.17 pooled, -2.93 weighted);
-- ``S r1+b1`` (``te[2]`` -0.56 pooled, -0.43 weighted) stays must-fail on ``te[2]``, its
-  pilot deciding by the rules of 5.1 (prediction and one-sided 95% pilot bound at or above
-  0.377 own SD);
+- ``S q1+b1`` stays must-fail on ``te[2]``: limit -2.93, own/eff 1.27, prediction -2.31;
+- ``S r1+b1`` becomes a reading (``r+b``): its largest prediction is ``te[2]``, limit -0.43,
+  own/eff 1.36, prediction -0.32, below 0.377 (pooled: -0.56 and -0.66).  The pair keeps its
+  exact-law pin (``test_uncovered_errors_miss_the_truth[rb]`` in
+  ``tests/unit/test_mediation_incremental.py``) and the contract line "not robust in theory;
+  the study cannot see the failure at n = 2000";
 - ``S q1+p1`` moves from a reading (``q+p`` limit 0.00 under the pooled tilts) to a must-fail
-  cell on ``ie[0.5]`` (limit +0.95): under the weighted form the ``q+p`` failure of plan 2.5's
-  exact-law table is no longer absorbed, so the study can see it.  Its pilot may demote it by
-  the same rules.
+  cell on ``de[2]``, its largest prediction: limit -0.91, own/eff 0.94, prediction -0.96
+  (``ie[0.5]`` predicts +0.92).  Under the weighted form the ``q+p`` failure of plan 2.5's
+  exact-law table is no longer absorbed, so the study can see it;
+- ``h1+b2`` stays on ``de[2]`` on both laws (5.4: ``ie``'s own SD collapses at fixed nuisance
+  limits, own/eff 0.08 on S), prediction +5.5 on S;
+- the ``g`` cells' limits are for reference only, and the pilot's one-sided bound classifies
+  them (5.4); ``g1+p1`` stays must-fail on ``te[2]``.
 
 Every consistent cell's limit stays 0.00, and the ``g`` cells move by at most 0.03 efficient SD,
 so they keep their kinds.
@@ -52,17 +63,16 @@ EFFECT_LABELS = tuple(f"{stem}[{delta:g}]" for delta in law.DELTAS for stem in (
 MUST_FAIL = {
     "S": {
         "q1+b1": "te[2]",
-        "r1+b1": "te[2]",
         "g1+p1": "te[2]",
         "h1+b2": "de[2]",
-        "q1+p1": "ie[0.5]",
+        "q1+p1": "de[2]",
     },
     "S0": {"g1+p1": "te[2]", "h1+b2": "de[2]"},
 }
-#: Cells read against their prediction with no verdict: the ``g``, ``g+h``, ``g+r``, ``g+q``
-#: and ``g+b`` pairs, which the exact-law pins of plan 4.1 carry.
+#: Cells read against their prediction with no verdict: the ``g``, ``g+h``, ``g+r``, ``g+q``,
+#: ``g+b`` and ``r+b`` pairs, which the exact-law pins of plan 4.1 carry.
 READING = {
-    "S": ("g2+b3", "g1+b1", "g1+q1", "g1", "g1+h1", "g1+r1", "g2"),
+    "S": ("r1+b1", "g2+b3", "g1+b1", "g1+q1", "g1", "g1+h1", "g1+r1", "g2"),
     "S0": ("g1+b4", "g2+b3", "g1", "g1+h1"),
 }
 CONSISTENT = {
@@ -118,6 +128,80 @@ LIMITS = {
         "g1+h1": (-0.03, -0.03, -0.08, 0.03, 0.03, 0.08),
     },
 }
+#: Each control cell's own SD over the efficient SD at n = 2000 on every effect of
+#: :data:`EFFECT_LABELS`, from the engine Monte Carlo of the module docstring (1,000 draws a
+#: cell); a prediction is the limit over this.  A ``g`` cell's prediction is its pilot (5.4), so
+#: its entry is for reference.
+OWN_OVER_EFFICIENT = {
+    "S": {
+        "q1+b1": (0.944, 0.946, 1.234, 1.002, 0.930, 1.269),
+        "g1+p1": (1.154, 1.226, 1.005, 1.218, 1.261, 1.004),
+        "h1+b2": (0.570, 0.091, 0.998, 0.502, 0.084, 1.003),
+        "q1+p1": (1.170, 1.033, 1.108, 0.944, 0.906, 1.097),
+        "r1+b1": (1.717, 1.779, 1.342, 1.673, 1.754, 1.358),
+        "g1+no_g_tilt": (1.165, 1.248, 0.965, 1.138, 1.240, 0.987),
+        "b3+plug_in": (0.532, 0.228, 0.944, 0.491, 0.129, 0.934),
+    },
+    "S0": {
+        "g1+p1": (1.116, 1.251, 0.962, 1.210, 1.318, 0.958),
+        "h1+b2": (0.697, 0.135, 0.997, 0.706, 0.118, 1.003),
+        "g1+no_g_tilt": (1.153, 1.390, 0.945, 1.209, 1.396, 0.978),
+        "b3+plug_in": (0.704, 0.263, 0.998, 0.721, 0.248, 0.998),
+    },
+}
+#: The second estimators' controls and the effect each must fail on: M12, ``g1`` without the
+#: ``g`` tilt (``g_targeting_necessity``), on ``te[0.5]``.
+CONTROLS = {"S": {"g1+no_g_tilt": "te[0.5]"}, "S0": {"g1+no_g_tilt": "te[0.5]"}}
+#: ``targeting_necessity``: the ``b3`` cell's untargeted plug-in, gated on the effects whose
+#: prediction reaches 0.377 (every ``de`` and ``ie``; the ``te`` rows predict at most 0.14).
+NECESSITY_CELL = "b3"
+NECESSITY = dict.fromkeys(("S", "S0"), ("de[0.5]", "ie[0.5]", "de[2]", "ie[2]"))
+#: The controls' large-n limits under the weighted tilt, in efficient SD, as :data:`LIMITS`:
+#: M12 with ``g`` held at ``g1`` (5.4's +0.71 and +0.74 on ``te[0.5]``) and the ``b3`` plug-in.
+CONTROL_LIMITS = {
+    "S": {
+        "g1+no_g_tilt": (0.36, 0.05, 0.71, -0.06, -0.20, -0.45),
+        "b3+plug_in": (-0.64, 0.81, 0.13, 2.28, -2.77, -0.10),
+    },
+    "S0": {
+        "g1+no_g_tilt": (0.48, 0.04, 0.74, -0.04, -0.35, -0.45),
+        "b3+plug_in": (-0.39, 0.53, 0.01, 3.27, -4.11, 0.01),
+    },
+}
+#: Each row the pilots flag, confirm or demote, with its diagnosis, set by the declaration
+#: commit (plan 5.1, 5.6); empty before the pilot.
+DIAGNOSED: dict[tuple[str, str, str], str] = {}
+
+# ----------------------------------------------------------------------- the slow-g ladder
+
+#: The ``g_slow`` ladder of plan 5.4: law S, ``t_n = 0.84 (n / 500)^(-r)``.  The n = 500 rung
+#: is shared by both rates; only the r = 1/3 rungs carry a coverage verdict.
+SLOW_G_LAW = "S"
+SLOW_G_SIZES = (500, 2_000, 8_000)
+SLOW_G_GATED_RATE = 1.0 / 3.0
+SLOW_G_RUNGS = (
+    (500, 1.0 / 3.0),
+    (2_000, 1.0 / 3.0),
+    (8_000, 1.0 / 3.0),
+    (2_000, 0.2),
+    (8_000, 0.2),
+)
+
+
+def slow_g_cells(n: int) -> tuple[str, ...]:
+    """The rung cells fitted at ``n``."""
+    return tuple(law.slow_g_cell(size, rate) for size, rate in SLOW_G_RUNGS if size == n)
+
+
+def slow_g_rate(n: int, cell: str) -> float:
+    """The rate of the rung ``cell`` at ``n`` (the gated rate at the shared n = 500 rung);
+    ``nan`` for the truth cell."""
+    rates = [
+        rate for size, rate in SLOW_G_RUNGS if size == n and law.slow_g_cell(size, rate) == cell
+    ]
+    return min(rates, key=lambda r: abs(r - SLOW_G_GATED_RATE)) if rates else float("nan")
+
+
 #: The same limits under the pooled multi-column tilts (mutation M21), plan 5.4's table as
 #: computed before the check; the design test recomputes the cells whose kind the switch moved.
 POOLED_LIMITS = {
@@ -182,9 +266,9 @@ def fit_seed(stream: str, name: str, cell: str, replicate: int) -> int:
 
 
 @cache
-def efficient_sds(name: str) -> dict[str, float]:
-    """Each block's and effect's efficient SD at n = 2000: the SD of its influence curve at
-    the truth on the law's quadrature, over ``sqrt(n)``."""
+def efficient_sds(name: str, n: int = N) -> dict[str, float]:
+    """Each block's and effect's efficient SD at ``n``: the SD of its influence curve at the
+    truth on the law's quadrature, over ``sqrt(n)``."""
     target = law.LAWS[name]
     fits = law.initial(target, static.grid(target), "truth", seed=0, population=True)
     targeting = fits.target()
@@ -196,5 +280,5 @@ def efficient_sds(name: str) -> dict[str, float]:
             *(targeting.influence[:, i] - targeting.influence[:, k] for i, k in law.contrasts()),
         ]
     )
-    sd = np.sqrt(weights @ curves**2 / N)
+    sd = np.sqrt(weights @ curves**2 / n)
     return dict(zip((*law.block_names(), *law.effect_names()), sd.tolist(), strict=True))

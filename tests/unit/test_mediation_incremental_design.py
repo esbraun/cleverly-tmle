@@ -296,8 +296,8 @@ def test_every_cell_limit_is_the_declared_one_with_every_tilt_solved(name: str, 
 @pytest.mark.parametrize("cell", sorted(incremental.POOLED_LIMITS["S"]))
 def test_the_switch_moves_the_limits_it_names(cell: str) -> None:
     """The cells whose kind the weighted switch re-chose read the plan's pooled limits under
-    mutation M21, so the move is the submodel's (q1+p1: 0.00 pooled, +0.95 weighted on
-    ie[0.5])."""
+    mutation M21, so the move is the submodel's (q1+p1: 0.00 pooled, -0.91 weighted on
+    de[2]; r1+b1 te[2]: -0.56 pooled, -0.43 weighted)."""
     np.testing.assert_allclose(
         _limit("S", cell, "pooled"), incremental.POOLED_LIMITS["S"][cell], atol=LIMIT_TOLERANCE
     )
@@ -312,31 +312,290 @@ def test_the_cell_lists_are_declared_once() -> None:
         )
 
 
-def test_pilot_summary_reads_every_cell_and_child(tmp_path) -> None:
-    import json
+def test_every_control_is_declared_on_its_largest_prediction() -> None:
+    """Plan 5.1: a must-fail kind is fixed before the pilot from limit / own-eff >= 0.377, on
+    the effect with the largest prediction (``h1+b2`` on ``de`` by 5.4's exception: ``ie``'s own
+    SD collapses at fixed nuisance limits; a ``g`` cell's prediction is its pilot); ``r1+b1``,
+    below 0.377 on every effect, is a reading, and the plug-in gates every effect that
+    reaches it."""
+    for name in ("S", "S0"):
+        own = incremental.OWN_OVER_EFFICIENT[name]
+        limits = {**incremental.LIMITS[name], **incremental.CONTROL_LIMITS[name]}
 
+        def prediction(cell: str, limits: dict = limits, own: dict = own) -> np.ndarray:
+            return np.abs(np.asarray(limits[cell])) / np.asarray(own[cell])
+
+        declared = {**incremental.MUST_FAIL[name], **incremental.CONTROLS[name]}
+        for cell, effect in declared.items():
+            index = incremental.EFFECT_LABELS.index(effect)
+            assert prediction(cell)[index] >= 0.377, (name, cell)
+            if not cell.startswith(("g", "h1+b2")):
+                assert prediction(cell)[index] == prediction(cell).max(), (name, cell)
+        gated = {
+            incremental.EFFECT_LABELS[i]
+            for i, value in enumerate(prediction("b3+plug_in"))
+            if value >= 0.377
+        }
+        assert gated == set(incremental.NECESSITY[name])
+    r1b1 = np.abs(incremental.LIMITS["S"]["r1+b1"]) / incremental.OWN_OVER_EFFICIENT["S"]["r1+b1"]
+    assert r1b1.max() < 0.377
+    assert "r1+b1" in incremental.READING["S"]
+
+
+@pytest.mark.parametrize("name", ["S", "S0"])
+def test_every_control_limit_is_the_declared_one(name: str) -> None:
+    """M12's and the plug-in's limits under the weighted tilt (minor m1 of the pilot review)."""
+    target = law.LAWS[name]
+    estimator = law.engine(target, "truth", seed=0, population=True)
+    data = static.mediation_data(target, static.grid(target))
+    truth = np.array([incremental.truths(name)[e] for e in law.effect_names()])
+    _, sd = _population(name, "truth")
+    for label, cell, kwargs in (
+        ("g1+no_g_tilt", "g1", {"mutation": "no_g_tilt"}),
+        ("b3+plug_in", "b3", {"targeted": False}),
+    ):
+        cell_estimator = law.engine(target, cell, seed=0, population=True)
+        fits = law.Initial(
+            cell_estimator, data, cell_estimator._outcome(data), *_nuisance(cell_estimator, data)
+        )
+        psi = law.effects(np.asarray(fits.target(**kwargs).psi))
+        np.testing.assert_allclose(
+            (psi - truth) / sd, incremental.CONTROL_LIMITS[name][label], atol=LIMIT_TOLERANCE
+        )
+    del estimator
+
+
+def test_the_pilot_reads_the_engine_fit_and_its_se() -> None:
+    """The pilot's estimate and SE of the truth cell equal ``MediationTMLE.fit`` (minor m3)."""
     from tests.studies import mediation_incremental_pilot as pilot
 
-    rng = np.random.default_rng(0)
+    target = law.LAWS["S0"]
+    frame = target.draw(law.N, 20261204)
+    fits = pilot.fit_cells("S0", ("truth",), frame, 11)
+    result, _ = law.fit(target, frame, "truth", seed=11)
+    for label, (psi, se) in fits["truth"]["readings"].items():
+        assert abs(psi - float(result[label].psi)) < 1e-12, label
+        assert abs(se - float(result[label].std_error)) < 1e-12, label
+    assert set(fits["truth"]["inner"]) == set(result.targeting.tilts)
+
+
+def test_a_refusal_is_parsed_by_cause() -> None:
+    from cleverly.exceptions import DataError
+    from tests.studies import mediation_incremental_pilot as pilot
+
+    cap = pilot.refusal(DataError("left the g score(s) unsolved after 2000 passes (largest"))
+    assert cap["reason"] == "cap" and cap["passes"] == 2000
+    assert pilot.refusal(DataError("the b[2] tilt took a non-finite step"))["reason"] == "nonfinite"
+    assert pilot.refusal(DataError("something else"))["reason"] == "other"
+
+
+def _pilot_lines(pilot, rng, draws: int, bias: dict | None = None) -> list:  # type: ignore[no-untyped-def]
+    """Synthetic engine-pilot lines: every cell near its truth plus its declared limit."""
+    import json
+
+    bias = bias or {}
     lines = []
     for name in pilot.LAWS:
         truths = incremental.truths(name)
-        for r in range(5):
+        sds = incremental.efficient_sds(name)
+        for r in range(draws):
             fits = {}
             for cell in (*pilot.pilot_cells(name), *pilot.CHILDREN):
                 if cell in pilot.CHILDREN and pilot.CHILDREN[cell] not in incremental.CELLS[name]:
                     continue
-                readings = {
-                    label: [truths[label] + 0.01 * rng.normal(), 0.01] for label in pilot.labels()
+                limit = pilot._limit(name, cell) or (0.0,) * 6
+                readings = {}
+                for label in pilot.labels():
+                    shift = 0.0
+                    if label in law.effect_names():
+                        shift = limit[law.effect_names().index(label)] * sds[label]
+                    shift += bias.get((name, cell, label), 0.0) * sds[label]
+                    noise = sds[label] * rng.normal()
+                    readings[label] = [truths[label] + shift + noise, sds[label]]
+                fits[cell] = {
+                    "readings": readings,
+                    "passes": 10 + r % 7,
+                    "codes": {"g": {"singular_hessian": 1}} if r == 0 else {},
+                    "inner": {"g": 50 if r == 1 else 4},
+                    "seconds": 0.1,
                 }
-                fits[cell] = {"readings": readings, "passes": 10 + r, "codes": {}, "seconds": 0.1}
-            fits["q1"] = {"error": "DataError: unsolved", "seconds": 0.1}
-            lines.append(json.dumps({"mode": "pilot", "law": name, "replicate": r, "fits": fits}))
+            if name == "S" and r == 2:
+                fits["q1"] = {"error": "DataError: x", "reason": "cap", "passes": 2000}
+            lines.append(
+                json.dumps({"mode": "pilot", "law": name, "cell": "", "replicate": r, "fits": fits})
+            )
+    return lines
+
+
+def test_pilot_summary_reads_every_cell_child_and_cause(tmp_path) -> None:
+    from tests.studies import mediation_incremental_pilot as pilot
+
+    rng = np.random.default_rng(0)
+    (tmp_path / "p.jsonl").write_text("\n".join(_pilot_lines(pilot, rng, 6)) + "\n")
+    table, fits, calibration = pilot.summarize([tmp_path], draws=6, write=False)
+    s = fits[fits["law"] == "S"].set_index("cell")
+    assert set(s.index) == {"truth", *incremental.CELLS["S"], *pilot.CHILDREN}
+    assert s.loc["q1", "refused_cap"] == 1 and s.loc["q1", "passes_at_cap"] == 1
+    assert s.loc["g1", "passes_max"] == 15 and s.loc["g1", "inner_at_cap"] == 1
+    assert s.loc["g1", "codes"] == "g:singular_hessian=1"
+    labelled = table[(table["law"] == "S") & (table["cell"] == "g1")]
+    assert labelled["difference_low"].notna().all()
+    assert set(calibration.columns) >= {"se_ratio", "se_ratio_bootstrap_sd", "c", "coverage"}
+    assert len(calibration) == 22
+    with_limit = table[(table["cell"] == "q1+b1") & (table["label"] == law.effect_names()[5])]
+    assert np.allclose(with_limit["limit"], -2.93)
+
+
+def test_classify_demotes_a_control_and_refuses_while_pilots_are_owed(tmp_path) -> None:
+    from tests.studies import mediation_incremental_pilot as pilot
+
+    rng = np.random.default_rng(1)
+    te2 = law.effect_names()[5]
+    de2 = law.effect_names()[3]
+    # q1+p1's de[2] pilot reads on the wrong side of its limit: an engine sign defect, demoted.
+    lines = _pilot_lines(pilot, rng, 150, bias={("S", "q1+p1", de2): 2.0})
     (tmp_path / "p.jsonl").write_text("\n".join(lines) + "\n")
-    table = pilot.summarize([tmp_path], draws=5, write=False)
-    s = table[table["law"] == "S"]
-    assert set(s["cell"]) == {"truth", *incremental.CELLS["S"], *pilot.CHILDREN}
-    assert (s.loc[s["cell"] == "q1", "refused"] == 5).all()
-    assert (s.loc[s["cell"] == "g1", "passes_max"] == 14).all()
-    assert s.loc[s["cell"] == "g1", "minus_truth_low_99"].notna().all()
-    assert "b4" not in set(s["cell"])
+    table, fits, _ = pilot.summarize([tmp_path], draws=150, write=False)
+    outcome = pilot.classify(table, fits)
+    assert ("S", "q1+p1", de2) in outcome["demoted"]
+    assert ("S", "q1+b1", te2) not in outcome["demoted"]
+    assert "S/q1" in outcome["over_limit"]  # 1 refusal in 150 draws
+    with pytest.raises(RuntimeError, match="calibration pilots owed"):
+        pilot.ready(outcome)
+    assert outcome["slow_g_owed"]
+    capped = pilot.cap_refusals(pilot.read_raw([tmp_path]))
+    assert capped == [(("pilot", "S", "", 2), "q1")]
+    owed = pilot.classify(table, fits, cap_refused=capped)["replay_owed"]
+    assert owed == ["S/pilot||q1/2"]
+
+
+# ----------------------------------------------------------------------- IPSI sizing (plan 5.4)
+
+
+@pytest.mark.parametrize(
+    ("rows", "coverage", "expected"),
+    [
+        (6, 0.936, 8_000),
+        (6, 0.934, 8_800),
+        (6, 0.932, 12_000),
+        (6, 0.930, 15_600),
+        (2, 0.932, 10_000),
+        (2, 0.930, 14_400),
+    ],
+)
+def test_the_calibration_r_is_the_plans_joint_need(
+    rows: int, coverage: float, expected: int
+) -> None:
+    """``ipsi_r83.txt`` of the plan: the joint need of the 22 rows at c = 0.572."""
+    from tests.studies import mediation_incremental_sizing as sizing
+
+    coverages = [coverage] * rows + [0.95] * (22 - rows)
+    assert sizing.calibration_replicates([0.572] * 22, coverages) == expected
+
+
+def test_the_calibration_r_covers_dispersion_and_the_bonferroni_bound() -> None:
+    from tests.studies import mediation_incremental_sizing as sizing
+
+    assert sizing.calibration_replicates([1.5] * 22, [0.95] * 22) == 10_000
+    assert sizing.calibration_replicates([0.3] * 22, [0.95] * 22) == 8_000
+    assert round(sizing.CALIBRATION_Z, 3) == 3.506
+
+
+def test_the_slow_g_pass_is_the_plans() -> None:
+    """Plan 5.4: at bias 0.18 the pass is 0.997, 0.954 and 0.52 at SE ratio 0.95, 0.93, 0.90."""
+    from tests.studies import mediation_incremental_sizing as sizing
+
+    got = [sizing.slow_g_pass(0.18, ratio) for ratio in (0.95, 0.93, 0.90)]
+    np.testing.assert_allclose(got, [0.997, 0.954, 0.52], atol=0.003)
+    plug = sizing.slow_g_pass(0.18, 0.97)
+    assert sizing.slow_g_predictive_pass(0.18, 1_000, 0.97, 0.02) < plug
+
+
+def test_a_g_cell_is_classified_by_its_pilot_bound_alone() -> None:
+    from tests.studies import mediation_incremental_sizing as sizing
+
+    # A g cell whose limit predicts 0.1 still holds on a pilot bound above 0.377 ...
+    assert sizing.must_fail_holds("g1+p1", 0.1, 1.0, 0.5, 1_000)
+    # ... while a correct-g cell needs its prediction too.
+    assert not sizing.must_fail_holds("q1+p1", 0.1, 1.0, 0.5, 1_000)
+    assert not sizing.must_fail_holds("g1+no_g_tilt", 0.7, 1.0, -0.8, 1_000)
+
+
+def test_the_slow_g_ladder_cells() -> None:
+    assert [law.slow_g_cell(n, r) for n, r in incremental.SLOW_G_RUNGS] == [
+        "gt0.840",
+        "gt0.529",
+        "gt0.333",
+        "gt0.637",
+        "gt0.482",
+    ]
+    assert incremental.slow_g_cells(2_000) == ("gt0.529", "gt0.637")
+    assert incremental.slow_g_rate(500, "gt0.840") == pytest.approx(1 / 3)
+    x = np.random.default_rng(0).uniform(-1, 1, (40, 3))
+    np.testing.assert_allclose(
+        law.SlowG("S", 1.0).probability(x), static.Oracle("S", "g", "g1").probability(x)
+    )
+    assert law.bound_at(law.N) == law.BOUND
+    sds = incremental.efficient_sds("S")
+    quarter = incremental.efficient_sds("S", 4 * law.N)
+    assert quarter["te_ipsi[odds x2]"] == pytest.approx(sds["te_ipsi[odds x2]"] / 2)
+
+
+def test_the_calibration_screen_follows_up_a_law_in_its_zone() -> None:
+    import pandas as pd
+
+    from tests.studies import mediation_incremental_pilot as pilot
+
+    rows = []
+    for name in pilot.LAWS:
+        for label in pilot.labels():
+            # S's first block sits 3 SD off ratio 1: between 2.576 and 3.506, so S owes stage 2.
+            ratio = 1.0 + (3.0 * 0.012 if (name, label) == ("S", pilot.labels()[0]) else 0.0)
+            rows.append(
+                {
+                    "law": name,
+                    "label": label,
+                    "draws": 4_000,
+                    "refused": 0,
+                    "se_ratio": ratio,
+                    "se_ratio_bootstrap_sd": 0.012,
+                    "c": 0.576,
+                    "coverage": 0.95,
+                    "stage": 1,
+                }
+            )
+    outcome = pilot._calibration_outcome(pd.DataFrame(rows), {})
+    assert outcome["calibration_followup"] == ["S"]
+    assert outcome["calibration_owed"] == ["S: the 12,000-draw follow-up is owed"]
+    assert outcome["calibration_flags"] == []
+    assert outcome["calibration_replicates"] == 8_000
+
+
+def test_the_slow_g_summary_reads_each_rung(tmp_path) -> None:
+    import json
+
+    from tests.studies import mediation_incremental_pilot as pilot
+
+    rng = np.random.default_rng(3)
+    truths = incremental.truths("S")
+    lines = []
+    for n in incremental.SLOW_G_SIZES:
+        sds = incremental.efficient_sds("S", n)
+        for r in range(40):
+            fits = {}
+            for cell in ("truth", *incremental.slow_g_cells(n)):
+                readings = {
+                    label: [truths[label] + sds[label] * rng.normal(), sds[label]]
+                    for label in pilot.labels()
+                }
+                fits[cell] = {"readings": readings, "passes": 5, "codes": {}, "inner": {"g": 3}}
+            record = {"mode": "gslow", "law": "S", "cell": f"n{n}", "replicate": r, "fits": fits}
+            lines.append(json.dumps(record))
+    (tmp_path / "g.jsonl").write_text("\n".join(lines) + "\n")
+    table = pilot.summarize_gslow([tmp_path], draws=40, write=False)
+    rungs = table[table["cell"] != "truth"]
+    assert set(rungs["cell"]) == {law.slow_g_cell(n, r) for n, r in incremental.SLOW_G_RUNGS}
+    assert rungs["predictive_pass"].between(0, 1).all()
+    assert rungs["difference"].notna().all()
+    gated = table[np.isclose(table["rate"], 1 / 3)]
+    assert len(gated) == 3 * 6
