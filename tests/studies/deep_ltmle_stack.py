@@ -68,7 +68,7 @@ from tests.studies.fractional_glm import QuasiBinomialGLM
 
 IMPLEMENTATION = "cleverly-deep-ltmle-stack"
 SLUG = "deep-ltmle-stack"
-SEED = 2026120294
+SEED = 2026120297
 FAILURE_BOUND = 0.01
 
 PRIMARY_N = base.PRIMARY_N
