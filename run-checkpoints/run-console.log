@@ -1,0 +1,27 @@
+run scratch: /root/.cache/cleverly/runs/learner-assessment-dose-supplement/a91d4f5ab371
+keys done: 50 of 1200
+keys done: 100 of 1200
+keys done: 150 of 1200
+keys done: 200 of 1200
+keys done: 250 of 1200
+keys done: 300 of 1200
+keys done: 350 of 1200
+keys done: 400 of 1200
+keys done: 450 of 1200
+keys done: 500 of 1200
+keys done: 550 of 1200
+keys done: 600 of 1200
+keys done: 650 of 1200
+keys done: 700 of 1200
+keys done: 750 of 1200
+keys done: 800 of 1200
+keys done: 850 of 1200
+keys done: 900 of 1200
+keys done: 950 of 1200
+keys done: 1000 of 1200
+keys done: 1050 of 1200
+keys done: 1100 of 1200
+keys done: 1150 of 1200
+keys done: 1200 of 1200
+reused 0 checkpointed keys
+copied 6 files from /tmp/lads-run-1 to /root/lads/tests/canonical/learner_assessment_dose/supplement
