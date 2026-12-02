@@ -153,5 +153,25 @@
     "performance-tests.csv": "37c6d55ba1f1eed0c00c1fcea8e69812786ea8ee9c8284357569dfa433db7ea9",
     "property-replicates.parquet": "242aa7b9304ccf0109a7a976fc328aac079138a60689211713a68678cb041ddc",
     "properties.csv": "392fed75ec07c3506c5f549aaddd9471698486bde1607d84547f8b66f0e7d455"
+  },
+  "comparator": {
+    "status": "pending",
+    "implementation": "lmtp",
+    "reason": "R lmtp 1.5.4 with the composite censoring column runs reference-only on the local queue (roadmap X91, TRACKER Study queue item 66): R packages cannot be installed in the cloud sessions, and the method merged on its Python evidence",
+    "metadata": {
+      "lmtp_version": "1.5.4",
+      "lmtp_source_commit": "f04a2b47f46debc515ce4ae778e05ebfde922c44",
+      "lmtp_tarball_sha256": "fd49d9f291d4ddabb78c36d152b25aaa234a7204b645b9921f998c152e3d2ba5",
+      "r_base_image": "rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c",
+      "reference_construction": "lmtp TMLE, one fold, compete=NULL, censoring column 1{C_t = 1, D_t = 0}; supplied saturated per-node ratios; saturated cell-mean outcome regressions (lmtp_saturated_learner.R)"
+    },
+    "declared_sources_sha256": {
+      "tests/canonical/lmtp_crossfit/Dockerfile": "a083e24a15a8a80bd28b491edfb425d791be3f39f10ffd6b1430c6f4ff1db9b1",
+      "tests/canonical/eliminated_competing_events/run_study.R": "4775c9909fb428af99b177c046a339a575594f976f1d1559d4a40628ec8a5699",
+      "tests/canonical/lmtp_crossfit_adapter.R": "2298699d254e09b342ce071213d9fb020d4776a30ccc5b1cbc29ffa778de289d",
+      "tests/canonical/lmtp_competing_adapter.R": "da2215c307efd3fe3b72ddbb5aa9d9caea48994a829e2de6970cf0fc9bc5c47d",
+      "tests/canonical/study_harness.R": "ef78795459f0d41a7e112435bee900b1a982b39044a6d44b66be0fb599664b51",
+      "tests/canonical/lmtp_saturated_learner.R": "b3434cba7c13014b971693ccce8761f7507633cb50b14201a99e651ebed27d89"
+    }
   }
 }

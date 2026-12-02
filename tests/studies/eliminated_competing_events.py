@@ -75,7 +75,6 @@ from cleverly.longitudinal import LTMLE, SequentialGComputation
 from tests.discrete_law_point_survival import CellMeans, CellProbabilities
 from tests.parallel import STUDY_JOBS
 from tests.studies import eliminated_competing_law as law
-from tests.studies.canonical_point_survival_hazard import initial_estimates
 from tests.studies import eliminated_competing_reference as reference_
 from tests.studies.canonical_ltmle_crossfit import (
     LMTP_SOURCE_COMMIT,
@@ -83,6 +82,7 @@ from tests.studies.canonical_ltmle_crossfit import (
     LMTP_VERSION,
     R_BASE_IMAGE,
 )
+from tests.studies.canonical_point_survival_hazard import initial_estimates
 from tests.studies.evidence import replication
 from tests.studies.evidence.parity import ParityCell, ParityDeclaration, ReferenceSample
 from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
@@ -177,14 +177,6 @@ STUDY = StudyRecord(
         "tests/studies/evidence/property_verdicts.py",
         "tests/studies/evidence/schema.py",
         "tests/studies/evidence/seeds.py",
-        "tests/studies/eliminated_competing_reference.py",
-        "tests/studies/evidence/parity.py",
-        "tests/canonical/lmtp_crossfit/Dockerfile",
-        "tests/canonical/lmtp_crossfit_adapter.R",
-        "tests/canonical/lmtp_competing_adapter.R",
-        "tests/canonical/lmtp_saturated_learner.R",
-        "tests/canonical/study_harness.R",
-        "tests/canonical/eliminated_competing_events/run_study.R",
     ),
     runner_module="tests.studies.eliminated_competing_events",
     properties_module="tests.studies.eliminated_competing_events_properties",

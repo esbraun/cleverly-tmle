@@ -133,6 +133,7 @@ Declared in the record, generated from `pending_reference`:
 | study | comparator and pin | owner or where it ran | what the study rests on meanwhile |
 | --- | --- | --- | --- |
 | [static and natural mediation effects](mediation-effects.md) | `medoutcon` at `307b576` | none named; see [Comparisons](../../roadmap.md#comparisons) | its truth tests and 10 property cells, published under the `gated` policy |
+| [eliminated competing events longitudinal TMLE](eliminated-competing-events.md) | `lmtp` 1.5.4 | none named; see [Comparisons](../../roadmap.md#comparisons) | its truth tests and 2 property cells, published under the `gated` policy |
 | [censored continuous-treatment modified policies](mtp-pricing-censored.md) | `lmtp` 1.5.4 | none named; see [Comparisons](../../roadmap.md#comparisons) | its truth tests and 2 property cells, published under the `reporting` policy |
 | [longitudinal incremental propensity-score interventions](longitudinal-incremental-interventions.md) | `npcausal` at `56a5ac1` | none named; see [Comparisons](../../roadmap.md#comparisons) | its truth tests and 9 property cells, published under the `gated` policy |
 | [adaptive-propensity IPTW](adaptive-iptw.md) | `drtmle` 1.1.2 | ran in the [Adaptive-propensity IPTW against drtmle](adaptive-iptw-pairing.md) study | its truth tests and 7 property cells, published under the `reporting` policy |

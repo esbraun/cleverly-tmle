@@ -26,6 +26,25 @@ if (as.character(packageVersion("lmtp")) != "1.5.4") stop("this runner needs lmt
 z <- qnorm(0.975)
 TOTAL_EFFECT <- 1L
 
+# The plans' arms on a unit's own history, as tests/discrete_law_competing.py REGIMEN_ARMS states
+# them, for the saturated learner's follower rule.  fit_plan checks them against the shift
+# columns the Python side wrote on every row, so a slip here stops the run.
+plan_arm1 <- function(label, w) rep(if (label == "never") 0 else 1, length(w))
+plan_arm2 <- function(label, w, l2) {
+  if (label == "never") return(rep(0, length(w)))
+  if (label == "always") return(rep(1, length(w)))
+  if (label == "continue_if_l2") return(as.numeric(!is.na(l2) & l2 == 1))
+  stop(sprintf("unknown plan %s", label))
+}
+
+follower_rule <- function(label) {
+  function(data) {
+    follows <- data$A1 == plan_arm1(label, data$W)
+    if ("A2" %in% names(data)) follows <- follows & data$A2 == plan_arm2(label, data$W, data$L2)
+    !is.na(follows) & follows
+  }
+}
+
 fit_plan <- function(frame, label, horizon) {
   mutation <- as.integer(frame$design__mutation[[1]])
   total <- identical(mutation, TOTAL_EFFECT)
@@ -58,6 +77,12 @@ fit_plan <- function(frame, label, horizon) {
     shifted$A2 <- frame[[sprintf("shift__%s__2", label)]]
     ratios <- cbind(ratios, frame[[sprintf("ratio__%s__2", label)]])
   }
+  if (!all(plan_arm1(label, frame$W) == frame[[sprintf("shift__%s__1", label)]]) ||
+      !all(plan_arm2(label, frame$W, frame$L2) == frame[[sprintf("shift__%s__2", label)]])) {
+    stop(sprintf("the R statement of plan %s disagrees with the shift columns", label))
+  }
+  saturated_follow(follower_rule(label))
+  on.exit(saturated_follow(NULL), add = TRUE)
   fold <- rep(0L, nrow(frame))
   fit <- lmtp_competing_tmle_with_folds(
     natural,

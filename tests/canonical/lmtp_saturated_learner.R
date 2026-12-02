@@ -7,18 +7,32 @@
 # (tests/discrete_law_longitudinal.py): design values rounded to nine decimals, an unseen cell
 # predicting the overall training mean.
 #
-# lmtp clips every outcome prediction to [1e-5, 1 - 1e-5] before its logistic fluctuation.  A
-# cell mean outside that range would make the two sides compare two clips rather than two
-# regressions, so the prediction refuses it with stop(): lmtp calls it inside the fit's
-# `study_stage`, which records the replicate as a failure rather than letting a bound change the
-# number silently.
+# One difference from lmtp's own pooling.  lmtp fits each node's regression on every row at risk,
+# with the treatment columns in the design, while the subject fits it on the plan's followers.
+# A seen cell has the same mean either way, because the treatment columns are in the key.  An
+# unseen cell (no follower in that history) predicts the subject's CellMeans default, the mean
+# over the training rows that follow the plan.  The runner names the followers before each fit
+# with `saturated_follow(function(data) <logical>)`; without one, an unseen cell predicts the
+# mean over every training row.
+
+# lmtp clips every outcome prediction to [1e-5, 1 - 1e-5] before its logistic fluctuation, and
+# the learner leaves that to lmtp.  On about one paired replicate in nine a sparse node-2 cell
+# (3 to 7 rows) has a relapse mean of exactly 0 or 1; the subject's estimate does not clip it.
+# The clip moves lmtp's estimate by at most 2.7e-7 on those replicates (the clipped NumPy mirror
+# in tests/unit/test_eliminated_competing_reference.py), inside the 1e-6 parity gate.
 
 if (!exists("lmtp_direct_learner")) {
   stop("source lmtp_competing_adapter.R before this file: it defines lmtp_direct_learner")
 }
 
 SATURATED_LEARNER <- "SL.cells"
-SATURATED_BOUNDS <- c(1e-5, 1 - 1e-5)
+SATURATED_FOLLOWS <- NULL
+
+saturated_follow <- function(follows) {
+  if (!is.null(follows) && !is.function(follows)) stop("saturated_follow takes a function or NULL")
+  assign("SATURATED_FOLLOWS", follows, envir = globalenv())
+  invisible(NULL)
+}
 
 saturated_keys <- function(frame, features) {
   if (!length(features)) return(rep("", nrow(frame)))
@@ -38,10 +52,19 @@ lmtp_saturated_learner <- function(data, y, learners, outcome_type, id, folds) {
   if (anyNA(response)) study_fatal_error("the saturated learner was handed a missing response")
   keys <- saturated_keys(data, features)
   means <- tapply(response, keys, mean)
+  follows <- get0("SATURATED_FOLLOWS", envir = globalenv())
+  default <- mean(response)
+  if (is.function(follows)) {
+    chosen <- follows(data)
+    if (length(chosen) != nrow(data) || anyNA(chosen)) {
+      study_fatal_error("the follower rule must return one logical per training row")
+    }
+    if (any(chosen)) default <- mean(response[chosen])
+  }
   structure(
     list(
       means = means,
-      default = mean(response),
+      default = default,
       features = features
     ),
     class = "lmtp_saturated_learner"
@@ -52,12 +75,6 @@ predict.lmtp_saturated_learner <- function(object, newdata, tol = .Machine$doubl
   keys <- saturated_keys(newdata, object$features)
   prediction <- unname(object$means[keys])
   prediction[is.na(prediction)] <- object$default
-  if (any(prediction < SATURATED_BOUNDS[[1]] | prediction > SATURATED_BOUNDS[[2]])) {
-    stop(sprintf(
-      "a saturated cell mean of %s lies outside lmtp's prediction bounds [1e-5, 1 - 1e-5]",
-      format(prediction[prediction < SATURATED_BOUNDS[[1]] | prediction > SATURATED_BOUNDS[[2]]][[1]])
-    ))
-  }
   if (is.null(tol)) return(prediction)
   pmin(1 - tol, pmax(tol, prediction))
 }
@@ -90,7 +107,16 @@ check_saturated_learner <- function() {
   }
   unseen <- data.frame(w = 2, l = 0, a = 0)
   if (abs(stats::predict(fit, unseen, tol = NULL) - mean(frame$y)) > 1e-12) {
-    stop("an unseen cell must predict the overall training mean, as CellMeans does")
+    stop("with no follower rule, an unseen cell must predict the overall training mean")
+  }
+  saturated_follow(function(data) data$a == 1)
+  on.exit(saturated_follow(NULL), add = TRUE)
+  followed <- lmtp_saturated_learner(frame, "y", SATURATED_LEARNER, "continuous", "..i..lmtp_id", 2L)
+  if (abs(stats::predict(followed, unseen, tol = NULL) - mean(frame$y[frame$a == 1])) > 1e-12) {
+    stop("an unseen cell must predict the followers' mean, as the subject's CellMeans does")
+  }
+  if (max(abs(stats::predict(followed, frame, tol = NULL) - expected)) > 1e-12) {
+    stop("a follower rule must not change a seen cell's mean")
   }
   invisible(TRUE)
 }

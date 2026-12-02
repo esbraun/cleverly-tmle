@@ -28,7 +28,10 @@ the estimand ``eliminate=["death"]`` targets.  ``lmtp`` is not told about death 
     The composite censoring columns; ``R1`` and ``R2`` are missing after a death.
 
 The outcome regressions are ``lmtp_saturated_learner.R``'s cell means, the R statement of
-``CellMeans`` (an unseen cell predicts the overall training mean).  With saturated regressions
+``CellMeans`` on the plan's followers: ``lmtp`` pools the rows at risk with the treatment columns
+in the design, which changes no seen cell's mean, and an unseen cell (no follower with that
+history, about one replicate in nine at node 2) predicts the followers' mean, as the subject's
+follower fit does.  The runner names the followers before each fit.  With saturated regressions
 and saturated ratios, both fluctuations solve their score at an update of zero, so the
 estimate is the empirical g-formula and the standard error is the sample spread of one influence
 curve on both sides.  The G1 gate (estimate and standard error within ``1e-6`` on every paired
@@ -46,8 +49,14 @@ gate can see the component it names:
     ``lmtp`` fits the total effect instead: ``compete=D``, the plain censoring columns, and
     ratios without the death factor.  Moves the estimate (the prevented cause matters).
 ``drop_death_factor``
-    The composite columns stay, but the ratios omit ``e_t``.  The estimate cannot move (the
-    regressions are saturated); the standard error must.
+    The composite columns stay, but the node-2 ratio omits ``e_2``.  The estimate cannot move
+    (the regressions are saturated); the standard error must.  Node 1 keeps ``e_1``: without it
+    the first-node ratio averages 0.56 to 0.75, and the adapter's first-node screen (mean within
+    five standard errors of one), which runs outside any stage, would stop the run before it
+    wrote a parity table.
+
+The runner brief (plans ``X91-A-lmtp-brief.md``, stage 1) runs each mutation as a
+``--reference-prefix`` smoke and reads its ``parity.csv``.
 """
 
 from __future__ import annotations
@@ -71,10 +80,9 @@ MUTATION_ENV = "CLEVERLY_X91_MUTATION"
 MUTATIONS = {"none": 0, "total_effect": 1, "drop_death_factor": 2}
 #: A study module's ``REFERENCE_ENVIRONMENT``.
 ENVIRONMENT = {MUTATION_ENV: "none"}
-#: The range every carried outcome regression must stay strictly inside: ``lmtp`` clips its
-#: predictions to ``[1e-5, 1 - 1e-5]`` before the logistic fluctuation, and a cell mean at 0 or 1
-#: would compare two clips rather than two regressions.  ``lmtp_saturated_learner.R`` refuses
-#: such a cell inside the fit's stage, so it is a recorded failure, never a silent bound.
+#: ``lmtp``'s prediction clip before its logistic fluctuation.  The saturated learner leaves it to
+#: ``lmtp``; on the replicates with a sparse node-2 cell whose relapse mean is 0 or 1 it moves the
+#: estimate by at most about 2.7e-7, inside G1 (``tests/unit/test_eliminated_competing_reference.py``).
 Q_BOUNDS = (1e-5, 1.0 - 1e-5)
 
 
@@ -124,14 +132,22 @@ def arms(frame: pd.DataFrame, plan: str) -> np.ndarray:
     return np.column_stack([first, second])
 
 
-def ratios(frame: pd.DataFrame, plan: str, *, death_factor: bool, composite: bool) -> np.ndarray:
+def ratios(
+    frame: pd.DataFrame,
+    plan: str,
+    *,
+    death_factor: bool,
+    composite: bool,
+    first_death_factor: bool | None = None,
+) -> np.ndarray:
     """``(n, 2)`` per-node ratio of ``plan`` from the sample's saturated cell frequencies.
 
     ``composite`` removes a death from the followed path (the eliminated estimand); without it a
     death keeps its node (the total effect, where the next node is not reached).
     ``death_factor`` divides by the no-death frequency ``e_t``; only the eliminated estimand
-    with it is the subject's retention.
+    with it is the subject's retention.  ``first_death_factor`` overrides it at node 1.
     """
+    first_death_factor = death_factor if first_death_factor is None else first_death_factor
     w, a1, c1 = (_column(frame, name) for name in ("W", "A1", "C1"))
     d1, l2, a2 = (_column(frame, name) for name in ("D1", "L2", "A2"))
     c2, d2 = _column(frame, "C2"), _column(frame, "D2")
@@ -148,7 +164,7 @@ def ratios(frame: pd.DataFrame, plan: str, *, death_factor: bool, composite: boo
     alive1 = kept1 & ~_is(d1, 1.0)
     e_1 = _cell_rate(keys_wa, alive1, kept1)
     stays1 = on1 & (alive1 if composite else kept1)
-    denominator1 = g1 * c_1 * (e_1 if death_factor else 1.0)
+    denominator1 = g1 * c_1 * (e_1 if first_death_factor else 1.0)
     first = np.where(stays1, 1.0 / np.where(stays1, denominator1, 1.0), 0.0)
 
     # Node 2: the units that reached it (uncensored and event-free at node 1).
@@ -191,6 +207,7 @@ def columns(frame: pd.DataFrame, name: str | None = None) -> dict[str, Any]:
             plan,
             death_factor=name == "none",
             composite=name != "total_effect",
+            first_death_factor=name != "total_effect",
         )
         assigned = arms(frame, plan)
         for t in (1, 2):

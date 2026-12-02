@@ -27,18 +27,38 @@ SCENARIO = study.LTMLE_TV
 N = study.PRIMARY_N
 
 
-def _cell_means(train: np.ndarray, response: np.ndarray, new: np.ndarray) -> np.ndarray:
-    """``CellMeans`` and ``lmtp_saturated_learner.R``: the cell's mean, else the overall mean."""
+def _cell_means(
+    train: np.ndarray,
+    response: np.ndarray,
+    new: np.ndarray,
+    follows: np.ndarray,
+    *,
+    clip: bool = False,
+) -> np.ndarray:
+    """``CellMeans`` on the plan's followers, as the subject fits it, and ``lmtp_saturated_learner.R``.
+
+    A seen cell predicts its mean; the treatment columns are in the key, so pooling the training
+    rows over plans (as ``lmtp`` does) changes no seen cell's mean.  An unseen cell predicts the
+    mean over the training rows that follow the plan (``follows``), the subject's ``CellMeans``
+    default on its follower fit.  ``clip`` applies ``lmtp``'s prediction clip.
+    """
     keys, inverse = np.unique(np.round(train, 9), axis=0, return_inverse=True)
     inverse = inverse.reshape(-1)
     means = np.bincount(inverse, weights=response) / np.bincount(inverse)
     lookup = {tuple(key): mean for key, mean in zip(keys, means, strict=True)}
-    default = float(np.mean(response))
-    return np.array([lookup.get(tuple(row), default) for row in np.round(new, 9)])
+    default = float(np.mean(response[follows])) if follows.any() else float(np.mean(response))
+    out = np.array([lookup.get(tuple(row), default) for row in np.round(new, 9)])
+    return np.clip(out, *reference.Q_BOUNDS) if clip else out
 
 
-def _lmtp_arithmetic(frame: pd.DataFrame, plan: str, horizon: int) -> tuple[float, np.ndarray]:
-    """The estimate and influence curve of one plan and horizon, from the R columns alone."""
+def _lmtp_arithmetic(
+    frame: pd.DataFrame, plan: str, horizon: int, *, clip: bool = False
+) -> tuple[float, np.ndarray]:
+    """The estimate and influence curve of one plan and horizon, from the R columns alone.
+
+    ``clip`` clips every regression's predictions as ``lmtp`` does; the fluctuation it then
+    triggers (about 1e-8) is not modelled.
+    """
     n = len(frame)
     w, a1 = frame["W"].to_numpy(float), frame["A1"].to_numpy(float)
     l2 = np.nan_to_num(frame["L2"].to_numpy(float))
@@ -59,22 +79,30 @@ def _lmtp_arithmetic(frame: pd.DataFrame, plan: str, horizon: int) -> tuple[floa
         shifted = np.column_stack([w, a1, l2, shift2])
         q2_shifted = np.zeros(n)
         q2_observed = np.zeros(n)
-        q2_shifted[reached] = _cell_means(design[kept2], r2[kept2], shifted[reached])
-        q2_observed[reached] = _cell_means(design[kept2], r2[kept2], design[reached])
+        follows2 = ((a1 == shift1) & (a2 == shift2))[kept2]
+        q2_shifted[reached] = _cell_means(
+            design[kept2], r2[kept2], shifted[reached], follows2, clip=clip
+        )
+        q2_observed[reached] = _cell_means(
+            design[kept2], r2[kept2], design[reached], follows2, clip=clip
+        )
         pseudo = np.where(kept1, np.where(np.nan_to_num(r1) == 1.0, 1.0, q2_shifted), np.nan)
         ic += ratio1 * ratio2 * np.where(kept2, np.nan_to_num(r2) - q2_observed, 0.0)
     design1 = np.column_stack([w, a1])
-    q1_shifted = _cell_means(design1[kept1], pseudo[kept1], np.column_stack([w, shift1]))
-    q1_observed = _cell_means(design1[kept1], pseudo[kept1], design1)
+    follows1 = (a1 == shift1)[kept1]
+    q1_shifted = _cell_means(
+        design1[kept1], pseudo[kept1], np.column_stack([w, shift1]), follows1, clip=clip
+    )
+    q1_observed = _cell_means(design1[kept1], pseudo[kept1], design1, follows1, clip=clip)
     psi = float(np.mean(q1_shifted))
     ic += q1_shifted - psi + ratio1 * np.where(kept1, np.nan_to_num(pseudo) - q1_observed, 0.0)
     return psi, ic
 
 
-def _estimates(frame: pd.DataFrame) -> dict[str, tuple[float, float]]:
+def _estimates(frame: pd.DataFrame, *, clip: bool = False) -> dict[str, tuple[float, float]]:
     """Every paired estimand's estimate and standard error, as ``run_study.R`` assembles them."""
     fits = {
-        (plan, horizon): _lmtp_arithmetic(frame, plan, horizon)
+        (plan, horizon): _lmtp_arithmetic(frame, plan, horizon, clip=clip)
         for plan in reference.PLANS
         for horizon in law.TV_HORIZONS
     }
@@ -94,16 +122,42 @@ def committed() -> pd.DataFrame:
     return rows.loc[rows["scenario"] == SCENARIO].set_index(["replicate", "estimand"])
 
 
-@pytest.mark.parametrize("replicate", [0, 1, 2799])
+#: Replicates with a sparse node-2 cell whose relapse mean is exactly 0 or 1 (312 of the 2,800;
+#: these are the first five).  The subject bounds something near 0 or 1 in its influence curve,
+#: so the unclipped mirror's standard error differs there by about 7e-10.
+EDGE_REPLICATES = (2, 5, 12, 43, 46)
+#: The standard-error tolerance of the mirror on an edge replicate.
+EDGE_SE_TOLERANCE = 1e-8
+
+
+@pytest.mark.parametrize("replicate", [0, 1, 2, 2799])
 def test_reference_columns_reproduce_the_committed_subject(
     committed: pd.DataFrame, replicate: int
 ) -> None:
     """The arithmetic R runs, on the columns R gets, is the committed fit to G1 and beyond."""
     frame = study.reference_sample(SCENARIO, N, replicate).frame
+    se_tolerance = EDGE_SE_TOLERANCE if replicate in EDGE_REPLICATES else 1e-12
     for name, (psi, se) in _estimates(frame).items():
         row = committed.loc[(replicate, name)]
         assert abs(psi - row["estimate"]) <= 1e-12, name
-        assert abs(se - row["std_error"]) <= 1e-12, name
+        assert abs(se - row["std_error"]) <= se_tolerance, name
+
+
+@pytest.mark.parametrize("replicate", EDGE_REPLICATES)
+def test_lmtps_prediction_clip_stays_inside_half_the_gate(
+    committed: pd.DataFrame, replicate: int
+) -> None:
+    """On a replicate with a 0 or 1 cell mean, ``lmtp``'s clip moves it, but well inside G1.
+
+    Over all 312 such replicates the largest move is about 2.7e-7 (design review, 2026-12-02).
+    """
+    frame = study.reference_sample(SCENARIO, N, replicate).frame
+    plain, clipped = _estimates(frame), _estimates(frame, clip=True)
+    assert max(abs(plain[name][0] - clipped[name][0]) for name in plain) > 0.0
+    for name, (psi, se) in clipped.items():
+        row = committed.loc[(replicate, name)]
+        assert abs(psi - row["estimate"]) <= G1_TOLERANCE / 2, name
+        assert abs(se - row["std_error"]) <= EDGE_SE_TOLERANCE, name
 
 
 def test_death_is_censoring_in_the_composite_columns() -> None:
@@ -128,6 +182,18 @@ def test_the_first_node_ratio_averages_one() -> None:
         assert np.mean(frame[f"ratio__{plan}__1"]) == pytest.approx(1.0, abs=1e-12)
 
 
+@pytest.mark.parametrize("name", ["none", "total_effect", "drop_death_factor"])
+def test_every_declared_input_passes_the_adapters_first_node_screen(name: str) -> None:
+    """``check_supplied_density_ratios`` stops a run whose first-node ratio mean is more than
+    five standard errors from one, outside any stage; a mutation must not trip it."""
+    frame = law.tv_sample(N, replicate_seed(study.STUDY, SCENARIO, 0))
+    held = reference.columns(frame, name)
+    for plan in reference.PLANS:
+        first = np.asarray(held[f"ratio__{plan}__1"], dtype=float)
+        spread = np.std(first, ddof=1) / np.sqrt(first.size)
+        assert abs(np.mean(first) - 1.0) <= 5 * spread, plan
+
+
 @pytest.mark.parametrize("name", ["total_effect", "drop_death_factor"])
 def test_each_mutation_changes_the_inputs_it_names(name: str) -> None:
     frame = law.tv_sample(N, 7)
@@ -142,7 +208,9 @@ def test_dropping_the_death_factor_moves_the_standard_error_past_the_gate() -> N
     """The SE half of G1 sees the death factor; the estimate half cannot, by saturation."""
     frame = study.reference_sample(SCENARIO, N, 0).frame
     mutated = frame.copy()
-    for key, values in reference.columns(law.tv_sample(N, replicate_seed(study.STUDY, SCENARIO, 0)), "drop_death_factor").items():
+    for key, values in reference.columns(
+        law.tv_sample(N, replicate_seed(study.STUDY, SCENARIO, 0)), "drop_death_factor"
+    ).items():
         mutated[key] = values
     plain, moved = _estimates(frame), _estimates(mutated)
     largest = max(abs(plain[name][1] - moved[name][1]) for name in law.TV_ESTIMANDS)

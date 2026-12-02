@@ -195,10 +195,12 @@ from the committed results and checked at the precision printed.
 | two treatment nodes, or three held nodes | longer panels and later horizons are not claimed |
 | sparse influence at $t = 3$ on the hazard path | the fits warn `SparseInfluenceWarning` there; the rows pass, and the warning stays the reader's cue |
 | the cross-fitted scenario has no property cell | its rows pass, and its spread sits above the efficient one at $t = 2$ while the reported SE tracks it |
-| no comparator | R `lmtp` runs with a composite censoring column are pending, so the study has no paired verdict |
+| no comparator yet | Python property evidence, with comparator runs pending: R `lmtp` 1.5.4 with a composite censoring column is declared for the one-fold time-varying scenario, so the study has no paired verdict yet |
 | no weights, clusters or missing outcomes | each is a separate composition and reads experimental |
 
 ## Reproduction
 
-`tests/canonical/eliminated_competing_events/regenerate.py` regenerates the study. It runs no
-reference process, because the study has no comparator.
+`tests/canonical/eliminated_competing_events/regenerate.py` regenerates the study. A declared run
+starts no reference process, because the comparator is pending. Its runs come later with
+`--reference-only`, which keeps the committed rows and fits R `lmtp` alone on the re-drawn
+samples of the one-fold time-varying scenario.

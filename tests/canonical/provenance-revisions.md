@@ -177,6 +177,8 @@ no longer imports. Remove the row when you regenerate the study.
 | `mtp-tuning-extensions` | `tests/studies/canonical_ltmle.py` | result-neutral: the study imports it only through `tests/studies/categorical_longitudinal_common.py`, and no fit, draw, truth or verdict of the study reads it: it re-exports `QuasiBinomialGLM` from `tests/studies/fractional_glm.py`, which the manifest hashes, and its own law is not drawn here. The module list omitted it, so the manifest records no hash for it |
 | `mtp-tuning-extensions` | `tests/discrete_law_longitudinal.py` | result-neutral: the study imports it only through `tests/studies/categorical_longitudinal_common.py`, and no fit, draw, truth or verdict of the study reads it: it holds a binary discrete law this study never draws. The module list omitted it, so the manifest records no hash for it |
 | `mtp-tuning-extensions` | `tests/discrete_law_longitudinal_multivalue.py` | result-neutral: the study imports it only through `tests/studies/categorical_longitudinal_common.py`, and no fit, draw, truth or verdict of the study reads it: it holds a categorical discrete law this study never draws. The module list omitted it, so the manifest records no hash for it |
+| `eliminated-competing-events` | `tests/studies/eliminated_competing_reference.py` | result-neutral: it builds the pending R `lmtp` comparator's inputs (X91), and only `reference_sample` calls it. No subject fit, draw, truth or verdict of the committed run reads it: a declared run of the Python record and the property phase never call `reference_sample`. The module did not exist at the run, so the manifest records no hash for it; the reference-only run records it under `generated_with.reference.input_module_sha256` |
+| `eliminated-competing-events` | `tests/studies/canonical_ltmle_crossfit.py` | result-neutral: the study imports only the four `lmtp` pin constants (`LMTP_VERSION`, `LMTP_SOURCE_COMMIT`, `LMTP_TARBALL_SHA256`, `R_BASE_IMAGE`) for the pending comparator's `REFERENCE_METADATA`. No subject fit, draw, truth or verdict reads them. The module list omitted it at the run, so the manifest records no hash for it |
 
 ## Descriptive manifest text
 
@@ -1277,3 +1279,15 @@ reaches a seed, a fit or a verdict:
 
 The fast tier recomputed both studies' published verdicts from their committed rows after the
 edit and matched them.
+
+## The pending `lmtp` comparator of `eliminated-competing-events` (X91)
+
+The record was registered with no comparator. X91 then declared R `lmtp` 1.5.4 as a pending
+comparator that runs reference-only on the committed subject rows (TRACKER Study queue item 66).
+The manifest gained the `comparator` block a pending record carries (status, implementation,
+reason, metadata, and the digests of the declared sources: `lmtp_crossfit/Dockerfile`,
+`lmtp_crossfit_adapter.R`, `lmtp_competing_adapter.R`, `lmtp_saturated_learner.R`,
+`study_harness.R` and `eliminated_competing_events/run_study.R`). No reference process ran, so the
+block describes no committed result; the subject rows, the property files and every recorded
+artifact hash are unchanged. The reference-only run writes the manifest's reference provenance
+from the bytes it runs.

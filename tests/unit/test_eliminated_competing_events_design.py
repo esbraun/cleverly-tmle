@@ -343,10 +343,13 @@ class TestTheSizes:
 
 class TestTheCells:
     def test_the_record_lists_every_study_specific_module(self) -> None:
-        from tests.unit.test_study_provenance import _required_from
+        from tests.unit.test_study_provenance import DECLARED_GAPS, _required_from
 
         required = _required_from(study.STUDY.runner_module, study.STUDY.properties_module)
-        assert required <= set(study.STUDY.modules)
+        # The pending lmtp comparator's modules came after the run; the provenance ledger
+        # declares them (tests/canonical/provenance-revisions.md) until the comparator run.
+        declared = DECLARED_GAPS.get(study.STUDY.slug, frozenset())
+        assert required - declared <= set(study.STUDY.modules)
 
     def test_the_record_declares_every_cell_the_module_writes(self) -> None:
         written = {(family, cell) for family, cell, _, _ in properties.declared_truths()}
