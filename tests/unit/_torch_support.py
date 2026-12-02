@@ -23,3 +23,18 @@ def import_torch() -> Any:
 
         return torch
     return pytest.importorskip("torch")
+
+
+#: The package modules that import PyTorch at module level: a module that subclasses
+#: ``torch.nn.Module`` cannot define its classes otherwise. The package reaches each one only
+#: through a lazy ``__getattr__``, so ``import cleverly.learners.torch`` works without the extra.
+#: ``test_torch_core.py::test_the_torch_module_list_is_complete`` holds the list to the source.
+TORCH_MODULES = frozenset({"cleverly.learners.torch._transformer_module"})
+
+
+def walkable(name: str) -> bool:
+    """Whether a test that imports every package module can import ``name`` here: every module
+    but those of :data:`TORCH_MODULES` when PyTorch is not installed."""
+    import importlib.util
+
+    return name not in TORCH_MODULES or importlib.util.find_spec("torch") is not None

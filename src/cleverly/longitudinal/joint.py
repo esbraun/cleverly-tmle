@@ -133,6 +133,15 @@ class JointFit:
     networks: tuple[NetworkDiagnostics, ...]
 
 
+#: The refusal of a repeated outcome, by the fit and by :func:`panel_tokens` alike.
+_REPEATED = Refusal(
+    RefusalReason.API_REDIRECTION,
+    "The joint learner's tokens carry a survival or end-of-follow-up outcome. A repeated "
+    "outcome is part of the history of later nodes, which its layout does not encode.",
+    alternative="Use `outcome_learner=`.",
+)
+
+
 def panel_tokens(data: LongitudinalData, *, scaler: OutcomeScaler | None = None) -> PanelTokens:
     """The tokens of a panel, as :class:`~cleverly.learners.torch.TDTransformer` reads them.
 
@@ -159,7 +168,9 @@ def panel_tokens(data: LongitudinalData, *, scaler: OutcomeScaler | None = None)
     Raises
     ------
     ValueError
-        When a treatment node is not binary, or the outcome is repeated.
+        When a treatment node is not binary.
+    CapabilityError
+        When the outcome is repeated, which the token layout does not encode.
 
     Examples
     --------
@@ -180,7 +191,7 @@ def panel_tokens(data: LongitudinalData, *, scaler: OutcomeScaler | None = None)
     (40, 9, 1)
     """
     if data.is_repeated:
-        raise ValueError("a repeated outcome has no token layout for the joint learner")
+        raise CapabilityError.from_refusal(_REPEATED)
     for time in range(1, data.n_times + 1):
         if data.node_kind(time) != "categorical" or len(data.treatment_levels[time - 1]) != 2:
             raise ValueError(f"node {time} is not a binary treatment node")
@@ -716,15 +727,7 @@ def refuse_joint_data(data: LongitudinalData, *, learned: bool, separable: bool)
             )
         )
     if data.is_repeated:
-        raise CapabilityError.from_refusal(
-            Refusal(
-                RefusalReason.API_REDIRECTION,
-                "The joint learner's tokens carry a survival or end-of-follow-up outcome. A "
-                "repeated outcome is part of the history of later nodes, which its layout does "
-                "not encode.",
-                alternative="Use `outcome_learner=`.",
-            )
-        )
+        raise CapabilityError.from_refusal(_REPEATED)
     if data.markov_order is not None:
         raise _only_recursion(
             "A Markov order", "every nuisance design to a window of the last nodes"

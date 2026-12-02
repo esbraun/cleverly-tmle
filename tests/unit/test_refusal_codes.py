@@ -27,6 +27,7 @@ from cleverly.exceptions import (
     MethodConfigurationError,
     NotFittedError,
 )
+from tests.unit._torch_support import walkable
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "src" / "cleverly"
@@ -281,6 +282,8 @@ def module_refusals() -> Iterator[tuple[str, Refusal]]:
     import cleverly
 
     for info in pkgutil.walk_packages(cleverly.__path__, "cleverly."):
+        if not walkable(info.name):
+            continue
         module = importlib.import_module(info.name)
         for name, value in vars(module).items():
             if isinstance(value, Refusal):
@@ -742,7 +745,8 @@ def _error_classes() -> list[type[CleverlyError]]:
     import cleverly
 
     for info in pkgutil.walk_packages(cleverly.__path__, "cleverly."):
-        importlib.import_module(info.name)
+        if walkable(info.name):
+            importlib.import_module(info.name)
     found: list[type[CleverlyError]] = []
     stack: list[type[CleverlyError]] = [CleverlyError]
     while stack:

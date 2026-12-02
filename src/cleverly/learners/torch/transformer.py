@@ -57,6 +57,7 @@ from typing import Any
 import numpy as np
 from sklearn.base import BaseEstimator
 
+from ...utils.random import note_fresh_entropy
 from ._core import (
     PackedHooks,
     TrainingData,
@@ -1206,6 +1207,8 @@ def _joint_seed(random_state: Any) -> int:
     shipped recursion's learners do.
     """
     if random_state is None:
+        # A recomputation would draw other entropy, so a cached assessment must not reuse it.
+        note_fresh_entropy()
         entropy = np.random.SeedSequence().generate_state(1, dtype=np.uint32)[0]
         return int(entropy) % (2**31 - 1)
     return resolve_seed(random_state)

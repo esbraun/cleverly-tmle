@@ -20,6 +20,7 @@ import pytest
 import cleverly
 import cleverly.datasets
 from tests.documents import ROOT
+from tests.unit._torch_support import walkable
 
 SITE_INDEX = ROOT / "docs" / "index.md"
 API_ROOT = ROOT / "docs" / "api"
@@ -163,7 +164,8 @@ def _walk_submodules(package: ModuleType) -> list[ModuleType]:
     """Import every submodule so that discovery does not depend on what package import loads."""
     modules: list[ModuleType] = []
     for info in pkgutil.walk_packages(package.__path__, prefix=f"{package.__name__}."):
-        modules.append(importlib.import_module(info.name))
+        if walkable(info.name):
+            modules.append(importlib.import_module(info.name))
     return modules
 
 

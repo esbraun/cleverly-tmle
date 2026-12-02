@@ -579,3 +579,30 @@ def test_a_negative_control_report_names_the_joint_network() -> None:
     assert "TDTransformer" not in _control_learner_clause(
         plain, plain, SimpleNamespace(family="binomial"), structural=False
     )
+
+
+def test_the_torch_module_list_is_complete() -> None:
+    """``TORCH_MODULES`` names exactly the package modules that import PyTorch at module level,
+    so a test that imports every module skips each one, and only those, without the extra."""
+    import ast
+    from pathlib import Path
+
+    import cleverly
+    from tests.unit._torch_support import TORCH_MODULES
+
+    root = Path(cleverly.__file__).resolve().parent
+    found = set()
+    for path in root.rglob("*.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in tree.body:
+            names = (
+                [alias.name for alias in node.names]
+                if isinstance(node, ast.Import)
+                else [node.module or ""]
+                if isinstance(node, ast.ImportFrom) and node.level == 0
+                else []
+            )
+            if any(name.split(".")[0] == "torch" for name in names):
+                parts = path.relative_to(root.parent).with_suffix("").parts
+                found.add(".".join(parts[:-1] if parts[-1] == "__init__" else parts))
+    assert found == set(TORCH_MODULES)
