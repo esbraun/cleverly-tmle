@@ -1,0 +1,25 @@
+name: atmle-probe
+on:
+  push:
+    branches: ["claude/project-thread-50hhwk-atmle-probe"]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {python-version: "3.12", resolution: locked}
+          - {python-version: "3.13", resolution: latest}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-env
+        with:
+          python-version: ${{ matrix.python-version }}
+          resolution: ${{ matrix.resolution }}
+      - run: |
+          grep -m1 "model name" /proc/cpuinfo; nproc
+          python -c "import numpy; numpy.show_config()" | grep -i "openblas configuration\|found" | head
+          python -c "from threadpoolctl import threadpool_info; import numpy, pprint; pprint.pprint(threadpool_info())"
+      - run: timeout 1500 python scripts/atmle_probe.py
