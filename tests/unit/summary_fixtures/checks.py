@@ -151,6 +151,7 @@ def _covering_rows() -> tuple[Any, ...]:
                 row.scope,
                 replicates=frozenset({10}),
                 n_min=0,
+                n_max=None,
                 covariates_per_row_max=None,
                 min_event_count_min=None,
                 cross_fitting=None,

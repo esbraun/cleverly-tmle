@@ -3,7 +3,8 @@
  "pilot_commit": "d816db67ae61bc3ecfbf85ee02c0cebed5d130a1",
  "sha256": {
   "gates.json": "0db76895673ea27c6c738897cc6167b3046b1240487b695155f94380b3c89235",
-  "samples.csv": "cbf94a88e183e981ed04edfeb0d9ced834f943642ec8939ad7fefdb8d97a959a"
+  "samples.csv": "cbf94a88e183e981ed04edfeb0d9ced834f943642ec8939ad7fefdb8d97a959a",
+  "witnesses.json": "1dee7afbf44a1096242764593b5ff3f664a779825dca28b1c5866e913b45c0ae"
  },
  "source_sha256": {
   "pilot/B-P-mis-main.jsonl": "0b7ef7fe97fd9fab3644f9ecaef9b10d11030d3237c167f28a65384dd948d398",

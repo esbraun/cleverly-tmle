@@ -2107,12 +2107,14 @@ _REASSIGNMENT_PILOT: Final[dict[str, dict[str, Any]]] = {
     "gaussian": {
         "cells": ("C-P-ok2", "C-P-qg", "C-P-mis"),
         "n_min": 1_000,
+        "n_max": 1_000,
         "covariates_per_row_max": 0.006,
         "min_event_count_min": None,
     },
     "binomial": {
         "cells": ("B-P-ok3", "B-P-ok4", "B-P-qg", "L2s-P-qg", "B-P-mis"),
         "n_min": 4_000,
+        "n_max": 4_000,
         "covariates_per_row_max": 0.0015,
         "min_event_count_min": 554,
     },
@@ -2123,8 +2125,12 @@ _REASSIGNMENT_THEORY = (
     "but the bias and standard-error-ratio intervals add the withheld variance U_n, a "
     "first-order plug-in that is conservative, so the false-fail rate is measured, not proved. "
     "The separating pilot measured it: no false alarm in 30 to 60 samples of each valid "
-    "pipeline, and P-mis detected in at least 28 of 30. The standard-error ratio's power cell "
-    "is the in-sample P-ins of the continuous law (S6) for both families. A confident fail is "
+    "pipeline, and P-mis detected in at least 28 of 30. The scope stops at the largest n the "
+    "pilot ran for each family: a valid pipeline's product of nuisance errors grows with n in SD "
+    "units (P-ok2 read +0.12 SD at n = 1000 on the continuous law), so the false-fail rate at a "
+    "larger n is unmeasured until the registered study reads it. The standard-error ratio's "
+    "power cell is the in-sample P-ins of the continuous law (S6) for both families. A "
+    "confident fail is "
     "the only verdict; the rule never states a pass."
 )
 
@@ -2161,6 +2167,7 @@ def _reassignment_rows() -> tuple[VerdictEvidence, ...]:
                         replicates=frozenset({400}),
                         nodes=frozenset({None}),
                         n_min=pilot["n_min"],
+                        n_max=pilot["n_max"],
                         covariates_per_row_max=pilot["covariates_per_row_max"],
                         min_event_count_min=pilot["min_event_count_min"],
                         weighted=frozenset({False}),

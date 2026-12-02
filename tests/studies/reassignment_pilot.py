@@ -16,8 +16,10 @@ standard-error ratio). :func:`cells` gives each cell's configuration, as the fit
 :func:`~cleverly.validation._interpretation.check_scope_containment`.
 
 The pilot ran against cleverly-tmle ``d816db67`` with its own implementation of the law (the
-plans repository, ``rows/X130/a3-pilot``); the library's implementation reproduces it (T1 to T8
-of ``tests/unit/test_reassignment.py``). The registered study
+plans repository, ``rows/X130/a3-pilot``). ``witnesses.json`` keeps one P-qg sample of each
+outcome type in full (:data:`WITNESS_SAMPLES`), and the fast suite rebuilds its selection,
+reference effect, truth and readings with the library's own functions and compares them. The
+registered study
 (:mod:`tests.studies.learner_assessment_reassignment`) replaces this evidence once it runs.
 
 ``python -m tests.studies.reassignment_pilot <results-combined>`` rebuilds the artifact from the
@@ -45,6 +47,10 @@ ARTIFACT = ROOT / "tests" / "canonical" / "reassignment_pilot"
 SAMPLES = ARTIFACT / "samples.csv"
 GATES = ARTIFACT / "gates.json"
 MANIFEST = ARTIFACT / "manifest.json"
+WITNESSES = ARTIFACT / "witnesses.json"
+#: One committed sample per outcome type that the library rebuilds numerically (review 2, R4).
+#: P-qg's own propensity learner takes no seed, so the pilot's "yours" is reproducible.
+WITNESS_SAMPLES: tuple[tuple[str, int], ...] = (("C-P-qg", 0), ("L2s-P-qg", 0))
 
 #: The pilot's study id, the first entry of each registry row's ``study``.
 STUDY_ID = "reassignment-pilot"
@@ -155,7 +161,43 @@ def build(source: Path) -> None:
         for row in rows:
             writer.writerow({key: "" if row[key] is None else row[key] for key in COLUMNS})
     shutil.copyfile(source / "pilot" / "gates.json", GATES)
+    write_witnesses(source)
     write_manifest(source)
+
+
+def write_witnesses(source: Path) -> None:
+    """Keep :data:`WITNESS_SAMPLES` in full: selection, reference, truth, draws and readings."""
+    out = []
+    for arm, index in WITNESS_SAMPLES:
+        for line in (source / "pilot" / f"{arm}.jsonl").read_text().splitlines():
+            record = json.loads(line)
+            if record.get("kind") == "sample" and record["index"] == index:
+                break
+        else:
+            raise LookupError(f"{arm} sample {index} is not in {source}")
+        readings = record["readings"]
+        out.append(
+            {
+                "arm": arm,
+                "index": index,
+                "law": record["law"],
+                "n": record["n"],
+                "sample_seed": record["sample_seed"],
+                "g_bounds": record["g_bounds"],
+                "selection": {
+                    "log_loss": record["selection"]["log_loss"],
+                    "chosen": record["selection"]["chosen"],
+                },
+                "reference": {"p0": record["reference"]["p0"], "p1": record["reference"]["p1"]},
+                "psi_n": record["psi_n"],
+                "U": readings["U"],
+                "J": readings["J"],
+                "psi": record["psi"],
+                "se": record["se"],
+                "readings": {name: readings[name] for name in ("bias", "se_ratio", "coverage")},
+            }
+        )
+    WITNESSES.write_text(json.dumps(out, indent=1) + "\n", newline="\n")
 
 
 def _sha256(path: Path) -> str:
@@ -171,7 +213,7 @@ def write_manifest(source: Path) -> None:
         "pilot_commit": PILOT_COMMIT,
         "command": "python -m tests.studies.reassignment_pilot <results-combined>",
         "source_sha256": {f"pilot/{path.name}": _sha256(path) for path in inputs},
-        "sha256": {path.name: _sha256(path) for path in (SAMPLES, GATES)},
+        "sha256": {path.name: _sha256(path) for path in (SAMPLES, GATES, WITNESSES)},
     }
     MANIFEST.write_text(json.dumps(manifest, indent=1, sort_keys=True) + "\n", newline="\n")
 

@@ -35,8 +35,10 @@ depth-2, 100-round booster propensity. P-ok3 adds P-qg's outcome learner to P-ok
 see ``passed is False``: any of the three readings wholly outside its band. An SE-ratio reading
 is left out only for a witness whose entry shows its true SE ratio outside the band, where a fail
 is correct. The rules read each place from its interval and not from ``carries``: the run
-measures the verdict over the scope it will register, which is wider than the pilot rows'
-(binomial ``n >= 4000`` with at least 554 events). Each row's ``passed`` as shipped is printed
+measures the verdict over the scope it will register (:data:`REGISTERED_SCOPE`: gaussian ``n``
+from 1000 to 4000, binomial ``n = 4000``), which is wider than the pilot rows' (gaussian ``n =
+1000``). :data:`CITED_CELLS` names the arms each family's rows will cite, every one inside its
+scope; B5 guards the binomial claim from ``n = 1000`` and is cited by no row. Each row's ``passed`` as shipped is printed
 beside the count.
 
 **Withheld and failed samples (F3, F8).** A sample with a failed refit has every verdict withheld
@@ -84,10 +86,19 @@ are the pilot's (:data:`RECORDED_ENTRIES`).
 versions, the module hashes, the command and the CPU count. A resume whose provenance differs
 stops.
 
-Run (after the design review)::
+Run (after the design review), in one directory, or in ``N`` shards on separate machines and
+then combined::
 
     OMP_NUM_THREADS=1 PYTHONPATH=. python -m tests.studies.learner_assessment_reassignment \\
-        run --out <dir> --jobs <cores>
+        run --out <dir> --jobs <cores> [--shard K/N]
+    PYTHONPATH=. python -m tests.studies.learner_assessment_reassignment \\
+        combine --out <dir> <shard dir 0> ... <shard dir N-1>
+
+:func:`shard_plan` splits the tasks by declared seconds and keeps each entry with the arm it
+gates, so no shard waits on another; ``plan --shards N`` prints each shard's CPU-hours. A run
+directory holds ``manifest.json``, one ``<entry>.jsonl`` per entry (a row per 100-draw chunk) and
+one ``<arm>.jsonl`` per arm (a row per sample). A restart reruns the same command on the same
+directory: it repairs a cut last line and runs only the chunks and samples not yet written.
 
 ``smoke`` fits one tiny sample per pipeline from the smoke stream and prints the measured
 seconds per fit and the budget they imply; it never touches a declared seed.
@@ -116,6 +127,7 @@ from typing import Any
 import numpy as np
 from scipy import stats
 
+from cleverly.validation._interpretation import CalibrationScope, FitConfiguration
 from cleverly.validation._readings import EquivalenceBands, band_readings
 from tests.studies import _learner_assessment_laws as laws
 from tests.studies._learner_assessment_rules import clopper_pearson_bounds, direct_status
@@ -363,6 +375,87 @@ PMIS_BIAS: Mapping[tuple[str, int], float] = {
     ("L2", 1_000): 0.68,
     ("L2", 4_000): 1.19,
 }
+
+
+def _scope(family: str, n_min: int, n_max: int, covariates: float) -> CalibrationScope:
+    return CalibrationScope(
+        methods=frozenset({"TMLE"}),
+        estimand_kinds=frozenset({"ate"}),
+        outcome_families=frozenset({family}),
+        treatment_kinds=frozenset({"discrete"}),
+        in_sample_adaptive=False,
+        coarsened=False,
+        cross_fitting=frozenset({f"folds={laws.N_FOLDS}"}),
+        inference=frozenset({"influence_curve"}),
+        known_mechanism=frozenset({False}),
+        arms=frozenset({2}),
+        replicates=frozenset({DRAWS}),
+        nodes=frozenset({None}),
+        weighted=frozenset({False}),
+        targeting_schemes=frozenset({"pooled"}),
+        n_min=n_min,
+        n_max=n_max,
+        covariates_per_row_max=covariates,
+    )
+
+
+#: The scope each family's registry rows will claim if every rule holds (review 2, R1). The
+#: binomial family has detection at ``n = 4000`` only, so its scope is that size; the binomial
+#: event-count bound is set at registration to the smallest count the cited cells record, which
+#: only the run knows.
+REGISTERED_SCOPE: Mapping[str, CalibrationScope] = {
+    "gaussian": _scope("gaussian", 1_000, 4_000, 6 / 1_000),
+    "binomial": _scope("binomial", 4_000, 4_000, 6 / 4_000),
+}
+#: The arms each family's rows will cite, by cell kind. Each lies inside its family's scope.
+CITED_CELLS: Mapping[str, Mapping[str, tuple[str, ...]]] = {
+    "gaussian": {
+        "size": (
+            "L1-1000-P-ok2",
+            "L1-1000-P-qg",
+            "L1-4000-P-ok2",
+            "L1-4000-P-ok4",
+            "L1-4000-P-qg",
+        ),
+        "power": ("L1-1000-P-mis", "L1-4000-P-mis"),
+    },
+    "binomial": {
+        "size": ("L2-4000-P-ok3", "L2-4000-P-ok4", "L2-4000-P-qg"),
+        "power": ("L2-4000-P-mis",),
+    },
+}
+#: The standard-error ratio's power cell, cited by both families' ``se_ratio_band`` rows as in
+#: the pilot. It is in-sample by design (it shows the reading detects an understated SE), so it
+#: lies outside both scopes; the rows' other power cells cover the scope.
+SE_RATIO_POWER_CELL = "L1-1000-P-ins"
+#: Gates that can withdraw a family's rows but lie outside its scope, so no row cites them: B5
+#: guards the binomial claim at ``n = 1000`` (CONSEQUENCES), where binary detection is unmeasured.
+GUARD_ARMS: tuple[str, ...] = ("L2-1000-P-qg",)
+
+
+def cell_configuration(arm_name: str, min_event_count: int | None = None) -> FitConfiguration:
+    """The configuration a fit of ``arm_name``'s pipeline records, for scope checks."""
+    arm = ARMS_BY_NAME[arm_name]
+    in_sample = not PIPELINES[arm.pipeline].cross_fit
+    return FitConfiguration(
+        method="TMLE",
+        estimand_kind="ate",
+        outcome_family="gaussian" if arm.law == "L1" else "binomial",
+        treatment_kind="discrete",
+        learners=(),
+        cross_fitting="off" if in_sample else f"folds={laws.N_FOLDS}",
+        inference="influence_curve",
+        known_mechanism=False,
+        n=arm.n,
+        covariates_per_row=len(laws.COVARIATES) / arm.n,
+        min_event_count=min_event_count,
+        clusters=None,
+        arms=2,
+        replicates=DRAWS,
+        nodes=None,
+        targeting="pooled",
+        in_sample_adaptive=in_sample,
+    )
 
 
 @dataclass(frozen=True)
@@ -1125,9 +1218,12 @@ def provenance() -> dict[str, Any]:
     }
 
 
-def write_manifest(out: Path, jobs: int, argv: Sequence[str]) -> dict[str, Any]:
-    """Write or extend ``out/manifest.json``; stop if a resume's provenance differs."""
+def write_manifest(
+    out: Path, jobs: int, argv: Sequence[str], shard: tuple[int, int] = (0, 1)
+) -> dict[str, Any]:
+    """Write or extend ``out/manifest.json``; stop if a resume's provenance or shard differs."""
     record = provenance()
+    spec = f"{shard[0]}/{shard[1]}"
     session = {
         "started": datetime.now(UTC).isoformat(timespec="seconds"),
         "command": list(argv),
@@ -1145,9 +1241,15 @@ def write_manifest(out: Path, jobs: int, argv: Sequence[str]) -> dict[str, Any]:
                 f"{path} records a different provenance ({', '.join(changed)}); resume only "
                 "under the code and versions that started the run, or start a fresh directory"
             )
+        if manifest.get("shard", "0/1") != spec:
+            raise SystemExit(
+                f"{path} holds shard {manifest.get('shard', '0/1')}, not {spec}; give each shard "
+                "its own directory"
+            )
         manifest["sessions"].append(session)
     else:
         manifest = {"study": "learner-assessment-reassignment", "provenance": record}
+        manifest["shard"] = spec
         manifest["sessions"] = [session]
     path.write_text(json.dumps(manifest, indent=1) + "\n", encoding="utf-8")
     return manifest
@@ -1249,35 +1351,177 @@ def summarize(out: Path) -> dict[str, Any]:
     }
 
 
-def run(out: Path, jobs: int, argv: Sequence[str] = ()) -> None:
-    """Run the entries, then every arm whose witness entered; resumable and crash-safe."""
+#: A unit of work: ``("entry", entry name, chunk)`` or ``("sample", arm name, index)``.
+Task = tuple[str, str, int]
+
+
+def _gate_entry(arm: Arm) -> Entry | None:
+    """The entry whose result decides whether ``arm`` runs: a witness's or P-qg's own."""
+    entry = Entry(arm.law, arm.n, arm.pipeline)
+    if arm.pipeline == "P-mis" or entry not in ENTRIES:
+        return None
+    return entry
+
+
+def task_seconds(task: Task) -> float:
+    """The declared CPU seconds of one task."""
+    kind, name, _ = task
+    if kind == "entry":
+        entry = next(item for item in ENTRIES if item.name == name)
+        return ENTRY_CHUNK * fit_seconds(entry.pipeline, entry.law, entry.n)
+    arm = ARMS_BY_NAME[name]
+    return DRAWS * fit_seconds(arm.pipeline, arm.law, arm.n) + SAMPLE_OVERHEAD_SECONDS[arm.n]
+
+
+def all_tasks() -> list[Task]:
+    """Every task of the run: each entry chunk and each arm sample."""
+    tasks: list[Task] = [
+        ("entry", entry.name, chunk)
+        for entry in ENTRIES
+        for chunk in range(ENTRY_DRAWS // ENTRY_CHUNK)
+    ]
+    tasks += [("sample", arm.name, index) for arm in ARMS for index in range(arm.count)]
+    return tasks
+
+
+def shard_plan(shards: int) -> list[list[Task]]:
+    """Split the run into ``shards`` parts of about equal declared seconds, deterministically.
+
+    An arm whose running depends on an entry travels with that entry's chunks as one unit, so
+    each shard decides its own arms from entries it ran itself and no shard waits on another.
+    Every other sample, and P-mis's entries (which only set a reference), is its own unit. The
+    units are placed largest first on the least-loaded shard (ties to the lowest shard).
+    """
+    if shards < 1:
+        raise ValueError("shards must be at least 1")
+    grouped: dict[str, list[Task]] = {}
+    units: list[list[Task]] = []
+    gate_of = {arm.name: _gate_entry(arm) for arm in ARMS}
+    gating = {entry.name for entry in gate_of.values() if entry is not None}
+    for task in all_tasks():
+        kind, name, _ = task
+        key: str | None
+        if kind == "entry":
+            key = name if name in gating else None
+        else:
+            entry = gate_of[name]
+            key = None if entry is None else entry.name
+        if key is None:
+            units.append([task])
+        else:
+            grouped.setdefault(key, []).append(task)
+    units += list(grouped.values())
+    units.sort(key=lambda unit: (-sum(task_seconds(task) for task in unit), unit[0]))
+    plan: list[list[Task]] = [[] for _ in range(shards)]
+    load = [0.0] * shards
+    for unit in units:
+        target = min(range(shards), key=lambda k: (load[k], k))
+        plan[target].extend(unit)
+        load[target] += sum(task_seconds(task) for task in unit)
+    return [sorted(part) for part in plan]
+
+
+def shard_hours(shards: int) -> list[float]:
+    """Each shard's declared CPU-hours."""
+    return [sum(task_seconds(task) for task in part) / 3600.0 for part in shard_plan(shards)]
+
+
+def _parse_shard(text: str) -> tuple[int, int]:
+    index, _, count = text.partition("/")
+    shard = (int(index), int(count))
+    if not 0 <= shard[0] < shard[1]:
+        raise argparse.ArgumentTypeError(f"--shard must be K/N with 0 <= K < N; got {text!r}")
+    return shard
+
+
+def run(out: Path, jobs: int, argv: Sequence[str] = (), shard: tuple[int, int] = (0, 1)) -> None:
+    """Run this shard's entries, then its arms whose witness entered; resumable and crash-safe.
+
+    With one shard, also write ``verdicts.json``; with several, :func:`combine` does.
+    """
     out.mkdir(parents=True, exist_ok=True)
-    write_manifest(out, jobs, argv)
+    write_manifest(out, jobs, argv, shard)
+    mine = shard_plan(shard[1])[shard[0]]
+    entries = {entry.name: entry for entry in ENTRIES}
     tasks: list[tuple[Callable[..., dict[str, Any]], tuple[Any, ...], Path]] = []
-    for entry in ENTRIES:
-        path = out / f"{entry.name}.jsonl"
+    for name in sorted({name for kind, name, _ in mine if kind == "entry"}):
+        path = out / f"{name}.jsonl"
         _repair(path)
         done = _done(path, "chunk")
         tasks += [
-            (guarded_entry, (entry, chunk), path)
-            for chunk in range(ENTRY_DRAWS // ENTRY_CHUNK)
-            if chunk not in done
+            (guarded_entry, (entries[name], chunk), path)
+            for kind, task_name, chunk in mine
+            if kind == "entry" and task_name == name and chunk not in done
         ]
     _run_tasks(tasks, jobs)
     statuses = entry_statuses(out)
     tasks = []
-    for arm in sorted(ARMS, key=lambda a: -fit_seconds(a.pipeline, a.law, a.n) * a.n):
-        status = statuses.get(Entry(arm.law, arm.n, arm.pipeline).name)
-        if status is not None and not status["enters"] and arm.pipeline != "P-mis":
-            continue
+    names = sorted({name for kind, name, _ in mine if kind == "sample"})
+    for arm in sorted(
+        (ARMS_BY_NAME[name] for name in names), key=lambda a: -task_seconds(("sample", a.name, 0))
+    ):
+        gate = _gate_entry(arm)
+        if gate is not None:
+            if gate.name not in statuses:
+                raise RuntimeError(f"{arm.name} needs {gate.name}, which this shard did not finish")
+            if not statuses[gate.name]["enters"]:
+                continue
         path = out / f"{arm.name}.jsonl"
         _repair(path)
         done = _done(path, "index")
         tasks += [
-            (guarded_sample, (arm, index), path) for index in range(arm.count) if index not in done
+            (guarded_sample, (arm, index), path)
+            for kind, name, index in mine
+            if kind == "sample" and name == arm.name and index not in done
         ]
     _run_tasks(tasks, jobs)
-    (out / "verdicts.json").write_text(json.dumps(summarize(out), indent=1) + "\n")
+    if shard[1] == 1:
+        (out / "verdicts.json").write_text(json.dumps(summarize(out), indent=1) + "\n")
+
+
+def combine(out: Path, shard_dirs: Sequence[Path]) -> dict[str, Any]:
+    """Merge the shards' rows into ``out``, write its manifest and ``verdicts.json``.
+
+    Every shard must record the same provenance, the shards must be ``0`` to ``N - 1`` of one
+    ``N`` exactly once, and no sample or entry chunk may come from two shards.
+    """
+    manifests = [json.loads((path / MANIFEST).read_text(encoding="utf-8")) for path in shard_dirs]
+    specs = [manifest.get("shard", "0/1") for manifest in manifests]
+    counts = {int(spec.split("/")[1]) for spec in specs}
+    if len(counts) != 1 or sorted(int(spec.split("/")[0]) for spec in specs) != list(
+        range(counts.pop())
+    ):
+        raise SystemExit(f"the shards {specs} are not 0 to N-1 of one N, each once")
+    if any(manifest["provenance"] != manifests[0]["provenance"] for manifest in manifests):
+        raise SystemExit("the shards record different provenance; combine only one run's shards")
+    out.mkdir(parents=True, exist_ok=True)
+    merged: dict[str, list[dict[str, Any]]] = {}
+    owner: dict[tuple[str, int], Path] = {}
+    for path in shard_dirs:
+        for file in sorted(path.glob("*.jsonl")):
+            for row in _read(file):
+                key = (file.name, int(row["index"] if "index" in row else row["chunk"]))
+                if key in owner:
+                    raise SystemExit(
+                        f"{file.name} row {key[1]} comes from both {owner[key]} and {path}"
+                    )
+                owner[key] = path
+                merged.setdefault(file.name, []).append(row)
+    for name, rows in merged.items():
+        rows.sort(key=lambda row: int(row["index"] if "index" in row else row["chunk"]))
+        (out / name).write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    combined = {
+        "study": "learner-assessment-reassignment",
+        "provenance": manifests[0]["provenance"],
+        "shards": [
+            {"shard": spec, "directory": str(path), "sessions": manifest["sessions"]}
+            for spec, path, manifest in zip(specs, shard_dirs, manifests, strict=True)
+        ],
+    }
+    (out / MANIFEST).write_text(json.dumps(combined, indent=1) + "\n", encoding="utf-8")
+    summary = summarize(out)
+    (out / "verdicts.json").write_text(json.dumps(summary, indent=1) + "\n")
+    return summary
 
 
 def smoke(draws: int = 10) -> dict[str, Any]:
@@ -1310,18 +1554,35 @@ def smoke(draws: int = 10) -> dict[str, Any]:
 
 
 def main(argv: Sequence[str] | None = None) -> None:
-    """Command line: ``run --out DIR --jobs N`` or ``smoke [--draws R]``."""
+    """Command line: ``run --out DIR --jobs N [--shard K/N]``, ``combine --out DIR SHARD...``,
+    ``plan [--shards N]`` or ``smoke [--draws R]``."""
     parser = argparse.ArgumentParser(prog="learner_assessment_reassignment")
     commands = parser.add_subparsers(dest="command", required=True)
     runner = commands.add_parser("run")
     runner.add_argument("--out", type=Path, required=True)
     runner.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
+    runner.add_argument("--shard", type=_parse_shard, default=(0, 1), help="K/N, from 0/1")
+    joiner = commands.add_parser("combine")
+    joiner.add_argument("--out", type=Path, required=True)
+    joiner.add_argument("shards", type=Path, nargs="+")
+    planner = commands.add_parser("plan")
+    planner.add_argument("--shards", type=int, default=3)
     smoker = commands.add_parser("smoke")
     smoker.add_argument("--draws", type=int, default=10)
     arguments = parser.parse_args(argv)
     _pin_threads()
     if arguments.command == "run":
-        run(arguments.out, arguments.jobs, list(sys.argv if argv is None else argv))
+        command = list(sys.argv if argv is None else argv)
+        run(arguments.out, arguments.jobs, command, arguments.shard)
+        return
+    if arguments.command == "combine":
+        summary = combine(arguments.out, arguments.shards)
+        for line in summary["claims"].values():
+            print(line)
+        return
+    if arguments.command == "plan":
+        for index, hours in enumerate(shard_hours(arguments.shards)):
+            print(f"shard {index}/{arguments.shards}: {hours:.1f} CPU-h at the declared seconds")
         return
     result = smoke(arguments.draws)
     for name, row in result["rows"].items():

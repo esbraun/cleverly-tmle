@@ -3739,8 +3739,12 @@ Each cites the pilot arms committed in `tests/canonical/reassignment_pilot`, and
 `tests/unit/test_reassignment_pilot.py` recomputes every gate from those rows and checks that each
 row's scope lies inside the arms it cites. They cover method `TMLE`, the ATE, a binary treatment,
 cross-fitting in 5 folds, influence-curve inference, unweighted pooled targeting and `R = 400`: a
-gaussian outcome at `n >= 1000` with at most 0.006 covariates per row, and a binomial outcome at `n
->= 4000` with at most 0.0015 covariates per row and at least 554 events and non-events in each arm.
+gaussian outcome at `n = 1000` with at most 0.006 covariates per row, and a binomial outcome at `n =
+4000` with at most 0.0015 covariates per row and at least 554 events and non-events in each arm.
+
+Each family's scope stops at the largest `n` its pilot arms ran (`n_max`). A valid pipeline's
+product of nuisance errors grows with `n` in units of its SD, and `U_n` is first order, so the
+false-fail rate at a larger `n` is unmeasured; the declared study reads continuous fits at 4000.
 Any other fit, DRTMLE, C-TMLE, the ATT, ATC, levels, risk ratio and odds ratio among them, gets
 readings only, each noted "no calibration covers this fit", because no pilot cell measured a
 false-fail rate there. `passed` is `False` when a carrying reading lies wholly outside its band and

@@ -146,3 +146,94 @@ def test_a_real_fit_records_the_cells_configuration(pipeline: str) -> None:
     ):
         assert getattr(actual, axis) == getattr(claimed, axis), axis
     assert actual.covariates_per_row * actual.n == pytest.approx(claimed.covariates_per_row * 1000)
+
+
+@pytest.mark.parametrize("witness", json.loads(pilot.WITNESSES.read_text()), ids=lambda w: w["arm"])
+def test_the_library_rebuilds_a_committed_pilot_sample(witness: dict[str, Any]) -> None:
+    # Review 2, R4: the pilot ran its own implementation. On the same sample and seeds, the
+    # library's selection, reference effect, truth and readings must give the committed numbers.
+    from sklearn.linear_model import LogisticRegression
+
+    from cleverly.validation import FrozenReassignment
+    from cleverly.validation._readings import EquivalenceBands, band_readings
+    from cleverly.validation._reassignment import (
+        _reference_learner,
+        default_library,
+        reference_means,
+        select_propensity,
+        unit_means,
+    )
+    from tests.studies import _learner_assessment_laws as laws
+
+    binary = witness["law"] == "L2"
+    seed = witness["sample_seed"] % (2**31 - 1)
+    frame = laws.draw_law(witness["law"], witness["n"], witness["sample_seed"], slope=0.5)
+    x = frame[list(laws.COVARIATES)].to_numpy(float)
+    arm = frame["A"].to_numpy(float).astype(int)
+    y = frame["Y"].to_numpy(float)
+    bounds = tuple(witness["g_bounds"])
+    e, selection = select_propensity(
+        x,
+        arm,
+        default_library(seed),
+        LogisticRegression(max_iter=2000),
+        folds=10,
+        seed=seed,
+        bounds=bounds,
+    )
+    committed = witness["selection"]["log_loss"]
+    assert selection.chosen == witness["selection"]["chosen"]
+    assert dict(zip(selection.names, selection.log_loss, strict=True)) == pytest.approx(
+        committed, rel=1e-3
+    )
+    p0, p1, _, _ = reference_means(
+        x,
+        arm,
+        y,
+        e,
+        learner=_reference_learner(None, binary, seed),
+        folds=10,
+        seed=seed,
+        binary=binary,
+    )
+    assert (p0, p1) == pytest.approx(
+        (witness["reference"]["p0"], witness["reference"]["p1"]), rel=1e-3
+    )
+    frozen = FrozenReassignment(
+        propensity=e,
+        selection=selection,
+        reference_effect=(p0, p1) if binary else p1 - p0,
+        unit_means=unit_means(arm, y, p0, p1, binary=binary),
+        data=None,
+        binary=binary,
+        null=False,
+    )
+    assert frozen.truth("ate") == pytest.approx(witness["psi_n"], rel=1e-3)
+    readings = band_readings(
+        witness["psi"],
+        witness["se"],
+        witness["psi_n"],
+        EquivalenceBands(),
+        withheld_variance=witness["U"],
+        jitter_variance=witness["J"],
+        jitter_seed=0,
+    )
+    shown = {reading.name: [reading.estimate, reading.lower, reading.upper] for reading in readings}
+    for name in ("bias", "se_ratio"):
+        assert shown[name] == pytest.approx(witness["readings"][name], rel=1e-9), name
+    if witness["J"] == 0.0:  # coverage with no jitter is a plain count, so it matches too
+        assert shown["coverage"] == pytest.approx(witness["readings"]["coverage"], rel=1e-9)
+
+
+@pytest.mark.parametrize("row", _rows(), ids=lambda row: f"{row.rule}/{row.study[1]}")
+def test_each_row_stops_at_the_largest_size_its_family_ran(row: VerdictEvidence) -> None:
+    # Review 2, R2: a valid pipeline's product bias grows with n, so no row reaches past the
+    # largest n its own family's cells read.
+    cells = pilot.cells()
+    family = next(iter(row.scope.outcome_families or ()))
+    sizes = [
+        cells[cell].configuration.n
+        for cell in row.study[1:]
+        if cells[cell].configuration.outcome_family == family
+    ]
+    assert row.scope.n_max == max(sizes) == row.scope.n_min

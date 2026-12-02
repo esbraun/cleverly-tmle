@@ -833,6 +833,7 @@ def _rows_at_ten(families: tuple[str, ...] = ("gaussian", "binomial")) -> tuple[
                 row.scope,
                 replicates=frozenset({10}),
                 n_min=0,
+                n_max=None,
                 covariates_per_row_max=None,
                 min_event_count_min=None,
                 cross_fitting=None,
@@ -940,6 +941,22 @@ class TestVerdicts:
             "ideal false-fail rate",
         ):
             assert line in labels
+
+    def test_a_report_of_only_the_fail_only_test_makes_no_pass_statement(
+        self, continuous: Any, verdicts: EquivalenceBands, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Review 2, R3: with no test that can pass, no "every test passed" sentence is vacuous.
+        from cleverly._summary import vocabulary
+        from cleverly.validation._refute_summary import _reading, _reading_open
+
+        monkeypatch.setattr(test_module, "band_readings", _inside)
+        report = _run(continuous, verdicts)
+        assert _reading_open(report) == ""
+        assert _reading(report) == FAIL_ONLY_SENTENCE
+        assert vocabulary.REFUTATION_READINGS["passed"] not in str(report.summary())
+        withheld = _run(continuous, EquivalenceBands())
+        assert _reading_open(withheld) == ""
+        assert _reading(withheld) == vocabulary.REFUTATION_READINGS["no_verdict_one"]
 
     def test_learners_prints_the_fail_only_reading_and_flags_only_a_fail(
         self, continuous: Any, verdicts: EquivalenceBands, monkeypatch: pytest.MonkeyPatch

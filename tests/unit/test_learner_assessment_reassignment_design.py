@@ -116,6 +116,71 @@ def test_the_budget_recomputes() -> None:
     assert doubled["total"] > 1.8 * hours["total"] - 15.0  # the expensive arms dominate
 
 
+# ---- the scope it will register (review 2, R1) -----------------------------------------------
+
+
+def test_every_cited_cell_lies_inside_its_familys_scope() -> None:
+    for family, kinds in study.CITED_CELLS.items():
+        scope = study.REGISTERED_SCOPE[family]
+        for cells in kinds.values():
+            for arm in cells:
+                assert scope.mismatches(study.cell_configuration(arm)) == [], (family, arm)
+    # Witnesses: the guard arm and the in-sample SE-ratio cell lie outside.
+    binomial = study.REGISTERED_SCOPE["binomial"]
+    assert binomial.mismatches(study.cell_configuration("L2-1000-P-qg"))
+    for scope in study.REGISTERED_SCOPE.values():
+        assert scope.mismatches(study.cell_configuration(study.SE_RATIO_POWER_CELL))
+
+
+def test_the_cited_cells_are_the_gated_arms() -> None:
+    by_kind = {"size": "false_alarm", "power": "detect"}
+    for family, kinds in study.CITED_CELLS.items():
+        for kind, cells in kinds.items():
+            gated = {
+                rule.arms[0]
+                for rule in study.RULES
+                if rule.kind == by_kind[kind] and rule.family == family
+            }
+            assert set(cells) <= gated, (family, kind)
+    cited = {
+        arm for kinds in study.CITED_CELLS.values() for cells in kinds.values() for arm in cells
+    }
+    for rule in study.FALSE_ALARM_RULES:
+        assert rule.arms[0] in cited or rule.arms[0] in study.GUARD_ARMS, rule.name
+    assert study.RULES_BY_NAME["S6"].arms[0] == study.SE_RATIO_POWER_CELL
+
+
+@pytest.mark.parametrize("family", ["gaussian", "binomial"])
+def test_rows_on_the_registered_scope_would_pass_containment(family: str) -> None:
+    from cleverly.validation._interpretation import (
+        CalibrationCell,
+        VerdictEvidence,
+        check_scope_containment,
+    )
+
+    cells = {
+        arm: CalibrationCell(kind, True, study.cell_configuration(arm))  # type: ignore[arg-type]
+        for kind, arms in study.CITED_CELLS[family].items()
+        for arm in arms
+    }
+    row = VerdictEvidence(
+        instrument="reassignment",
+        rule="bias_band",
+        rung="L2",
+        theory="declared",
+        scope=study.REGISTERED_SCOPE[family],
+        sentence="declared",
+        study=("learner-assessment-reassignment", *cells),
+        exact=False,
+    )
+    assert check_scope_containment(row, cells) == []
+    # Witness: a scope one size wider than the cells is refused.
+    from dataclasses import replace
+
+    wider = replace(row, scope=replace(row.scope, n_max=8_000))
+    assert check_scope_containment(wider, cells)
+
+
 # ---- seeds -------------------------------------------------------------------------------------
 
 
@@ -493,3 +558,108 @@ def test_an_entry_with_an_error_chunk_does_not_enter(tmp_path: Path) -> None:
         study._append(path, row)
     status = study.entry_statuses(tmp_path)[entry.name]
     assert status["enters"] is False and status["bias"] is None
+
+
+# ---- shards ------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("shards", [1, 2, 3, 4])
+def test_the_shards_partition_the_run_exactly(shards: int) -> None:
+    plan = study.shard_plan(shards)
+    flat = [task for part in plan for task in part]
+    assert len(flat) == len(set(flat))
+    assert set(flat) == set(study.all_tasks())
+    assert len(flat) == sum(arm.count for arm in study.ARMS) + len(study.ENTRIES) * (
+        study.ENTRY_DRAWS // study.ENTRY_CHUNK
+    )
+    assert study.shard_plan(shards) == plan  # deterministic
+    # An arm that an entry gates runs in the shard that runs the entry.
+    where = {task: index for index, part in enumerate(plan) for task in part}
+    for arm in study.ARMS:
+        gate = study._gate_entry(arm)
+        if gate is None:
+            continue
+        homes = {where[("entry", gate.name, chunk)] for chunk in range(20)}
+        homes |= {where[("sample", arm.name, index)] for index in range(arm.count)}
+        assert len(homes) == 1, arm.name
+
+
+def test_three_shards_balance_the_declared_seconds() -> None:
+    hours = study.shard_hours(3)
+    assert sum(hours) == pytest.approx(study.budget()["total"])
+    assert max(hours) / min(hours) < 1.02
+    assert max(hours) < 45.0  # about 10.5 h on 4 cores at the declared seconds
+
+
+def _fake_shard(directory: Path, spec: str, files: dict[str, list[dict[str, Any]]]) -> None:
+    directory.mkdir()
+    manifest = {"study": "x", "provenance": {"commit": "a"}, "shard": spec, "sessions": [{}]}
+    (directory / study.MANIFEST).write_text(json.dumps(manifest))
+    for name, rows in files.items():
+        for row in rows:
+            study._append(directory / name, row)
+
+
+def test_combine_merges_the_shards_and_refuses_a_bad_set(tmp_path: Path) -> None:
+    rows = _clean()
+    one, two = tmp_path / "s0", tmp_path / "s1"
+    _fake_shard(one, "0/2", {"L1-1000-P-mis.jsonl": rows["L1-1000-P-mis"]})
+    _fake_shard(two, "1/2", {"L1-1000-P-qg.jsonl": rows["L1-1000-P-qg"]})
+    summary = study.combine(tmp_path / "all", [one, two])
+    assert summary["rules"]["G1 L1-1000"]["passed"] is True
+    assert summary["rules"]["G3 L1-1000"]["passed"] is True
+    assert summary["rules"]["G2 L1-1000"]["passed"] is None  # its arm was in neither shard
+    manifest = json.loads((tmp_path / "all" / study.MANIFEST).read_text())
+    assert [item["shard"] for item in manifest["shards"]] == ["0/2", "1/2"]
+    with pytest.raises(SystemExit, match="not 0 to N-1"):
+        study.combine(tmp_path / "bad", [one])
+    three = tmp_path / "s2"
+    _fake_shard(three, "1/2", {"L1-1000-P-mis.jsonl": rows["L1-1000-P-mis"]})
+    with pytest.raises(SystemExit, match="comes from both"):
+        study.combine(tmp_path / "dup", [one, three])
+
+
+def test_a_shard_directory_keeps_its_shard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(study, "provenance", lambda: {"commit": "a"})
+    study.write_manifest(tmp_path, 4, ["run"], (1, 3))
+    with pytest.raises(SystemExit, match="holds shard 1/3, not 2/3"):
+        study.write_manifest(tmp_path, 4, ["run"], (2, 3))
+
+
+def test_three_sharded_runs_combine_to_the_whole_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The runner end to end with the fits replaced: each shard runs its own part, the entry it
+    # gates on included, and combine sees every arm complete.
+    clean = _clean()
+
+    def entry(entry: Any, chunk: int) -> dict[str, Any]:
+        rng = np.random.default_rng(chunk)
+        truth = float(study.laws.truth(entry.law, slope=study.SLOPE))
+        psi = (truth + 0.1 * rng.standard_normal(study.ENTRY_CHUNK)).tolist()
+        se = [0.1] * study.ENTRY_CHUNK
+        return {"entry": entry.name, "chunk": chunk, "status": "ok", "psi": psi, "se": se}
+
+    def sample(arm: Any, index: int) -> dict[str, Any]:
+        return {"arm": arm.name, **clean[arm.name][index]}
+
+    def serial(tasks: Any, jobs: int) -> None:
+        for function, args, out in tasks:
+            study._append(out, function(*args))
+
+    monkeypatch.setattr(study, "guarded_entry", entry)
+    monkeypatch.setattr(study, "guarded_sample", sample)
+    monkeypatch.setattr(study, "_run_tasks", serial)
+    monkeypatch.setattr(study, "provenance", lambda: {"commit": "a"})
+    shards = [tmp_path / f"shard{k}" for k in range(3)]
+    for k, directory in enumerate(shards):
+        study.run(directory, 1, ["run"], (k, 3))
+        assert not (directory / "verdicts.json").exists()
+    summary = study.combine(tmp_path / "all", shards)
+    unsettled = {name: shown for name, shown in summary["rules"].items() if shown["passed"] is None}
+    assert unsettled == {}
+    # A resume of a finished shard schedules nothing new.
+    sizes = {file.name: len(study._read(file)) for file in shards[0].glob("*.jsonl")}
+    study.run(shards[0], 1, ["run"], (0, 3))
+    assert {file.name: len(study._read(file)) for file in shards[0].glob("*.jsonl")} == sizes
+    assert len(json.loads((shards[0] / study.MANIFEST).read_text())["sessions"]) == 2

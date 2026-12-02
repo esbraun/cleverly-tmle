@@ -272,9 +272,13 @@ def _reading_open(report: RefutationResult) -> str:
     """The reading of a report with no failed test, over the tests that are not fail-only.
 
     A fail-only test never gives a pass, so it is not counted among the tests that give no
-    pass or fail; its own sentence follows.
+    pass or fail; its own sentence follows. A report of fail-only tests alone has no such
+    reading, so this returns an empty string.
     """
     tests = [test for test in report.tests if not _fail_only_kind(test)]
+    if not tests:
+        # Only fail-only tests: "every test passed" would be vacuous beside one that never passes.
+        return ""
     open_tests = sum(test.passed is None for test in tests)
     if open_tests == 0:
         return vocabulary.REFUTATION_READINGS["passed"]
