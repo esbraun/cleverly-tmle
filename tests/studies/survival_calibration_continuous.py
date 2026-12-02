@@ -83,7 +83,9 @@ the event share), whether either run rejects, the grid's end and the fit's secon
 mis-sized on that law; the rule stays descriptive for that configuration, the docs print the
 measured rate, and the thread diagnoses the merge rule and covariance before any rerun, under a
 new declaration. A power row below its gate narrows the rule's scope as plan section 5 states.
-M1 below its gate is a blocker: the control cannot see the failure it targets. No threshold,
+M1 below its gate is a blocker: the control cannot see the failure it targets. A red primary
+is a fit defect suspect: the censored PIT gates are still read, but nothing is registered until
+the thread diagnoses the fit. No threshold,
 count, law, switch size or seed moves after a verdict is seen.
 """
 

@@ -28,7 +28,7 @@ Wilson lower limit of at least 0.90 on each run. A withheld test counts as a rej
 size reading and as none elsewhere. The primary phase is a sanity row: 1,000 fits of law ``C``
 reporting the risk difference at ``t80`` against its exact value.
 
-Budget. P0 measured 2.6, 4.4, 1.9, 3.4 and 2.4 s per fit on one core for ``C``, ``Cc``, ``Ch``,
+Budget. P0 measured 2.6, 4.4, 1.9, 3.4 and 2.4 s per fit (each of 4 workers on a 4-vCPU cloud machine) for ``C``, ``Cc``, ``Ch``,
 ``NPH`` and ``CW``: 15,500 property fits and 1,000 primary fits, about 15 CPU-hours; the 9,000
 oracle draws cost minutes. Cloud.
 
@@ -40,6 +40,8 @@ Red-cell readings (declared before any run, plan rev 7, section 5).
 * A power row below its gate narrows the rule's scope: a red D4 (or D6) to single-cause data, a
   red D1 (or D3) to competing risks; both red power cells of a rule leave it descriptive.
 * M1 below its gate is a blocker: the control cannot see the failure it targets.
+* A red primary is a fit defect suspect: the censored PIT gates are still read, but nothing is
+  registered until the thread diagnoses the fit.
 * No threshold, count, law, switch size, learner, fold count or seed moves after a verdict is
   seen. No rerun buys a pass. A fit that raises is never redrawn; a recordable fit failure
   counts against the failure bound of 0.01.
