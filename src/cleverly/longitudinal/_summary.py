@@ -22,6 +22,7 @@ from .._inference_status import (
     NO_CONSTANT_ARM_BANDS,
     NO_JACKKNIFE_BANDS,
     NO_LOGIT_RANGE_BANDS,
+    NO_REPLICATE_T_BANDS,
     NO_SIMULTANEOUS_BANDS,
     NO_T_REFERENCE_BANDS,
     T_REFERENCE_NOTE,
@@ -1134,6 +1135,8 @@ def _settings(result: LongitudinalResult) -> SummarySection:
             lines.append(NO_ISOTONIC_REPEAT_BANDS)
         elif not supplies_inference(result.inference_status):
             lines.append(NO_SIMULTANEOUS_BANDS)
+        elif t_reference and any(value.replicate is not None for value in estimates.values()):
+            lines.append(NO_REPLICATE_T_BANDS)
         elif t_reference:
             lines.append(NO_T_REFERENCE_BANDS)
         elif any(value.jackknife is not None for value in estimates.values()):

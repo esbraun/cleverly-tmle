@@ -1067,7 +1067,7 @@ def replicate_reference_note(estimates: Mapping[str, Any]) -> str | None:
         return None
     kind, df_text = _design_facts(records)
     return (
-        f"Each row's variance reads the {kind} replicate weights, and its interval and "
+        f"Each row's variance reads the replicate weights of {kind}, and its interval and "
         "p-value come from a t distribution with the design degrees of freedom in the df "
         f"column ({df_text}), which widens them; the cluster count does not set this "
         "reference. The full summary gives the rule and its sources."

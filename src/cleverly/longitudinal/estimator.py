@@ -488,11 +488,11 @@ NO_ISOTONIC_REPEAT_BANDS = (
     "intervals only."
 )
 
+#: The engines that read a replicate design (X2); the sequential baselines are redirected.
+_REPLICATE_ENGINES: Final[frozenset[str]] = frozenset({"tmle", "sdr", "ipsi"})
+
 #: The :class:`LTMLE` settings that :class:`SDR` refuses, through
 #: :func:`~cleverly.methods.sdr_no_fluctuation_refusal`.
-#: The engines that read a replicate design (X2); the sequential baselines are redirected.
-_REPLICATE_ENGINES: frozenset[str] = frozenset({"tmle", "sdr", "ipsi"})
-
 SDR_REFUSED_SETTINGS: tuple[str, ...] = (
     "alpha",
     "max_iter",
@@ -5586,9 +5586,12 @@ def _longitudinal_centring_warning(result: LongitudinalResult) -> str | None:
     whose curve is an exact linear combination of the regimen curves takes the bound its
     combination implies (:func:`~cleverly.inference.replicate.uncentred_estimates`).
 
-    Left unchecked: a repeated fit, a declared stopping rule, a node that did not converge,
-    the hazard path, a fold-average plan (its curve sums per-fold Hájek-centred terms), and a
-    population-target tuned cap (its tuning term has no node threshold). A sequentially doubly
+    Left unchecked: the refit route (``replicate_variance="refit"``, whose variance reads the
+    refitted estimates and no curve), a repeated fit, a declared stopping rule, a node that
+    did not converge, the hazard path, a fold-average plan (its curve sums per-fold
+    Hájek-centred terms), a population-target tuned cap (its tuning term has no node
+    threshold), and the coefficients of a regimen working model (``msm=``), which have no
+    regimen index to map them to their fits. A sequentially doubly
     robust or incremental fit solves no fluctuation, and its curves are centred exactly by
     construction, so each is checked against zero.
 
@@ -5603,6 +5606,8 @@ def _longitudinal_centring_warning(result: LongitudinalResult) -> str | None:
         The message naming each estimate over its bound.
     """
     if result.data.replicates is None or result.n_repeats != 1:
+        return None
+    if getattr(result.estimator, "replicate_variance", None) == "refit":
         return None
     if result.fitted_method in ("sdr", "ipsi"):
         flagged = [
@@ -6160,11 +6165,12 @@ class _SequentialEstimator:
     def _replicate_configuration_refusal(self, replicates: bool = False) -> Refusal | None:
         """The refusals a replicate design or its refit meets at construction, before the route.
 
-        ``n_bootstrap``, cross-fitting, ``variance="policy_weighted"`` and a second refit
-        variance each own a row of the replicate refusal table, so they run before the route
-        checks, and the route's own two-variance check is not reached under ``"refit"``. With
-        ``replicates`` (the preflight, on data with a replicate design) the linearized route
-        meets the same rows, except cross-fitting, which it covers.
+        A second refit variance, ``n_bootstrap``, ``variance="policy_weighted"``, a refit on
+        an engine other than LTMLE, and a cross-fitted refit each own a row of the replicate
+        refusal table, checked in that order before the route checks, so the route's own
+        two-variance check is not reached under ``"refit"``. With ``replicates`` (the
+        preflight, on data with a replicate design) the linearized route meets the same rows,
+        except the two refit rows.
 
         Parameters
         ----------

@@ -21,6 +21,7 @@ from sklearn.linear_model import LogisticRegression
 import cleverly
 from cleverly import ReplicateDesign
 from cleverly._inference_status import (
+    NO_REPLICATE_T_BANDS,
     PARAMETER_STATUSES,
     REPLICATE_DF_FLOOR,
     REPLICATE_REFIT_FLOOR_STATUS,
@@ -1267,9 +1268,11 @@ def test_t13_the_summary_note_names_the_design_df_not_the_cluster_rule() -> None
     frame, design = _brr_frame(L=16, per=10)
     text = str(_fit(_tmle(), _data(frame, replicates=design)).summary())
     flat = " ".join(text.split())
-    assert "BRR replicate weights" in flat and "design degrees of freedom" in flat
+    assert "replicate weights of BRR" in flat and "design degrees of freedom" in flat
     assert "df column (16)" in flat
     assert "fewer than 40 clusters" not in flat
+    full = _fit(_tmle(), _data(frame, replicates=design)).summary(detail="full")
+    assert NO_REPLICATE_T_BANDS in " ".join(str(full).split())
     # The control: the same frame clustered on its PSUs keeps the few-cluster note.
     plain = str(_fit(_tmle(), _data(frame, id="psu")).summary())
     assert "fewer than 40 clusters" in " ".join(plain.split())

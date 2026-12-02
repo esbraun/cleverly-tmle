@@ -720,6 +720,14 @@ NO_T_REFERENCE_BANDS: Final[str] = (
     "reference, so the fit reports one-at-a-time intervals only."
 )
 
+#: The line a result summary prints when a replicate-weight fit has no simultaneous band: its
+#: t reference is the replicate design's df, whatever the PSU count (X2).
+NO_REPLICATE_T_BANDS: Final[str] = (
+    "No simultaneous bands: the estimates of this fit read a replicate-weight design, whose "
+    "variance takes a Student t reference on the design's degrees of freedom, and no source "
+    "gives a band calibrated to a t reference, so the fit reports one-at-a-time intervals only."
+)
+
 #: The line a result summary prints when a fit with ``cluster_variance="jackknife"`` and 40 or
 #: more clusters skips its default band (X54 part (c)). Below 40 the t reference skips it first.
 NO_JACKKNIFE_BANDS: Final[str] = (

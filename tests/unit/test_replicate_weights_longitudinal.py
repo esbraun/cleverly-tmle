@@ -9,6 +9,7 @@ breaks by more than :data:`MUTATION_FLOOR` relative.
 from __future__ import annotations
 
 import warnings
+from dataclasses import replace
 from typing import Any
 
 import numpy as np
@@ -20,8 +21,12 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 
 import cleverly
 from cleverly import ReplicateDesign
-from cleverly._inference_status import REPLICATE_REFIT_STATUS
-from cleverly.exceptions import CapabilityError, DataError, MethodConfigurationError
+from cleverly._inference_status import (
+    NO_REPLICATE_T_BANDS,
+    NO_T_REFERENCE_BANDS,
+    REPLICATE_REFIT_STATUS,
+)
+from cleverly.exceptions import CapabilityError, DataError, DataWarning, MethodConfigurationError
 from cleverly.inference.cluster_jackknife import (
     IPSI_JACKKNIFE_CONSTRUCTION,
     SDR_JACKKNIFE_CONSTRUCTION,
@@ -34,6 +39,7 @@ from cleverly.inference.replicate import (
     REFIT_WITHOUT_REPLICATES_REFUSAL,
     baseline_refusal,
     jackknife_beside_replicates,
+    replicate_band_units,
     replicate_covariance,
     replicate_variance,
 )
@@ -303,7 +309,8 @@ def test_t24_a_failed_replicate_withholds_and_is_not_dropped() -> None:
     follows = (frame["a1"] == 1) & (frame["a2"] == 1)
     frame.loc[follows, "brr0"] = 0.0
     data = LongitudinalData.from_frame(frame, replicates=design, **KW)
-    result = _fit(_glm_ltmle(replicate_variance="refit"), data)
+    with pytest.warns(DataWarning, match=r"replicate column\(s\) \['brr0'\]"):
+        result = _glm_ltmle(replicate_variance="refit").fit(data)
     withheld = [item for item in result.values() if item.inference == REPLICATE_REFIT_STATUS]
     assert withheld
     for item in withheld:
@@ -384,14 +391,6 @@ def test_t25_refit_without_replicates_refuses() -> None:
     with pytest.raises(CapabilityError) as raised:
         _fit(_ltmle(replicate_variance="refit"), data)
     assert raised.value.refusal == REFIT_WITHOUT_REPLICATES_REFUSAL
-
-
-def test_t25_the_mutation_gate_on_cluster_variance_alone() -> None:
-    """Gating the route on cluster_variance alone would let the SDR refit run."""
-    estimator = SDR.__new__(SDR)
-    estimator.cluster_variance = "influence_curve"
-    estimator.replicate_variance = "refit"
-    assert estimator._refit_route() == "refit"
 
 
 def test_t25_methods_refuse_the_sdr_and_ipsi_refit() -> None:
@@ -568,6 +567,11 @@ def test_t21_the_summary_names_the_design_df_not_the_cluster_rule(
     assert "J - 2" not in text
     assert "replicate" in text.lower()
     assert "PSU groups" in text
+    assert "the the" not in " ".join(text.split())
+    # The missing band names the design df, not the cluster count or the folds.
+    flat = " ".join(str(replicate.summary(detail="full")).split())
+    assert NO_REPLICATE_T_BANDS in flat
+    assert NO_T_REFERENCE_BANDS not in flat
 
 
 def test_t22_an_explicit_band_reads_the_replicate_records(brr_data: LongitudinalData) -> None:
@@ -577,13 +581,29 @@ def test_t22_an_explicit_band_reads_the_replicate_records(brr_data: Longitudinal
     assert result.simultaneous is None
     means = {name: result[name] for name in result if name.startswith("ey")}
     band = simultaneous_bands(means, n_replicates=40_000, random_state=0, band_reference="t")
-    assert np.isfinite(band.critical_value)
-    sigma = replicate_covariance(
-        np.column_stack([item.influence_curve for item in means.values()]),
-        brr_data.replicates,
-    )
+    curves = np.column_stack([item.influence_curve for item in means.values()])
+    sigma = replicate_covariance(curves, brr_data.replicates)
     se = np.sqrt(np.diag(sigma))
     np.testing.assert_allclose([item.std_error for item in means.values()], se, rtol=1e-10)
+    from cleverly.inference.multiplier import replicate_critical_value
+
+    # The band draws the replicate rows B with B'B the replicate covariance, on its seed.
+    units = replicate_band_units(curves, brr_data.replicates)
+    expected = replicate_critical_value(units, se, alpha=0.05, n_replicates=40_000, random_state=0)
+    assert band.critical_value == pytest.approx(expected, rel=1e-12)
+    # The mutation: the PSU cluster covariance of the same curves, drawn on the same seed.
+    from cleverly.inference.cluster import influence_covariance
+    from cleverly.inference.multiplier import covariance_units
+
+    clustered = covariance_units(influence_covariance(curves, cluster=result.data.cluster))
+    wrong = replicate_critical_value(
+        clustered,
+        np.sqrt(np.diag(clustered.T @ clustered)),
+        alpha=0.05,
+        n_replicates=40_000,
+        random_state=0,
+    )
+    assert _relative(wrong, band.critical_value) > MUTATION_FLOOR
 
 
 def _survival_frame(
@@ -604,9 +624,29 @@ def _survival_frame(
 SURVIVAL = {"time": "time", "event": "event", "treatment": "A", "baseline": ["W1", "W2"]}
 
 
-def test_t22_an_isotonic_survival_fit_at_many_psus_attaches_no_cluster_band() -> None:
+def _isotonic_fit(monkeypatch: pytest.MonkeyPatch, route: str, *, replicates: bool = True) -> Any:
+    """An isotonic survival fit at 48 PSUs whose projection moves one level.
+
+    The projection moves nothing on this law, so the wrapper lowers each curve's last level
+    after the real projection and records the move, as a non-monotone curve would.
+    """
+    from cleverly.longitudinal import estimator as module
+
+    real = module._project_fits
+
+    def moved(fits: Any) -> Any:
+        out, moves = real(fits)
+        last = max(out, key=lambda key: out[key].horizon)
+        before = out[last].psi_scaled
+        out[last] = replace(out[last], psi_scaled=before - 1e-3)
+        fit = out[last]
+        return out, (*moves, (fit.regimen.label, fit.cause, fit.horizon, before, before - 1e-3))
+
+    monkeypatch.setattr(module, "_project_fits", moved)
     frame, design = _survival_frame(n_psu=48, per=12, seed=3)
     data = LongitudinalData.from_time_to_event(frame, weights="wt", replicates=design, **SURVIVAL)
+    if not replicates:
+        data = _clustered(data)
     estimator = LTMLE(
         {"a1": 1, "a0": 0},
         reference="a0",
@@ -617,12 +657,43 @@ def test_t22_an_isotonic_survival_fit_at_many_psus_attaches_no_cluster_band() ->
         random_state=0,
         isotonic=True,
         simultaneous=True,
+        replicate_variance=route if replicates else "linearized",
     )
-    result = _fit(estimator, data)
+    return _fit(estimator, data)
+
+
+@pytest.mark.parametrize("route", ["linearized", "refit"])
+def test_t22_an_isotonic_survival_fit_at_many_psus_attaches_no_cluster_band(
+    route: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    result = _isotonic_fit(monkeypatch, route)
+    assert result.isotonic_moves
     assert result.simultaneous is None
-    # The unprojected levels the band would be built at carry the records too: without them
-    # the cluster rule at 48 PSUs gives no t reference, and a cluster band is attached.
     assert all(item.reference_df == 47 for item in result.values())
+    # The witness: at the same moves the clustered fit builds its band at the unprojected
+    # levels, which the cluster rule at 48 PSUs gives a reference. The refit route's
+    # unprojected levels are these cluster-rule estimates, so only its own branch withholds.
+    assert _isotonic_fit(monkeypatch, route, replicates=False).simultaneous is not None
+
+
+def test_t22_mutation_leave_the_unprojected_levels_unstamped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without the stamp on the unprojected levels the moved fit attaches a cluster band."""
+    from cleverly.longitudinal import estimator as module
+
+    real = module.replicate_estimates
+    calls = [0]
+
+    def first_only(items: Any, rw: Any, **kwargs: Any) -> Any:
+        calls[0] += 1
+        # One repeat: the first call stamps the reported levels, the second the unprojected.
+        return real(items, rw, **kwargs) if calls[0] == 1 else dict(items)
+
+    monkeypatch.setattr(module, "replicate_estimates", first_only)
+    result = _isotonic_fit(monkeypatch, "linearized")
+    assert calls[0] == 2
+    assert result.simultaneous is not None
 
 
 def test_t25_survival_drtmle_refuses_a_replicate_design() -> None:
@@ -748,14 +819,43 @@ def test_t27_the_centring_bound_on_a_loosely_targeted_fit() -> None:
         # the reported scale, so dropping the range factor would warn on this fit.
         assert abs(span * t0) > bound
     assert _longitudinal_centring_warning(result) is None
-    # The mutation: a stamped curve shifted by more than its bound is caught.
-    from dataclasses import replace
+    # The mutations, at the bound's own scale: each regimen's tau from its steps.
+    index = result.parameter_index
+    tau, t0 = {}, {}
+    for fit in result.repeats[0].fits.values():
+        name = next(
+            name
+            for name, key in index.items()
+            if key == (fit.regimen.label, fit.cause, fit.horizon)
+        )
+        tau[name] = span * sum(
+            1e-2 * float(np.sum(step.fluctuation.score_scale)) for step in fit.steps
+        )
+        t0[name] = float(np.mean(result[name].influence_curve))
+    top, bottom = "ey_regimen[always]", "ey_regimen[never]"
+    contrast = next(name for name in result if name.startswith("ate"))
+    sign = -1.0 if "never vs always" in contrast else 1.0
 
-    name = next(name for name in result if name.startswith("ey"))
-    item = result[name]
-    shifted = replace(item, influence_curve=item.influence_curve + 10.0 * span)
-    mutated = replace(result, estimates={**result.estimates, name: shifted})
-    assert name in (_longitudinal_centring_warning(mutated) or "")
+    def moved(mean: float) -> Any:
+        """The fit with the top regimen's curve at ``mean`` and the contrast rebuilt from it."""
+        curve = result[top].influence_curve + (mean - t0[top])
+        ate = sign * (curve - result[bottom].influence_curve)
+        estimates = {
+            **result.estimates,
+            top: replace(result[top], influence_curve=curve),
+            contrast: replace(result[contrast], influence_curve=ate),
+        }
+        return replace(result, estimates=estimates)
+
+    # Half the bound passes, and so does the contrast, whose bound is tau_a + tau_b.
+    assert _longitudinal_centring_warning(moved(0.5 * tau[top])) is None
+    # One and a half times the contrast's bound: the regimen route and the contrast's
+    # least-squares route both catch it.
+    message = _longitudinal_centring_warning(moved(1.5 * (tau[top] + tau[bottom]) + t0[bottom]))
+    assert message is not None and top in message and contrast in message
+    # Just over the regimen's own bound (and under the contrast's): the regimen alone.
+    message = _longitudinal_centring_warning(moved(1.5 * tau[top]))
+    assert message is not None and top in message
 
 
 def test_t25_a_learned_regimen_names_replicates() -> None:
@@ -972,3 +1072,37 @@ def test_m1_the_preview_and_the_memory_guard_count_the_refits(
     # The mutation: a guard that ignores the refits predicts no parallel term at one fold.
     unguarded = _memory_guard.predict(replace(counts, refits=0))
     assert _memory_guard.predict(counts).predicted > unguarded.predicted
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "fit_replicate_ltmle_jk1",
+        "fit_replicate_sdr_brr",
+        "fit_replicate_ipsi_brr",
+        "fit_replicate_survival_brr",
+    ],
+)
+def test_m3_the_shipped_sweep_fits_raise_no_centring_warning(kind: str) -> None:
+    """A false 'defect' warning would pass every suppressed fit; pin the shipped ones clean."""
+    from cleverly.longitudinal.estimator import _longitudinal_centring_warning
+    from tests.unit import _capability_sweep_support as sweep
+
+    result = getattr(sweep, kind)()
+    assert result.data.replicates is not None
+    assert _longitudinal_centring_warning(result) is None
+
+
+def test_m3_the_fixture_fits_raise_no_centring_warning(
+    jk1_fits: tuple[Any, Any], brr_data: LongitudinalData
+) -> None:
+    from cleverly.longitudinal.estimator import _longitudinal_centring_warning
+
+    assert _longitudinal_centring_warning(jk1_fits[0]) is None
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        warnings.filterwarnings("ignore", category=DataWarning)
+        warnings.filterwarnings("ignore", category=FutureWarning)
+        warnings.filterwarnings("ignore", category=DeprecationWarning)
+        result = _ltmle().fit(brr_data)
+    assert _longitudinal_centring_warning(result) is None

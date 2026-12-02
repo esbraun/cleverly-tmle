@@ -25,6 +25,7 @@ from .._inference_status import (
     NO_JACKKNIFE_BANDS,
     NO_KNOWN_REGIME_BANDS,
     NO_LOGIT_RANGE_BANDS,
+    NO_REPLICATE_T_BANDS,
     NO_SIMULTANEOUS_BANDS,
     NO_T_REFERENCE_BANDS,
     T_REFERENCE_NOTE,
@@ -1139,6 +1140,10 @@ def _band_settings(result: TMLEResult) -> list[str]:
     t_reference = any(estimate.reference_df is not None for estimate in estimates.values())
     if not supplies_inference(result.inference_status):
         return [NO_SIMULTANEOUS_BANDS]
+    if t_reference and any(
+        getattr(estimate, "replicate", None) is not None for estimate in estimates.values()
+    ):
+        return [NO_REPLICATE_T_BANDS]
     if t_reference:
         return [NO_T_REFERENCE_BANDS]
     if any(getattr(estimate, "jackknife", None) is not None for estimate in estimates.values()):
