@@ -46,7 +46,8 @@ def _gap(text: str) -> CapabilityError:
 CoxTerms = Literal["treatment", "main", "interaction"]
 
 #: Newton stops when the largest absolute score entry, on the standardized scale, is below
-#: this value.
+#: this value (or, after all :data:`_MAX_NEWTON` steps, below :data:`_SCORE_TOL_PER_EVENT` per
+#: event).
 _SCORE_TOL: Final = 1e-10
 _MAX_NEWTON: Final = 100
 #: A fit that takes all :data:`_MAX_NEWTON` steps is converged when its largest absolute score
@@ -255,7 +256,8 @@ class CoxHazard:
     infinite. That fit is not a maximum-likelihood estimate: it is the point its Newton path
     reached, where the hazards the separating direction sends toward zero or infinity are
     effectively at their limit. A positive ``penalty`` gives the likelihood a finite maximum.
-    ``converged_`` says whether the score met its tolerance. A regular maximum with hazard ratios
+    ``converged_`` says whether the score met its tolerance (absolute, or per event after the
+    last Newton step) or the step fell below rounding. A regular maximum with hazard ratios
     of about :math:`e^{568}` between two fitting rows is beyond the range and is not reached.
     """
 
@@ -393,7 +395,7 @@ class CoxHazard:
             # converged.  The coefficients are those of the full run, so only the flag changes.
             converged = bool(
                 np.all(np.isfinite(grad))
-                and np.max(np.abs(grad)) < _SCORE_TOL_PER_EVENT * max(1.0, float(event.sum()))
+                and np.max(np.abs(grad)) < _SCORE_TOL_PER_EVENT * max(1.0, float(sets.deaths.sum()))
             )
         reach = float(np.ptp(Zs @ beta)) if beta.size else 0.0
         if converged and beta.size:
@@ -429,8 +431,9 @@ class CoxHazard:
             )
         elif not converged:
             _warn(
-                f"{self!r} did not reach a score below {_SCORE_TOL:g} in {_MAX_NEWTON} Newton "
-                "steps; the coefficients are the last fit whose likelihood was resolved.",
+                f"{self!r} did not reach a score below {_SCORE_TOL:g}, or "
+                f"{_SCORE_TOL_PER_EVENT:g} per event, in {_MAX_NEWTON} Newton steps; the "
+                "coefficients are the last fit whose likelihood was resolved.",
                 ConvergenceWarning,
             )
         self.monotone_likelihood_ = boundary

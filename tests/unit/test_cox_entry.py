@@ -144,20 +144,21 @@ def test_an_entry_fit_converges_below_the_likelihood_rounding(
     likelihood carries rounding noise above the halving test's slack, and on these rows the
     fit stalled at a score near 1e-9 with a ``ConvergenceWarning``. A step whose predicted gain
     is below the rounding level is now taken whole, and the fit reaches the score tolerance.
-    Mutation: no rounding allowance (the absolute slack alone) and no per-event score bound
-    at the iteration cap; the warning returns.
+    The per-event score bound at the iteration cap is switched off throughout, so it cannot
+    hide a broken allowance (it has its own mutation in ``test_cox_blocks.py``). Mutation: no
+    rounding allowance (the absolute slack alone); the warning returns.
     """
     import warnings
 
     from cleverly.exceptions import ConvergenceWarning
 
     X_ct, time, event, entry = _ct_segments()
+    monkeypatch.setattr(cox, "_SCORE_TOL_PER_EVENT", 0.0)
     with warnings.catch_warnings():
         warnings.simplefilter("error", ConvergenceWarning)
         fit = CoxHazard("treatment").fit(X_ct, time, event, entry=entry)
     assert fit.converged_
     monkeypatch.setattr(cox, "_ENTRY_ROUNDING", 0.0)
-    monkeypatch.setattr(cox, "_SCORE_TOL_PER_EVENT", 0.0)
     with pytest.warns(ConvergenceWarning, match="did not reach a score"):
         stalled = CoxHazard("treatment").fit(X_ct, time, event, entry=entry)
     # Both stop at the maximum to rounding; only the convergence record differs.
