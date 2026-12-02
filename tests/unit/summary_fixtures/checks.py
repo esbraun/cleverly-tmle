@@ -19,6 +19,7 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 from cleverly import ATE, CausalStudy, PointTreatment
 from cleverly.datasets import make_binary_outcome, make_linear_ate
 from cleverly.estimators import TMLE
+from cleverly.validation import ReassignmentLaw
 from cleverly.validation.outcome_processes import GaussianAdjustmentOutcome
 from cleverly.validation.refute import (
     BootstrapMeasurementError,
@@ -117,6 +118,50 @@ def stability_and_plasmode() -> RefutationResult:
     )
 
 
+#: A reassignment law with one candidate and linear learners, which keeps the fixture fast.
+_LAW = ReassignmentLaw(
+    library=(("main terms", LogisticRegression(max_iter=1000)),),
+    folds=3,
+    reference_learner=LinearRegression(),
+)
+
+
+@functools.cache
+def reassignment() -> RefutationResult:
+    """The reassignment plasmode at the fewest draws it accepts, beside a shuffled treatment.
+    Below the pilot's draw count its readings print with no verdict."""
+    return refute(
+        _studied(),
+        tests=("placebo", "reassignment"),
+        n_replicates=10,
+        reassignment=_LAW,
+        random_state=3,
+    )
+
+
+def reassignment_fail_only() -> RefutationResult:
+    """The reassignment plasmode alone, in its fail-only state: no confident fail."""
+    test = reassignment()["reassignment"]
+    marked = tuple(replace(reading, carries_verdict=True) for reading in test.readings)
+    return replace(
+        reassignment(),
+        tests=(replace(test, readings=marked, fail_only=True, rung="L2", withheld=""),),
+    )
+
+
+def reassignment_confident_fail() -> RefutationResult:
+    """The fail-only reassignment plasmode after a confident fail, beside a shuffled treatment."""
+    placebo, test = reassignment().tests
+    marked = tuple(replace(reading, carries_verdict=True) for reading in test.readings)
+    return replace(
+        reassignment(),
+        tests=(
+            placebo,
+            replace(test, readings=marked, fail_only=True, passed=False, rung="L2", withheld=""),
+        ),
+    )
+
+
 def failed() -> RefutationResult:
     """A failed shuffled-treatment test, a measurement-error test with two failed draws, and
     a subsample test whose refits report only a plug-in standard error."""
@@ -158,6 +203,9 @@ FIXTURES = {
     "refute_negative_control": _case(negative_control),
     "refute_measurement_error": _case(measurement_error),
     "refute_stability_and_plasmode": _case(stability_and_plasmode),
+    "refute_reassignment": _case(reassignment),
+    "refute_reassignment_fail_only": _case(reassignment_fail_only),
+    "refute_reassignment_confident_fail": _case(reassignment_confident_fail),
     "refute_failed": _case(failed),
     "refute_passed": _case(passed),
 }

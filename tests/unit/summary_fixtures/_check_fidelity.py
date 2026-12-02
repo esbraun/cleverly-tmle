@@ -167,6 +167,7 @@ _RESULTS = {
     "passed": vocabulary.CHECK_RESULTS["passed"],
     "failed": vocabulary.CHECK_RESULTS["failed"],
     "descriptive": vocabulary.CHECK_RESULTS["descriptive"],
+    "no_confident_fail": vocabulary.CHECK_RESULTS["no_confident_fail"],
 }
 
 
@@ -194,6 +195,9 @@ def read_refutation(report: Any, text: str) -> None:
     assert (min(repeats), max(repeats)) == (min(counts), max(counts)), (repeats, counts)
     verdict = report.passed
     expected = "descriptive" if verdict is None else ("passed" if verdict else "failed")
+    # A report whose only open tests are fail-only reads "no confident fail", not descriptive.
+    if verdict is None and all(t.fail_only for t in report.tests if t.passed is None):
+        expected = "no_confident_fail"
     assert facts[vocabulary.RESULT] == _RESULTS[expected]
 
     tables = text_tables(text)

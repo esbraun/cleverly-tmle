@@ -1056,14 +1056,18 @@ def reassignment_refusal(
             f"reassignment= must be a ReassignmentLaw; got {type(chosen).__name__}",
         )
     family = str(getattr(result, "assessment_family", "point"))
-    if family == "longitudinal" and learner_tools_refusal(result) is not None:
-        method = str(getattr(getattr(result, "config", None), "estimator", "tmle"))
-        if method in ("ltmle", "sdr", "ipsi", "tmle"):
-            return _later_part("a longitudinal fit", "C")
     refusal = learner_tools_refusal(result, "the reassignment test")
+    # A non-TMLE fit meets its redirect first; a TMLE family that a later part of X130
+    # reaches meets that part's text (plan section 5).
+    if refusal is not None and refusal.reason is RefusalReason.API_REDIRECTION:
+        return refusal
+    if family == "longitudinal":
+        return _later_part("a longitudinal fit", "C")
+    data = result.data
+    if family == "point" and not bool(getattr(data, "has_arms", True)):
+        return _later_part("a continuous treatment", "B")
     if refusal is not None:
         return refusal
-    data = result.data
     if data.is_weighted:
         return _gap(
             "reassignment keeps each row once, and a weighted fit's rows describe a "
