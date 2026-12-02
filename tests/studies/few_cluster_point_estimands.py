@@ -56,6 +56,7 @@ from cleverly.interventions import (
     Static,
     Stochastic,
 )
+from cleverly.interventions.learned import realized_arms
 from cleverly.learners import GLM
 from cleverly.msm import MSM
 from tests.studies import few_cluster_floor as floor
@@ -604,8 +605,9 @@ def fit_rows(
     result = fit_result(fit, option, name, frame, count)
     if option == "learned_rule":
         truth, fallbacks = learned_rule_truths(result, spec)
+        treated = float(np.mean(realized_arms(result.nuisance.regimes) == 1))
     else:
-        truth, fallbacks = truths(option, spec), 0
+        truth, fallbacks, treated = truths(option, spec), 0, math.nan
     rows = []
     names = list(result.estimates)
     for estimand, estimate in result.estimates.items():
@@ -640,6 +642,7 @@ def fit_rows(
                 kind=declared_kind(option, estimand),
                 package_kind=kind,
                 follow_share=follow,
+                treated_share=treated,
                 fallbacks=fallbacks,
             )
             rows.append(row)
@@ -841,6 +844,7 @@ AUDIT_FIELDS: Final[tuple[str, ...]] = (
     "kind",
     "package_kind",
     "follow_share",
+    "treated_share",
     "fallbacks",
 )
 #: The kinds whose per-draw pilot rows test 13 reads (review 6 M3 (b)).
@@ -882,6 +886,7 @@ def pilot_draws(rows: pd.DataFrame) -> pd.DataFrame:
             "kind",
             "package_kind",
             "follow_share",
+            "treated_share",
             "withheld",
             "trigger",
         ]
