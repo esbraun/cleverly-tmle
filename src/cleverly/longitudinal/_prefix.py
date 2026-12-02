@@ -65,13 +65,15 @@ from ..learners.super_learner import SuperLearnerDiagnostics
 from ..utils.bounds import bound
 from ..utils.parallel import map_parallel
 from .data import LongitudinalData
-from .sequential import _retention_factor
+from .sequential import _retains_every_eligible_unit, _retention_factor
 
 __all__ = [
     "DELTA",
     "PrefixFit",
     "PrefixRetention",
     "fit_prefix_retention",
+    "plan_prefix_retention",
+    "plan_target_prefix",
     "target_prefix",
 ]
 
@@ -665,3 +667,127 @@ def target_prefix(
         fold_initial=fold_initial,
         learner_diagnostics=learner_diagnostics,
     )
+
+
+# ------------------------------------------------------------------ the fits, counted unfitted
+
+
+def plan_prefix_retention(
+    data: LongitudinalData,
+    folds: Folds,
+    last: int,
+    *,
+    learner: Learner,
+    competing_learner: Learner,
+    counter: Any,
+) -> list[tuple[str, Any]]:
+    """The fits :func:`fit_prefix_retention` makes, counted without fitting.
+
+    Each branch is followed on the same rows: a declared divided factor fits nothing, a node
+    where no eligible unit leaves fits nothing, and a training fold whose positive-weight rows
+    hold one retention value fits nothing (``constant_skip``), as
+    :func:`~cleverly.longitudinal.sequential.plan_mechanism` counts the shipped mechanism.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The full panel.
+    folds : Folds
+        The outer split of the fit.
+    last : int
+        The last node the fit reaches, counted from one.
+    learner : Learner
+        The resolved censoring learner.
+    competing_learner : Learner
+        The resolved learner of the competing factor.
+    counter : FitCounter
+        Counts each fit, realized or at nominal counts.
+
+    Returns
+    -------
+    list of tuple
+        ``(factor, Count)``, with ``factor`` ``"censoring"`` or ``"competing"``.
+    """
+    out: list[tuple[str, Any]] = []
+
+    def retention(target: BoolArray, fit_at: BoolArray, fitted: Learner) -> Any:
+        target = np.asarray(target, dtype=bool)
+        if _retains_every_eligible_unit(data, fit_at, target):
+            return None
+        stayed = np.where(fit_at, target.astype(float), 0.0)
+        return counter.cross(
+            fitted, stayed, folds, task="classification", fit_mask=fit_at, constant_skip=True
+        )
+
+    for time in range(1, last + 1):
+        at_risk = np.asarray(
+            data.uncensored_through(time - 1) & data.event_free_through(time - 1), dtype=bool
+        )
+        if data.censoring_names and divided_censoring_at(data, time) is None:
+            count = retention(data.censoring_target[:, time - 1], at_risk, learner)
+            if count is not None:
+                out.append(("censoring", count))
+        if data.eliminated:
+            assert data.retained is not None
+            count = retention(
+                data.uncensored[:, time - 1],
+                at_risk & data.retained[:, time - 1],
+                competing_learner,
+            )
+            if count is not None:
+                out.append(("competing", count))
+    return out
+
+
+def plan_target_prefix(
+    data: LongitudinalData,
+    folds: Folds,
+    time: int,
+    components: int,
+    *,
+    learner: Learner,
+    counter: Any,
+) -> Any:
+    """The most regressions :func:`target_prefix` fits at node ``time``, counted unfitted.
+
+    Each outer fold (one in sample) regresses every component at every node before ``time``
+    on its training rows observed after the node.  A component constant over a fold's
+    training rows is fitted at no node; which components are constant depends on the stage-A
+    values, which are not fitted yet, so the count is an upper bound with no fewest fit.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The full panel.
+    folds : Folds
+        The outer split of the fit.
+    time : int
+        The declared node, counted from one; at least 2.
+    components : int
+        The number of components, :math:`q_t`.
+    learner : Learner
+        The resolved regression learner.
+    counter : FitCounter
+        Counts each fit, realized or at nominal counts.
+
+    Returns
+    -------
+    Count
+        The fits.
+    """
+    from .._planned_fits import Count
+
+    total = Count()
+    if folds.is_single:
+        trains = [np.ones(data.n, dtype=bool)]
+    else:
+        trains = []
+        for train, _test in folds:
+            mask = np.zeros(data.n, dtype=bool)
+            mask[train] = True
+            trains.append(mask)
+    for train in trains:
+        for node in range(time - 1, 0, -1):
+            rows = np.flatnonzero(train & _observed_after(data, node))
+            total.add(counter.one(learner, None, rows, task="regression"), times=components)
+    return total

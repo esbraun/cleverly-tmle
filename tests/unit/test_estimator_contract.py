@@ -517,6 +517,7 @@ BACKEND_ROUTES: dict[str, str] = {
     "ExposureRankingResult": "field",
     "LongitudinalResult": "container",
     "StructuralNestedMeanResult": "container",
+    "BlipProjectionResult": "container",
     "AdaptiveTMLEResult": "container",
     "CTMLESelection": "argument",
     "PlannedFits": "argument",

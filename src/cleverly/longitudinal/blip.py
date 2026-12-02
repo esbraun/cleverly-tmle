@@ -65,7 +65,8 @@ import copy
 import warnings
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Any, ClassVar
+from functools import partial
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy as np
 
@@ -126,6 +127,9 @@ from .estimator import (
 )
 from .msm import cell_terms
 from .regimen import _same_label
+
+if TYPE_CHECKING:
+    from .._planned_fits import PlannedFits
 
 __all__ = [
     "BLIP_LABEL",
@@ -1284,6 +1288,27 @@ class BlipProjection:
         stacked fluctuation's loss weight and no learner.  ``q_bounds`` is the full panel's
         outcome scale (:meth:`_inner_q_bounds`).
         """
+        inner, sub = self._node_estimator(
+            data, node, references, phi, weight, folds, seed, q_bounds
+        )
+        return _at_node(node, lambda: inner.fit(sub))
+
+    def _node_estimator(
+        self,
+        data: LongitudinalData,
+        node: BlipNode,
+        references: tuple[object, ...],
+        phi: FloatArray,
+        weight: FloatArray,
+        folds: Folds,
+        seed: int,
+        q_bounds: tuple[float, float] | None,
+    ) -> tuple[LTMLE, LongitudinalData]:
+        """The configured stage-A estimator of one node and the sub-panel it fits.
+
+        Its split is the full split restricted to the sub-panel's rows, frozen with ``seed``.
+        :meth:`_fit_node` fits it and :meth:`_plan_prepared` previews it.
+        """
         sub, rows = data.from_node(node.time)
         later = references[node.time :]
         regimens = {str(level): [level, *later] for level in node.levels}
@@ -1337,17 +1362,7 @@ class BlipProjection:
         inner._frozen_seeds = (seed,)
         inner._fold_first = True
         inner._record_support = False
-        try:
-            return _relayed(node.time, node.treatment, lambda: inner.fit(sub))
-        except CapabilityError as error:
-            if error.refusal.reason is not RefusalReason.INVALID_DECLARATION:
-                raise
-            raise CapabilityError.from_refusal(
-                replace(
-                    error.refusal,
-                    condition=f"at node {node.time} ({node.treatment}), {error.refusal.condition}",
-                )
-            ) from error
+        return inner, sub
 
     def _prefixed(self, data: LongitudinalData, nodes: Sequence[BlipNode]) -> tuple[int, ...]:
         """The declared nodes that run the pre-node stage: those with a unit censored before.
@@ -1538,6 +1553,18 @@ class BlipProjection:
         ValueError
             When ``frozen_folds`` or ``frozen_seeds`` holds other than one entry.
         """
+        settings = self._refit_settings(random_state, frozen_folds, frozen_seeds, g_bounds)
+        with _suppressed():
+            return settings.fit(data)
+
+    def _refit_settings(
+        self,
+        random_state: int | None,
+        frozen_folds: Sequence[Folds] | None,
+        frozen_seeds: Sequence[int | None] | None,
+        g_bounds: tuple[float, float] | None,
+    ) -> BlipProjection:
+        """The configured copy :meth:`refit` fits, after its argument checks."""
         settings = copy.copy(self)
         settings.simultaneous = False
         if random_state is not None:
@@ -1558,8 +1585,237 @@ class BlipProjection:
                     f"a blip projection draws one split; frozen_seeds holds {len(seeds)}"
                 )
             settings._frozen_seed = None if seeds[0] is None else int(seeds[0])
-        with _suppressed():
-            return settings.fit(data)
+        return settings
+
+    def _planned_fits(
+        self,
+        data: Any,
+        *,
+        outcome: str | Sequence[str] | Mapping[str, Sequence[str]] | Repeated | None = None,
+        treatment: str | Sequence[str] | None = None,
+        baseline: Sequence[str] | None = None,
+        time_varying: Sequence[Sequence[str]] | None = None,
+        censoring: Sequence[str] | None = None,
+        id: str | None = None,
+        weights: str | None = None,
+        weights_type: str = "probability",
+        weights_estimated: bool = False,
+        family: str = "auto",
+        continuous_treatment: Sequence[str] = (),
+        treatment_probabilities: Any = None,
+        censoring_probabilities: Any = None,
+        mechanism_law: Any = None,
+        eliminate: Sequence[str] = (),
+        nominal: bool = False,
+        **refused: Any,
+    ) -> PlannedFits:
+        """The learner fits :meth:`fit` would make on the same arguments, counted unfitted.
+
+        Runs :meth:`fit`'s checks before the first learner, then counts the retention before
+        the last pre-node stage, each node's stage-A working-model fit (the preview of its
+        :class:`~cleverly.longitudinal.LTMLE` on the node's sub-panel), and the stage-B
+        regressions of each node with censoring before it.  The stage-B rows are an upper
+        bound: a component that the stage-A values hold constant is fitted at no node.
+
+        Parameters
+        ----------
+        data : DataFrame or LongitudinalData
+            As :meth:`fit`.
+        outcome : str, sequence, mapping, Repeated or None
+            As :meth:`fit`.
+        treatment : str, sequence of str, or None
+            As :meth:`fit`.
+        baseline : sequence of str or None
+            As :meth:`fit`.
+        time_varying : sequence of sequence of str or None
+            As :meth:`fit`.
+        censoring : sequence of str or None
+            As :meth:`fit`.
+        id : str or None
+            As :meth:`fit`.
+        weights : str or None
+            As :meth:`fit`.
+        weights_type : str
+            As :meth:`fit`.
+        weights_estimated : bool
+            As :meth:`fit`.
+        family : {"auto", "binomial", "gaussian"}
+            As :meth:`fit`.
+        continuous_treatment : sequence of str
+            As :meth:`fit`.
+        treatment_probabilities : Any
+            As :meth:`fit`.
+        censoring_probabilities : Any
+            As :meth:`fit`.
+        mechanism_law : {"target", "sample"} or None
+            As :meth:`fit`.
+        eliminate : sequence of str
+            As :meth:`fit`.
+        nominal : bool
+            Count every regression at its learner's nominal counts with no constant-fold
+            skip, so the record bounds a fit of any panel drawn like ``data``.
+        **refused : Any
+            As :meth:`fit`.
+
+        Returns
+        -------
+        PlannedFits
+            The record.
+        """
+        refuse_unsupported(refused, where="BlipProjection.fit")
+        from .estimator import _SequentialEstimator
+
+        prepared = _SequentialEstimator._prepare(
+            data,
+            outcome=outcome,
+            treatment=treatment,
+            baseline=baseline,
+            time_varying=time_varying,
+            censoring=censoring,
+            id=id,
+            weights=weights,
+            weights_type=weights_type,
+            weights_estimated=weights_estimated,
+            family=family,
+            continuous_treatment=continuous_treatment,
+            treatment_probabilities=treatment_probabilities,
+            censoring_probabilities=censoring_probabilities,
+            mechanism_law=mechanism_law,
+        ).eliminating(eliminate)
+        return self._plan_prepared(prepared, nominal=nominal)
+
+    def _planned_refit(
+        self,
+        data: LongitudinalData,
+        *,
+        random_state: int | None = None,
+        frozen_folds: Sequence[Folds] | None = None,
+        frozen_seeds: Sequence[int | None] | None = None,
+        g_bounds: tuple[float, float] | None = None,
+        nominal: bool = False,
+    ) -> PlannedFits:
+        """The learner fits :meth:`refit` would make on the same arguments, counted unfitted.
+
+        :func:`cleverly._planned_fits.refit_plan` reads it.  ``nominal`` counts at the
+        learners' nominal counts, as :meth:`_planned_fits` does.
+        """
+        settings = self._refit_settings(random_state, frozen_folds, frozen_seeds, g_bounds)
+        return settings._plan_prepared(data, nominal=nominal)
+
+    def _plan_prepared(self, prepared: LongitudinalData, *, nominal: bool) -> PlannedFits:
+        """The record of :meth:`_planned_fits` on a prepared panel."""
+        from .._planned_fits import FitCounter, PlanBuilder
+        from .._summary._learners import learner_name
+        from ._prefix import plan_prefix_retention, plan_target_prefix
+
+        nodes, layouts, references = self._declare(prepared)
+        phis, node_weights = self._evaluate(prepared, nodes, layouts)
+        known = (
+            self._frozen_folds is not None
+            or self._frozen_seed is not None
+            or self.random_state is not None
+        )
+        # An unseeded fit draws its seed when it runs, so the preview counts one draw.
+        seed = self._fit_seed()
+        folds = self._folds(prepared, seed)
+        check_integrity(folds, cluster=prepared.cluster)
+        prefixed = self._prefixed(prepared, nodes)
+        counter = FitCounter(
+            weights=prepared.weights,
+            groups=prepared.cluster,
+            seed_fixed=known and not nominal,
+            nominal=nominal,
+        )
+        builder = PlanBuilder()
+        if prefixed:
+            censoring = resolve_learner(
+                self.censoring_learner,
+                task="classification",
+                n_folds=self.learner_folds,
+                random_state=seed,
+                fallback=self.treatment_learner,
+            )
+            competing_spec = (
+                self.competing_learner
+                if self.competing_learner is not None
+                else self.censoring_learner
+                if self.censoring_learner is not None
+                else self.treatment_learner
+            )
+            competing = resolve_learner(
+                self.competing_learner,
+                task="classification",
+                n_folds=self.learner_folds,
+                random_state=seed,
+                fallback=self.censoring_learner
+                if self.censoring_learner is not None
+                else self.treatment_learner,
+            )
+            names = {
+                "censoring": (
+                    "censoring_learner",
+                    learner_name(
+                        self.censoring_learner
+                        if self.censoring_learner is not None
+                        else self.treatment_learner
+                        if self.treatment_learner is not None
+                        else censoring
+                    ),
+                ),
+                "competing": (
+                    "competing_learner",
+                    learner_name(competing_spec if competing_spec is not None else competing),
+                ),
+            }
+            for factor, count in plan_prefix_retention(
+                prepared,
+                folds,
+                max(prefixed) - 1,
+                learner=censoring,
+                competing_learner=competing,
+                counter=counter,
+            ):
+                role, name = names[factor]
+                builder.add(role, f"pre-node {factor} retention, per node and fold", name, count)
+        q_bounds = self._inner_q_bounds(prepared, folds)
+        for node, phi, weight in zip(nodes, phis, node_weights, strict=True):
+            # The retention weight kappa reaches the working model's loss weight alone, never
+            # a learner, so the stage-A preview reads the declared weight.
+            inner, sub = self._node_estimator(
+                prepared, node, references, phi, weight, folds, seed, q_bounds
+            )
+            plan = _at_node(node, partial(inner._planned_fits, sub, nominal=nominal))
+            builder.absorb(plan, partial(_stage_a_scope, node.time))
+            if node.time in prefixed:
+                learner = resolve_learner(
+                    self.pseudo_learner,
+                    task="regression",
+                    n_folds=self.learner_folds,
+                    random_state=seed,
+                    fallback=self.outcome_learner,
+                )
+                spec = (
+                    self.pseudo_learner if self.pseudo_learner is not None else self.outcome_learner
+                )
+                builder.add(
+                    "pseudo_learner",
+                    f"node {node.time} pre-node regression, per component, earlier node and fold",
+                    learner_name(spec if spec is not None else learner),
+                    plan_target_prefix(
+                        prepared,
+                        folds,
+                        node.time,
+                        len(_components(node)),
+                        learner=learner,
+                        counter=counter,
+                    ),
+                    upper=(
+                        "a pre-node component that the stage-A values hold constant over a "
+                        "fold's training rows is fitted at no node"
+                    ),
+                    min_fits=0,
+                )
+        return builder.build("realized" if known else "one draw")
 
     def _provenance(self, data: LongitudinalData, folds: Folds) -> Provenance:
         return provenance_build(
@@ -1600,6 +1856,26 @@ def _slots(
 def _censored_before(data: LongitudinalData, time: int) -> bool:
     """Whether some unit is censored before node ``time``."""
     return bool(np.any(~data.uncensored_through(time - 1)))
+
+
+def _stage_a_scope(time: int, scope: str) -> str:
+    """The scope of a stage-A preview row of node ``time`` in the blip projection's record."""
+    return f"node {time} stage A: {scope}"
+
+
+def _at_node(node: BlipNode, call: Callable[[], Any]) -> Any:
+    """Run ``call`` for ``node``, naming the node in a declaration refusal it raises."""
+    try:
+        return _relayed(node.time, node.treatment, call)
+    except CapabilityError as error:
+        if error.refusal.reason is not RefusalReason.INVALID_DECLARATION:
+            raise
+        raise CapabilityError.from_refusal(
+            replace(
+                error.refusal,
+                condition=f"at node {node.time} ({node.treatment}), {error.refusal.condition}",
+            )
+        ) from error
 
 
 def _rows_at(data: LongitudinalData, time: int) -> BoolArray:

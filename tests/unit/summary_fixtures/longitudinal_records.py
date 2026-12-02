@@ -69,6 +69,14 @@ def blip_projection() -> Any:
 
 
 @_quiet
+def blip_projection_survival() -> Any:
+    """A blip projection of the risk on survival law V, whose summary notes the at-risk units."""
+    from tests.unit.test_blip_projection_curve import _fit
+
+    return _fit("V")
+
+
+@_quiet
 def check() -> Any:
     """The SNMM's model check on two fold splits."""
     from tests.unit.test_structural_support import BOUNDS
@@ -170,6 +178,7 @@ FIXTURES: dict[str, Any] = {
     "snmm": snmm,
     "snmm_in_sample": snmm_in_sample,
     "blip_projection": blip_projection,
+    "blip_projection_survival": blip_projection_survival,
     "check": Case(check, fidelity=read.read_check),
     "survival_selection": Case(
         survival_selection,
