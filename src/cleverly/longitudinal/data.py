@@ -94,6 +94,12 @@ from ..data.known_mechanism import (
     probability_columns,
     refuse_ambiguous_node_declaration,
 )
+from ..data.replicates import (
+    ReplicateDesign,
+    ReplicateWeights,
+    replicate_columns,
+    resolve_replicates,
+)
 from ..data.validate import (
     MIN_CONTINUOUS_LEVELS,
     MIN_OBSERVATIONS,
@@ -166,6 +172,8 @@ _ROW_FIELDS: tuple[str, ...] = (
     "known_mechanisms",
     "component_values",
     "unit_ids",
+    # A domain of the same replicates (:meth:`ReplicateWeights.subset`).
+    "replicates",
 )
 _SHARED_FIELDS: tuple[str, ...] = (
     "validation_warnings",
@@ -579,6 +587,10 @@ class LongitudinalData:
     #: history.  Every nuisance design then reads ``W`` and a window of the last nodes, and
     #: the frames a rule or a policy reads keep the full history.
     markov_order: int | None = None
+    #: The resolved replicate design of a survey sample (:mod:`cleverly.data.replicates`), or
+    #: ``None``. Its PSU groups are :attr:`cluster`, one value per unit, so every clustered fold
+    #: rule and refusal applies, and it replaces the variance of every estimate (roadmap X2).
+    replicates: ReplicateWeights | None = None
     #: The package warnings raised while this data was built and checked (a dropped
     #: constant covariate, say), which every fit on it adds to its own record.
     validation_warnings: tuple[FitWarning, ...] = field(default=(), compare=False, repr=False)
@@ -607,6 +619,7 @@ class LongitudinalData:
         mechanism_law: MechanismLaw | None = None,
         dose_atoms: Mapping[str, Sequence[float]] | None = None,
         eliminate: Sequence[str] = (),
+        replicates: ReplicateDesign | None = None,
     ) -> LongitudinalData:
         """Build from one wide dataframe: a row per unit, a column per node.
 
@@ -710,6 +723,10 @@ class LongitudinalData:
             each remaining cause had the named causes been prevented, and their events are
             treated as censoring (:meth:`eliminating`).  Needs the mapping form of
             ``outcome=``.
+        replicates : ReplicateDesign or None
+            The replicate weight columns of a survey design, one value per unit
+            (:mod:`cleverly.data.replicates`). Their PSU groups become the clusters, and they
+            replace the variance of every estimate (:mod:`cleverly.inference.replicate`).
         """
         if not is_dataframe(data):
             raise DataError("LongitudinalData.from_frame expects a pandas or polars DataFrame")
@@ -913,7 +930,11 @@ class LongitudinalData:
             backend=backend_of(frame),
             treatment_held=held,
         )
-        built = built.with_dose_declarations(supports, dose_atoms or {})
+        built = built.with_dose_declarations(supports, dose_atoms or {})._with_replicates(
+            replicates,
+            _replicate_frame_columns(frame, replicates),
+            None if weights is None else column_array(frame, weights),
+        )
         if treatment_probabilities is None and censoring_probabilities is None:
             return built.eliminating(eliminate)
         return built._declare_known(
@@ -1188,6 +1209,7 @@ class LongitudinalData:
         censoring_probabilities: str | None = None,
         mechanism_law: MechanismLaw | None = None,
         eliminate: Sequence[str] = (),
+        replicates: ReplicateDesign | None = None,
     ) -> LongitudinalData:
         """Build from a long panel: one row per unit and decision time.
 
@@ -1256,6 +1278,9 @@ class LongitudinalData:
         eliminate : sequence of str
             The competing causes to prevent, by label, as :meth:`eliminating` describes.
             Needs the mapping form of ``event=``.
+        replicates : ReplicateDesign or None
+            The replicate weight columns of a survey design, as for :meth:`from_frame`. Each
+            column and the design-strata column hold one value per unit, repeated on its rows.
 
         Returns
         -------
@@ -1339,6 +1364,7 @@ class LongitudinalData:
             treatment_probabilities=treatment_probabilities,
             censoring_probabilities=censoring_probabilities,
             mechanism_law=mechanism_law,
+            replicates=replicates,
         ).eliminating(eliminate)
 
     def to_long_panel(self) -> Any:
@@ -1518,6 +1544,7 @@ class LongitudinalData:
         continuous_treatment: bool = False,
         treatment_probabilities: Mapping[Any, str] | None = None,
         eliminate: Sequence[str] = (),
+        replicates: ReplicateDesign | None = None,
         censoring_probabilities: Mapping[float, str] | None = None,
         mechanism_law: MechanismLaw | None = None,
     ) -> LongitudinalData:
@@ -1597,6 +1624,8 @@ class LongitudinalData:
         eliminate : sequence of str
             The competing causes to prevent, by the labels of ``causes=``, as
             :meth:`eliminating` describes.
+        replicates : ReplicateDesign or None
+            The replicate weight columns of a survey design, as for :meth:`from_frame`.
         censoring_probabilities : mapping of float to str, or None
             Known censoring probabilities: each grid time :math:`g_j` before the last mapped
             to the column that holds :math:`P(\text{still observed after } g_j \mid A, W,
@@ -1776,6 +1805,10 @@ class LongitudinalData:
             time_name=str(time),
             event_name=str(event),
             event_codes=tuple(int(code) for code in code_of_cause),
+        )._with_replicates(
+            replicates,
+            _replicate_frame_columns(frame, replicates),
+            None if weights is None else column_array(frame, weights),
         )
         if not known_columns and not censoring_columns:
             return built.eliminating(eliminate)
@@ -2602,6 +2635,9 @@ class LongitudinalData:
             idx = np.flatnonzero(idx)
         if idx.size < MIN_OBSERVATIONS:
             raise DataError(f"subset has {idx.size} rows; need at least {MIN_OBSERVATIONS}")
+        # A domain of the same replicates; a repeated unit refuses, since it would carry its
+        # replicate weights twice.
+        replicates = None if self.replicates is None else self.replicates.subset(idx)
         cluster = (
             None
             if self.cluster is None
@@ -2641,6 +2677,73 @@ class LongitudinalData:
             ),
             unit_ids=None if self.unit_ids is None else np.asarray(self.unit_ids)[idx],
             panel=panel,
+            replicates=replicates,
+        )
+
+    def with_replicate_weights(self, r: int) -> LongitudinalData:
+        """The data a refit under replicate weight column ``r`` fits.
+
+        The weights become :math:`m_{ri}w_i`, normalised to mean one, the replicate design is
+        dropped, and every unit and the PSU groups (:attr:`cluster`) are kept, so the refit
+        reads the same units under the replicate's tilt, as
+        :meth:`CausalData.with_replicate_weights
+        <cleverly.data.CausalData.with_replicate_weights>` does.
+
+        Parameters
+        ----------
+        r : int
+            The replicate's column index.
+
+        Returns
+        -------
+        LongitudinalData
+            The refit's data.
+
+        Raises
+        ------
+        DataError
+            When the data declare no replicate design.
+        """
+        if self.replicates is None:
+            raise DataError("this data declares no replicate weights")
+        weights = self.replicates.replicate_weights(r, self.weights)
+        return replace(self, weights=check_weights(weights, self.n), replicates=None)
+
+    def _with_replicates(
+        self,
+        design: ReplicateDesign | None,
+        frame_columns: Mapping[str, Any],
+        raw_weights: FloatArray | None,
+    ) -> LongitudinalData:
+        """``self`` with ``design`` resolved over its units, its PSU groups as the clusters.
+
+        Parameters
+        ----------
+        design : ReplicateDesign or None
+            The declaration, or ``None`` to return ``self``.
+        frame_columns : mapping of str to array-like
+            One value per unit for each replicate column and the design-strata column.
+        raw_weights : ndarray or None
+            The full-sample weights as supplied, one per unit.
+
+        Returns
+        -------
+        LongitudinalData
+            The data with :attr:`replicates` set and :attr:`cluster` its groups.
+        """
+        if design is None:
+            return self
+        resolved = resolve_replicates(
+            replicate_columns(frame_columns, design),
+            raw_weights,
+            design,
+            self.cluster,
+            None if design.strata is None else np.asarray(frame_columns[design.strata]),
+        )
+        return replace(
+            self,
+            replicates=resolved,
+            cluster=resolved.groups,
         )
 
     def with_treatment(
@@ -4575,3 +4678,22 @@ def _probability_column_names(
             if isinstance(column, str):
                 censoring_columns[str(node)] = column
     return treatment_columns, censoring_columns
+
+
+def _replicate_frame_columns(frame: Any, design: ReplicateDesign | None) -> dict[str, Any]:
+    """The replicate columns and design-strata column ``design`` reads, by name, from ``frame``."""
+    if design is None:
+        return {}
+    names = design.columns + (() if design.strata is None else (design.strata,))
+    columns = {str(name) for name in frame.columns}
+    missing = [name for name in names if name not in columns]
+    if missing:
+        raise DataError(f"replicate columns not found in the frame: {missing}")
+    return {
+        name: (
+            column_array(frame, name)
+            if name in design.columns
+            else column_array(frame, name, dtype=object)
+        )
+        for name in names
+    }

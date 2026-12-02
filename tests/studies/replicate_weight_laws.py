@@ -227,12 +227,192 @@ def outcome_bound(levers: Levers = LEVERS, tail: float = Q_TAIL) -> float:
 #: The declared support, rounded up to a tenth (the design test recomputes it).
 Q_BOUND: Final[float] = 26.4
 
+
+# ------------------------------------------------------------------- S2: the longitudinal law
+
+#: The S2 levers (plan rev 6 section 5.2, as built in plan-pr2 section 11): the effect's sign change with :math:`V` and its move
+#: with :math:`S`. The plan-time oracle (``rows/X2/checks/r3_s2law.py``) chose (2.0, 1.0) at 20
+#: rows per PSU; at that law the outcome node separated in 16 of 30 draws' BRR half-samples
+#: (V = 1 followers all with Y = 1), so the refit route withheld its interval on half the draws.
+#: At (1.5, 1.0) with :data:`S2_SAMPLED` = 40 rows per PSU, a (R) BRR refit fails on about
+#: 1.25% of draws (5 of 400 on a review stream) and (R) JKn on none, a share the declaration
+#: names (``EXPECTED_WITHHELD_SHARE``), and the oracle ratios are IID/stratified 0.677 and
+#: cluster/stratified 1.226 (plan-pr2 section 11).
+S2_C_V: Final[float] = 1.5
+S2_C_S: Final[float] = 1.0
+#: S2's layout: :math:`L = 31` strata of two PSUs, :data:`S2_SAMPLED` rows per PSU.
+S2_STRATA: Final[int] = 31
+S2_PER_STRATUM: Final[int] = 2
+S2_SAMPLED: Final[int] = 40
+#: S2's covariates: the unit's :math:`W`, the PSU's :math:`V` and the stratum group :math:`S`.
+S2_BASELINE: Final[tuple[str, ...]] = ("W", "V", "S")
+
+
+@dataclass(frozen=True)
+class S2Law:
+    r"""The two-node binary law of ``replicate-weight-ltmle`` (X2 S2, plan rev 6 section 5.2 as built in plan-pr2 section 11).
+
+    Per stratum :math:`h = 1..L` (equal population shares), each PSU draws
+    :math:`V \sim \mathrm{Bern}(0.05 + 0.9 (h-1)/(L-1))` once, and :math:`S = 1\{h > (L+1)/2\}`.
+    Each population unit draws :math:`W \sim \mathrm{Bern}(0.5)` and
+
+    * :math:`\operatorname{logit} P(A_1=1) = -0.2 + 0.5W + 0.4V + 0.3S`;
+    * :math:`\operatorname{logit} P(L_1=1) = -0.3 + 0.5W + 0.3V + 0.3S + A_1(0.4 + c_V(2V-1))`;
+    * :math:`\operatorname{logit} P(A_2=1) = -0.2 + A_1 + 0.5L_1 + 0.3W + 0.4V`;
+    * :math:`\operatorname{logit} P(Y=1) = -0.3 + 0.5W + 0.7L_1 + 0.3V + 0.3S
+      + 0.2c_VA_1(2V-1) + A_2(0.3 + c_V(2V-1) + c_S(2S-1))`.
+
+    Within a PSU, :data:`S2_SAMPLED` of :data:`UNITS` units are drawn with replacement with
+    probability :math:`\propto e^{\gamma W}`, each weighted :math:`1/(n_h m p_i)`. Selection
+    reads :math:`W`, a baseline covariate, so every node's conditional law is the population's.
+    """
+
+    c_v: float = S2_C_V
+    c_s: float = S2_C_S
+    gamma: float = 0.8
+    strata: int = S2_STRATA
+    sampled: int = S2_SAMPLED
+
+    def p_v(self, h: np.ndarray | int) -> np.ndarray:
+        """:math:`P(V=1)` of a PSU in stratum ``h`` (zero-based)."""
+        return 0.05 + 0.9 * np.asarray(h, dtype=float) / (self.strata - 1)
+
+    def s_of(self, h: np.ndarray | int) -> np.ndarray:
+        """:math:`S` of stratum ``h`` (zero-based): 1 on the upper :math:`(L-1)/2` strata."""
+        return (np.asarray(h) + 1 > (self.strata + 1) / 2).astype(float)
+
+    def g1(self, w: np.ndarray, v: np.ndarray, s: np.ndarray) -> np.ndarray:
+        return expit(-0.2 + 0.5 * w + 0.4 * v + 0.3 * s)
+
+    def p_l(self, a1: np.ndarray, w: np.ndarray, v: np.ndarray, s: np.ndarray) -> np.ndarray:
+        return expit(-0.3 + 0.5 * w + 0.3 * v + 0.3 * s + a1 * (0.4 + self.c_v * (2 * v - 1)))
+
+    def g2(
+        self, a1: np.ndarray, l1: np.ndarray, w: np.ndarray, v: np.ndarray, s: np.ndarray
+    ) -> np.ndarray:
+        del s
+        return expit(-0.2 + a1 + 0.5 * l1 + 0.3 * w + 0.4 * v)
+
+    def q2(
+        self,
+        a1: np.ndarray,
+        l1: np.ndarray,
+        a2: np.ndarray,
+        w: np.ndarray,
+        v: np.ndarray,
+        s: np.ndarray,
+    ) -> np.ndarray:
+        return expit(
+            -0.3
+            + 0.5 * w
+            + 0.7 * l1
+            + 0.3 * v
+            + 0.3 * s
+            + 0.2 * self.c_v * a1 * (2 * v - 1)
+            + a2 * (0.3 + self.c_v * (2 * v - 1) + self.c_s * (2 * s - 1))
+        )
+
+    def q1(self, a: float, w: np.ndarray, v: np.ndarray, s: np.ndarray) -> np.ndarray:
+        r""":math:`Q_1 = \sum_l P(L_1 = l \mid a, W, V, S)\, q_2(a, l, a, W, V, S)`."""
+        p = self.p_l(a, w, v, s)
+        return p * self.q2(a, 1.0, a, w, v, s) + (1 - p) * self.q2(a, 0.0, a, w, v, s)
+
+    def truths(self) -> dict[str, float]:
+        r"""The exact means under always- and never-treat and their difference, by enumeration.
+
+        The super-population mean over equal-share strata, :math:`V` given the stratum and
+        :math:`W \sim \mathrm{Bern}(0.5)` (the population law, before selection).
+        """
+        h = np.arange(self.strata)
+        p_v, s = self.p_v(h), self.s_of(h)
+        means = {}
+        for a in (0.0, 1.0):
+            total = 0.0
+            for v, pv in ((1.0, p_v), (0.0, 1 - p_v)):
+                for w in (0.0, 1.0):
+                    total += float(np.mean(pv * 0.5 * self.q1(a, w, v, s)))
+            means[a] = total
+        return {"ey_always": means[1.0], "ey_never": means[0.0], "ate": means[1.0] - means[0.0]}
+
+    def draw(self, seed: int, per_stratum: int = S2_PER_STRATUM) -> pd.DataFrame:
+        """One sample: ``psu``, ``st``, the variables and ``wt``; ``oracle_*`` hold the truth.
+
+        PSU ``k`` is the ``k % per_stratum``-th PSU of stratum ``k // per_stratum``.
+        """
+        rng = np.random.default_rng(seed)
+        psus = self.strata * per_stratum
+        stratum = np.repeat(np.arange(self.strata), per_stratum)
+        v_psu = rng.binomial(1, self.p_v(stratum)).astype(float)
+        w_all = rng.binomial(1, 0.5, size=(psus, UNITS)).astype(float)
+        tilt = np.exp(self.gamma * w_all)
+        p = tilt / tilt.sum(axis=1, keepdims=True)
+        cumulative = np.cumsum(p, axis=1)
+        cumulative[:, -1] = 1.0
+        u = rng.random((psus, self.sampled))
+        index = np.minimum((cumulative[:, None, :] < u[:, :, None]).sum(axis=2), UNITS - 1)
+        rows = np.arange(psus)[:, None]
+        w = w_all[rows, index].reshape(-1)
+        p_i = p[rows, index].reshape(-1)
+        psu = np.repeat(np.arange(psus), self.sampled)
+        v = v_psu[psu]
+        s = self.s_of(stratum)[psu]
+        a1 = rng.binomial(1, self.g1(w, v, s)).astype(float)
+        l1 = rng.binomial(1, self.p_l(a1, w, v, s)).astype(float)
+        a2 = rng.binomial(1, self.g2(a1, l1, w, v, s)).astype(float)
+        y = rng.binomial(1, self.q2(a1, l1, a2, w, v, s)).astype(float)
+        return pd.DataFrame(
+            {
+                "psu": psu,
+                "st": stratum[psu],
+                "W": w,
+                "V": v,
+                "S": s,
+                "A1": a1.astype(int),
+                "L1": l1,
+                "A2": a2.astype(int),
+                "Y": y,
+                "wt": 1.0 / (per_stratum * self.sampled * p_i),
+            }
+        )
+
+    def oracle_curve(
+        self, frame: pd.DataFrame, weights: np.ndarray | None = None
+    ) -> tuple[float, np.ndarray]:
+        r"""The contrast's weighted efficient-curve point and curve at the true nuisances.
+
+        The curve is :math:`n\, w_i/\sum w\,(D_i - \psi)` on the package's scale, with
+        :math:`D` the always-minus-never sum of the two-node efficient curves
+        (``rows/X2/checks/r3_s2law.py``).
+        """
+        wt = frame["wt"].to_numpy() if weights is None else np.asarray(weights, dtype=float)
+        w, v, s = (frame[c].to_numpy(dtype=float) for c in ("W", "V", "S"))
+        a1, l1, a2, y = (frame[c].to_numpy(dtype=float) for c in ("A1", "L1", "A2", "Y"))
+        d = np.zeros(len(frame))
+        for a, sign in ((1.0, 1.0), (0.0, -1.0)):
+            g1 = self.g1(w, v, s) if a else 1 - self.g1(w, v, s)
+            g2 = self.g2(a, l1, w, v, s) if a else 1 - self.g2(a, l1, w, v, s)
+            q2 = self.q2(a, l1, a, w, v, s)
+            q1 = self.q1(a, w, v, s)
+            first = a1 == a
+            both = first & (a2 == a)
+            d += sign * (both / (g1 * g2) * (y - q2) + first / g1 * (q2 - q1) + q1)
+        psi = float(np.sum(wt * d) / np.sum(wt))
+        n = len(wt)
+        return psi, n * wt / np.sum(wt) * (d - psi)
+
+
+#: The declared S2 law.
+S2_LAW: Final[S2Law] = S2Law()
+
 __all__ = [
     "COVARIATES",
     "LEVERS",
     "LEVER_TARGETS",
     "Q_BOUND",
+    "S2_BASELINE",
+    "S2_LAW",
     "Levers",
+    "S2Law",
     "draw_stratified",
     "draw_unstratified",
     "oracle_curve",

@@ -1302,6 +1302,13 @@ WEIGHTS_REFUSAL = _gap(
     "stopping rule are not in the source and are not measured.",
     "X62",
 )
+REPLICATES_REFUSAL = _gap(
+    "SurvivalDRTMLE does not take a replicate-weight design (replicates=). Its drift "
+    "correction carries a reduced-regression remainder whose replicate variance, linearized or "
+    "refit, is not in the source and is not measured.",
+    "X62",
+    "Fit LTMLE on the same design; it takes replicates= on binned survival.",
+)
 BOOTSTRAP_REFUSAL = _gap(
     "SurvivalDRTMLE draws no bootstrap and no repeated split. Each draw would rerun every "
     "reduction, and neither is measured.",
@@ -1390,6 +1397,8 @@ def drift_design_refusal(data: LongitudinalData, regimens: Any) -> Refusal | Non
             if regimen.has_mtp or regimen.has_tilt:
                 return POLICY_REFUSAL
             return ARMS_REFUSAL
+    if data.replicates is not None:
+        return REPLICATES_REFUSAL
     if data.is_weighted:
         return WEIGHTS_REFUSAL
     known = data.known_mechanisms

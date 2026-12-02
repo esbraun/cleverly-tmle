@@ -140,7 +140,7 @@ The readiness labels are defined under
 | item | tier | readiness | depends on |
 | --- | --- | --- | --- |
 | [X5](#x5-natural-and-interventional-mediation-effects) Natural and interventional mediation effects | 5 | the static and natural effects ship; published support for the incremental effects | the shipped `MediationTMLE` |
-| [X2](#x2-replicate-weight-designs) Replicate-weight designs | 5 | [natural extension](technical-reference/natural-extension-verdicts.md); point-treatment part delivered and its study registered (rows `T59`); open: longitudinal designs | the shipped observation weights and cluster variance |
+| [X2](#x2-replicate-weight-designs) Replicate-weight designs | 5 | [natural extension](technical-reference/natural-extension-verdicts.md); point-treatment and longitudinal parts delivered and their studies registered (rows `T59` and `G67`); open: the R comparisons | the shipped observation weights and cluster variance |
 | [X7](#x7-two-phase-and-outcome-dependent-sampling) Two-phase and outcome-dependent sampling | 6 | published support for the shipped designs; each remaining part needs its own identity test or adapter | the shipped two-phase and case-control designs |
 | [X63](#x63-missing-data-intermediates-and-designs) Missing data, intermediates and designs | 6 | natural extension for parts (a), (b) and (e); no new theory for parts (c) and (d) | the shipped controlled direct effect and known treatment mechanism |
 
@@ -703,8 +703,13 @@ linearized or by refit ([replicate weights](technical-reference/replicate-weight
 registered [replicate-weight study](technical-reference/method-evidence/replicate-weight-tmle.md)
 supports the point `TMLE` arm means and ATE in the configurations of rows `T59`
 ([validation](technical-reference/replicate-weights.md#validation)), and kept the df floor at 15.
-Open: replicate weights on the longitudinal designs, which refuse with `implementation_gap` (X2),
-a registered study for each, and the R `survey` comparison of the variance arithmetic.
+Delivered over time: the longitudinal designs take `replicates=`, `LTMLE`, `SDR` and `IPSI` read
+the linearized variance, and in-sample parametric-role `LTMLE` reads the refit
+([longitudinal and survival fits](technical-reference/replicate-weights.md#longitudinal-and-survival-fits)).
+The registered [LTMLE replicate-weight study](technical-reference/method-evidence/replicate-weight-ltmle.md)
+supports in-sample `LTMLE` regimen means and their difference on BRR and JKn by both routes, in
+the configurations of rows `G67`. Open: the R comparisons of the variance arithmetic, for the
+point and the longitudinal studies.
 
 ### X36. Projected variance for AdaptiveIPTW with a declared parametric mechanism
 
@@ -1868,13 +1873,16 @@ numbers the object already holds and never draws an interval or band the fit did
 The figure carries no notes: `cleverly.plotting.notes(fig)` gives the reason for a withheld
 interval and says when a result is experimental.
 
-Three requests stay open, and each refusal names this item:
+Four requests stay open, and each refusal names this item:
 
 - the truncation curve of a longitudinal fit, whose limits bound a cumulative probability;
 - a targeting curve fitted with `target_weights=True` or a declared stopping rule. The curve's
   fluctuation carries one weight column under the relative stopping test only.
 - a targeting curve on an ATE fit with `targeting_scheme="fold"` or `cv_evaluation=True`. The
   curve fits one pooled fluctuation over every evaluation row.
+- a targeting curve on a replicate-weight design (`replicates=`). Its intervals and band come
+  from half-sample draws of the independent units, which would resample the PSU groups without
+  the design strata or the replicate columns.
 
 The `grf` comparator runs of the targeting-curve study are pending. The red cell of that study,
 the conservative paired TOC(0.1) row, is owned by `X92-paired-conservative`. The area estimates

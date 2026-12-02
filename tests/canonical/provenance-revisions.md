@@ -1228,6 +1228,40 @@ The two unhashed runners `tests/canonical/ep_cate/hte3_ep_runner.R` and
 `tests/canonical/ep_crr/hte3_crr_runner.R` were deleted with them. No manifest recorded either
 file, and `tests/canonical/hte3_ep/hte3_ep_runner.R` replaces both.
 
+## The S2 law beside the S1 law in `replicate_weight_laws.py` (X2 PR 2)
+
+`replicate-weight-tmle` (S1) records `tests/studies/replicate_weight_laws.py` in its manifest.
+X2 PR 2 adds the law of study S2 (`replicate-weight-ltmle`) to the same module. The edit only
+adds: S1's constants, law class and draw are unchanged, and every S1 cell resolves to the same
+code. It is result-neutral, and no recorded hash is rewritten.
+
+| source | edit |
+| --- | --- |
+| `tests/studies/replicate_weight_laws.py` | adds `S2_C_V`, `S2_C_S`, `S2_STRATA`, `S2_PER_STRATUM`, `S2_SAMPLED`, `S2_BASELINE`, the `S2Law` dataclass and `S2_LAW` |
+
+## The paired interval after withheld draws in `replicate_weight_tmle_properties.py` (X2 PR 2)
+
+S2's pre-run review (round 3, B1) found that the paired SE-ratio summary raised once an arm had
+withheld draws: it kept the stamped requested and failed counts on rows from which those draws
+were already dropped. S1's committed run withheld no draws, so the summary took the same path it
+takes now, and its verdicts do not move. The edit is result-neutral, and no recorded hash is
+rewritten.
+
+| source | edit |
+| --- | --- |
+| `tests/studies/replicate_weight_tmle_properties.py` | `summarize_properties`'s `paired` drops `requested_replicates` and `failed_replicates` from the shared, shown draws before `paired_se_ratio_interval` |
+
+## Registration edits to the replicate-weight study modules (X2 PR 2)
+
+After the declared run of `replicate-weight-ltmle` (S2) at `5a7d6609`, three modules that the S1
+or S2 manifest records were edited, and no edit reaches a seed, a draw, a fit or a verdict:
+
+| source | edit |
+| --- | --- |
+| `tests/studies/replicate_weight_ltmle.py` | the module docstring's status line reads registered |
+| `tests/studies/replicate_weight_ltmle_properties.py` | adds `SE_RATIO_SHOWN_FAMILIES`, which only `tests/unit/test_method_evidence.py` reads |
+| `tests/studies/replicate_weight_tmle_properties.py` | adds the same `SE_RATIO_SHOWN_FAMILIES` |
+
 ## Wald quantiles reused across summaries (CI time, 2026-12-02)
 
 The property differential summarizes every cell once per perturbation, and the two Wald studies

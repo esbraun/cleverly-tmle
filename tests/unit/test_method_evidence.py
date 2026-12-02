@@ -5364,6 +5364,7 @@ class TestPropertyFailures:
         summary = _complete_case_summary(study.slug)
         ctx = _context(study, rows, summary)
         varies = study.truth_varies_by_replicate
+        shown_families = getattr(study.properties(), "SE_RATIO_SHOWN_FAMILIES", frozenset())
         wrong = []
         for _, row in summary.iterrows():
             if not math.isfinite(float(row.get("se_ratio", math.nan))):
@@ -5371,6 +5372,10 @@ class TestPropertyFailures:
             group = ctx.cell(str(row["property"]), str(row["cell"]))
             if group.empty or len(group) != int(row["replicates"]):
                 continue
+            if str(row["property"]) in shown_families:
+                # The family's verdict reads the shown draws only: a withheld draw keeps its
+                # row, not its estimate's spread.
+                group = group.loc[property_failures.shown_mask(group)]
             ((_, frame), *_) = property_failures.se_ratio_sets(group, 0, truth_varies=varies)
             value = property_failures._se_ratio(frame, varies)
             if not math.isclose(value, float(row["se_ratio"]), rel_tol=1e-9):

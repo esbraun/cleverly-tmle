@@ -175,6 +175,7 @@ refuter-calibration-longitudinal,current,0,0,0,0.0,,,0,,,0,,0,regenerated under 
 refuter-calibration-point,current,0,0,0,0.0,,,0,,,0,,0,regenerated under the shipped intervals (Fix-7 part D)
 refuter-sampled,current,0,0,0,0.0,,,0,,,0,,0,run under the shipped intervals (X106 H declared run)
 repeated-crossfit-tmle,neutral,2,0,1,0.0,,binary/atc;binary/ate;binary/att;continuous/atc;continuous/ate;continuous/att,18,interval_calibration/correctly_specified@1.25,ok,16,,0,R_a bound: no verdict moves at either end of either side
+replicate-weight-ltmle,current,0,0,0,0.0,,,0,,,0,,0,run under the shipped intervals (X2 S2 declared run at 5a7d6609)
 replicate-weight-tmle,current,0,0,0,0.0,,,0,,,0,,0,run under the shipped intervals (X2 S1 declared run at 9e1de8e9)
 riesz-direct,current,0,0,0,0.0,,,0,,,0,,0,run under the shipped intervals (R1 declared run at 20e63ff9)
 riesz-point,current,0,0,0,0.0,,,0,,,0,,0,run under the shipped intervals (R1 declared run at 1c9b0202)

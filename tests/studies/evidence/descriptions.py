@@ -15641,8 +15641,8 @@ STUDY_SCENARIOS[(_RWT_SLUG, "a31_linearized_brr")] = (
     "and a logistic propensity, the linearized BRR variance on t with the design df"
 )
 PROPERTIES["replicate_variance"] = (
-    "the replicate-weight variance of the point TMLE, linearized (L) or refitted (R), gives a "
-    "calibrated interval on t with the design df"
+    "the replicate-weight variance of the TMLE (point or longitudinal), linearized (L) or "
+    "refitted (R), gives a calibrated interval on t with the design df"
 )
 _RWT_CELLS = {
     "A15": "in sample with correctly specified GLMs, 15 strata of two PSUs",
@@ -15775,6 +15775,48 @@ def _rwt_cells() -> dict[tuple[str, str, str], tuple[str, str]]:
 
 
 STUDY_CELLS.update(_rwt_cells())
+
+
+#: ``replicate-weight-ltmle`` (X2 S2): survey replicate-weight variances of LTMLE on a
+#: two-node survey law.  The cell and arms are those of ``tests/studies/replicate_weight_ltmle.py``,
+#: which this module cannot import.
+_RWL_SLUG = "replicate-weight-ltmle"
+_RWL_CELL = (
+    "a two-stage survey law with two binary treatment nodes, a binary time-varying covariate and "
+    "a binary end-of-study outcome, 31 strata of two PSUs of 40 rows (n = 2,480); in-sample LTMLE "
+    "with correctly specified logistic node regressions and mechanisms"
+)
+STUDY_SCENARIOS[(_RWL_SLUG, "l31_linearized_brr")] = (
+    f"{_RWL_CELL}, the linearized BRR variance on t with the design df"
+)
+_RWL_POSITIVE = _RWT_POSITIVE
+_RWL_CONTROLS = {
+    "iid_control": (
+        "the influence variance with no clustering, paired with (L) BRR",
+        "the 99% upper end of the paired SE ratio below 0.80",
+    ),
+    "cluster_ic_witness": (
+        "the PSU-clustered influence variance with no strata, paired with (L) BRR",
+        "the 99% lower end of the paired SE ratio at least 1.10",
+    ),
+    "jkn_with_jk1_constants": _RWT_CONTROLS["jkn_with_jk1_constants"],
+}
+STUDY_CELLS.update(
+    {
+        **{
+            (_RWL_SLUG, "replicate_variance", f"L31__{route}_{kind}"): (
+                f"{_RWL_CELL}: {label} on {_RWT_TYPES[kind]}",
+                _RWL_POSITIVE,
+            )
+            for route, label in (("linearized", "(L)"), ("refit", "(R)"))
+            for kind in ("brr", "jkn")
+        },
+        **{
+            (_RWL_SLUG, "replicate_variance", f"L31__{arm}"): (f"{_RWL_CELL}: {tested}", required)
+            for arm, (tested, required) in _RWL_CONTROLS.items()
+        },
+    }
+)
 
 
 #: ``learner-assessment-point`` (X130 Part A): the subsample ladder of ``refute`` and the
