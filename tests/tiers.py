@@ -188,6 +188,7 @@ ONCE: frozenset[str] = frozenset(
         "learned_rule_study_harness",
         "learned_weighted_tmle_method_study",
         "learner_assessment_point_design",
+        "learner_assessment_reassignment_design",
         "long_horizon_design",
         "long_horizon_pilots",
         "long_horizon_properties",
