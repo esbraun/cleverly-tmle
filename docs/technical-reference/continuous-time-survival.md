@@ -448,7 +448,7 @@ refutation, the truncation curve and the simulated common cause refit that copy.
 | --- | --- | --- |
 | `diagnostics.support()` | runs, `completed`; `warning` when the floor raised more than 1% of the followed cells | the quantiles of $\hat\pi(1 \mid L)$ overall and by arm, its tail shares, the Kish ratio of $1 / \hat\pi(A \mid L)$ in each arm, the quantiles of $\hat S_c(t_k^- \mid A, L)$ at each target time, `bounded_share` (which grades the row on the point support report's 1% and 5% truncation tiers), `last_time_floor_share` and `frozen_share` |
 | `diagnostics.score_equations()` | runs, `passed` or `failed` | each target's $\lvert P_n D^* \rvert / \hat\sigma$ against the walk's cutoff, the steps and halvings; an explicit `tolerance` is refused, because the cutoff is the fit's own stopping rule |
-| `diagnostics.nuisance_models()` | runs, `completed` | each cause hazard's, the censoring hazard's and the treatment model's candidates, cross-validated losses and choice; a cross-fitted fit records the first fold's |
+| `diagnostics.nuisance_models()` | runs, `completed`; `warning` when a licensed censored PIT verdict rejects either curve | each cause hazard's, the censoring hazard's and the treatment model's candidates, cross-validated losses and choice (a cross-fitted fit records the first fold's); the [censored PIT](#calibration-of-the-fitted-curves) of the survival and censoring curves (`calibration`) and the time-t risk table (`risk_calibration`). No rule is licensed until the registered study, so the row reads `completed` with both p-values. Once licensed, two readings at 5% can warn on up to about 10% of correctly specified fits |
 | `diagnostics.influence()` | runs, a direct call | the Kish count, skewness and kurtosis of each estimate's influence curve (`cleverly.inference.sparse`) |
 | `diagnostics.corrections()` | `not_applicable` | the engine uses no correction system |
 | `diagnostics.refute()` | runs; a verdict on a risk difference inside the calibrated scope, descriptive (`passed=None`) elsewhere | the placebo on `ate_regimen` (null 0) and `rr_regimen` (null 1), `random_common_cause` and `subset` on any estimate, each refitting the stored estimator on a perturbed copy of the data; the continuous-time survival part of [refutation operations](validation-methods.md#refutation-operations) states the draws, nulls, limits and refusals |
@@ -497,6 +497,81 @@ the model its own fold did not train. `tests/unit/test_continuous_survival_refut
 witnesses and mutation controls of the stored estimator, the refutation and the curve: a refit at
 another seed moves a cross-fitted estimate, an unseeded SAGA treatment learner breaks the replay
 unless the fit seeds it, and the curve and refutation controls listed in the validation reference.
+
+### Calibration of the fitted curves
+
+`result.diagnostics.nuisance_models().calibration` holds two `CensoredPIT` readings, one of the
+all-cause survival curve $\hat S = \prod\{1 - \sum_j d\hat\Lambda_j\}$ and one of the censoring
+curve $\hat S_c$, read off the record with no refit, at each row's received arm and out of fold
+on a cross-fitted fit. `cleverly.survival.diagnostics.censored_pit(result, bins=B)` reads them at
+another bin count $B$ from 2 to 50, and `cleverly.plotting.calibration(result)` draws them. The
+user owns the validation of their learners: the test reads one fit's curves and certifies none.
+
+Each row contributes the uniform distribution on an interval of $[0, 1]$, and a bin's mass is the
+mean over rows of the share of each interval inside it. In the survival run an event row at
+$\tilde T$ contributes $[\hat S(\tilde T), \hat S(\tilde T^-)]$ and a censored row
+$[0, \hat S(\tilde T)]$ (Haider, Hoehn, Davis and Greiner 2020, App. B.5, eqs 21-23, which places
+an event at one point instead of spreading it over the curve's own jump). The censoring run swaps
+the roles: an observed censoring contributes $[\hat S_c(\tilde T), \hat S_c(\tilde T^-)]$ and an
+event row $[0, \hat S_c(\tilde T^-)]$, since its censoring time is at least $\tilde T$; a tie
+counts as an event, as the censoring fit reads it. If the curves are the true ones and censoring
+is independent of the event times given $(A, L)$, every bin's expected mass is its width, whatever
+steps and ties the law has: the event intervals tile $[S(c), 1]$ and the censored interval
+$[0, S(c)]$ for every censoring time $c$. This is Haider et al.'s Theorem B.3 without its strict
+monotonicity, and a censored row with $\hat S(\tilde T) = 0$ is a point mass at 0, so no floor is
+needed. `tests/unit/test_censored_pit.py` checks the claim to $10^{-12}$ by enumerating a finite
+law with steps, ties and an administrative cut, with a mutation control for each step of the
+construction.
+
+The curves stop at $u_M$, the last observed time at or before the last target time or restricted
+horizon. A row with $\tilde T > u_M$ is read as censored at $u_M$ in both runs, so the reading
+tests the curves on $[0, \text{last}]$; it equals the reading with a deterministic cut at the last
+target time, because no observed time lies after $u_M$ there. The report gives `last`, `grid_end`
+($u_M$), the censored share of each run and the observed occurrences per bin.
+
+The test merges the bins from the lowest up until each group holds 10 observed occurrences (events
+in the survival run, censorings in the censoring run, each counted at its interval's lower end); a
+short top group joins the group below it. With $z_i$ a row's group masses minus the group widths
+over the first $G - 1$ groups, $\hat\Sigma_0 = n^{-1}\sum_i z_i z_i^\top$ and $d = \bar z$, the
+statistic $n\, d^\top \hat\Sigma_0^{+} d$ is read on $\chi^2_r$ with $r$ the rank of
+$\hat\Sigma_0$. The covariance is centred at the null rather than at the bin means. Haider et al.'s
+Pearson statistic is not used: with censored rows the bin vector is not multinomial, and its size
+falls far below the nominal level. Under cross-fitting the bin means are asymptotically normal
+around the fold-weighted calibration of the fitted curves, so the null the test reads is that the
+fitted curves are calibrated. An efficient fit of a correctly specified model makes the test
+conservative; another learner's estimation error can move it either way.
+
+The test is withheld (`p_value=None`) on an in-sample fit, whose curves were fitted on the rows the
+check reads, and when fewer than two groups form. A reading at another bin count prints its p-value
+with `passed=None`. Every reading prints `passed=None` until the registered study
+`survival-calibration-continuous` licenses the rules `censored_pit/survival` and
+`censored_pit/censoring`, which will then cover ten-fold cross-fitted fits inside its scope,
+including the censoring burden: a run with fewer observed occurrences per row than every measured
+size cell prints no verdict. A rejection is the only verdict read; a non-rejection never certifies
+a curve. What the reading cannot show is printed with every reading:
+
+- it holds only under the estimator's own assumption that censoring is independent of the event
+  times given treatment and baseline covariates;
+- it is global over the covariates, so a curve equal to the law given fewer covariates passes, and
+  an omitted interaction between covariates can leave the curve close to such a law;
+- the more rows are censored, the more mass the curve itself spreads and the less the test can see;
+  with heavy early censoring any curve looks calibrated (Haider et al., footnote 24);
+- calibration is necessary, not sufficient, for the rate the estimator needs.
+
+No source defines a censored PIT of one cause's cumulative incidence, so no per-cause check is
+offered; the all-cause and censoring curves stay well defined under competing risks.
+
+`nuisance_models().risk_calibration` holds, for each target time $t_k$ and cause $j$, a
+`RiskCalibration` table: the rows binned at the deciles of their predicted risk
+$\hat F_j(t_k \mid A_i, L_i)$ (duplicate edges collapse, so tied rows share a bin), each bin's mean
+predicted risk and its IPCW observed risk $n_b^{-1}\sum_{i \in b} \mathbb 1(\tilde T_i \le t_k,
+D_i = j) / \hat S_c(\tilde T_i^- \mid A_i, L_i)$, with the largest weight among the bin's events and
+the share of them with $\hat S_c(\tilde T_i^-)$ below the fit's `weight_floor`. The weights are
+the event half of those of Mogensen, Ishwaran and Gerds (2012, Section 4.1, eq 3); given $x$, the
+weighted indicator has mean $F_j(t_k \mid x)$ when $\hat S_c$ is the true censoring curve. No source
+gives a variance, so the table is descriptive, and it is biased when the censoring model is wrong
+(Mogensen et al., Section 6.2), which the censoring run tests. `plotting.calibration(result,
+horizon=k)` draws it at `result.horizons[k]`.
 
 ### Covariate balance
 

@@ -150,6 +150,7 @@ The readiness labels are defined under
 | --- | --- | --- | --- |
 | [X94](#x94-pytorch-training-core-and-deep-ltmle) PyTorch training core and Deep LTMLE | 5 | published support for targeting from a network's initial fit; no theorem that a network meets the rate conditions, so an interval rests on cross-fitting and the stated rate assumption. The package ships no network nuisance learner: part (a), the training core, is accepted on unit tests, part (b) is dropped, and part (c)'s study measured the joint fit's interval as conservative, so its fits read experimental. `keep_learners` on the refusing compositions stays open | the shipped [learner library](technical-reference/nuisance-learners.md) and `LTMLE` per-node targeting |
 | [X130](#x130-learner-assessment-tools) Learner-assessment tools | 5 | Part A ships: a published source for subsampling; the drift bound is this item's derivation. The learned plasmode was withdrawn from Part A after a pilot and needs a redesign (A3). Parts B to D extend the tools to further families | the shipped `refute` tests and `nuisance_diagnostics` |
+| [X131](#x131-calibration-of-the-continuous-time-survival-and-censoring-curves) Calibration of the continuous-time survival and censoring curves | 5 | Part A ships: the censored PIT of Haider et al. (2020) in an interval form derived in this item, exact for steps and ties; its verdict waits for the registered study. Parts B and C have no plan yet | the shipped `ContinuousSurvivalTMLE` record and `nuisance_models()` |
 
 ### Riesz representers
 
@@ -1534,6 +1535,22 @@ Part A ships ([checks of one fit's learners](technical-reference/nuisance-learne
 study registers, the spread of the ladder and of the drift on valid pipelines is unmeasured. The drift
 ships as a reading: on the study's tuning sets no declared setting of the slow pipeline reached the flag
 rate the plan required. A family that a later part reaches refuses with this item's id.
+
+### X131. Calibration of the continuous-time survival and censoring curves
+
+The user owns the validation of their hazard and censoring learners; this item ships checks of
+the curves a continuous-time fit used, read off its record with no refit.
+
+| part | request | the evidence that accepts it |
+| --- | --- | --- |
+| (A) | the censored PIT of the all-cause survival curve and of the censoring curve of a `ContinuousSurvivalTMLE` fit: each row's interval contribution, the low bins merged, and a Wald test centred at the null, in `nuisance_models().calibration` and `cleverly.plotting.calibration`; the descriptive time-t table of predicted against IPCW observed risk | exact-law unit witnesses with mutation controls, and the registered study `survival-calibration-continuous`, which measures the test's size on ten-fold cross-fitted fits and on the true curves, and its power on laws with a wrong event or censoring model |
+| (B) | a local test that reads the curves' calibration within regions of the covariates, which the global test of Part A cannot see (an omitted interaction passes it) | a published or derived null law of the local statistic, unit witnesses, and a registered study |
+| (C) | the censored PIT of the `longitudinal` and `continuous_longitudinal` families, whose node-wise hazards and censoring need their own construction | a derivation of the interval contributions for those families, unit witnesses, and a registered study |
+
+Part A ships ([the censored PIT](technical-reference/continuous-time-survival.md#calibration-of-the-fitted-curves)).
+Its evidence is pending: until the study registers, each reading prints its p-value with
+`passed=None`, and no rule is licensed. `censored_pit()` on a longitudinal or continuous-time
+longitudinal fit refuses with this item's id until Part C.
 
 ### X82. Refutation and sensitivity checks for every estimator
 

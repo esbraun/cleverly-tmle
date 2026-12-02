@@ -382,6 +382,18 @@ and adequate pipelines. A learned plasmode, which would refit the pipeline on dr
 learned from the data, was withdrawn from this part: a pilot showed it reading a misspecified
 pipeline as adequate on a binary-outcome law, and X130 plans its redesign.
 
+On a continuous-time survival fit, which `learners()` refuses, the analyst checks the hazard and
+censoring learners through `result.diagnostics.nuisance_models().calibration`: the censored PIT
+of the all-cause survival curve and of the censoring curve the fit used, out of fold on a
+cross-fitted fit, with a Wald test of the bin masses
+([calibration of the fitted curves](continuous-time-survival.md#calibration-of-the-fitted-curves)).
+It reads one fit's curves and refits nothing. Its verdict waits for the registered study, which
+will cover ten-fold cross-fitted fits only; until then each reading prints its p-value with
+`passed=None`. A rejection says the fitted curves are miscalibrated; a non-rejection does not
+certify a learner, because the test is global over the covariates and blind to heavy early
+censoring. `risk_calibration` sets the predicted risk at each target time beside an IPCW observed
+risk, descriptively.
+
 ## What the checks do not establish
 
 The library validates estimators, not nuisance learners. The analyst brings the nuisance learners,
@@ -401,6 +413,10 @@ a declared marker; the parametric score a stacked variance needs, as on the `G29
 g-formula rows), a regime that no rate theorem covers (the few-cluster tier), or a part of the
 estimator itself (the binned density and its bins, the classifier ratio, a joint learner path). The
 paragraphs below state each one.
+
+The censored PIT of a continuous-time fit tests calibration only: an omitted interaction between
+covariates can leave the curves close to the law given fewer covariates, which it passes, and
+calibration is necessary, not sufficient, for the rate below.
 
 No check shows that a learner meets the rate an influence-curve interval needs: that the product
 of the $L_2(P_0)$ errors of the outcome regression and the treatment mechanism is $o_P(n^{-1/2})$.

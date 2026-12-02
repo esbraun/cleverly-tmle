@@ -13,7 +13,7 @@ report's.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, ClassVar, Final
 
 import numpy as np
@@ -618,30 +618,28 @@ def _reading(result: ContinuousSurvivalResult, curve: str, bins: int) -> Censore
 
     record = result.record
     in_sample = not bool(record.cross_fitted)
-    shell = {
-        "curve": curve,
-        "bins": bins,
-        "edges": tuple(float(v) for v in np.linspace(0.0, 1.0, bins + 1)),
-        "last": _last(result),
-        "grid_end": float(record.grid_end),
-        "n": int(result.n),
-        "in_sample": in_sample,
-    }
+    withheld = CensoredPIT(
+        curve=curve,
+        bins=bins,
+        edges=tuple(float(v) for v in np.linspace(0.0, 1.0, bins + 1)),
+        masses=(),
+        events_per_bin=(),
+        groups=(),
+        last=_last(result),
+        grid_end=float(record.grid_end),
+        n=int(result.n),
+        censored_share=None,
+        events=None,
+        statistic=None,
+        df=None,
+        p_value=None,
+        passed=None,
+        in_sample=in_sample,
+        reason=NO_DATA_TEXT,
+    )
     data = result.data
     if data is None:
-        return CensoredPIT(
-            **shell,
-            masses=(),
-            events_per_bin=(),
-            groups=(),
-            censored_share=None,
-            events=None,
-            statistic=None,
-            df=None,
-            p_value=None,
-            passed=None,
-            reason=NO_DATA_TEXT,
-        )
+        return withheld
     if curve == "survival":
         before, through = record.survival_before_time, record.survival_through_time
     else:
@@ -678,8 +676,8 @@ def _reading(result: ContinuousSurvivalResult, curve: str, bins: int) -> Censore
                 passed = p_value >= PIT_LEVEL
             else:
                 reason = resolution.sentence
-    return CensoredPIT(
-        **shell,
+    return replace(
+        withheld,
         masses=tuple(float(v) for v in reading.masses),
         events_per_bin=tuple(int(v) for v in reading.events_per_bin),
         groups=reading.groups,
