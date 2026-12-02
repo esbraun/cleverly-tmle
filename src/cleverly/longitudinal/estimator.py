@@ -218,11 +218,13 @@ from ..inference.policy import PolicyCovariance
 from ..inference.replicate import BOOTSTRAP_REFUSAL as REPLICATE_BOOTSTRAP_REFUSAL
 from ..inference.replicate import (
     CROSS_FIT_REFIT_REFUSAL,
+    REFIT_LIMIT_REFUSAL,
     REFIT_WITHOUT_REPLICATES_REFUSAL,
     REPLICATE_VARIANCES,
     baseline_refusal,
     jackknife_beside_replicates,
     refit_estimates,
+    refit_fit,
     replicate_estimates,
 )
 from ..inference.replicate import POLICY_WEIGHTED_REFUSAL as REPLICATE_POLICY_WEIGHTED_REFUSAL
@@ -12859,6 +12861,12 @@ def _refit_bound(
         raise RuntimeError(
             f"longitudinal replay at bounds {bounds} omitted reported parameters {missing}"
         )
+    if result.data.replicates is not None:
+        # Each re-targeted point reads the linearized replicate variance of its own curve, as
+        # the fit's estimates do (X2); the refit route refuses the curve before any replay.
+        replayed = replicate_estimates(
+            {name: replayed[name] for name in result.estimates}, result.data.replicates
+        )
     return _BoundReplay(
         estimates={
             name: _with_support_of(replayed[name], result.estimates[name])
@@ -13064,6 +13072,9 @@ def longitudinal_truncation_refusal(result: Any) -> Refusal | None:
     estimator = getattr(result.config, "estimator", None)
     if jackknife_fit(result):
         return JACKKNIFE_TRUNCATION_REFUSAL
+    if refit_fit(result):
+        # The refitted replicate variance holds the fitted bounds only (X2, F28).
+        return REFIT_LIMIT_REFUSAL
     if estimator == "gcomp":
         return GCOMP_TRUNCATION_REFUSAL
     if estimator == "parametric_gformula":

@@ -73,8 +73,8 @@ from cleverly.estimators import CTMLE, DRTMLE, TMLE, AdaptiveIPTW
 from cleverly.estimators.serialize import dumps, loads
 from cleverly.exceptions import CapabilityError, InSampleLearnerWarning, Refusal
 from cleverly.interventions import Incremental, ModifiedPolicy, Shift, Static
-from cleverly.learners import make_folds
-from cleverly.longitudinal import LTMLE
+from cleverly.learners import GLM, make_folds
+from cleverly.longitudinal import LTMLE, LongitudinalData
 from cleverly.msm import MSM
 from cleverly.sensitivity import ConfounderStrengthGrid, omitted_variable
 from tests import discrete_law, discrete_law_composite, discrete_law_mar, regimes
@@ -1248,7 +1248,10 @@ def _replicate_frame(
     weights = np.random.default_rng(0).uniform(1.0, 2.0, n)
     frame["wt"] = weights
     frame["st"] = stratum
-    if kind == "JKn":
+    if kind == "JK1":
+        J = 2 * n_strata
+        multipliers = np.column_stack([np.where(psu == g, 0.0, J / (J - 1)) for g in range(J)])
+    elif kind == "JKn":
         multipliers = np.column_stack(
             [
                 np.where(psu == g, 0.0, np.where(stratum == g // 2, 2.0, 1.0))
@@ -1318,6 +1321,78 @@ def fit_replicate_brr_repeats() -> Any:
     """A BRR fit cross-fitted on two folds over two splits: the median rule carries the record."""
     estimator = TMLE(**linear_in_sample(cross_fit=True, n_folds=2, repeats=2))
     return _replicate_fit(estimator, make_binary_outcome(n=400, seed=17)[0], "BRR", strata="st")
+
+
+def _replicate_longitudinal(estimator: Any, kind: str, *, strata: str | None = None) -> Any:
+    """``estimator`` on ``make_longitudinal(400, 12)`` under a replicate design of ``kind`` (X2)."""
+    frame, _ = make_longitudinal(n=400, seed=12)
+    frame, design = _replicate_frame(frame, kind, strata=strata)
+    data = LongitudinalData.from_frame(
+        frame, weights="wt", replicates=design, **LONGITUDINAL_COLUMNS
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return estimator.fit(data)
+
+
+def fit_replicate_ltmle_jk1() -> Any:
+    """The in-sample two-node regime fit under 32 JK1 deletions, linearized (X2 PR 2)."""
+    return _replicate_longitudinal(
+        LTMLE({"always": 1, "never": 0}, **_longitudinal_settings()), "JK1"
+    )
+
+
+def fit_replicate_ltmle_refit() -> Any:
+    """The same fit under 16 BRR half-samples with the replicate refit, one refit per column."""
+    estimator = LTMLE(
+        {"always": 1, "never": 0}, replicate_variance="refit", **_longitudinal_settings()
+    )
+    return _replicate_longitudinal(estimator, "BRR")
+
+
+def fit_replicate_sdr_brr() -> Any:
+    """SDR of two static regimens under BRR with its design strata, two PSU-balanced folds."""
+    from cleverly.longitudinal import SDR
+
+    settings = _longitudinal_settings(n_folds=2, outcome_learner=LinearRegression())
+    return _replicate_longitudinal(
+        SDR({"always": 1, "never": 0}, reference="never", **settings), "BRR", strata="st"
+    )
+
+
+def fit_replicate_ipsi_brr() -> Any:
+    """IPSI of two odds tilts under BRR, in sample."""
+    from cleverly.longitudinal import IPSI
+
+    settings = _longitudinal_settings(outcome_learner=LinearRegression())
+    return _replicate_longitudinal(IPSI([Incremental(1.0), Incremental(2.0)], **settings), "BRR")
+
+
+def fit_replicate_survival_brr() -> Any:
+    """The two-arm binned survival curve of ``make_point_survival(600, 3)`` under BRR."""
+    frame, _ = make_point_survival(n=600, seed=3, n_times=4)
+    frame, design = _replicate_frame(frame, "BRR")
+    study = CausalStudy(
+        frame,
+        design=TimeToEvent(
+            time="time",
+            event="event",
+            treatment="A",
+            baseline=["W1", "W2"],
+            weights="wt",
+            replicates=design,
+        ),
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return study.identify(RegimeContrast(regimens={"a1": 1, "a0": 0}, reference="a0")).estimate(
+            outcome_learner=GLM(family="binomial"),
+            treatment_learner=LogisticRegression(max_iter=1000, random_state=0),
+            censoring_learner=LogisticRegression(max_iter=1000, random_state=0),
+            random_state=5,
+            simultaneous=False,
+            **IN_SAMPLE,
+        )
 
 
 def fit_replicate_drtmle_known() -> Any:
@@ -3591,6 +3666,11 @@ KINDS: dict[str, Kind] = {
         fit_replicate_jkn_missing, "marginal_bounds", *_LIVE, *_TILT, *_BOUND
     ),
     "replicate_brr_repeats": _kind(fit_replicate_brr_repeats, *_READ),
+    "replicate_ltmle_jk1": _kind(fit_replicate_ltmle_jk1, *_READ, *_POINT),
+    "replicate_ltmle_refit": _kind(fit_replicate_ltmle_refit, *_READ, "refute"),
+    "replicate_sdr_brr": _kind(fit_replicate_sdr_brr, "nuisance_models", "support", *_POINT),
+    "replicate_ipsi_brr": _kind(fit_replicate_ipsi_brr, "nuisance_models", "support", *_POINT),
+    "replicate_survival_brr": _kind(fit_replicate_survival_brr, *_READ, *_POINT),
     "replicate_drtmle_known": _kind(
         fit_replicate_drtmle_known, "marginal_bounds", *_LIVE, "corrections"
     ),
@@ -4594,6 +4674,11 @@ MUTATIONS: dict[str, Mutation] = {
                 "ltmle_jackknife",
                 "ltmle_jackknife_cross_fitted",
                 "ltmle_jackknife_refit_withheld",
+                # The longitudinal replicate fits report their regimen means first (X2).
+                "replicate_ltmle_jk1",
+                "replicate_ltmle_refit",
+                "replicate_sdr_brr",
+                "replicate_ipsi_brr",
                 "ltmle_bca",
                 "study_ltmle_bca",
                 "study_ltmle_jackknife",
