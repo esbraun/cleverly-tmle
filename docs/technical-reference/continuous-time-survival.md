@@ -675,8 +675,9 @@ the process may use, capped by a control group's quota.
 
 With `n_bootstrap=` the replicates run on $W$ worker processes, the smaller of `n_jobs` and
 $B$, each walking on one thread, so the walk's threads do not multiply a replicate's arrays. The
-prediction adds a `bootstrap` phase: the fit's result, about $8 n (E + 2Q + p + 9) + 16 B E$ bytes
-for $E$ estimates (`bootstrap_held`), beside $W$ times one replicate's peak, predicted as a fit of
+prediction adds a `bootstrap` phase: the fit's result, about $8 n (E + (J + 2) Q + p + 12) + 16 B E$
+bytes for $E$ estimates and $J$ causes (`bootstrap_held`), the record's readers of the censored PIT
+and the risk table among them, beside $W$ times one replicate's peak, predicted as a fit of
 $n$ training rows on the fit's grid with no band. A resample has at most $n$ distinct units and
 no more distinct times than the fit, so no replicate's peak exceeds it. At the study's design
 ($n = 1{,}000$, two causes, three target times, $M = 719$) that reads about 0.18 GB with one worker
@@ -714,7 +715,9 @@ The prediction counts NumPy arrays the engine and the shipped hazard learners al
 not count a user learner's own allocations, which can only make the check miss a refusal.
 `tests/unit/test_continuous_survival_memory.py` checks that each phase's `tracemalloc` peak stays at
 or below its prediction in fits that keep every block, none or half, with one to three causes, a
-restricted mean or two, cross-fitting, the factual tilt and both variances. The walk's and the final
+restricted mean or two, cross-fitting, the factual tilt and both variances, and at 24 target
+times, where the record's $8 n (J K + 3)$ bytes of censored PIT and risk-table readers exceed the
+final pass's slack. The walk's and the final
 pass's predictions stay within 10% of their peaks, and the nuisance phase's within 25% for an
 interaction Cox model on eight covariates. Dropping one term from a phase's prediction falls below
 its peak, and doubling $n$ with no block kept, under the default with a predictable-variation
