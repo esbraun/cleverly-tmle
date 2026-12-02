@@ -198,7 +198,7 @@ a covariate that strongly predicts treatment but not the event, their typical er
 event model was wrong, some points were biased by up to about one standard deviation of the
 estimate. `cleverly.plotting.learners(result)` draws each arm's sequence of added covariates with
 the one the search chose marked, and `cleverly.plotting.overlap(result)` draws each arm's chosen
-treatment model. [Methods and learners](methods-learners.md#method-presets) gives the settings, and
+treatment model. [Collaborative TMLE of a risk curve](methods-learners.md#collaborative-tmle-of-a-risk-curve) gives the settings, and
 [Time-to-event outcomes](../technical-reference/collaborative-tmle.md#time-to-event-outcomes)
 gives the algorithm and what it refuses.
 

@@ -32,6 +32,7 @@ asks, so it stays a separate map rather than metadata on this set.
 
 from __future__ import annotations
 
+import ast
 import re
 from pathlib import Path
 
@@ -126,6 +127,22 @@ def python_blocks(document: Path) -> list[tuple[int, str]]:
         (text[: match.start()].count("\n") + 1, match.group("code"))
         for match in FENCE.finditer(text)
     ]
+
+
+def needs_torch(code: str) -> bool:
+    """Whether a block imports PyTorch, which the optional extra ``cleverly[torch]`` installs.
+
+    The fast tier runs without the extra, so its runtime gate skips such a block when PyTorch
+    is absent, and the ``torch``-marked tests run it (``tests/unit/test_torch_joint_learner.py``).
+    """
+    for node in ast.walk(ast.parse(code)):
+        if isinstance(node, ast.Import) and any(
+            alias.name.split(".")[0] == "torch" for alias in node.names
+        ):
+            return True
+        if isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] == "torch":
+            return True
+    return False
 
 
 def pipe_table(

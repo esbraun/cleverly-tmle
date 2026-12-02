@@ -61,6 +61,7 @@ from cleverly.validation import (
 from cleverly.validation.score import DEFAULT_TOLERANCE
 from tests import discrete_law_mar
 from tests.conftest import IN_SAMPLE, OracleMissingness, OracleOutcome, OracleTreatment
+from tests.unit._torch_support import walkable
 
 
 def _assert_same_graph(left: Any, right: Any, *, path: str = "result") -> None:
@@ -956,7 +957,8 @@ def _memo_owners() -> dict[str, type]:
     """
     modules = [cleverly]
     for found in pkgutil.walk_packages(cleverly.__path__, "cleverly."):
-        modules.append(importlib.import_module(found.name))
+        if walkable(found.name):
+            modules.append(importlib.import_module(found.name))
     owners: dict[str, type] = {}
     for module in modules:
         for obj in vars(module).values():

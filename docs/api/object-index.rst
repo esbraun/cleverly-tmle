@@ -203,6 +203,12 @@ categorized API tables.
    cleverly.learners.thread_limit
    cleverly.learners.set_thread_limit
    cleverly.learners.get_thread_limit
+   cleverly.learners.torch.TDTransformer
+   cleverly.learners.torch.JointSpec
+   cleverly.learners.torch.TokenBatch
+   cleverly.learners.torch.JointHeads
+   cleverly.learners.torch.PanelTokens
+   cleverly.learners.torch.JointPredictions
    cleverly.learners.torch.ModuleSpec
    cleverly.learners.torch.TrainingData
    cleverly.learners.torch.TrainStep

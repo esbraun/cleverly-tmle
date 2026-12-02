@@ -32,8 +32,9 @@ The points agents miss most:
   shows"), restated output, repeated caveats, stacked qualifiers, runs of one-idea sentences,
   em dashes, empty transitions. The guide lists them with examples.
 - Headings are landmarks a newcomer recognizes, not numbered method steps. Link to another
-  page's file, or to a heading that is meant to stay; the link test resolves anchors only
-  against headings.
+  page's file, or to the heading that answers the reader; the link test resolves anchors only
+  against headings. Every cell of a "where to read" style column carries a working link, never
+  "this section" or a section named in quotes beside its page.
 - Give evidence for each material claim: a source, a test or artifact, or the condition it
   needs. Check scientific claims against code, tests, artifacts, and sources.
 - A reader page borrows facts about refusals, intervals, support labels and study status from

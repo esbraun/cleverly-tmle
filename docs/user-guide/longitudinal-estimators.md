@@ -28,6 +28,12 @@ measured standard-error ratios from 0.9797 to 1.0130 over 1,600 replications at 
 results apply only to that study's law and estimator settings. They do not establish calibrated
 variance for other laws, weights, clusters, survival outcomes, or sample sizes.
 
+`LTMLE(joint_learner=TDTransformer(...))` replaces the backward regressions with one transformer
+network per fold ([the Deep LTMLE joint learner](../technical-reference/longitudinal-tmle.md#the-deep-ltmle-joint-learner)).
+It needs the optional extra `cleverly[torch]`, and its results are marked experimental until its
+validation study registers. [One network for every time point](methods-learners.md#one-network-for-every-time-point)
+shows a fit.
+
 ## Fit the sequentially doubly robust estimator
 
 Pass `method="sdr"` to `estimate()` to fit the sequentially doubly robust estimator. It reports

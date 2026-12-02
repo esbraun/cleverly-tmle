@@ -633,6 +633,12 @@ _DISPATCHING: dict[tuple[str, str], str] = {
 #: mixed node's entry.  The entry raises ``CapabilityError`` on any read, so a reader missed
 #: here fails closed; the list makes each one a reviewed decision (review LOW-6).
 _LEVEL_READERS: dict[tuple[str, str], str] = {
+    ("longitudinal/joint.py", "panel_tokens"): (
+        "reads a node's levels only after node_kind(time) == 'categorical' short-circuits"
+    ),
+    ("longitudinal/joint.py", "refuse_joint_data"): (
+        "reads a node's levels only when its node_kind is categorical"
+    ),
     ("longitudinal/_estimand_kinds.py", "_code"): (
         "only on a measured categorical design: a mixed node has none, read first"
     ),

@@ -617,6 +617,9 @@ class LongitudinalNuisanceDiagnostics:
     representers : tuple of RepresenterRow
         On a ``riesz_tmle`` fit, one row per regimen, member and node of the first draw
         (:mod:`cleverly.riesz.report`). Empty on another fit.
+    networks : tuple of NetworkDiagnostics
+        On a ``joint_learner=`` fit, what each outer fold's network training did in draw
+        ``reported_repeat``: its epochs, kept epoch and loss curves.  Empty otherwise.
     """
 
     rows: tuple[LongitudinalNuisanceRow, ...]
@@ -627,6 +630,7 @@ class LongitudinalNuisanceDiagnostics:
     repeat_spread: tuple[RepeatSpreadRow, ...] = ()
     repeat_spread_omission: str | None = None
     representers: tuple[Any, ...] = ()
+    networks: tuple[Any, ...] = ()
 
     def representer_frame(self, data: Any = None) -> Any:
         """Return one row per regimen, member and node of a ``riesz_tmle`` fit's representer.
@@ -1600,7 +1604,15 @@ def _longitudinal_nuisances(result: Any) -> LongitudinalNuisanceDiagnostics:
         repeat_spread=spread_rows,
         repeat_spread_omission=spread_omission,
         representers=representer_rows(result),
+        networks=_networks(result),
     )
+
+
+def _networks(result: Any) -> tuple[Any, ...]:
+    """The reported draw's per-fold network training records on a joint fit."""
+    repeats = getattr(result, "repeats", ())
+    joint = getattr(repeats[REPORTED_DRAW - 1], "joint", None) if repeats else None
+    return () if joint is None else tuple(joint.networks)
 
 
 def _hazard_nuisances(
