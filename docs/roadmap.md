@@ -67,26 +67,16 @@ tier is the one the legend lists.
 
 | tier | what it holds |
 | --- | --- |
-| docs | the documentation review of 2026-11-25: stale statements, shipped methods the guides and examples do not use, and missing pages and tutorials, in the order of the [Documentation](#documentation) table. The owner put it ahead of every item not already in progress on 2026-11-25 |
 | scale | the scaling and efficiency work of [X106](#x106-scaling-and-efficiency-of-the-shipped-tmle-paths). The owner put it ahead of every fix and feature not already in progress on 2026-11-14 |
 | fix | evidence for an option or an interval that already ships; see [Fixes](#fixes) |
 | 2 | survival targets, in this order: X91, X6. Most trial endpoints are times to an event |
 | 3 | gaps in shipped functionality, in this order: X54 parts (h) and (l), X11 |
 | 4 | Riesz catalog expansion |
-| 5 | further estimands, designs and nuisance learners, in this order: X5, X2, X7, X99, X94 |
-| 6 | compositions of advanced options. An item here starts when a user or a higher item needs it |
+| 5 | further estimands, designs and nuisance learners, in this order: X5, X2, X99, X94 |
+| 6 | compositions of advanced options, and the on-demand designs of X7. An item here starts when a user or a higher item needs it |
 
 The readiness labels are defined under
 [Classify the analysis and its inference](#classify-the-analysis-and-its-inference).
-
-### Documentation
-
-The order of the rows is the order in which they start when threads are scarce. Most rows touch
-different pages and run in parallel.
-
-| item | tier | readiness | depends on |
-| --- | --- | --- | --- |
-| [X116](#x116-technical-reference-method-pages) Technical reference: method pages | docs | no new theory | X6 part (d) for the continuous-time bootstrap sentences |
 
 ### Survival and time to event
 
@@ -152,7 +142,7 @@ different pages and run in parallel.
 | --- | --- | --- | --- |
 | [X5](#x5-natural-and-interventional-mediation-effects) Natural and interventional mediation effects | 5 | the static and natural effects ship; published support for the incremental effects | the shipped `MediationTMLE` |
 | [X2](#x2-replicate-weight-designs) Replicate-weight designs | 5 | [natural extension](technical-reference/natural-extension-verdicts.md); point-treatment part delivered and its study registered (rows `T59`); open: longitudinal designs | the shipped observation weights and cluster variance |
-| [X7](#x7-two-phase-and-outcome-dependent-sampling) Two-phase and outcome-dependent sampling | 5 | published support for the shipped designs; each remaining part needs its own identity test or adapter | the shipped two-phase and case-control designs |
+| [X7](#x7-two-phase-and-outcome-dependent-sampling) Two-phase and outcome-dependent sampling | 6 | published support for the shipped designs; each remaining part needs its own identity test or adapter | the shipped two-phase and case-control designs |
 | [X63](#x63-missing-data-intermediates-and-designs) Missing data, intermediates and designs | 6 | natural extension for parts (a), (b) and (e); no new theory for parts (c) and (d) | the shipped controlled direct effect and known treatment mechanism |
 
 ### Nuisance learners
@@ -640,22 +630,6 @@ measured the replacements, which closed the former owners `F3-difference-near-bo
 
 The sections below give one contract for each open item. Their physical order does not override
 the tiers of the main roadmap.
-
-### X116. Technical reference: method pages
-
-The longitudinal page says DR-TMLE has no longitudinal derivation though the survival form ships;
-four pages say the baseline bootstraps give no percentile inference; several pages claim the
-`LTMLE` few-cluster floor for estimators that keep the default; the dose-response page says its
-comparison is pending after it ran with three red cells.
-
-- (a) Point-treatment pages: interval scales under a declared rule, study results, option rows.
-- (b) Longitudinal pages: the stale statements, the cluster jackknife, study links, settings
-  tables, and sources a public reader can open for the memory claims.
-- (c) Survival pages: settings by route, hazard learners and the separation warning, refutation
-  cost tools, and a home for the drift-corrected survival TMLE.
-- (d) Dose-response, projection and DR-TMLE pages: the comparison result, retired labels,
-  cross-links and an assessment table.
-
 
 ### X106. Scaling and efficiency of the shipped TMLE paths
 
