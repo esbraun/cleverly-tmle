@@ -1614,3 +1614,23 @@ def test_t10_the_pit_panel_draws_and_the_summary_carries_each_cannot_show() -> N
     text = " ".join(str(assessment.summary()).split())
     assert " ".join(la.COVERAGE_CANNOT_SHOW.split()) in text
     assert " ".join(la.BALANCE_CANNOT_SHOW.split()) in text
+
+
+def test_t7_the_tail_warning_names_the_density_route(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Review B3 S5: on the density route the estimated ratio's tail follows the fitted bins,
+    # so the warning there does not read on the interval; the classifier route keeps the
+    # interval clause. The threshold is raised here only so that the warning fires.
+    monkeypatch.setattr(dc, "BALANCE_TAIL_INDEX", 1e9)
+    frame = d1_frame(600, 31)
+    density = learner_assessment(dose_fit(frame), checks=("ratio_balance",))["ratio_balance"]
+    classifier = learner_assessment(dose_fit(frame, ratio="classifier"), checks=("ratio_balance",))[
+        "ratio_balance"
+    ]
+    head = la.BALANCE_TAIL_WARNING.split("{index}")[1].split(".")[0]
+    assert head in density.reading and head in classifier.reading
+    assert "follows the fitted bins" in density.reading
+    assert "interval may be unreliable" not in density.reading
+    assert "interval may be unreliable" in classifier.reading
+    assert "follows the fitted bins" not in classifier.reading
+    for reading in (density.reading, classifier.reading):
+        assert "passes" not in reading

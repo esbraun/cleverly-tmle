@@ -1395,8 +1395,19 @@ COVERAGE_VECTOR_ATOMS: Final = (
 #: The tail-index warning, with ``{index}`` filled in (plan sec. 2.3).
 BALANCE_TAIL_WARNING: Final = (
     "The ratio's estimated tail index is {index}, near or below 2, where its second moment "
-    "would be infinite. The balance test's normal reference is then unreliable, so its flags "
-    "and its passes both carry less weight here, and the fit's interval may be unreliable too."
+    "would be infinite. The balance test's normal reference is then unreliable, so a flag and "
+    "the absence of one both carry less weight here, and the fit's interval may be unreliable "
+    "too."
+)
+#: The warning on the density route, where the ratio is read from a fitted binned density
+#: (review B3, S5): the dose study's supplement measured it on most fits of a valid pipeline.
+BALANCE_TAIL_WARNING_DENSITY: Final = (
+    "The ratio's estimated tail index is {index}, near or below 2, where its second moment "
+    "would be infinite. On the density route the estimated ratio's tail follows the fitted "
+    "bins and can be heavier than the true ratio's: a registered study measured this warning "
+    "on most fits of a valid density-route pipeline whose interval covered at its nominal "
+    "rate, so it is not a reading on the fit's interval. The balance test's normal reference "
+    "is still less reliable, so a flag and the absence of one both carry less weight here."
 )
 
 
@@ -1805,6 +1816,8 @@ def _balance_check(
     if beyond:
         lines.append("Beyond it: " + "; ".join(beyond) + ".")
     warnings_: list[str] = []
+    route = getattr(getattr(getattr(result, "config", None), "ratio_route", None), "route", None)
+    tail_warning = BALANCE_TAIL_WARNING_DENSITY if str(route) == "density" else BALANCE_TAIL_WARNING
     for name, index in test.tail_index.items():
         if index is None:
             lines.append(
@@ -1814,7 +1827,7 @@ def _balance_check(
             continue
         values[f"tail_index[{name}]"] = index
         if index < BALANCE_TAIL_INDEX:
-            warnings_.append(f"{name}: " + BALANCE_TAIL_WARNING.format(index=f"{index:.2f}"))
+            warnings_.append(f"{name}: " + tail_warning.format(index=f"{index:.2f}"))
     lines.extend(warnings_)
     lines.append("The balance check keeps its own 5% family, apart from the coverage tests'.")
     if data.treatment_components is not None and getattr(result.nuisance.policies, "joint", None):
