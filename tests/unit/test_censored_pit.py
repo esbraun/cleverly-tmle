@@ -184,6 +184,41 @@ def test_interval_bins_spread_each_interval_and_place_a_point_mass() -> None:
     np.testing.assert_allclose(c[4], 1.0 / B)
 
 
+@pytest.mark.parametrize("curve", ["survival", "censoring"])
+def test_an_occurrence_is_counted_at_its_interval_s_lower_end(curve: str) -> None:
+    """Plan 2.3: the merge counts each occurrence in the bin of the curve's value after it.
+
+    Every occurrence's jump runs from 0.45 to 0.15 (survival) or 0.85 to 0.55 (censoring),
+    across three bin edges, so counting at the upper end would put it three bins higher.
+    """
+    n = 24
+    occurred = np.arange(n) < 12
+    # The run's occurrences: events in the survival run, censored rows in the censoring run.
+    status = np.where(occurred, 1, 0) if curve == "survival" else np.where(occurred, 0, 1)
+    if curve == "survival":
+        before = np.where(occurred, 0.45, 0.9)
+        through = np.where(occurred, 0.15, 0.6)
+    else:
+        before = np.where(occurred, 0.85, 0.95)
+        through = np.where(occurred, 0.55, 0.7)
+    time = np.ones(n)
+    reading = _pit.pit_reading(before, through, time, status, 2.0, curve, B, m=4)
+    lower = 1 if curve == "survival" else 5
+    expected = np.zeros(B, dtype=int)
+    expected[lower] = 12
+    np.testing.assert_array_equal(reading.events_per_bin, expected)
+    assert reading.observed == 12
+    # The finite law: every observed occurrence sits in the bin of its lower end.
+    law = _law()
+    S, S_before = law["S"], law["S-"]
+    events = (law["status"] > 0) & (law["time"] <= CUT)
+    upper = np.floor(np.minimum(S_before[events], 1 - 1e-12) * B).astype(int)
+    lower_bins = np.floor(S[events] * B).astype(int)
+    assert np.any(upper != lower_bins)
+    law_reading = _pit.pit_reading(S_before, S, law["time"], law["status"], CUT, "survival", B)
+    np.testing.assert_array_equal(law_reading.events_per_bin, np.bincount(lower_bins, minlength=B))
+
+
 def test_the_merge_closes_a_group_at_m_and_joins_a_short_top_group_below() -> None:
     def bins_of(counts: list[int]) -> np.ndarray:
         return np.repeat(np.arange(len(counts)), counts)
