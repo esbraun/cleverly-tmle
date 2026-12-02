@@ -786,8 +786,14 @@ def plan_target_prefix(
             mask = np.zeros(data.n, dtype=bool)
             mask[train] = True
             trains.append(mask)
+    # A regression's counts read only its training rows, never its values; the placeholder
+    # target is not 0/1, so a Super Learner without a task infers regression, as on the fit.
+    placeholder = np.linspace(0.0, 1.0, data.n) + 0.5
     for train in trains:
         for node in range(time - 1, 0, -1):
             rows = np.flatnonzero(train & _observed_after(data, node))
-            total.add(counter.one(learner, None, rows, task="regression"), times=components)
+            if rows.size == 0:
+                # The fit refuses a regression with no eligible row before it fits.
+                continue
+            total.add(counter.one(learner, placeholder, rows, task="regression"), times=components)
     return total

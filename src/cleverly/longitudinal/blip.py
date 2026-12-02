@@ -66,7 +66,7 @@ import warnings
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import partial
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 import numpy as np
 
@@ -1710,11 +1710,14 @@ class BlipProjection:
 
         nodes, layouts, references = self._declare(prepared)
         phis, node_weights = self._evaluate(prepared, nodes, layouts)
-        known = (
-            self._frozen_folds is not None
-            or self._frozen_seed is not None
-            or self.random_state is not None
-        )
+        # The seed fixes the split and every learner; frozen folds alone fix only the split.
+        known = self._frozen_seed is not None or self.random_state is not None
+        if known:
+            fold_state: Literal["realized", "outer realized", "one draw"] = "realized"
+        elif self._frozen_folds is not None:
+            fold_state = "outer realized"
+        else:
+            fold_state = "realized" if self.n_folds <= 1 else "one draw"
         # An unseeded fit draws its seed when it runs, so the preview counts one draw.
         seed = self._fit_seed()
         folds = self._folds(prepared, seed)
@@ -1815,7 +1818,7 @@ class BlipProjection:
                     ),
                     min_fits=0,
                 )
-        return builder.build("realized" if known else "one draw")
+        return builder.build(fold_state)
 
     def _provenance(self, data: LongitudinalData, folds: Folds) -> Provenance:
         return provenance_build(
