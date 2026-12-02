@@ -98,6 +98,15 @@ def test_the_ci_job_shards_each_tier_and_keeps_the_old_check_name() -> None:
         ("3.13", "latest", "every"),
         ("3.13", "locked", "once"),
     }
+    # The verdict expects the groups each event runs: 3.12 only off a pull request.
+    check = workflow.split("ci_timings.py check timings", 1)[1].split("\n      - ", 1)[0]
+    expected, _, conditional = check.partition("github.event_name != 'pull_request' &&")
+    assert set(re.findall(r"tests-(\w+)@(3\.\d+)", expected)) == {
+        (tier, version) for (version, _, tier), event in events.items() if event == "every"
+    }
+    assert set(re.findall(r"tests-(\w+)@(3\.\d+)", conditional)) == {
+        (tier, version) for (version, _, tier), event in events.items() if event == "main"
+    }
     for key, shards in listed.items():
         count = shards[0][1]
         assert shards == [(index, count) for index in range(1, count + 1)], key

@@ -330,7 +330,24 @@ def test_a_reused_wald_quantile_is_the_direct_computation_bit_for_bit() -> None:
         first = inference.wald_quantiles(df, alpha=alpha)
         assert first.tobytes() == direct(df, alpha).tobytes()
         first[:] = 0.0  # a caller that writes into its copy leaves the kept array alone
-        assert inference.wald_quantiles(df, alpha=alpha).tobytes() == direct(df, alpha).tobytes()
+        # An equal array that is another object finds the kept quantiles by value.
+        again = inference.wald_quantiles(df.copy(), alpha=alpha)
+        assert again.tobytes() == direct(df, alpha).tobytes()
     # The key holds the level and the shape, so another level or shape is computed afresh.
     assert inference.wald_quantiles(df[:10], alpha=0.2).tobytes() == direct(df[:10], 0.2).tobytes()
     assert np.shape(inference.wald_quantiles(np.float64(7.0), alpha=0.05)) == ()
+
+
+def test_the_kept_wald_quantiles_stay_within_their_byte_bound(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tests.studies.evidence import inference
+
+    monkeypatch.setattr(inference, "_WALD_QUANTILES", {})
+    monkeypatch.setattr(inference, "_wald_quantiles_held", 0)
+    monkeypatch.setattr(inference, "_WALD_QUANTILES_BYTES", 10_000)
+    for shift in range(50):
+        inference.wald_quantiles(np.linspace(5.0, 50.0, 200) + shift, alpha=0.05)
+    held = sum(len(key[2]) + value.nbytes for key, value in inference._WALD_QUANTILES.items())
+    assert held == inference._wald_quantiles_held <= 10_000
+    assert 0 < len(inference._WALD_QUANTILES) < 50

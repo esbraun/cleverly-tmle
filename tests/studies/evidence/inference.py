@@ -58,8 +58,12 @@ class Interval:
 #: recur thousands of times, and one ``t.ppf`` call costs far more than the arithmetic it feeds.
 _WALD_QUANTILES: dict[tuple[float, tuple[int, ...], bytes], np.ndarray] = {}
 
-#: How many arrays :data:`_WALD_QUANTILES` keeps before it drops the oldest.
-_WALD_QUANTILES_KEPT = 4096
+#: The bytes of keys and quantiles :data:`_WALD_QUANTILES` holds before it drops the oldest. A
+#: cell of 4,000 rows costs about 64 KB, and the cache lives as long as the worker.
+_WALD_QUANTILES_BYTES = 64 * 2**20
+
+#: The bytes :data:`_WALD_QUANTILES` holds now.
+_wald_quantiles_held = 0
 
 
 def wald_quantiles(df: np.ndarray, *, alpha: float) -> np.ndarray:
@@ -93,9 +97,13 @@ def wald_quantiles(df: np.ndarray, *, alpha: float) -> np.ndarray:
                 norm.ppf(level),
                 t.ppf(level, np.where(np.isinf(values), 1.0, values)),
             )
-        if len(_WALD_QUANTILES) >= _WALD_QUANTILES_KEPT:
-            del _WALD_QUANTILES[next(iter(_WALD_QUANTILES))]
+        global _wald_quantiles_held
         _WALD_QUANTILES[key] = found
+        _wald_quantiles_held += len(key[2]) + found.nbytes
+        while _wald_quantiles_held > _WALD_QUANTILES_BYTES and len(_WALD_QUANTILES) > 1:
+            (_, _, dropped), quantiles = next(iter(_WALD_QUANTILES.items()))
+            del _WALD_QUANTILES[next(iter(_WALD_QUANTILES))]
+            _wald_quantiles_held -= len(dropped) + quantiles.nbytes
     return found.copy()
 
 
