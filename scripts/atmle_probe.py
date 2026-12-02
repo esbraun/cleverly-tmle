@@ -1,39 +1,33 @@
-import sys
+import sys; sys.path.insert(0, ".")
+import time, collections
 import numpy as np
-sys.path.insert(0, ".")
 from cleverly.estimators import atmle
+calls = collections.Counter(); spent = collections.Counter()
+def wrap(name):
+    f = getattr(atmle, name)
+    def g(*a, **k):
+        t = time.perf_counter(); r = f(*a, **k); spent[name] += time.perf_counter() - t; calls[name] += 1; return r
+    setattr(atmle, name, g)
+for n in ("_lasso", "_feature_sign", "_coordinate_descent"): wrap(n)
+sweeps = collections.Counter()
+orig_cd = atmle._coordinate_descent
+import sys
+sys.path.insert(0, ".")
 from tests.unit import test_atmle_selection_equivalence as t
-basis, multiplier, response, k, _ = t._problem("collinear", 1)
-full = atmle._RLoss(basis, multiplier, response, k)
-grid = full.grid()
-captured = []
-orig = atmle._coordinate_descent
-def cap(gram, linear, penalty, start):
-    captured.append((gram.copy(), linear.copy(), penalty, start.copy()))
-    return orig(gram, linear, penalty, start)
-atmle._coordinate_descent = cap
-full.path(grid[29:30])
-gram, linear, penalty, start = captured[0]
-np.set_printoptions(precision=17)
-slack = atmle._slack(linear, penalty)
-print("slack", slack, "penalty", penalty); print("start", start.tolist())
-c = start.copy(); d = np.diag(gram).copy(); grad = gram @ c - linear
-seen = {}; prev = c.copy()
-for s in range(100000):
-    for j in range(c.size):
-        rho = d[j]*c[j]-grad[j]; new = np.sign(rho)*max(abs(rho)-penalty, 0.0)/d[j]; ch = new-c[j]
-        if ch != 0.0: grad += ch*gram[:, j]; c[j] = new
-    if s % 10 == 9:
-        b = s//10
-        active = np.flatnonzero(c); pol = np.zeros_like(c)
-        if active.size:
-            pol[active] = np.linalg.lstsq(gram[np.ix_(active, active)], linear[active]-penalty*np.sign(c[active]), rcond=None)[0]
-        cons = bool(np.all(np.sign(pol[active]) == np.sign(c[active])))
-        res = atmle._optimality(gram, linear, penalty, pol); resc = atmle._optimality(gram, linear, penalty, c)
-        key = c.tobytes()
-        if b < 15 or b % 1000 == 0:
-            print(b, "active", active.tolist(), "cons", cons, "res_pol %.3e res_c %.3e" % (res, resc), "max|dc| %.3e" % np.max(np.abs(c-prev)), "recur", seen.get(key))
-        if key in seen and b > 20: print('recurs at', b, 'first', seen[key]); break
-        seen.setdefault(key, b); prev = c.copy()
-        grad = gram @ c - linear
-print("distinct states", len(seen))
+for kind in ("ordinary", "collinear"):
+    calls.clear(); spent.clear()
+    basis, multiplier, response, k, _ = t._problem(kind, 1)
+    full = atmle._RLoss(basis, multiplier, response, k)
+    grid = full.grid()
+    t0 = time.perf_counter(); warm = full.path(grid); tw = time.perf_counter() - t0
+    print(kind, "warm path", round(tw, 2), "s", dict(calls), {k: round(v, 2) for k, v in spent.items()}, flush=True)
+    calls.clear(); spent.clear()
+    slow = []
+    t0 = time.perf_counter()
+    for j in range(grid.size):
+        s = time.perf_counter(); before = calls["_coordinate_descent"]
+        full.path(grid[j:j+1])
+        d = time.perf_counter() - s
+        if d > 0.5: slow.append((j, round(d, 1), calls["_coordinate_descent"] - before))
+    print(kind, "cold paths", round(time.perf_counter() - t0, 1), "s", dict(calls), {k: round(v, 1) for k, v in spent.items()}, "slow:", slow[:20], flush=True)
+print("MAX_SWEEPS", atmle._MAX_SWEEPS, "z shape", full.z.shape)

@@ -480,6 +480,7 @@ def _coordinate_descent(
     slack = _slack(linear, penalty)
     diagonal = np.diag(gram).copy()
     gradient = gram @ c - linear
+    searched: set[bytes] = set()
     for sweep in range(_MAX_SWEEPS):
         for j in range(c.size):
             rho = diagonal[j] * c[j] - gradient[j]
@@ -490,7 +491,7 @@ def _coordinate_descent(
                 c[j] = new
         if sweep % 10 == 9:
             polished = _support_solution(
-                gram, linear, penalty, np.sign(c), np.flatnonzero(c), slack
+                gram, linear, penalty, np.sign(c), np.flatnonzero(c), slack, searched
             )
             if polished is not None:
                 return polished
@@ -505,6 +506,7 @@ def _support_solution(
     signs: FloatArray,
     active: IntArray,
     slack: float,
+    searched: set[bytes] | None = None,
 ) -> FloatArray | None:
     """The exact lasso solution with support ``active`` and these signs, if there is one.
 
@@ -517,8 +519,12 @@ def _support_solution(
     Gram block while its linear term generally is not. Its minimizer then lies far along
     that direction, past the point where a coefficient reaches zero, or does not exist in
     floating point, so the solution lies on a support without one of the dependent columns.
-    Each such support is tried, the columns with the largest share of the null direction
-    first, and a point is returned only once it meets the conditions. Coordinate descent
+    With exactly one such direction, each support without one of its columns is solved, the
+    columns with the largest share of the direction first, and a point is returned only once
+    it meets the conditions; that costs at most one solve per column, and a support and signs
+    already searched in ``searched`` are not searched again. A support with several
+    near-null directions, as in a design with more columns than rows, is left to the descent,
+    since searching its subsets grows factorially with their number. Coordinate descent
     cannot get there by itself: along a direction of curvature near zero it moves by steps
     the size of the optimality residual, so it would need far more than :data:`_MAX_SWEEPS`
     sweeps. Whether the lasso meets such a support at all depends on rounding: on an AMD
@@ -535,8 +541,12 @@ def _support_solution(
     consistent = np.all(np.sign(polished[active]) == signs[active])
     if consistent and _optimality(gram, linear, penalty, polished) <= slack:
         return polished
-    if singular[-1] > _DEPENDENT * singular[0]:
+    if searched is None or np.count_nonzero(singular <= _DEPENDENT * singular[0]) != 1:
         return None
+    key = active.tobytes() + signs[active].tobytes()
+    if key in searched:
+        return None
+    searched.add(key)
     null = np.linalg.svd(sub)[2][-1]
     share = np.abs(null)
     for k in np.argsort(-share, kind="stable"):
