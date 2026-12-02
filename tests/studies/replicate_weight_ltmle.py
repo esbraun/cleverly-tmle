@@ -4,7 +4,7 @@ r"""Declared evidence for survey replicate-weight variances of LTMLE (X2 S2).
 replicate fit reads ``experimental`` until the declared run registers it. The pilot
 (:func:`run_pilot`, ``python -m tests.studies.replicate_weight_ltmle --pilot DIR``) measures what
 the declaration reads (:data:`PILOT_READ`), plan rev 6 section 5.2 and ``plan-pr2.md``
-section 6 in the plans repository.
+sections 6 and 11 in the plans repository.
 
 The subject is :class:`~cleverly.longitudinal.LTMLE` of the always-treat versus never-treat
 contrast at two binary nodes, in sample, on the two-stage survey law
@@ -68,6 +68,7 @@ from tests.studies import replicate_weight_designs as designs
 from tests.studies import replicate_weight_laws as laws
 from tests.studies import replicate_weight_tmle as s1
 from tests.studies.evidence import replication
+from tests.studies.evidence.inference import clopper_pearson
 from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
 from tests.studies.evidence.schema import REPLICATE_COLUMNS
 from tests.studies.evidence.seeds import draw_replicate, replicate_seed, stream_seed
@@ -110,6 +111,9 @@ PROPERTY_REPLICATES: Final[int] = 5_600
 #: SE-ratio centre is known to about 0.036, which alone holds an exactly calibrated arm's
 #: predictive G0 pass near 0.77 (design review S2, B1); at 4,000 it is about 0.011.
 PILOT_DRAWS: Final[int] = 4_000
+#: An ``extend`` reading doubles each part's pilot draws, once: at most this many times the
+#: declared pilot draws, after which a short arm is diagnosed.
+PILOT_EXTENSION_CAP: Final[int] = 2
 #: The pilot's draws of each ``refit_<type>`` part: its centre is read through the paired
 #: (R)/(L) ratio on these draws, whose SE is about 0.002 (the routes share the point estimate).
 PILOT_REFIT_DRAWS: Final[int] = 400
@@ -620,11 +624,15 @@ def pilot_reading(rows: pd.DataFrame, resamples: int = 500, seed: int = 0) -> pd
     """Each positive's SE-ratio centre, its SE, the estimate's kurtosis and predictive pass.
 
     An (L) arm's centre is its shown draws' mean SE over the SD of their estimates, with a
-    bootstrap SE over draws. An (R) arm's centre is its (L) twin's centre (BRR for both)
-    times the paired ratio of mean SEs on the draws both show; the routes share the point
-    estimate, so the ratio is known to about 0.002, and the centre's SE combines the two by
-    the delta method. Each row also carries the withheld count and its allowance, and the
-    bias over the shown draws and over all draws, in units of the estimates' SD.
+    bootstrap SE over draws. An (R) arm's centre is the (L) BRR centre times two ratios read
+    on the (R) arm's own draws: the paired ratio of mean SEs on the draws both show (the
+    routes share the point estimate, so it is known to about 0.001), and the spread ratio,
+    the SD of the estimates over all those draws over their SD on the draws the (R) arm
+    shows, since the declared run's denominator reads the shown draws and a withheld refit
+    is an extreme draw (design review S2-2, N1). The centre's SE combines the three by the
+    delta method. Each row also carries the withheld count and its allowance, the all-draw
+    t coverage, and the bias over the shown draws and over all draws, in units of the
+    estimates' SD.
     """
     rng = np.random.default_rng(seed)
     cell = CELLS["L31"]
@@ -659,11 +667,17 @@ def pilot_reading(rows: pd.DataFrame, resamples: int = 500, seed: int = 0) -> pd
             if "cpu_seconds" in group
             else math.nan,
         }
-        if arm in LINEARIZED:
+        row["coverage"] = float(group["covered"].fillna(0).mean())
+        if arm == "linearized_brr":
+            centre, centre_se = base_centre, base_se
+            row.update(paired_ratio=math.nan, paired_ratio_se=math.nan)
+            row.update(spread_ratio=math.nan, spread_ratio_se=math.nan)
+        elif arm in LINEARIZED:
             se = shown["std_error"].to_numpy(dtype=float)
             psi = shown["estimate"].to_numpy(dtype=float)
             centre, centre_se = _centre(se, psi, rng, resamples)
             row.update(paired_ratio=math.nan, paired_ratio_se=math.nan)
+            row.update(spread_ratio=math.nan, spread_ratio_se=math.nan)
         else:
             both = shown.index.intersection(linear_shown.index)
             mine = shown.loc[both, "std_error"].to_numpy(dtype=float)
@@ -674,9 +688,20 @@ def pilot_reading(rows: pd.DataFrame, resamples: int = 500, seed: int = 0) -> pd
                 pick = rng.integers(0, len(both), len(both))
                 boots.append(mine[pick].mean() / theirs[pick].mean())
             ratio_se = float(np.std(boots, ddof=1))
-            centre = base_centre * ratio
-            centre_se = math.hypot(ratio * base_se, base_centre * ratio_se)
+            every = linear.loc[group.index, "estimate"].to_numpy(dtype=float)
+            kept = (group["withheld"] == 0).to_numpy()
+            spread = float(every.std(ddof=1) / every[kept].std(ddof=1))
+            spreads = []
+            for _ in range(resamples):
+                pick = rng.integers(0, len(every), len(every))
+                spreads.append(every[pick].std(ddof=1) / every[pick][kept[pick]].std(ddof=1))
+            spread_se = float(np.std(spreads, ddof=1))
+            centre = base_centre * ratio * spread
+            centre_se = centre * math.sqrt(
+                (base_se / base_centre) ** 2 + (ratio_se / ratio) ** 2 + (spread_se / spread) ** 2
+            )
             row.update(paired_ratio=ratio, paired_ratio_se=ratio_se)
+            row.update(spread_ratio=spread, spread_ratio_se=spread_se)
         row.update(
             centre=centre,
             centre_se=centre_se,
@@ -686,6 +711,11 @@ def pilot_reading(rows: pd.DataFrame, resamples: int = 500, seed: int = 0) -> pd
     return pd.DataFrame(out)
 
 
+#: The all-draw coverage the declared G1 floor (0.90 at the 99% lower end over 5,600 draws)
+#: needs, with a margin: a pilot whose exact 99% upper end is below it is diagnosed.
+PILOT_COVERAGE_SCREEN: Final[float] = 0.92
+#: Half of G2's 0.25 SD margin: a pilot bias past it is diagnosed.
+PILOT_BIAS_SCREEN: Final[float] = 0.125
 #: The confidence of the plausible centres a short arm is extended over.
 EXTEND_CONFIDENCE: Final[float] = 0.99
 
@@ -706,7 +736,11 @@ def pilot_decision(reading: pd.DataFrame, controls: pd.DataFrame) -> pd.DataFram
 
     Checks, each with its own row: every sized positive's predictive G0 pass at least
     :data:`ARM_TARGET`; every positive's withheld count within :func:`withheld_allowance`;
-    every paired control on its declared side. The last row, ``next``, reads ``declare``
+    every paired control on its declared side; every positive's all-draw coverage and bias
+    inside the screens :data:`PILOT_COVERAGE_SCREEN` and :data:`PILOT_BIAS_SCREEN`. The
+    paired-control check reads the point ratio: the measured ratios (0.68, 1.24, 1.40) sit
+    far from their thresholds. An ``extend`` doubles each part's draws, at most up to
+    :data:`PILOT_EXTENSION_CAP` times the declared pilot. The last row, ``next``, reads ``declare``
     when every check passes; ``extend`` when only G0 passes fall short and each short arm's
     :func:`plausible_pass` reaches :data:`ARM_TARGET` (guide/studies.md: extend, then
     diagnose); and ``diagnose`` otherwise, which stops the declaration.
@@ -722,6 +756,15 @@ def pilot_decision(reading: pd.DataFrame, controls: pd.DataFrame) -> pd.DataFram
                 short_g0.append(row)
         ok = bool(row["withheld"] <= row["withheld_allowance"])
         out.append({"check": f"withheld/{row['arm']}", "value": row["withheld"], "passes": ok})
+        # G1 and G2 as screens: a coverage whose exact 99% upper end misses the level the
+        # declared floor needs, or a bias past half its margin, is a defect, not noise.
+        upper = clopper_pearson(
+            round(row["coverage"] * row["draws"]), int(row["draws"]), confidence_level=0.99
+        ).high
+        ok = bool(upper >= PILOT_COVERAGE_SCREEN)
+        out.append({"check": f"coverage/{row['arm']}", "value": row["coverage"], "passes": ok})
+        ok = bool(abs(row["bias_all_sd"]) <= PILOT_BIAS_SCREEN)
+        out.append({"check": f"bias/{row['arm']}", "value": row["bias_all_sd"], "passes": ok})
     for _, row in controls.iterrows():
         side, threshold, ratio = row["side"], row["threshold"], row["ratio"]
         ok = bool(
@@ -842,6 +885,11 @@ CONFIGURATION: Final[dict[str, Any]] = {
     "identities": {
         "rows": dict(IDENTITY_ARMS),
         "reason": "two PSUs per stratum: BRR and JKn give one variance of a linear curve",
+        "arithmetic_witnesses": ["jkn_with_jk1_constants"],
+        "constant_evidence": (
+            "linearized_jkn rests on linearized_brr's number; that the JKn constants are read "
+            "is shown by the arithmetic witness jkn_with_jk1_constants, exact on every draw"
+        ),
     },
     "sized_arms": list(sized_arms(CELLS["L31"])),
     "withheld_rate": WITHHELD_RATE,
@@ -851,6 +899,9 @@ CONFIGURATION: Final[dict[str, Any]] = {
     "pilot_refit_draws": PILOT_REFIT_DRAWS,
     "pilot_dir": str(PILOT_DIR.relative_to(ROOT)),
     "extend_confidence": EXTEND_CONFIDENCE,
+    "pilot_extension_cap": PILOT_EXTENSION_CAP,
+    "pilot_coverage_screen": PILOT_COVERAGE_SCREEN,
+    "pilot_bias_screen": PILOT_BIAS_SCREEN,
     "pilot_read": PILOT_READ,
     "primary_replicates": PRIMARY_REPLICATES,
     "budget_cpu_hours": BUDGET_CPU_HOURS,

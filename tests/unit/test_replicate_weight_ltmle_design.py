@@ -219,6 +219,10 @@ def test_seed_streams_are_disjoint() -> None:
     assert len(set(seeds.values())) == len(seeds)
     primary = {study.replicate_seed(study.STUDY, study.PRIMARY_SCENARIO, r) for r in range(200)}
     assert not primary & set(seeds.values())
+    # The band's multiplier seeds, one per fit seed, meet neither.
+    bands = {study.stream_seed(study.STUDY, "band", seed) for seed in seeds.values()}
+    assert len(bands) == len(seeds)
+    assert not bands & (set(seeds.values()) | primary)
 
 
 def test_a_declared_run_waits_for_the_pilot() -> None:
@@ -238,7 +242,7 @@ def test_the_keys_cover_every_arm_once() -> None:
     }
 
 
-def _synthetic_pilot(withheld: int = 0, centre_shift: float = 0.0) -> Any:
+def _synthetic_pilot(withheld: int = 0, centre_shift: float = 0.0, extreme: bool = False) -> Any:
     """Pilot rows from a calibrated normal model: (L) on 4,000 draws, (R) on 400."""
     import pandas as pd
 
@@ -253,6 +257,8 @@ def _synthetic_pilot(withheld: int = 0, centre_shift: float = 0.0) -> Any:
     for arm in cell.arm_names():
         draws = study.PILOT_REFIT_DRAWS if arm in study.REFIT else study.PILOT_DRAWS
         factor = {"iid_control": 0.68, "cluster_ic_witness": 1.24, "jkn_with_jk1_constants": 1.40}
+        order = np.argsort(-np.abs(psi[:draws] - study.TRUTHS[study.TARGET]))
+        dropped = set(order[:withheld]) if extreme else set(range(withheld))
         for r in range(draws):
             rows.append(
                 {
@@ -260,7 +266,8 @@ def _synthetic_pilot(withheld: int = 0, centre_shift: float = 0.0) -> Any:
                     "replicate": r,
                     "estimate": psi[r],
                     "std_error": se[r] * factor.get(arm, 1.0),
-                    "withheld": int(arm == "refit_brr" and r < withheld),
+                    "withheld": int(arm == "refit_brr" and r in dropped),
+                    "covered": int(abs(psi[r] - study.TRUTHS[study.TARGET]) <= 2.04 * se[r]),
                 }
             )
     return pd.DataFrame(rows)
@@ -278,6 +285,27 @@ def test_the_pilot_decision_declares_a_calibrated_pilot() -> None:
     ).all()
     refit = reading.set_index("arm").loc["refit_brr"]
     assert refit["paired_ratio"] == pytest.approx(1.0) and refit["paired_ratio_se"] < 1e-12
+
+
+def test_the_refit_centre_reads_the_shown_spread() -> None:
+    """Withheld refits on the extreme draws shrink the shown spread: the (R) centre rises."""
+    plain = study.pilot_reading(_synthetic_pilot(), resamples=200).set_index("arm")
+    rows = _synthetic_pilot(withheld=6, extreme=True)
+    reading = study.pilot_reading(rows, resamples=200).set_index("arm")
+    refit = reading.loc["refit_brr"]
+    assert refit["spread_ratio"] > 1.02
+    # The centre is what the declared run's shown-draw ratio reads on those draws.
+    group = rows.loc[rows["cell"] == study.cell_name("L31", "refit_brr")]
+    shown = group.loc[group["withheld"] == 0]
+    direct = shown["std_error"].mean() / shown["estimate"].std(ddof=1)
+    linear = rows.loc[rows["cell"] == study.cell_name("L31", "linearized_brr")]
+    base = linear["std_error"].mean() / linear["estimate"].std(ddof=1)
+    first = linear.loc[linear["replicate"] < study.PILOT_REFIT_DRAWS].set_index("replicate")
+    paired = first.loc[shown["replicate"], "std_error"].mean()
+    expected = base * direct * first["estimate"].std(ddof=1) / paired
+    assert refit["centre"] == pytest.approx(expected, rel=1e-10)
+    # The mutation: without the spread ratio the centre would read the plain one.
+    assert refit["centre"] / plain.loc["refit_brr", "centre"] > 1.02
 
 
 def test_the_pilot_decision_extends_or_diagnoses() -> None:
@@ -321,6 +349,15 @@ def test_the_committed_pilot_recomputes_and_licenses_the_run(tmp_path: Any) -> N
         pd.testing.assert_frame_equal(
             pd.read_csv(tmp_path / name), pd.read_csv(study.PILOT_DIR / name), rtol=1e-10
         )
+    rows = pd.read_csv(rows_path)
+    plan = study.pilot_plan()
+    for part, (start, stop) in plan.items():
+        arms = [arm for arm, _ in study.part_arms(study.CELLS["L31"], part[1])]
+        drawn = rows.loc[rows["cell"] == study.cell_name("L31", arms[0]), "replicate"]
+        # The declared plan, or an extension of it within the cap.
+        assert drawn.min() == start and drawn.max() + 1 in {
+            stop * k for k in range(1, study.PILOT_EXTENSION_CAP + 1)
+        }
     decision = pd.read_csv(study.PILOT_DIR / "pilot-decision.csv")
     if study.PILOT_READ:
         assert decision.iloc[-1]["value"] == "declare"

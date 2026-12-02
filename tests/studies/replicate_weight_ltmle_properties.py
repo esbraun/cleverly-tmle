@@ -25,8 +25,9 @@ is a lost key: it costs that part's cells one replicate and no other part's.
 
 **Reported**: normal-reference coverage, the simultaneous band's coverage, the mean df beside
 the declared one, the draws with a withheld interval and their share's exact 99% upper end,
-and each (R) positive's paired mean-SE ratio over ``linearized_brr`` (``paired_se_ratio``),
-which shows the refit measured its own variance rather than returning the linearized one.
+and each (R) positive's paired mean-SE ratio over ``linearized_brr`` (``paired_se_ratio``).
+A ratio away from 1 rules out a refit that returns the linearized variance outright; it
+cannot rule out a refit that reuses the full fit's nuisances.
 """
 
 from __future__ import annotations

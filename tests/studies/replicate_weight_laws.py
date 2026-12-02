@@ -230,7 +230,7 @@ Q_BOUND: Final[float] = 26.4
 
 # ------------------------------------------------------------------- S2: the longitudinal law
 
-#: The S2 levers (plan rev 6 section 5.2): the effect's sign change with :math:`V` and its move
+#: The S2 levers (plan rev 6 section 5.2, as built in plan-pr2 section 11): the effect's sign change with :math:`V` and its move
 #: with :math:`S`. The plan-time oracle (``rows/X2/checks/r3_s2law.py``) chose (2.0, 1.0) at 20
 #: rows per PSU; at that law the outcome node separated in 16 of 30 draws' BRR half-samples
 #: (V = 1 followers all with Y = 1), so the refit route withheld its interval on half the draws.
@@ -250,7 +250,7 @@ S2_BASELINE: Final[tuple[str, ...]] = ("W", "V", "S")
 
 @dataclass(frozen=True)
 class S2Law:
-    r"""The two-node binary law of ``replicate-weight-ltmle`` (X2 S2, plan rev 6 section 5.2).
+    r"""The two-node binary law of ``replicate-weight-ltmle`` (X2 S2, plan rev 6 section 5.2 as built in plan-pr2 section 11).
 
     Per stratum :math:`h = 1..L` (equal population shares), each PSU draws
     :math:`V \sim \mathrm{Bern}(0.05 + 0.9 (h-1)/(L-1))` once, and :math:`S = 1\{h > (L+1)/2\}`.
