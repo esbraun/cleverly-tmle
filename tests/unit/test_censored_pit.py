@@ -816,6 +816,17 @@ def test_the_plot_refuses_a_bad_selector(crossfit: Any, keywords: dict[str, Any]
     assert caught.value.refusal.reason is RefusalReason.INVALID_DECLARATION
 
 
+def test_the_plot_of_a_result_built_by_hand_is_refused_with_the_reason(crossfit: Any) -> None:
+    hand = dataclasses.replace(crossfit, data=None)
+    for source in (hand, censored_pit(hand)[1]):
+        with pytest.raises(CapabilityError) as caught:
+            plotting.calibration(source)
+        assert caught.value.refusal.reason is RefusalReason.INVALID_DECLARATION
+        assert NO_DATA_TEXT in str(caught.value) and "has no histogram" in str(caught.value)
+    with pytest.raises(CapabilityError, match="no time-t risk table"):
+        plotting.calibration(hand, horizon=0)
+
+
 # --------------------------------------------------------------------------- serialization
 
 

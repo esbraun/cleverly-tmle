@@ -690,6 +690,14 @@ def survival_calibration(
         raise _invalid("cause= selects in the time-t risk table, which horizon= draws")
     if horizon is not None:
         return _risk_figure(tables, horizon, cause, title, ax)
+    for reading in readings:
+        if not reading.masses:
+            # A reading withheld before any row was read (the result holds no data) has no
+            # histogram to draw.
+            raise _invalid(
+                f"{reading.reason}, so the {reading.curve} curve's censored PIT has no "
+                "histogram to draw; plot the fitted result, which holds its data"
+            )
     count = len(readings)
     if ax is not None and count > 1:
         raise ValueError(
