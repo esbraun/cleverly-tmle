@@ -246,6 +246,7 @@ _FROM_NODE_KEPT: tuple[str, ...] = (
     "outcome",
     "family",
     "weights",
+    "replicates",
     "outcome_name",
     "cause_labels",
     "eliminated",
