@@ -467,12 +467,25 @@ def _coordinate_descent(
     conditions to the slack of :func:`_slack`, so the result is the exact solution and not
     an approximation to the descent's own tolerance. Without such a point the last iterate
     is returned.
+
+    In floating point the iterate can settle into a fixed point or a short cycle whose exact
+    solve never meets the slack. Whether it does depends on the BLAS kernel: on an AMD EPYC
+    runner a near-collinear problem ran all ``_MAX_SWEEPS`` sweeps, about a second each time,
+    where an Intel one returned within ten. The ten-sweep blocks are a deterministic map of
+    the iterate alone, since each block starts from the gradient recomputed from it. So once
+    an iterate recurs at a block boundary, every later boundary is known, none of them meets
+    the slack (each was already checked), and the descent jumps to the iterate the last full
+    block would reach. The result is the one the full run returns, bit for bit.
     """
     c = np.array(start, dtype=float)
     slack = _slack(linear, penalty)
     diagonal = np.diag(gram).copy()
     gradient = gram @ c - linear
-    for sweep in range(_MAX_SWEEPS):
+    # The iterate at each block boundary, and the boundary where each was first seen.
+    boundaries: list[FloatArray] = [c.copy()]
+    seen: dict[bytes, int] = {c.tobytes(): 0}
+    sweep = 0
+    while sweep < _MAX_SWEEPS:
         for j in range(c.size):
             rho = diagonal[j] * c[j] - gradient[j]
             new = np.sign(rho) * max(abs(rho) - penalty, 0.0) / diagonal[j]
@@ -491,6 +504,18 @@ def _coordinate_descent(
             if consistent and _optimality(gram, linear, penalty, polished) <= slack:
                 return polished
             gradient = gram @ c - linear
+            block = len(boundaries)
+            first = seen.setdefault(c.tobytes(), block)
+            if first == block:
+                boundaries.append(c.copy())
+            else:
+                # A cycle of ``block - first`` blocks: skip the full blocks left in it.
+                left = (_MAX_SWEEPS - (sweep + 1)) // 10
+                c = boundaries[first + (block - first + left) % (block - first)].copy()
+                gradient = gram @ c - linear
+                sweep += 10 * left
+                boundaries, seen = [c.copy()], {c.tobytes(): 0}
+        sweep += 1
     return c
 
 
