@@ -56,26 +56,39 @@ def synthetic_rows(cell: str, *, d: float, hte3_ratio: float, t_gap: float) -> p
 
 
 class TestThePendingState:
-    @pytest.mark.skipif(MANIFEST.exists(), reason="the comparison has been run")
-    def test_no_run_file_is_committed(self) -> None:
+    def test_the_run_files_are_all_committed_or_none(self) -> None:
         present = [name for name in study.RUN_FILES if (study.ARTIFACTS / name).exists()]
-        assert present == [], "a run file is committed before the declared run"
+        assert present in ([], list(study.RUN_FILES)), f"a partial run is committed: {present}"
 
-    @pytest.mark.skipif(MANIFEST.exists(), reason="the comparison has been run")
     @pytest.mark.parametrize("parent", sorted(PAGES))
-    def test_the_parent_page_says_the_comparison_is_pending(self, parent: str) -> None:
+    def test_the_parent_page_reports_the_comparisons_state(self, parent: str) -> None:
         text = PAGES[parent].read_text(encoding="utf-8")
         section = text.split("## Comparison with hte3", 1)
         assert len(section) == 2, f"{parent} has no Comparison with hte3 section"
-        assert "comparator runs pending" in section[1].split("\n## ", 1)[0]
         body = section[1].split("\n## ", 1)[0]
-        # The table names each cell, alone or as an end of a range such as "C1 to C4".
         cells = [cell for cell in study.CELLS if cell.parent == parent]
-        named = {cells[0].label, cells[-1].label} | {
-            cell.label for cell in cells if cell.role != study.GATED
-        }
-        for label in named:
-            assert re.search(rf"\b{label}\b", body), f"{label} is not in the table"
+        if not MANIFEST.exists():
+            assert "comparator runs pending" in body
+            # The table names each cell, alone or as an end of a range such as "C1 to C4".
+            named = {cells[0].label, cells[-1].label} | {
+                cell.label for cell in cells if cell.role != study.GATED
+            }
+            for label in named:
+                assert re.search(rf"\b{label}\b", body), f"{label} is not in the table"
+            return
+        assert "pending" not in body
+        # After the run every reading cell has a row whose mean D and upper bound are the
+        # committed readings to three decimals, and the verdict the readings give.
+        readings = pd.read_csv(study.ARTIFACTS / "comparison.csv").set_index("cell")
+        for cell in cells:
+            reading = readings.loc[cell.label]
+            if cell.role == study.MUTATION:
+                assert f"{reading['mutation_lower']:.3f}" in body, cell.label
+                continue
+            row = next(line for line in body.splitlines() if line.startswith(f"| {cell.label} |"))
+            assert f"| {reading['d_mean']:.3f} | {reading['d_upper']:.3f} |" in row, row
+            verdict = "pass" if bool(reading["noninferior"]) else "fail"
+            assert f"| {verdict} |" in row, row
 
     def test_the_driver_refuses_a_declared_run_outside_its_guard(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
