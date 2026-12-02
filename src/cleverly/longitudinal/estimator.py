@@ -6185,6 +6185,10 @@ class _SequentialEstimator:
             return REPLICATE_BOOTSTRAP_REFUSAL
         if self.variance == "policy_weighted":
             return REPLICATE_POLICY_WEIGHTED_REFUSAL
+        if refit and getattr(self, "_support_engine", (self._estimator,))[0] != "tmle":
+            # The engine refusal does not depend on any setting, so it comes before the
+            # cross-fit row: setting n_folds=1 would only meet it next.
+            return self._jackknife_configuration_refusal("refit")
         if refit and self.n_folds > 1:
             return CROSS_FIT_REFIT_REFUSAL
         return None
@@ -6300,6 +6304,7 @@ class _SequentialEstimator:
         estimates: dict[str, ParameterEstimate],
         draw: tuple[Folds, int | None],
         classification: Classification | None,
+        fits: Mapping[str, RegimenFit] | None = None,
     ) -> dict[str, ParameterEstimate]:
         """The estimates with the refitted replicate variance (``replicate_variance="refit"``).
 
@@ -6321,6 +6326,8 @@ class _SequentialEstimator:
             The full fit's split and seed.
         classification : Classification or None
             The fit's support classification.
+        fits : Mapping of str to RegimenFit or None, default=None
+            The full fit's regimen fits, whose node followers each refit must weight.
 
         Returns
         -------
@@ -6336,7 +6343,20 @@ class _SequentialEstimator:
         refitter.simultaneous = False
         refitter.n_jobs = 1
 
+        # Each node's followers in the full fit.  A replicate that gives none of them weight
+        # leaves that node's regression with no data under the regimen, and the GLM would
+        # extrapolate to the regimen arm and return a finite value: that refit fails instead.
+        followers = [
+            (label, step.time, step.trained_on)
+            for label, fit in (fits or {}).items()
+            for step in fit.steps
+        ]
+
         def one(r: int) -> tuple[int, dict[str, ParameterEstimate] | None, str]:
+            mass = rw.multipliers[:, r] * data.weights
+            for label, time, rows in followers:
+                if rows.any() and not np.any(mass[rows] > 0):
+                    return r, None, f"no follower of {label!r} has replicate weight at node {time}"
             try:
                 with _suppressed(), not_kept("replicate refit"):
                     result = refitter.refit(
@@ -7278,7 +7298,9 @@ class _SequentialEstimator:
             else median_estimates(with_precedent_status([r.estimates for r in repeats]))
         )
         if rw is not None and self.replicate_variance == "refit":
-            estimates = self._replicate_refit(prepared, dict(estimates), draws[0], classification)
+            estimates = self._replicate_refit(
+                prepared, dict(estimates), draws[0], classification, repeats[0].fits
+            )
         # After the replicate variance, so no warning reads a status the PSU groups gave the
         # cluster rule (X2).
         _warn_parameter_statuses(estimates, repeats[0].replay_recipe.boundary_reach)

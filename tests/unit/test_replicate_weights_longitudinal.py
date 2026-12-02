@@ -309,6 +309,8 @@ def test_t24_a_failed_replicate_withholds_and_is_not_dropped() -> None:
     for item in withheld:
         assert 0 in item.replicate.failed_replicates
         assert not item.supplies_inference
+    # The node guard names the empty node: the half-sample GLM would extrapolate otherwise.
+    assert any("no follower" in str(text) for text in withheld[0].replicate.failures)
 
 
 def test_t24_no_floor_on_ltmle_at_six_psus() -> None:
@@ -754,3 +756,106 @@ def test_t27_the_centring_bound_on_a_loosely_targeted_fit() -> None:
     shifted = replace(item, influence_curve=item.influence_curve + 10.0 * span)
     mutated = replace(result, estimates={**result.estimates, name: shifted})
     assert name in (_longitudinal_centring_warning(mutated) or "")
+
+
+def test_t25_a_learned_regimen_names_replicates() -> None:
+    """A learned regimen needs n_folds >= 2, so the refit route meets its cross-fit refusal."""
+    from tests.unit import test_longitudinal_learned_regimen as learned_regimen
+
+    frame = learned_regimen.panel()
+    J = 8
+    psu = np.arange(len(frame)) % J
+    for g, column in enumerate(_jk1(psu).T):
+        frame[f"jk{g}"] = column
+    design = ReplicateDesign(columns=tuple(f"jk{g}" for g in range(J)), type="JK1", combined=False)
+    data = LongitudinalData.from_frame(frame, replicates=design, **learned_regimen.COLUMNS)
+    estimator = LTMLE(
+        cleverly.longitudinal.LearnedRegimen(),
+        **learned_regimen.settings(),
+    )
+    with pytest.raises(CapabilityError, match="replicates="):
+        _fit(estimator, data)
+
+
+@pytest.mark.parametrize("engine", [SDR, IPSI])
+def test_t25_the_engine_refusal_comes_before_the_cross_fit_row(engine: Any) -> None:
+    regimens = REGIMENS if engine is SDR else [Incremental(2.0)]
+    with pytest.raises(CapabilityError) as raised:
+        engine(regimens, n_folds=10, replicate_variance="refit")
+    construction = SDR_JACKKNIFE_CONSTRUCTION if engine is SDR else IPSI_JACKKNIFE_CONSTRUCTION
+    assert raised.value.refusal == jackknife_learner_refusal(construction, "refit")
+
+
+def test_t25_the_bootstrap_draws_refuse_a_replicate_design(brr_data: LongitudinalData) -> None:
+    from cleverly.inference.bootstrap import run_bootstrap
+
+    with pytest.raises(CapabilityError) as raised:
+        run_bootstrap(brr_data, lambda data: {}, n_replicates=3, random_state=0)
+    assert raised.value.refusal == BOOTSTRAP_REFUSAL
+
+
+def _with_jk1(frame: pd.DataFrame, J: int = 10) -> tuple[pd.DataFrame, ReplicateDesign]:
+    frame = frame.copy()
+    psu = np.arange(len(frame)) % J
+    names = tuple(f"jk{g}" for g in range(J))
+    for name, column in zip(names, _jk1(psu).T, strict=True):
+        frame[name] = column
+    return frame, ReplicateDesign(columns=names, type="JK1", combined=False)
+
+
+def test_m7_a_separable_hazard_fit_stamps_every_estimate() -> None:
+    """The one-step hazard path and a separable regimen read the records by linearity."""
+    from cleverly.longitudinal import Separable
+    from tests.discrete_law_point_survival import survival_law
+
+    law = survival_law(causes=2)
+    frame, design = _with_jk1(law.frame().sample(n=300, random_state=3).reset_index(drop=True))
+    data = LongitudinalData.from_frame(frame, replicates=design, **law.fit_columns())
+    regimens = {"a0": 0, "a1": 1, "sep": Separable(arms={"death": 0, "relapse": 1}, first="death")}
+    estimator = LTMLE(
+        regimens,
+        outcome_learner=LogisticRegression(),
+        treatment_learner=LogisticRegression(),
+        censoring_learner=LogisticRegression(),
+        competing_learner=LogisticRegression(),
+        survival_model="hazard",
+        targeting="one_step",
+        n_folds=1,
+        random_state=0,
+        simultaneous=False,
+    )
+    result = _fit(estimator, data)
+    assert result
+    for name, item in result.items():
+        assert item.replicate is not None, name
+        # A constant-node incidence keeps its parameter status; every other reads df 9.
+        assert item.reference_df == (9 if item.supplies_inference else None), name
+    assert sum(item.supplies_inference for item in result.values()) > len(result) // 2
+
+
+def test_m7_a_fold_average_tuned_fit_stamps_every_estimate() -> None:
+    """Each fold's Hájek mean linearizes to the stored fold-centred curve, so (L) holds."""
+    from tests.unit import _tuned_sweep_kinds as tuned
+
+    frame, design = _with_jk1(tuned.lawq.sample(400, 3))
+    data = LongitudinalData.from_frame(frame, replicates=design, **tuned.PANEL_COLUMNS)
+    estimator = LTMLE([tuned._quantile_regimen("fold_average"), tuned._natural()], **tuned._panel())
+    result = _fit(estimator, data)
+    for name, item in result.items():
+        assert item.replicate is not None, name
+        assert item.variance_source == "replicate"
+
+
+def test_m7_an_identically_zero_curve_is_not_a_fit_status(brr_data: LongitudinalData) -> None:
+    """A degenerate contrast reads no group: its df is the design's, and no fit status follows."""
+    from dataclasses import replace
+
+    from cleverly.inference.replicate import estimate_df, replicate_estimates
+
+    result = _fit(_ltmle(), _clustered(brr_data))
+    name = next(iter(result))
+    zero = replace(result[name], influence_curve=np.zeros(result.n))
+    stamped = replicate_estimates({**result.estimates, "zero": zero}, brr_data.replicates)
+    assert stamped["zero"].variance == 0.0
+    assert stamped["zero"].reference_df == estimate_df(brr_data.replicates)
+    assert all(item.supplies_inference for item in stamped.values())

@@ -532,6 +532,11 @@ def replicate_centring_warning(result: Any) -> str | None:
     if result.data.replicates is None or len(result.repeats) != 1:
         return None
     repeat = result.repeats[0]
+    if not hasattr(repeat, "nuisance"):
+        # A longitudinal fit's curves are sums of node scores, checked on their own terms.
+        from ..longitudinal.estimator import _longitudinal_centring_warning
+
+        return _longitudinal_centring_warning(result)
     span = float(repeat.nuisance.scaler.range)
     tol = float(result.estimator.tol)
     by_group: dict[str, dict[str, Mapping[int, float]]] = {}
@@ -749,7 +754,10 @@ def with_linearized(
         ``"no_cluster_variance_plugin"``, which :func:`replicate_estimates` gives the whole fit.
     """
     curve = np.asarray(estimate.influence_curve, dtype=float)
-    df = estimate_df(rw, curve)
+    # A curve with no non-zero row (a contrast of two arms that coincide by construction,
+    # such as a separable arm and its parent before the first event) has variance zero under
+    # every design. It reads no group, so its df is the design's, not a fit status.
+    df = estimate_df(rw, curve) if np.any(curve != 0.0) else estimate_df(rw)
     status = _own_status(estimate)
     if supplies_inference(status) and df < 1.0:
         status = _NO_DF_STATUS
