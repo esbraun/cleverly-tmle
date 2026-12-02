@@ -634,45 +634,158 @@ def draw_seed(name: str, option: str, clusters: int, replicate: int, stream: str
     return int(sequence.generate_state(1)[0])
 
 
-def draw_keys(replicates: int) -> list[tuple[str, str, int, int]]:
-    """Every ``(law, option, J, replicate)`` draw of a run, in a fixed order."""
-    keys = sorted(
-        {(name, option, clusters) for _, option, name, clusters in grid()},
-        key=lambda key: (key[0], key[1], key[2]),
+def keys() -> list[tuple[str, str, int]]:
+    """Every draw key ``(law, option, J)``, in a fixed order. A key holds every draw of each
+    of its cells, which is why a shard takes whole keys (plan 5.7, rev 6.1)."""
+    return sorted({(name, option, clusters) for _, option, name, clusters in grid()})
+
+
+def estimated_cost(key: tuple[str, str, int]) -> float:
+    """A key's CPU seconds per replicate before the pilot measures it: the per-fit planning
+    rates of plan 5.1 by family, scaled by the option's weight and linearly in the count.
+    Used only to pack the pilot's shards; the property run packs by the pilot's timings."""
+    name, option, clusters = key
+    per_fit = {
+        "tmle_in_sample": 0.011,
+        "tmle_stacked": 0.024,
+        "tmle_fold_evaluated": 0.026,
+        "drtmle_known": 0.8,
+    }
+    weight = {
+        "regime": 3.6,
+        "ipsi": 1.5,
+        "tilt": 1.5,
+        "learned_rule": 25.0,
+        "shift": 6.0,
+        "three_arm": 1.5,
+        "stratum_cluster": 2.0,
+    }.get(option, 1.0)
+    scale = max(clusters, 6) / 20.0
+    return sum(
+        per_fit[family_of(fit)] * weight * scale
+        for fit in CONFIGURATIONS
+        if option in options_of(fit, name) and clusters in ladder(fit)
     )
-    return [
-        (name, option, clusters, r) for name, option, clusters in keys for r in range(replicates)
-    ]
 
 
-def run_shard(*, stream: str, replicates: int, shard: int, shards: int) -> pd.DataFrame:
-    """The rows of one shard: every ``shards``-th draw from ``shard``, each fitted by every
-    configuration that runs it. A fit that raises writes a lost row per gated arm."""
+#: One replicate's measured CPU seconds per key (the cells probe, replicate 0 of the ``cells``
+#: stream; first calls include the one-time truth integrals), which packs the pilot's shards.
+KEY_COSTS: Final[str] = "few_cluster_point_key_costs.csv"
+#: Every declared estimate cell: ``(fit, option, law, clusters, estimand, kind)``, from the same
+#: probe (review 6 m3). A lost fit is a lost draw of each of its cells listed here.
+CELLS: Final[str] = "few_cluster_point_cells.csv"
+
+
+def probe_costs() -> dict[tuple[str, str, int], float]:
+    """:data:`KEY_COSTS` as a mapping; a key the probe lacks takes :func:`estimated_cost`."""
+    from pathlib import Path
+
+    table = pd.read_csv(Path(__file__).with_name(KEY_COSTS))
+    measured = {
+        (str(r.law), str(r.option), int(r.clusters)): float(r.cpu_seconds)
+        for r in table.itertuples()
+    }
+    return {k: measured.get(k, estimated_cost(k)) for k in keys()}
+
+
+def declared_cells() -> pd.DataFrame:
+    """:data:`CELLS` as a frame."""
+    from pathlib import Path
+
+    return pd.read_csv(Path(__file__).with_name(CELLS))
+
+
+def pack(costs: dict[tuple[str, str, int], float], shards: int) -> list[list[tuple[str, str, int]]]:
+    """Whole keys into ``shards`` bins, largest first into the lightest bin (ties by index)."""
+    bins: list[list[tuple[str, str, int]]] = [[] for _ in range(shards)]
+    loads = [0.0] * shards
+    for key in sorted(costs, key=lambda k: (-costs[k], k)):
+        at = min(range(shards), key=lambda i: (loads[i], i))
+        bins[at].append(key)
+        loads[at] += costs[key]
+    return [sorted(b) for b in bins]
+
+
+def key_label(key: tuple[str, str, int]) -> str:
+    """A file-safe label of a draw key."""
+    name, option, clusters = key
+    return f"{name}__{option}__j{clusters}"
+
+
+def key_rows(key: tuple[str, str, int], *, stream: str, replicates: int) -> pd.DataFrame:
+    """Every arm row of every draw of one key, each draw fitted by every configuration that
+    runs it, with each fit's CPU seconds. A fit that raises writes no arm row at that draw (a
+    lost draw of each of its cells, counted from ``requested_replicates``) and one row in the
+    frame's ``attrs["lost"]``."""
+    import time
+
+    name, option, clusters = key
     rows: list[dict[str, Any]] = []
-    for index, (name, option, clusters, replicate) in enumerate(draw_keys(replicates)):
-        if index % shards != shard:
-            continue
+    lost: list[dict[str, Any]] = []
+    fits = [f for f in CONFIGURATIONS if option in options_of(f, name) and clusters in ladder(f)]
+    for replicate in range(replicates):
         frame = draw(name, clusters, option, draw_seed(name, option, clusters, replicate, stream))
-        for fit in CONFIGURATIONS:
-            if option not in options_of(fit, name) or clusters not in ladder(fit):
-                continue
+        for fit in fits:
+            started = time.process_time()
             try:
-                rows += fit_rows(
+                fitted = fit_rows(
                     fit, option, name, clusters, replicate, frame, requested=replicates
                 )
             except Exception as error:  # a lost fit is a miss; the accounting reads it
-                rows.append(
+                lost.append(
                     {
-                        "cell": f"{fit}-{option}__{name}__j{clusters}",
+                        "fit": fit,
+                        "option": option,
+                        "law": name,
+                        "clusters": clusters,
                         "replicate": replicate,
-                        "lost": f"{type(error).__name__}: {str(error)[:200]}",
+                        "error": f"{type(error).__name__}: {str(error)[:200]}",
                     }
                 )
-    return pd.DataFrame(rows)
+                continue
+            spent = time.process_time() - started
+            for row in fitted:
+                row["cpu_seconds"] = spent
+            rows += fitted
+    out = pd.DataFrame(rows)
+    out.attrs["lost"] = lost
+    return out
+
+
+def run_shard(
+    *,
+    stream: str,
+    replicates: int,
+    shard: int,
+    shards: int,
+    output: Any,
+    costs: dict[tuple[str, str, int], float] | None = None,
+) -> list[str]:
+    """Fit every key of one shard, writing each finished key's rows to
+    ``output/keys/<label>.parquet`` (atomically) and its lost fits beside it; a key already on
+    disk is skipped, so a stopped shard resumes. Returns the shard's key labels."""
+    from pathlib import Path
+
+    root = Path(output) / "keys"
+    root.mkdir(parents=True, exist_ok=True)
+    chosen = pack(costs or probe_costs(), shards)[shard]
+    for key in chosen:
+        path = root / f"{key_label(key)}.parquet"
+        if path.exists():
+            continue
+        rows = key_rows(key, stream=stream, replicates=replicates)
+        temporary = path.with_suffix(".partial")
+        rows.to_parquet(temporary, index=False)
+        pd.DataFrame(
+            rows.attrs["lost"], columns=["fit", "option", "law", "clusters", "replicate", "error"]
+        ).to_csv(root / f"{key_label(key)}.lost.csv", index=False)
+        temporary.replace(path)
+    return [key_label(k) for k in chosen]
 
 
 def main() -> None:
-    """``python -m tests.studies.few_cluster_point_estimands --stream pilot --shard 0 --shards 8``."""
+    """``python -m tests.studies.few_cluster_point_estimands --stream pilot --shard 0
+    --shards 16 --output DIR``: fit one shard's keys, resuming from ``DIR/keys``."""
     import argparse
     from pathlib import Path
 
@@ -683,11 +796,13 @@ def main() -> None:
     parser.add_argument("--shards", type=int, default=1)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    frame = run_shard(
-        stream=args.stream, replicates=args.replicates, shard=args.shard, shards=args.shards
+    run_shard(
+        stream=args.stream,
+        replicates=args.replicates,
+        shard=args.shard,
+        shards=args.shards,
+        output=args.output,
     )
-    args.output.mkdir(parents=True, exist_ok=True)
-    frame.to_csv(args.output / f"{args.stream}-{args.shard:03d}.csv.gz", index=False)
 
 
 if __name__ == "__main__":
