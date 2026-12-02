@@ -192,9 +192,9 @@ STUDY = StudyRecord(
     seed=SEED,
     resampling_seed=RESAMPLING_SEED,
     margins=Margins(),
-    implementation="cleverly-learner-assessment",
+    implementation="cleverly-learner-assessment-dose",
     reference=None,
-    failure_bound={"cleverly-learner-assessment": 0.01},
+    failure_bound={"cleverly-learner-assessment-dose": 0.01},
     modules=(
         "tests/studies/learner_assessment_dose.py",
         "tests/studies/learner_assessment_dose_properties.py",
@@ -368,9 +368,9 @@ def ladder_set(
 ) -> dict[str, Any]:
     """Cells B3 to B5 on one data set; on Q-ok-M also its drift and overfit-gap readings."""
     seed = sample_seed(LADDER_FAMILY, pipeline, index, stream=stream)
-    sample = cells.ladder_sample(pipeline, N, seed, frame=frame)
+    tool = tool_seed(LADDER_FAMILY, pipeline, index, stream)
+    sample = cells.ladder_sample(pipeline, N, seed, tool_seed=tool, frame=frame)
     if pipeline == "Q-ok-M":
-        tool = tool_seed(LADDER_FAMILY, pipeline, index, stream)
         sample["extra"] = cells.observation_readings(pipeline, N, seed, tool_seed=tool, frame=frame)
     return sample
 

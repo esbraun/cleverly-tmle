@@ -69,6 +69,46 @@ def test_the_budget_table_recomputes() -> None:
     assert study.LADDER_SETS["Q-ok-M"] * 80 == 16_000
 
 
+#: CPU-seconds per data set, measured by the property smoke (``--property-smoke``, one process
+#: per key, ``OMP_NUM_THREADS=1``) on a 4-core cloud container (Intel Xeon at 2.1 GHz). A ladder
+#: key runs every rung of its pipeline; Q-ok-M's key includes its drift and overfit-gap readings
+#: (B5), about 0.5 CPU-h over its 200 data sets. The M3 confirmation's 0.7-rung keys read about
+#: 110 s on Q-ok and Q-ok-C and 25 s on the in-sample pipelines, in line with these.
+MEASURED_KEY_SECONDS = {
+    (study.LADDER_FAMILY, "Q-ok"): 180.0,
+    (study.LADDER_FAMILY, "Q-ins"): 36.0,
+    (study.LADDER_FAMILY, "Q-ok-C"): 108.0,
+    (study.LADDER_FAMILY, "Q-ins-C"): 28.0,
+    (study.LADDER_FAMILY, "Q-ok-M"): 24.0,
+    (study.LADDER_FAMILY, "Q-ins-M"): 33.0,
+    (study.DRIFT_FAMILY, "Q-ok"): 64.0,
+    (study.DRIFT_FAMILY, "Q-slow"): 18.0,
+}
+#: One direct draw of every n = 1,000 status pipeline, summed, and one Q-slow draw at n = 4,000.
+MEASURED_DIRECT_SECONDS = {1_000: 6.3, 4_000: 2.4}
+#: The coverage, balance and oracle families and the primary phase together, in CPU-hours.
+MEASURED_OTHER_HOURS = 0.7
+
+
+def test_the_measured_budget_is_about_33_cpu_hours() -> None:
+    """The declared run's CPU-hours from the measured rates: about 33 (ladder 22.7, drift 4.6,
+    direct 4.8, the rest 0.7), so two or three shards of a cloud run."""
+    sets = {**study.LADDER_SETS}
+    seconds = sum(
+        MEASURED_KEY_SECONDS[(family, pipeline)] * total
+        for family, counts in ((study.LADDER_FAMILY, sets), (study.DRIFT_FAMILY, study.DRIFT_SETS))
+        for pipeline, total in counts.items()
+    )
+    ladder = sum(MEASURED_KEY_SECONDS[(study.LADDER_FAMILY, p)] * t for p, t in sets.items())
+    assert round(ladder / 3600, 1) == 22.7
+    direct = 2_000 * (MEASURED_DIRECT_SECONDS[1_000] + MEASURED_DIRECT_SECONDS[4_000])
+    hours = (seconds + direct) / 3600 + MEASURED_OTHER_HOURS
+    assert 32.0 < hours < 34.0, hours
+    assert {pipeline for family, pipeline in MEASURED_KEY_SECONDS} == (
+        set(study.LADDER_SETS) | set(study.DRIFT_SETS)
+    )
+
+
 def test_every_key_writes_declared_cells_and_every_cell_is_written() -> None:
     keys = properties.payloads()
     written = {cell for key in keys for cell in properties._cells_of(key)}

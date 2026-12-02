@@ -219,9 +219,13 @@ def oracle_balance(law: str, n: int, seed: int) -> dict[str, Any]:
 
 
 def ladder_sample(
-    pipeline: str, n: int, seed: int, *, frame: pd.DataFrame | None = None
+    pipeline: str, n: int, seed: int, *, tool_seed: int, frame: pd.DataFrame | None = None
 ) -> dict[str, Any]:
-    """Cells B3 to B5 on one data set: ``rho`` at each rung, and the scaled-SE check (G5')."""
+    """Cells B3 to B5 on one data set: ``rho`` at each rung, and the scaled-SE check (G5').
+
+    ``seed`` draws the data set and fits it; ``tool_seed`` is the ladder's own
+    ``random_state``, so the subsamples never reuse the fit's stream.
+    """
     from cleverly.validation import refute
     from cleverly.validation._readings import subset_reading
     from tests.studies._learner_assessment_cells import _rung_readings
@@ -239,7 +243,7 @@ def ladder_sample(
             tests=("subset",),
             subset_fraction=fractions,
             n_replicates=LADDER_REFITS,
-            random_state=seed,
+            random_state=tool_seed,
         ).tests[0]
     parsed = _rung_readings(test.extras)
     # The reading labels each rung to three significant digits (0.2005 reads "0.201"), so each
@@ -260,6 +264,7 @@ def ladder_sample(
         "pipeline": pipeline,
         "n": n,
         "seed": seed,
+        "tool_seed": tool_seed,
         "rungs": {f"{fraction:g}": values for fraction, values in rungs.items()},
         "std_error": std_error,
         "scaled_top_rho": float(scaled.rho),

@@ -1,9 +1,23 @@
 """Regenerate the X130 Part B learner-assessment evidence under the declared run form.
 
-The study is declared and not yet registered: register
-:data:`tests.studies.learner_assessment_dose.STUDY` in ``tests/studies/evidence/registry.py``
-before the declared run. A declared run passes ``--output`` (an empty scratch directory outside
-the repository) and optionally ``--jobs`` and ``--fresh``, and nothing else.
+The study is declared and not yet registered. A registered study's fast-suite checks read its
+committed manifest and rows, so the study is registered in ``tests/studies/evidence/registry.py``
+with its evidence page in the commit that adds the run's artifacts, as
+``learner-assessment-point`` was; the run itself reads only this module. A declared run passes
+``--output`` (an empty scratch directory outside the repository) and optionally ``--jobs`` and
+``--fresh``, and nothing else::
+
+    uv run --extra dev python -m tests.canonical.learner_assessment_dose.regenerate \
+        --output /tmp/learner-assessment-dose --jobs 4
+
+Budget. About 33 CPU-hours (ladder 22.7, drift 4.6, direct simulation 4.8, the rest 0.7), from
+the property smoke's rates on a 4-core cloud container;
+``tests/unit/test_learner_assessment_dose_design.py`` recomputes it.
+
+Failure bounds. The primary phase (the sanity row on D1) carries the record's
+``failure_bound`` of 0.01, Part A's: a lost primary fit is accounted against it like any
+estimator row. The property phase carries ``FAILURE_BOUND = 0``: its gated rows read binomial
+counts and interval pairs with no candidate value for a lost data set, so any loss there is red.
 :mod:`tests.canonical.declared_run` describes the guard, the run log and the copy into this
 directory. The study has no comparator, so the run starts no container. The design is
 :mod:`tests.studies.learner_assessment_dose` (X130 plan-B rev B3, section 5).

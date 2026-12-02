@@ -15297,3 +15297,211 @@ STUDY_CELLS.update(
         },
     }
 )
+
+
+#: ``learner-assessment-dose`` (X130 Part B): the coverage test of the dose density, the ratio
+#: balance check, and the subsample ladder and drift on a dose, read on pipelines of known
+#: status. Declared and not yet run: the record joins the registry with its artifacts. The laws,
+#: pipelines and cells are those of ``tests/studies/learner_assessment_dose.py`` and
+#: ``tests/studies/_learner_assessment_dose_laws.py``, which this module does not import.
+_LAD_SLUG = "learner-assessment-dose"
+IMPLEMENTATIONS["cleverly-learner-assessment-dose"] = (
+    "`cleverly` cross-fitted `TMLE` of pipeline Q-ok (a degree-2 polynomial GLM and extremely "
+    "randomized trees in the outcome Super Learner, a pairwise-W logistic hazard density), the "
+    "primary phase of the dose learner-assessment study: a sanity row on the law"
+)
+STUDY_SCENARIOS[(_LAD_SLUG, "D1")] = (
+    "law D1: four normal covariates and a fair coin, a Gaussian dose whose mean has a W3 B1 "
+    "interaction, a nonlinear heteroscedastic outcome, n = 1,000"
+)
+STUDY_ESTIMANDS[(_LAD_SLUG, "shift")] = (
+    "the mean outcome under Shift(0.5, cap=None), exactly 1.60025 under D1"
+)
+PROPERTIES.update(
+    {
+        "dose_coverage": (
+            "the coverage test of `diagnostics.learners()` flags a density fitted without W2 "
+            "more often than a density on every covariate, and neither the intercept basis nor "
+            "the basis on the declared covariates does"
+        ),
+        "dose_balance": (
+            "the ratio balance check flags a classifier-route ratio fitted without W2, and not "
+            "when its moments read the declared covariates alone"
+        ),
+        "dose_oracle": (
+            "the coverage and balance tests hold their level on the true density and ratio, "
+            "and fail it when the null is broken on purpose"
+        ),
+        "dose_ladder": (
+            "the subsample ladder of `refute` rejects upward on an in-sample pipeline more often "
+            "than on a cross-fitted one, on a dose, and its reading moves exactly with a "
+            "rescaled SE"
+        ),
+        "dose_drift": "the training-size drift on a dose, reported as a reading with no verdict",
+        "dose_status": "the direct simulation of every pipeline, reported with no verdict",
+    }
+)
+_LAD_REPORTED = "reported with no verdict"
+_LAD_LEVEL = "at least 33 and at most 69 of 1,000 data sets rejected"
+_LAD_ONE_SIDED = "at most 69 of 1,000 data sets flagged"
+_LAD_EXCEEDS = "more than 69 of 1,000 data sets rejected (a control that must fail)"
+_LAD_DETECTS = (
+    "at least 172 of 200 data sets flagged, with its 95% Clopper-Pearson interval above the "
+    "valid pipeline's"
+)
+_LAD_NOT_DETECTS = "fails the detection rule (a control: the mutation cannot see the defect)"
+_LAD_SEPARATES = (
+    "its rate of upward rejections at the 0.7 rung has a 95% Clopper-Pearson interval above the "
+    "valid pipeline's"
+)
+_LAD_PIPELINES = {
+    "Q-ok": "Q-ok, a cross-fitted density-route TMLE known to work",
+    "Q-drop": "Q-drop, Q-ok with the density fitted without W2",
+    "Q-ratio-ok": "Q-ratio-ok, a classifier-route TMLE with the interaction term",
+    "Q-ratio-mis": "Q-ratio-mis, the classifier route fitted without W2",
+    "Q-ratio-int": "Q-ratio-int, the classifier route without the W3 B1 interaction",
+    "Q-ins": "Q-ins, an in-sample TMLE with a random-forest outcome, whose SE falls short",
+    "Q-slow": "Q-slow, a cross-fitted nearest-neighbour outcome, consistent but slow",
+    "Q-ok-M": "Q-ok-M, an in-sample TMLE with a degree-2 polynomial outcome on D1-M, outcomes missing at random",
+    "Q-ins-M": "Q-ins-M, the in-sample random-forest pipeline on D1-M",
+    "Q-ok-C": "Q-ok-C, Q-ok on D1-C, 200 clusters of 5",
+    "Q-ins-C": "Q-ins-C, the in-sample random-forest pipeline on D1-C",
+}
+STUDY_CELLS.update(
+    {
+        (_LAD_SLUG, "dose_coverage", "Q-ok__coverage"): (
+            f"{_LAD_PIPELINES['Q-ok']}: whether the coverage test's global p-value is at most 0.05",
+            "the valid side of G2's detection rule",
+        ),
+        (_LAD_SLUG, "dose_coverage", "Q-drop__coverage"): (
+            f"{_LAD_PIPELINES['Q-drop']}: whether the coverage test's global p-value is at "
+            "most 0.05",
+            _LAD_DETECTS,
+        ),
+        (_LAD_SLUG, "dose_coverage", "Q-drop__intercept"): (
+            f"{_LAD_PIPELINES['Q-drop']}: the coverage test on the intercept basis, a PIT "
+            "uniformity test (C1)",
+            _LAD_NOT_DETECTS,
+        ),
+        (_LAD_SLUG, "dose_coverage", "Q-drop__restricted"): (
+            f"{_LAD_PIPELINES['Q-drop']}: the coverage test on the default basis of the "
+            "declared covariates alone (C2)",
+            _LAD_NOT_DETECTS,
+        ),
+        **{
+            (_LAD_SLUG, "dose_coverage", f"{pipeline}__balance"): (
+                f"{_LAD_PIPELINES[pipeline]}: the balance check's largest |z|",
+                _LAD_REPORTED,
+            )
+            for pipeline in ("Q-ok", "Q-drop")
+        },
+        (_LAD_SLUG, "dose_balance", "Q-ratio-ok__balance"): (
+            f"{_LAD_PIPELINES['Q-ratio-ok']}: whether the balance check flags",
+            "the valid side of G4's detection rule",
+        ),
+        (_LAD_SLUG, "dose_balance", "Q-ratio-mis__balance"): (
+            f"{_LAD_PIPELINES['Q-ratio-mis']}: whether the balance check flags",
+            _LAD_DETECTS,
+        ),
+        (_LAD_SLUG, "dose_balance", "Q-ratio-mis__narrow"): (
+            f"{_LAD_PIPELINES['Q-ratio-mis']}: the balance check with its functions on the "
+            "declared covariates alone (C4)",
+            _LAD_NOT_DETECTS,
+        ),
+        (_LAD_SLUG, "dose_balance", "Q-ratio-int__balance"): (
+            f"{_LAD_PIPELINES['Q-ratio-int']}: whether the balance check flags",
+            _LAD_REPORTED,
+        ),
+        (_LAD_SLUG, "dose_oracle", "D1__coverage"): (
+            "the coverage test on D1's true density (G1)",
+            _LAD_LEVEL,
+        ),
+        (_LAD_SLUG, "dose_oracle", "D1__balance"): (
+            "the balance check on D1's true shift ratio (G3)",
+            _LAD_ONE_SIDED,
+        ),
+        (_LAD_SLUG, "dose_oracle", "D1__balance_right_at_a"): (
+            "the balance check with the right side read at the observed dose (C3)",
+            _LAD_EXCEEDS,
+        ),
+        (_LAD_SLUG, "dose_oracle", "D1-C__coverage"): (
+            "the coverage test on D1-C's true density, one row per cluster (G7)",
+            _LAD_LEVEL,
+        ),
+        (_LAD_SLUG, "dose_oracle", "D1-C__coverage_all_rows"): (
+            "the coverage test on D1-C reading every row (C5)",
+            _LAD_EXCEEDS,
+        ),
+        (_LAD_SLUG, "dose_oracle", "D1-C__balance"): (
+            "the balance check on D1-C's true ratio with the cluster sandwich (G8)",
+            _LAD_ONE_SIDED,
+        ),
+        (_LAD_SLUG, "dose_oracle", "D1-C__balance_rows"): (
+            "the balance check on D1-C with the row sandwich (C6)",
+            _LAD_EXCEEDS,
+        ),
+        **{
+            (_LAD_SLUG, "dose_ladder", f"{pipeline}__{rung}"): (
+                f"{_LAD_PIPELINES[pipeline]}: rho at the {fraction} rung (120 refits) and its "
+                "two-sided 5% test",
+                _LAD_REPORTED,
+            )
+            for pipeline, rung, fraction in (
+                ("Q-ok", "top", "0.7"),
+                ("Q-ok", "small", "0.2005"),
+                ("Q-ins", "small", "0.2005"),
+                ("Q-ok-C", "top", "0.7"),
+                ("Q-ok-M", "top", "0.7"),
+                ("Q-ok-M", "small", "0.2005"),
+                ("Q-ins-M", "small", "0.2005"),
+            )
+        },
+        **{
+            (_LAD_SLUG, "dose_ladder", f"{failing}__top"): (
+                f"{_LAD_PIPELINES[failing]}: rho at the 0.7 rung (120 refits) and its two-sided "
+                f"5% test, against {valid} ({rule})",
+                _LAD_SEPARATES,
+            )
+            for rule, valid, failing in (
+                ("G5", "Q-ok", "Q-ins"),
+                ("G6", "Q-ok-C", "Q-ins-C"),
+                ("G9", "Q-ok-M", "Q-ins-M"),
+            )
+        },
+        (_LAD_SLUG, "dose_ladder", "Q-ok__scaled_top"): (
+            f"{_LAD_PIPELINES['Q-ok']}: the 0.7 rung's rho read again with the stored SE scaled "
+            "by 0.8 (G5')",
+            "every rho moves by exactly 1.25 (relative tolerance 1e-9)",
+        ),
+        (_LAD_SLUG, "dose_ladder", "Q-ok-M__drift"): (
+            f"{_LAD_PIPELINES['Q-ok-M']}: the drift check's Delta(1/2) on its ladder data sets",
+            _LAD_REPORTED,
+        ),
+        (_LAD_SLUG, "dose_ladder", "Q-ok-M__overfit_refused"): (
+            f"{_LAD_PIPELINES['Q-ok-M']}: whether the overfit gap reports the estimator's refusal",
+            _LAD_REPORTED,
+        ),
+        **{
+            (_LAD_SLUG, "dose_drift", f"{pipeline}__{cell}"): (
+                f"{_LAD_PIPELINES[pipeline]}: {words}",
+                _LAD_REPORTED,
+            )
+            for pipeline in ("Q-ok", "Q-slow")
+            for cell, words in (
+                ("delta_half", "the drift check's Delta(1/2) in SE and its interval"),
+                ("base", "the base fit's shift estimate beside the drift reading"),
+            )
+        },
+        **{
+            (_LAD_SLUG, "dose_status", f"{pipeline}__n{n}"): (
+                f"{_LAD_PIPELINES[pipeline]}: its estimate and SE on 2,000 direct draws at "
+                f"n = {n:,}",
+                _LAD_REPORTED,
+            )
+            for pipeline, n in (
+                *((name, 1000) for name in _LAD_PIPELINES if name != "Q-ratio-int"),
+                ("Q-slow", 4000),
+            )
+        },
+    }
+)
