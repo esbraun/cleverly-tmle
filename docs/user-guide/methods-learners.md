@@ -520,8 +520,9 @@ transformer network per fold, the Deep LTMLE joint learner. The network reads ea
 history in time order and predicts, at every time point, the treatment probability, the
 censoring probability and the expected outcome under each regimen. `cleverly` then corrects
 those predictions with its usual targeting step. It needs the optional extra
-(`pip install cleverly[torch]`). No validation study covers it yet, so its results are marked
-experimental
+(`pip install cleverly[torch]`). Its results are marked experimental: in the package's
+simulation its standard error came out 8 to 16% too large, so its intervals cover more often than
+95%
 ([the Deep LTMLE joint learner](../technical-reference/longitudinal-tmle.md#the-deep-ltmle-joint-learner)).
 
 Pass a `TDTransformer` as `joint_learner=`. Its keywords set the network's size and training,

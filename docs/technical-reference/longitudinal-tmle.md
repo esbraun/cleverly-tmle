@@ -2858,9 +2858,26 @@ early stopping, converges that fast. `n_folds=1` trains one network on every row
 in-sample predictions; no Donsker argument covers a network of this size, so that fit has no
 argument behind its interval and reads experimental on that ground as well. The source fits
 without cross-fitting, and its coverage on the complex survival law falls to 0.78 at 30 periods
-(Table 1, 100 replications). No registered study covers the joint fit yet, so its rows are
-experimental until the reduced study `deep-ltmle-crossfit` registers a row at $T = 5$
-([X94](../roadmap.md#x94-pytorch-training-core-and-deep-ltmle)).
+(Table 1, 100 replications).
+
+**What the simulation measured.** The reduced study `deep-ltmle-crossfit` fitted 1,600 draws at
+$n = 2000$ and $T = 5$, with five outer folds, two static regimens, censoring, and each regimen's
+risk and their difference at nodes 3 and 5. The default joint fit reports a standard error 8 to
+16% above the spread of its estimates on all six targets (each 99% interval lies above 1), with
+coverage 0.954 to 0.964 and bias under 0.015. The same fit with the true treatment and censoring
+probabilities declared, on the same draws and networks, is calibrated: SE ratio 0.97 to 1.01,
+coverage 0.944 to 0.954. A smooth fitted treatment model in place of the network's heads leaves
+the excess in place (SE ratio 1.09 against 1.10 on 120 of the draws), so it does not come from
+the heads. It fits the known behaviour of the plug-in influence-curve variance when the initial
+sequential means are not consistent and the mechanism is estimated: that variance omits the
+projection that estimating the mechanism removes, and so overstates the variance. Deliberately
+broken seams (the observed arm's prediction read in place of the regimen's, and node $t + 1$'s
+read as node $t$'s) move every estimate by 38 to 225 Monte Carlo standard errors, so the study can
+see a seam defect. The reading and its checks are in
+[`tests/diagnostics/x94_sc/`](https://github.com/esbraun/cleverly-tmle/tree/main/tests/diagnostics/x94_sc).
+The excess is larger than the study rules accept as a conservative reading, so the declared
+property run was not made, no row covers the joint fit, and its rows read experimental. Its
+intervals are wider than needed on this law; no law shows how they behave elsewhere.
 
 **Access to the network.** `TDTransformer` takes the architecture (`d_model`, `n_heads`,
 `n_layers`, `d_ff`), the loss weights (`alpha`, `beta`), the training settings (`lr`,

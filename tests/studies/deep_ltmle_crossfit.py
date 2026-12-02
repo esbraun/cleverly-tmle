@@ -1,10 +1,11 @@
 r"""Declared evidence for the Deep LTMLE joint learner (roadmap X94 part (c), study S-c).
 
-**Status: declared, not yet run.**  No pilot has run, so :data:`DECLARED_REPLICATES` is
-``None`` and the property phase refuses the declared run until the pilot
-(:mod:`tests.studies.deep_ltmle_crossfit_pilot`) sets it and selects the mutation gates
-(:data:`SHIFT_GATED`, :data:`X_GATED`).  Until the study registers, a joint fit reads
-``experimental``.
+**Status: piloted, declared run not made.**  The pilot
+(:mod:`tests.studies.deep_ltmle_crossfit_pilot`) ran and extended to 1,600 draws.  J's SE ratio
+is 1.08 to 1.16 on every target, beyond the study guide's conservative reading, so no outcome of
+the declared run could give the joint fit a row, and the owner chose not to make it (2026-12-02).
+:data:`DECLARED_REPLICATES` stays ``None``, so the property phase refuses the declared run, and a
+joint fit reads ``experimental``.  The pilot's reading is ``tests/diagnostics/x94_sc/``.
 
 **What it validates.**  The joint path as estimator code: that the network's stitched initials,
 its regression targets, the fold constants and the regimen pass meet the shipped pooled
