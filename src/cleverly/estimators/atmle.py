@@ -454,6 +454,14 @@ def _feature_sign(
 #: The most sweeps of the coordinate-descent fallback of the lasso.
 _MAX_SWEEPS = 100_000
 
+#: The ratio of the smallest to the largest singular value of a support's Gram block at
+#: or below which its columns count as dependent (the square root of machine epsilon).
+_DEPENDENT = float(np.sqrt(np.finfo(float).eps))
+
+#: The smallest share of a null direction, relative to its largest entry, that marks a
+#: column of a dependent support as one of the dependent columns.
+_DEPENDENT_SHARE = 1e-6
+
 
 def _coordinate_descent(
     gram: FloatArray, linear: FloatArray, penalty: float, start: FloatArray
@@ -465,13 +473,14 @@ def _coordinate_descent(
     standardized columns. Every ten sweeps the quadratic is solved exactly on the current
     support with its signs fixed; that point is returned once it meets the optimality
     conditions to the slack of :func:`_slack`, so the result is the exact solution and not
-    an approximation to the descent's own tolerance. Without such a point the last iterate
-    is returned.
+    an approximation to the descent's own tolerance (:func:`_support_solution`, which also
+    handles nearly dependent supports). Without such a point the last iterate is returned.
     """
     c = np.array(start, dtype=float)
     slack = _slack(linear, penalty)
     diagonal = np.diag(gram).copy()
     gradient = gram @ c - linear
+    searched: set[bytes] = set()
     for sweep in range(_MAX_SWEEPS):
         for j in range(c.size):
             rho = diagonal[j] * c[j] - gradient[j]
@@ -481,17 +490,72 @@ def _coordinate_descent(
                 gradient += change * gram[:, j]
                 c[j] = new
         if sweep % 10 == 9:
-            active = np.flatnonzero(c)
-            polished = np.zeros_like(c)
-            if active.size:
-                sub = gram[np.ix_(active, active)]
-                rhs = linear[active] - penalty * np.sign(c[active])
-                polished[active] = np.linalg.lstsq(sub, rhs, rcond=None)[0]
-            consistent = np.all(np.sign(polished[active]) == np.sign(c[active]))
-            if consistent and _optimality(gram, linear, penalty, polished) <= slack:
+            polished = _support_solution(
+                gram, linear, penalty, np.sign(c), np.flatnonzero(c), slack, searched
+            )
+            if polished is not None:
                 return polished
             gradient = gram @ c - linear
     return c
+
+
+def _support_solution(
+    gram: FloatArray,
+    linear: FloatArray,
+    penalty: float,
+    signs: FloatArray,
+    active: IntArray,
+    slack: float,
+    searched: set[bytes] | None = None,
+) -> FloatArray | None:
+    """The exact lasso solution with support ``active`` and these signs, if there is one.
+
+    The quadratic is solved on ``active`` with the signs fixed, and the point is returned
+    when its signs agree and it meets the optimality conditions to the slack of
+    :func:`_slack`; otherwise the result is ``None``.
+
+    When the columns of ``active`` are nearly dependent, as two near-duplicate dictionary
+    columns are, the restricted quadratic is nearly flat along the null direction of its
+    Gram block while its linear term generally is not. Its minimizer then lies far along
+    that direction, past the point where a coefficient reaches zero, or does not exist in
+    floating point, so the solution lies on a support without one of the dependent columns.
+    With exactly one such direction, each support without one of its columns is solved, the
+    columns with the largest share of the direction first, and a point is returned only once
+    it meets the conditions; that costs at most one solve per column, and a support and signs
+    already searched in ``searched`` are not searched again. A support with several
+    near-null directions, as in a design with more columns than rows, is left to the descent,
+    since searching its subsets grows factorially with their number. Coordinate descent
+    cannot get there by itself: along a direction of curvature near zero it moves by steps
+    the size of the optimality residual, so it would need far more than :data:`_MAX_SWEEPS`
+    sweeps. Whether the lasso meets such a support at all depends on rounding: on an AMD
+    EPYC runner a near-collinear dictionary sent feature-sign search to the fallback, which
+    then ran all :data:`_MAX_SWEEPS` sweeps, about a second each time, where on an Intel one
+    feature-sign search met the slack.
+    """
+    polished = np.zeros_like(signs)
+    if not active.size:
+        return polished if _optimality(gram, linear, penalty, polished) <= slack else None
+    sub = gram[np.ix_(active, active)]
+    rhs = linear[active] - penalty * signs[active]
+    polished[active], _, _, singular = np.linalg.lstsq(sub, rhs, rcond=None)
+    consistent = np.all(np.sign(polished[active]) == signs[active])
+    if consistent and _optimality(gram, linear, penalty, polished) <= slack:
+        return polished
+    if searched is None or np.count_nonzero(singular <= _DEPENDENT * singular[0]) != 1:
+        return None
+    key = active.tobytes() + signs[active].tobytes()
+    if key in searched:
+        return None
+    searched.add(key)
+    null = np.linalg.svd(sub)[2][-1]
+    share = np.abs(null)
+    for k in np.argsort(-share, kind="stable"):
+        if share[k] <= _DEPENDENT_SHARE * share.max():
+            break
+        found = _support_solution(gram, linear, penalty, signs, np.delete(active, k), slack)
+        if found is not None:
+            return found
+    return None
 
 
 def penalty_grid(
