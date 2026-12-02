@@ -1204,3 +1204,78 @@ def test_the_engine_draws_its_split_stratified_and_a_small_stratum_falls_back() 
     few[:3] = 1.0
     folds = atmle.stratified_partition(few, np.zeros(40), None, "gaussian", 5, 1)
     assert folds.n_folds == 5
+
+
+def _plain_coordinate_descent(
+    gram: np.ndarray, linear: np.ndarray, penalty: float, start: np.ndarray, sweeps: int
+) -> np.ndarray:
+    """``atmle._coordinate_descent`` before it skipped a cycle: every sweep runs."""
+    c = np.array(start, dtype=float)
+    slack = atmle._slack(linear, penalty)
+    diagonal = np.diag(gram).copy()
+    gradient = gram @ c - linear
+    for sweep in range(sweeps):
+        for j in range(c.size):
+            rho = diagonal[j] * c[j] - gradient[j]
+            new = np.sign(rho) * max(abs(rho) - penalty, 0.0) / diagonal[j]
+            change = new - c[j]
+            if change != 0.0:
+                gradient += change * gram[:, j]
+                c[j] = new
+        if sweep % 10 == 9:
+            active = np.flatnonzero(c)
+            polished = np.zeros_like(c)
+            if active.size:
+                sub = gram[np.ix_(active, active)]
+                rhs = linear[active] - penalty * np.sign(c[active])
+                polished[active] = np.linalg.lstsq(sub, rhs, rcond=None)[0]
+            consistent = np.all(np.sign(polished[active]) == np.sign(c[active]))
+            if consistent and atmle._optimality(gram, linear, penalty, polished) <= slack:
+                return polished
+            gradient = gram @ c - linear
+    return c
+
+
+def _lasso_problem(seed: int, columns: int = 8) -> tuple[np.ndarray, np.ndarray, float]:
+    rng = np.random.default_rng(seed)
+    x = rng.normal(size=(200, columns))
+    x[:, 1] = x[:, 0] + 1e-3 * rng.normal(size=200)  # near-collinear, as the slow fixture
+    y = x @ rng.normal(size=columns) + rng.normal(size=200)
+    gram, linear = x.T @ x / 200, x.T @ y / 200
+    return gram, linear, 0.05 * float(np.max(np.abs(linear)))
+
+
+@pytest.mark.parametrize("sweeps", [10, 997, 2000, 2003])
+@pytest.mark.parametrize("seed", [0, 1, 2])
+def test_a_skipped_coordinate_descent_cycle_returns_the_full_run_bit_for_bit(
+    monkeypatch: pytest.MonkeyPatch, seed: int, sweeps: int
+) -> None:
+    # A slack no point meets keeps the descent from returning early, as the BLAS kernel of an
+    # AMD EPYC runner did, so the iterate settles and the skip runs.
+    monkeypatch.setattr(atmle, "_slack", lambda linear, penalty: -1.0)
+    monkeypatch.setattr(atmle, "_MAX_SWEEPS", sweeps)
+    gram, linear, penalty = _lasso_problem(seed)
+    for start in (np.zeros(len(linear)), np.linspace(-1.0, 1.0, len(linear))):
+        expected = _plain_coordinate_descent(gram, linear, penalty, start, sweeps)
+        got = atmle._coordinate_descent(gram, linear, penalty, start)
+        assert got.tobytes() == expected.tobytes()
+
+
+def test_a_settled_coordinate_descent_stops_sweeping(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Timing guard: without the cycle skip, a descent that never meets its slack ran all
+    # 100,000 sweeps, about a second per call and 9 to 13 minutes for one test on CI. Count the
+    # exact solves, one per ten sweeps, rather than time them.
+    monkeypatch.setattr(atmle, "_slack", lambda linear, penalty: -1.0)
+    solves = 0
+    lstsq = np.linalg.lstsq
+
+    def counted(*args: Any, **kwargs: Any) -> Any:
+        nonlocal solves
+        solves += 1
+        return lstsq(*args, **kwargs)
+
+    monkeypatch.setattr(np.linalg, "lstsq", counted)
+    gram, linear, penalty = _lasso_problem(0)
+    atmle._coordinate_descent(gram, linear, penalty, np.zeros(len(linear)))
+    assert atmle._MAX_SWEEPS == 100_000
+    assert solves < 1_000, solves
