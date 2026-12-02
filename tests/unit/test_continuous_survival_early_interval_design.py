@@ -22,6 +22,7 @@ from tests.studies import continuous_survival_early_interval_pilot as pilot
 from tests.studies import continuous_survival_early_interval_readings as readings
 from tests.studies import continuous_survival_functionals_law as functionals_law
 from tests.studies import continuous_survival_law as base
+from tests.studies.evidence import registry
 
 BOOT = 400
 
@@ -363,6 +364,9 @@ def test_the_shipped_flags_are_the_committed_verdicts() -> None:
 
     path = CANONICAL / study.SHIP_FILE
     if not path.exists():
+        # Pending only while the record is unregistered: registration commits the readings,
+        # so this cannot outlive the run.
+        assert study.STUDY.slug not in {record.slug for record in registry.registered()}
         pytest.skip("the primary readings are not committed yet")
     rule = pd.read_csv(path)
     assert readings.verdict(rule, "instrument_ok")

@@ -309,8 +309,8 @@ or not, is unchanged, and the test reads the same reference, so it inverts the i
 `summary()` shows a df column with a note. $\nu$ equals $2/r^2$, with $r$ the relative standard
 deviation above, whenever no term of the curve is exactly 0, so the widening $t_\nu / z$ is
 largest where few rows carry the curve, mostly the treated arm's rarer cause at the first
-quartile. It widens every interval a little (about 3% at $\nu = 40$), and at $\nu > 10^4$ the
-interval equals the normal one to six decimals.
+quartile. It widens every interval a little (about 3% at $\nu = 40$), and at $\nu > 10^4$ each
+endpoint moves by less than $2.5 \times 10^{-4}$ standard errors on the interval's scale.
 
 The rule is an empirical widening indexed by sparsity. It is not derived from the law of the
 studentized estimate, and no mechanism is claimed for it. Where the first-quartile interval falls

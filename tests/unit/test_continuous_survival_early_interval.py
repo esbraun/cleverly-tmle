@@ -19,6 +19,7 @@ from scipy.stats import norm
 from scipy.stats import t as student_t
 
 from cleverly.inference import Transform, interval_reference, make_estimate, satterthwaite_df
+from cleverly.inference.policy import PolicyCovariance, PolicyVariance
 from cleverly.survival import result as survival_result
 from tests.unit.test_continuous_longitudinal import _fit as longitudinal_fit
 from tests.unit.test_continuous_longitudinal import simulate_ct
@@ -31,6 +32,10 @@ ALPHA = 0.05
 def fits() -> tuple[Any, Any]:
     """A switched fit and an influence-curve fit of the same 300-unit sample."""
     return _fits(0, 300)
+
+
+#: The skew-widened t interval of the unflagged example below, computed at main 3950cfd5.
+SKEW_GOLDEN = (-1.3290216611140018, 2.4460769849238613)
 
 
 def _df(estimate: Any) -> float:
@@ -154,6 +159,35 @@ def test_a_clustered_estimate_keeps_its_cluster_reference() -> None:
     assert flagged.wald_test().pvalue == plain.wald_test().pvalue
 
 
+@pytest.mark.parametrize("policy_share", [0.25, 4.0], ids=["default_wins", "policy_wins"])
+def test_a_flagged_estimate_with_a_policy_variance_tests_its_own_interval(
+    policy_share: float,
+) -> None:
+    """The policy branch of the test reads the curve's df, so it inverts the interval whichever
+    of the two variances sets the half-width."""
+    curve = np.array([6.0, *([-1.0] * 5), 2.0, -2.0, 1.0, -1.0])
+    flagged = make_estimate(
+        "risk",
+        0.3,
+        curve,
+        n=curve.size,
+        scale="level",
+        bounds=(0.0, 1.0),
+        rule_widened=False,
+        curve_t_reference=True,
+    )
+    influence = float(flagged.std_error) ** 2
+    covariance = PolicyCovariance(("risk",), np.array([[policy_share * influence]]))
+    estimate = replace(
+        flagged,
+        policy=PolicyVariance(covariance, np.array([1.0]), influence, policy_share * influence),
+    )
+    assert estimate.effective_df == flagged.effective_df < 30.0
+    low, high = estimate.ci
+    for bound in (low, high):
+        assert estimate.wald_test(null=bound).pvalue == pytest.approx(ALPHA, abs=1e-9)
+
+
 def test_an_estimate_without_the_flag_keeps_the_normal_reference() -> None:
     curve = np.array([3.0, -1.0, -1.0, -1.0, 2.0, -2.0])
     mean = make_estimate(
@@ -170,6 +204,8 @@ def test_an_estimate_without_the_flag_keeps_the_normal_reference() -> None:
     )
     assert skew.interval_scale == "skew_t"
     assert not skew.curve_t_reference
+    # The skew-widened t is the same interval as before the change (golden at 3950cfd5).
+    assert skew.ci == pytest.approx(SKEW_GOLDEN, abs=1e-12)
 
 
 @pytest.mark.parametrize("which", [0, 1], ids=["switched", "influence_curve"])
