@@ -204,7 +204,16 @@ def test_a_renderer_that_swaps_two_rows_fails_the_reader(
 
 
 def test_the_row_swap_reaches_most_fixtures() -> None:
-    assert len(SWAPPABLE) >= len(CHECKS) // 2, SWAPPABLE
+    """A direct Riesz fit lists one model, its outcome model, so no row swap can reach it.
+
+    ``read_riesz_models`` reads the representer note's numbers instead, so the two Riesz
+    fixtures leave the count.
+    """
+    one_model = {"models_riesz_direct", "models_riesz_flagged"}
+    assert all(
+        len(table.rows) == 1 for name in one_model for table in _check(name).summary().tables
+    )
+    assert len(SWAPPABLE) >= len(set(CHECKS) - one_model) // 2, SWAPPABLE
 
 
 @pytest.mark.parametrize("name", sorted(set(CHECKS) - {"models_none"}))

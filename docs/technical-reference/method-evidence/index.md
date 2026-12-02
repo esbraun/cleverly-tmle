@@ -153,6 +153,16 @@ adaptive-tmle-trial
 ```
 
 ```{toctree}
+:caption: Riesz-representer TMLE
+:maxdepth: 1
+
+riesz-direct
+riesz-point
+riesz-regimen
+riesz-weak-overlap
+```
+
+```{toctree}
 :caption: Policies, incremental interventions and dose-response
 :maxdepth: 1
 

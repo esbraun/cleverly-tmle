@@ -218,6 +218,11 @@ CURRENT: dict[str, str] = {
     "cf4e6f22)",
     "case-control-known-prevalence-small": "run under the shipped intervals (X7 S2 declared run "
     "at 914d8b49)",
+    # R1: each row reads the ``riesz_tmle`` estimate's reported interval at its run.
+    "riesz-direct": "run under the shipped intervals (R1 declared run at 20e63ff9)",
+    "riesz-point": "run under the shipped intervals (R1 declared run at 1c9b0202)",
+    "riesz-regimen": "run under the shipped intervals (R1 declared run at a6f56b3a)",
+    "riesz-weak-overlap": "run under the shipped intervals (R1 declared run at 8a03c449)",
 }
 
 #: Why a study holds no verdict the shipped intervals move, for each study whose screen row

@@ -160,10 +160,13 @@ def unresolved_ids(text: str, headings: set[str]) -> list[str]:
 
 
 def p1_page_findings(text: str) -> list[str]:
-    """Each ``P1`` on a page that is not a provenance or family use."""
+    """Each ``P1`` on a page that is not a provenance or family use.
+
+    A hyphenated label such as the Riesz refusal ``R-P1`` is another item's name, not P1.
+    """
     flat = re.sub(r"\s+", " ", text)
     found = []
-    for match in re.finditer(r"\bP1\b", flat):
+    for match in re.finditer(r"(?<![\w-])P1\b", flat):
         window = flat[max(0, match.start() - 12) : match.end() + 12]
         if not P1_ALLOWED.search(window):
             found.append(flat[max(0, match.start() - 60) : match.end() + 40])
@@ -292,6 +295,7 @@ def test_the_page_check_sees_a_bare_p1(line: str) -> None:
         "Probe P1 (X83) measured the leak",
         "| P1 primary, two scenarios | 2,000 each |",
         "were fixed before the run in the P1\nplan's design.",
+        "a provided representer without `alpha_star` at every stage (R-P1)",
     ],
 )
 def test_the_page_check_passes_each_provenance_and_family_use(line: str) -> None:

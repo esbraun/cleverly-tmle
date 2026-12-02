@@ -320,12 +320,13 @@ def overlap(
     'Predicted probability of A = 1'
     >>> plt.close(fig)
     """
-    from ._core import refuse_blip_projection
-
-    refuse_blip_projection(result, "overlap")
+    from ..riesz.assessment import refuse_propensity
     from ..sensitivity.positivity import _refuse_unreportable
+    from ._core import refuse_blip_projection
     from ._overlap_time import over_time
 
+    refuse_blip_projection(result, "overlap")
+    refuse_propensity(result)
     drawn = over_time(
         result,
         treatment_label=treatment_label,

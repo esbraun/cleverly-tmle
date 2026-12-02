@@ -19,6 +19,8 @@ runtime behavior. Pass the configured object to `IdentifiedEffect.estimate()`.
    cleverly.GComputationMethod
    cleverly.IPWMethod
    cleverly.ParametricGFormulaMethod
+   cleverly.RieszTMLEMethod
+   cleverly.RieszTargeting
    cleverly.ModelSpec
    cleverly.CrossFitting
    cleverly.SplitPlan
@@ -27,6 +29,41 @@ runtime behavior. Pass the configured object to `IdentifiedEffect.estimate()`.
    cleverly.Runtime
    cleverly.MethodAvailability
    cleverly.MethodAvailabilities
+```
+
+## Riesz-representer TMLE
+
+`RieszTMLEMethod` (`method="riesz_tmle"`) targets each stage of a nested linear functional with a
+Riesz representer, the weight that turns a residual into the functional's correction. The
+representer is learned without a treatment model (`DirectRiesz`, the default), built from the
+fitted mechanisms (`AnalyticRepresenter`), or supplied (`ProvidedRepresenter`, whose fit is not
+built yet and refuses). A custom linear
+functional is a `NestedFunctional` of `FunctionalStage` objects, stored innermost first.
+`effect.available_methods()` says which questions the method fits and why it refuses the rest.
+
+A point fit returns a `RieszResult`, the point-treatment result with one `RieszStageFit` per
+member and stage: the representer at the observed and the intervention state, the regression
+before and after the fluctuation, and the solver's record. A fit over several time points returns
+the longitudinal result, and each regimen's fit there holds one `RieszStageFit` per node in
+`stages`, innermost first. Each stage's `components` holds its factors as `Component` records:
+on an analytic fit the treatment, observation and censoring factors, whose product is the
+representer, and on a direct fit the one learned factor.
+[Riesz-representer TMLE](../technical-reference/riesz-tmle.md) states the estimator.
+
+```{eval-rst}
+.. autosummary::
+   :nosignatures:
+
+   cleverly.riesz.AnalyticRepresenter
+   cleverly.riesz.DirectRiesz
+   cleverly.riesz.ProvidedRepresenter
+   cleverly.riesz.NestedFunctional
+   cleverly.riesz.FunctionalStage
+   cleverly.riesz.Evaluation
+   cleverly.riesz.StageRows
+   cleverly.riesz.RieszResult
+   cleverly.riesz.RieszStageFit
+   cleverly.riesz.Component
 ```
 
 ## Longitudinal estimator classes

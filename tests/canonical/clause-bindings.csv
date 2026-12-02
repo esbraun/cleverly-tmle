@@ -1644,6 +1644,32 @@ replicate-weight-tmle,replicate_variance,paired jkn with jk1 constants se ratio 
 replicate-weight-tmle,replicate_variance,paired linearized under misspecification se ratio above 1.2,pair_collapse
 replicate-weight-tmle,replicate_variance,paired p not recalibrated se ratio above 1.2,pair_collapse
 replicate-weight-tmle,replicate_variance,unweighted bias at least half an sd,pair_collapse
+riesz-direct,interval_calibration,control-variate ratio below the band,pair_collapse
+riesz-direct,interval_calibration,control-variate ratio in calibration band,coverage/0.96
+riesz-direct,interval_calibration,coverage in calibration band,none
+riesz-direct,ladder_bias,bias equivalent,bias
+riesz-direct,oracle_condition,oracle condition,extra|oracle|interval_calibration|dl_mar__D-sieve_ate_n4000__declared|scale
+riesz-direct,representer_level,representer level,extra|representer_error_a|root_n_and_efficiency|dl_na__D-sieve_ate_n4000|scale
+riesz-direct,root_n_and_efficiency,bias equivalent,bias
+riesz-direct,root_n_rate,slope in root-n band,none
+riesz-point,coverage_floor,coverage floor,se_low
+riesz-point,interval_calibration,control-variate ratio below the band,pair_collapse
+riesz-point,interval_calibration,control-variate ratio in calibration band,affine
+riesz-point,interval_calibration,coverage in calibration band,bias
+riesz-point,oracle_condition,oracle condition,extra|oracle|interval_calibration|A-both_ate_n2000__declared|scale
+riesz-point,paired_separation,control detected,pair_collapse
+riesz-point,paired_separation,raw bias below tau,pair_collapse
+riesz-point,union_bias,bias discriminated,pair_collapse
+riesz-point,union_bias,bias equivalent,bias
+riesz-regimen,interval_calibration,control-variate ratio below the band,pair_collapse
+riesz-regimen,interval_calibration,control-variate ratio in calibration band,affine
+riesz-regimen,interval_calibration,coverage in calibration band,bias
+riesz-regimen,oracle_condition,oracle condition,extra|oracle|interval_calibration|A-both_contrast_n2000__declared|scale
+riesz-regimen,regimen_bias,bias discriminated,pair_collapse
+riesz-regimen,regimen_bias,bias equivalent,bias
+riesz-weak-overlap,coverage_floor,coverage floor,se_low
+riesz-weak-overlap,diagnostic_response,firing rate,extra|tails_extreme|coverage_floor|analytic_moderate|shift
+riesz-weak-overlap,oracle_condition,oracle condition,extra|oracle|coverage_floor|analytic_moderate|scale
 score-assessment,bias,bias discriminated,pair_collapse
 score-assessment,bias,bias equivalent,bias
 score-assessment,interval_calibration,coverage in calibration band,shift/0.7

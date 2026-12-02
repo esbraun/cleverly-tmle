@@ -644,6 +644,15 @@ excellent, and the calibration-slope finding. The report keeps every other claim
 propensity, and [nuisance model
 quality](../technical-reference/validation-methods.md#nuisance-model-quality) states the rule.
 
+A `method="riesz_tmle"` fit weights each residual by its Riesz representer, the weight the fit
+stored. `nuisance.representer_frame()` gives one row per arm or plan and stage, with the
+largest weight, the share of the effective sample size the weights leave and whether the tail
+check flagged them. When the fit learned the representer directly, with no treatment model, the
+report has no treatment or censoring rows, and the checks that read a predicted chance of
+treatment, such as
+the overlap table, stop with an error that says so. [Riesz TMLE
+fits](../technical-reference/validation-methods.md#riesz-tmle-fits) lists each check.
+
 ### Repeated cross-fitting
 
 A fit with `repeats` above 1 runs cross-fitting several times on new folds and combines the

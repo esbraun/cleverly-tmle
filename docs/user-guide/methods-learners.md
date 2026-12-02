@@ -21,6 +21,7 @@ that cannot fit, so call it before fitting when method availability matters. The
 | `DRTMLEMethod` | `"drtmle"` | keep the interval valid when the outcome model or the treatment model, but not both, is wrong | [DR-TMLE](#dr-tmle) |
 | `AdaptiveIPTWMethod` | `"adaptive_iptw"` | weight by the treatment model alone, adapted to the outcome | [adaptive-propensity IPTW](#adaptive-propensity-iptw) |
 | `EPMethod` | `"ep"` | a conditional effect curve without choosing a basis | [efficient plug-in learner](#efficient-plug-in-learner) |
+| `RieszTMLEMethod` | `"riesz_tmle"` | learn the weights of the correction directly, without a treatment model | [weights learned without a treatment model](capabilities.md#weights-learned-without-a-treatment-model) |
 
 ```python
 from sklearn.linear_model import LinearRegression, LogisticRegression
@@ -260,6 +261,7 @@ workflow.
 | `GComputationMethod` | `"gcomp"` | sequential g-computation over time, a reference estimator | [report the sequential baselines](longitudinal-estimators.md#report-the-sequential-baselines) |
 | `IPWMethod` | `"ipw"` | sequential inverse probability weighting over time, a reference estimator | [report the sequential baselines](longitudinal-estimators.md#report-the-sequential-baselines) |
 | `ParametricGFormulaMethod` | `"parametric_gformula"` | the parametric g-formula over time | [simulate the parametric g-formula](longitudinal-estimators.md#simulate-the-parametric-g-formula) |
+| `RieszTMLEMethod` | `"riesz_tmle"` | the mean of a fixed or rule-based plan over time, and the contrast of two, with the correction's weights learned directly | [weights learned without a treatment model](capabilities.md#weights-learned-without-a-treatment-model) |
 
 The three reference estimators fit a longitudinal design or a time-to-event design on a grid of
 check times, and a point-treatment fit refuses them. Over time, `CollaborativeTMLEMethod` and
