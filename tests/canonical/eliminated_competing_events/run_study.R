@@ -39,6 +39,17 @@ plan_arm2 <- function(label, w, l2) {
 
 follower_rule <- function(label) {
   function(data) {
+    # The node-1 design is W, A1; the node-2 design is W, A1, L2, A2.  Any other treatment
+    # columns mean lmtp handed a design this rule was not written for: stop the run (a fatal
+    # error passes through the fit's stage) rather than check a partial follower set.
+    expected <- if ("L2" %in% names(data)) c("A1", "A2") else "A1"
+    present <- intersect(c("A1", "A2"), names(data))
+    if (!identical(present, expected)) {
+      study_fatal_error(sprintf(
+        "the follower rule expected treatment columns %s and got %s",
+        paste(expected, collapse = ", "), paste(present, collapse = ", ")
+      ))
+    }
     follows <- data$A1 == plan_arm1(label, data$W)
     if ("A2" %in% names(data)) follows <- follows & data$A2 == plan_arm2(label, data$W, data$L2)
     !is.na(follows) & follows

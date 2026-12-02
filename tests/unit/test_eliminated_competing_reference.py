@@ -123,14 +123,15 @@ def committed() -> pd.DataFrame:
 
 
 #: Replicates with a sparse node-2 cell whose relapse mean is exactly 0 or 1 (312 of the 2,800;
-#: these are the first five).  The subject bounds something near 0 or 1 in its influence curve,
+#: the first five, and 541, where the clip moves the estimate most, 2.7e-7).  The subject bounds something near 0 or 1 in its influence curve,
 #: so the unclipped mirror's standard error differs there by about 7e-10.
-EDGE_REPLICATES = (2, 5, 12, 43, 46)
+EDGE_REPLICATES = (2, 5, 12, 43, 46, 541)
 #: The standard-error tolerance of the mirror on an edge replicate.
 EDGE_SE_TOLERANCE = 1e-8
 
 
-@pytest.mark.parametrize("replicate", [0, 1, 2, 2799])
+#: 1538 has an unseen node-2 cell under ``always``: the default is the followers' mean.
+@pytest.mark.parametrize("replicate", [0, 1, 2, 1538, 2799])
 def test_reference_columns_reproduce_the_committed_subject(
     committed: pd.DataFrame, replicate: int
 ) -> None:
