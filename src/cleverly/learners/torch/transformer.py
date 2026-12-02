@@ -530,7 +530,8 @@ class TDTransformer(BaseEstimator):
     d_ff : int, default=64
         Hidden width of each block's MLP.
     alpha : float, default=1.0
-        Weight of the treatment loss.
+        Weight of the treatment loss.  The source's ``0.1`` raised the treatment head's error
+        (0.072 to 0.113 on roadmap X94's S-c law) without lowering the sequential means'.
     beta : float, default=1.0
         Weight of the censoring loss.
     td_lambda : float, default=0.0
@@ -558,7 +559,9 @@ class TDTransformer(BaseEstimator):
     max_epochs : int, default=300
         Epoch cap.
     patience : int, default=20
-        Epochs without a validation improvement before stopping.
+        Epochs without a validation improvement before stopping.  The canonical code trains a
+        fixed number of epochs; on roadmap X94's S-c law that overfit (treatment-head error
+        0.072 to 0.182), so early stopping stays.
     validation_fraction : float, default=0.2
         Share of the training units held for early stopping; ``0`` holds none.
     random_state : int, numpy Generator or None, default=None
@@ -681,6 +684,35 @@ class TDTransformer(BaseEstimator):
         self.train_fn = train_fn
         self.keep_optimizer_state = keep_optimizer_state
         self.predict_batch_size = predict_batch_size
+
+    @classmethod
+    def full_path_ensemble(cls, **params: Any) -> TDTransformer:
+        """The network with full-path targets and five seeded members per fold.
+
+        ``td_lambda=1.0`` trains each node's sequential-mean head on the observed path until the
+        unit leaves the regimen, and ``n_networks=5`` averages five networks' logits.  Pair it
+        with ``LTMLE(joint_initial="stack")``, which combines it with a recursion on held-out
+        risk.  The defaults of :class:`TDTransformer` are the canonical Deep LTMLE network.
+
+        Parameters
+        ----------
+        **params : object
+            Any other :class:`TDTransformer` keyword; ``td_lambda`` and ``n_networks`` may be
+            overridden too.
+
+        Returns
+        -------
+        TDTransformer
+            The unfitted network.
+
+        Examples
+        --------
+        >>> from cleverly.learners.torch import TDTransformer
+        >>> network = TDTransformer.full_path_ensemble(max_epochs=50)
+        >>> network.td_lambda, network.n_networks
+        (1.0, 5)
+        """
+        return cls(**{"td_lambda": 1.0, "n_networks": 5, **params})
 
     # ------------------------------------------------------------------ fitting
 

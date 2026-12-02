@@ -2882,6 +2882,36 @@ The excess is larger than the study rules accept as a conservative reading, so t
 property run was not made, no row covers the joint fit, and its rows read experimental. Its
 intervals are wider than needed on this law; no law shows how they behave elsewhere.
 
+**Opt-in improvements to the initial fit.** The wide interval and the bias both come from error
+in the initial $\hat Q_t$, so three opt-in settings aim at that error and leave the targeting and
+the influence curve unchanged. The defaults reproduce the canonical network.
+
+| setting | what changes | default |
+| --- | --- | --- |
+| `TDTransformer(td_lambda=λ)` | the sequential-mean target becomes the $\lambda$-return $Z^\lambda_t = Y_t + (1 - Y_t)B_{t+1}$, with $B_{t+1} = \lambda Z^\lambda_{t+1} + (1 - \lambda)\hat V_{t+1}$ on a unit that still follows the regimen and stays observed at $t + 1$ and $B_{t+1} = \hat V_{t+1}$ otherwise | `0.0`, the one-step target above |
+| `TDTransformer(n_networks=m)` | each fold trains $m$ networks from seeds spawned from `random_state` on one validation split, and every head is the mean of their logits | `1` |
+| `LTMLE(joint_initial="stack")` | node $t$'s initial is $\operatorname{expit}(w_t \operatorname{logit} N_t + (1 - w_t)\operatorname{logit} S_t)$, $N$ the network and $S$ the cross-fitted recursion of `outcome_learner` and `pseudo_learner`, both clipped to $[1 - \alpha, \alpha]$ | `"network"` |
+
+The $\lambda$-return's conditional mean given a follower's history at $t$ is the sequential mean
+whenever the later heads are exact, by iterated expectations alone, and $\lambda = 0$ is the
+one-step target (`tests/unit/test_torch_td_lambda.py` checks both on an exact finite law, with a
+mutation for each half of the switch).
+
+Under the stack, $w_t$ is the point of a 101-point grid on
+$[0, 1]$ with the smallest held-out weighted cross-entropy against the common target
+$\tilde Z_t = Y_t + (1 - Y_t)\tilde Q_{t+1}$, from the horizon backwards, ties going to the
+network. Both candidates are out of fold on every row, so the risk is a cross-validated one, and
+neither is refit to $\tilde Z_t$, which keeps each fold's initial a function of that fold's
+training rows. The selector is within a constant times $\log K / n$ of the better candidate's
+cross-validated risk at each node for a finite grid and a bounded loss (van der Vaart, Dudoit and
+van der Laan 2006; [references](../references.md#collaborative-tmle)); the end-to-end rate is not
+proved. A fold in which either
+candidate is its training constant keeps that constant, and its rows leave the weight's risk.
+The stack is refused on one fold, where both candidates would be scored in sample, and the
+support key adds `("joint_initial", "stack")`. These settings read experimental until the study
+of roadmap X94 registers ([`tests/unit/test_joint_stack.py`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/unit/test_joint_stack.py)
+holds the stack's checks).
+
 **Access to the network.** `TDTransformer` takes the architecture (`d_model`, `n_heads`,
 `n_layers`, `d_ff`), the loss weights (`alpha`, `beta`), the training settings (`lr`,
 `weight_decay`, `batch_size`, `max_epochs`, `patience`, `validation_fraction`, `random_state`,

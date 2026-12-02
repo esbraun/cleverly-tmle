@@ -222,3 +222,10 @@ def test_the_end_of_study_target_has_no_event_term() -> None:
 def test_td_lambda_outside_the_unit_interval_is_refused(value: float) -> None:
     with pytest.raises(ValueError, match="td_lambda must lie in"):
         TDTransformer(td_lambda=value)._check_settings()
+
+
+def test_the_full_path_ensemble_preset() -> None:
+    network = TDTransformer.full_path_ensemble(max_epochs=7)
+    assert type(network) is TDTransformer
+    assert (network.td_lambda, network.n_networks, network.max_epochs) == (1.0, 5, 7)
+    assert TDTransformer.full_path_ensemble(n_networks=2).n_networks == 2
