@@ -486,16 +486,16 @@ UNPERTURBED_CONTROLS = {
 
 
 def control_witness_rows() -> list[pd.DataFrame]:
-    """The rows that bind C1, C2 and C4: the differential's synthetic rows, then each control's
-    cell flagged on every data set.
+    """The rows that bind C1, C2 and C4: the differential's rows of the study (its committed
+    rows), then each control's cell flagged on every data set.
 
     ``clause-binding-reasons.csv`` names this function in each control's ``unperturbed input``
-    reason. On the synthetic rows each control's count sits near Q-ok's, so the control holds;
-    with every data set flagged its count detects, and the control alone fails its cell.
+    reason. On the committed rows each control fails the detection rule, so it holds; with every
+    data set flagged its count detects, and the control alone fails its cell.
     """
     from tests.canonical import property_differential as differential
 
-    base = differential.subject_rows("tests.studies.learner_assessment_dose_properties")
+    base = differential.subject_rows(study.STUDY.slug)
     frames = [base.copy()]
     for family, cell in UNPERTURBED_CONTROLS.values():
         flagged = base.copy()
