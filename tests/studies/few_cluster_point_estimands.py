@@ -539,6 +539,43 @@ def cell_name(fit: str, option: str, estimand: str, name: str, clusters: int, ar
     return f"{fit}-{option}-{estimand}__{name}__j{clusters}__{arm}"
 
 
+class _OnIntervalScale:
+    """An estimate read on its interval scale: ``psi`` is its ``inference_value``.
+
+    A ratio (``rr``, ``or`` and their three-arm and stratum forms) reports ``psi`` on the ratio
+    scale, but its standard error, influence curve and interval are on the log scale
+    (``interval_scale="log"``). The arms read the point on the scale of the standard error,
+    and the truth is transformed alike (:func:`on_interval_scale`); coverage is the same on
+    either scale, and bias and the SE ratio are read where the interval is built.
+    """
+
+    def __init__(self, estimate: Any) -> None:
+        self._estimate = estimate
+
+    def __getattr__(self, name: str) -> Any:
+        if name == "psi":
+            return float(self._estimate.inference_value)
+        return getattr(self._estimate, name)
+
+
+#: The interval scales the study reads, and their transform of a truth.
+INTERVAL_SCALES: Final[dict[str, Callable[[float], float]]] = {
+    "identity": lambda value: value,
+    "log": math.log,
+}
+
+
+def on_interval_scale(estimate: Any, truth: float) -> tuple[Any, float]:
+    """The estimate and its truth on the estimate's interval scale (see
+    :class:`_OnIntervalScale`). Refuses a scale the study does not declare."""
+    scale = str(getattr(estimate, "interval_scale", "identity") or "identity")
+    if scale not in INTERVAL_SCALES:
+        raise ValueError(f"interval scale {scale!r} is not declared by the study")
+    if scale == "identity":
+        return estimate, truth
+    return _OnIntervalScale(estimate), INTERVAL_SCALES[scale](truth)
+
+
 def _readings(estimate: Any, clusters: int, fit: str, kind: str | None) -> dict[str, Any]:
     arms = [arm for arm, _ in source.arms(fit, clusters)]
     se = float(estimate.plugin_std_error)
@@ -586,7 +623,8 @@ def fit_rows(
             names=names,
             family=PACKAGE_FAMILIES[family_of(fit)],
         )
-        readings = _readings(estimate, clusters, fit, declared_kind(option, estimand))
+        read, target = on_interval_scale(estimate, truth[estimand])
+        readings = _readings(read, clusters, fit, declared_kind(option, estimand))
         for arm, role in source.arms(fit, clusters):
             row = floor.arm_row(
                 readings[arm],
@@ -595,7 +633,7 @@ def fit_rows(
                 replicate=replicate,
                 n=len(frame),
                 requested=requested,
-                truth=truth[estimand],
+                truth=target,
                 clusters=clusters,
             )
             row.update(
