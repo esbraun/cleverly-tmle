@@ -45,6 +45,7 @@ diagnoses by its declared checks. ``linearized_jkn`` is an identity of ``lineari
 from __future__ import annotations
 
 import argparse
+import hashlib
 import math
 import warnings
 from collections.abc import Mapping, Sequence
@@ -122,7 +123,12 @@ ARM_TARGET: Final[float] = 0.90
 #: Where the committed pilot lives (the runner's ``--pilot`` directory).
 PILOT_DIR: Final[Path] = ROOT / "tests" / "canonical" / "replicate_weight_ltmle" / "pilot"
 #: Whether the pilot is read into this declaration: the declared run refuses until it is.
-PILOT_READ: Final[bool] = False
+#: Read 2026-12-02: the declared pilot read ``extend`` (the (L) centre 0.971, SE 0.011, pass
+#: 0.88) and its declared extension (8,000 (L) and 800 (R) draws) reads ``declare``: centres
+#: 0.984 (L), 0.994 (R) BRR and 0.985 (R) JKn, each predictive G0 pass at least 0.99; coverage
+#: 0.944 to 0.953; withheld (R) BRR 9 of 800 (allowance 17), (R) JKn none; controls 0.682,
+#: 1.241 and 1.403. The levers, the learner and R = 5,600 stay as declared.
+PILOT_READ: Final[bool] = True
 
 #: The withheld-refit share an (R) arm may show and stay a positive (S1's rule): at most
 #: :func:`withheld_allowance` of its draws.
@@ -808,6 +814,40 @@ def control_reading(rows: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(out)
 
 
+# ------------------------------------------------------------------------- the red reading
+
+#: The reading of a red row, declared before the declared run (guide/studies.md).
+RED_READING: Final[dict[str, str]] = {
+    "g0": (
+        "a red G0 row is a finite-sample red only when the 99% interval of its SE ratio contains "
+        "c4(31) = 0.992 or 1, the upper end of its exact coverage interval is at or above 0.95, "
+        "and the diagnosis finds no defect; it then goes to reporting with an owner row in the "
+        "roadmap's Red-cell owners table"
+    ),
+    "refit": (
+        "a red (R) arm with a green linearized_brr row, and no defect found, withdraws that "
+        "type's (R) support row and keeps the refit route experimental for it"
+    ),
+    "identity": (
+        "linearized_jkn equals linearized_brr by the linear identity on two PSUs per stratum, "
+        "so its verdict is linearized_brr's; a difference between them is a defect"
+    ),
+    "control": "a red control, or any other red row, is a defect suspect",
+    "frozen": (
+        "no margin, sample size, replicate count, law, lever, learner, seed or threshold moves "
+        "after a verdict is seen"
+    ),
+}
+
+
+def pilot_file_hashes() -> dict[str, str]:
+    """The SHA-256 of each committed pilot file, empty before the pilot (S1's record)."""
+    return {
+        path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in sorted(PILOT_DIR.glob("pilot-*"))
+    }
+
+
 # ----------------------------------------------------------------------------- the record
 
 STUDY = StudyRecord(
@@ -903,6 +943,8 @@ CONFIGURATION: Final[dict[str, Any]] = {
     "pilot_coverage_screen": PILOT_COVERAGE_SCREEN,
     "pilot_bias_screen": PILOT_BIAS_SCREEN,
     "pilot_read": PILOT_READ,
+    "pilot_files": pilot_file_hashes(),
+    "red_reading": dict(RED_READING),
     "primary_replicates": PRIMARY_REPLICATES,
     "budget_cpu_hours": BUDGET_CPU_HOURS,
     "reference": (

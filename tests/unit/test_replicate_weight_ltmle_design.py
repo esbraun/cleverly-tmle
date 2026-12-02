@@ -225,8 +225,10 @@ def test_seed_streams_are_disjoint() -> None:
     assert not bands & (set(seeds.values()) | primary)
 
 
-def test_a_declared_run_waits_for_the_pilot() -> None:
-    assert not study.PILOT_READ
+def test_a_declared_run_waits_for_the_pilot(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The pilot is read; without PILOT_READ both declared entry points refuse."""
+    assert study.PILOT_READ
+    monkeypatch.setattr(study, "PILOT_READ", False)
     with pytest.raises(RuntimeError, match="pilot"):
         properties.generate_property_rows(n_jobs=1)
     with pytest.raises(RuntimeError, match="PILOT_READ"):
