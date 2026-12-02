@@ -243,9 +243,9 @@ def _trial(c: int, J: int, M: int, G: int, *, factual: bool, restricted: bool) -
         # The direction beside the overflow bound's survival before each time, one cause's
         # increments and their reverse sums, and its quotients and factor at the runs of dropped
         # times (Walker.reach), at most one per walk-grid time.  On deep rows the reverse sums
-        # are freed and the recurrence holds its weighted increments, the gathered jumps being
-        # summed into its factor and its result at the runs, one walk-grid row each.
-        16 * J * cG + 56 * cG,
+        # are freed before the recurrence, whose weighted increments, factor and gathered jumps
+        # then take their place, so the deep path holds no more.
+        16 * J * cG + 48 * cG,
         # The direction beside the increment, the tilted candidate and its denominators, then
         # the candidate's curves and their score temporaries.
         16 * J * cG + max(32 * J * cG + 32 * cG, 32 * J * cG + 16 * cG + score),
@@ -308,10 +308,10 @@ def _variation(n: int, J: int, M: int, Q: int) -> tuple[int, int]:
         # The weight, the ratio and the survival beside one arm's moment: the clever
         # covariates (J, J Q, b, M) with the first moment, the scaled covariates and one
         # product (J Q, b, M each), and the arm's weights and their square roots.  Forming the
-        # covariates, one cause's conditional risks and their reverse sums (3 Q) hold less;
-        # on deep rows (conditional_risk) the quotient beside the recurrence's weighted
-        # increments, its factor and one gathered cause (4 Q) can exceed 3 J Q when J = 1.
-        48 * bM + F8 * bM * (J * J * Q + max(3 * J, 5) * Q + 2),
+        # covariates, one cause's conditional risks and their reverse sums (3 Q) hold less, and
+        # so does the deep rows' recurrence in conditional_risk, which runs after those sums
+        # are freed.
+        48 * bM + F8 * bM * (J * J * Q + 3 * J * Q + 2),
     )
     return kept, working
 

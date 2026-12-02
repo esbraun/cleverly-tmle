@@ -393,14 +393,20 @@ class WalkRun:
     replayed: int = 0
 
 
+#: The relative slack of a deep pair's floor on the log scale (:class:`DeepFloor`): far above
+#: the rounding of a zero step, and a factor of about ``exp(-1e-6 * 600)`` on a survival.
+DEEP_LOG_SLACK: Final = 1e-6
+
+
 @dataclass(frozen=True)
 class DeepFloor:
     r"""The walk's floor of the deep pairs (:func:`~cleverly.survival._targeting.deep_rows`).
 
     A deep pair's survival at the grid's end underflows, so it takes its own floor on the log
     scale: a trial is low for it when :math:`\sum_m \log\{1 - d\Lambda(u_m)\}` falls below
-    the initial fit's.  A pair deep at the arm its unit received also keeps the survival at the
-    unit's own observed time, the one the score divides by, at or above the lower of
+    the initial fit's by more than the relative :data:`DEEP_LOG_SLACK`.  A pair deep at the
+    arm its unit received also keeps the survival at the unit's own observed time, the one the
+    score divides by, at or above the lower of
     :data:`~cleverly.survival._targeting.WALK_SURVIVAL_FLOOR` and its initial value, so the
     walk never takes it where the engine would have refused the fit.
 
@@ -468,7 +474,9 @@ class DeepFloor:
         if arms.size:
             with np.errstate(divide="ignore", invalid="ignore"):
                 last = np.log1p(-jumps[arms, :, units, :].sum(axis=1)).sum(axis=-1)
-            low[arms, units] = last < self.log_last[arms, units]
+            # A near-one jump moves its log factor by about an ulp over 1e-8 when the tilt
+            # rounds its denominator, so a step of zero would read low: the slack absorbs it.
+            low[arms, units] = last < self.log_last[arms, units] * (1.0 + DEEP_LOG_SLACK)
         if self.own_time is not None and self.own_index is not None:
             rows = np.flatnonzero(np.isfinite(self.own_time))
             at = survival[arm[rows], rows, self.own_index[rows]]
