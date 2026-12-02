@@ -854,10 +854,13 @@ def test_h1_every_reader_of_a_vector_result_equals_its_scalar_reading(
         ours_values = dict(ours_checks[check].values)
         their_values = dict(their_checks[check].values)
         if check == "drift":
-            # Both routes thin units; the vector's cell model adds unit-thinned fits.
+            # Both routes thin units. On the density route the vector's cell model is one more
+            # unit-thinned fit beside each fit of the dose's factor, so the count doubles; the
+            # classifier route fits no cell model.
             fits = "unit_thinned_share_fits"
             ours_fits, their_fits = ours_values.pop(fits, 0), their_values.pop(fits, 0)
-            assert ours_fits >= their_fits > 0
+            assert their_fits > 0
+            assert ours_fits == (2 if ratio == "density" else 1) * their_fits
         assert set(ours_values) == set(their_values), check
         for key in ours_values:
             _same(ours_values[key], their_values[key], f"diagnostics.learners[{check}][{key}]")

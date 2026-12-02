@@ -58,6 +58,15 @@ PILOTS: Mapping[str, tuple[tuple[int, int], tuple[int, int]]] = {
     "G6": ((38, 80), (1, 40)),
     "G9": ((14, 20), (1, 20)),
 }
+#: The M3 confirmation on the declared pipelines (each with its declared hazard learner; the
+#: pilots above used a plain logistic hazard): upward rejections at the 0.7 rung, 120 refits,
+#: stream ``m3_confirmation``, rows in the plans repository at
+#: ``rows/X130/b-pilot/m3-confirm/rows.jsonl``. (failing count, total), (valid count, total).
+CONFIRMATION: Mapping[str, tuple[tuple[int, int], tuple[int, int]]] = {
+    "G5": ((11, 20), (0, 40)),
+    "G6": ((11, 20), (1, 40)),
+    "G9": ((16, 20), (1, 20)),
+}
 #: The pessimistic corners the plan quotes: each rate at its opposite 95% bound.
 CORNERS: Mapping[str, tuple[float, float]] = {"G5": (0.42, 0.14), "G6": (0.362, 0.132)}
 
@@ -203,6 +212,7 @@ def family_product(probabilities: Mapping[str, float]) -> float:
 
 
 __all__ = [
+    "CONFIRMATION",
     "CORNERS",
     "LEVEL_RANGE",
     "PILOTS",

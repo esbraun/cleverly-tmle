@@ -73,7 +73,9 @@ def role_of(family: str, cell: str) -> str:
     The row builders and :func:`declared_cells` both read it, so the two cannot disagree.
     """
     pipeline, name = cell.split("__", 1)
-    gated = {failing for _, failing in LADDER_PAIRS.values()}
+    # Both sides of a ladder pair are read by its rule, as Q-ok's coverage and Q-ratio-ok's
+    # balance are by G2 and G4.
+    gated = {pipeline for pair in LADDER_PAIRS.values() for pipeline in pair}
     if family == ORACLE_FAMILY:
         return "positive"
     if family == COVERAGE_FAMILY:

@@ -3701,8 +3701,9 @@ On a learned binned density the test is conservative. The bin edges are quantile
 sample's dose, so the share of rows below each edge is fixed by construction, and the marginal
 part of $S$ varies less than it does on i.i.d. uniforms. On a uniform dose that the default hazard
 learner represents, the cumulative PIT counts at $\alpha = k/10$ deviated from $1000\alpha$ with an
-SD of about 4.6, against 13.3 for i.i.d. uniforms, and the p-values of 30 data sets averaged 0.69.
-The level holds as an upper bound. The power against a density that is wrong along $x$ comes from
+SD of about 4.6, against 13.3 for i.i.d. uniforms, and the p-values of 30 data sets averaged 0.69:
+on this law and learner the test read conservatively. The logistic hazard's per-bin intercepts
+pin the marginal bin masses too. The power against a density that is wrong along $x$ comes from
 the covariate part of $S$, which the edges do not fix.
 
 On a clustered fit the test reads one row per cluster, drawn uniformly, so the null stays exact;

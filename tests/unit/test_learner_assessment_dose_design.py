@@ -231,6 +231,17 @@ def family() -> dict[str, float]:
     return rules.family_probabilities()
 
 
+def test_the_separation_rules_stay_gated_on_the_confirmation_alone() -> None:
+    """The M3 confirmation on the declared pipelines: G5 11/20 against 0/40, G6 11/20 against
+    1/40, G9 16/20 against 1/20, each gated by itself (rev B4)."""
+    for rule, (failing, valid) in rules.CONFIRMATION.items():
+        probability = rules.jeffreys_pass_probability(failing, valid)
+        assert probability >= rules.PASSPROB_GATE, (rule, probability)
+        assert probability >= 0.999, (rule, probability)
+    # Witness: a confirmation whose valid side rejected as often as its failing side fails.
+    assert rules.jeffreys_pass_probability((11, 20), (22, 40)) < rules.PASSPROB_GATE
+
+
 def test_the_separation_rules_stay_gated_on_the_declared_pilots(family: dict[str, float]) -> None:
     """Plan-B 5.3: G5 (33/60 against 2/50), G6 (38/80 against 1/40), G9 (14/20 against 1/20)."""
     for rule in ("G5", "G6", "G9"):
