@@ -13,7 +13,7 @@ Read the pages in this order.
 | [Implementation validation grid](validation-grid.md) | every validation study in one table, with the counts and the declared limits |
 | [How to read these studies](how-to-read.md) | the three questions, the verdict rules, the comparators declared and not yet run, and the terms every study below applies |
 | [The red-cell ledger](red-cells.md) | every red verdict the studies publish, and the roadmap ask that owns each one |
-| the study pages | one row per committed test, with what it checked and the verdict its own endpoints produced |
+| each study page, linked from its row of the [grid](validation-grid.md) | one row per committed test, with what it checked and the verdict its own endpoints produced |
 
 A validation study declares property cells or names a reference. A study that names a reference
 is comparator-backed, and its agreement block names the comparison kind of each row. These

@@ -200,6 +200,116 @@ def test_every_relative_link_resolves(path: Path) -> None:
     assert not broken, f"{path.relative_to(ROOT)}: " + "; ".join(broken)
 
 
+#: Table columns whose job is to send the reader somewhere.  A cell in one of them is a promise
+#: that a click lands on the explanation, so prose such as "this section", or a section named in
+#: quotes beside a link to its page, is a dead end however true it is.
+NAVIGATION_COLUMNS = frozenset({"where to read", "read more", "page", "guide", "read"})
+
+#: The pages a reader of the site or the repository front page clicks through.  ``CLAUDE.md``
+#: routes agents to files by path, which is what its reader needs, so it is not one of them.
+PUBLISHED = [
+    path for path in DOCUMENTS if path == ROOT / "README.md" or path.is_relative_to(ROOT / "docs")
+]
+
+#: A table row, and the header separator that marks the row above it as the header.
+TABLE_ROW = re.compile(r"^\|.*\|\s*$")
+TABLE_RULE = re.compile(r"^\|(\s*:?-{3,}:?\s*\|)+\s*$")
+
+#: A link to a page, then a section of it named in quotes: the section named instead of linked.
+QUOTED_SECTION = re.compile(r'\]\([^)]*\),? (?:and )?"')
+
+
+def cells(row: str) -> list[str]:
+    """The cells of one Markdown table row, an escaped ``\\|`` kept inside its cell."""
+    return [cell.strip() for cell in re.split(r"(?<!\\)\|", row.strip()[1:-1])]
+
+
+def navigation_cells(text: str) -> list[tuple[int, str, str]]:
+    """``(line, column header, cell)`` for each body cell of a navigation column."""
+    lines = text.splitlines()
+    found: list[tuple[int, str, str]] = []
+    fenced = False
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        if FENCE.match(line):
+            fenced = not fenced
+        header = (
+            not fenced
+            and TABLE_ROW.match(line)
+            and index + 1 < len(lines)
+            and TABLE_RULE.match(lines[index + 1])
+        )
+        if not header:
+            index += 1
+            continue
+        names = [name.lower() for name in cells(line)]
+        columns = [k for k, name in enumerate(names) if name in NAVIGATION_COLUMNS]
+        index += 2
+        while index < len(lines) and TABLE_ROW.match(lines[index]):
+            row = cells(lines[index])
+            found.extend((index + 1, names[k], row[k]) for k in columns if k < len(row))
+            index += 1
+    return found
+
+
+def dead_ends(text: str) -> list[str]:
+    """Each navigation cell that carries no link, links its own page's top, or quotes a section."""
+    out: list[str] = []
+    for line, column, cell in navigation_cells(text):
+        targets = LINK.findall(cell)
+        if not targets:
+            out.append(f"line {line}, {column!r}: {cell!r} links nowhere")
+        elif "" in targets or any(target == "#" for target in targets):
+            out.append(f"line {line}, {column!r}: {cell!r} links its own page with no section")
+        elif QUOTED_SECTION.search(cell):
+            out.append(f"line {line}, {column!r}: {cell!r} names a section in quotes; link it")
+    return out
+
+
+def test_the_navigation_cell_check_reports_dead_ends() -> None:
+    """The negative control: each kind of dead end is caught, and a linked cell passes."""
+    page = "\n".join(
+        [
+            "| method | where to read |",
+            "| --- | --- |",
+            "| `A` | this section |",
+            # Split at ``](`` so the source-link sweep does not read these as real links.
+            "| `B` | [estimands]" + '(estimands.md), "Known regimes" |',
+            "| `C` | [known regimes]" + "(estimands.md#known-regimes) |",
+            "",
+            "```text",
+            "| method | page |",
+            "| --- | --- |",
+            "| fenced | not a table |",
+            "```",
+        ]
+    )
+    reported = dead_ends(page)
+    assert len(reported) == 2, reported
+    assert "this section" in reported[0]
+    assert "quotes" in reported[1]
+
+
+def test_the_navigation_cell_check_finds_tables() -> None:
+    """A pattern that stopped matching would pass every page, so the sweep must find cells."""
+    found = sum(len(navigation_cells(readable(path))) for path in PUBLISHED)
+    assert found > 100, f"only {found} navigation cells matched; check TABLE_ROW and TABLE_RULE"
+
+
+@pytest.mark.parametrize("path", PUBLISHED, ids=lambda p: str(p.relative_to(ROOT)))
+def test_every_navigation_cell_links_its_target(path: Path) -> None:
+    """Every cell of a "where to read" style column links where it sends the reader.
+
+    :func:`test_every_relative_link_resolves` catches a link that points nowhere; this catches a
+    link that was never written.  The methods table of the user guide once answered six rows
+    with "this section", and the capability map named twenty sections in quotes beside a link to
+    their page, half of them on a page the section had since left.
+    """
+    found = dead_ends(readable(path))
+    assert not found, f"{path.relative_to(ROOT)}: " + "; ".join(found)
+
+
 @pytest.mark.parametrize("path", SOURCES, ids=lambda p: str(p.relative_to(ROOT)))
 def test_every_documentation_link_in_source_resolves(path: Path) -> None:
     """The same two halves, for links written inside docstrings and comments.

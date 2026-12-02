@@ -366,7 +366,7 @@ interval holds wherever DR-TMLE's does
 probabilities are known, as in a trial
 ([adaptive-propensity IPTW](../technical-reference/adaptive-iptw.md)).
 `effect.available_methods()` lists every method with the reason the others do not fit, and the
-[methods and learners guide](../user-guide/methods-learners.md#method-presets) shows how to choose
+[methods and learners guide](../user-guide/methods-learners.md#one-treatment-outcome-measured-once) shows how to choose
 one.
 
 ## Choose the next path

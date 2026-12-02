@@ -209,8 +209,8 @@ models ([fold and outcome-scale rules](technical-reference/cv-tmle.md#fold-and-o
 
 The methods summary also lists collaborative TMLE, which helps when one covariate almost decides
 who is treated. At its default settings it refuses clustered data like this page's, and its default
-search reports no interval. [Method
-presets](user-guide/methods-learners.md#method-presets) says when to switch.
+search reports no interval. [Collaborative
+TMLE](user-guide/methods-learners.md#collaborative-tmle) says when to switch.
 
 ## Check the fit and its sensitivity
 
