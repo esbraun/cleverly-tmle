@@ -1,0 +1,162 @@
+r"""The ``few_cluster_reference`` family of ``few-cluster-point-estimands`` (X54 (l), S-l1).
+
+A shard of the study takes whole draw keys (plan 5.7, rev 6.1), so it holds every draw of each
+of its cells and runs the registered summary here on complete rows:
+:func:`summarize_shard` stamps the lost fits, summarizes with the shared verdicts and the
+registered two-clause rule ``few_cluster_rule(shown_only=True, truth_varies=True)``, writes the
+failure accounting and applies it, as the regeneration driver does
+(``tests/canonical/regenerate.py``). Every bootstrap draws from ``stream_seed(STUDY, family,
+cell)``, a function of the cell alone, so a cell's row is the same whichever shard computes it.
+
+The spread reads errors against each draw's truth (``truth_varies``): the learned-rule value is
+a per-draw target, and at a fixed truth the two readings are equal (plan 5.7).
+"""
+
+from __future__ import annotations
+
+import functools
+from collections.abc import Sequence
+from typing import Final
+
+import pandas as pd
+
+from tests.studies import few_cluster_floor as floor
+from tests.studies import few_cluster_point_estimands as study
+from tests.studies.evidence import property_failures, property_verdicts
+from tests.studies.evidence.failures import FAILURE_COLUMNS
+from tests.studies.evidence.property_verdicts import (
+    FEW_CLUSTER_COLUMNS,
+    apply_shared_verdicts,
+    few_cluster_reference_verdicts,
+    finish,
+)
+
+STUDY = study.STUDY
+FAMILY: Final[str] = study.FAMILY
+#: The property cells' failure bound (plan 5.0).
+FAILURE_BOUND = floor.FAILURE_BOUND
+#: The registered rule, shown-only, with the spread of errors (plan 5.7).
+PROPERTY_RULES = (property_verdicts.few_cluster_rule(shown_only=True, truth_varies=True),)
+
+
+@functools.cache
+def _groups() -> tuple[tuple[str, ...], ...]:
+    return tuple(
+        tuple(name for name, _ in study.arm_cells(row))
+        for row in study.declared_cells().itertuples()
+    )
+
+
+class _Groups(dict):  # type: ignore[type-arg]
+    """``PROPERTY_GROUPS``, built on first use: about 22,000 estimate cells."""
+
+    def __missing__(self, key: str) -> tuple[tuple[str, ...], ...]:
+        if key != FAMILY:
+            raise KeyError(key)
+        self[key] = _groups()
+        return self[key]
+
+
+#: The arms of one estimate cell, which pair each control with its positive.
+PROPERTY_GROUPS: dict[str, tuple[tuple[str, ...], ...]] = _Groups()
+
+
+def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
+    """The shared summary, the registered few-cluster rule and the floor readings."""
+    summary, rates = apply_shared_verdicts(
+        rows,
+        STUDY,
+        extra_columns=(*FEW_CLUSTER_COLUMNS, *floor.READING_COLUMNS),
+        rate_labels=(),
+    )
+    few_cluster_reference_verdicts(
+        summary, rows, STUDY, PROPERTY_GROUPS[FAMILY], shown_only=True, truth_varies=True
+    )
+    floor.floor_readings(summary, rows, STUDY, truth_varies=True)
+    return finish(summary, rates)
+
+
+def cells_of_fit(fit: str, option: str, name: str, clusters: int) -> list[str]:
+    """Every arm cell of one fit, from the declared cells (review 6 m3)."""
+    table = study.declared_cells()
+    chosen = table.loc[
+        (table["fit"] == fit)
+        & (table["option"] == option)
+        & (table["law"] == name)
+        & (table["clusters"] == clusters)
+    ]
+    return [cell for row in chosen.itertuples() for cell, _ in study.arm_cells(row)]
+
+
+def records_of(lost: pd.DataFrame) -> pd.DataFrame | None:
+    """The property failure records of a shard's lost fits, one per fit and draw, each costing
+    every arm cell of the fit one replicate; ``None`` when nothing was lost."""
+    if lost.empty:
+        return None
+    out = []
+    for index, row in enumerate(
+        lost.sort_values(["fit", "option", "law", "clusters", "replicate"]).itertuples()
+    ):
+        cells = cells_of_fit(str(row.fit), str(row.option), str(row.law), int(row.clusters))
+        error = str(row.error)
+        out.append(
+            {
+                "implementation": "cleverly",
+                "group_id": index,
+                "scenarios": ";".join(f"{FAMILY}/{cell}" for cell in cells),
+                "replicates": int(row.replicate),
+                "attempt": 1,
+                "class": error.split(":", 1)[0],
+                "stage": "property",
+                "call": f"{row.fit}/{row.option}",
+                "message": error,
+                "seed": study.draw_seed(
+                    str(row.law), str(row.option), int(row.clusters), int(row.replicate), "property"
+                ),
+            }
+        )
+    return pd.DataFrame(out, columns=list(FAILURE_COLUMNS))
+
+
+def summarize_shard(
+    rows: pd.DataFrame, lost: pd.DataFrame
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame | None]:
+    """The summary, failure accounting and records of one shard's complete rows.
+
+    The rows are sorted by ``(property, cell, replicate)`` first, so a key run whole and in
+    parts gives the same summary (re-review m3).
+    """
+    import sys
+
+    rows = rows.sort_values(["property", "cell", "replicate"], ignore_index=True)
+    records = records_of(lost)
+    stamped = property_failures.stamp(rows, records)
+    exhausted = property_failures.exhausted(stamped, records)
+    kept, kept_records, aside, aside_accounting = property_failures.set_aside(
+        stamped, records, {family for family, _ in exhausted}, bound=float(FAILURE_BOUND)
+    )
+    property_failures.reconcile(kept, kept_records)
+    summary = summarize_properties(kept)
+    accounting = property_failures.property_accounting(
+        kept, kept_records, summary, record=STUDY, module=sys.modules[__name__]
+    )
+    if not aside.empty:
+        summary = pd.concat([summary, aside], ignore_index=True)
+        accounting = pd.concat([accounting, aside_accounting], ignore_index=True)
+    summary = property_failures.correct_properties(
+        summary, accounting, module=sys.modules[__name__]
+    )
+    return summary, accounting, records
+
+
+__all__: Sequence[str] = (
+    "FAILURE_BOUND",
+    "FAMILY",
+    "PROPERTY_GROUPS",
+    "PROPERTY_RULES",
+    "STUDY",
+    "cells_of_fit",
+    "records_of",
+    "summarize_properties",
+    "summarize_shard",
+)

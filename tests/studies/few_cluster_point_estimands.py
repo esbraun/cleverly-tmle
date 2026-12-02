@@ -62,6 +62,7 @@ from tests.studies import few_cluster_floor as floor
 from tests.studies import few_cluster_floor_tmle as source
 from tests.studies import few_cluster_learned_rule as learned
 from tests.studies import few_cluster_point_laws as laws
+from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
 
 #: The configurations and their floor families (``few_cluster_floor_tmle.FITS`` names).
 CONFIGURATIONS: Final[dict[str, str]] = {
@@ -752,6 +753,83 @@ def key_rows(key: tuple[str, str, int], *, stream: str, replicates: int) -> pd.D
     return out
 
 
+#: The per-arm columns of an audit row (plan 5.7: one row per estimate and draw).
+AUDIT_ARM_FIELDS: Final[tuple[str, ...]] = (
+    "std_error",
+    "reference_df",
+    "withheld",
+    "trigger",
+    "covered",
+    "rejected",
+    "half_width",
+)
+#: The per-estimate columns of an audit row.
+AUDIT_FIELDS: Final[tuple[str, ...]] = (
+    "n",
+    "truth",
+    "estimate",
+    "kind",
+    "package_kind",
+    "follow_share",
+    "fallbacks",
+)
+#: The kinds whose per-draw pilot rows test 13 reads (review 6 M3 (b)).
+PILOT_DRAW_KINDS: Final[frozenset[str]] = frozenset(
+    {
+        "regime_mean",
+        "regime_contrast",
+        *LEARNED_KINDS,
+    }
+)
+
+
+def _split(rows: pd.DataFrame) -> pd.DataFrame:
+    stems = rows["cell"].str.rsplit("__", n=1)
+    return rows.assign(estimate_cell=stems.str[0], arm=stems.str[1])
+
+
+def audit_rows(rows: pd.DataFrame, *, below: int) -> pd.DataFrame:
+    """One row per estimate cell and draw of replicates ``< below``, each arm's fields
+    suffixed ``__<arm>``; the arm rows are rebuilt from them (plan 5.7, re-review m6)."""
+    frame = _split(rows.loc[rows["replicate"] < below])
+    keys = ["estimate_cell", "replicate"]
+    base = frame.loc[frame["arm"] == floor.REFERENCE_ARM, [*keys, *AUDIT_FIELDS]]
+    wide = frame.pivot_table(
+        index=keys, columns="arm", values=list(AUDIT_ARM_FIELDS), aggfunc="first", dropna=False
+    )
+    wide.columns = [f"{field}__{arm}" for field, arm in wide.columns]
+    return base.merge(wide.reset_index(), on=keys, how="left").sort_values(keys, ignore_index=True)
+
+
+def pilot_draws(rows: pd.DataFrame) -> pd.DataFrame:
+    """The compact per-draw pilot file of the regime and learned-rule cells (review 6 M3)."""
+    frame = _split(rows.loc[rows["kind"].isin(PILOT_DRAW_KINDS)])
+    frame = frame.loc[frame["arm"] == floor.REFERENCE_ARM]
+    return frame[
+        [
+            "estimate_cell",
+            "replicate",
+            "kind",
+            "package_kind",
+            "follow_share",
+            "withheld",
+            "trigger",
+        ]
+    ].assign(zero_se=frame["trigger"] == ZERO_SE)
+
+
+def key_moments(rows: pd.DataFrame, *, audit: int) -> pd.DataFrame:
+    """The cell moments of one key's rows (plan 5.7), each fit with its own arms."""
+    from tests.studies import few_cluster_moments as moments
+
+    frames = []
+    fit_of = rows["cell"].str.split("-", n=1).str[0]
+    for fit, group in rows.groupby(fit_of, sort=True):
+        arms = [arm for arm, _ in source.arms(str(fit), 0)]
+        frames.append(moments.from_rows(group, arms=arms, audit=audit))
+    return pd.concat(frames, ignore_index=True)
+
+
 def run_shard(
     *,
     stream: str,
@@ -759,28 +837,158 @@ def run_shard(
     shard: int,
     shards: int,
     output: Any,
+    scratch: Any,
     costs: dict[tuple[str, str, int], float] | None = None,
 ) -> list[str]:
-    """Fit every key of one shard, writing each finished key's rows to
-    ``output/keys/<label>.parquet`` (atomically) and its lost fits beside it; a key already on
-    disk is skipped, so a stopped shard resumes. Returns the shard's key labels."""
+    """Fit and summarize every key of one shard (plan 5.7, rev 6.1).
+
+    Per key: fit every draw (the per-draw arm rows go to ``scratch``, outside ``output``, as the
+    resumable checkpoint of a key), then run the registered summary on the key's complete rows
+    and write to ``output/<label>/``: ``properties.csv``, ``property-failure-accounting.csv``,
+    ``property-failures.csv`` (when a fit was lost), ``property-moments.parquet``,
+    ``property-audit-rows.parquet`` and, on the pilot stream, ``pilot-draws.parquet``. A key
+    whose ``output/<label>/done`` exists is skipped, so a stopped shard resumes. The scratch
+    rows of a finished key are deleted. Returns the shard's key labels.
+    """
     from pathlib import Path
 
-    root = Path(output) / "keys"
-    root.mkdir(parents=True, exist_ok=True)
+    from tests.studies import few_cluster_point_estimands_properties as properties
+    from tests.studies.evidence.manifest import write_csv
+
+    out_root, scratch_root = Path(output), Path(scratch)
+    scratch_root.mkdir(parents=True, exist_ok=True)
     chosen = pack(costs or probe_costs(), shards)[shard]
+    audit = min(AUDIT_REPLICATES, replicates)
     for key in chosen:
-        path = root / f"{key_label(key)}.parquet"
-        if path.exists():
+        label = key_label(key)
+        here = out_root / label
+        if (here / "done").exists():
             continue
-        rows = key_rows(key, stream=stream, replicates=replicates)
-        temporary = path.with_suffix(".partial")
-        rows.to_parquet(temporary, index=False)
+        rows_path = scratch_root / f"{label}.parquet"
+        lost_path = scratch_root / f"{label}.lost.csv"
+        if rows_path.exists() and lost_path.exists():
+            rows = pd.read_parquet(rows_path)
+            lost = pd.read_csv(lost_path)
+        else:
+            rows = key_rows(key, stream=stream, replicates=replicates)
+            lost = pd.DataFrame(rows.attrs["lost"], columns=list(LOST_COLUMNS))
+            rows.to_parquet(rows_path.with_suffix(".partial"), index=False)
+            lost.to_csv(lost_path, index=False)
+            rows_path.with_suffix(".partial").replace(rows_path)
+        summary, accounting, records = properties.summarize_shard(rows, lost)
+        here.mkdir(parents=True, exist_ok=True)
+        write_csv(summary, here / "properties.csv")
+        write_csv(accounting, here / "property-failure-accounting.csv")
+        if records is not None:
+            write_csv(records, here / "property-failures.csv")
+        key_moments(rows, audit=audit).to_parquet(here / "property-moments.parquet", index=False)
+        audit_rows(rows, below=audit).to_parquet(here / "property-audit-rows.parquet", index=False)
+        if stream == "pilot":
+            pilot_draws(rows).to_parquet(here / "pilot-draws.parquet", index=False)
+        fits = rows.assign(fit=rows["cell"].str.split("-", n=1).str[0])
+        cpu = float(fits.drop_duplicates(["fit", "replicate"])["cpu_seconds"].sum())
         pd.DataFrame(
-            rows.attrs["lost"], columns=["fit", "option", "law", "clusters", "replicate", "error"]
-        ).to_csv(root / f"{key_label(key)}.lost.csv", index=False)
-        temporary.replace(path)
+            [
+                {
+                    "law": key[0],
+                    "option": key[1],
+                    "clusters": key[2],
+                    "replicates": replicates,
+                    "lost": len(lost),
+                    "cpu_seconds": cpu,
+                }
+            ]
+        ).to_csv(here / "key.csv", index=False)
+        (here / "done").write_text("done\n")
+        rows_path.unlink(missing_ok=True)
+        lost_path.unlink(missing_ok=True)
     return [key_label(k) for k in chosen]
+
+
+#: The columns of a key's lost-fit table.
+LOST_COLUMNS: Final[tuple[str, ...]] = ("fit", "option", "law", "clusters", "replicate", "error")
+
+
+# --------------------------------------------------------------------------------- the record
+
+#: The resampling seed of the study's bootstrap streams (declared before any run).
+RESAMPLING_SEED: Final[int] = 20261131
+FAMILY: Final[str] = floor.FAMILY
+#: The owner of the study's reds below a kind's floor (plan 5.5).
+RED_OWNER: Final[str] = "X54-estimand-floor"
+#: The property run's draws per cell (plan 5.0).
+PROPERTY_REPLICATES: Final[int] = 8_000
+#: The audit block: replicates below this keep their per-draw rows (plan 5.7).
+AUDIT_REPLICATES: Final[int] = 100
+#: The primary (plan 5.1): the first of stacked estimated ATT on ``unequal_share`` at 10, 20
+#: and 39 clusters whose pilot predictive G1 pass probability at 3,000 reaches 0.90. Declared
+#: here at its first candidate; the pilot's design test confirms or moves it before the
+#: declaration.
+PRIMARY_REPLICATES: Final[int] = 3_000
+PRIMARY_FIT: Final[str] = "tmle_stacked_estimated"
+PRIMARY_LAW: Final[str] = "unequal_share"
+PRIMARY_ESTIMAND: Final[str] = "att"
+PRIMARY_CANDIDATES: Final[tuple[int, ...]] = (10, 20, 39)
+PRIMARY_CLUSTERS: Final[int] = PRIMARY_CANDIDATES[0]
+SCENARIO: Final[str] = f"point_estimands_{PRIMARY_LAW}_j{PRIMARY_CLUSTERS}"
+
+
+def arm_cells(row: Any) -> list[tuple[str, str]]:
+    """``(cell name, role)`` of every arm of one declared estimate cell."""
+    fit, option, name, clusters, estimand = (
+        str(row.fit),
+        str(row.option),
+        str(row.law),
+        int(row.clusters),
+        str(row.estimand),
+    )
+    return [
+        (cell_name(fit, option, estimand, name, clusters, arm), role)
+        for arm, role in source.arms(fit, clusters)
+    ]
+
+
+@functools.cache
+def published_cells() -> tuple[str, ...]:
+    """Every published arm cell of the declared estimate cells."""
+    return tuple(name for row in declared_cells().itertuples() for name, _ in arm_cells(row))
+
+
+STUDY = StudyRecord(
+    name="the clustered interval floors of the other point estimates",
+    slug="few-cluster-point-estimands",
+    artifacts=ROOT / "tests" / "canonical" / "few_cluster_point_estimands",
+    document="docs/technical-reference/method-evidence/few-cluster-point-estimands.md",
+    anchor="the-clustered-interval-floors-of-the-other-point-estimates",
+    scenarios={SCENARIO: (PRIMARY_ESTIMAND,)},
+    replicates=PRIMARY_REPLICATES,
+    n=10 * PRIMARY_CLUSTERS,
+    seed=SEED,
+    resampling_seed=RESAMPLING_SEED,
+    margins=Margins(),
+    implementation="cleverly",
+    reference=None,
+    failure_bound={"cleverly": floor.PRIMARY_FAILURE_BOUND},
+    truth_varies_by_replicate=True,
+    modules=(
+        "tests/studies/few_cluster_point_estimands.py",
+        "tests/studies/few_cluster_point_estimands_properties.py",
+        "tests/studies/few_cluster_point_laws.py",
+        "tests/studies/few_cluster_learned_rule.py",
+        "tests/studies/few_cluster_moments.py",
+        "tests/studies/few_cluster_floor_tmle.py",
+        "tests/studies/few_cluster_floor.py",
+        "tests/studies/evidence/inference.py",
+        "tests/studies/evidence/properties.py",
+        "tests/studies/evidence/property_failures.py",
+        "tests/studies/evidence/property_verdicts.py",
+        "tests/studies/evidence/seeds.py",
+    ),
+    runner_module="tests.studies.few_cluster_point_estimands",
+    properties_module="tests.studies.few_cluster_point_estimands_properties",
+    property_cells={FAMILY: published_cells()},
+    publication_policy="reporting",
+)
 
 
 def main() -> None:
@@ -795,6 +1003,7 @@ def main() -> None:
     parser.add_argument("--shard", type=int, default=0)
     parser.add_argument("--shards", type=int, default=1)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--scratch", type=Path, required=True)
     args = parser.parse_args()
     run_shard(
         stream=args.stream,
@@ -802,6 +1011,7 @@ def main() -> None:
         shard=args.shard,
         shards=args.shards,
         output=args.output,
+        scratch=args.scratch,
     )
 
 

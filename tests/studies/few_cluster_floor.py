@@ -495,17 +495,25 @@ def parse(cell: str) -> tuple[str, str, int, str]:
     return fit, law, int(count.removeprefix("j")), arm
 
 
-def floor_readings(summary: pd.DataFrame, rows: pd.DataFrame, record: Any) -> None:
+def floor_readings(
+    summary: pd.DataFrame, rows: pd.DataFrame, record: Any, *, truth_varies: bool = False
+) -> None:
     """Fill :data:`READING_COLUMNS` on every row of ``few_cluster_reference`` and of
-    ``few_cluster_candidate`` (whose (C) rows carry the package-GLM split, m6)."""
+    ``few_cluster_candidate`` (whose (C) rows carry the package-GLM split, m6).
+    ``truth_varies`` reads ``shown_se_ratio``'s spread off the errors (X54 plan 5.7)."""
     level = record.margins.confidence_level
     summary["withheld_by_trigger"] = summary["withheld_by_trigger"].astype(object)
     for family in (FAMILY, CANDIDATE_FAMILY):
-        _family_readings(summary, rows, family, record, level)
+        _family_readings(summary, rows, family, record, level, truth_varies)
 
 
 def _family_readings(
-    summary: pd.DataFrame, rows: pd.DataFrame, family_name: str, record: Any, level: float
+    summary: pd.DataFrame,
+    rows: pd.DataFrame,
+    family_name: str,
+    record: Any,
+    level: float,
+    truth_varies: bool = False,
 ) -> None:
     for index in summary.index[summary["property"] == family_name]:
         name = str(summary.loc[index, "cell"])
@@ -540,7 +548,10 @@ def _family_readings(
             all_draw_ci_upper=every.high,
         )
         if trials >= 2:
-            spread = float(np.std(shown["estimate"].to_numpy(dtype=float), ddof=1))
+            values_of = shown["estimate"].to_numpy(dtype=float)
+            if truth_varies:
+                values_of = values_of - shown["truth"].to_numpy(dtype=float)
+            spread = float(np.std(values_of, ddof=1))
             if spread > 0:
                 values["shown_se_ratio"] = float(shown["std_error"].mean() / spread)
         if "package_glm_raised" in group:
