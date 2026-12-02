@@ -88,7 +88,6 @@ from .inference.multiplier import (
     median_bands,
     simultaneous_bands,
 )
-from .inference.replicate import INTERIM_LONGITUDINAL_REFUSAL
 from .interventions import Incremental, IPSISet, Policy, PolicySet, RegimeSet, Stochastic
 from .interventions.base import (
     InterventionKind,
@@ -1758,8 +1757,10 @@ class LongitudinalTreatment:
         reads the baseline covariates and the last ``k + 1`` nodes only.  The estimand does
         not change.  ``None`` uses the full history.
     replicates : ReplicateDesign or None
-        The survey's replicate weight columns.  Refused until the sequential estimators
-        read them (roadmap X2); :class:`PointTreatment` takes them now.
+        The survey's replicate weight columns, one value per unit
+        (:mod:`cleverly.data.replicates`).  Their PSU groups become the clusters, and
+        ``LTMLE``, ``SDR`` and ``IPSI`` report the replicate variance of every estimate
+        (:mod:`cleverly.inference.replicate`).
 
     See Also
     --------
@@ -1812,8 +1813,6 @@ class LongitudinalTreatment:
 
     def __post_init__(self) -> None:
         _check_node_law(self)
-        if self.replicates is not None:
-            raise CapabilityError.from_refusal(INTERIM_LONGITUDINAL_REFUSAL)
         object.__setattr__(self, "eliminate", tuple(str(cause) for cause in self.eliminate))
         check_markov_order(self.markov_order)
         continuous = self.continuous_treatment
@@ -1905,6 +1904,7 @@ class LongitudinalTreatment:
             mechanism_law=self.mechanism_law,
             dose_atoms=None if self.dose_atoms is None else dict(self.dose_atoms),
             eliminate=self.eliminate,
+            replicates=self.replicates,
         )
         if self.markov_order is None:
             return prepared
@@ -1968,6 +1968,7 @@ class LongitudinalTreatment:
             ("weights", self.weights, data.weights_name),
             ("weights_type", self.weights_type, data.weight_spec.kind),
             ("weights_estimated", self.weights_estimated, data.weight_spec.estimated),
+            ("replicates", _replicate_facts(self.replicates), _replicate_facts(data.replicates)),
             ("outcome event nodes", events, tuple(data.event_names)),
             ("repeated outcome nodes", repeated, tuple(data.repeated_names)),
             ("outcome causes", causes, tuple(data.cause_labels)),
@@ -2098,9 +2099,10 @@ class TimeToEvent:
         :meth:`cleverly.longitudinal.LTMLE.fit` states the condition its interval then
         needs.  It needs ``treatment_probabilities`` or ``censoring_probabilities``.
     replicates : ReplicateDesign or None
-        The survey's replicate weight columns.  Refused until the binned survival
-        estimators read them (roadmap X2), and refused under ``grid="continuous"``
-        (roadmap X6); :class:`PointTreatment` takes them now.
+        The survey's replicate weight columns, one value per unit
+        (:mod:`cleverly.data.replicates`).  The binned survival estimators report the
+        replicate variance of every estimate.  Refused under ``grid="continuous"``
+        (roadmap X6).
 
     Attributes
     ----------
@@ -2215,8 +2217,6 @@ class TimeToEvent:
                     ),
                     roadmap="X6",
                 )
-        elif self.replicates is not None:
-            raise CapabilityError.from_refusal(INTERIM_LONGITUDINAL_REFUSAL)
         elif self.grid is not None:
             object.__setattr__(self, "grid", tuple(float(g) for g in self.grid))
         if self.causes is not None:
@@ -2285,6 +2285,7 @@ class TimeToEvent:
                 None if self.treatment_probabilities is None else dict(self.treatment_probabilities)
             ),
             eliminate=self.eliminate,
+            replicates=self.replicates,
             censoring_probabilities=self.censoring_probabilities,
             mechanism_law=self.mechanism_law,
         )
@@ -2306,6 +2307,7 @@ class TimeToEvent:
             ("weights", self.weights, data.weights_name),
             ("weights_type", self.weights_type, data.weight_spec.kind),
             ("weights_estimated", self.weights_estimated, data.weight_spec.estimated),
+            ("replicates", _replicate_facts(self.replicates), _replicate_facts(data.replicates)),
             ("continuous_treatment", self.continuous_treatment, data.is_continuous_node(1)),
             ("treatment_support", self.treatment_support, data.node_support(1)),
             ("dose_atoms", tuple(sorted(self.dose_atoms)), data.node_atoms(1)),
@@ -2415,8 +2417,10 @@ class LongPanel:
         are treated as censoring, and the fit models them beside the censoring.  Needs the
         mapping form of ``event=``.
     replicates : ReplicateDesign or None
-        The survey's replicate weight columns.  Refused until the sequential estimators
-        read them (roadmap X2); :class:`PointTreatment` takes them now.
+        The survey's replicate weight columns, one value per unit
+        (:mod:`cleverly.data.replicates`).  Their PSU groups become the clusters, and
+        ``LTMLE``, ``SDR`` and ``IPSI`` report the replicate variance of every estimate
+        (:mod:`cleverly.inference.replicate`).
 
     See Also
     --------
@@ -2465,8 +2469,6 @@ class LongPanel:
 
     def __post_init__(self) -> None:
         _check_node_law(self)
-        if self.replicates is not None:
-            raise CapabilityError.from_refusal(INTERIM_LONGITUDINAL_REFUSAL)
         object.__setattr__(self, "dose_atoms", tuple(float(atom) for atom in self.dose_atoms))
         object.__setattr__(self, "eliminate", tuple(str(cause) for cause in self.eliminate))
         if (self.outcome is None) == (self.event is None):
@@ -2538,6 +2540,7 @@ class LongPanel:
             censoring_probabilities=self.censoring_probabilities,
             mechanism_law=self.mechanism_law,
             eliminate=self.eliminate,
+            replicates=self.replicates,
         )
         return _declare_every_node(built, self.treatment_support, self.dose_atoms)
 
@@ -2583,6 +2586,7 @@ class LongPanel:
             ("mechanism_law", self.mechanism_law, _held_law(data)),
             ("weights_type", self.weights_type, data.weight_spec.kind),
             ("weights_estimated", self.weights_estimated, data.weight_spec.estimated),
+            ("replicates", _replicate_facts(self.replicates), _replicate_facts(data.replicates)),
             ("continuous_treatment", self.continuous_treatment, data.is_continuous_node(1)),
             ("treatment_support", self.treatment_support, data.node_support(1)),
             ("dose_atoms", tuple(sorted(self.dose_atoms)), data.node_atoms(1)),
@@ -9198,3 +9202,8 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
                 "structured parameter keys disagree with the longitudinal estimator output"
             )
         return keys
+
+
+def _replicate_facts(design: Any) -> tuple[tuple[str, ...], str] | None:
+    """The columns and type of a declared or resolved replicate design, or ``None``."""
+    return None if design is None else (tuple(design.columns), str(design.type))

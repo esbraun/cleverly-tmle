@@ -41,7 +41,6 @@ from .inference.multiplier import (
 )
 from .inference.replicate import (
     BOOTSTRAP_REFUSAL,
-    INTERIM_LONGITUDINAL_REFUSAL,
     POLICY_WEIGHTED_REFUSAL,
     REPLICATE_VARIANCES,
     ReplicateRoute,
@@ -1529,6 +1528,7 @@ def _refuse_baseline_inference(method: TMLEMethod) -> None:
 def _refuse_ipsi_variance(method: TMLEMethod) -> None:
     """Refuse the variances IPSI has no derivation for."""
     _refuse_jackknife(method, jackknife_learner_refusal(IPSI_JACKKNIFE_CONSTRUCTION))
+    _refuse_replicate_refit(method, jackknife_learner_refusal(IPSI_JACKKNIFE_CONSTRUCTION, "refit"))
     if method.inference.variance == "policy_weighted":
         raise MethodConfigurationError.from_refusal(IPSI_POLICY_VARIANCE_REFUSAL)
 
@@ -1773,9 +1773,6 @@ class TMLEMethod:
                     "longitudinal TMLE cannot apply point-treatment option(s): "
                     f"{refused}. Remove them or use a PointTreatment design."
                 )
-            if inference.replicate_variance != "linearized":
-                # The longitudinal engines read replicate designs in PR 2 of X2.
-                raise MethodConfigurationError.from_refusal(INTERIM_LONGITUDINAL_REFUSAL)
             if not cross.enabled:
                 common["n_folds"] = 1
             common.update(
@@ -1800,6 +1797,7 @@ class TMLEMethod:
                     "node_bounds": targeting.node_bounds,
                     "bootstrap_interval": inference.bootstrap_interval,
                     "cluster_variance": inference.cluster_variance,
+                    "replicate_variance": inference.replicate_variance,
                     "max_memory_bytes": runtime.max_memory_bytes,
                 }
             )
@@ -3180,9 +3178,12 @@ class SDRMethod(TMLEMethod):
     name: str = "sdr"
 
     def __post_init__(self) -> None:
-        """Refuse the cluster jackknife, which the SDR recursion has no linearization for."""
+        """Refuse the jackknife and the replicate refit, which the SDR recursion cannot linearize."""
         super().__post_init__()
         _refuse_jackknife(self, jackknife_learner_refusal(SDR_JACKKNIFE_CONSTRUCTION))
+        _refuse_replicate_refit(
+            self, jackknife_learner_refusal(SDR_JACKKNIFE_CONSTRUCTION, "refit")
+        )
 
     def estimator_kwargs(self, *, longitudinal: bool = False) -> dict[str, Any]:
         """Translate this configuration for the longitudinal SDR engine.
@@ -3222,8 +3223,11 @@ class SDRMethod(TMLEMethod):
         _refuse_node_bounds(self, "the SDR estimator")
         _refuse_curve_settings(self, "SDR")
         _refuse_jackknife(self, jackknife_learner_refusal(SDR_JACKKNIFE_CONSTRUCTION))
+        _refuse_replicate_refit(
+            self, jackknife_learner_refusal(SDR_JACKKNIFE_CONSTRUCTION, "refit")
+        )
         kwargs = super().estimator_kwargs(longitudinal=True)
-        del kwargs["cluster_variance"]
+        del kwargs["cluster_variance"], kwargs["replicate_variance"]
         for engine_name in (
             "alpha",
             "max_iter",
@@ -3317,7 +3321,7 @@ class _BaselineMethod(TMLEMethod):
         # Neither engine parameter exists on a baseline; the refusal above guarantees both are
         # at their defaults. ``variance`` and ``bootstrap_interval`` stay, so the engine's own
         # refusals back this one up.
-        del kwargs["cluster_variance"], kwargs["max_memory_bytes"]
+        del kwargs["cluster_variance"], kwargs["replicate_variance"], kwargs["max_memory_bytes"]
         for engine_name in (
             "alpha",
             "max_iter",
@@ -3679,7 +3683,7 @@ class IPSIMethod(TMLEMethod):
         kwargs = super().estimator_kwargs(longitudinal=True)
         # IPSI names variance= itself and refuses "policy_weighted" there too, so the
         # resolved "influence_curve" passes through as a backstop.
-        del kwargs["cluster_variance"]
+        del kwargs["cluster_variance"], kwargs["replicate_variance"]
         for engine_name in (
             "alpha",
             "max_iter",

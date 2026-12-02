@@ -49,7 +49,7 @@ from typing import Any, Final, Literal, cast
 import numpy as np
 
 from .._inference_status import (
-    FEW_CLUSTER_ESTIMAND_STATUS,
+    ESTIMAND_FLOOR_STATUSES,
     OUT_OF_RANGE_STATUS,
     PARAMETER_STATUSES,
     REPLICATE_DF_FLOOR,
@@ -103,9 +103,12 @@ ReplicateRoute = Literal["linearized", "refit"]
 REPLICATE_VARIANCES: Final[tuple[str, ...]] = ("linearized", "refit")
 
 #: The cluster-count statuses, which speak of the cluster variance a replicate fit no longer
-#: reports, so the stamping maps them back to ``"influence_curve"``.
+#: reports, so the stamping maps them back to ``"influence_curve"``. The estimand-floor
+#: statuses (``"few_cluster_estimand_plugin"``, ``"unmeasured_estimand_plugin"``) are among
+#: them: the replicate interval reads the design df and the replicate rows, never a cluster
+#: floor.
 CLUSTER_STATUSES: Final = frozenset(
-    {"few_cluster_plugin", "few_cluster_estimand_plugin", "no_cluster_variance_plugin"}
+    {"few_cluster_plugin", "no_cluster_variance_plugin", *ESTIMAND_FLOOR_STATUSES}
 )
 
 #: The status of an estimate whose design df is below 1.
@@ -827,8 +830,9 @@ def refit_withheld(status: str) -> bool:
     """Whether a refit's estimate under ``status`` leaves the refit variance undefined.
 
     The jackknife's rule (:func:`~cleverly.inference.cluster_jackknife.refit_withheld`): a
-    parameter status other than ``"out_of_range_plugin"`` and
-    ``"few_cluster_estimand_plugin"``.
+    parameter status other than ``"out_of_range_plugin"`` and the estimand-floor statuses
+    ``"few_cluster_estimand_plugin"`` and ``"unmeasured_estimand_plugin"``, which a refit on
+    the PSU groups takes from their count and which only label a shown interval.
 
     Parameters
     ----------
@@ -840,9 +844,10 @@ def refit_withheld(status: str) -> bool:
     bool
         ``True`` when the refit's value does not count.
     """
-    return status in PARAMETER_STATUSES and status not in (
-        OUT_OF_RANGE_STATUS,
-        FEW_CLUSTER_ESTIMAND_STATUS,
+    return (
+        status in PARAMETER_STATUSES
+        and status != OUT_OF_RANGE_STATUS
+        and status not in ESTIMAND_FLOOR_STATUSES
     )
 
 
