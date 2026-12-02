@@ -554,8 +554,11 @@ def calibration_route(summary: pd.DataFrame) -> None:
 
     A red S de or ie row (``study.ROUTE_LABELS``) reads ``study.ROUTE_TAKEN`` when its SE-ratio
     interval fails the band only at its lower end and does not lie wholly below
-    ``sizing.ROUTE_BOUNDARY``, and its coverage interval lies inside the band at both extreme
-    splits of its lost draws; any other red gated row reads ``defect_suspect``.  A green row,
+    ``sizing.ROUTE_BOUNDARY``, and its coverage interval lies inside the band, both the
+    summary's own (on the surviving draws, as the verdict reads it) and at both extreme splits of
+    its lost draws; any other red gated row reads ``defect_suspect``.  For a taken row it
+    overrides the shared ``calibration_reading``, which reads ``defect_suspect`` because the
+    SE-ratio interval cannot contain 1.  A green row,
     and every row outside the gated calibration family, stays missing.  The verdict is the band
     rule's either way: the column only says which route a red row takes.
     """
@@ -574,7 +577,9 @@ def calibration_route(summary: pd.DataFrame) -> None:
         survivors = int(summary.loc[index, "replicates"])
         lost = int(summary.loc[index, "failed_replicates"])
         covered = round(float(summary.loc[index, "coverage"]) * survivors)
-        coverage_inside = all(
+        coverage_inside = summary_interval(summary, index, "coverage").within(
+            floor, ceiling
+        ) and all(
             clopper_pearson(
                 covered + j, survivors + lost, confidence_level=margins.confidence_level
             ).within(floor, ceiling)

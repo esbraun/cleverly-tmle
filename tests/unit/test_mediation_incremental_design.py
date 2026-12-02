@@ -1041,21 +1041,28 @@ def test_the_route_chances_are_recomputed_from_the_stage_2_readings() -> None:
 
 
 def _route_summary(rows: list[tuple[str, float, float, float, bool]]) -> pd.DataFrame:
-    return pd.DataFrame(
-        [
+    from tests.studies.evidence.inference import clopper_pearson
+
+    lost = {"S_ie_x0.5": 150}
+    records = []
+    for label, low, high, coverage, passed in rows:
+        survivors = 8_000 - lost.get(label, 0)
+        interval = clopper_pearson(round(coverage * survivors), survivors, confidence_level=0.99)
+        records.append(
             {
                 "property": "interval_calibration",
                 "cell": f"{label}__{incremental.POSITIVE}",
                 "se_ratio_ci_lower": low,
                 "se_ratio_ci_upper": high,
                 "coverage": coverage,
-                "replicates": 8_000,
-                "failed_replicates": 0,
+                "coverage_ci_lower": interval.low,
+                "coverage_ci_upper": interval.high,
+                "replicates": survivors,
+                "failed_replicates": lost.get(label, 0),
                 "passed": passed,
             }
-            for label, low, high, coverage, passed in rows
-        ]
-    )
+        )
+    return pd.DataFrame(records)
 
 
 def test_the_calibration_route_takes_only_the_diagnosed_shortfall() -> None:
@@ -1069,15 +1076,16 @@ def test_the_calibration_route_takes_only_the_diagnosed_shortfall() -> None:
             ("S_de_x2", 0.928, 1.075, 0.950, False),  # fails at the upper end too: suspect
             ("S_te_x2", 0.928, 0.972, 0.940, False),  # not a route row: suspect
             ("S0_ie_x2", 0.928, 0.972, 0.940, False),  # not on S: suspect
-            ("S_ie_x0.5", 0.95, 1.0, 0.95, True),  # green: no route
+            ("S_ie_x0.5", 0.928, 0.972, 0.932, False),  # 150 lost draws, none covered: suspect
+            ("S_de_x2", 0.95, 1.0, 0.95, True),  # green: no route
         ]
     )
     properties.calibration_route(summary)
-    assert list(summary["calibration_route"].iloc[:6]) == [
+    assert list(summary["calibration_route"].iloc[:7]) == [
         incremental.ROUTE_TAKEN,
-        *["defect_suspect"] * 5,
+        *["defect_suspect"] * 6,
     ]
-    assert pd.isna(summary["calibration_route"].iloc[6])
+    assert pd.isna(summary["calibration_route"].iloc[7])
 
 
 def test_the_route_is_declared_with_its_owner_and_mechanism() -> None:

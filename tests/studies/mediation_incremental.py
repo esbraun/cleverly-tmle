@@ -35,8 +35,8 @@ pilots (:func:`~tests.studies.mediation_incremental_pilot.classify_committed`):
   suspect is about 0.35 to 0.39 on the stage-2 readings (0.71 on the 12,000 follow-up draws
   alone, and about 1.00 halfway to nominal).  Their route is :data:`CALIBRATION_ROUTE`, an
   amendment of plan 5.1 and 5.6 declared after the ipsi-1 pilot by Eric's decision
-  (2026-12-02); with it the chance that no S row reads a defect suspect is about 0.996
-  (:data:`ROUTE_CHANCES`, :data:`ROUTE_FAMILY`).
+  (2026-12-02); with it the chance that no S de or ie row reads a defect suspect is about 0.98
+  to 0.996 (:data:`ROUTE_CHANCES`, :data:`ROUTE_FAMILY`).
 - ``calibration_reading``, no verdict: the 11 ``S`` rows at n = 8000 on their own 4,000 draws
   (an SE-ratio SD of about 0.012), each against :data:`READING_PREDICTIONS`; they are read
   beside the ``S`` shortfall at n = 2000 and decide nothing.
@@ -438,7 +438,8 @@ CALIBRATION_ROUTE = (
     "defect-suspect boundary (0.952 at R = 8,000, sizing.ROUTE_BOUNDARY), is the finite-sample "
     "SE shortfall diagnosed before the run (DIAGNOSED, _SE_FINITE), not a defect.  The summary "
     "marks it calibration_route = ROUTE_TAKEN (mediation_incremental_properties"
-    ".calibration_route); the row stays red.  It is admitted by an ACCEPTED_BY_EXCEPTION entry "
+    ".calibration_route), which overrides the shared calibration_reading (defect_suspect, since "
+    "its SE-ratio interval cannot contain 1) for that row; the row stays red.  It is admitted by an ACCEPTED_BY_EXCEPTION entry "
     "owned by ROUTE_OWNER, granted by that decision, whose replicates_sha256 the PR that "
     "registers the result fills in; that PR also adds the owner row and its claim in "
     "red_cells.CLAIMS.  The contract claims no calibrated interval for that effect on S at "
@@ -451,7 +452,11 @@ CALIBRATION_ROUTE = (
 #: coverage, ``mediation_incremental_pilot_calibration_extended.csv``):
 #: ``(P(red), P(the route takes it, given red))``.  The design test recomputes them through
 #: :func:`~tests.studies.mediation_incremental_sizing.route_chances`.  With the route the chance
-#: that no S row reads a defect suspect is :data:`ROUTE_FAMILY`, against 0.35 to 0.39 without.
+#: that no S de or ie row reads a defect suspect is :data:`ROUTE_FAMILY`, against 0.35 to 0.39
+#: without.  These are at the pilot's point readings and a normal SE-ratio estimate, so they are
+#: optimistic: averaged over the pilot's own error in the SE ratio (SD about 0.006) the family
+#: figure is about 0.98 and ``ie[2]``'s chance of being taken once red about 0.97 (design review
+#: ipsi-3, B), and the estimate's heavy left tail is left out.
 ROUTE_CHANCES = {
     "S_de_x0.5": (0.004, 1.000),
     "S_ie_x0.5": (0.187, 0.999),
