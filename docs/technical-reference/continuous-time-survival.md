@@ -176,11 +176,9 @@ would take such a survival, on a pair deep at its received arm, below the lower 
 its initial value holds the pair for that step. A fit that returns a non-finite initial
 influence curve with no NaN jump raises a `DataError` too, rather than walking NaN.
 
-Before this, the engine refused any fit with a deep pair, at either arm. In law NPHc of the censored-PIT study
-(`survival-calibration-continuous`), 36 of 1,000 fits raised that way, with the received arm's
-survival at the units' own times at 0.019 to 0.038. The witnesses,
-which compare each quotient with arithmetic in an unbounded exponent range, are in
-`tests/unit/test_continuous_survival_underflow.py`.
+Before this, the engine refused any fit with a deep pair, at either arm, though a counterfactual
+deep pair divides no nonzero residual. The witnesses, which compare each quotient with arithmetic
+in an unbounded exponent range, are in `tests/unit/test_continuous_survival_underflow.py`.
 
 ## The one-step walk
 

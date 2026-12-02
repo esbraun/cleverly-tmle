@@ -126,7 +126,8 @@ def jump_bound_underflow_text(pairs: int, times: int) -> str:
     Parameters
     ----------
     pairs : int
-        The (unit, arm) pairs with a cell the bound scaled.
+        The (unit, arm) pairs of the fit with a cell the bound scaled, whether or not their
+        unit is refused.
     times : int
         The most grid times the bound scaled for one pair.
 
@@ -139,7 +140,8 @@ def jump_bound_underflow_text(pairs: int, times: int) -> str:
     many = "time" if times == 1 else "times"
     return (
         f"The hazard model also put a combined jump of one or more at {pairs} (unit, arm) "
-        f"{noun}, at up to {times} grid {many} for one pair; the engine scaled each to "
+        f"{noun} of the fit, refused or not, at up to {times} grid {many} for one pair; the "
+        "engine scaled each to "
         f"1 - {_bound_text()}, which multiplies that pair's survival by about {_bound_text()} "
         "at every such time. With distinct event times such jumps come from extrapolation to "
         "covariates outside an arm's range, a positivity signal: check the arms' overlap (the "

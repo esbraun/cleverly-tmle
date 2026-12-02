@@ -744,6 +744,7 @@ class _Walker:
                     total = np.cumsum(x[:, ::-1], axis=1)[:, ::-1]
                     del x
                     quotient = total[:, ends] / before[:, ends]
+                    del total
                     if deep[0].size:
                         # A deep row's reverse sum and survival underflow together; its
                         # quotient comes from the recurrence (conditional_risk).
@@ -751,7 +752,7 @@ class _Walker:
                         quotient[deep] = T.tail_ratio(weighted, state.jumps[a], deep)[:, ends]
                         del weighted
                     shared += quotient
-                    del total, quotient
+                    del quotient
                 del before, deep
                 np.subtract(tops[None, :], shared, out=shared)
                 factor = shared  # (c, runs)
@@ -866,15 +867,17 @@ def run_walk(
         n_jobs,
     )
     undefined = any(nan for nan, _, _, _ in lasts)
+    # A NaN survival, a bounded pair's included, comes from a NaN jump, whose curve is NaN.
+    nan_jump = any(bool(np.isnan(every).any()) for _, _, every, _ in lasts)
     lowest = min((smallest for _, smallest, _, _ in lasts), default=np.inf)
     deep = _joined([found for *_, found in lasts], [hi - lo for lo, hi in bounds])
     passes += 1
     _log_pass("initial", 0, started, walker, passes)
     initial = T.summarize(parts, plugins)
     del parts, plugins
-    if not undefined and not np.isfinite(initial.influence).all():
-        # Every quotient the score forms is finite where no survival is NaN; a non-finite
-        # initial curve here is a numerical failure, never an estimate to walk from.
+    if not nan_jump and not np.isfinite(initial.influence).all():
+        # Every quotient the score forms is finite where no jump is NaN; a non-finite initial
+        # curve here is a numerical failure, never an estimate to walk from.
         rows = int(np.sum(~np.isfinite(initial.influence).all(axis=1)))
         raise DataError(
             f"The initial efficient influence curve of {rows} "
