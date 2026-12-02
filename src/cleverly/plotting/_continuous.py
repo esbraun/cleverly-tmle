@@ -704,7 +704,7 @@ def survival_calibration(
     for axis, reading in zip(axes, readings, strict=True):
         _pit_panel(axis, reading)
     subtitle = "; ".join(_pit_words(reading) for reading in readings)
-    heading = title or "Calibration of the fitted survival and censoring curves (censored PIT)"
+    heading = title or "Calibration of the fitted curves"
     _finish(fig, axes, heading, subtitle, _pit_notes(readings), owned=ax is None)
     return fig
 
