@@ -178,10 +178,11 @@ _Q_REMAINDER = (
 )
 _SE_FINITE = (
     "Finite-sample spread, no defect: the IC SE estimates the efficient SD (SE ratio times "
-    "own/eff is 1.00 to 1.01 on the engine pilot), while the n = 2000 SD exceeds it by 5 to"
-    " 8% on S de and ie (S0 does not), and the SE ratio rises toward 1 with n on the slow-g"
-    " pilot's truth cell (0.90 to 0.94 at n = 500, 0.97 to 1.00 at n = 8000). The run reads"
-    " the rows by 5.1's conservative reading; none lies in the defect-suspect region."
+    "own/eff is 1.00 to 1.01 on the engine pilot), while the n = 2000 SD exceeds it by 3 to"
+    " 5% on S de and ie (SE ratio 0.953 to 0.974 on the 16,000 pooled stage-2 draws; S0 "
+    "does not), and the SE ratio rises toward 1 with n on the slow-g pilot's truth cell "
+    "(0.90 to 0.94 at n = 500, 0.97 to 1.00 at n = 8000). The run reads the rows by 5.1's "
+    "conservative reading; none lies in the defect-suspect region."
 )
 #: Each row the pilots flag, confirm or demote, with its diagnosis (plan 5.1, 5.6).
 DIAGNOSED: dict[tuple[str, str, str], str] = {
