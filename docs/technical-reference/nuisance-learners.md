@@ -372,9 +372,13 @@ suggests that part is at least 0.1 SE. The check gives no verdict. The interval 
 the data and folds, so it reads this data set's drift, whose sign can differ from the trend across
 data sets, and a fit whose SE is too small moves it beyond 0.1 SE more readily. The reading also
 prints the extrapolation $\Delta(1/2)/(\sqrt{2}-1)$, the remainder at the rate $n^{-1/2}$.
-Clustered fits subsample clusters. On a dose fit, the density, atom and cell-model fits draw
-whole units, each kept with probability $f$, so every fit of one refit keeps or drops a unit
-alike ([the dose checks](validation-methods.md#refutation-operations)).
+
+Clustered fits subsample clusters. On a dose fit, the density, atom, cell-model and
+classifier-route fits draw whole units, each kept with probability $f$ by a key that depends on
+the seed and the unit alone, so every fit of one refit keeps or drops a unit alike. On a clustered
+dose fit the same keys are drawn per cluster, so each fit keeps or drops a whole cluster alike
+([the dose checks](validation-methods.md#refutation-operations)). The other fits of a clustered
+refit keep $\lceil f G \rceil$ of the $G$ clusters each sees.
 
 The drift was planned as a flag at $\tau = 0.1$ SE, with its rates to be fixed by the X130 study on
 a slow pipeline and an adequate one. At every declared setting of the slow pipeline, the flag

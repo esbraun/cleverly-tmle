@@ -3659,17 +3659,22 @@ and records it on the assessment.
 On a point `TMLE` fit of a continuous dose, `learners()` adds two checks of the treatment
 mechanism, `density` and `ratio_balance` (`src/cleverly/validation/_density_checks.py`). Neither
 refits. Each keeps its own 5% family, apart from the other's, and neither prints that a density or
-a ratio is adequate. The share refits of `drift`, `swaps` and the ladder draw whole units on a
-dose fit: each unit is kept with probability $f$, so the density's expanded hazard records, an
-atom classifier and a vector's cell model keep or drop a unit alike, and a fit that would lose an
-atom class keeps its smallest-key carrier unit (`_training_share.py`).
+a ratio is adequate. The share refits of `drift` draw whole units on a dose fit, and whole
+clusters on a clustered one: each unit is kept with probability $f$, so the density's expanded
+hazard records, an atom classifier, a vector's cell model and the classifier route's stacked
+copies keep or drop a unit alike, and a fit that would lose an atom class keeps its smallest-key
+carrier unit (`_training_share.py`). The swaps refit on all rows, and the ladder subsamples units
+through `refute`.
 
 **Coverage tests.** For each row the check reads the probability integral transform
 $u_i = \hat F(A_i \mid x_i)$ of the out-of-fold density, with $x$ the full conditioning set: every
 adjustment covariate and, for a factor of a vector dose, the categorical components one-hot and
 the earlier doses. At a declared atom it is randomized, $u = \hat F(a^-) + V \hat p(a)$ with
 $V \sim U(0, 1)$. When $\hat F$ is the true conditional law and was fitted without the row,
-$u \sim U(0, 1)$ independently of $x$.
+$u \sim U(0, 1)$ independently of $x$. Off the atoms this is the probability integral transform
+of a continuous law. At an atom $a$, $u$ is uniform on $[F(a^-), F(a)]$, an interval of length
+$p(a)$, so $P(u \le t \mid x)$ gains exactly the share of that interval below $t$, and the
+pieces add up to $t$.
 
 The global test (Zhao et al. 2021, Alg. 3) regresses
 $1\{u < \alpha\}$ on a fixed basis $B(x)$ for $\alpha = 0.1, \dots, 0.9$ and reads
@@ -3692,6 +3697,14 @@ that reason. The null is exact calibration of the fitted density, which a learne
 meets: at a large $n$ almost any learned density is rejected. A rejection says the miscalibration
 exceeds what $n$ can hide; whether it moves the estimate is what drift and the swaps read.
 
+On a learned binned density the test is conservative. The bin edges are quantiles of the whole
+sample's dose, so the share of rows below each edge is fixed by construction, and the marginal
+part of $S$ varies less than it does on i.i.d. uniforms. On a uniform dose that the default hazard
+learner represents, the cumulative PIT counts at $\alpha = k/10$ deviated from $1000\alpha$ with an
+SD of about 4.6, against 13.3 for i.i.d. uniforms, and the p-values of 30 data sets averaged 0.69.
+The level holds as an upper bound. The power against a density that is wrong along $x$ comes from
+the covariate part of $S$, which the edges do not fix.
+
 On a clustered fit the test reads one row per cluster, drawn uniformly, so the null stays exact;
 the 100-cluster floor is a declared power floor, not a theorem. The check is a status, not a
 raise, in these cases:
@@ -3701,13 +3714,18 @@ raise, in these cases:
 | an in-sample density | refused; the PIT histogram is drawn | the density saw the rows it is tested on, so the PIT is not uniform even when the density is right |
 | the classifier route | refused | no dose density was fitted; the balance check reads the ratio |
 | a clustered fit with fewer than 100 clusters | refused; the histogram of every row is drawn | the one-row-per-cluster test sees only gross miscalibration |
-| a weighted fit | refused (`implementation_gap`); the weighted histogram is drawn | the null treats each row as one draw from the law the density describes |
+| a weighted fit | refused; the weighted histogram is drawn | the null treats each row as one draw from the law the density describes |
 | a vector factor with declared atoms | refused for that factor | the fit stores only the factor's continuous part, not the atom probabilities the transform needs |
 | an arm-coded fit, requested by name | refused | the calibration check reads a probability per arm |
 
 **Ratio balance.** For a policy component $d$ with pushforward density $g^d$ and ratio
 $r = g^d / g$, $E[r(A, W) h(A, W)] = \int h(a, w) g^d(a \mid w)\, da\, dP(w) = E[h(d(A, W), W)]$
-for every bounded $h$. The check reads $\bar\phi_h$, the mean of
+for every bounded $h$. The identity needs $g^d$ absolutely continuous with respect to $g$, so
+that $r$ exists: a policy must not move mass to doses the law never takes given $w$, which is the
+support condition the fit needs too. A ratio estimated on a reduction $W_g$ of the covariates,
+$r_g = g^d(a \mid w_g) / g(a \mid w_g)$, satisfies the same identity for every bounded $h$ of
+$(A, W_g)$, so moments in $W_g$ alone cannot see it; the default set holds every adjustment
+covariate for that reason. The check reads $\bar\phi_h$, the mean of
 $\hat r(A, W) h(A, W) - h(d(A, W), W)$ over the rows the component reads (its `component_rows` on
 a fold-average fit), for $h \in \{1, t(A), t(A)^2, X_j, t(A) X_j\}$, with $t = \tanh$ of the
 standardized value, indicators centred, and $X_j$ over the leading principal components when $X$
