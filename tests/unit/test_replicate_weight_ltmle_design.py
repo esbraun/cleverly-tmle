@@ -1,0 +1,207 @@
+"""The design of study S2 ``replicate-weight-ltmle`` (roadmap X2, PR 2).
+
+Checks what the declaration claims before it runs: the law's exact truth against an
+interventional Monte Carlo, each node of :class:`BinaryCellLogistic` against its true value at
+1,000,000 rows, the node designs LTMLE hands the learner, the df each arm reports, the controls'
+arithmetic, the two-PSU identity of (L) BRR and (L) JKn, the seed streams, and the refusal of a
+declared run before the pilot is read.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import Any
+
+import numpy as np
+import pytest
+
+from tests.studies import replicate_weight_laws as laws
+from tests.studies import replicate_weight_ltmle as study
+from tests.studies import replicate_weight_ltmle_properties as properties
+
+pytestmark = pytest.mark.filterwarnings("ignore")
+
+LAW = laws.S2_LAW
+
+
+def _population(n: int, seed: int) -> dict[str, np.ndarray]:
+    """``n`` population units over equal-share strata, before selection."""
+    rng = np.random.default_rng(seed)
+    h = rng.integers(0, LAW.strata, n)
+    v = rng.binomial(1, LAW.p_v(h)).astype(float)
+    s = LAW.s_of(h)
+    w = rng.binomial(1, 0.5, n).astype(float)
+    return {"rng": rng, "h": h, "v": v, "s": s, "w": w}
+
+
+def test_the_truth_is_the_interventional_mean() -> None:
+    """Setting both arms and drawing L1 and Y forward reproduces the enumerated truth."""
+    n = 2_000_000
+    pop = _population(n, 1)
+    rng, v, s, w = pop["rng"], pop["v"], pop["s"], pop["w"]
+    means = {}
+    for a in (0.0, 1.0):
+        l1 = rng.binomial(1, LAW.p_l(a, w, v, s)).astype(float)
+        y = rng.binomial(1, LAW.q2(a, l1, a, w, v, s))
+        means[a] = float(y.mean())
+    truths = LAW.truths()
+    se = math.sqrt(0.25 / n)
+    assert abs(means[1.0] - truths["ey_always"]) < 5 * se
+    assert abs(means[0.0] - truths["ey_never"]) < 5 * se
+    assert study.TRUTHS[study.TARGET] == pytest.approx(truths["ate"], abs=1e-15)
+    # The mutation: a truth that ignores the stratum-group lever moves by far more than 5 SE.
+    plain = laws.S2Law(c_s=0.0).truths()
+    assert abs(plain["ate"] - truths["ate"]) > 10 * se
+
+
+def _cells(columns: int) -> np.ndarray:
+    return np.array([[(k >> j) & 1 for j in range(columns)] for k in range(2**columns)], float)
+
+
+def _check(model: Any, x: np.ndarray, truth: np.ndarray) -> None:
+    np.testing.assert_allclose(model.predict(x), truth, atol=1e-2)
+
+
+def test_each_node_is_correctly_specified_at_a_million_rows() -> None:
+    n = 1_000_000
+    pop = _population(n, 2)
+    rng, v, s, w = pop["rng"], pop["v"], pop["s"], pop["w"]
+    a1 = rng.binomial(1, LAW.g1(w, v, s)).astype(float)
+    l1 = rng.binomial(1, LAW.p_l(a1, w, v, s)).astype(float)
+    a2 = rng.binomial(1, LAW.g2(a1, l1, w, v, s)).astype(float)
+    y = rng.binomial(1, LAW.q2(a1, l1, a2, w, v, s)).astype(float)
+    base = np.column_stack([w, v, s])
+    cells3, cells4 = _cells(3), _cells(4)
+    cw, cv, cs = cells3.T
+    model = study.BinaryCellLogistic().fit(base, a1.astype(int))
+    _check(model, cells3, LAW.g1(cw, cv, cs))
+    for a in (0.0, 1.0):
+        first = a1 == a
+        # The first sequential regression: the true next-node value, a fraction.
+        target = LAW.q2(a, l1[first], a, w[first], v[first], s[first])
+        model = study.BinaryCellLogistic().fit(base[first], target)
+        _check(model, cells3, LAW.q1(a, cw, cv, cs))
+        x4 = np.column_stack([base[first], l1[first]])
+        model = study.BinaryCellLogistic().fit(x4, a2[first].astype(int))
+        dw, dv, ds, dl = cells4.T
+        _check(model, cells4, LAW.g2(a, dl, dw, dv, ds))
+        both = first & (a2 == a)
+        model = study.BinaryCellLogistic().fit(
+            np.column_stack([base[both], l1[both]]), y[both].astype(int)
+        )
+        _check(model, cells4, LAW.q2(a, dl, a, dw, dv, ds))
+    # The mutation: a first sequential regression that omits the stratum group S is wrong.
+    first = a1 == 1.0
+    target = LAW.q2(1.0, l1[first], 1.0, w[first], v[first], s[first])
+    plain = study.BinaryCellLogistic().fit(base[first][:, :2], target)
+    assert np.max(np.abs(plain.predict(cells3[:, :2]) - LAW.q1(1.0, cw, cv, cs))) > 1e-2
+
+
+def test_ltmle_hands_the_learner_the_designs_the_specification_reads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    widths: list[int] = []
+    original = study.BinaryCellLogistic.fit
+
+    def spy(self: Any, x: Any, y: Any, sample_weight: Any = None) -> Any:
+        widths.append(np.asarray(x).shape[1])
+        return original(self, x, y, sample_weight)
+
+    monkeypatch.setattr(study.BinaryCellLogistic, "fit", spy)
+    cell = study.CELLS["L31"]
+    frame = study.draw(cell, study.draw_seed("L31", 0, "design"))
+    study.fit_rows("L31", 0, "linearized", frame, budget=1, stream="design")
+    assert set(widths) <= {3, 4, 5}
+    assert 3 in widths and 4 in widths
+
+
+@pytest.fixture(scope="module")
+def draw_rows() -> dict[str, dict[str, Any]]:
+    cell = study.CELLS["L31"]
+    frame = study.draw(cell, study.draw_seed("L31", 0, "design"))
+    rows: dict[str, dict[str, Any]] = {}
+    for part in study.parts(cell):
+        for row in study.fit_rows("L31", 0, part, frame, budget=1, stream="design"):
+            rows[row["cell"].split("__", 1)[1]] = row
+    return rows
+
+
+def test_every_arm_reports_the_declared_df(draw_rows: dict[str, dict[str, Any]]) -> None:
+    cell = study.CELLS["L31"]
+    assert set(draw_rows) == set(cell.arm_names())
+    for arm, row in draw_rows.items():
+        assert row["withheld"] == 0, arm
+        assert row["reference_df"] == study.declared_df(cell, arm) == 31.0
+
+
+def test_two_psu_strata_make_linearized_brr_and_jkn_one_number(
+    draw_rows: dict[str, dict[str, Any]],
+) -> None:
+    """With two PSUs per stratum both read sum_h (t_h1 - t_h2)^2 / n^2: an identity, not a
+    second measurement (S1's IDENTITY_ARMS)."""
+    brr, jkn = draw_rows["linearized_brr"], draw_rows["linearized_jkn"]
+    assert jkn["std_error"] == pytest.approx(brr["std_error"], rel=1e-10)
+    assert draw_rows["refit_jkn"]["std_error"] != pytest.approx(brr["std_error"], rel=1e-6)
+
+
+def test_the_mutation_ratio_is_exact(draw_rows: dict[str, dict[str, Any]]) -> None:
+    ratio = (
+        draw_rows["jkn_with_jk1_constants"]["std_error"] / draw_rows["linearized_jkn"]["std_error"]
+    )
+    assert ratio == pytest.approx(math.sqrt(2 * 61 / 62), rel=1e-10)
+
+
+def test_the_controls_read_their_own_variances(draw_rows: dict[str, dict[str, Any]]) -> None:
+    from cleverly.inference.cluster import influence_variance
+
+    cell = study.CELLS["L31"]
+    frame = study.draw(cell, study.draw_seed("L31", 0, "design"))
+    built = study.build_designs(frame)
+    result = study._fit(study.longitudinal_data(built, "BRR"), 0)
+    curve = result[study.TARGET].influence_curve
+    iid = math.sqrt(influence_variance(curve, None))
+    clustered = math.sqrt(influence_variance(curve, frame["psu"].to_numpy()))
+    assert draw_rows["iid_control"]["std_error"] == pytest.approx(iid, rel=1e-10)
+    assert draw_rows["cluster_ic_witness"]["std_error"] == pytest.approx(clustered, rel=1e-10)
+    # The controls differ from the positive they pair with on the same curve.
+    assert iid < draw_rows["linearized_brr"]["std_error"] < clustered
+
+
+def test_the_learner_stays_inside_the_refit_rule() -> None:
+    from cleverly.inference.cluster_jackknife import jackknife_learner
+
+    assert jackknife_learner(study.BinaryCellLogistic())
+
+
+def test_seed_streams_are_disjoint() -> None:
+    seeds = {
+        (stream, replicate): study.draw_seed("L31", replicate, stream)
+        for stream in ("property", "pilot", "design")
+        for replicate in range(200)
+    }
+    assert len(set(seeds.values())) == len(seeds)
+    primary = {study.replicate_seed(study.STUDY, study.PRIMARY_SCENARIO, r) for r in range(200)}
+    assert not primary & set(seeds.values())
+
+
+def test_a_declared_run_waits_for_the_pilot() -> None:
+    assert not study.PILOT_READ
+    with pytest.raises(RuntimeError, match="pilot"):
+        properties.generate_property_rows(n_jobs=1)
+    with pytest.raises(RuntimeError, match="PILOT_READ"):
+        study.draw_and_fit(replicates=study.PRIMARY_REPLICATES, n=study.PRIMARY_N)
+
+
+def test_the_keys_cover_every_arm_once() -> None:
+    keys = properties.keys(budget=2)
+    assert len(keys) == 2 * len(study.parts(study.CELLS["L31"]))
+    names = {name for key in keys for name in properties._cells_of(key)}
+    assert names == {
+        f"{study.FAMILY}/{study.cell_name('L31', arm)}" for arm in study.CELLS["L31"].arm_names()
+    }
+
+
+def test_the_sizing_at_c4_matches_the_plan() -> None:
+    """At c4(31) and normal kurtosis, each arm's G0 pass at R = 5,600 is about 0.999."""
+    passed = study.g0_pass_at_pilot(study.s1.c4(31.0), 0.0, 3.0)
+    assert passed > 0.999
