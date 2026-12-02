@@ -115,7 +115,9 @@ risk's influence curve is zero and the engine refuses the refit. Replicate 2,894
 refused because the initial survival of some unit and arm fell below $10^{-250}$ before the last
 target time, the underflow refusal of an extrapolated hazard
 ([the jump bound](../continuous-time-survival.md#the-jump-bound)). Both refits reproduce the
-committed failure counts.
+committed failure counts. The engine has since narrowed that refusal to a unit whose survival at
+the arm it received underflows by its own observed time ([Survivals that
+underflow](../continuous-time-survival.md#survivals-that-underflow)); this record predates it.
 
 The run's driver exited on a red accounting row, which named no reading. Its gate on the
 calibration rule was removed before the run (#744), and the study's failure-accounting hook went

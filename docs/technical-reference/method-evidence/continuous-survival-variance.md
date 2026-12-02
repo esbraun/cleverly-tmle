@@ -134,8 +134,12 @@ replicate's estimates are unchanged. In the three read closely (657, 1209 and 21
 model extrapolated to a unit's counterfactual arm: the unit's X3 was among the sample's three most
 extreme, outside the other arm's range, and its score there was 22 to 39 times the largest in a risk set of 141 to 148 units, at times near $t = 2.3$.
 
-Replicate 4272 still fails: after the bound acts at up to 32 grid times for one pair, that pair's
-initial survival falls below the underflow floor, and the refusal names the bound. The other four
+Replicate 4272 failed in this run: after the bound acted at up to 32 grid times for one pair, that
+pair's initial survival fell below $10^{-250}$, and the engine then refused every such fit. The
+engine now refuses only a unit whose survival at the arm it received underflows by its own observed
+time, and computes the other pairs ([Survivals that
+underflow](../continuous-time-survival.md#survivals-that-underflow)); this record predates that
+change. The other four
 are the `DataError` of a treated arm with no cause-2 event by the first target time, whose risk
 then has a zero influence curve. Both refusals are kept on purpose at 500 units
 (`pilot-diagnosis.md`). No other cell lost a fit.
