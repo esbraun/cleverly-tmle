@@ -167,7 +167,7 @@ def test_a_design_pooled_over_horizons_misses(monkeypatch: pytest.MonkeyPatch) -
         monkeypatch,
         module,
         module.BlipProjection,
-        "_fit_node",
+        "_node_estimator",
         [
             (
                 "return designs[(label, horizon if curve else None)]",

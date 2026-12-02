@@ -119,7 +119,7 @@ def test_b13_a_fresh_inner_draw_is_not_the_restriction(monkeypatch: pytest.Monke
         monkeypatch,
         module,
         module.BlipProjection,
-        "_fit_node",
+        "_node_estimator",
         [
             (
                 "inner._frozen_folds = (restricted,)\n        inner._frozen_seeds = (seed,)",
@@ -362,7 +362,7 @@ def test_m18_kappa_in_the_stage_a_learners_reads_the_held_out_censoring(
         monkeypatch,
         module,
         module.BlipProjection,
-        "_fit_node",
+        "_node_estimator",
         [
             (
                 "        sub, rows = data.from_node(node.time)\n",

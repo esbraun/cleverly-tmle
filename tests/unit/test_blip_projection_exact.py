@@ -267,7 +267,7 @@ def test_m1_earlier_treatment_at_its_reference_moves_the_a1_coefficient(
         monkeypatch,
         module,
         module.BlipProjection,
-        "_fit_node",
+        "_node_estimator",
         [
             (
                 "        sub, rows = data.from_node(node.time)\n",
@@ -310,7 +310,7 @@ def test_m3_regressions_on_the_features_alone_miss_the_truth(
         monkeypatch,
         module,
         module.BlipProjection,
-        "_fit_node",
+        "_node_estimator",
         [
             (
                 "        sub, rows = data.from_node(node.time)\n",
@@ -408,7 +408,7 @@ def test_m8_later_nodes_off_their_reference_move_the_projection(
         monkeypatch,
         module,
         module.BlipProjection,
-        "_fit_node",
+        "_node_estimator",
         [("later = references[node.time :]", "later = [1.0 - r for r in references[node.time :]]")],
     )
     law = laws.law_p()
