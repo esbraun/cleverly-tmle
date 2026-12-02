@@ -48,6 +48,7 @@ _LATER_PARTS: Final = {
     "continuous_longitudinal": "D",
     "dose_response": "D",
     "mediation": "D",
+    "blip": "D",
 }
 
 

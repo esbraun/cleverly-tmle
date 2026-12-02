@@ -1,0 +1,144 @@
+{
+  "schema_version": 2,
+  "study": "Blip projection: the learned cell's size ladder",
+  "slug": "blip-projection-ladder",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly",
+      "cleverly_version": "0.2.9",
+      "cleverly_commit": "08459dcfd234cafbb32c5d46989041d6b8d9262b",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.5.4",
+      "scipy": "1.18.1",
+      "pandas": "3.1.1",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+    },
+    "reference": null,
+    "shards": [
+      {
+        "shard": "1/2",
+        "commit": "08459dcfd234cafbb32c5d46989041d6b8d9262b",
+        "seconds": 797.6,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      },
+      {
+        "shard": "2/2",
+        "commit": "08459dcfd234cafbb32c5d46989041d6b8d9262b",
+        "seconds": 12720.9,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      }
+    ]
+  },
+  "configuration": {
+    "replicates": 1000,
+    "n": 1000,
+    "seed": 20269902,
+    "resampling_seed": 2026990201,
+    "publication_policy": "reporting",
+    "failure_bound": {
+      "cleverly": 0.01
+    },
+    "scenarios": {
+      "l_1000": [
+        "blip_projection[A1:1.0:intercept]",
+        "blip_projection[A1:1.0:W2]",
+        "blip_projection[A2:1.0:intercept]",
+        "blip_projection[A2:1.0:L2]",
+        "blip_projection[A2:1.0:A1]"
+      ]
+    },
+    "estimator": "BlipProjection",
+    "law": "N",
+    "rungs": {
+      "l_1000": "primary, n = 1,000",
+      "l_2000": "property cell, n = 2,000"
+    },
+    "rung_replicates": 1000,
+    "learners": "N_LEARNERS='study_super_learner', LEARNED_FOLDS=5, BOOSTER='catboost': classify SuperLearner(GLM binomial, SquaresOfContinuous + GLM binomial interactions=2, booster); regress SuperLearner(GLM gaussian, SquaresOfContinuous + GLM gaussian interactions=2, cubic spline knots (-1, -0.5, 0, 0.5, 1) + LinearRegression, booster). The catboost booster: depth 3, at most 300 trees at learning rate 0.08, early stopping after 30 rounds on a weighted 20% held-out split (stratified for a classifier), best iteration kept, thread_count=1; the hist booster: HistGradientBoosting(max_depth=2, learning_rate=0.05, max_iter=150, l2_regularization=1.0)",
+    "n_folds": 5,
+    "weight": "1 + 0.5 W at every node (law N: 1 + 0.5 W2), weights_kind='known'",
+    "reading": "reported: bias x sqrt(n) and the SE ratio beside N-sl at n = 4,000",
+    "reference": "none: no external implementation targets the blip projection",
+    "property_failure_bound": 0.01,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.1,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "src/cleverly/learners/glm.py": "5e45e82d34cec54a2b66b754492ee2c4f39a356c5d87a803f52d171956cda01f",
+    "src/cleverly/learners/library.py": "aec7851cf878af93d4ceebcbd80a2145ba0f32dcfade9bd1e446d20014476461",
+    "src/cleverly/learners/super_learner.py": "43b68fd0c7d83bd8d46656f0319f1e3f42f012c01a3556343b8f1582cff72264",
+    "src/cleverly/longitudinal/_blip_features.py": "5f18c27ba3faf22671c4b2632634f2d2f7111a2af990983140e007ca04a964e4",
+    "src/cleverly/longitudinal/_prefix.py": "cc65871a3c3ad34eea92648a82178844890f36a17c0366f4022bec6cda351780",
+    "src/cleverly/longitudinal/blip.py": "a1739924ad27910eda26c4158513a4e9b81ebb3ba856d6ac31973ed570e1e018",
+    "src/cleverly/longitudinal/data.py": "f940f8f862e0cfd26fee693715234842593acb7220c419e20962fffe1879ee22",
+    "src/cleverly/longitudinal/estimator.py": "fabb77a045bca69cd3d389bcb95d152ef215e0d0ac293a8aa9662f35d1824d05",
+    "src/cleverly/longitudinal/msm.py": "36bd156089c695da90204f8a2ef4618a3a5fe94a0fe141809f1a9ced12e5002b",
+    "src/cleverly/longitudinal/sequential.py": "ae80be5952511fa116f3215c0506cb89c1d26cc979142f29ba44f0e9d7046272",
+    "src/cleverly/longitudinal/structural.py": "40f8a22bb38d9ed6ecd8c32364ef27e71ba43d915892b1d873fd7cf4e98e119a",
+    "tests/discrete_law_blip.py": "363759961590bf54b78760cb1ecd290e1f0c8b05b13e87d2dadaf5cc5f3723b3",
+    "tests/studies/blip_projection.py": "cf63a6695671e4fb144567f2d39fa47ed230bb60e6f00a49c217fe35d47eec5b",
+    "tests/studies/blip_projection_ladder.py": "4b1e63b94a7d6ca713f5b88b3d5cf5b4fccf18e6b9df9edc6bb7cda013886689",
+    "tests/studies/blip_projection_ladder_properties.py": "84aa02a22fe8ea52075bd1c34e65afbd625d02105787d9ce818c09f3dbddb7a1",
+    "tests/studies/blip_projection_laws.py": "6709127c3fa0ffa7bc3a0e416a5507bc7495c4fdc637b26852a231dc982a17cb",
+    "tests/studies/blip_projection_properties.py": "ab224c9fef066756b465152a8fef0a9f3966828b1314cc786329a28c1cc5c181",
+    "tests/studies/blip_projection_sizing.py": "8cce87772854913aaa414638f4f87c4dbac4e091fd3fe93f481b5320165adf04",
+    "tests/studies/evidence/inference.py": "a7218e074c494502f360a31e68a0f64f0f447fd6f70967a559270b177b2df18d",
+    "tests/studies/evidence/performance.py": "b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b",
+    "tests/studies/evidence/properties.py": "6af4115fb5cc0ce093eb74778f96152f9b23382f220978eebfc93061be280da3",
+    "tests/studies/evidence/property_verdicts.py": "63b518d7ce679a9c11159b428eef036c277e6733ac341f1590ec76ba5cf2b376",
+    "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5",
+    "tests/studies/evidence/simultaneous.py": "e127a51b6de3e6b502755d649f9b1047643bd7692a8f2b858b6c014f4ce03f85",
+    "tests/studies/point_study_helpers.py": "f374431920b1cc358a99413d5738174e000a46ded1c1d8b183cb282fadeddbbd",
+    "tests/studies/repeated_sizing.py": "1530cdae8779eeb2df585c501bf5ce0a925c74955ced6d6d533e92408df7d0a5"
+  },
+  "reference_sha256": {},
+  "sha256": {
+    "replicates.parquet": "704104185f7fbe00abd0d08ab8aa632501dbf5c57d8f91d16cc7c621420cf309",
+    "summary.csv": "ee90dfada979d3e15fd80db818c733d5e4ea195fc450bd04d25a35e9208cfdb4",
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
+    "performance-tests.csv": "5fbb0330ba7c1cebee360d55d86b4453126f82a65f394c1d3c55140f34432b4f",
+    "property-replicates.parquet": "0307718611b0f82a7305ecaad44ecb5da0df6bb3c3759764056cd60f76ca89e4",
+    "properties.csv": "5d3ebdd3108c8b7e34a6ec02f90552d16f5c9e6623a082f3143a320d9fc8521b"
+  }
+}

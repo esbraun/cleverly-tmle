@@ -326,3 +326,43 @@ class TestTheComparisonHasTeeth:
                 for name in law.MSM_NAMES[right]
             ]
             assert min(gaps) > 1e-2
+
+
+def test_the_printed_appendix_index_fails_the_gateaux_check(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """X99 M6: each residual weighted through the next node, as [P14] Appendix B prints it.
+
+    The shipped curve weights node ``t``'s residual by the indicators and probabilities
+    through node ``t`` (:func:`cleverly.longitudinal.msm.cell_terms`). Shifting that weight one
+    node late breaks the identity-link curve against the complex-step derivative.
+    """
+    from cleverly.longitudinal import msm as msm_module
+
+    from ._source_mutation import mutate
+
+    mutate(
+        monkeypatch,
+        msm_module,
+        msm_module,
+        "cell_terms",
+        [
+            (
+                "(step.clever * (step.pseudo_outcome - step.targeted) for step in cell),",
+                "(later.clever * (step.pseudo_outcome - step.targeted)"
+                " for step, later in zip(cell, [*cell[1:], cell[-1]], strict=True)),",
+            )
+        ],
+    )
+    fit = oracle_fit("identity")
+    rows = law.first_row_of()
+    gaps = [
+        np.max(
+            np.abs(
+                fit.influence_curves[name.replace("msm_regimen_identity[", "msm_regimen[")][rows]
+                - law.eif(name)
+            )
+        )
+        for name in law.MSM_NAMES["identity"]
+    ]
+    assert max(gaps) > 1e-3

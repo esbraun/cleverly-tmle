@@ -758,9 +758,9 @@ class MSM:
         into its model with :func:`dataclasses.replace` needs its own declaration.
     """
 
-    design: Callable[[Any, Any], Any]
+    design: Callable[..., Any]
     terms: tuple[str, ...]
-    weights: Callable[[Any, Any], Any] | None = None
+    weights: Callable[..., Any] | None = None
     link: MSMLink = "identity"
     from_linear: bool = False
     doses: tuple[float, ...] = ()

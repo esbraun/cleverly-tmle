@@ -526,6 +526,12 @@ def refuse_learned_regimen_data(data: LongitudinalData) -> None:
                 f"({data.treatment_names[time - 1]!r}) is not one binary treatment. A rule over "
                 f"more arms or doses is not built ({_B2}).",
             )
+    if getattr(data, "replicates", None) is not None:
+        raise _gap(
+            "a LearnedRegimen is not combined with replicates=: no construction of the learned "
+            f"rules and their value is checked on a survey design ({_B2}).",
+            alternative="Omit replicates= and weights=.",
+        )
     if data.is_weighted:
         raise _gap(
             "a LearnedRegimen is not combined with weights=: no construction of the learned "

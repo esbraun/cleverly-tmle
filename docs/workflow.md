@@ -311,7 +311,9 @@ result.save("analysis.joblib")
 The file holds the complete fitted result, including its settings and fitted models; load only
 files you trust, in a compatible Python environment. `cleverly.load()` warns with
 `VersionMismatchWarning` when another `cleverly` version saved the file, then loads it as saved.
-On the loaded result, `replayability.summary()` says what it can redo
+A `riesz_tmle` result is also checked as it loads: an error names the first stored array that
+no longer gives the stored products, scores or estimates. On the loaded result,
+`replayability.summary()` says what it can redo
 ([what a loaded result can redo](user-guide/results-assessment.md#what-a-loaded-result-can-redo)).
 
 ## Go deeper

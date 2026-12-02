@@ -47,6 +47,8 @@ def probability_words(balance: CovariateBalance) -> Mapping[str, str]:
     Mapping of str to str
         The phrases a balance text fills in: ``own``, ``prob``, ``weights`` and ``cause``.
     """
+    if balance.representer:
+        return vocabulary.BALANCE_PROBABILITY_WORDS["representer"]
     return vocabulary.BALANCE_PROBABILITY_WORDS["declared" if balance.declared else "fitted"]
 
 
@@ -89,6 +91,8 @@ def source_text(balance: CovariateBalance) -> str:
         The sentence.
     """
     sources = vocabulary.BALANCE_SOURCE_TEXTS
+    if balance.representer:
+        return sources["representer"]
     if balance.declared:
         return sources["declared"]
     if not balance.cross_fitted:
@@ -117,7 +121,8 @@ def weights_text(balance: CovariateBalance) -> str:
         if balance.limits is None or balance.declared
         else f", kept within [{balance.limits[0]:.3g}, {balance.limits[1]:.3g}]"
     )
-    text = vocabulary.BALANCE_WEIGHT_TEXTS[(balance.estimand, balance.weighted_data)]
+    key = "representer" if balance.representer else balance.estimand
+    text = vocabulary.BALANCE_WEIGHT_TEXTS[(key, balance.weighted_data)]
     words = probability_words(balance)
     return text.format(limits=limits, own=words["own"], prob=words["prob"])
 

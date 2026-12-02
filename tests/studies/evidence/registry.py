@@ -602,6 +602,8 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.asymmetric_wald import STUDY as ASYMMETRIC_WALD
     from tests.studies.band_t_reference import STUDY as BAND_T_REFERENCE
     from tests.studies.band_t_reference_held_out import STUDY as BAND_T_REFERENCE_HELD_OUT
+    from tests.studies.blip_projection import STUDY as BLIP_PROJECTION
+    from tests.studies.blip_projection_ladder import STUDY as BLIP_PROJECTION_LADDER
     from tests.studies.boundary_node_ltmle import STUDY as BOUNDARY_NODE_LTMLE
     from tests.studies.calibration_slope_warning import STUDY as CALIBRATION_SLOPE_WARNING
     from tests.studies.canonical_adaptive_iptw import STUDY as ADAPTIVE_IPTW
@@ -860,7 +862,12 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.refuter_calibration_point import STUDY as REFUTER_CALIBRATION_POINT
     from tests.studies.refuter_sampled import STUDY as REFUTER_SAMPLED
     from tests.studies.repeated_crossfit import STUDY as REPEATED_CROSSFIT_TMLE
+    from tests.studies.replicate_weight_ltmle import STUDY as REPLICATE_WEIGHT_LTMLE
     from tests.studies.replicate_weight_tmle import STUDY as REPLICATE_WEIGHT_TMLE
+    from tests.studies.riesz_direct import STUDY as RIESZ_DIRECT
+    from tests.studies.riesz_point import STUDY as RIESZ_POINT
+    from tests.studies.riesz_regimen import STUDY as RIESZ_REGIMEN
+    from tests.studies.riesz_weak_overlap import STUDY as RIESZ_WEAK_OVERLAP
     from tests.studies.score_assessment import STUDY as SCORE_ASSESSMENT
     from tests.studies.score_assessment_compositions import (
         STUDY as SCORE_ASSESSMENT_COMPOSITIONS,
@@ -1034,6 +1041,10 @@ def registered() -> tuple[StudyRecord, ...]:
         ADAPTIVE_IPTW_REPEATS,
         ADAPTIVE_TMLE_TRIAL,
         ADAPTIVE_TMLE_SELECTIVE,
+        RIESZ_POINT,
+        RIESZ_DIRECT,
+        RIESZ_REGIMEN,
+        RIESZ_WEAK_OVERLAP,
         KNOWN_MECHANISM,
         KNOWN_MECHANISM_DRTMLE,
         KNOWN_SCORE_ATT,
@@ -1046,6 +1057,8 @@ def registered() -> tuple[StudyRecord, ...]:
         KNOWN_SAMPLE_WEIGHTS,
         SEQUENTIAL_BASELINES,
         STRUCTURAL_NESTED_MEAN,
+        BLIP_PROJECTION,
+        BLIP_PROJECTION_LADDER,
         PARAMETRIC_GFORMULA,
         CTMLE_OAT_PER_ARM,
         CTMLE_OAT_PER_ARM_PARAMETRIC,
@@ -1071,6 +1084,7 @@ def registered() -> tuple[StudyRecord, ...]:
         VARIABLE_IMPORTANCE,
         OPTION_RATIO_TRIM_HAZARD,
         REPLICATE_WEIGHT_TMLE,
+        REPLICATE_WEIGHT_LTMLE,
         TWO_PHASE_TMLE,
         TWO_PHASE_TMLE_SMALL,
         CASE_CONTROL_KNOWN_PREVALENCE,

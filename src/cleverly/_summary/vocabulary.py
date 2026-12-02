@@ -205,7 +205,7 @@ METHOD_NAMES: Final[Mapping[str, str]] = MappingProxyType(
         "gcomp": "sequential g-computation",
         "ipw": "sequential inverse probability weighting",
         "parametric_gformula": "parametric g-formula",
-        "riesz_tmle": "TMLE with a learned Riesz representer",
+        "riesz_tmle": "Riesz-representer TMLE",
         "ep": "efficient plug-in learner",
         "atmle": "adaptive TMLE for a trial with external data",
     }
@@ -219,6 +219,7 @@ METHOD_SHORT_NAMES: Final[Mapping[str, str]] = MappingProxyType(
         "drtmle": "DR-TMLE",
         "adaptive_iptw": "adaptive IPTW",
         "atmle": "adaptive TMLE",
+        "riesz_tmle": "Riesz TMLE",
     }
 )
 
@@ -1584,6 +1585,9 @@ T3_MODEL_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "fit_status": "note",
         "selection": "note",
         "split_ratio": "note",
+        "representer": "note",
+        "representer_flag": "warning",
+        "representer_only": "note",
     }
 )
 NOTE_CODES = MappingProxyType({**NOTE_CODES, **T3_MODEL_NOTE_CODES})
@@ -1636,6 +1640,16 @@ T3_MODEL_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "Each split fits its own models. The SD between splits and the reported {label} "
             "are on the estimate's inference scale (the log scale for a ratio); their ratio "
             "is a description, and no threshold applies."
+        ),
+        "representer": (
+            "The Riesz representer, the weight on each stage's residual, is described in "
+            "representer_frame(), one row per member and stage: its largest weight is {largest} "
+            "and its smallest effective sample share {share}."
+        ),
+        "representer_flag": "{sentences}",
+        "representer_only": (
+            "A direct Riesz representer is learned without a treatment, censoring or "
+            "missingness model, so none is listed; representer_frame() describes the weights."
         ),
     }
 )
@@ -3120,6 +3134,15 @@ LONGITUDINAL_METHOD_NAMES: Final[Mapping[str, str]] = MappingProxyType(
         "gcomp": "sequential g-computation",
         "ipw": "inverse probability weighting (IPW)",
         "parametric_gformula": "parametric g-formula (forward simulation)",
+        "riesz_tmle": "longitudinal Riesz-representer TMLE",
+    }
+)
+
+#: Where a longitudinal Riesz fit's weights came from, keyed by its representer strategy.
+RIESZ_WEIGHT_SOURCES: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "analytic": "weights from the treatment and censoring models",
+        "direct": "weights learned directly, with no treatment or censoring model",
     }
 )
 
@@ -3135,6 +3158,7 @@ LONGITUDINAL_SHORT_NAMES: Final[Mapping[str, str]] = MappingProxyType(
         "gcomp": "g-computation",
         "ipw": "IPW",
         "parametric_gformula": "parametric g-formula",
+        "riesz_tmle": "Riesz LTMLE",
     }
 )
 
@@ -4961,6 +4985,13 @@ BALANCE_WEIGHT_TEXTS: Final[Mapping[tuple[str, bool], str]] = MappingProxyType(
             "group's arm over that of their own{limits}. Before weighting, units count as "
             "the data's weights say."
         ),
+        ("representer", False): (
+            "After weighting, each unit counts as {own}. Before weighting, every unit counts once."
+        ),
+        ("representer", True): (
+            "After weighting, each unit counts as its data weight times {own}. Before "
+            "weighting, units count as the data's weights say."
+        ),
     }
 )
 #: The words for the probabilities, by whether the fit estimated them or the data declared them.
@@ -4983,6 +5014,14 @@ BALANCE_PROBABILITY_WORDS: Final[Mapping[str, Mapping[str, str]]] = MappingProxy
                 "alike on it",
             }
         ),
+        "representer": MappingProxyType(
+            {
+                "own": "the learned Riesz representer of its own arm's mean",
+                "prob": "the learned representer",
+                "weights": "the learned representer's weights",
+                "cause": "the learned representer has not made the groups alike on it",
+            }
+        ),
     }
 )
 #: Where the probabilities come from.
@@ -4993,6 +5032,10 @@ BALANCE_SOURCE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "The probabilities are the ones the data declare; no treatment model was fitted."
         ),
         "out_of_fold": "The probabilities are out-of-fold predictions.",
+        "representer": (
+            "The weights are the out-of-fold Riesz representer the direct fit learned, which "
+            "fits no treatment model."
+        ),
         "repeats": (
             "The probabilities are the first of {repeats} cross-fitting repeats' out-of-fold "
             "predictions."
@@ -5358,6 +5401,66 @@ DOSE_RESPONSE_ASSUMPTIONS: Final[tuple[str, ...]] = (
 )
 HEADER_LABELS = HEADER_LABELS | {DOSE_RANGE, DOSE_KERNEL, DOSE_COUNT, DOSE_BANDWIDTHS}
 
+# ----------------------------------------------------------------- blip projection (X99)
+
+BLIP_PROJECTION_TITLE: Final = "Blip projection estimates"
+BLIP_PROJECTION_METHOD: Final = "TMLE of the projection of each node's blip (working model)"
+BLIP_PROJECTION_QUESTION: Final = (
+    "how the effect on {Y} of each declared treatment time varies with the declared features"
+)
+BLIP_PROJECTION_MEANING: Final = (
+    "coefficient of {feature} in the best weighted linear summary of the effect on {Y} of "
+    "{change} at time {t}, with earlier treatments as observed and later treatments at their "
+    "reference"
+)
+BLIP_PROJECTION_INTERCEPT: Final = (
+    "intercept of the best weighted linear summary of the effect on {Y} of {change} at time "
+    "{t}, with earlier treatments as observed and later treatments at their reference"
+)
+BLIP_RISK_BY: Final = "the risk of {event} by time {h}"
+BLIP_REPEATED_AT: Final = "{Y} at time {h}"
+BLIP_LEVELS_AT: Final = "{levels}, at times {horizons}"
+BLIP_WEIGHT: Final = "weight"
+BLIP_WEIGHT_UNIFORM: Final = "uniform"
+BLIP_WEIGHT_KNOWN: Final = "declared"
+BLIP_PROJECTION_RESTRICTION: Final = (
+    "none: the coefficients summarize the blip whatever its true form, so a feature left out "
+    "changes what they summarize; the intervals target that summary asymptotically, under "
+    "identification, positivity and the rate conditions of the estimator"
+)
+BLIP_PROJECTION_CONSTRUCTION: Final = (
+    "At each declared node, one working-model TMLE over all the cells, on the units still "
+    "followed at that node: its history is the baseline, one cell per level of the node's "
+    "treatment, and every later treatment at its reference. The coefficients are the "
+    "difference between each level's cell and the reference cell. One outer split serves "
+    "every node, so the coefficients of all nodes share one covariance."
+)
+BLIP_NODE_FITS: Final = "Each node's own fit is result.node_fit(t)."
+
+BLIP_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
+    {
+        "blip_projection": "note",
+        "blip_at_risk": "note",
+    }
+)
+NOTE_CODES = MappingProxyType({**NOTE_CODES, **BLIP_NOTE_CODES})
+
+BLIP_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "blip_projection": (
+            "Each coefficient summarizes the blip at its node by weighted least squares on the "
+            "declared features. The intervals do not assume that the blip is linear in them; "
+            "under identification, positivity and the estimator's rate conditions they target "
+            "the summary asymptotically. The summary equals the structural blip coefficients "
+            "when the blip is linear."
+        ),
+        "blip_at_risk": (
+            "On an event outcome each node's summary is taken over the units still at risk "
+            "at that node, so it describes the effect among those who reached it event-free."
+        ),
+    }
+)
+NOTE_TEXTS = MappingProxyType({**NOTE_TEXTS, **BLIP_NOTE_TEXTS})
 # ------------------------------------------------------------------ learner checks (X130)
 
 LEARNER_TITLE: Final = "Learner checks"

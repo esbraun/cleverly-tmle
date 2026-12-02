@@ -1,0 +1,12 @@
+{
+ "stage": "vdiag",
+ "scene": "v_cf",
+ "n": 16000,
+ "draws": 2000,
+ "jobs": 3,
+ "seconds": 1254.1,
+ "head": "a2458b491e8223ac1d63072922d26f82425f0915",
+ "python": "3.13.14",
+ "n_learners": "study_super_learner",
+ "learned_folds": 5
+}

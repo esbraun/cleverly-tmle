@@ -1,0 +1,32 @@
+{
+ "stage": "extpilot",
+ "scenes": [
+  "n_sl"
+ ],
+ "keys": 666,
+ "replicates": [
+  1334,
+  2000
+ ],
+ "failed_keys": 0,
+ "jobs": 4,
+ "seconds": 947.3,
+ "stops": {
+  "rows": 5,
+  "of": 37,
+  "paired_replicates": 666,
+  "c_hat": 0.4324568488948763,
+  "c_hat_lower": 0.37209556538226174,
+  "max_c_j": 0.46869565242768874,
+  "pooled_stop": false,
+  "row_stop": false,
+  "partial": true,
+  "family_pass": {
+   "calibration_and_joint": 0.5988832735408447
+  }
+ },
+ "head": "e4f05a6559c428bbeaf93944e96613a8411b7473",
+ "python": "3.13.14",
+ "n_learners": "study_super_learner",
+ "learned_folds": 5
+}

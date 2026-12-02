@@ -153,6 +153,16 @@ adaptive-tmle-trial
 ```
 
 ```{toctree}
+:caption: Riesz-representer TMLE
+:maxdepth: 1
+
+riesz-direct
+riesz-point
+riesz-regimen
+riesz-weak-overlap
+```
+
+```{toctree}
 :caption: Policies, incremental interventions and dose-response
 :maxdepth: 1
 
@@ -185,6 +195,8 @@ vector-modified-treatment-policies
 :caption: Learned rules, conditional effects and scores
 :maxdepth: 1
 
+blip-projection
+blip-projection-ladder
 conditional-projection
 ep-assessment
 ep-cate
@@ -236,6 +248,7 @@ ordinary-weighted-end-of-study-longitudinal-tmle
 parametric-gformula
 repeated-outcome-longitudinal-tmle
 repeated-outcome-sdr
+replicate-weight-ltmle
 sequential-baselines
 sequentially-doubly-robust-estimation
 structural-nested-mean

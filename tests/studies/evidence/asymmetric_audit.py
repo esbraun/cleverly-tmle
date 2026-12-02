@@ -203,10 +203,13 @@ CURRENT: dict[str, str] = {
     "learner-assessment-dose": "run under the shipped intervals (X130 Part B declared run at "
     "b7003652)",
     "mtp-tuning-extensions": "run under the shipped intervals (X75 S1 declared run at 7f21017)",
+    "blip-projection": "run under the shipped intervals (X99 declared run at 08459dcf)",
+    "blip-projection-ladder": "run under the shipped intervals (X99 declared run at 08459dcf)",
     "mediation-static": "run under the shipped intervals (X5 PR 1 declared run)",
     "learned-rule-ovb-limits": "run under the shipped intervals (X11 (n2) declared run at "
     "80da1a41)",
     "replicate-weight-tmle": "run under the shipped intervals (X2 S1 declared run at 9e1de8e9)",
+    "replicate-weight-ltmle": "run under the shipped intervals (X2 S2 declared run at 5a7d6609)",
     # Regenerated in full at 0.2.9 with the sanity phase at 1,000 replications (Fix-7 part D).
     "refuter-calibration-longitudinal": "regenerated under the shipped intervals (Fix-7 part D)",
     "refuter-calibration-point": "regenerated under the shipped intervals (Fix-7 part D)",
@@ -218,6 +221,11 @@ CURRENT: dict[str, str] = {
     "cf4e6f22)",
     "case-control-known-prevalence-small": "run under the shipped intervals (X7 S2 declared run "
     "at 914d8b49)",
+    # R1: each row reads the ``riesz_tmle`` estimate's reported interval at its run.
+    "riesz-direct": "run under the shipped intervals (R1 declared run at 20e63ff9)",
+    "riesz-point": "run under the shipped intervals (R1 declared run at 1c9b0202)",
+    "riesz-regimen": "run under the shipped intervals (R1 declared run at a6f56b3a)",
+    "riesz-weak-overlap": "run under the shipped intervals (R1 declared run at 8a03c449)",
 }
 
 #: Why a study holds no verdict the shipped intervals move, for each study whose screen row

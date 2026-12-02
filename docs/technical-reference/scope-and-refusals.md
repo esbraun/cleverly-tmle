@@ -176,16 +176,18 @@ roadmap item when one tracks the gap. A row marked `invalid_declaration` or
 | `n_bootstrap>0` or `cluster_variance="jackknife"` beside `replicates=`, or beside `replicate_variance="refit"` | `invalid_declaration` | the fit would report two variances for one interval |
 | `cv_evaluation=True` beside `replicates=` | `inference_gap` | the fold-evaluated variance is centred within folds, and no replicate form of it is derived |
 | `variance="policy_weighted"`, or a stacked cross-fitted natural-course mean (`covariance_rule="second_moment"`), beside `replicates=` | `inference_gap` | neither second moment is a total of the curve |
-| `replicate_variance="refit"` with `cross_fit=True`, or on a construction the cluster jackknife refuses (a learner outside the GLM family, SDR, IPSI, DR-TMLE, C-TMLE, AdaptiveIPTW, EP, a continuous treatment) | `inference_gap`, F28 for the constructions | the refit holds the split fixed; the other constructions have no linearization result. The messages name `replicate_variance='refit'` |
+| `replicate_variance="refit"` with `cross_fit=True` or, on `LTMLE`, `n_folds` above 1, or on a construction the cluster jackknife refuses (a learner outside the GLM family, SDR, IPSI, DR-TMLE, C-TMLE, AdaptiveIPTW, EP, a continuous treatment) | `inference_gap`, F28 for the constructions | the refit holds the split fixed; the other constructions have no linearization result. The messages name `replicate_variance='refit'`. On `SDR` and `IPSI` the engine row comes first, since setting `n_folds=1` would only meet it next |
 | `replicate_variance="refit"` on an in-sample `TMLE` whose design, or a declared baseline stratum, has a design df below `REPLICATE_DF_FLOOR` (15, the smallest df the [replicate-weight study](method-evidence/replicate-weight-tmle.md) measured) | `inference_gap`, F28 | raised before any learner, naming the design or the stratum. Below the floor the refit of JK1 deletions is the in-sample jackknife that the registered few-cluster-floor-tmle study refuses |
-| `replicates=` on `AdaptiveIPTW`, and `Inference(replicate_variance="refit")` on a baseline method | `api_redirection` | the replicate variance is read by the TMLE estimators. The sequential baselines and the structural nested mean model take only longitudinal designs, which refuse `replicates=` first with the `implementation_gap` row below |
-| `replicates=` on `LongitudinalTreatment`, a binned `TimeToEvent` or `LongPanel` | `implementation_gap`, X2 | the sequential estimators read it once their replicate wiring lands |
+| `replicates=` on `AdaptiveIPTW`, `SequentialGComputation`, `SequentialIPW`, `ParametricGFormula` or `StructuralNestedMean`, and `Inference(replicate_variance="refit")` on a baseline method | `api_redirection` | the replicate variance is read by the TMLE estimators; fit `TMLE`, `LTMLE`, `SDR` or `IPSI` on the same design ([longitudinal fits](replicate-weights.md#longitudinal-and-survival-fits)) |
+| `replicates=` on `SurvivalDRTMLE`, or on `SurvivalCTMLE` | `implementation_gap`, X62 and X51 | the drift correction's reduced-regression remainder has no replicate variance in the source, and the collaborative search has no design-based variance; each message names `replicates=` and points to `LTMLE` on the same design |
+| `replicates=` on a learned regimen | `implementation_gap`, X11 (b2) | the learned regimen's variance has no replicate form; the message names `replicates=` |
+| a replicate column that takes more than one value within a unit of a long panel | `DataError` | the unit is the sampled row, so each replicate weight is one per unit; the message names the column |
 | `replicates=` on a dose-response curve | `implementation_gap`, X95 | the design's PSUs are its clusters, and the curve has no clustered form |
-| the targeting curve (`targeting_curve()`) on a replicate design | `inference_gap`, X2 | its intervals and band come from half-sample draws of the PSU groups, which read neither the design strata nor the replicate columns |
+| the targeting curve (`targeting_curve()`) on a replicate design | `inference_gap`, X92 | its intervals and band come from half-sample draws of the PSU groups, which read neither the design strata nor the replicate columns |
 | a declared design stratum with fewer than two positive-weight PSU groups under cross-fitting | `invalid_declaration` | PSU-balanced folds need two groups in every stratum; merge the stratum with a neighbour, as the agency's variance strata do |
 | the `bootstrap_stability` and `bootstrap_measurement_error` refutations, or `CausalData.subset` with repeated rows, on a replicate design | `invalid_declaration` | a duplicated row carries its replicate weights twice |
 | the omitted-variable and marginal-bound limits, the truncation curve, the missingness tilt and `tipping_gamma` of a `replicate_variance="refit"` fit | `inference_gap`, F28 | each would need one refit per replicate column at every point. The points stay available; refit with `replicate_variance="linearized"` for the limits |
-| `diagnostics.learners()` and a tuple `subset_fraction` on a fit that is not a TMLE fit, on a two-phase or case-control sample, or on a longitudinal, augmented-trial, effect-modification, continuous-time, dose-response or mediation fit | `api_redirection` for a non-TMLE fit. `implementation_gap` for the sampling designs and the families | [checks of one fit's learners](nuisance-learners.md#checks-of-one-fits-learners). The learner tools read the nuisance fits a targeted estimator's remainder depends on, so a non-TMLE fit is redirected to its TMLE counterpart. The share refits and the subsample reference treat the rows as draws from one law, and no derivation covers a design that fixed which rows were measured or sampled; the alternative names `diagnostics.nuisance_models()`. The sampling designs and the families are later parts of [X130](../roadmap.md#x130-learner-assessment-tools). A point `TMLE` fit of a continuous dose, alone or as a component of a vector treatment, runs them; the dose checks' own refusals (an in-sample density, the classifier route, fewer than 100 clusters, a weighted fit, a vector factor with atoms, no policy, an arm-coded fit) are check statuses listed at [the dose checks](validation-methods.md#refutation-operations). `learner_tools_refusal` in `src/cleverly/validation/_learner_refusals.py` holds the texts. `tests/unit/test_learner_assessment.py` pins the family and non-TMLE texts, and `tests/unit/test_learner_assessment_dose.py` pins the sampling-design text and the dose checks' statuses |
+| `diagnostics.learners()` and a tuple `subset_fraction` on a fit that is not a TMLE fit, on a two-phase or case-control sample, or on a longitudinal, augmented-trial, effect-modification, continuous-time, dose-response, mediation or blip projection fit | `api_redirection` for a non-TMLE fit. `implementation_gap` for the sampling designs and the families | [checks of one fit's learners](nuisance-learners.md#checks-of-one-fits-learners). The learner tools read the nuisance fits a targeted estimator's remainder depends on, so a non-TMLE fit is redirected to its TMLE counterpart. The share refits and the subsample reference treat the rows as draws from one law, and no derivation covers a design that fixed which rows were measured or sampled; the alternative names `diagnostics.nuisance_models()`. The sampling designs and the families are later parts of [X130](../roadmap.md#x130-learner-assessment-tools). A point `TMLE` fit of a continuous dose, alone or as a component of a vector treatment, runs them; the dose checks' own refusals (an in-sample density, the classifier route, fewer than 100 clusters, a weighted fit, a vector factor with atoms, no policy, an arm-coded fit) are check statuses listed at [the dose checks](validation-methods.md#refutation-operations). `learner_tools_refusal` in `src/cleverly/validation/_learner_refusals.py` holds the texts. `tests/unit/test_learner_assessment.py` pins the family and non-TMLE texts, and `tests/unit/test_learner_assessment_dose.py` pins the sampling-design text and the dose checks' statuses |
 | omitted-variable sensitivity on a `DRTMLE` or `CTMLE` fit, except a `CTMLE` fit with `strategy="derivative"` | `implementation_gap` | [validation and sensitivity methods](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours). Neither estimator assumes a consistent treatment mechanism, and no derivation gives $\nu^2$ or the bound's standard error without that assumption. A `"derivative"` fit assumes a consistent mechanism as `TMLE` does, so the bound admits it. `assume_consistent_mechanism=True` gives a point bound under that assumption, with no limits. A per-arm outcome-adaptive fit needs a declared `mechanism_learner=` for it, because the fit's own treatment learner reads one outcome prediction |
 | omitted-variable sensitivity on an `rr_tilt` axis, an MSM with a continuous dose or a non-identity link, a shift on a continuous dose, or a randomized, fold-tuned, fitted (`FittedPolicy`), or joint policy set | `implementation_gap` | [validation and sensitivity methods](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours). The bound covers the `regime` and `msm` axes and the `policy` axis on declared dose atoms. These configurations need a representer that the package does not build |
 | omitted-variable sensitivity on an `ipsi` parameter axis | `invalid_declaration` | [validation and sensitivity methods](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours). An incremental intervention tilts the mechanism, so the mechanism is part of the estimand rather than a nuisance |
@@ -910,6 +912,7 @@ and a drift correction whose logistic submodel has no finite maximum (`Longitudi
 | `POINT_SETTINGS_REFUSAL` | `invalid_declaration` |  | SurvivalDRTMLE does not take the reduced-regression settings of point DRTMLE (reduction=, reduced_outcome_learner=, reduced_treatment_learner=, reduced_mechanism_residual_learner=, reduced_crossfit=, update_order=, evaluation=). |  |
 | `RANDOMIZED_REFUSAL` | `api_redirection` |  | SurvivalDRTMLE reads a known treatment mechanism from the design, not from randomized=. | Declare treatment_probabilities= on the TimeToEvent design. |
 | `WEIGHTS_REFUSAL` | `implementation_gap` | X62 | SurvivalDRTMLE does not take observation weights. | Fit LTMLE(survival_model='hazard') for the hazard TMLE without the drift correction. |
+| `REPLICATES_REFUSAL` | `implementation_gap` | X62 | SurvivalDRTMLE does not take a replicate-weight design (replicates=). | Fit LTMLE on the same design; it takes replicates= on binned survival. |
 | `BOOTSTRAP_REFUSAL` | `implementation_gap` | X62 | SurvivalDRTMLE draws no bootstrap and no repeated split. | Fit with repeats=1 and n_bootstrap=0; the interval is the influence-curve one. |
 | `RMST_REFUSAL` | `inference_gap` | X62 | SurvivalDRTMLE reports no restricted mean. | Fit LTMLE(restricted_horizons=(tau,)) for the restricted means. |
 | `TRUNCATION_REFUSAL` | `implementation_gap` | X62 | A SurvivalDRTMLE result has no truncation curve. | Fit SurvivalDRTMLE at each bound for a curve. |
@@ -985,6 +988,30 @@ refusal raise before any learner.
 | no static arm in `regimens=` | `DataError` | the static arm is the reference of the separable contrasts |
 | a node where every unit at risk at the `Y`-component level had `D` | `invalid_declaration` | the hazard of `Y` among the `D`-free is not identified there, positivity (7); raised after the initial fit |
 
+### Blip projections
+
+[Blip projections](blip-projections.md) states the estimand. `BlipProjection` raises
+`CapabilityError` with the reason shown. `tests/unit/test_blip_projection_refusals.py` pins
+these refusals and shows that every one fires before any learner but two: the pinned cell and
+the singular pre-node estimate of $M_t$, which are found after the node's fits start.
+
+| request | reason | why |
+| --- | --- | --- |
+| `link="logit"` or `"log"` | `different_estimand` | the arm-mean contrast of a nonlinear link is a contrast of two projections, each on its own scale |
+| `msm=` or `regimens=` | `api_redirection` | the estimator builds its own two-cell model at each node |
+| a continuous or mixed node at or after the first declared node | `different_estimand` | a static dose on a continuous treatment is not pathwise differentiable (Díaz et al. 2023, Section 4) |
+| a treatment held over the nodes | `api_redirection` | a held design has one decision; fit `LTMLE` with an MSM over the two arms |
+| a feature that reads the node's treatment or later, or a later covariate | `invalid_declaration` | the parser's texts, shared with `StructuralNestedMean` |
+| a feature that reads a mixed node before the declared one | `invalid_declaration` | a vector node with a continuous component has no single coding; a mixed node no feature reads is history |
+| a malformed `nodes=` or `reference=` entry, a reference level the node does not hold, or a `reference=` key for a node before the first declared node | `invalid_declaration` | a node before the first declared one is history, held as observed, and has no reference |
+| two levels of a node whose printed names coincide | `invalid_declaration` | each cell is named by its level's printed name |
+| `weights=` without `weights_kind="known"`, `weights_kind=` without `weights=`, or a negative or non-finite weight | `invalid_declaration` | the projection weight must be a known function of the history |
+| $M_t$ singular on the rows at $t$, or its pre-node estimate singular under censoring before $t$ | `invalid_declaration` | the shipped rank check, naming the node; the pre-node estimate is checked after its stage runs |
+| `horizons=` on an end-of-study outcome | `invalid_declaration` | the outcome's only horizon is the end of the study; pass event columns or a `Repeated` outcome |
+| a horizon before a declared node | `invalid_declaration` | the outcome at that horizon is measured before the treatment the blip would set |
+| a `horizons=` entry that is not a time point of the panel, an empty list, or a repeated entry | `invalid_declaration` | each horizon names one time point of the outcome |
+| a cell whose followers all hold one outcome value | `invalid_declaration` | the shipped pooled-fluctuation refusal, raised inside the node's pass and naming the node |
+
 ### Data-tuned caps
 
 A `Shift` or `Scale` may take its cap from the data through a tuner, `DoseQuantile` or
@@ -1048,6 +1075,38 @@ mechanism as the weight ([known treatment mechanism](point-treatment-tmle.md#kno
 
 `KNOWN_SCORE_ESTIMATED_REFUSAL`, `KNOWN_SCORE_NO_TARGET_REFUSAL`, `known_score_engine_refusal`
 and `known_score_reader_refusal` in `src/cleverly/data/known_mechanism.py` hold the texts.
+
+### Riesz-representer TMLE
+
+`method="riesz_tmle"` ([Riesz-representer TMLE](riesz-tmle.md)) refuses before any learner
+everything outside its catalog. The default is a refusal: a catalog cell runs only when its adapter
+is built, and any other cell raises `implementation_gap` naming
+[R2](../roadmap.md#r2-evidence-gated-riesz-catalog-expansion). The records live in
+`src/cleverly/riesz/_refusals.py`, and `tests/unit/test_riesz_refusals.py` pins each one.
+
+| trigger | code | what to do |
+| --- | --- | --- |
+| ATT or ATC (R-G1); a natural-course or attributable target (R-G2); a stochastic regime (R-G3); a marginal structural model (R-G4); a regime on a point treatment (R-G5); a policy outside the initial catalog (R-G6); a learned rule (R-G7); a treatment recorded on some rows (R-G8) | `implementation_gap`, R2 | fit `method='tmle'` |
+| a controlled direct effect (R-X2); a survival, competing-risk, horizon or separable target (R-X4); the kernel-smoothed dose-response curve (R-X5) | `implementation_gap`, R2 | fit `method='tmle'` |
+| an incremental or risk-ratio-tilt intervention (R-X1) | `api_redirection` | the target depends on the treatment mechanism and has no outcome-regression representer; fit `method='tmle'` or `method='ipsi'` |
+| a stage map that is not a finite linear combination of regression evaluations (R-X6) | `invalid_declaration` | declare a linear stage map |
+| a direct representer fitted in sample (R-D1) | `inference_gap`, R2 | keep cross-fitting on, or use `AnalyticRepresenter()` |
+| `DirectRiesz(target="cumulative")` (R-D2) | `implementation_gap`, R2 | use `target="stage"`, the default |
+| a direct representer beside a declared treatment, censoring or missingness learner (R-D3) | `invalid_declaration` | drop the mechanism learner, or use `AnalyticRepresenter()` |
+| a default direct dictionary above 4,096 columns in one stage (R-D4) | `implementation_gap`, R2 | declare a smaller history, pass `DirectRiesz(dictionary=...)`, which withholds the interval, or use `AnalyticRepresenter()` |
+| a longitudinal fit without cross-fitting (R-L1) | `implementation_gap`, R2 | keep cross-fitting on |
+| the full-refit bootstrap (R-O1), fold-evaluated or fold-targeted fits (R-O2), independent nuisance folds (R-O3) | `implementation_gap` or `inference_gap`, R2 | keep the default |
+| `submodel="weighted"` on a policy that loads a row in several score equations (R-O4) | `invalid_declaration` | use `submodel="covariate"` |
+| a provided representer without `alpha_star` at every stage (R-P1); a provided representer at fit, which is not built | `invalid_declaration`; `implementation_gap`, R2 | use `AnalyticRepresenter()` or `DirectRiesz()` |
+
+The assessment of a fit reads its own records. On a direct fit, which has no propensity, the
+propensity tables and plots, the overlap plot, the plug-in second moment, the truncation curve,
+the marginal sensitivity bounds and the missingness tilt refuse with `api_redirection` or
+`invalid_declaration`, and the balance over time of a direct regimen fit refuses with
+`implementation_gap`, R2. On an analytic fit the truncation curve, the marginal sensitivity bounds
+and the missingness tilt refuse with `implementation_gap`, R2, and simulated confounding refuses so
+on every Riesz fit. Each names `method='tmle'`. [Riesz TMLE fits](validation-methods.md#riesz-tmle-fits) states which operations
+run.
 
 ### Refutation runs
 

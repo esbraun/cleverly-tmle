@@ -605,6 +605,12 @@ report = regimes.diagnostics.run_all(
 )
 ```
 
+A blip projection (`BlipProjection`) fits one model at each declared treatment time. Its
+support, model and score reports combine the reports of those fits, and its weight-cap curve
+refits every time on the fit's own split. It has no refutation test or sensitivity analysis yet;
+[blip projections](../technical-reference/blip-projections.md#assessment) gives the reason for
+each.
+
 Refutation tests and sensitivity analyses of a fit over time have sections on their own pages:
 [refutation of a fit over time](refutation.md#refutation-of-a-fit-over-time) and [sensitivity
 analysis of a fit over time](sensitivity.md#sensitivity-analysis-of-a-fit-over-time).
@@ -643,6 +649,15 @@ claims that read a treatment model the fit never estimated: that an AUC below 0.
 excellent, and the calibration-slope finding. The report keeps every other claim it makes about the
 propensity, and [nuisance model
 quality](../technical-reference/validation-methods.md#nuisance-model-quality) states the rule.
+
+A `method="riesz_tmle"` fit weights each residual by its Riesz representer, the weight the fit
+stored. `nuisance.representer_frame()` gives one row per arm or plan and stage, with the
+largest weight, the share of the effective sample size the weights leave and whether the tail
+check flagged them. When the fit learned the representer directly, with no treatment model, the
+report has no treatment or censoring rows, and the checks that read a predicted chance of
+treatment, such as
+the overlap table, stop with an error that says so. [Riesz TMLE
+fits](../technical-reference/validation-methods.md#riesz-tmle-fits) lists each check.
 
 ### Repeated cross-fitting
 

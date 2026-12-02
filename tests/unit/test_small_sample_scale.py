@@ -917,6 +917,7 @@ STAMPED = {
     ("src/cleverly/estimators/atmle_result.py", "fit_trial_effect"),
     ("src/cleverly/longitudinal/estimator.py", "_estimates"),
     ("src/cleverly/longitudinal/estimator.py", "_msm_estimates"),
+    ("src/cleverly/longitudinal/blip.py", "_estimates"),
     ("src/cleverly/estimators/tmle.py", "_stratum_estimates"),
 }
 #: Left ``None``: a dose-response point has a continuous treatment; a custom target's

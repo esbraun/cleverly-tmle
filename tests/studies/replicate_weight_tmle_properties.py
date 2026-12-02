@@ -337,9 +337,16 @@ def replicate_variance_verdicts(
         both = np.intersect1d(numerator["replicate"], denominator["replicate"])
         if len(both) < 2:
             return None
+        # Withheld draws were dropped above, so the requested and failed counts no longer
+        # describe these rows; the paired interval reads only the shared, shown draws.
+        accounting = ["requested_replicates", "failed_replicates"]
         return paired_se_ratio_interval(
-            numerator.loc[numerator["replicate"].isin(both)],
-            denominator.loc[denominator["replicate"].isin(both)],
+            numerator.loc[numerator["replicate"].isin(both)].drop(
+                columns=accounting, errors="ignore"
+            ),
+            denominator.loc[denominator["replicate"].isin(both)].drop(
+                columns=accounting, errors="ignore"
+            ),
             replicates=margins.bootstrap_replicates,
             confidence_level=margins.confidence_level,
             seed=stream_seed(record, FAMILY, control),
@@ -535,6 +542,9 @@ def differential_cells() -> frozenset[str]:
 #: The draw-level statistic the accounting reports for each lost replicate.
 PROPERTY_WITNESS = property_verdicts.SAMPLE_WITNESS
 FAILURE_BOUND: Final[float] = study.FAILURE_BOUND
+#: The families whose published SE ratio reads the shown draws only: a withheld refit keeps its
+#: row but not its estimate's spread (``replicate_variance_verdicts``).
+SE_RATIO_SHOWN_FAMILIES: Final[frozenset[str]] = frozenset({FAMILY})
 
 __all__: Sequence[str] = (
     "PROPERTY_GROUPS",

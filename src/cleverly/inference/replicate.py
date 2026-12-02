@@ -49,7 +49,7 @@ from typing import Any, Final, Literal, cast
 import numpy as np
 
 from .._inference_status import (
-    FEW_CLUSTER_ESTIMAND_STATUS,
+    ESTIMAND_FLOOR_STATUSES,
     OUT_OF_RANGE_STATUS,
     PARAMETER_STATUSES,
     REPLICATE_DF_FLOOR,
@@ -66,7 +66,6 @@ __all__ = [
     "CLUSTER_STATUSES",
     "CROSS_FIT_REFIT_REFUSAL",
     "FOLD_EVALUATION_REFUSAL",
-    "INTERIM_LONGITUDINAL_REFUSAL",
     "POLICY_WEIGHTED_REFUSAL",
     "REFIT_LIMIT_REFUSAL",
     "REFIT_WITHOUT_REPLICATES_REFUSAL",
@@ -79,6 +78,7 @@ __all__ = [
     "ReplicateVariance",
     "baseline_refusal",
     "centring_bound",
+    "centring_message",
     "estimate_df",
     "jackknife_beside_replicates",
     "refit_estimates",
@@ -103,9 +103,12 @@ ReplicateRoute = Literal["linearized", "refit"]
 REPLICATE_VARIANCES: Final[tuple[str, ...]] = ("linearized", "refit")
 
 #: The cluster-count statuses, which speak of the cluster variance a replicate fit no longer
-#: reports, so the stamping maps them back to ``"influence_curve"``.
+#: reports, so the stamping maps them back to ``"influence_curve"``. The estimand-floor
+#: statuses (``"few_cluster_estimand_plugin"``, ``"unmeasured_estimand_plugin"``) are among
+#: them: the replicate interval reads the design df and the replicate rows, never a cluster
+#: floor.
 CLUSTER_STATUSES: Final = frozenset(
-    {"few_cluster_plugin", "few_cluster_estimand_plugin", "no_cluster_variance_plugin"}
+    {"few_cluster_plugin", "no_cluster_variance_plugin", *ESTIMAND_FLOOR_STATUSES}
 )
 
 #: The status of an estimate whose design df is below 1.
@@ -160,19 +163,6 @@ SECOND_MOMENT_REFUSAL: Final[Refusal] = Refusal(
     alternative="Fit it in sample (cross_fit=False).",
 )
 
-#: The interim refusal of PR 1: the longitudinal engines take replicate designs in PR 2.
-INTERIM_LONGITUDINAL_REFUSAL: Final[Refusal] = Refusal(
-    RefusalReason.IMPLEMENTATION_GAP,
-    "replicates= reaches the point-treatment TMLE estimators. LTMLE, SDR, IPSI and the binned "
-    "survival route read it once their replicate wiring lands, and until then a fit would "
-    "report the cluster variance of the PSU groups in place of the replicate variance.",
-    alternative=(
-        "Fit a point-treatment TMLE with the same design, or pass id= with the PSU and no "
-        "replicates= for the cluster-robust variance."
-    ),
-    roadmap="X2",
-)
-
 #: A targeting curve on a replicate design: its intervals and band come from half-sample draws
 #: of the PSU groups, which read neither the strata nor the replicate columns.
 TARGETING_CURVE_REFUSAL: Final[Refusal] = Refusal(
@@ -185,7 +175,7 @@ TARGETING_CURVE_REFUSAL: Final[Refusal] = Refusal(
         "Assess the score on data without replicates=, or report the replicate-weight "
         "interval of the ATE and of the group effects fitted as their own estimands."
     ),
-    roadmap="X2",
+    roadmap="X92",
 )
 
 #: ``replicate_variance="refit"`` on data that declare no replicate design.
@@ -542,6 +532,11 @@ def replicate_centring_warning(result: Any) -> str | None:
     if result.data.replicates is None or len(result.repeats) != 1:
         return None
     repeat = result.repeats[0]
+    if not hasattr(repeat, "nuisance"):
+        # A longitudinal fit's curves are sums of node scores, checked on their own terms.
+        from ..longitudinal.estimator import _longitudinal_centring_warning
+
+        return _longitudinal_centring_warning(result)
     span = float(repeat.nuisance.scaler.range)
     tol = float(result.estimator.tol)
     by_group: dict[str, dict[str, Mapping[int, float]]] = {}
@@ -573,6 +568,22 @@ def replicate_centring_warning(result: Any) -> str | None:
             for name in uncentred_estimates(curves, gradients, thresholds)
             if name not in flagged
         )
+    return centring_message(flagged)
+
+
+def centring_message(flagged: Sequence[str]) -> str | None:
+    """The fit warning naming each estimate whose curve mean exceeds its bound, or ``None``.
+
+    Parameters
+    ----------
+    flagged : Sequence of str
+        The estimates over their bound.
+
+    Returns
+    -------
+    str or None
+        The message, or ``None`` when nothing is flagged.
+    """
     if not flagged:
         return None
     names = ", ".join(repr(name) for name in flagged)
@@ -743,7 +754,10 @@ def with_linearized(
         ``"no_cluster_variance_plugin"``, which :func:`replicate_estimates` gives the whole fit.
     """
     curve = np.asarray(estimate.influence_curve, dtype=float)
-    df = estimate_df(rw, curve)
+    # A curve with no non-zero row (a contrast of two arms that coincide by construction,
+    # such as a separable arm and its parent before the first event) has variance zero under
+    # every design. It reads no group, so its df is the design's, not a fit status.
+    df = estimate_df(rw, curve) if np.any(curve != 0.0) else estimate_df(rw)
     status = _own_status(estimate)
     if supplies_inference(status) and df < 1.0:
         status = _NO_DF_STATUS
@@ -763,6 +777,12 @@ def with_linearized(
         variance=float(variance),
         inference=status,
         reference_df=reference,
+        # The cluster-count floor fields speak of the PSU groups as clusters, which the
+        # replicate interval never reads, so no derived estimate inherits them (X2).
+        floor_family=None,
+        floor_count=None,
+        estimand_floor=None,
+        floor_reason=None,
         support=estimate.support if support_of is None else support_of(status, reference),
     )
 
@@ -827,8 +847,9 @@ def refit_withheld(status: str) -> bool:
     """Whether a refit's estimate under ``status`` leaves the refit variance undefined.
 
     The jackknife's rule (:func:`~cleverly.inference.cluster_jackknife.refit_withheld`): a
-    parameter status other than ``"out_of_range_plugin"`` and
-    ``"few_cluster_estimand_plugin"``.
+    parameter status other than ``"out_of_range_plugin"`` and the estimand-floor statuses
+    ``"few_cluster_estimand_plugin"`` and ``"unmeasured_estimand_plugin"``, which a refit on
+    the PSU groups takes from their count and which only label a shown interval.
 
     Parameters
     ----------
@@ -840,9 +861,10 @@ def refit_withheld(status: str) -> bool:
     bool
         ``True`` when the refit's value does not count.
     """
-    return status in PARAMETER_STATUSES and status not in (
-        OUT_OF_RANGE_STATUS,
-        FEW_CLUSTER_ESTIMAND_STATUS,
+    return (
+        status in PARAMETER_STATUSES
+        and status != OUT_OF_RANGE_STATUS
+        and status not in ESTIMAND_FLOOR_STATUSES
     )
 
 
@@ -1045,7 +1067,7 @@ def replicate_reference_note(estimates: Mapping[str, Any]) -> str | None:
         return None
     kind, df_text = _design_facts(records)
     return (
-        f"Each row's variance reads the {kind} replicate weights, and its interval and "
+        f"Each row's variance reads the replicate weights of {kind}, and its interval and "
         "p-value come from a t distribution with the design degrees of freedom in the df "
         f"column ({df_text}), which widens them; the cluster count does not set this "
         "reference. The full summary gives the rule and its sources."

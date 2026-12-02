@@ -589,6 +589,21 @@ def test_the_ladder_is_refused_on_later_part_families(kind: str) -> None:
         assert scalar.refusal.roadmap != "X130"
 
 
+def test_learners_are_refused_on_a_blip_projection() -> None:
+    # Part D reaches the blip family; until then the row reads unavailable and the call raises
+    # the X130 gap instead of reaching for a point fit's nuisance record.
+    from tests.unit._capability_sweep_support import KINDS
+
+    fit = KINDS["blip_projection"].build()
+    row = fit.diagnostics.capability("learners")
+    assert not row.available and row.refusal.roadmap == "X130"
+    with pytest.raises(CapabilityError) as caught:
+        fit.diagnostics.learners(checks=("calibration",))
+    assert caught.value.refusal.reason is RefusalReason.IMPLEMENTATION_GAP
+    assert caught.value.refusal.roadmap == "X130"
+    assert "Part D" in str(caught.value)
+
+
 def test_the_plot_draws_the_drift_ladder() -> None:
     import matplotlib
 

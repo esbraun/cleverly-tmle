@@ -185,6 +185,33 @@ def none() -> NuisanceDiagnostics:
     return replace(in_sample(), models=())
 
 
+@functools.cache
+def riesz_direct() -> NuisanceDiagnostics:
+    """A direct Riesz fit: an outcome model, no treatment model, and the representer rows."""
+    from tests.unit import _riesz_kinds
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return _riesz_kinds.fit_direct_ate().diagnostics.nuisance_models()
+
+
+def riesz_flagged() -> NuisanceDiagnostics:
+    """The direct Riesz check with one stage's tail check flagged, as a heavy tail would."""
+    check = riesz_direct()
+    first, *rest = check.representers
+    return replace(check, representers=(replace(first, extreme=True), *rest))
+
+
+def read_riesz_models(check: NuisanceDiagnostics, text: str) -> None:
+    """The model tables as :func:`read_models` reads them, and the representer note's numbers."""
+    read_models(check, text)
+    largest = max(row.max_abs for row in check.representers)
+    share = min(row.ess_share for row in check.representers)
+    flat = " ".join(text.split())
+    assert f"its largest weight is {largest:.3g}" in flat, flat
+    assert f"effective sample share {share:.2f}" in flat, flat
+
+
 def _models(build: Any) -> Case:
     return Case(build, fidelity=read_models)
 
@@ -202,4 +229,6 @@ FIXTURES = {
     "models_classifier_ratio": _models(classifier_ratio),
     "models_missing_parts": _models(missing_parts),
     "models_none": _models(none),
+    "models_riesz_direct": Case(riesz_direct, fidelity=read_riesz_models),
+    "models_riesz_flagged": Case(riesz_flagged, fidelity=read_riesz_models),
 }

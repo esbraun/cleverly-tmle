@@ -891,6 +891,9 @@ ALLOWED = {
     "longitudinal/gformula.py": "an inverse-CDF draw of a Gaussian covariate, not an interval",
     "sensitivity/simulated_confounding.py": "a latent perturbation threshold",
     "longitudinal/_memory_guard.py": "a measured worker-share ratio that happens to read 1.96",
+    "riesz/min_distance.py": (
+        "the Lasso penalty level Phi^{-1}(1 - c2 / (2p)) of the direct representer, not an interval"
+    ),
     "validation/_learner_assessment.py": (
         "the drift flag's power at a stated drift, a normal tail probability, not an interval"
     ),
