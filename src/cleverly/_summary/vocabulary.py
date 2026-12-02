@@ -5368,6 +5368,8 @@ LEARNER_CHECK_NAMES: Final[Mapping[str, str]] = MappingProxyType(
         "overfit_gap": "overfit gap",
         "drift": "training-size drift",
         "swaps": "learner swaps",
+        "density": "density coverage",
+        "ratio_balance": "ratio balance",
         "subsample": "subsample ladder",
     }
 )
@@ -5383,6 +5385,8 @@ LEARNER_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "learner_overfit_gap": "note",
         "learner_drift": "note",
         "learner_swaps": "note",
+        "learner_density": "note",
+        "learner_ratio_balance": "note",
         "learner_subsample": "note",
         "learner_scope": "note",
     }

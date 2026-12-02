@@ -18,6 +18,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
+from scipy import stats
 from scipy.special import expit
 from sklearn.linear_model import LinearRegression, LogisticRegression
 from sklearn.pipeline import Pipeline
@@ -29,11 +30,13 @@ from cleverly.interventions import JointPolicy, Shift
 from cleverly.learners import _training_share
 from cleverly.learners._fitting import fit_learner
 from cleverly.learners._training_share import FORWARDED_DECLARATIONS, _TrainingShare
+from cleverly.validation import _density_checks as dc
 from cleverly.validation import _learner_assessment as la
 from cleverly.validation import planned_refits, refute
 from cleverly.validation._learner_assessment import (
     _fit_seed,
     _frozen_options,
+    _predictions,
     _refit,
     _shared_estimator,
     learner_assessment,
@@ -785,3 +788,588 @@ def test_t4_mutation_without_padding_the_atom_fit_raises(monkeypatch: pytest.Mon
             n=200,
             atom_rows=3,
         )
+
+
+# ---------------------------------------------------------------------- T6. coverage test
+
+
+def _upper_99(count: int, level: float = 0.05) -> int:
+    return int(stats.binom.ppf(0.99, count, level))
+
+
+def test_t6a_b_the_level_is_exact_and_the_pvalue_uniform_on_its_grid() -> None:
+    rejected = 0
+    pvalues = []
+    for seed in range(2000):
+        rng = np.random.default_rng(seed)
+        x = rng.standard_normal((120, 3))
+        test = dc.coverage_test(rng.random(120), x, [False] * 3, rng)
+        rejected += test.rejected
+        pvalues.append(test.pvalue)
+    low, high = stats.binom.ppf([0.005, 0.995], 2000, 0.05)
+    assert low <= rejected <= high, rejected
+    assert 76 <= rejected <= 126
+    p = np.asarray(pvalues)
+    assert p.min() >= 1 / 200 - 1e-12 and p.max() <= 1.0
+    # On a continuous basis no two statistics tie, so p sits on the grid k / 200, uniformly.
+    grid = np.round(p * 200)
+    np.testing.assert_allclose(p * 200, grid, atol=1e-9)
+    cdf = np.array([(grid <= k).mean() for k in range(1, 201)])
+    assert np.max(np.abs(cdf - np.arange(1, 201) / 200)) < 1.63 / math.sqrt(2000)
+
+
+def _intercept_null(n: int, seeds: int, draws: int = 199) -> tuple[np.ndarray, np.ndarray]:
+    """The intercept-only statistic and its null, vectorized over seeds (ties occur)."""
+    rng = np.random.default_rng(99)
+    alphas = np.asarray(dc.ALPHAS)
+
+    def statistic(u: np.ndarray) -> np.ndarray:
+        shares = (u[..., None] < alphas).mean(axis=-2)
+        return np.mean((shares - alphas) ** 2, axis=-1)
+
+    observed = statistic(rng.random((seeds, n)))
+    null = statistic(rng.random((seeds, draws, n)))
+    return observed, null
+
+
+def test_t6a_ties_on_an_indicator_basis_keep_the_level_with_the_tie_break() -> None:
+    rejected = 0
+    for seed in range(2000):
+        rng = np.random.default_rng(seed)
+        test = dc.coverage_test(
+            rng.random(40), np.zeros((40, 1)), [True], rng, basis=lambda x: np.ones((len(x), 1))
+        )
+        rejected += test.rejected
+    assert 76 <= rejected <= 126, rejected
+    # Mutation: ">=" without the tie break is conservative where ties occur. With two rows the
+    # statistic takes few values, so the 5% point falls on a tied value.
+    observed, null = _intercept_null(2, 20_000)
+    uniforms = np.random.default_rng(5).random(observed.size)
+    broken = np.array(
+        [
+            dc.tie_broken_pvalue(s, row, v)
+            for s, row, v in zip(observed, null, uniforms, strict=True)
+        ]
+    )
+    ge = (1 + (null >= observed[:, None]).sum(axis=1)) / 200
+    assert abs((broken <= 0.05).mean() - 0.05) < 3 * math.sqrt(0.05 * 0.95 / 20_000)
+    assert (ge <= 0.05).mean() < 0.05 - 3 * math.sqrt(0.05 * 0.95 / 20_000)
+
+
+def _intercept(x: np.ndarray) -> np.ndarray:
+    return np.ones((len(x), 1))
+
+
+def _pairwise_hazard() -> Any:
+    from sklearn.preprocessing import PolynomialFeatures, StandardScaler
+
+    return Pipeline(
+        [
+            ("pairs", PolynomialFeatures(2, include_bias=False)),
+            ("scale", StandardScaler()),
+            ("logit", LogisticRegression(max_iter=3000)),
+        ]
+    )
+
+
+def test_t6c_the_coverage_test_sees_a_density_fitted_on_a_reduction() -> None:
+    def restricted(x: np.ndarray) -> np.ndarray:
+        # The regression on the declared W_g alone (W2 is column 1), the mutation. A user basis
+        # is a fixed map, read at the rows and at the local points alike.
+        kept = np.delete(np.asarray(x, dtype=float), 1, axis=1)
+        return np.column_stack([np.ones(len(kept)), kept])
+
+    full = narrow = intercept = 0
+    seeds = 60
+    for seed in range(seeds):
+        frame = d1_frame(1000, 500 + seed)
+        data = dose_data(frame, treatment_covariates=["W1", "W3", "W4", "B1"])
+        # Q-ok's hazard learner, pairwise terms on [W, bins], so the density is close to the
+        # law given the reduction and only the dropped W2 is missing.
+        fit = dose_fit(
+            frame, data=data, n_folds=5, random_state=seed, treatment_learner=_pairwise_hazard()
+        )
+        full += bool(learner_assessment(fit, checks=("density",))["density"].flagged)
+        narrow += bool(
+            learner_assessment(fit, checks=("density",), coverage_basis=restricted)[
+                "density"
+            ].flagged
+        )
+        intercept += bool(
+            learner_assessment(fit, checks=("density",), coverage_basis=_intercept)[
+                "density"
+            ].flagged
+        )
+    assert full >= 0.9 * seeds, full
+    assert narrow <= _upper_99(seeds), narrow
+    assert intercept <= _upper_99(seeds), intercept
+
+
+def _uniform_mixed(n: int, seed: int) -> tuple[Any, np.ndarray]:
+    """A mixed law with an atom at 0 of probability ``expit(x)`` near 0.3 and a uniform rest.
+
+    Its continuous part is uniform on the bins, which the reading represents exactly, so the
+    density is the law's own (an oracle density).
+    """
+    from cleverly.learners.density import ConditionalDensity, MixedDensity
+
+    rng = np.random.default_rng(seed)
+    x = rng.standard_normal(n)
+    p_atom = expit(-0.85 + 0.5 * x)
+    on_atom = rng.random(n) < p_atom
+    dose = np.where(on_atom, 0.0, 1.0 + rng.random(n))
+    edges = np.linspace(1.0, 2.0, 11)
+    bins = np.full((n, 10), 0.1)
+    continuous = ConditionalDensity(bins, edges, np.ones(10, dtype=bool))
+    return MixedDensity((0.0,), p_atom[:, None], continuous), dose
+
+
+def test_t6d_the_randomized_pit_at_an_atom_is_uniform() -> None:
+    density, dose = _uniform_mixed(100_000, 3)
+    assert 0.25 < (dose == 0).mean() < 0.35
+    v = np.random.default_rng(4).random(dose.size)
+    u = dc.mixed_pit(density, dose, v)
+    assert stats.kstest(u, "uniform").pvalue > 0.001
+    # Mutations: V = 1/2, and the CDF without the atom masses.
+    half = dc.mixed_pit(density, dose, np.full(dose.size, 0.5))
+    assert stats.kstest(half, "uniform").pvalue < 1e-6
+    lowest = float(density.continuous.edges[0])
+    no_atoms = np.asarray(density.mass_between(np.full(dose.size, lowest), dose))
+    assert stats.kstest(no_atoms, "uniform").pvalue < 1e-6
+
+
+def test_t6f_the_basis_falls_back_at_n_over_20() -> None:
+    rng = np.random.default_rng(0)
+    x = rng.standard_normal((420, 5))
+    # 1 + 4 * 5 = 21 spline columns need 420 rows; at 419 the basis falls back.
+    assert dc.coverage_basis(x, [False] * 5).form == "additive cubic splines"
+    assert dc.coverage_basis(x[:419], [False] * 5).form.startswith("linear terms")
+    assert dc.coverage_basis(x[:200], [False] * 5).form.startswith("linear terms")
+    small = dc.coverage_basis(x[:100], [False] * 5)
+    assert small.form.startswith("the leading 4 principal components")
+    assert small.design.shape == (100, 5)
+
+
+def test_t6_the_density_reading_on_a_cross_fitted_fit() -> None:
+    frame = d1_frame(600, 21)
+    fit = dose_fit(frame, n_folds=5)
+    check = learner_assessment(fit, checks=("density",), random_state=4)["density"]
+    assert check.status == "ran"
+    assert check.cannot_show == la.COVERAGE_CANNOT_SHOW
+    assert "coverage_pvalue[A]" in check.values
+    assert sum(1 for key in check.values if key.startswith("local_pvalue_")) == 3
+    again = learner_assessment(fit, checks=("density",), random_state=4)["density"]
+    assert again.values == check.values
+    points = pd.DataFrame(np.zeros((2, 5)), columns=COVARIATES)
+    with_points = learner_assessment(fit, checks=("density",), density_points=points)["density"]
+    assert sum(1 for key in with_points.values if key.startswith("local_pvalue_")) == 2
+
+
+def test_t6_the_clustered_coverage_test_reads_one_row_per_cluster() -> None:
+    frame = d1_frame(1000, 22, clusters=200)
+    fit = dose_fit(frame, data=dose_data(frame, id="c"), n_folds=5)
+    check = learner_assessment(fit, checks=("density",))["density"]
+    assert check.status == "ran"
+    assert "on 200 rows (one per cluster)" in check.reading
+    rows = dc.one_row_per_cluster(np.asarray(frame["c"]), np.random.default_rng(0))
+    assert len(rows) == 200 and len(set(np.asarray(frame["c"])[rows])) == 200
+
+
+# ---------------------------------------------------------------------- T7. balance identity
+
+
+def _shift_law(n: int, seed: int, delta: float = 0.5) -> dict[str, Any]:
+    """``A ~ N(0.5 W1, 1)`` with three covariates, and the true ratio of ``a + delta``."""
+    r = np.random.default_rng(seed)
+    w = r.standard_normal((n, 3))
+    mu = 0.5 * w[:, 0]
+    a = mu + r.standard_normal(n)
+    ratio = np.exp(delta * (a - mu) - delta**2 / 2)
+    return {"w": w, "a": a, "d": a + delta, "ratio": ratio}
+
+
+def _columns(law: dict[str, Any], *, right: str = "d") -> Any:
+    names = ["W1", "W2", "W3"]
+    return dc.balance_columns({"A": (law["a"], law[right])}, law["w"], names, [False] * 3)
+
+
+def test_t7a_b_the_true_ratio_balances_every_default_function() -> None:
+    law = _shift_law(100_000, 1)
+    test = dc.balance_test([("shift", law["ratio"], _columns(law), None)])
+    assert np.all(np.abs(test.z) < 4.0), dict(zip(test.names, test.z, strict=True))
+    assert not test.flagged
+    # (a) Mutation: h(A, W) on the right side; the t(A) moment moves far.
+    mutated = dc.balance_test([("shift", law["ratio"], _columns(law, right="a"), None)])
+    index = mutated.names.index("shift: t(A)")
+    assert abs(mutated.z[index]) > 20
+    # ... and the same mutation at delta = 0 changes nothing, so the witness is the shift.
+    still = _shift_law(20_000, 2, delta=0.0)
+    np.testing.assert_allclose(
+        dc.balance_test([("s", still["ratio"], _columns(still), None)]).z,
+        dc.balance_test([("s", still["ratio"], _columns(still, right="a"), None)]).z,
+    )
+    # (b) Mutation: the ratio replaced by one.
+    assert dc.balance_test([("shift", np.ones(100_000), _columns(law), None)]).flagged
+
+
+def test_t7c_a_ratio_fitted_on_a_reduction_fails_only_on_the_dropped_column() -> None:
+    n = 40_000
+    r = np.random.default_rng(3)
+    w = r.standard_normal((n, 3))
+    a = 0.6 * w[:, 0] - 0.5 * w[:, 1] + r.standard_normal(n)
+    reduced = w[:, [0, 2]]
+    train = np.arange(n) < n // 2
+    stacked = np.vstack(
+        [
+            np.column_stack([a[train], reduced[train]]),
+            np.column_stack([a[train] + 0.5, reduced[train]]),
+        ]
+    )
+    label = np.r_[np.zeros(train.sum()), np.ones(train.sum())]
+    model = LogisticRegression(C=1e4, max_iter=2000).fit(stacked, label)
+    test_rows = ~train
+    odds = model.predict_proba(np.column_stack([a[test_rows], reduced[test_rows]]))[:, 1]
+    ratio = odds / (1 - odds)
+    columns = dc.balance_columns(
+        {"A": (a[test_rows], a[test_rows] + 0.5)}, w[test_rows], ["W1", "W2", "W3"], [False] * 3
+    )
+    test = dc.balance_test([("shift", ratio, columns, None)])
+    beyond = {name for name, z in zip(test.names, test.z, strict=True) if abs(z) > test.critical}
+    assert beyond and all("W2" in name for name in beyond), beyond
+    reduced_only = [i for i, name in enumerate(test.names) if "W2" not in name]
+    assert np.all(np.abs(test.z[reduced_only]) <= test.critical)
+
+
+def _d1_oracle(n: int, seed: int) -> tuple[np.ndarray, np.ndarray, Any]:
+    r = np.random.default_rng(seed)
+    w = r.standard_normal((n, 4))
+    b = r.integers(0, 2, n).astype(float)
+    mu = 0.6 * w[:, 0] - 0.5 * w[:, 1] + 0.4 * b + 0.5 * w[:, 2] * b
+    a = mu + r.standard_normal(n)
+    x = np.column_stack([w, b])
+    columns = dc.balance_columns(
+        {"A": (a, a + 0.5)}, x, COVARIATES, [False, False, False, False, True]
+    )
+    return np.exp(0.5 * (a - mu) - 0.125), a, columns
+
+
+def test_t7d_the_level_at_the_studys_size() -> None:
+    rejected = 0
+    for seed in range(2000):
+        ratio, _, columns = _d1_oracle(1000, 70_000 + seed)
+        rejected += dc.balance_test([("shift", ratio, columns, None)]).flagged
+    assert rejected <= 125, rejected
+
+
+def test_t7e_a_fold_average_component_reads_its_own_rows() -> None:
+    law = _shift_law(20_000, 5)
+    fold = np.arange(20_000) % 5
+    components = []
+    for k in range(5):
+        rows = fold == k
+        components.append((f"fold {k}", np.where(rows, law["ratio"], 0.0), _columns(law), rows))
+    assert not dc.balance_test(components).flagged
+    # Mutation: every row read, so the 1 moment has mean -(1 - 1/K).
+    everywhere = dc.balance_test([(name, r, c, None) for name, r, c, _ in components])
+    assert everywhere.flagged
+    one = [i for i, name in enumerate(everywhere.names) if name.endswith(": 1")]
+    assert np.all(np.abs(everywhere.z[one]) > 20)
+
+
+def test_t7f_the_weighted_identity_holds_and_unweighted_means_fail() -> None:
+    weighted = unweighted = 0
+    seeds = 300
+    for seed in range(seeds):
+        r = np.random.default_rng(seed)
+        w = r.standard_normal((5000, 3))
+        mu = 0.5 * w[:, 0]
+        # The sample's dose has SD 1.5; the weights reweight it to the law with SD 1.
+        a = mu + 1.5 * r.standard_normal(5000)
+        weights = stats.norm.pdf(a, mu, 1.0) / stats.norm.pdf(a, mu, 1.5)
+        ratio = np.exp(0.5 * (a - mu) - 0.125)
+        columns = dc.balance_columns({"A": (a, a + 0.5)}, w, ["W1", "W2", "W3"], [False] * 3)
+        weighted += dc.balance_test([("shift", ratio, columns, None)], weights=weights).flagged
+        unweighted += dc.balance_test([("shift", ratio, columns, None)]).flagged
+    assert weighted <= _upper_99(seeds), weighted
+    assert unweighted == seeds
+
+
+def test_t7g_the_cluster_sandwich_carries_the_design_effect() -> None:
+    means, cluster_se, row_se = [], [], []
+    for seed in range(400):
+        r = np.random.default_rng(seed)
+        g = np.repeat(np.arange(200), 5)
+        w = r.standard_normal((1000, 2))
+        u = r.normal(0.0, 0.5, 200)[g]
+        mu = 0.5 * w[:, 0]
+        a = mu + u + r.standard_normal(1000)
+        ratio = np.exp(0.5 * (a - mu) / 1.25 - 0.125 / 1.25)
+        columns = dc.balance_columns({"A": (a, a + 0.5)}, w, ["W1", "W2"], [False] * 2)
+        phi = ratio[:, None] * columns.left - columns.right
+        # The ratio carries the cluster effect u, so the 1 moment r - 1 is correlated within
+        # clusters and shows the design effect most.
+        index = columns.names.index("1")
+        clustered = dc.moment_means(phi, None, g)
+        rows = dc.moment_means(phi, None, None)
+        means.append(clustered[0][index])
+        cluster_se.append(clustered[1][index])
+        row_se.append(rows[1][index])
+    spread = float(np.std(means, ddof=1))
+    assert abs(float(np.mean(cluster_se)) / spread - 1.0) < 0.10
+    assert float(np.mean(row_se)) / spread < 0.85
+
+
+def _scale_ratio(n: int, seed: int, scale: float = 1.5) -> np.ndarray:
+    r = np.random.default_rng(seed)
+    mu = 0.5 * r.standard_normal(n)
+    a = mu + r.standard_normal(n)
+    return np.exp(-0.5 * (a / scale - mu) ** 2 + 0.5 * (a - mu) ** 2) / scale
+
+
+def test_t7h_the_tail_index_warning_fires_on_an_infinite_second_moment() -> None:
+    def fires(ratio: np.ndarray) -> bool:
+        index = dc.hill_tail_index(ratio)
+        return index is not None and index < dc.BALANCE_TAIL_INDEX
+
+    heavy = sum(fires(_scale_ratio(1000, seed)) for seed in range(200))
+    light = sum(fires(_d1_oracle(1000, 90_000 + seed)[0]) for seed in range(200))
+    assert heavy >= 150, heavy
+    assert light <= 2, light
+
+    # Mutation: rev B2's largest-row share at 0.05 misses most of the heavy tails.
+    def top_share(ratio: np.ndarray) -> bool:
+        return float(ratio.max() / ratio.sum()) > 0.05
+
+    assert sum(top_share(_scale_ratio(1000, seed)) for seed in range(200)) < 150
+    # Edge cases: too few positive values, or a tie at the threshold, leave it uncomputed.
+    assert dc.hill_tail_index(np.r_[np.zeros(97), 1.0, 2.0, 3.0]) is None
+    assert dc.hill_tail_index(np.ones(100)) is None
+
+
+def test_t7i_a_vector_components_columns_are_read_at_the_policys_value() -> None:
+    n = 100_000
+    r = np.random.default_rng(8)
+    w = r.standard_normal((n, 2))
+    p = expit(0.8 * w[:, 0])
+    f = (r.random(n) < p).astype(float)
+    d = 0.5 * w[:, 0] + r.standard_normal(n)
+    # The policy sets F = 1 and leaves D; with D independent of F given W the ratio is
+    # 1{F = 1} / P(F = 1 | W).
+    ratio = f / p
+
+    def columns(assigned_f: np.ndarray) -> Any:
+        return dc.balance_columns(
+            {"D": (d, d)}, w, ["W1", "W2"], [False, False], {"F=1": (f, assigned_f, True)}
+        )
+
+    test = dc.balance_test([("set flag", ratio, columns(np.ones(n)), None)])
+    assert not test.flagged, dict(zip(test.names, test.z, strict=True))
+    mutated = dc.balance_test([("set flag", ratio, columns(f), None)])
+    flag_moments = [i for i, name in enumerate(mutated.names) if "F=1" in name]
+    assert np.max(np.abs(mutated.z[flag_moments])) > 20
+
+
+def test_t7_the_balance_reading_through_learners() -> None:
+    frame = d1_frame(600, 31)
+    fit = dose_fit(frame, ratio="classifier")
+    check = learner_assessment(fit, checks=("ratio_balance",))["ratio_balance"]
+    assert check.status == "ran"
+    assert check.cannot_show == la.BALANCE_CANNOT_SHOW
+    assert check.values["moments"] == 13
+    extra = learner_assessment(
+        fit,
+        checks=("ratio_balance",),
+        balance_functions={"tanh(W1 W3)": lambda dose, x, comp: np.tanh(x[:, 0] * x[:, 2])},
+    )["ratio_balance"]
+    assert extra.values["moments"] == 14
+    restricted = dose_fit(
+        frame,
+        data=dose_data(frame, treatment_covariates=["W1", "W3", "W4", "B1"]),
+        ratio="classifier",
+    )
+    read = learner_assessment(restricted, checks=("ratio_balance",))["ratio_balance"]
+    assert read.flagged
+    assert "declared restriction fails" in read.cannot_show
+
+
+def test_t7_a_fold_average_fit_reads_component_rows() -> None:
+    fit = kind("shift+fitted")
+    check = learner_assessment(fit, checks=("ratio_balance",))["ratio_balance"]
+    assert check.status == "ran"
+    assert getattr(fit.nuisance.policies, "component_rows", None) is not None
+
+
+# ---------------------------------------------------------------------- T8. observation processes
+
+
+def _shift_missing_bounded() -> Any:
+    frame = d1_frame(300, 41, missing=True)
+    return dose_fit(frame, data=dose_data(frame, delta="d"), cross_fit=False)
+
+
+def _missing_treatment_bounded() -> Any:
+    """The sweep's missing-treatment fit with a declared q_bounds, so the cross-fitted refit
+    meets the missing-treatment refusal rather than the outcome-scale one."""
+    from tests.unit import _capability_sweep_support as sweep
+
+    frame = sweep._with_missing_treatment(sweep._linear_frame())
+    settings = sweep.linear_in_sample(missingness_learner=LogisticRegression(max_iter=1000))
+    settings["q_bounds"] = (float(frame["Y"].min()) - 1.0, float(frame["Y"].max()) + 1.0)
+    return (
+        TMLE(**settings)
+        .fit(
+            frame,
+            outcome="Y",
+            treatment="A",
+            covariates=["W1", "W2", "W3", "W4"],
+            treatment_delta="DeltaA",
+        )
+        .single()
+    )
+
+
+@pytest.mark.parametrize("which", ["dose missing outcome", "missing treatment"])
+def test_t8_rb9_the_overfit_gap_reports_the_estimators_refusal(
+    which: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fit = (
+        _shift_missing_bounded()
+        if which == "dose missing outcome"
+        else _missing_treatment_bounded()
+    )
+    switched = copy.copy(la._base_estimator(fit))
+    switched.cross_fit = True
+    if getattr(switched, "n_folds", None) is None:
+        switched.n_folds = 5
+    refusal = switched._refit_configuration_refusal(fit.data)
+    assert refusal is not None
+    calls: list[Any] = []
+    original = la._refit
+
+    def counting(*args: Any, **options: Any) -> Any:
+        calls.append(1)
+        return original(*args, **options)
+
+    monkeypatch.setattr(la, "_refit", counting)
+    check = learner_assessment(fit, checks=("overfit_gap",))["overfit_gap"]
+    assert check.status == "refused"
+    assert check.reading == (
+        "Refused before any refit: the cross-fitted refit is refused by the estimator: "
+        f"{refusal.message()}"
+    )
+    assert check.refits == 0 and not calls
+    # Mutation: without the estimator's refusal the refit runs and fails.
+    monkeypatch.setattr(type(switched), "_refit_configuration_refusal", lambda self, data: None)
+    assert learner_assessment(fit, checks=("overfit_gap",))["overfit_gap"].status == "failed"
+
+
+def test_t8_the_in_sample_refit_of_a_clustered_fit_caps_its_folds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    frame = d1_frame(300, 42, clusters=3)
+    fit = dose_fit(frame, data=dose_data(frame, id="c"), cross_fit=False, n_folds=None)
+    seen: list[Any] = []
+    original = la._refit
+
+    def recording(result: Any, estimator: Any, **options: Any) -> Any:
+        seen.append(estimator.n_folds)
+        return original(result, estimator, **options)
+
+    monkeypatch.setattr(la, "_refit", recording)
+    check = learner_assessment(fit, checks=("overfit_gap",))["overfit_gap"]
+    assert seen == [3]
+    assert check.status == "ran", check.reading
+
+
+def _movement(result: Any, share: float) -> dict[str, float]:
+    seed = _fit_seed(result)
+    base = _predictions(result)
+    refitted = _refit(
+        result,
+        _shared_estimator(result, share, 3),
+        seed=3 if seed is None else seed,
+        options=_frozen_options(result),
+        replicate=0,
+    )
+    moved = {}
+    for name, values in _predictions(refitted).items():
+        both = np.isfinite(values) & np.isfinite(base[name])
+        moved[name] = float(np.sqrt(np.mean((values[both] - base[name][both]) ** 2)))
+    return moved
+
+
+@pytest.mark.parametrize(
+    ("which", "names"),
+    [
+        ("dose", ("log density", "log ratio[+0.5]")),
+        ("missing treatment", ("treatment_observation",)),
+        ("intermediate", ("intermediate",)),
+    ],
+)
+def test_t8_drift_movement_is_zero_at_share_one_and_moves_below(
+    which: str, names: tuple[str, ...]
+) -> None:
+    fit = {
+        "dose": lambda: dose_fit(d1_frame(300, 43)),
+        "missing treatment": lambda: kind("missing_treatment"),
+        "intermediate": lambda: kind("cde"),
+    }[which]()
+    full, half = _movement(fit, 1.0), _movement(fit, 0.5)
+    for name in names:
+        assert full[name] == 0.0, name
+        assert half[name] > 0.0, name
+
+
+def test_t8_drift_counts_the_unit_thinned_fits() -> None:
+    fit = dose_fit(d1_frame(300, 44))
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(la, "DRIFT_START_DRAWS", 2)
+        patch.setattr(la, "DRIFT_MAX_DRAWS", 2)
+        check = learner_assessment(fit, checks=("drift",))["drift"]
+    assert check.values["unit_thinned_share_fits"] > 0
+    assert any("drew whole units" in line for line in check.detail)
+
+
+# ---------------------------------------------------------------------- T9. the cell model
+
+
+class _Flattened(LogisticRegression):
+    """A logistic classifier whose probabilities are pulled halfway to uniform."""
+
+    def predict_proba(self, X: Any) -> Any:
+        p = super().predict_proba(X)
+        return 0.5 * p + 0.5 / p.shape[1]
+
+
+def test_t9_a_miscalibrated_cell_model_is_flagged_by_its_cell_slope() -> None:
+    def slopes(learner: Any) -> tuple[bool | None, dict[str, float]]:
+        fit = vector_fit(1500, 9, treatment_learner=learner)
+        check = learner_assessment(fit, checks=("calibration",))["calibration"]
+        return check.flagged, {k: v for k, v in check.values.items() if "treatment_cell" in k}
+
+    flagged, values = slopes(_Flattened(max_iter=2000))
+    assert flagged
+    assert any(k.endswith("_slope") and v > 1.5 for k, v in values.items()), values
+    _, values = slopes(LogisticRegression(max_iter=2000))
+    assert all(abs(v - 1.0) < 0.5 for k, v in values.items() if k.endswith("_slope")), values
+
+
+# ---------------------------------------------------------------------- T10. plot and summary
+
+
+def test_t10_the_pit_panel_draws_and_the_summary_carries_each_cannot_show() -> None:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    fit = dose_fit(d1_frame(400, 51), n_folds=5)
+    assessment = learner_assessment(fit, checks=("density", "ratio_balance"))
+    figure = assessment.plot()
+    titles = [ax.get_title() for ax in figure.axes]
+    assert titles == ["PIT of A"]
+    assert len(figure.axes[0].patches) == 10
+    plt.close(figure)
+    text = " ".join(str(assessment.summary()).split())
+    assert " ".join(la.COVERAGE_CANNOT_SHOW.split()) in text
+    assert " ".join(la.BALANCE_CANNOT_SHOW.split()) in text
