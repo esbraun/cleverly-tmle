@@ -157,7 +157,7 @@ def test_the_three_arm_truths_and_shares(law):
     assert np.all((shares >= 0.2) & (shares <= 0.5)), shares
 
 
-@pytest.mark.parametrize("law", ["equal10_dose", "unequal_dose"])
+@pytest.mark.parametrize("law", ["equal10_dose", "unequal_dose", *laws.DOSE_STEP_LAWS])
 def test_the_shift_truths_match_a_monte_carlo(law):
     spec = laws.LAWS[law]
     covariates, u, size = _rows(spec, 6)

@@ -119,6 +119,9 @@ class PointLaw:
     shared : bool
         ``True`` when :math:`V` enters the law (0.5 in the outcome logit, 0.8 in the
         propensity); ``False`` for part (k)'s laws, which the fit reads without :math:`V`.
+    dose_latent : float
+        :math:`m_d`, the dose laws' latent coefficient per dose SD (:data:`DOSE_LATENT`; the
+        clause-1 latent steps of :data:`DOSE_STEP_LAWS` raise it).
     """
 
     name: str
@@ -130,6 +133,7 @@ class PointLaw:
     treatment: str = "binary"
     strata: bool = False
     shared: bool = True
+    dose_latent: float = DOSE_LATENT
 
     @property
     def outcome(self) -> np.ndarray:
@@ -219,6 +223,24 @@ LAWS: Final[dict[str, PointLaw]] = {
         _share("unequal_strata", False, strata=True),
     )
 }
+#: The dose laws' clause-1 latent steps (plan 5.0 and 5.1): :math:`|c|` and :math:`m_d` up by
+#: :data:`DOSE_STEP` per step, twice at most. Pilot laws only: a step whose pilot licenses
+#: clause 1 for the ``shift_*`` kinds replaces the dose laws; after the last, the terminal rule.
+DOSE_STEP: Final[float] = 2.0
+DOSE_STEP_LAWS: Final[dict[str, str]] = {
+    f"{base}_step{step}": base for step in (1, 2) for base in ("equal10_dose", "unequal_dose")
+}
+LAWS.update(
+    {
+        name: dataclasses.replace(
+            LAWS[base],
+            name=name,
+            latent=LAWS[base].latent - DOSE_STEP * int(name[-1]),
+            dose_latent=DOSE_LATENT + DOSE_STEP * int(name[-1]),
+        )
+        for name, base in DOSE_STEP_LAWS.items()
+    }
+)
 
 
 # --------------------------------------------------------------------------------------- draws
@@ -323,7 +345,7 @@ def dose_logit(
         + covariates @ spec.outcome
         + DOSE_MAIN * dose
         + DOSE_BY_V * dose * v
-        + (spec.latent + DOSE_LATENT * dose / DOSE_SD) * u
+        + (spec.latent + spec.dose_latent * dose / DOSE_SD) * u
     )
 
 
@@ -788,7 +810,7 @@ def shift_truth(spec: PointLaw, delta: float, nodes: int = SHIFT_NODES) -> float
     total = 0.0
     for n, p in zip(sizes, size_p, strict=True):
         # dose = m(W, V) + eps + delta, m = 0.3 W1 + 0.6 W2 + 0.8 V
-        dose_coef = DOSE_MAIN + DOSE_BY_V * v + DOSE_LATENT * u / DOSE_SD
+        dose_coef = DOSE_MAIN + DOSE_BY_V * v + spec.dose_latent * u / DOSE_SD
         center = (
             INTERCEPT
             + delta_size * float(laws.size_score(np.array(n)))

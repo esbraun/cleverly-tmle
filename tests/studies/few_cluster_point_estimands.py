@@ -357,7 +357,7 @@ def options_of(fit: str, name: str) -> tuple[str, ...]:
         return () if family == "drtmle_known" else ("learned_rule",)
     if name in THREE_ARM_LAWS:
         return ("three_arm",)
-    if name in DOSE_LAWS:
+    if name in DOSE_LAWS or name in laws.DOSE_STEP_LAWS:
         return ("shift",) if family != "drtmle_known" and mechanism(fit) == "estimated" else ()
     if name in STRATA_LAWS:
         # Fold-evaluated fits refuse strata with clusters ("rows as the independent units"):
@@ -1119,6 +1119,80 @@ STUDY = StudyRecord(
 )
 
 
+def step_keys() -> list[tuple[str, str, int]]:
+    """The draw keys of the dose laws' clause-1 latent steps (plan 5.0, 5.1)."""
+    counts = sorted({count for ladder in LADDERS.values() for count in ladder})
+    return [
+        (name, "shift", clusters)
+        for name in laws.DOSE_STEP_LAWS
+        for clusters in counts
+        if any("shift" in options_of(f, name) and clusters in ladder(f) for f in CONFIGURATIONS)
+    ]
+
+
+def step_cells(rows: pd.DataFrame) -> pd.DataFrame:
+    """Per estimate cell of a step key: the positive's all-draw coverage and the control's
+    paired ratio, the mean IID-control SE over the mean positive SE on the draws both show
+    (the point of ``paired_se_ratio_interval``, which 5.0's clause-1 licensing reads)."""
+    frame = _split(rows)
+    out = []
+    for cell, group in frame.groupby("estimate_cell", sort=True):
+        positive = group.loc[group["arm"] == floor.REFERENCE_ARM].set_index("replicate")
+        control = group.loc[group["role"] == floor.CONTROL].set_index("replicate")
+        shown = positive.index[positive["withheld"] == 0].intersection(
+            control.index[control["withheld"] == 0]
+        )
+        requested = int(positive["requested_replicates"].iloc[0])
+        ratio = (
+            float(control.loc[shown, "std_error"].mean() / positive.loc[shown, "std_error"].mean())
+            if len(shown) >= 2
+            else math.nan
+        )
+        out.append(
+            {
+                "estimate_cell": cell,
+                "kind": str(positive["kind"].iloc[0]),
+                "draws": requested,
+                "hits": int(positive["covered"].sum()),
+                "shown": len(shown),
+                "paired_ratio": ratio,
+            }
+        )
+    return pd.DataFrame(out)
+
+
+def run_steps(*, replicates: int, output: Any, keys_: list[tuple[str, str, int]]) -> None:
+    """Fit the step keys ``keys_`` on the ``pilot`` stream and write each key's
+    ``step-cells.csv`` (:func:`step_cells`) and ``key.csv`` under ``output/<label>/``, with a
+    ``done`` file; a key with one is skipped."""
+    from pathlib import Path
+
+    root = Path(output)
+    for key in keys_:
+        folder = root / key_label(key)
+        if (folder / "done").exists():
+            continue
+        rows = key_rows(key, stream="pilot", replicates=replicates)
+        folder.mkdir(parents=True, exist_ok=True)
+        step_cells(rows).to_csv(folder / "step-cells.csv", index=False)
+        name, option, clusters = key
+        fits = rows.assign(fit=rows["cell"].str.split("-", n=1).str[0])
+        spent = float(fits.drop_duplicates(["fit", "replicate"])["cpu_seconds"].sum())
+        pd.DataFrame(
+            [
+                {
+                    "law": name,
+                    "option": option,
+                    "clusters": clusters,
+                    "replicates": replicates,
+                    "lost": len(rows.attrs["lost"]),
+                    "cpu_seconds": spent,
+                }
+            ]
+        ).to_csv(folder / "key.csv", index=False)
+        (folder / "done").write_text("")
+
+
 def main() -> None:
     """``python -m tests.studies.few_cluster_point_estimands --stream pilot --shard 0
     --shards 16 --output DIR``: fit one shard's keys, resuming from ``DIR/keys``."""
@@ -1131,8 +1205,19 @@ def main() -> None:
     parser.add_argument("--shard", type=int, default=0)
     parser.add_argument("--shards", type=int, default=1)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--scratch", type=Path, required=True)
+    parser.add_argument("--scratch", type=Path, default=None)
+    parser.add_argument(
+        "--dose-steps",
+        action="store_true",
+        help="fit this shard of the dose laws' clause-1 latent steps (plan 5.0) instead",
+    )
     args = parser.parse_args()
+    if args.dose_steps:
+        chosen = step_keys()[args.shard :: args.shards]
+        run_steps(replicates=args.replicates, output=args.output, keys_=chosen)
+        return
+    if args.scratch is None:
+        parser.error("--scratch is required")
     run_shard(
         stream=args.stream,
         replicates=args.replicates,
