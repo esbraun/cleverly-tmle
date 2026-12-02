@@ -616,9 +616,10 @@ effects built from them. They are indexed by a pair of treatment levels and by a
 a `Target`, and `TARGETS` is the registry of outcome-regression submodels, so mediation does not
 belong in the registry-gated table above. The finite law of `tests/discrete_law_mediation.py`
 states each functional longhand: `theta` for the interventional blocks with a confounder $Z$ of the
-mediator and the outcome, and `no_z_formula` for the natural blocks without one.
+mediator and the outcome, `no_z_formula` for the natural blocks without one, and `ipsi_truth` for
+the incremental blocks, whose names carry each intervention's label `<L>`.
 `tests/unit/test_mediation_registry.py` checks this table against the names the engine reports and
-against those two branches of the law.
+against those three branches of the law.
 
 | mediation parameter | parameter and EIF oracle | nonzero or mutation witness | repeated-sampling evidence | not covered |
 | --- | --- | --- | --- | --- |
@@ -626,6 +627,8 @@ against those two branches of the law.
 | interventional effects `ide`, `iie`, `ite`, and `ide_rr`, `iie_rr`, `ite_rr` on the log scale | differences and log ratios of the blocks, with the blocks' joint influence curve | as for the blocks, through the contrast; `tests/unit/test_mediation_result.py` checks the joint covariance, contrast and ratio | `mediation-static`: calibration of all six on law S, robustness, root-n, type-I error and power of `ide` and `iie` | as for the blocks |
 | natural blocks without $Z$, the same three names | `no_z_formula` of the finite law, the same Gateaux module on the law without $Z$ | M1, and the exact-law witnesses of `tests/unit/test_mediation_exact.py` on the law without $Z$ | `mediation-static`, law S0 | a continuous outcome has no study cell and reads experimental |
 | natural effects `nde`, `nie`, `nte`, and `nde_rr`, `nie_rr`, `nte_rr` on the log scale | differences and log ratios of the natural blocks | as for the natural blocks | `mediation-static`: calibration, robustness, power and targeting necessity of `nde` and `nie` on law S0 | the natural ratios have no calibration row and read experimental |
+| incremental blocks `ey_med_ipsi[natural]`, `ey_med_ipsi[<L>]`, `ey_med_ipsi[<L>\|natural mediator]`, with or without $Z$ | `ipsi_truth` of the finite law; `ipsi_gateaux` differentiates it by a complex step in `tests/unit/test_mediation_incremental.py`, on the laws with and without $Z$ | the covered and uncovered errors and M15 in `tests/unit/test_mediation_incremental.py`; the incremental robustness table, the second-order $g$ bias and M12 to M14 and M18 in `tests/unit/test_remainder_mediation.py`; M21, the pooled $b$ tilt, in `tests/studies/mediation_incremental_btilt.py` | the gated [`mediation-incremental`](method-evidence/incremental-mediation-effects.md) study, laws S and S0; the reporting [slow-g study](method-evidence/incremental-mediation-effects-slow-g.md) | a continuous outcome has no study cell and reads experimental; a treatment with more than two levels and the ratio scale are refused |
+| incremental effects `de_ipsi[<L>]`, `ie_ipsi[<L>]`, `te_ipsi[<L>]` | differences of the incremental blocks, with their joint influence curve | as for the incremental blocks; M15 pins the intervention-minus-natural sign | `mediation-incremental`: calibration, robustness, type-I error and power on laws S and S0, and the necessity of the $g$ tilt and of targeting | as for the incremental blocks |
 ## Post-fit functionals of reported estimates
 
 These outputs are computed from the influence curves of a fitted result. None is a `Target`, so

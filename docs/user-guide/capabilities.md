@@ -30,7 +30,7 @@ The trend and learned-rule rows also apply to a treatment that repeats.
 | Only a sample chosen by design was fully measured: a subsample of a cohort, or cases and controls drawn separately | `phase_two=`, `phase_one=` and `sampling_probability=` on the design; `case_control=CaseControl(...)` | [describe the data](data-design.md), "Two-phase and case-control samples"; [theory](../technical-reference/point-treatment-tmle.md#two-phase-and-case-control-samples) |
 | How much of the outcome would go away if no one were exposed? | `NaturalCourseMean`, `PopulationAttributableRisk`, `PopulationAttributableFraction` | [estimands](estimands.md), "Arm-indexed questions"; [theory](../technical-reference/point-treatment-tmle.md#population-interventions) |
 | Some outcomes are missing, or you want the effect with a later variable held at one value (a controlled direct effect) | `missingness=` on the design; `ControlledDirectEffect` with `intermediate=` | [describe the data](data-design.md), "Missing outcomes and missing treatments"; [estimands](estimands.md), "Controlled direct effects"; [theory](../technical-reference/point-treatment-tmle.md#missing-outcomes-and-controlled-direct-effects) |
-| How much of the effect runs through a later variable (a mediator), and how much does not? | `InterventionalMediation` or `NaturalMediation` on a `MediatedTreatment` design | [direct and indirect effects](mediation.md); [evidence](../technical-reference/method-evidence/mediation-effects.md) |
+| How much of the effect runs through a later variable (a mediator), and how much does not? | `InterventionalMediation`, `NaturalMediation` or `IncrementalMediation` on a `MediatedTreatment` design | [direct and indirect effects](mediation.md); evidence for [set treatments](../technical-reference/method-evidence/mediation-effects.md) and [incremental effects](../technical-reference/method-evidence/incremental-mediation-effects.md) |
 | What if everyone followed a rule, such as "treat when the score is above 5"? | `RegimeMean`, `RegimeContrast` with a plan: `Static` (treat everyone, or no one) or `Rule` | [estimands](estimands.md), "Known regimes"; [theory](../technical-reference/point-treatment-tmle.md#known-regimes) |
 | What if treatment were assigned at random with chances I choose? | `RegimeMean`, `RegimeContrast` with a `Stochastic` plan | [estimands](estimands.md), "Known regimes"; [theory](../technical-reference/point-treatment-tmle.md#known-regimes) |
 | How does the average outcome trend across options, or across plans over time, summarized by a line or curve? | `MSMProjection`, a marginal structural model (a line or curve across the options) | [estimands](estimands.md), "Marginal structural models"; [analyses over time](longitudinal.md), "Longitudinal MSM projections"; [theory](../technical-reference/msm-projections.md) |
@@ -145,8 +145,9 @@ Do not switch to a similarly named estimand to get around a refusal unless it is
 
 ## What is not implemented
 
-Mediation effects under a change in the odds of treatment, rather than a set treatment, are
-roadmap item [X5](../roadmap.md); the interventional and natural effects of a set treatment ship.
+Mediation effects of a treatment with more than two levels under a change in its odds are roadmap
+item [X5](../roadmap.md); the interventional, natural and incremental effects of a binary treatment
+ship.
 Learning an estimate's weights directly, without a treatment model (the Riesz representer), is
 roadmap items R1 and R2; `effect.available_methods()` lists `riesz_tmle` as unavailable. Effects
 found from a causal graph alone, front-door adjustment, instrumental variables (a variable that
