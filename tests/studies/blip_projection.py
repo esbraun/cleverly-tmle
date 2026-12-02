@@ -896,7 +896,7 @@ def variant(name: str | None) -> Iterator[None]:
                 _patched(
                     blip,
                     blip.BlipProjection,
-                    "_fit_node",
+                    "_node_estimator",
                     [
                         (
                             "        sub, rows = data.from_node(node.time)\n",

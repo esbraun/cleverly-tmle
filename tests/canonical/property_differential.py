@@ -83,6 +83,7 @@ import pyarrow as pa
 import pytest
 from scipy.stats import norm
 
+from cleverly._support_rows import EXEMPT_STUDIES
 from tests import ci_timings
 from tests.studies.evidence import property_failures
 from tests.studies.evidence.manifest import (
@@ -140,6 +141,14 @@ SUBJECTS = (
     ),
     *SYNTHETIC_MODULES,
 )
+
+#: Committed subjects that gate no verdict, each with its reason: every published row is
+#: diagnostic and passes once computed, so no perturbation can move one and
+#: :func:`test_the_perturbations_reach_a_threshold` has nothing to reach.  Pinned by
+#: :func:`test_each_reporting_subject_is_exempt_and_only_diagnostic`.
+REPORTING_SUBJECTS: dict[str, str] = {
+    "blip-projection-ladder": "the reporting record of the learned cell at n = 1,000 and 2,000",
+}
 
 #: The perturbations every subject runs, before its extra-column kinds.
 KINDS = (*property_failures.PERTURBATIONS, *property_failures.binding_perturbations())
@@ -1275,16 +1284,26 @@ def test_the_perturbations_reach_a_threshold(subject: str) -> None:
         published = pd.read_csv(record.artifact("properties.csv"))
         assert published.empty, f"{subject} publishes verdicts without property rows"
         return
-    if subject not in SYNTHETIC_MODULES:
-        _, record = subject_of(subject)
-        published = pd.read_csv(record.artifact("properties.csv"))
-        if not published.empty and (published["role"] == DIAGNOSTIC_ROLE).all():
-            # A reporting record, such as blip-projection-ladder, gates no verdict: each of its
-            # rows is diagnostic and passes once computed, so no perturbation can move one.
-            return
+    if subject in REPORTING_SUBJECTS:
+        return
     # ``se_low`` and ``bias`` move most subjects; a subject whose cells are readings with no
     # standard error, such as a calibration slope, is moved by another kind of the set.
     assert any(judge(subject, kind).moved for kind in KINDS if kind != "none")
+
+
+def test_each_reporting_subject_is_exempt_and_only_diagnostic() -> None:
+    """A :data:`REPORTING_SUBJECTS` entry is a committed subject that gates no verdict.
+
+    Each one must be a subject, sit in ``EXEMPT_STUDIES`` and publish only diagnostic rows, so an
+    entry cannot outlive the record it excuses or excuse a study that gates a verdict.
+    """
+    for subject in REPORTING_SUBJECTS:
+        assert subject in SUBJECTS, subject
+        assert subject in EXEMPT_STUDIES, subject
+        _, record = subject_of(subject)
+        published = pd.read_csv(record.artifact("properties.csv"))
+        assert not published.empty, subject
+        assert (published["role"] == DIAGNOSTIC_ROLE).all(), subject
 
 
 def test_each_clause_a_subject_uses_has_its_own_binding_witness(subject: str) -> None:
