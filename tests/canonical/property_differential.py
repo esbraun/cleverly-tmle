@@ -92,6 +92,7 @@ from tests.studies.evidence.manifest import (
     row_parts,
     row_schema,
 )
+from tests.studies.evidence.property_verdicts import DIAGNOSTIC_ROLE
 from tests.studies.evidence.registry import StudyRecord, registered
 
 #: The bootstrap count of every differential summary (rev 3 R3-2).
@@ -1274,6 +1275,13 @@ def test_the_perturbations_reach_a_threshold(subject: str) -> None:
         published = pd.read_csv(record.artifact("properties.csv"))
         assert published.empty, f"{subject} publishes verdicts without property rows"
         return
+    if subject not in SYNTHETIC_MODULES:
+        _, record = subject_of(subject)
+        published = pd.read_csv(record.artifact("properties.csv"))
+        if not published.empty and (published["role"] == DIAGNOSTIC_ROLE).all():
+            # A reporting record, such as blip-projection-ladder, gates no verdict: each of its
+            # rows is diagnostic and passes once computed, so no perturbation can move one.
+            return
     # ``se_low`` and ``bias`` move most subjects; a subject whose cells are readings with no
     # standard error, such as a calibration slope, is moved by another kind of the set.
     assert any(judge(subject, kind).moved for kind in KINDS if kind != "none")
