@@ -117,6 +117,8 @@ ONCE: frozenset[str] = frozenset(
         "ep_assessment_design",
         "ep_cate_design",
         "ep_crr_design",
+        "ep_hte3_comparator",
+        "ep_hte3_design",
         "evidence_framework",
         "evidence_property_helpers",
         "execute_notebook",
