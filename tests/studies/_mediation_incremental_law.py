@@ -33,6 +33,7 @@ and :math:`\theta_{1,0} = \theta_{1,1}`.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
@@ -41,7 +42,11 @@ from numpy.polynomial.legendre import leggauss
 from sklearn.base import BaseEstimator, RegressorMixin
 
 from cleverly.estimators import _mediation_targeting
-from cleverly.estimators._mediation_nuisance import fit_incremental_pseudo
+from cleverly.estimators._mediation_nuisance import (
+    draw_folds,
+    fit_incremental_pseudo,
+    fit_nuisances,
+)
 from cleverly.estimators.mediation import (
     MediationResult,
     MediationTMLE,
@@ -49,6 +54,7 @@ from cleverly.estimators.mediation import (
     incremental_effect_names,
 )
 from cleverly.interventions import Incremental
+from cleverly.utils.bounds import resolve_g_bounds
 from tests.studies import _mediation_static_law as static
 from tests.studies._mediation_static_law import BOUND, LAWS, N_FOLDS, Law, N
 
@@ -57,12 +63,15 @@ __all__ = [
     "DELTAS",
     "LAWS",
     "IncrementalPseudoRegression",
+    "Initial",
     "N",
     "block_names",
+    "contrasts",
     "effect_names",
     "effects",
     "engine",
     "fit",
+    "initial",
     "interventions",
     "learners",
     "one_step",
@@ -92,15 +101,20 @@ def effect_names(deltas: Sequence[float] = DELTAS) -> tuple[str, ...]:
     return tuple(out)
 
 
+def contrasts(deltas: Sequence[float] = DELTAS) -> tuple[tuple[int, int], ...]:
+    """Each effect of :func:`effect_names` as ``(minuend, subtrahend)`` block indices."""
+    out: list[tuple[int, int]] = []
+    for j in range(len(deltas)):
+        natural, shifted, mediator = 0, 1 + 2 * j, 2 + 2 * j
+        out += [(mediator, natural), (shifted, mediator), (shifted, natural)]
+    return tuple(out)
+
+
 def effects(blocks: np.ndarray, deltas: Sequence[float] = DELTAS) -> np.ndarray:
     r"""Per ``delta``: :math:`\theta_{2,\delta} - \theta_{1,0}` (direct),
     :math:`\theta_{1,\delta} - \theta_{2,\delta}` (indirect) and
     :math:`\theta_{1,\delta} - \theta_{1,0}` (total), from the blocks of :func:`truth`."""
-    out = []
-    for j in range(len(deltas)):
-        natural, shifted, mediator = blocks[0], blocks[1 + 2 * j], blocks[2 + 2 * j]
-        out += [mediator - natural, shifted - mediator, shifted - natural]
-    return np.array(out)
+    return np.array([blocks[i] - blocks[k] for i, k in contrasts(deltas)])
 
 
 # ---------------------------------------------------------------------- the quadrature
@@ -336,3 +350,50 @@ def one_step(result: MediationResult, estimator: MediationTMLE) -> tuple[np.ndar
     correction = np.average(initial.influence, axis=0, weights=weights)
     psi = np.asarray(initial.psi) + correction
     return psi, np.asarray(initial.influence) - correction
+
+
+@dataclass(frozen=True)
+class Initial:
+    """The initial fits of one draw, before any targeting: what both arms of the ``b``-tilt
+    check read, so the one-step arm exists even when the targeting loop refuses."""
+
+    estimator: MediationTMLE
+    data: Any
+    outcome: np.ndarray
+    nuisance: Any
+    pseudo: Any
+
+    def target(self, *, targeted: bool = True, mutation: str = "") -> Any:
+        """:func:`~cleverly.estimators._mediation_targeting.target_incremental` on these fits,
+        with the engine's own settings."""
+        estimator = self.estimator
+        return _mediation_targeting.target_incremental(
+            self.data,
+            self.outcome,
+            self.nuisance,
+            self.pseudo.oof,
+            estimator._deltas(self.data),
+            bound=resolve_g_bounds(estimator.g_bounds, self.data.n)[0],
+            alpha=estimator.submodel_alpha,
+            tol=estimator.tol,
+            max_passes=estimator.resolved_max_iter,
+            targeted=targeted,
+            mutation=mutation,
+        )
+
+    def one_step(self) -> tuple[np.ndarray, np.ndarray]:
+        """The one-step estimates ``(B,)`` and their centred influence curves ``(n, B)``."""
+        initial = self.target(targeted=False)
+        weights = np.asarray(self.data.weights, dtype=float)
+        correction = np.average(initial.influence, axis=0, weights=weights)
+        return np.asarray(initial.psi) + correction, np.asarray(initial.influence) - correction
+
+
+def initial(law: Law, frame: pd.DataFrame, cell: str, *, seed: int) -> Initial:
+    """The engine's initial fits of ``cell`` on ``frame``, as its ``fit`` makes them."""
+    estimator = engine(law, cell, seed=seed)
+    data = static.mediation_data(law, frame)
+    outcome = estimator._outcome(data)
+    folds = draw_folds(data, estimator.n_folds, estimator.cross_fit, estimator.random_state)
+    nuisance = fit_nuisances(data, outcome, estimator._learners(data), folds, ())
+    return Initial(estimator, data, outcome, nuisance, fit_incremental_pseudo(data, nuisance))

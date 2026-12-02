@@ -122,47 +122,111 @@ def test_one_step_is_the_plug_in_plus_the_mean_curve() -> None:
 def test_check_reads_effects_as_block_contrasts() -> None:
     psi = np.array([0.5, 0.6, 0.55, 0.4, 0.45])
     influence = np.arange(25, dtype=float).reshape(5, 5)
-    estimates, curves = btilt._with_effects(psi, influence)
+    estimates, curves = btilt._with_effects(psi, influence, law.contrasts())
     np.testing.assert_allclose(estimates[5:], law.effects(psi), atol=1e-15)
     np.testing.assert_allclose(curves[:, 5], influence[:, 2] - influence[:, 0])
     assert len(btilt.labels()) == estimates.shape[0] == 11
 
 
-def _raw(tmp_path, miss: int, draws: int = 200) -> list:
-    """Synthetic check lines: both arms exact, except the TMLE missing row ``miss`` on half
-    the draws."""
+def test_initial_fits_give_the_engine_fit_and_its_one_step() -> None:
+    target = law.LAWS["S"]
+    frame = target.draw(law.N, 20261203)
+    fits = law.initial(target, frame, law.ORACLE_HR, seed=9)
+    result, estimator = law.fit(target, frame, law.ORACLE_HR, seed=9)
+    np.testing.assert_allclose(fits.target().psi, result.targeting.psi, atol=1e-14)
+    for got, expected in zip(fits.one_step(), law.one_step(result, estimator), strict=True):
+        np.testing.assert_allclose(got, expected, atol=1e-14)
+
+
+def _truths(mode: str) -> np.ndarray:
+    if mode == "control":
+        blocks = static.truth(static.LAWS["S"])
+        return np.concatenate([blocks, static.effects(blocks)])
+    blocks = law.truth(law.LAWS["S"])
+    return np.concatenate([blocks, law.effects(blocks)])
+
+
+def _write(path, miss: dict, draws: int = 200, refuse: tuple = ()) -> list:
+    """Synthetic lines: both arms exact up to noise, except the TMLE missing row ``miss[mode]``
+    on half the draws, and the check's draws in ``refuse`` refused by the loop."""
     import json
 
-    reference = law.truth(law.LAWS[btilt.LAW])
-    truths = np.concatenate([reference, law.effects(reference)])
     lines = []
-    for r in range(draws):
-        noise = 1e-4 * ((r * 7) % 5) * np.arange(1, len(truths) + 1)
-        tmle = truths + noise
-        if r % 2:
-            tmle[miss] += 1.0
-        se = [0.01] * len(truths)
-        lines.append(
-            json.dumps(
-                {
-                    "replicate": r,
-                    "tmle": {"estimate": tmle.tolist(), "se": se},
-                    "onestep": {"estimate": (truths - noise).tolist(), "se": se},
-                }
-            )
-        )
-    (tmp_path / "x.jsonl").write_text("\n".join(lines) + "\n")
-    return [tmp_path]
+    for mode in ("control", "check"):
+        truths = _truths(mode)
+        for r in range(draws):
+            noise = 1e-4 * ((r * 7) % 5) * np.arange(1, len(truths) + 1)
+            tmle = truths + noise
+            if r % 2 and miss.get(mode) is not None:
+                tmle[miss[mode]] += 1.0
+            se = [0.01] * len(truths)
+            record = {
+                "mode": mode,
+                "replicate": r,
+                "onestep": {"estimate": (truths - noise).tolist(), "se": se},
+            }
+            if mode == "check" and r in refuse:
+                record["tmle_error"] = "DataError: unsolved"
+            else:
+                record["tmle"] = {"estimate": tmle.tolist(), "se": se}
+            lines.append(json.dumps(record))
+    path.mkdir()
+    (path / "x.jsonl").write_text("\n".join(lines) + "\n")
+    return [path]
 
 
-def test_check_rule_fires_on_an_effect_and_not_on_a_block(tmp_path) -> None:
-    effect = tmp_path / "effect"
-    effect.mkdir()
-    table = btilt.summarize(_raw(effect, miss=7), draws=200, write=False)
+def _summary(raws: list):
+    return btilt.summarize(raws, draws=200, control_draws=200, write=False)
+
+
+def test_check_rule_fires_on_any_row(tmp_path) -> None:
+    for row in (2, 7):  # a block, then an effect
+        table = _summary(_write(tmp_path / str(row), {"control": 4, "check": row}))
+        assert btilt.control_detects(table)
+        assert btilt.decision(table) == "weighted"
+        check = table[(table["mode"] == "check") & (table["reading"] == "kept")]
+        assert check["fires"].tolist() == [k == row for k in range(11)]
+
+
+def test_check_reads_unweighted_only_when_the_control_detects(tmp_path) -> None:
+    assert btilt.decision(_summary(_write(tmp_path / "a", {"control": 4}))) == "unweighted"
+    assert btilt.decision(_summary(_write(tmp_path / "b", {}))) == "control failed"
+
+
+def test_refused_loops_are_misses_in_the_second_reading(tmp_path) -> None:
+    table = _summary(_write(tmp_path / "r", {"control": 4}, refuse=tuple(range(0, 200, 4))))
+    check = table[table["mode"] == "check"]
+    kept = check[check["reading"] == "kept"]
+    as_miss = check[check["reading"] == "refused_as_miss"]
+    assert not kept["fires"].any() and kept["used"].iloc[0] == 150
+    assert as_miss["fires"].all() and as_miss["used"].iloc[0] == 200
     assert btilt.decision(table) == "weighted"
-    assert table.loc[7, "z"] < -btilt.RULE_Z and table["fires"].sum() == 1
-    block = tmp_path / "block"
-    block.mkdir()
-    table = btilt.summarize(_raw(block, miss=2), draws=200, write=False)
-    assert table.loc[2, "z"] < -btilt.RULE_Z
-    assert btilt.decision(table) == "unweighted"
+
+
+def test_population_g1_b1_loop_solves_the_b_tilt() -> None:
+    """Plan 4.1: the IPSI g1+b1 population cell, where a log-likelihood comparison written in
+    eta stalls the line search, converges with every score, the b tilt's included, below 1e-10."""
+    target = law.LAWS["S"]
+    result, _ = law.fit(target, _grid("S"), "g1+b1", seed=0, population=True)
+    assert result.targeting.final["b"] < 1e-10
+    assert max(result.targeting.final.values()) <= 1e-10
+
+
+@pytest.mark.parametrize("cell", ["q2", "p1"])
+def test_law_s_draws_converge_with_no_inner_code(cell: str) -> None:
+    """Plan 4.1 on law S: a strong q error (q2) converges in the loop, and an intercept-only
+    pseudo-regression (p1), whose first-pass g tilt has exactly zero columns, converges with
+    no failure code, because the rank-revealed basis drops them."""
+    target = law.LAWS["S"]
+    result, _ = law.fit(target, target.draw(law.N, 102), cell, seed=2)
+    assert max(result.targeting.final.values()) <= 1e-10
+    assert result.targeting.codes == {}
+    if cell == "p1":
+        fits = law.initial(target, target.draw(law.N, 102), cell, seed=2)
+        g1 = 1.0 / (
+            1.0 + np.exp(-_mediation_targeting._shrunk_logit(fits.nuisance.oof.g[:, 1], 0.9995))
+        )
+        columns = _mediation_targeting._g_columns(
+            g1, fits.pseudo.oof["ubar"], fits.pseudo.oof["q2"], law.DELTAS
+        )
+        assert np.sum(~np.any(columns, axis=0)) == 3
