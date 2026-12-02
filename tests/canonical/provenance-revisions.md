@@ -1277,3 +1277,20 @@ reaches a seed, a fit or a verdict:
 
 The fast tier recomputed both studies' published verdicts from their committed rows after the
 edit and matched them.
+
+## The survival-calibration-continuous property rules (X131, 2026-12-02)
+
+The declared run's merge read every row of `censored_pit` with `property_passed` false, because
+`tests/studies/survival_calibration_continuous_properties.py` declared no `PROPERTY_RULES`: one
+cell over its failure bound (D4, 36 of 1,000 fits lost) left a family with no rule, and
+`correct_properties` reads such a family red as a whole. The module now declares one `row` rule
+whose S3 clauses read the declared 95% Wilson size and power gates. The edit reads verdicts only:
+no cell, seed, law, count, threshold or fit moved, and nothing was refitted. `properties.csv` and
+`property-failure-accounting.csv` were recomputed from the committed `property-replicates.parquet`,
+`property-failures.csv` and `property-failure-witnesses.parquet` through the driver's own steps
+(`stamp`, `reconcile`, `summarize_properties`, `property_accounting`, `correct_properties`), and
+`gates.csv` recomputed byte for byte. `properties.csv` changed in `property_passed` alone, on the
+38 rows other than `D4__survival`; the accounting's `D4__survival` row replaces its
+`failures not accountable` leg by the power clause's leg. The manifest's `sha256` of those two
+files names the recomputed bytes, and its `study_module_sha256` keeps the module that ran the fits.
+`run.log` stays the record of the merge as it ran.

@@ -1,6 +1,6 @@
 property,cell,role,requested,failed,rate,bound,allowed,leg,complete_case,worst_case,imputation,leg_passed,gate_passed,reason
 censored_pit,D4__survival,positive,1000,36,0.036,0.01,10,failure bound,36.0,10.0,,False,False,bound exceeded
-censored_pit,D4__survival,positive,1000,36,0.036,0.01,10,failures not accountable,,,no declared clause,False,False,bound exceeded
+censored_pit,D4__survival,positive,1000,36,0.036,0.01,10,power: Wilson lower at least its floor,0.17415913167209873,0.13740874423450355,support: j=0 rejected,True,False,bound exceeded
 censored_pit,D4__survival,positive,1000,36,0.036,0.01,10,informative-failure witness,6.746911521962738,0.7116182572614108,replicate 7: largest absolute standardized value,True,False,bound exceeded
 censored_pit,D4__survival,positive,1000,36,0.036,0.01,10,informative-failure witness,7.147630264725935,0.7904564315352697,replicate 9: largest absolute standardized value,True,False,bound exceeded
 censored_pit,D4__survival,positive,1000,36,0.036,0.01,10,informative-failure witness,6.21390131059461,0.5373443983402489,replicate 12: largest absolute standardized value,True,False,bound exceeded

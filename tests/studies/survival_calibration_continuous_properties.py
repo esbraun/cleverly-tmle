@@ -25,12 +25,14 @@ the gates of :func:`~tests.studies.survival_calibration_continuous.gate_verdicts
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from typing import Any
 
 import pandas as pd
 
 from tests.parallel import STUDY_JOBS
 from tests.studies import survival_calibration_continuous as study
+from tests.studies.evidence import property_failures as pf
 from tests.studies.evidence import property_verdicts
 from tests.studies.evidence.properties import REPLICATE_COLUMNS
 from tests.studies.evidence.property_verdicts import apply_shared_verdicts, finish
@@ -210,8 +212,89 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     return finish(summary, rates)
 
 
+def _reading(row: pd.Series) -> tuple[study.Cell, str, str]:
+    """A summary row's declared cell, its reading and the reading's role."""
+    cell, reading = str(row["cell"]).split("__", 1)
+    spec = study.CELLS[cell]
+    return spec, reading, study.READING if reading == "either" else spec.role(reading)
+
+
+def _wilson_clause(
+    name: str,
+    applies: pf.Applies,
+    judge: Callable[[study.Cell, float, float], pf.Judged],
+) -> pf.Clause:
+    """An S3 clause on the declared 95% Wilson interval (:func:`~tests.studies.survival_calibration_continuous.wilson`).
+
+    The shared :func:`~tests.studies.evidence.property_failures.proportion_clause` reads the
+    summary's Clopper-Pearson interval, which is not the declared gate. Here the complete case
+    is the Wilson interval of the surviving rejections, and the candidates add ``j`` of the
+    ``k`` lost fits to the rejections over ``replicates + k``, for every ``j``: a Wilson endpoint
+    is monotone in the count and a rejection is ``{0, 1}``, so the set is exact (``support``).
+    """
+
+    def interval(rejections: int, replicates: int) -> tuple[float, float]:
+        low, high = study.wilson(rejections, replicates)
+        return float(low), float(high)
+
+    def hits(row: pd.Series) -> int:
+        return round(float(row["rejection_rate"]) * int(row["replicates"]))
+
+    def read(ctx: pf.Context, row: pd.Series) -> pf.Judged:
+        return judge(_reading(row)[0], *interval(hits(row), int(row["replicates"])))
+
+    def candidates(ctx: pf.Context, row: pd.Series) -> list[tuple[str, pf.Judged]]:
+        k, survivors, spec = ctx.k(row), int(row["replicates"]), _reading(row)[0]
+        return [
+            (f"j={j} rejected", judge(spec, *interval(hits(row) + j, survivors + k)))
+            for j in range(k + 1)
+        ]
+
+    return pf.Clause(name, "S3", applies, read, candidates, imputation=pf.SUPPORT)
+
+
+def _rules() -> tuple[pf.FamilyRule, ...]:
+    """The size and power gates of :func:`~tests.studies.survival_calibration_continuous.gate_verdicts`, by row.
+
+    A D cell's size reading, whose Wilson lower limit above the ceiling is a defect suspect,
+    sits on a diagnostic row, which the accounting does not read: no clause declares it, and a
+    lost fit there is recorded by the stamp alone.
+    """
+
+    def role_is(role: str) -> pf.Applies:
+        return lambda ctx, row: _reading(row)[2] == role
+
+    def size(spec: study.Cell, low: float, high: float) -> pf.Judged:
+        return pf.Judged(study.SIZE_CEILING - high, bool(high <= study.SIZE_CEILING))
+
+    def power(spec: study.Cell, low: float, high: float) -> pf.Judged:
+        floor = study.MUTATION_FLOOR if spec.mutation is not None else study.POWER_FLOOR
+        return pf.Judged(low - floor, bool(low >= floor))
+
+    return (
+        pf.FamilyRule(
+            families=frozenset({FAMILY}),
+            shared="summarize_properties",
+            clauses=(
+                _wilson_clause("size: Wilson upper at most 0.075", role_is(study.SIZE), size),
+                _wilson_clause(
+                    "power: Wilson lower at least its floor", role_is(study.POWER), power
+                ),
+            ),
+        ),
+    )
+
+
+#: The failure accounting's declared rules: each row is its own gate (``row``), and every
+#: clause reads the declared Wilson interval of ``gates.csv``. Without them a lost fit in one
+#: cell has no rule, and :func:`~tests.studies.evidence.property_failures.correct_properties`
+#: reads the whole family's ``property_passed`` false.
+PROPERTY_RULES = _rules()
+
+
 __all__ = [
     "FAILURE_BOUND",
+    "PROPERTY_RULES",
     "fit_records",
     "generate_property_artifacts",
     "generate_property_rows",

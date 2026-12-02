@@ -29,6 +29,7 @@ from tests.studies import survival_calibration_continuous_pilot as pilot
 from tests.studies import survival_calibration_continuous_properties as properties
 from tests.studies import survival_calibration_continuous_switch as switch
 from tests.studies.evidence import manifest, property_verdicts
+from tests.studies.evidence import property_failures as pf
 from tests.studies.evidence.seeds import replicate_seed
 
 # ---- cells, counts and gates -------------------------------------------------------------------
@@ -602,3 +603,89 @@ def test_the_module_list_holds_every_study_specific_import() -> None:
     required = _required_from(study.STUDY.runner_module, study.STUDY.properties_module)
     assert required <= set(study.STUDY.modules), sorted(required - set(study.STUDY.modules))
     assert len(set(study.STUDY.modules)) == len(study.STUDY.modules)
+
+
+# ---- the failure accounting's rules ------------------------------------------------------------
+
+
+def _rule_rows(rejections: dict[str, tuple[int, int, int]]) -> tuple[pd.DataFrame, pf.Context]:
+    """A summary of the given ``cell__reading: (survivors, rejections, lost)`` and its context."""
+    summary = pd.DataFrame(
+        [
+            {
+                "property": properties.FAMILY,
+                "cell": cell,
+                "role": "positive",
+                "replicates": survivors,
+                "failed_replicates": lost,
+                "rejection_rate": hits / survivors,
+            }
+            for cell, (survivors, hits, lost) in rejections.items()
+        ]
+    )
+    return summary, pf.Context(study.STUDY, pd.DataFrame(), summary)
+
+
+def test_the_module_declares_its_rules() -> None:
+    """The module writes ``passed`` itself, so it must declare the accounting's rules.
+
+    Without them a lost fit has no rule, and the accounting reads the whole family's
+    ``property_passed`` false (the declared run's first merge did this to all 39 rows).
+    """
+    assert pf.undeclared_verdict_writers(properties) == []
+    rule = pf.rule_for(properties.FAMILY, properties)
+    assert rule is not None and rule in properties.PROPERTY_RULES
+    assert rule.group == "row"
+    assert all(clause.accountable and clause.imputation == pf.SUPPORT for clause in rule.clauses)
+
+
+def test_each_gated_reading_has_exactly_its_wilson_clause() -> None:
+    """Every size and power reading is read by one clause and every other reading by none, and
+    each clause's complete case is :func:`gate_verdicts`' verdict around its edge."""
+    (rule,) = properties.PROPERTY_RULES
+    for cell in study.CELLS.values():
+        for reading in (*study.RUNS, "either"):
+            role = study.READING if reading == "either" else cell.role(reading)
+            r = cell.replicates
+            low, high = study.wilson(np.arange(r + 1), r)
+            floor = study.MUTATION_FLOOR if cell.mutation is not None else study.POWER_FLOOR
+            # The edge: the first count at which the declared verdict changes.
+            changes = high > study.SIZE_CEILING if role == study.SIZE else low >= floor
+            k = int(np.argmax(changes))
+            summary, ctx = _rule_rows({f"{cell.name}__{reading}": (r, k, 0)})
+            row = summary.iloc[0]
+            applying = [clause for clause in rule.clauses if clause.applies(ctx, row)]
+            if role not in (study.SIZE, study.POWER):
+                assert applying == []
+                continue
+            assert 0 < k < r
+            assert len(applying) == 1
+            for hits in range(max(0, k - 3), min(r, k + 3) + 1):
+                summary, ctx = _rule_rows({f"{cell.name}__{reading}": (r, hits, 0)})
+                verdicts = study.gate_verdicts(
+                    pd.DataFrame(
+                        {
+                            "group": cell.name,
+                            "survival_p": [0.01 if i < hits else 0.5 for i in range(r)],
+                            "censoring_p": [0.01 if i < hits else 0.5 for i in range(r)],
+                            "either_rejects": [i < hits for i in range(r)],
+                        }
+                    )
+                ).set_index("reading")
+                expected = verdicts.loc[reading, "verdict"] in ("pass", "reading")
+                assert applying[0].read(ctx, summary.iloc[0]).passed is expected
+
+
+def test_the_candidates_are_the_complete_case_at_no_loss_and_fill_every_split() -> None:
+    (rule,) = properties.PROPERTY_RULES
+    power = rule.clause("power: Wilson lower at least its floor")
+    assert power.candidates is not None
+    summary, ctx = _rule_rows({"D4__survival": (964, 907, 0)})
+    (only,) = power.candidates(ctx, summary.iloc[0])
+    assert only[1] == power.read(ctx, summary.iloc[0])
+    summary, ctx = _rule_rows({"D4__survival": (964, 907, 36)})
+    candidates = power.candidates(ctx, summary.iloc[0])
+    assert [label for label, _ in candidates] == [f"j={j} rejected" for j in range(37)]
+    worst = min(candidates, key=lambda item: item[1].slack)
+    assert worst[0] == "j=0 rejected"
+    assert worst[1].slack == pytest.approx(float(study.wilson(907, 1000)[0]) - study.POWER_FLOOR)
