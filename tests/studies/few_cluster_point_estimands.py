@@ -859,19 +859,13 @@ def key_rows(key: tuple[str, str, int], *, stream: str, replicates: int) -> pd.D
     return out
 
 
-#: The per-arm columns of an audit row (plan 5.7: one row per estimate and draw).
-AUDIT_ARM_FIELDS: Final[tuple[str, ...]] = (
-    "std_error",
-    "reference_df",
-    "withheld",
-    "trigger",
-    "covered",
-    "rejected",
-    "half_width",
-)
-#: The per-estimate columns of an audit row.
+#: The columns of an audit row (plan 5.7: one row per estimate and draw), only those no arm
+#: row derives (design review point 4): the estimate's fields, the positive arm's standard
+#: error, degrees of freedom and trigger, and the IID control's standard error. Every arm row
+#: is rebuilt from them by :func:`rebuild_rows` through the study's own readings.
 AUDIT_FIELDS: Final[tuple[str, ...]] = (
     "n",
+    "requested_replicates",
     "truth",
     "estimate",
     "kind",
@@ -879,7 +873,11 @@ AUDIT_FIELDS: Final[tuple[str, ...]] = (
     "follow_share",
     "treated_share",
     "fallbacks",
+    "std_error",
+    "reference_df",
+    "trigger",
 )
+AUDIT_CONTROL_FIELD: Final[str] = "iid_std_error"
 #: The kinds whose per-draw pilot rows test 13 reads (review 6 M3 (b)).
 PILOT_DRAW_KINDS: Final[frozenset[str]] = frozenset(
     {
@@ -896,16 +894,67 @@ def _split(rows: pd.DataFrame) -> pd.DataFrame:
 
 
 def audit_rows(rows: pd.DataFrame, *, below: int) -> pd.DataFrame:
-    """One row per estimate cell and draw of replicates ``< below``, each arm's fields
-    suffixed ``__<arm>``; the arm rows are rebuilt from them (plan 5.7, re-review m6)."""
+    """One row per estimate cell and draw of replicates ``< below``: :data:`AUDIT_FIELDS` off
+    the positive arm and the IID control's standard error (plan 5.7, re-review m6, design
+    review point 4)."""
     frame = _split(rows.loc[rows["replicate"] < below])
     keys = ["estimate_cell", "replicate"]
     base = frame.loc[frame["arm"] == floor.REFERENCE_ARM, [*keys, *AUDIT_FIELDS]]
-    wide = frame.pivot_table(
-        index=keys, columns="arm", values=list(AUDIT_ARM_FIELDS), aggfunc="first", dropna=False
+    control = frame.loc[frame["role"] == floor.CONTROL, [*keys, "std_error"]].rename(
+        columns={"std_error": AUDIT_CONTROL_FIELD}
     )
-    wide.columns = [f"{field}__{arm}" for field, arm in wide.columns]
-    return base.merge(wide.reset_index(), on=keys, how="left").sort_values(keys, ignore_index=True)
+    out = base.merge(control, on=keys, how="left", validate="one_to_one")
+    return out.sort_values(keys, ignore_index=True)
+
+
+def rebuild_rows(audit: pd.DataFrame) -> pd.DataFrame:
+    """Every arm row of the audit block, rebuilt from :func:`audit_rows` through the readings
+    :func:`fit_rows` takes (``floor.reference_readings`` swaps the quantile or the variance off
+    the positive arm's standard error; the zero-SE rule withholds every arm)."""
+    out: list[dict[str, Any]] = []
+    for row in audit.itertuples(index=False):
+        cell = str(row.estimate_cell)
+        fit = cell.split("-", 1)[0]
+        clusters = int(cell.rsplit("__j", 1)[1])
+        trigger = "" if not isinstance(row.trigger, str) else row.trigger
+        df = float(row.reference_df)
+        arms = source.arms(fit, clusters)
+        if trigger == ZERO_SE:
+            readings = {
+                arm: floor.Reading(float(row.estimate), math.nan, math.nan, df, ZERO_SE)
+                for arm, _ in arms
+            }
+        else:
+            readings = floor.readings_of(
+                float(row.estimate),
+                float(row.std_error),
+                df,
+                trigger,
+                iid=float(getattr(row, AUDIT_CONTROL_FIELD)),
+                clusters=clusters,
+                covariates=len(source.covariates(fit)),
+                arms=[arm for arm, _ in arms],
+            )
+        for arm, role in arms:
+            built = floor.arm_row(
+                readings[arm],
+                cell=f"{cell}__{arm}",
+                role=role,
+                replicate=int(row.replicate),
+                n=int(row.n),
+                requested=int(row.requested_replicates),
+                truth=float(row.truth),
+                clusters=clusters,
+            )
+            built.update(
+                kind=row.kind,
+                package_kind=row.package_kind,
+                follow_share=row.follow_share,
+                treated_share=row.treated_share,
+                fallbacks=row.fallbacks,
+            )
+            out.append(built)
+    return pd.DataFrame(out)
 
 
 def pilot_draws(rows: pd.DataFrame) -> pd.DataFrame:

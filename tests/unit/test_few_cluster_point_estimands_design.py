@@ -311,3 +311,26 @@ def test_a_zero_standard_error_withholds_that_estimate_and_keeps_the_fit():
     assert len(zero) and (zero["withheld"] == 1).all() and (zero["trigger"] == study.ZERO_SE).all()
     shown = rows.loc[(estimand == "ate") & (rows["role"] == "positive")]
     assert (shown["withheld"] == 0).all() and (shown["std_error"] > 0).all()
+
+
+def test_the_audit_block_rebuilds_every_arm_row():
+    """Design review point 4: the compact audit row (the estimate's fields, the positive arm's
+    SE, degrees of freedom and trigger, and the IID control's SE) rebuilds every arm row of a
+    fit exactly, including a zero-SE withheld estimate (``equal10_crd`` draw 8)."""
+    name, option, clusters = "equal10_crd", "plain", 6
+    frame = study.draw(name, clusters, option, study.draw_seed(name, option, clusters, 8, "pilot"))
+    rows = pd.concat(
+        [
+            pd.DataFrame(study.fit_rows(fit, option, name, clusters, 8, frame, requested=400))
+            for fit in ("tmle_in_sample_known", "tmle_stacked_estimated", "drtmle_known")
+        ],
+        ignore_index=True,
+    )
+    assert (rows["trigger"] == study.ZERO_SE).any()
+    audit = study.audit_rows(rows, below=study.AUDIT_REPLICATES)
+    rebuilt = study.rebuild_rows(audit)
+    keys = ["cell", "replicate"]
+    left = rows.drop(columns=["cpu_seconds"], errors="ignore").sort_values(keys, ignore_index=True)
+    right = rebuilt[left.columns].sort_values(keys, ignore_index=True)
+    pd.testing.assert_frame_equal(left, right, check_dtype=False)
+    assert len(audit.columns) <= 16

@@ -139,6 +139,13 @@ def summarize_shard(
     records = records_of(lost, stream)
     stamped = property_failures.stamp(rows, records)
     exhausted = property_failures.exhausted(stamped, records)
+    if exhausted:
+        # ``set_aside`` sets aside a whole family, which here is every cell of the shard; a
+        # key whose cell keeps fewer than two draws is a harness defect to fix, not a reading
+        # (design review m3).
+        raise ValueError(
+            f"cells with fewer than two surviving draws: {sorted(cell for _, cell in exhausted)}"
+        )
     kept, kept_records, aside, aside_accounting = property_failures.set_aside(
         stamped, records, {family for family, _ in exhausted}, bound=float(FAILURE_BOUND)
     )

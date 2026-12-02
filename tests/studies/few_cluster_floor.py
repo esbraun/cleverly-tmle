@@ -283,6 +283,29 @@ def reference_readings(
     se = float(estimate.plugin_std_error)
     df = float(estimate.reference_df) if estimate.reference_df is not None else math.inf
     trigger = trigger_of(estimate)
+    iid = (
+        float(np.sqrt(influence_variance(estimate.influence_curve)))
+        if "iid_t_control" in arms
+        else float("nan")
+    )
+    return readings_of(
+        psi, se, df, trigger, iid=iid, clusters=clusters, covariates=covariates, arms=arms
+    )
+
+
+def readings_of(
+    psi: float,
+    se: float,
+    df: float,
+    trigger: str,
+    *,
+    iid: float,
+    clusters: int,
+    covariates: int,
+    arms: Sequence[str],
+) -> dict[str, Reading]:
+    """:func:`reference_readings` off the estimate's point, positive SE, degrees of freedom,
+    trigger and IID SE (an audit row rebuilds its arms through it)."""
     if not (math.isfinite(se) and se > 0.0):
         # A withheld estimate keeps its computed SE when it has one; otherwise the row is
         # withheld with no SE, as the row checks allow.
@@ -294,7 +317,6 @@ def reference_readings(
         if arm == REFERENCE_ARM:
             out[arm] = Reading(psi, se, t_critical(df), df, trigger)
         elif arm == "iid_t_control":
-            iid = float(np.sqrt(influence_variance(estimate.influence_curve)))
             if not (math.isfinite(iid) and iid > 0.0):
                 iid = float("nan")
             out[arm] = Reading(psi, iid, t_critical(df), df, trigger)

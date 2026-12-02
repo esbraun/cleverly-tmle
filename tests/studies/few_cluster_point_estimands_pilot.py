@@ -47,7 +47,8 @@ WITNESS: Final[str] = "pilot-witness.csv"
 DATA: Final[str] = "pilot-data-readings.csv.gz"
 SIZING: Final[str] = "pilot-sizing.csv"
 CLAUSE_ONE: Final[str] = "pilot-clause-one.csv"
-STEPS: Final[str] = "pilot-dose-steps.csv"
+STEPS: Final[str] = "pilot-steps.csv"
+MUTATION: Final[str] = "pilot-witness-mutation.csv"
 
 #: The keys of the three part (l) studies (plan 5.0): the per-key target bounds the expected
 #: chance raises over all of them by :data:`~tests.studies.few_cluster_floor.CHANCE_RAISES`.
@@ -86,6 +87,40 @@ SHIFT_QUANTILE: Final[float] = 0.95
 #: The seed name of the data-only readings' extra draws (the coin and the doubled-index
 #: treatment), a stream of their own.
 DATA_FAMILY: Final[str] = "pilot-data-readings"
+#: The pilot paired ratio above which a cell's SEs are flagged heavy-tailed (reported).
+HEAVY_RATIO: Final[float] = 2.0
+
+
+def _predictive(cells: pd.DataFrame, replicates: int) -> pd.DataFrame:
+    """Per pilot cell, the predictive chances at ``replicates`` draws (design review M2, M3),
+    each pilot proportion's Jeffreys posterior integrated out: ``g1_red`` that G1 fails, and
+    ``bound_red`` that the lost draws exceed the failure bound; with ``coverage_median``, the
+    posterior median all-draw coverage."""
+    from tests.studies import few_cluster_point_estimands_properties as properties
+
+    threshold = floor.g1_threshold(replicates)
+    allowed = math.floor(properties.FAILURE_BOUND * replicates)
+    hits, draws, lost = (cells[c].to_numpy(dtype=float) for c in ("hits", "draws", "lost"))
+    g1_pass = stats.betabinom.sf(threshold - 1, replicates, hits + 0.5, draws - hits + 0.5)
+    bound = stats.betabinom.sf(allowed, replicates, lost + 0.5, draws - lost + 0.5)
+    return pd.DataFrame(
+        {
+            "g1_red": 1.0 - g1_pass,
+            "bound_red": bound,
+            "coverage_median": stats.beta.median(hits + 0.5, draws - hits + 0.5),
+        },
+        index=cells.index,
+    )
+
+
+def distinct(cells: pd.DataFrame) -> pd.DataFrame:
+    """The cells of one key counted once where configurations read identically (the natural
+    course of a known and an estimated mechanism, design review m4): one row per law, count,
+    estimand and reading."""
+    frame = cells.assign(estimand=estimand_of(cells["estimate_cell"]))
+    return frame.drop_duplicates(
+        ["law", "clusters", "estimand", "hits", "lost", "se_ratio", "paired_ratio"]
+    )
 
 
 # ----------------------------------------------------------------------------- the keys
@@ -247,9 +282,11 @@ def follow_table(draws: pd.DataFrame) -> tuple[pd.DataFrame, dict[tuple[str, str
     return table.sort_values(columns[:5], ignore_index=True), bounds
 
 
-def witness_table(draws: pd.DataFrame) -> pd.DataFrame:
+def witness_table(
+    draws: pd.DataFrame, by: tuple[str, ...] = ("family", "fit", "law", "clusters")
+) -> pd.DataFrame:
     """``pilot-witness.csv``: the learned-rule witness per pilot cell (each configuration, rule
-    law and count) on the ``learned_rule_mean`` estimate's draws."""
+    law and count, grouped ``by``) on the ``learned_rule_mean`` estimate's draws."""
     rows = draws.loc[draws["kind"] == "learned_rule_mean"]
     share = rows["treated_share"]
     low, high = WITNESS_INSIDE
@@ -258,7 +295,7 @@ def witness_table(draws: pd.DataFrame) -> pd.DataFrame:
         constant=(share <= 0.0) | (share >= 1.0),
     )
     table = (
-        rows.groupby(["family", "fit", "law", "clusters"])
+        rows.groupby(list(by))
         .agg(
             draws=("treated_share", "size"),
             inside_share=("inside", "mean"),
@@ -324,35 +361,65 @@ def data_table(replicates: int = study.PILOT_REPLICATES) -> pd.DataFrame:
 
 
 def step_table(directory: Path) -> pd.DataFrame:
-    """``pilot-dose-steps.csv``: the step pilot's cells (``diag/l-dose-steps``), keyed."""
+    """``pilot-steps.csv``: the clause-1 step pilot's cells (``diag/l-steps``), keyed, with each
+    step law's base law and step."""
     frames = [pd.read_csv(path) for path in sorted(directory.glob("*/step-cells.csv"))]
     table = pd.concat(frames, ignore_index=True)
     keys = parse(table["estimate_cell"])
     table = pd.concat([table, keys.drop(columns=["estimand"])], axis=1)
     table["family"] = table["fit"].map(study.family_of)
+    table["base"] = table["law"].map(laws.STEP_LAWS)
     table["step"] = table["law"].str[-1].astype(int)
     return table.sort_values("estimate_cell", ignore_index=True)
 
 
-def dose_step(steps: pd.DataFrame, missing: Mapping[tuple[str, str], tuple[str, ...]]) -> int:
-    """The declared consequence of the dose laws' latent steps (plan 5.0, 5.1): the first step
-    at which every ``shift_*`` key that misses a licensed size type on the dose laws licenses
-    one there, or 0 when none does (the terminal rule: clause 1 reported only for those keys on
-    those size types)."""
-    short = {key: types for key, types in missing.items() if key[1] in SHIFT_KINDS and types}
-    if not short:
-        return 0
-    for step in sorted(steps["step"].unique()):
-        table = clause_one_table(steps.loc[steps["step"] == step])
-        have = size_types_missing(table)
-        if all(not set(types) & set(have.get(key, types)) for key, types in short.items()):
-            return int(step)
-    return 0
+#: The keys that take plan 5.0's terminal clause-1 rule without a step pilot, because the
+#: cluster latent cancels in the estimate (design review point 2): a natural-course mixture or
+#: contrast on laws whose arm latents have opposite signs, which a latent step keeps.
+STRUCTURAL_KINDS: Final[frozenset[str]] = frozenset(
+    {"learned_rule_contrast_natural", "stratum_ey_obs"}
+)
+TERMINAL: Final[str] = "terminal"
 
 
-def compact(directory: Path, steps: Path) -> dict[str, pd.DataFrame]:
-    """The committed pilot tables off a pilot directory (plan 5.7's ``diag/l-pilot2``) and the
-    dose-step pilot directory (``diag/l-dose-steps``)."""
+def step_dispositions(
+    steps: pd.DataFrame, missing: Mapping[tuple[str, str], tuple[str, ...]]
+) -> dict[tuple[str, str], str]:
+    """Per key, how plan 5.0's clause-1 rule ends (design review M1): ``""`` when the key
+    licenses an estimate on every size type it has; ``"step N"`` when the first step whose
+    pilot licenses an estimate of the key on each missing size type is N (its step laws then
+    join the study for that key only); :data:`TERMINAL` otherwise (structural kinds, and keys
+    no step licenses: clause 1 reported only on the missing size types)."""
+    out: dict[tuple[str, str], str] = {}
+    tables = {
+        int(step): size_types_missing(clause_one_table(steps.loc[steps["step"] == step]))
+        for step in sorted(steps["step"].unique())
+    }
+    licensed = {
+        int(step): clause_one_table(steps.loc[steps["step"] == step])
+        for step in sorted(steps["step"].unique())
+    }
+    for key, types in missing.items():
+        if not types:
+            out[key] = ""
+            continue
+        out[key] = TERMINAL
+        if key[1] in STRUCTURAL_KINDS:
+            continue
+        for step, table in licensed.items():
+            rows = table.loc[(table["family"] == key[0]) & (table["kind"] == key[1])]
+            if rows.empty or key not in tables[step]:
+                continue
+            have = set(rows.loc[rows["licensed"], "size"])
+            if set(types) <= have:
+                out[key] = f"step {step}"
+                break
+    return out
+
+
+def compact(directory: Path, steps: Path, mutation: Path) -> dict[str, pd.DataFrame]:
+    """The committed pilot tables off a pilot directory (plan 5.7's ``diag/l-pilot2``), the
+    clause-1 step pilot (``diag/l-steps``) and the witness mutation (``diag/l-witness-mutation``)."""
     missing = [
         study.key_label(key)
         for key in study.keys()  # noqa: SIM118 (a function, not a dict)
@@ -367,6 +434,7 @@ def compact(directory: Path, steps: Path) -> dict[str, pd.DataFrame]:
         CELLS: cells,
         CLAUSE_ONE: clause_one_table(cells),
         STEPS: step_table(steps),
+        MUTATION: pd.read_csv(mutation / "witness-mutation.csv"),
         TIMING: _read(directory, "key.csv").sort_values(
             ["law", "option", "clusters"], ignore_index=True
         ),
@@ -441,6 +509,9 @@ def clause_one_table(cells: pd.DataFrame) -> pd.DataFrame:
         .reset_index()
     )
     worst["licensed"] = worst["worst_ratio"] <= floor.ADEQUATE_RATIO
+    # A ratio far above 1 is a heavy-tailed SE (a few draws dominate a mean SE), reported
+    # (design review m5); it never licenses.
+    worst["heavy_tailed"] = worst["worst_ratio"] > HEAVY_RATIO
     worst["size"] = worst["law"].map(lambda name: "equal" if study.law(name).equal else "unequal")
     return worst
 
@@ -506,12 +577,14 @@ def sizing(tables: Mapping[str, pd.DataFrame]) -> pd.DataFrame:
     bound), then the study rows (worst-case chance raises, primary, budget)."""
     cells = tables[CELLS].copy()
     cells["red"] = [predicted_red(row) for row in cells.itertuples()]
+    cells = cells.join(_predictive(cells, study.PROPERTY_REPLICATES))
     witness = witness_floors(tables[WITNESS])
     _, follow = follow_table_bounds(tables[FOLLOW])
     shifts = shift_bounds(tables[DATA])
     clause_one = clause_one_table(cells)
     licensed = clause_one_laws(clause_one)
     missing = size_types_missing(clause_one)
+    dispositions = step_dispositions(tables[STEPS], missing)
     replicates = study.PROPERTY_REPLICATES
     cell_pass = floor.boundary_pass_probability(replicates)
     target = floor.key_target(PART_L_KEYS)
@@ -534,7 +607,8 @@ def sizing(tables: Mapping[str, pd.DataFrame]) -> pd.DataFrame:
         )
         if kind in WITNESS_KINDS:
             predicted = max(predicted, witness.get(family, floor.FEW_CLUSTER_THRESHOLD))
-        above = int((group["clusters"] >= predicted).sum())
+        at = distinct(group.loc[group["clusters"] >= predicted])
+        above = len(at)
         counts[(family, kind)] = above
         reds = group.loc[(group["red"] != "") & (group["clusters"] < predicted)]
         rows.append(
@@ -555,6 +629,11 @@ def sizing(tables: Mapping[str, pd.DataFrame]) -> pd.DataFrame:
                 "target": target,
                 "clause_one_estimates": len(licensed[(family, kind)]),
                 "missing_size_types": ";".join(missing[(family, kind)]),
+                "disposition": dispositions[(family, kind)],
+                "below_resolution": int((at["coverage_median"] < floor.ADEQUATE_COVERAGE).sum()),
+                "likely_red": int((at["coverage_median"] < floor.G1_FLOOR).sum()),
+                "expected_g1_raise": float(1.0 - np.prod(1.0 - at["g1_red"])),
+                "expected_bound_raise": float(1.0 - np.prod(1.0 - at["bound_red"])),
                 "bound": follow.get((family, kind), shifts.get((family, kind), math.nan)),
             }
         )
@@ -567,7 +646,11 @@ def sizing(tables: Mapping[str, pd.DataFrame]) -> pd.DataFrame:
             "value": floor.worst_case_chance_raises(counts, replicates),
         },
         {"row": "primary", "value": primary_pick(cells)},
-        {"row": "dose step", "value": dose_step(tables[STEPS], missing)},
+        {"row": "expected g1 raises", "value": float(sum(r["expected_g1_raise"] for r in rows))},
+        {
+            "row": "expected bound raises",
+            "value": float(sum(r["expected_bound_raise"] for r in rows)),
+        },
         {"row": "property cpu hours", "value": projected},
         {"row": "keys below target", "value": sum(cell_pass**n < target for n in counts.values())},
     ]
@@ -586,27 +669,28 @@ def follow_table_bounds(follow: pd.DataFrame) -> tuple[pd.DataFrame, dict[tuple[
     return follow, {(str(f), str(k)): float(v) for (f, k), v in bounds.items()}
 
 
-def write(directory: Path, steps: Path, output: Path | None = None) -> None:
-    """Compact the pilot at ``directory`` (and the step pilot at ``steps``) and write the
-    committed pilot tables and sizing."""
+def write(directory: Path, steps: Path, mutation: Path, output: Path | None = None) -> None:
+    """Compact the pilot at ``directory`` (the step pilot at ``steps``, the witness mutation at
+    ``mutation``) and write the committed pilot tables and sizing."""
     output = output or study.STUDY.artifacts
     output.mkdir(parents=True, exist_ok=True)
-    tables = compact(directory, steps)
+    tables = compact(directory, steps, mutation)
     for name, table in tables.items():
         table.to_csv(output / name, index=False)
     sizing(tables).to_csv(output / SIZING, index=False)
 
 
 def main() -> None:
-    """``python -m tests.studies.few_cluster_point_estimands_pilot PILOT_DIR STEPS_DIR``."""
+    """``python -m tests.studies.few_cluster_point_estimands_pilot PILOT_DIR STEPS_DIR MUTATION_DIR``."""
     import argparse
 
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("pilot", type=Path)
     parser.add_argument("steps", type=Path)
+    parser.add_argument("mutation", type=Path)
     parser.add_argument("--output", type=Path, default=None)
     args = parser.parse_args()
-    write(args.pilot, args.steps, args.output)
+    write(args.pilot, args.steps, args.mutation, args.output)
 
 
 if __name__ == "__main__":
