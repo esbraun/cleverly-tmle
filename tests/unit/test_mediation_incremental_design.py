@@ -20,6 +20,7 @@ from cleverly.estimators import _mediation_targeting
 from cleverly.estimators._mediation_nuisance import fit_incremental_pseudo
 from tests.studies import _mediation_incremental_law as law
 from tests.studies import _mediation_static_law as static
+from tests.studies import mediation_incremental as incremental
 from tests.studies import mediation_incremental_btilt as btilt
 
 pytestmark = pytest.mark.xdist_group("mediation_incremental_design")
@@ -232,3 +233,80 @@ def test_law_s_draws_converge_with_no_inner_code(cell: str) -> None:
             g1, fits.pseudo.oof["ubar"], fits.pseudo.oof["q2"], law.DELTAS
         )
         assert np.sum(~np.any(columns, axis=0)) == 3
+
+
+# ----------------------------------------------------------------------------- the limits (5.4)
+
+LIMIT_TOLERANCE = 0.006
+ROBUSTNESS = [(name, cell) for name in ("S", "S0") for cell in incremental.CELLS[name]]
+
+
+@functools.cache
+def _population(name: str, cell: str, submodel: str = "weighted") -> tuple[np.ndarray, np.ndarray]:
+    """The cell's effects at its population fit and their influence curves' SD at n = 2000."""
+    target = law.LAWS[name]
+    grid = static.grid(target)
+    estimator = law.engine(target, cell, seed=0, population=True)
+    data = static.mediation_data(target, grid)
+    fits = law.Initial(
+        estimator,
+        data,
+        estimator._outcome(data),
+        *_nuisance(estimator, data),
+    )
+    targeting = fits.target(submodel=submodel)
+    assert max(targeting.final.values()) < 1e-10
+    weights = np.asarray(data.weights, dtype=float)
+    weights = weights / weights.sum()
+    curves = np.column_stack(
+        [targeting.influence[:, i] - targeting.influence[:, k] for i, k in law.contrasts()]
+    )
+    sd = np.sqrt(weights @ curves**2 / law.N)
+    return law.effects(np.asarray(targeting.psi)), sd
+
+
+def _nuisance(estimator, data):  # type: ignore[no-untyped-def]
+    from cleverly.estimators._mediation_nuisance import draw_folds, fit_nuisances
+
+    outcome = estimator._outcome(data)
+    folds = draw_folds(data, estimator.n_folds, estimator.cross_fit, estimator.random_state)
+    nuisance = fit_nuisances(data, outcome, estimator._learners(data), folds, ())
+    return nuisance, fit_incremental_pseudo(data, nuisance)
+
+
+def _limit(name: str, cell: str, submodel: str = "weighted") -> np.ndarray:
+    truth = np.array([incremental.truths(name)[e] for e in law.effect_names()])
+    _, sd = _population(name, "truth")
+    effects, _ = _population(name, cell, submodel)
+    return (effects - truth) / sd
+
+
+@pytest.mark.parametrize(("name", "cell"), ROBUSTNESS, ids=[f"{n}:{c}" for n, c in ROBUSTNESS])
+def test_every_cell_limit_is_the_declared_one_with_every_tilt_solved(name: str, cell: str) -> None:
+    limit = _limit(name, cell)
+    expected = incremental.LIMITS[name].get(cell, (0.0,) * 6)
+    np.testing.assert_allclose(limit, expected, atol=LIMIT_TOLERANCE)
+    if cell in incremental.CONSISTENT[name]:
+        assert np.max(np.abs(limit)) <= 0.01
+    if cell in incremental.MUST_FAIL[name]:
+        declared = incremental.EFFECT_LABELS.index(incremental.MUST_FAIL[name][cell])
+        assert abs(limit[declared]) >= 0.377
+
+
+@pytest.mark.parametrize("cell", sorted(incremental.POOLED_LIMITS["S"]))
+def test_the_switch_moves_the_limits_it_names(cell: str) -> None:
+    """The cells whose kind the weighted switch re-chose read the plan's pooled limits under
+    mutation M21, so the move is the submodel's (q1+p1: 0.00 pooled, +0.95 weighted on
+    ie[0.5])."""
+    np.testing.assert_allclose(
+        _limit("S", cell, "pooled"), incremental.POOLED_LIMITS["S"][cell], atol=LIMIT_TOLERANCE
+    )
+
+
+def test_the_cell_lists_are_declared_once() -> None:
+    for name in ("S", "S0"):
+        cells = incremental.CELLS[name]
+        assert len(cells) == len(set(cells))
+        assert set(incremental.LIMITS[name]) == set(incremental.MUST_FAIL[name]) | set(
+            incremental.READING[name]
+        )
