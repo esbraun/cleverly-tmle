@@ -234,23 +234,26 @@ def stack_library(name: str) -> Any:
     ``poly2`` is a quasibinomial GLM on the degree-2 basis of :func:`node_and_baseline`.  The
     exploration screen (plans ``rows/X94/sd-screen.md``) found the same basis over the whole
     history overfits the late nodes.
+
+    Every library's GLM opts into ``step_halving``: draw 73 of the pilot cycled without it
+    (:mod:`tests.studies.fractional_glm`), and the flag changes only fits that would raise.
     """
     if name == "poly2":
         return make_pipeline(
             FunctionTransformer(node_and_baseline),
             PolynomialFeatures(2, include_bias=False),
             StandardScaler(),
-            QuasiBinomialGLM(),
+            QuasiBinomialGLM(step_halving=True),
         )
     if name == "poly2prev":
         return make_pipeline(
             FunctionTransformer(node_previous_and_baseline),
             PolynomialFeatures(2, include_bias=False),
             StandardScaler(),
-            QuasiBinomialGLM(),
+            QuasiBinomialGLM(step_halving=True),
         )
     if name == "main":
-        return QuasiBinomialGLM()
+        return QuasiBinomialGLM(step_halving=True)
     raise KeyError(name)
 
 
