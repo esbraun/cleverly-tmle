@@ -1212,6 +1212,22 @@ result-neutral, and no recorded hash is rewritten.
 | --- | --- |
 | `tests/studies/_learned_regimen_k3_law.py` | adds `SieveLogistic`, `SieveRegression`, `ADAPTIVE`, `outcome_factory`, `nuisance_factory`, `true_follow_probability`, `weight_errors` and `WEIGHT_ERROR_COLUMNS`; `estimator` and `q_learning` read the node-3, treatment and censoring learners through the two factories, which return the committed learners for every cell outside `ADAPTIVE` |
 
+## The comparator declarations removed from `ep-cate` and `ep-crr` (P1, PR 4b)
+
+The hte3 comparison of the EP curve moved to `tests/studies/ep_hte3.py`, a comparison artifact
+that no study record names. Two modules that the `ep-cate`, `ep-crr` and `ep-assessment`
+manifests record were edited, and neither edit reaches a seed, a fit or a verdict:
+
+- `tests/studies/ep_cate.py` drops the `Comparator` dataclass and the pending `COMPARATOR`
+  declaration, and its docstring points to `tests/studies/ep_hte3.py`. No fit, draw, record or
+  reading read them; the record's `reference` was `None` before and after.
+- `tests/studies/ep_crr.py` drops its import of `Comparator` and its `COMPARATOR`, with the same
+  docstring change.
+
+The two unhashed runners `tests/canonical/ep_cate/hte3_ep_runner.R` and
+`tests/canonical/ep_crr/hte3_crr_runner.R` were deleted with them. No manifest recorded either
+file, and `tests/canonical/hte3_ep/hte3_ep_runner.R` replaces both.
+
 ## The S2 law beside the S1 law in `replicate_weight_laws.py` (X2 PR 2)
 
 `replicate-weight-tmle` (S1) records `tests/studies/replicate_weight_laws.py` in its manifest.

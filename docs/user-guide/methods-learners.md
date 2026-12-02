@@ -1,32 +1,26 @@
 # Methods, learners, and cross-fitting
 
-## Method presets
+Every method estimates the question you asked; none changes the quantity. `"tmle"` is the
+default for every design, and the other methods trade it for a different strength, such as a
+search over treatment models or extra protection when one model is wrong. Find your data's shape
+among the three headings below; the first two match the headings of the
+[examples](../examples/index.md). Each lists the methods that fit it and links to where each one
+is explained. The sections after them, from
+[immutable configuration](#immutable-configuration) on, apply to every method.
 
-`"tmle"` is the ordinary default. Every other method object selects an estimator for the same
-question; none changes the quantity you asked for.
+`effect.available_methods()` lists every method for your question, with the reason for each one
+that cannot fit, so call it before fitting when method availability matters. The
+[settings reference](settings.md) lists every option of each method object.
+
+## One treatment, outcome measured once
 
 | method object | `method=` name | what it is for | where to read |
 | --- | --- | --- | --- |
-| `TMLEMethod` | `"tmle"` | the default: TMLE for one treatment, longitudinal TMLE over time, and the survival fits | this page |
-| `CollaborativeTMLEMethod` | `"collaborative_tmle"` | let the data choose which covariates the treatment model uses | this section |
-| `DRTMLEMethod` | `"drtmle"` | keep the interval valid when the outcome model or the treatment model, but not both, is wrong | this section |
-| `AdaptiveIPTWMethod` | `"adaptive_iptw"` | weight by the treatment model alone, adapted to the outcome, for one treatment | this section |
-| `AdaptiveTMLEMethod` | `"atmle"` | a trial pooled with outside rows | [a small trial with external data](trial-with-external-data.md) |
-| `EPMethod` | `"ep"` | a conditional effect curve without choosing a basis | [conditional effects](conditional-effects.md) |
-| `SDRMethod` | `"sdr"` | the sequentially doubly robust estimator over time | this section |
-| `IPSIMethod` | `"ipsi"` | an incremental change in the odds of treatment over time | this section |
-| `GComputationMethod` | `"gcomp"` | sequential g-computation over time, a reference estimator | [analyses over time](longitudinal.md) |
-| `IPWMethod` | `"ipw"` | sequential inverse probability weighting over time, a reference estimator | [analyses over time](longitudinal.md) |
-| `ParametricGFormulaMethod` | `"parametric_gformula"` | the parametric g-formula over time | [analyses over time](longitudinal.md) |
-
-The three reference estimators fit a longitudinal design or a time-to-event design on a grid of
-check times, and a point-treatment fit refuses them. Over time,
-`CollaborativeTMLEMethod` and `DRTMLEMethod` fit only an event outcome with one treatment at the
-start, in their survival forms
-([time-to-event outcomes](survival.md)). A fit on exact event times
-(`TimeToEvent(grid="continuous")`) takes `TMLEMethod` only. `effect.available_methods()` lists
-every method for your question, with the reason for each one that cannot fit. The
-[settings reference](settings.md) lists every option of each method object.
+| `TMLEMethod` | `"tmle"` | the default: TMLE, with the outcome model corrected by the treatment model | [why TMLE](../getting-started/quickstart.md#why-tmle-with-these-settings) |
+| `CollaborativeTMLEMethod` | `"collaborative_tmle"` | let the data choose which covariates the treatment model uses | [collaborative TMLE](#collaborative-tmle) |
+| `DRTMLEMethod` | `"drtmle"` | keep the interval valid when the outcome model or the treatment model, but not both, is wrong | [DR-TMLE](#dr-tmle) |
+| `AdaptiveIPTWMethod` | `"adaptive_iptw"` | weight by the treatment model alone, adapted to the outcome | [adaptive-propensity IPTW](#adaptive-propensity-iptw) |
+| `EPMethod` | `"ep"` | a conditional effect curve without choosing a basis | [efficient plug-in learner](#efficient-plug-in-learner) |
 
 ```python
 from sklearn.linear_model import LinearRegression, LogisticRegression
@@ -47,90 +41,18 @@ doubly_robust = effect.estimate(
 )
 ```
 
-`AdaptiveTMLEMethod` is the one method for a `TrialWithExternalData` design. It learns how the
-external outcomes differ from the trial's with a lasso (a regression that drops unneeded terms) over covariate terms, and it removes that
-difference. `form="cv"` (the default) selects those terms on the other folds. `form="pooled"`
-selects them on every row and runs faster. Its interval is for the effect within the selected
-model, so every result is labelled experimental, although a [simulation
-study](../technical-reference/method-evidence/adaptive-tmle-trial.md) checks it. [A small trial with external data](trial-with-external-data.md)
-walks through a fit, and the [technical page](../technical-reference/adaptive-tmle.md) states what
-the interval covers.
-
-Call `effect.available_methods()` before fitting when method availability matters. An unavailable
-method comes with a capability reason.
-
-Neither variant fits a fixed number of models. Collaborative TMLE fits one treatment model for
-each candidate along its search. DR-TMLE refits its reduced regressions, which regress on the
-current outcome and treatment predictions, on every round of the loop that solves its extra
-equations. On a cross-fitted fit each fold refits its own reduced regressions so that the fold's
-own data never reach them (`reduced_crossfit="foldwise"`, the default).
-[Reduced-regression cross-fitting](../technical-reference/dr-tmle/targeting.md#reduced-regression-cross-fitting)
-states the fold rule.
-
-The cross-fitting folds and the size of the learner library multiply each of those fits. With the
+Collaborative TMLE and DR-TMLE each fit more models than TMLE, and how many depends on the data.
+Collaborative TMLE fits one treatment model for each candidate along its search. DR-TMLE refits
+its reduced regressions on every round of its correction loop ([DR-TMLE](#dr-tmle)). The
+cross-fitting folds and the size of the learner library multiply each of those fits. With the
 default library the same data can take hours instead of seconds, so choose the learners for these
-two variants yourself.
+two methods yourself.
 
-`AdaptiveIPTWMethod` selects the adaptive-propensity IPTW estimator for a point-treatment
-functional. It fits no outcome regression. Its `reduced_outcome_learner` fits the regression of
-the outcome on the fitted propensity, and it falls back to `models.outcome_learner`. The estimator
-reports a point estimate for every supported fit.
+### Collaborative TMLE
 
-A standard error, an interval and a p-value need a known treatment mechanism: the design declares
-`treatment_probabilities=`, and no outcome or treatment value is missing. Other fits keep their
-point estimates and report no interval, with the status `estimated_mechanism_plugin` in most
-cases.
-[When an interval is reported](../technical-reference/adaptive-iptw.md#when-an-interval-is-reported)
-states the rule and the reason. The [randomized pilot](../examples/randomized-pilot.ipynb) example
-fits it with recorded chances.
-
-A cross-fitted fit refits each estimated mechanism once for each ordered pair of folds, so
-`n_folds=10` adds 90 fits per estimated factor. With the default learner library, a fit takes 30 to
-120 seconds, so pass explicit learners when the cost matters. Fitting in sample (`cross_fit=False`)
-is faster too, but with a flexible learner such as the default library its interval reads
-`experimental`.
-
-```python
-from cleverly import AdaptiveIPTWMethod
-
-adaptive = effect.estimate(
-    method=AdaptiveIPTWMethod(models=parametric),
-    random_state=3,
-)
-print(adaptive.inference_status)
-```
-
-This fit estimates the mechanism, so it prints `estimated_mechanism_plugin`.
-
-`SDRMethod` selects the sequentially doubly robust estimator for a longitudinal functional. A
-point-treatment functional lists it as unavailable. The estimator fits no fluctuation, so it
-refuses a non-default `submodel_alpha`, `max_iter`, `tol`, `stopping`, `step_bound`, `step_search`
-or `iterate`. Its `pseudo_learner` fits a
-transform that can leave $[0, 1]$, so give it a learner of a real-valued target, such as
-`LinearRegression()`. The default is a regression Super Learner with no clip.
-[The sequentially doubly robust estimator](../technical-reference/longitudinal-tmle.md#the-sequentially-doubly-robust-estimator)
-states its contract.
-
-`IPSIMethod` selects the incremental estimator of Kennedy (2019) for `IncrementalMean` or
-`IncrementalEffect` on a longitudinal design. A point-treatment functional lists it as
-unavailable. It fits no fluctuation either, so it refuses the same settings. At a tilt
-node the treatment mechanism defines the plan, and the estimator is not doubly robust. Give
-`treatment_learner` a learner that can fit the mechanism at every node.
-[Incremental interventions over time](../technical-reference/longitudinal-tmle.md#incremental-interventions-over-time) states
-its contract.
-
-`EPMethod` selects the efficient plug-in learner of a conditional effect curve, for a
-`ConditionalContrast` only. It fits the nuisances out of fold and fits no fluctuation, so it
-refuses `cross_fit=False`, `repeats` above 1, `cv_evaluation=True` and every targeting setting
-except the bounds
-([conditional effects refusals](../technical-reference/conditional-effects.md)). It reports no
-interval. `EPMethod(sieve=..., final_learner=...)` sets the
-smooth functions the correction uses and the model of the last step: a regressor for a
-difference, or a classifier that accepts row weights for a log ratio.
-[Conditional effects](conditional-effects.md#fit-the-effect-without-choosing-a-basis) shows the
-workflow.
-
-`strategy=` chooses how collaborative TMLE builds and picks its candidate treatment models.
+Collaborative TMLE builds the treatment model step by step and keeps the candidate whose corrected
+estimate fits the outcome best, so a covariate that predicts treatment but not the outcome can stay
+out of it. `strategy=` chooses how collaborative TMLE builds and picks its candidate treatment models.
 
 | strategy | what it selects | cost |
 | --- | --- | --- |
@@ -150,24 +72,6 @@ are the parametric `ParametricOutcome` and `ParametricMechanism`. The
 [inference status table](../technical-reference/inference.md) says which fit reports an interval and
 why, and [collaborative TMLE](../technical-reference/collaborative-tmle.md) gives the reason for
 each strategy.
-
-`DRTMLEMethod` takes `guard=` (which extra equations to solve), `reduction=`, `update_order=` and
-`randomized=`, with learners for its reduced regressions
-([doubly-robust inference](../technical-reference/dr-tmle/index.md)). `AdaptiveIPTWMethod` takes
-`form="targeted"` or `"one_step"` ([adaptive-propensity IPTW](../technical-reference/adaptive-iptw.md)).
-`AdaptiveTMLEMethod` takes `working_basis=`, `source_learner=` and `force_arm=`
-([a small trial with external data](trial-with-external-data.md)).
-
-`CollaborativeTMLEMethod` also fits a `TimeToEvent` design with a two-level treatment. For each
-arm and time point it builds the treatment and censoring models (which predict who is treated and
-who drops out) one covariate at a time. Each step adds the covariate whose model gives the best
-penalized fit of the event data once the risk curve is updated to it, and cross-validation picks
-how many steps to keep. It reports point estimates of the risk only. A
-[simulation study](../technical-reference/method-evidence/survival-ctmle.md) measured those points
-with a correct outcome model and `hazard_pooling="pooled"`; other settings are marked experimental
-([time-to-event outcomes](../technical-reference/collaborative-tmle.md#time-to-event-outcomes)).
-Through `CausalStudy` the starting outcome model is cross-fitted with 10 folds, the `CrossFitting`
-default; `SurvivalCTMLE` called directly fits it on all rows (`n_folds=1`), as the source does.
 
 `strategy="oat"` fits, for each arm, a treatment model on that arm's predicted outcome. It can
 report an interval when the outcome learner is exactly `ParametricOutcome` and the treatment
@@ -190,7 +94,7 @@ interval under the `experimental` label.
 [Parametric per-arm intervals](../technical-reference/collaborative-tmle.md#parametric-per-arm-intervals)
 gives each condition and the support table.
 
-### C-TMLE0: a derivative covariate with an interval
+#### C-TMLE0: a derivative covariate with an interval
 
 `strategy="derivative"` fits one TMLE with an extra covariate for each arm. That covariate is the
 derivative of the clever covariate along the lasso penalty. The strategy selects nothing, so it
@@ -215,7 +119,7 @@ The summary prints the penalty pair of each training set. The default cross-fit 
 [C-TMLE0 section](../technical-reference/collaborative-tmle.md#c-tmle0-the-derivative-covariate)
 lists the other two sources of the pair and the refusals.
 
-### A lasso grid that starts at a cross-validated penalty
+#### A lasso grid that starts at a cross-validated penalty
 
 `strategy="lasso"` takes its penalties from `lambdas=`. To start the grid at a cross-validated
 penalty, fit `LogisticRegressionCV` with an L1 penalty on standardized covariates. Then convert its
@@ -255,7 +159,7 @@ lasso = effect.estimate(
 runs this recipe. It also checks that the search sets some coefficients to exactly 0, which an L2
 search never does.
 
-### Declared learner candidates
+#### Declared learner candidates
 
 `strategy="learners"` reads `treatment_candidates=` in the declared order, then appends
 `treatment_learner` on every covariate. Order the candidates from the least to the most adaptive.
@@ -278,6 +182,146 @@ by sampling noise under the propensity bounds. The 1% threshold separates the tw
 instrument law. There the nested terminal rises by about 0.2%, and the `W1` candidate by about 19%.
 `CTMLESelection.treatment_risk_increases` holds the same indices.
 `tests/unit/test_ctmle_candidate_sequences.py::TestLearners` checks the warning.
+
+### DR-TMLE
+
+`DRTMLEMethod` solves extra equations beside the one TMLE solves. They are meant to keep the
+interval valid when one of the two models is wrong, under conditions on the models that a fit
+cannot check ([DR-TMLE](../technical-reference/dr-tmle/index.md) states them). Its reduced regressions, which regress on the current outcome
+and treatment predictions, are refit on every round of the loop that solves those equations. On a
+cross-fitted fit each fold refits its own reduced regressions so that the fold's own data never
+reach them (`reduced_crossfit="foldwise"`, the default).
+[Reduced-regression cross-fitting](../technical-reference/dr-tmle/targeting.md#reduced-regression-cross-fitting)
+states the fold rule.
+
+`DRTMLEMethod` takes `guard=` (which extra equations to solve), `reduction=`, `update_order=` and
+`randomized=`, with learners for its reduced regressions
+([doubly-robust inference](../technical-reference/dr-tmle/index.md)).
+
+### Adaptive-propensity IPTW
+
+`AdaptiveIPTWMethod` selects the adaptive-propensity IPTW estimator for a point-treatment
+functional: it weights each row by its fitted chance of treatment, with that chance adapted to
+the outcome, and fits no outcome regression. Its `reduced_outcome_learner` fits the regression of
+the outcome on the fitted propensity, and it falls back to `models.outcome_learner`. The estimator
+reports a point estimate for every supported fit.
+
+A standard error, an interval and a p-value need a known treatment mechanism: the design declares
+`treatment_probabilities=`, and no outcome or treatment value is missing. Other fits keep their
+point estimates and report no interval, with the status `estimated_mechanism_plugin` in most
+cases.
+[When an interval is reported](../technical-reference/adaptive-iptw.md#when-an-interval-is-reported)
+states the rule and the reason. The [randomized pilot](../examples/randomized-pilot.ipynb) example
+fits it with recorded chances.
+
+A cross-fitted fit refits each estimated mechanism once for each ordered pair of folds, so
+`n_folds=10` adds 90 fits per estimated factor. With the default learner library, a fit takes 30 to
+120 seconds, so pass explicit learners when the cost matters. Fitting in sample (`cross_fit=False`)
+is faster too, but with a flexible learner such as the default library its interval reads
+`experimental`.
+
+```python
+from cleverly import AdaptiveIPTWMethod
+
+adaptive = effect.estimate(
+    method=AdaptiveIPTWMethod(models=parametric),
+    random_state=3,
+)
+print(adaptive.inference_status)
+```
+
+This fit estimates the mechanism, so it prints `estimated_mechanism_plugin`. `form="targeted"`
+or `"one_step"` chooses a targeted or a one-step correction
+([adaptive-propensity IPTW](../technical-reference/adaptive-iptw.md)).
+
+### Efficient plug-in learner
+
+`EPMethod` selects the efficient plug-in learner of a conditional effect curve, for a
+`ConditionalContrast` only: it fits the curve with a flexible model after correcting the data it
+learns from, so you do not choose the curve's shape. It fits the nuisances out of fold and fits no fluctuation, so it
+refuses `cross_fit=False`, `repeats` above 1, `cv_evaluation=True` and every targeting setting
+except the bounds
+([conditional effects refusals](../technical-reference/conditional-effects.md)). It reports no
+interval. `EPMethod(sieve=..., final_learner=...)` sets the
+smooth functions the correction uses and the model of the last step: a regressor for a
+difference, or a classifier that accepts row weights for a log ratio.
+[Conditional effects](conditional-effects.md#fit-the-effect-without-choosing-a-basis) shows the
+workflow.
+
+## Repeated treatments, or time until an event
+
+| method object | `method=` name | what it is for | where to read |
+| --- | --- | --- | --- |
+| `TMLEMethod` | `"tmle"` | the default: longitudinal TMLE for treatments over time, and the risk-curve fits | [longitudinal TMLE](longitudinal-estimators.md#longitudinal-tmle-the-default), [risks at set check times](survival.md) |
+| `CollaborativeTMLEMethod` | `"collaborative_tmle"` | a risk curve with the treatment and censoring models built one covariate at a time | [collaborative TMLE of a risk curve](#collaborative-tmle-of-a-risk-curve) |
+| `DRTMLEMethod` | `"drtmle"` | a risk curve whose interval holds when the event model, or the treatment and censoring models, are wrong | [keep the interval when one set of models is wrong](survival-fitting.md#keep-the-interval-when-one-set-of-models-is-wrong) |
+| `SDRMethod` | `"sdr"` | the sequentially doubly robust estimator over time | [sequentially doubly robust estimator](#sequentially-doubly-robust-estimator) |
+| `IPSIMethod` | `"ipsi"` | an incremental change in the odds of treatment over time | [incremental estimator](#incremental-estimator) |
+| `GComputationMethod` | `"gcomp"` | sequential g-computation over time, a reference estimator | [report the sequential baselines](longitudinal-estimators.md#report-the-sequential-baselines) |
+| `IPWMethod` | `"ipw"` | sequential inverse probability weighting over time, a reference estimator | [report the sequential baselines](longitudinal-estimators.md#report-the-sequential-baselines) |
+| `ParametricGFormulaMethod` | `"parametric_gformula"` | the parametric g-formula over time | [simulate the parametric g-formula](longitudinal-estimators.md#simulate-the-parametric-g-formula) |
+
+The three reference estimators fit a longitudinal design or a time-to-event design on a grid of
+check times, and a point-treatment fit refuses them. Over time, `CollaborativeTMLEMethod` and
+`DRTMLEMethod` fit only an event outcome with one treatment at the start
+([time-to-event outcomes](survival.md)). A fit on exact event times
+(`TimeToEvent(grid="continuous")`) takes `TMLEMethod` only.
+
+### Collaborative TMLE of a risk curve
+
+`CollaborativeTMLEMethod` also fits a `TimeToEvent` design with a two-level treatment. For each
+arm and time point it builds the treatment and censoring models (which predict who is treated and
+who drops out) one covariate at a time. Each step adds the covariate whose model gives the best
+penalized fit of the event data once the risk curve is updated to it, and cross-validation picks
+how many steps to keep. It reports point estimates of the risk only. A
+[simulation study](../technical-reference/method-evidence/survival-ctmle.md) measured those points
+with a correct outcome model and `hazard_pooling="pooled"`; other settings are marked experimental
+([time-to-event outcomes](../technical-reference/collaborative-tmle.md#time-to-event-outcomes)).
+
+Through `CausalStudy` the starting outcome model is cross-fitted with 10 folds, the `CrossFitting`
+default; `SurvivalCTMLE` called directly fits it on all rows (`n_folds=1`), as the source does.
+[Let the data choose the treatment and censoring models](survival-fitting.md#let-the-data-choose-the-treatment-and-censoring-models)
+says when it helps and what the study found.
+
+### Sequentially doubly robust estimator
+
+`SDRMethod` selects the sequentially doubly robust estimator for a longitudinal functional. It
+works backward through the time points like longitudinal TMLE, but stays consistent when, at each
+time point, either the treatment model or the regression of that time point's transformed outcome
+is consistent. A point-treatment functional lists it as unavailable. The estimator fits no fluctuation, so it
+refuses a non-default `submodel_alpha`, `max_iter`, `tol`, `stopping`, `step_bound`, `step_search`
+or `iterate`.
+
+Its `pseudo_learner` fits a
+transform that can leave $[0, 1]$, so give it a learner of a real-valued target, such as
+`LinearRegression()`. The default is a regression Super Learner with no clip.
+[The sequentially doubly robust estimator](../technical-reference/longitudinal-tmle.md#the-sequentially-doubly-robust-estimator)
+states its contract, and
+[fit the sequentially doubly robust estimator](longitudinal-estimators.md#fit-the-sequentially-doubly-robust-estimator)
+walks through a fit.
+
+### Incremental estimator
+
+`IPSIMethod` selects the incremental estimator of Kennedy (2019) for `IncrementalMean` or
+`IncrementalEffect` on a longitudinal design. A point-treatment functional lists it as
+unavailable. It fits no fluctuation either, so it refuses the same settings. At a tilt
+node the treatment mechanism defines the plan, and the estimator is not doubly robust. Give
+`treatment_learner` a learner that can fit the mechanism at every node.
+[Incremental interventions over time](../technical-reference/longitudinal-tmle.md#incremental-interventions-over-time) states
+its contract, and
+[estimate an incremental intervention over time](longitudinal-plans.md#estimate-an-incremental-intervention-over-time)
+walks through a fit.
+
+## A trial with outside records
+
+`AdaptiveTMLEMethod` (`method="atmle"`) is the one method for a `TrialWithExternalData` design. It learns how the
+external outcomes differ from the trial's with a lasso (a regression that drops unneeded terms) over covariate terms, and it removes that
+difference. `form="cv"` (the default) selects those terms on the other folds. `form="pooled"`
+selects them on every row and runs faster. Its interval is for the effect within the selected
+model, so every result is labelled experimental, although a [simulation
+study](../technical-reference/method-evidence/adaptive-tmle-trial.md) checks it. [A small trial with external data](trial-with-external-data.md)
+walks through a fit and its options `working_basis=`, `source_learner=` and `force_arm=`, and the
+[technical page](../technical-reference/adaptive-tmle.md) states what the interval covers.
 
 ## Immutable configuration
 
@@ -465,10 +509,22 @@ says so beside the method, as information. It is not a rule the label applies to
 
 ### Run the learner checks
 
-The learner checks are readings, not tests. A simulation study confirms that they compute what
-they claim, but the subsample ladder often rejects pipelines that work, so a rejection alone does
-not show that a learner fails
-([the study](../technical-reference/method-evidence/learner-assessment-point.md)).
+The learner checks are readings, not tests: each prints what it measured and what that would look
+like if your learners were not good enough, and none passes or fails a learner. A simulation study
+ran the subsample ladder and the drift check on data sets of 1,000 rows from one law, with
+pipelines whose behaviour was known
+([the study](../technical-reference/method-evidence/learner-assessment-point.md)). It confirms
+that both compute what they claim, and it measured how often each one fires on each pipeline.
+
+The subsample ladder at 70% rejected the standard error on 40% and 46% of the data sets of two
+pipelines that work. It rejected on every data set of a pipeline that fits and scores its outcome
+model (a random forest) on the same rows, where the refits spread about twice as widely as the
+standard error predicts. So a rejection alone does not show that a learner fails, while a
+rejection at both shares with a spread near twice the predicted one is a much stronger sign that
+the standard error is too small. The drift check found the move at half the training rows beyond 0.1 standard
+errors on 65% of the data sets of a nearest-neighbour learner that is still learning, and on 19%
+for a working pipeline. It found none for main-terms regressions that miss part of the true shape,
+because a learner that settles on the wrong answer does not drift.
 
 `result.diagnostics.learners()` reads your learners through their effect on the estimate. It
 runs on a point-treatment TMLE fit of a yes-or-no or categorical treatment, collaborative and
@@ -512,6 +568,118 @@ suit both tasks (`GLM()` does); a mapping by role swaps each one, as in
 Without it the check swaps to the default library and to `GLM` where they differ from yours. A combined report (`result.assess()`) lists these checks but leaves them unrun until you
 call `learners()` with `checks=`. [Learners as nuisance models](../technical-reference/nuisance-learners.md)
 states what each check assumes and which checks have a flag rule.
+
+## One network for every time point
+
+On data over time, `LTMLE` can replace its chain of per-time-point regressions with one
+transformer network per fold, the Deep LTMLE joint learner. The network reads each person's
+history in time order and predicts, at every time point, the treatment probability, the
+censoring probability and the expected outcome under each regimen. `cleverly` then corrects
+those predictions with its usual targeting step. It needs the optional extra
+(`pip install cleverly[torch]`). Its results are marked experimental: in the package's
+simulation its standard error came out 8 to 16% too large on average, so its intervals were wider
+than needed and covered the truth 95.4 to 96.4% of the time
+([the Deep LTMLE joint learner](../technical-reference/longitudinal-tmle.md#the-deep-ltmle-joint-learner)).
+
+Pass a `TDTransformer` as `joint_learner=`. Its keywords set the network's size and training,
+and the hooks take functions that build PyTorch objects. A function, not a built object, is
+required because each fold trains a new network. This fit uses stochastic gradient descent with a
+cosine learning-rate schedule:
+
+```python
+import torch
+
+from cleverly.datasets import make_longitudinal_survival
+from cleverly.learners.torch import TDTransformer
+from cleverly.longitudinal import LTMLE
+
+panel, _ = make_longitudinal_survival(n=1_000, seed=12)
+columns = dict(
+    outcome=["Y1", "Y2"],
+    treatment=["A1", "A2"],
+    baseline=["W1", "W2"],
+    time_varying=[[], ["L2"]],
+    censoring=["C1", "C2"],
+)
+
+
+def sgd(parameters):
+    return torch.optim.SGD(parameters, lr=0.05, momentum=0.9)
+
+
+def cosine(optimizer):
+    return torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=30)
+
+
+network = TDTransformer(optimizer=sgd, lr_scheduler=cosine, max_epochs=30, random_state=0)
+joint_fit = LTMLE({"always": 1, "never": 0}, n_folds=2, joint_learner=network, random_state=0).fit(
+    panel, **columns
+)
+joint_fit.diagnostics.nuisance_models().networks
+```
+
+The last line lists each fold's epochs and loss curves.
+
+For lower-level control, `module=` builds the network itself from a `JointSpec`, the shapes the
+fit needs, and the fit's random generator. `TDTransformerModule` with your own `encoder=` keeps
+the package's inputs and outputs and swaps the body. `train_step=` takes over each update, here
+to clip the gradients:
+
+```python
+from cleverly.learners.torch import TDTransformerModule
+
+
+def module(spec, generator):
+    layer = torch.nn.TransformerEncoderLayer(
+        spec.d_model, spec.n_heads, spec.d_ff, dropout=0.0, batch_first=True
+    )
+    encoder = torch.nn.TransformerEncoder(layer, num_layers=spec.n_layers)
+    return TDTransformerModule(spec, generator, encoder=encoder)
+
+
+def clipped(step):
+    step.closure()
+    torch.nn.utils.clip_grad_norm_(step.module.parameters(), max_norm=1.0)
+    step.optimizer.step()
+
+
+own = TDTransformer(module=module, train_step=clipped, max_epochs=30, random_state=0)
+own_fit = LTMLE({"always": 1, "never": 0}, n_folds=2, joint_learner=own, random_state=0).fit(
+    panel, **columns
+)
+```
+
+After each fold's training, `cleverly` checks that every prediction reads only earlier entries of
+the same person's history, and refuses a network that looks ahead or mixes people
+([the causality probe](../technical-reference/longitudinal-tmle.md#the-deep-ltmle-joint-learner)).
+
+By default the result holds each fold's training record, not its network. Pass
+`keep_learners=True` ([keep the fitted models](#keep-the-fitted-models)) to keep the networks
+too: `result.fitted_learners["joint"][k]` is the network trained without fold `k`'s people. To
+train one network on a whole panel instead, `panel_inputs` builds the inputs `LTMLE` builds for
+each fold and `fit_panel` trains on them. On either network, `build_module()` returns a PyTorch
+module with the trained weights, which you can move to another device or call on new tokens:
+
+```python
+import torch
+
+from cleverly.longitudinal import LongitudinalData
+from cleverly.longitudinal.joint import panel_inputs
+
+data = LongitudinalData.from_frame(panel, **columns)
+tokens, followers, arms = panel_inputs(data, {"always": 1, "never": 0})
+network = TDTransformer(max_epochs=30, random_state=0).fit_panel(
+    tokens, followers, arms, horizons=[1, 2]
+)
+module = network.build_module()
+with torch.no_grad():
+    heads = module(network.to_tensor(tokens))
+probabilities = network.predict_panel(tokens, arms, [1, 2])
+```
+
+`heads` holds the logits at every token, and `probabilities` the heads at the positions the
+estimator reads. This network was trained on every person it predicts for, so use it to inspect
+the network, not to estimate an effect.
 
 ## Keep the fitted models
 

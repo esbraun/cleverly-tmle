@@ -17,9 +17,10 @@ import cleverly
 
 ROOT = Path(cleverly.__file__).resolve().parent
 
-#: The fit methods of a learner. A learner protocol in ``learners/_fitting.py`` adds its own
-#: ``fit*`` methods (:func:`_protocol_methods`).
-FIT_METHODS = frozenset({"fit", "partial_fit", "fit_transform", "fit_predict"})
+#: The fit methods of a learner, and ``fit_panel``, the joint learner's
+#: (:class:`~cleverly.learners.torch.TDTransformer`). A learner protocol in
+#: ``learners/_fitting.py`` adds its own ``fit*`` methods (:func:`_protocol_methods`).
+FIT_METHODS = frozenset({"fit", "partial_fit", "fit_transform", "fit_predict", "fit_panel"})
 
 _ESTIMATOR = "an estimator's or a study's fit, not a learner fit"
 _INSIDE = "inside a learner's own fit, which its kept outer learner holds"

@@ -644,6 +644,13 @@ class TestRefusals:
             "mutation control",
         )
         assert error.refusal.reason == "invalid_declaration"
+        error = _refuses(
+            lambda: TMLEMethod().with_overrides(joint_learner=object()),
+            MethodConfigurationError,
+            "No method object carries it",
+        )
+        assert error.refusal.reason == "api_redirection"
+        assert "LTMLE(regimens, joint_learner=TDTransformer())" in str(error.refusal.alternative)
 
     def test_the_restricted_mean_redirect_runs(self) -> None:
         """The estimand call the refusal spells runs, and equals the engine fit it declares.

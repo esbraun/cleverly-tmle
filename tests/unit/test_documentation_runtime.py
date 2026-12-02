@@ -78,7 +78,7 @@ from typing import Any
 import nbformat
 import pytest
 
-from tests.documents import NOTEBOOKS, READER_FACING, ROOT, python_blocks
+from tests.documents import NOTEBOOKS, READER_FACING, ROOT, needs_torch, python_blocks
 from tests.notebook_calls import unbound_calls
 from tests.notebook_freshness import is_figure_repr, stored_cell_text, unreproduced
 from tests.notebooks import (
@@ -756,6 +756,21 @@ def test_a_figure_repr_is_not_a_cells_last_line_and_a_memory_address_is_found() 
     assert not _MEMORY_ADDRESS_REPR.search("<Figure size 700x450 with 1 Axes>")
 
 
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [
+        ("import torch", True),
+        ("import torch.nn as nn", True),
+        ("from torch import nn", True),
+        ("import torchvision", False),
+        ("from cleverly.learners.torch import TDTransformer", False),
+    ],
+)
+def test_a_block_needs_torch_only_when_it_imports_torch(code: str, expected: bool) -> None:
+    """The harness skips such a block without the extra, so the test must not over-reach."""
+    assert needs_torch(code) is expected
+
+
 def _run_document(
     relative: str,
     tmp_path: Path,
@@ -772,15 +787,21 @@ def _run_document(
     Both gates use this harness. Their callers select disjoint documents and transforms: the
     smoke gate shrinks non-tutorial blocks, while the semantic gate compiles tutorials as written.
     ``namespace_name`` names the namespace each gate builds, so a traceback says which one ran.
-    A tutorial has no :data:`PRELUDES` entry and runs with an empty prelude.
+    A tutorial has no :data:`PRELUDES` entry and runs with an empty prelude. A block that
+    imports PyTorch runs only where the optional extra is installed
+    (:func:`tests.documents.needs_torch`); the ``torch``-marked tests run it in CI.
     """
     monkeypatch.chdir(tmp_path)
     document = ROOT / relative
     namespace: dict[str, Any] = {"__name__": namespace_name, "_monkeypatch": monkeypatch}
     exec(compile(PRELUDES.get(relative, ""), f"<prelude for {relative}>", "exec"), namespace)
 
+    torch_installed = importlib.util.find_spec("torch") is not None
     for line, code in python_blocks(document):
         name = f"{relative}:{line}"
+        if needs_torch(code) and not torch_installed:
+            # The optional extra is absent; the torch-marked tests run this block.
+            continue
         try:
             exec(transform(code, name), namespace)
         except Exception as error:  # pragma: no cover - the failure is the message

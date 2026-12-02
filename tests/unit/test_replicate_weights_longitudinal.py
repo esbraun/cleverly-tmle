@@ -1106,3 +1106,29 @@ def test_m3_the_fixture_fits_raise_no_centring_warning(
         warnings.filterwarnings("ignore", category=DeprecationWarning)
         result = _ltmle().fit(brr_data)
     assert _longitudinal_centring_warning(result) is None
+
+
+def test_t25_the_refit_names_the_joint_learner() -> None:
+    """``replicate_variance="refit"`` with a Deep LTMLE joint learner refuses by the refit's
+    own text, which names the linearized alternative, not the jackknife's.
+
+    The joint learner cross-fits, so the refit's cross-fitting refusal is the one met first.
+    """
+    from cleverly.learners.torch import TDTransformer
+
+    frame, design = _jk1_frame()
+    data = LongitudinalData.from_frame(frame, replicates=design, **KW)
+    with pytest.raises(CapabilityError) as raised:
+        _fit(
+            LTMLE(
+                REGIMENS,
+                n_folds=2,
+                joint_learner=TDTransformer(),
+                treatment_learner=GLM(),
+                replicate_variance="refit",
+            ),
+            data,
+        )
+    text = str(raised.value)
+    assert "replicate_variance='linearized'" in text
+    assert "cluster_variance" not in text

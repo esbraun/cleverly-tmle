@@ -1,0 +1,17 @@
+=== ep-hte3 declared run
+command: /home/esbraun/cleverly-tmle/.venv/bin/python /home/esbraun/cleverly-tmle/tests/canonical/hte3_ep/regenerate.py --output /tmp/hte3-run-1 --jobs 14
+commit: 2d5b4b498f4b40493f4f8c0685af72edb8f5654c; upstream 2d5b4b498f4b40493f4f8c0685af72edb8f5654c
+clean tree: True
+cleverly 0.2.8 from /home/esbraun/cleverly-tmle/src/cleverly/__init__.py
+python 3.13.18; numpy 2.5.4; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 134, sha256 211d81ad0ecb7c4846f3df51d6e5f6ee19f22cf675ecb7dce5e5d60d69a9868f
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 16
+started: 2026-12-01T13:33:23+00:00
+finished: 2026-12-01T15:19:54+00:00
+wall seconds: 5831.7
+exit code: 0
+sha256 comparison.csv: 89f050477388018527c47ab2fc39718d058654e7b64bf0bb8ab288e87c5cb24d
+sha256 manifest.json: 6f98eb637fd0897a24fbcd2cfc98c78b737c981e945a487ae66c6abcaf0e3ad4
+sha256 replicates.csv.gz: 36420f5fa08d6591afee4b5ebbb409220fb19de300b50039a041277459d76a34
+
