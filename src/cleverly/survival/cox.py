@@ -49,6 +49,10 @@ CoxTerms = Literal["treatment", "main", "interaction"]
 #: this value.
 _SCORE_TOL: Final = 1e-10
 _MAX_NEWTON: Final = 100
+#: A fit that takes all :data:`_MAX_NEWTON` steps is converged when its largest absolute score
+#: entry is below this value times the number of events: the score is a sum over the events,
+#: and its rounding floor grows with their count.
+_SCORE_TOL_PER_EVENT: Final = 1e-10
 #: A Newton step below this share of the coefficients' size is below rounding: converged.
 _STEP_TOL: Final = 1e-12
 #: With delayed entry, the relative rounding level of the log partial likelihood: each risk-set
@@ -380,6 +384,17 @@ class CoxHazard:
                 # No step keeps the likelihood resolved and not lower: the fit stays here.
                 break
             beta = beta + step
+        else:
+            # Every step was taken and none met the tolerances.  The score is a sum over the
+            # events, so its rounding floor grows with their count (near 1e-8 at about 5,000
+            # events) and can sit above the absolute _SCORE_TOL while each Newton step stays
+            # just above _STEP_TOL; the halving loop then takes zero-gain steps to the cap at
+            # the maximum.  A score below _SCORE_TOL_PER_EVENT per event is that floor:
+            # converged.  The coefficients are those of the full run, so only the flag changes.
+            converged = bool(
+                np.all(np.isfinite(grad))
+                and np.max(np.abs(grad)) < _SCORE_TOL_PER_EVENT * max(1.0, float(event.sum()))
+            )
         reach = float(np.ptp(Zs @ beta)) if beta.size else 0.0
         if converged and beta.size:
             # coxph's infinite-coefficient test, on the standardized scale where its relative
