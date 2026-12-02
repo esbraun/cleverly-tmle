@@ -45,6 +45,7 @@ from ..fluctuation._score import StopContext
 from ..fluctuation.iterative import Fluctuation, InitialFit
 from ..fluctuation.submodel import Submodel, TargetGroup
 from ..inference.influence import ParameterEstimate, stamp_inference
+from ..learners._keeping import LATER_RELEASE_REFUSAL, check_keep_learners, refuse_keeping
 from ..learners.crossfit import Folds
 from ..utils.bounds import OutcomeScaler, g_bounds_for
 from ._refusals import direct_conditions, strategy_pending_refusal
@@ -214,6 +215,8 @@ class RieszTMLE(TMLE):
             raise CapabilityError.from_refusal(strategy_pending_refusal(representer.kind))
         if submodel not in ("covariate", "weighted"):
             raise ValueError(f"submodel must be 'covariate' or 'weighted'; got {submodel!r}")
+        if check_keep_learners(kwargs.get("keep_learners", False)):
+            refuse_keeping(LATER_RELEASE_REFUSAL.format(cls="riesz_tmle"))
         self.representer = representer
         self.submodel = submodel
         # The weighted form is the shipped engine's target_weights=True, so the support key

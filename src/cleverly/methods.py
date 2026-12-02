@@ -4073,6 +4073,9 @@ class RieszTMLEMethod:
             "run_id": runtime.run_id,
             "n_jobs": runtime.n_jobs,
         }
+        if runtime.keep_learners:
+            # Forwarded so the engine refuses it with its own record (``RieszTMLE``).
+            kwargs["keep_learners"] = True
         if longitudinal:
             if models.missingness_learner is not None:
                 raise MethodConfigurationError(

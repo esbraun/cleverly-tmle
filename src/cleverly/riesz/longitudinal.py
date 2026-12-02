@@ -53,6 +53,7 @@ from ..exceptions import CapabilityError, ConvergenceWarning
 from ..fluctuation.iterative import Fluctuation, InitialFit
 from ..fluctuation.submodel import Submodel
 from ..inference.influence import stamp_inference
+from ..learners._keeping import LATER_RELEASE_REFUSAL, check_keep_learners, refuse_keeping
 from ..learners.crossfit import Folds
 from ..longitudinal.data import LongitudinalData, RegimenMasks
 from ..longitudinal.estimator import (
@@ -791,6 +792,8 @@ class RieszLTMLE(LTMLE):
         fluctuation: Literal["logistic", "linear"] = "logistic",
         **settings: Any,
     ) -> None:
+        if check_keep_learners(settings.get("keep_learners", False)):
+            refuse_keeping(LATER_RELEASE_REFUSAL.format(cls="riesz_tmle"))
         self.representer: Representer = DirectRiesz() if representer is None else representer
         if not isinstance(self.representer, (AnalyticRepresenter, DirectRiesz)):
             from ._refusals import strategy_pending_refusal

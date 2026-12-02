@@ -952,3 +952,22 @@ def test_a_nested_functional_is_stored_innermost_first() -> None:
     assert [stage.name for stage in stack.group(1)] == ["earlier node", "earlier node"]
     with pytest.raises(DataError, match="same number of stages"):
         FunctionalStack((functional, NestedFunctional("one", (_stage(),))))
+
+
+@pytest.mark.parametrize("longitudinal", [False, True])
+def test_keep_learners_is_refused_on_a_riesz_fit(longitudinal: bool) -> None:
+    """``keep_learners=True`` reaches the engine, which refuses it before any learner."""
+    from cleverly.learners._keeping import LATER_RELEASE_REFUSAL
+    from cleverly.riesz import DirectRiesz
+    from cleverly.riesz.engine import RieszTMLE
+    from cleverly.riesz.longitudinal import RieszLTMLE
+
+    method = cleverly.RieszTMLEMethod(runtime=cleverly.Runtime(keep_learners=True))
+    kwargs = method.estimator_kwargs(longitudinal=longitudinal)
+    assert kwargs["keep_learners"] is True
+    with pytest.raises(MethodConfigurationError) as raised:
+        if longitudinal:
+            RieszLTMLE({"always": (1, 1)}, keep_learners=True)
+        else:
+            RieszTMLE(representer=DirectRiesz(), keep_learners=True)
+    assert str(raised.value).startswith(LATER_RELEASE_REFUSAL.format(cls="riesz_tmle")[:40])
