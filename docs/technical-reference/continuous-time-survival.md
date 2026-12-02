@@ -523,11 +523,16 @@ needed. `tests/unit/test_censored_pit.py` checks the claim to $10^{-12}$ by enum
 law with steps, ties and an administrative cut, with a mutation control for each step of the
 construction.
 
+The record stores each row's curves at its received arm: `survival_before_time` and
+`survival_through_time` ($\hat S(\tau_i^-)$ and $\hat S(\tau_i)$ with
+$\tau_i = \min(\tilde T_i, u_M)$), `retention_at_time` and `retention_through_time` (the same for
+$\hat S_c$), `risk_at_targets` (each cause's risk at each target time) and `grid_end` ($u_M$).
 The curves stop at $u_M$, the last observed time at or before the last target time or restricted
 horizon. A row with $\tilde T > u_M$ is read as censored at $u_M$ in both runs, so the reading
 tests the curves on $[0, \text{last}]$; it equals the reading with a deterministic cut at the last
 target time, because no observed time lies after $u_M$ there. The report gives `last`, `grid_end`
-($u_M$), the censored share of each run and the observed occurrences per bin.
+($u_M$), the censored share of each run (`censored_share`) and the observed occurrences per bin
+(`events_per_bin`).
 
 The test merges the bins from the lowest up until each group holds 10 observed occurrences (events
 in the survival run, censorings in the censoring run, each counted at its interval's lower end); a
@@ -565,7 +570,8 @@ offered; the all-cause and censoring curves stay well defined under competing ri
 `RiskCalibration` table: the rows binned at the deciles of their predicted risk
 $\hat F_j(t_k \mid A_i, L_i)$ (duplicate edges collapse, so tied rows share a bin), each bin's mean
 predicted risk and its IPCW observed risk $n_b^{-1}\sum_{i \in b} \mathbb 1(\tilde T_i \le t_k,
-D_i = j) / \hat S_c(\tilde T_i^- \mid A_i, L_i)$, with the largest weight among the bin's events and
+D_i = j) / \hat S_c(\tilde T_i^- \mid A_i, L_i)$, with the largest weight among the bin's events
+(`largest_weight`) and
 the share of them with $\hat S_c(\tilde T_i^-)$ below the fit's `weight_floor`. The weights are
 the event half of those of Mogensen, Ishwaran and Gerds (2012, Section 4.1, eq 3); given $x$, the
 weighted indicator has mean $F_j(t_k \mid x)$ when $\hat S_c$ is the true censoring curve. No source
