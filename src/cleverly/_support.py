@@ -3110,8 +3110,8 @@ def classify_blip_fit(
 ) -> Classification | None:
     """Classify a blip projection fit before any learner is fitted.
 
-    Only the rows of the blip estimator are searched, so with none registered the reason names
-    no nearest row. A classifier failure never reaches the caller, as in
+    Only the rows of the blip estimator are searched, so a nearest row is always a ``G66`` row.
+    A classifier failure never reaches the caller, as in
     :func:`classify_point_fit`.
 
     Parameters

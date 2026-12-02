@@ -265,7 +265,8 @@ that summary asymptotically, under the identification, positivity and rate condi
 [the influence curve](../technical-reference/blip-projections.md#the-influence-curve). A
 [validation study](../technical-reference/method-evidence/blip-projection.md) measured that
 coverage on simulated data with known answers: for a nominal 95% interval, the cross-fitted
-intervals covered between 0.92 and 0.98 of the time in every setting it gates.
+intervals for single coefficients covered between 0.94 and 0.96 of the time in each setting the
+study checks for coverage.
 
 ```python
 from cleverly.datasets import make_longitudinal
@@ -313,10 +314,10 @@ reads it. Censoring before a declared node is handled by a second targeting stag
 `censoring_learner` fits the chance of staying in the study there, and `pseudo_learner` the
 regressions of the projection's terms.
 
-A cross-fitted fit of a yes/no outcome at the end of
-study, with censoring after or before the node, or of a survival outcome, reads `supported` when
-it matches a setting the validation study checked; the study needed 16,000 rows for the intervals
-to reach their nominal coverage when units drop out before the node or the outcome is survival.
+A cross-fitted fit of a yes/no outcome at the end of study, with censoring after or before the
+node, or of a survival outcome, reads `supported` when it matches a setting the validation study
+checked. With three nodes and drop-out before the node, or with a survival outcome, the study
+needed 16,000 rows for the intervals to reach their nominal coverage.
 An in-sample fit, a competing-risk or repeated outcome, `eliminate=`, clusters and observation
 weights read `experimental`. [Status](../technical-reference/blip-projections.md#status) lists the
 settings.
