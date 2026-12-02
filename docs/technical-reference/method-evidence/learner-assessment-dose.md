@@ -65,15 +65,15 @@ each rule's pass probability from the declared pilots.
 | `dose_balance` | `Q-ratio-int__balance` | diagnostic | Q-ratio-int, the classifier route without the W3 B1 interaction: whether the balance check flags | reported with no verdict | rejection rate 0.0100, 99% interval 0.000519 to 0.0455, mean largest absolute z 1.6698 | reported |
 | `dose_balance` | `Q-ratio-mis__balance` | positive | Q-ratio-mis, the classifier route fitted without W2: whether the balance check flags | at least 172 of 200 data sets flagged, with its 95% Clopper-Pearson interval above the valid pipeline's | rejection rate 1, 99% interval 0.9739 to 1, mean largest absolute z 12.1846 | pass |
 | `dose_balance` | `Q-ratio-mis__narrow` | positive | Q-ratio-mis, the classifier route fitted without W2: the balance check with its functions on the declared covariates alone (C4) | fails the detection rule (a control: the mutation cannot see the defect) | rejection rate 0.0250, 99% interval 0.0054 to 0.0691 | pass |
-| `dose_balance` | `Q-ratio-ok__balance` | positive | Q-ratio-ok, a classifier-route TMLE with the interaction term: whether the balance check flags | the valid side of G4's detection rule | rejection rate 0.0550, 99% interval 0.0219 to 0.1106, mean largest absolute z 1.7493 | pass |
+| `dose_balance` | `Q-ratio-ok__balance` | positive | Q-ratio-ok, a classifier-route TMLE with the interaction term: whether the balance check flags | read by G4's detection rule; the verdict is G4's, not one on this pipeline's ratio | rejection rate 0.0550, 99% interval 0.0219 to 0.1106, mean largest absolute z 1.7493 | pass |
 | `dose_coverage` | `Q-drop__balance` | diagnostic | Q-drop, Q-ok with the density fitted without W2: whether the balance check flags its density-route ratio | reported with no verdict | rejection rate 0.9850, 99% interval 0.9462 to 0.9983, mean largest absolute z 8.5654 | reported |
 | `dose_coverage` | `Q-drop__coverage` | positive | Q-drop, Q-ok with the density fitted without W2: whether the coverage test's global p-value is at most 0.05 | at least 172 of 200 data sets flagged, with its 95% Clopper-Pearson interval above the valid pipeline's | rejection rate 1, 99% interval 0.9739 to 1, mean p-value 0.0050 | pass |
 | `dose_coverage` | `Q-drop__intercept` | positive | Q-drop, Q-ok with the density fitted without W2: the coverage test on the intercept basis, a PIT uniformity test (C1) | fails the detection rule (a control: the mutation cannot see the defect) | rejection rate 0.0050, 99% interval 0.000025 to 0.0366 | pass |
 | `dose_coverage` | `Q-drop__restricted` | positive | Q-drop, Q-ok with the density fitted without W2: the coverage test on the default basis of the declared covariates alone (C2) | fails the detection rule (a control: the mutation cannot see the defect) | rejection rate 0.1100, 99% interval 0.0604 to 0.1790 | pass |
-| `dose_coverage` | `Q-ok__balance` | diagnostic | Q-ok, a cross-fitted density-route TMLE known to work: whether the balance check flags its density-route ratio | reported with no verdict | rejection rate 0.1700, 99% interval 0.1077 to 0.2486, mean largest absolute z 2.5160 | reported |
-| `dose_coverage` | `Q-ok__coverage` | positive | Q-ok, a cross-fitted density-route TMLE known to work: whether the coverage test's global p-value is at most 0.05 | the valid side of G2's detection rule | rejection rate 0.1600, 99% interval 0.0995 to 0.2372, mean p-value 0.2875 | pass |
-| `dose_drift` | `Q-ok__base` | diagnostic | Q-ok, a cross-fitted density-route TMLE known to work: the base fit's shift estimate beside the drift reading | reported with no verdict | bias -0.0194 to 0.0071, coverage 0.9600 | reported |
-| `dose_drift` | `Q-ok__delta_half` | diagnostic | Q-ok, a cross-fitted density-route TMLE known to work: the drift check's Delta(1/2) in SE and its interval | reported with no verdict | mean Delta(1/2) -0.0303 SE, mean interval half-width 0.0667 SE | reported |
+| `dose_coverage` | `Q-ok__balance` | diagnostic | Q-ok, a cross-fitted density-route TMLE with a valid estimate and an inexact hazard density: whether the balance check flags its density-route ratio | reported with no verdict | rejection rate 0.1700, 99% interval 0.1077 to 0.2486, mean largest absolute z 2.5160 | reported |
+| `dose_coverage` | `Q-ok__coverage` | positive | Q-ok, a cross-fitted density-route TMLE with a valid estimate and an inexact hazard density: whether the coverage test's global p-value is at most 0.05 | read by G2's detection rule; the verdict is G2's, not one on this pipeline's density | rejection rate 0.1600, 99% interval 0.0995 to 0.2372, mean p-value 0.2875 | pass |
+| `dose_drift` | `Q-ok__base` | diagnostic | Q-ok, a cross-fitted density-route TMLE with a valid estimate and an inexact hazard density: the base fit's shift estimate beside the drift reading | reported with no verdict | bias -0.0194 to 0.0071, coverage 0.9600 | reported |
+| `dose_drift` | `Q-ok__delta_half` | diagnostic | Q-ok, a cross-fitted density-route TMLE with a valid estimate and an inexact hazard density: the drift check's Delta(1/2) in SE and its interval | reported with no verdict | mean Delta(1/2) -0.0303 SE, mean interval half-width 0.0667 SE | reported |
 | `dose_drift` | `Q-slow__base` | diagnostic | Q-slow, a cross-fitted nearest-neighbour outcome, consistent but slow: the base fit's shift estimate beside the drift reading | reported with no verdict | bias -0.0882 to -0.0617, coverage 0.9350 | reported |
 | `dose_drift` | `Q-slow__delta_half` | diagnostic | Q-slow, a cross-fitted nearest-neighbour outcome, consistent but slow: the drift check's Delta(1/2) in SE and its interval | reported with no verdict | mean Delta(1/2) -0.5061 SE, mean interval half-width 0.1451 SE | reported |
 | `dose_ladder` | `Q-ins-C__top` | positive | Q-ins-C, the in-sample random-forest pipeline on D1-C: rho at the 0.7 rung (120 refits) and its two-sided 5% test, against Q-ok-C (G6) | its rate of upward rejections at the 0.7 rung has a 95% Clopper-Pearson interval above the valid pipeline's | rejection rate 0.5350, 99% interval 0.4417 to 0.6266, mean rho 1.1375 | pass |
@@ -81,14 +81,14 @@ each rule's pass probability from the declared pilots.
 | `dose_ladder` | `Q-ins-M__top` | positive | Q-ins-M, the in-sample random-forest pipeline on D1-M: rho at the 0.7 rung (120 refits) and its two-sided 5% test, against Q-ok-M (G9) | its rate of upward rejections at the 0.7 rung has a 95% Clopper-Pearson interval above the valid pipeline's | rejection rate 0.8450, 99% interval 0.7685 to 0.9045, mean rho 1.2403 | pass |
 | `dose_ladder` | `Q-ins__small` | diagnostic | Q-ins, an in-sample TMLE with a random-forest outcome, whose SE falls short: rho at the 0.2005 rung (120 refits) and its two-sided 5% test | reported with no verdict | rejection rate 0.4850, 99% interval 0.3928 to 0.5780, mean rho 1.1241 | reported |
 | `dose_ladder` | `Q-ins__top` | positive | Q-ins, an in-sample TMLE with a random-forest outcome, whose SE falls short: rho at the 0.7 rung (120 refits) and its two-sided 5% test, against Q-ok (G5) | its rate of upward rejections at the 0.7 rung has a 95% Clopper-Pearson interval above the valid pipeline's | rejection rate 0.5350, 99% interval 0.4417 to 0.6266, mean rho 1.1360 | pass |
-| `dose_ladder` | `Q-ok-C__top` | positive | Q-ok-C, Q-ok on D1-C, 200 clusters of 5: rho at the 0.7 rung (120 refits) and its two-sided 5% test | the valid side of G6's separation rule | rejection rate 0.1150, 99% interval 0.0642 to 0.1850, mean rho 0.9542 | pass |
+| `dose_ladder` | `Q-ok-C__top` | positive | Q-ok-C, Q-ok on D1-C, 200 clusters of 5: rho at the 0.7 rung (120 refits) and its two-sided 5% test | read by G6's separation rule; the verdict is G6's, not one on this pipeline's SE | rejection rate 0.1150, 99% interval 0.0642 to 0.1850, mean rho 0.9542 | pass |
 | `dose_ladder` | `Q-ok-M__drift` | diagnostic | Q-ok-M, an in-sample TMLE with a degree-2 polynomial outcome on D1-M, outcomes missing at random: the drift check's Delta(1/2) on its ladder data sets | reported with no verdict | mean Delta(1/2) -0.0017 SE, mean interval half-width 0.0800 SE | reported |
 | `dose_ladder` | `Q-ok-M__overfit_refused` | diagnostic | Q-ok-M, an in-sample TMLE with a degree-2 polynomial outcome on D1-M, outcomes missing at random: whether the overfit gap reports the estimator's refusal | reported with no verdict | refused on a share 1 of data sets | reported |
 | `dose_ladder` | `Q-ok-M__small` | diagnostic | Q-ok-M, an in-sample TMLE with a degree-2 polynomial outcome on D1-M, outcomes missing at random: rho at the 0.2005 rung (120 refits) and its two-sided 5% test | reported with no verdict | rejection rate 0.1300, 99% interval 0.0757 to 0.2026, mean rho 1.0068 | reported |
-| `dose_ladder` | `Q-ok-M__top` | positive | Q-ok-M, an in-sample TMLE with a degree-2 polynomial outcome on D1-M, outcomes missing at random: rho at the 0.7 rung (120 refits) and its two-sided 5% test | the valid side of G9's separation rule | rejection rate 0.1300, 99% interval 0.0757 to 0.2026, mean rho 0.9855 | pass |
-| `dose_ladder` | `Q-ok__scaled_top` | positive | Q-ok, a cross-fitted density-route TMLE known to work: the 0.7 rung's rho read again with the stored SE scaled by 0.8 (G5') | every rho moves by exactly 1.25 (relative tolerance 1e-9) | mean rho 1.1649 | pass |
-| `dose_ladder` | `Q-ok__small` | diagnostic | Q-ok, a cross-fitted density-route TMLE known to work: rho at the 0.2005 rung (120 refits) and its two-sided 5% test | reported with no verdict | rejection rate 0.1700, 99% interval 0.1077 to 0.2486, mean rho 0.9756 | reported |
-| `dose_ladder` | `Q-ok__top` | positive | Q-ok, a cross-fitted density-route TMLE known to work: rho at the 0.7 rung (120 refits) and its two-sided 5% test | the valid side of G5's separation rule | rejection rate 0.2050, 99% interval 0.1368 to 0.2877, mean rho 0.9319 | pass |
+| `dose_ladder` | `Q-ok-M__top` | positive | Q-ok-M, an in-sample TMLE with a degree-2 polynomial outcome on D1-M, outcomes missing at random: rho at the 0.7 rung (120 refits) and its two-sided 5% test | read by G9's separation rule; the verdict is G9's, not one on this pipeline's SE | rejection rate 0.1300, 99% interval 0.0757 to 0.2026, mean rho 0.9855 | pass |
+| `dose_ladder` | `Q-ok__scaled_top` | positive | Q-ok, a cross-fitted density-route TMLE with a valid estimate and an inexact hazard density: the 0.7 rung's rho read again with the stored SE scaled by 0.8 (G5') | every rho moves by exactly 1.25 (relative tolerance 1e-9) | mean rho 1.1649 | pass |
+| `dose_ladder` | `Q-ok__small` | diagnostic | Q-ok, a cross-fitted density-route TMLE with a valid estimate and an inexact hazard density: rho at the 0.2005 rung (120 refits) and its two-sided 5% test | reported with no verdict | rejection rate 0.1700, 99% interval 0.1077 to 0.2486, mean rho 0.9756 | reported |
+| `dose_ladder` | `Q-ok__top` | positive | Q-ok, a cross-fitted density-route TMLE with a valid estimate and an inexact hazard density: rho at the 0.7 rung (120 refits) and its two-sided 5% test | read by G5's separation rule; the verdict is G5's, not one on this pipeline's SE | rejection rate 0.2050, 99% interval 0.1368 to 0.2877, mean rho 0.9319 | pass |
 | `dose_oracle` | `D1-C__balance` | positive | the balance check on D1-C's true ratio with the cluster sandwich (G8) | at most 69 of 1,000 data sets flagged | rejection rate 0.0580, 99% interval 0.0406 to 0.0797 | pass |
 | `dose_oracle` | `D1-C__balance_rows` | positive | the balance check on D1-C with the row sandwich (C6) | more than 69 of 1,000 data sets rejected (a control that must fail) | rejection rate 0.1080, 99% interval 0.0841 to 0.1357 | pass |
 | `dose_oracle` | `D1-C__coverage` | positive | the coverage test on D1-C's true density, one row per cluster (G7) | at least 33 and at most 69 of 1,000 data sets rejected | rejection rate 0.0490, 99% interval 0.0331 to 0.0693, mean p-value 0.4921 | pass |
@@ -102,7 +102,7 @@ each rule's pass probability from the declared pilots.
 | `dose_status` | `Q-ins__n1000` | diagnostic | Q-ins, an in-sample TMLE with a random-forest outcome, whose SE falls short: its estimate and SE on 2,000 direct draws at n = 1,000 | reported with no verdict | bias -0.0306 to -0.0224, coverage 0.8965, SE ratio 0.8886 | reported |
 | `dose_status` | `Q-ok-C__n1000` | diagnostic | Q-ok-C, Q-ok on D1-C, 200 clusters of 5: its estimate and SE on 2,000 direct draws at n = 1,000 | reported with no verdict | bias -0.0095 to 0.0030, coverage 0.9625, SE ratio 1.0741 | reported |
 | `dose_status` | `Q-ok-M__n1000` | diagnostic | Q-ok-M, an in-sample TMLE with a degree-2 polynomial outcome on D1-M, outcomes missing at random: its estimate and SE on 2,000 direct draws at n = 1,000 | reported with no verdict | bias -0.0042 to 0.0042, coverage 0.9575, SE ratio 1.0447 | reported |
-| `dose_status` | `Q-ok__n1000` | diagnostic | Q-ok, a cross-fitted density-route TMLE known to work: its estimate and SE on 2,000 direct draws at n = 1,000 | reported with no verdict | bias -0.0048 to 0.0033, coverage 0.9725, SE ratio 1.0980 | reported |
+| `dose_status` | `Q-ok__n1000` | diagnostic | Q-ok, a cross-fitted density-route TMLE with a valid estimate and an inexact hazard density: its estimate and SE on 2,000 direct draws at n = 1,000 | reported with no verdict | bias -0.0048 to 0.0033, coverage 0.9725, SE ratio 1.0980 | reported |
 | `dose_status` | `Q-ratio-mis__n1000` | diagnostic | Q-ratio-mis, the classifier route fitted without W2: its estimate and SE on 2,000 direct draws at n = 1,000 | reported with no verdict | bias -0.0058 to 0.0021, coverage 0.9530, SE ratio 0.9968 | reported |
 | `dose_status` | `Q-ratio-ok__n1000` | diagnostic | Q-ratio-ok, a classifier-route TMLE with the interaction term: its estimate and SE on 2,000 direct draws at n = 1,000 | reported with no verdict | bias -0.0057 to 0.0023, coverage 0.9485, SE ratio 1.0065 | reported |
 | `dose_status` | `Q-slow__n1000` | diagnostic | Q-slow, a cross-fitted nearest-neighbour outcome, consistent but slow: its estimate and SE on 2,000 direct draws at n = 1,000 | reported with no verdict | bias -0.0874 to -0.0779, coverage 0.9165, SE ratio 1.1749 | reported |
@@ -121,10 +121,11 @@ on every data set, the all-rows coverage null on D1-C rejected 0.1460, and the r
 0.1080.
 
 Both checks see a mechanism fitted without $W_2$, and the tests they replace do not. The
-coverage test flagged Q-drop on all 200 data sets. The PIT uniformity test (the intercept-only
-basis) flagged it on 0.0050 of them, and the basis on the declared covariates on 0.1100, below
-Q-ok's 0.1600. The balance check flagged Q-ratio-mis on all 200, against 0.0550 for Q-ratio-ok,
-and moments in the declared covariates alone flagged it on 0.0250.
+coverage test flagged Q-drop's density on all 200 data sets. The PIT uniformity test (the
+intercept-only basis) flagged it on 0.0050 of them, and the basis on the declared covariates on
+0.1100, below Q-ok's 0.1600. The balance check flagged Q-ratio-mis's ratio on all 200, against
+0.0550 for Q-ratio-ok, and moments in the declared covariates alone flagged it on 0.0250. On the
+density route the balance check flagged Q-drop's ratio on 0.9850 of data sets.
 
 The ladder separates the in-sample pipelines from the cross-fitted ones on all three laws. At the
 0.7 rung Q-ins rejected with $\rho > 1$ on 106 of 200 data sets, against 3 for Q-ok; Q-ins-C on
@@ -134,19 +135,30 @@ cover 0.8965, 0.9100 and 0.8660, with SE ratios of 0.8886, 0.8749 and 0.8615, an
 0.9725.
 
 The ladder's power against this shortfall is moderate, and a valid pipeline also rejects. A
-one-shot ladder caught Q-ins's SE shortfall of about 11% on 0.5350 of data sets in either
-direction, not reliably. Q-ok rejected with $\rho < 1$ on 38 of 200 data sets, and Q-ok-C on 23:
-its standard error is, if anything, long. So a ladder rejection is a reading about the SE, not a
-finding that the pipeline is wrong.
+one-shot ladder caught Q-ins's SE shortfall of about 11% (SE ratio 0.8886) on 106 of 200 data
+sets, a rejection with $\rho > 1$; one more rejected with $\rho < 1$. Q-ok was rejected at the
+0.7 rung on 41 of 200 data sets: 3 with $\rho > 1$ and 38 with $\rho < 1$. Q-ok-C was rejected on
+23, all with $\rho < 1$. Their standard errors are long rather than short: the direct simulations
+give SE ratios of 1.0980 and 1.0741.
+
+A rung whose interval lies below 1 says the refits scatter
+less than the reported SE predicts, so the SE may be longer than needed, or the variance may not
+shrink as $1/m$. It is not the direction of a short SE, which is $\rho > 1$. A ladder rejection
+is a reading about the SE, not a finding that the pipeline is wrong.
 
 The readings with no verdict:
 
-- **Coverage test on a learned density.** Q-ok, a learned density close to the truth, was flagged
-  on 0.1600 of data sets at $n = 1000$, as the test's null of exact calibration predicts.
+- **Coverage test on a learned density.** Q-ok's density was flagged on 0.1600 of data sets at
+  $n = 1000$ (mean p-value 0.2875). Its logistic hazard has free bin intercepts and covariate
+  effects shared across bins, which cannot represent a Gaussian location family exactly, so a
+  flag reads real misfit of the density. Q-ok's estimate still covered 0.9725 over 2,000 direct
+  draws: a flag is about the density, and whether the estimate moves is what drift and the swaps
+  read. The same density went unflagged on 168 of 200 data sets (0.84), so no flag is not a
+  finding that the density is right.
 - **Balance check of a density-route ratio.** Q-ok's ratio, read from its binned density, was
   flagged on 0.1700, and Q-drop's on 0.9850.
 - **A missing interaction.** Q-ratio-int, whose ratio omits the $W_3 B_1$ term, was flagged on
-  0.0100: the default functions hold no product of covariates, so it passes.
+  0.0100: the default functions hold no product of covariates, so the check cannot see it.
 - **Drift.** Q-slow's mean $\Delta(1/2)$ was -0.5061 standard errors, against -0.0303 for Q-ok
   and -0.0017 for Q-ok-M. Q-slow's direct simulation confirms its status: coverage 0.9165 at
   $n = 1000$ and 0.7735 at $n = 4000$.
@@ -199,10 +211,42 @@ from the committed results and checked at the precision printed.
 | `upward_rejections:dose_ladder/Q-ins-M__top` | 169 | Q-ins-M's rejections with rho > 1 (G9) |
 | `upward_rejections:dose_ladder/Q-ok-M__top` | 8 | Q-ok-M's rejections with rho > 1 |
 | `properties[dose_ladder/Q-ins__top]:rejection_rate` | 0.5350 | Q-ins's two-sided rejection rate at the 0.7 rung |
+| `downward_rejections:dose_ladder/Q-ins__top` | 1 | Q-ins's rejections with rho < 1 at the 0.7 rung |
+| `upward_rejections:dose_ladder/Q-ins__small` | 96 | Q-ins's rejections with rho > 1 at the 0.2005 rung |
+| `downward_rejections:dose_ladder/Q-ins__small` | 1 | Q-ins's rejections with rho < 1 at the 0.2005 rung |
+| `upward_rejections:dose_ladder/Q-ok__small` | 10 | Q-ok's rejections with rho > 1 at the 0.2005 rung |
+| `downward_rejections:dose_ladder/Q-ok__small` | 24 | Q-ok's rejections with rho < 1 at the 0.2005 rung |
+| `downward_rejections:dose_ladder/Q-ok-M__top` | 18 | Q-ok-M's rejections with rho < 1 at the 0.7 rung |
+| `upward_rejections:dose_ladder/Q-ok-M__small` | 14 | Q-ok-M's rejections with rho > 1 at the 0.2005 rung |
+| `downward_rejections:dose_ladder/Q-ok-M__small` | 12 | Q-ok-M's rejections with rho < 1 at the 0.2005 rung |
+| `upward_rejections:dose_ladder/Q-ins-M__small` | 164 | Q-ins-M's rejections with rho > 1 at the 0.2005 rung |
+| `downward_rejections:dose_ladder/Q-ins-M__top` | 0 | Q-ins-M's rejections with rho < 1 at the 0.7 rung |
+| `mean_log_rho:dose_ladder/Q-ok__top` | -0.0788 | mean log rho, Q-ok at the 0.7 rung |
+| `sd_log_rho:dose_ladder/Q-ok__top` | 0.1329 | its SD over data sets |
+| `mean_log_rho:dose_ladder/Q-ok__small` | -0.0326 | Q-ok at the 0.2005 rung |
+| `sd_log_rho:dose_ladder/Q-ok__small` | 0.1317 | its SD |
+| `mean_log_rho:dose_ladder/Q-ins__top` | 0.1247 | Q-ins at the 0.7 rung |
+| `sd_log_rho:dose_ladder/Q-ins__top` | 0.0750 | its SD |
+| `mean_log_rho:dose_ladder/Q-ins__small` | 0.1143 | Q-ins at the 0.2005 rung |
+| `sd_log_rho:dose_ladder/Q-ins__small` | 0.0746 | its SD |
+| `mean_log_rho:dose_ladder/Q-ok-C__top` | -0.0493 | Q-ok-C at the 0.7 rung |
+| `sd_log_rho:dose_ladder/Q-ok-C__top` | 0.0698 | its SD |
+| `mean_log_rho:dose_ladder/Q-ins-C__top` | 0.1266 | Q-ins-C at the 0.7 rung |
+| `sd_log_rho:dose_ladder/Q-ins-C__top` | 0.0674 | its SD |
+| `mean_log_rho:dose_ladder/Q-ok-M__top` | -0.0177 | Q-ok-M at the 0.7 rung |
+| `sd_log_rho:dose_ladder/Q-ok-M__top` | 0.0790 | its SD |
+| `mean_log_rho:dose_ladder/Q-ok-M__small` | 0.0027 | Q-ok-M at the 0.2005 rung |
+| `sd_log_rho:dose_ladder/Q-ok-M__small` | 0.0906 | its SD |
+| `mean_log_rho:dose_ladder/Q-ins-M__top` | 0.2052 | Q-ins-M at the 0.7 rung |
+| `sd_log_rho:dose_ladder/Q-ins-M__top` | 0.1301 | its SD |
+| `mean_log_rho:dose_ladder/Q-ins-M__small` | 0.1848 | Q-ins-M at the 0.2005 rung |
+| `sd_log_rho:dose_ladder/Q-ins-M__small` | 0.0753 | its SD |
 | `properties[dose_drift/Q-slow__delta_half]:mean_estimate` | -0.5061 | Q-slow's mean Delta(1/2) in SE |
 | `properties[dose_drift/Q-ok__delta_half]:mean_estimate` | -0.0303 | Q-ok's mean Delta(1/2) in SE |
 | `properties[dose_ladder/Q-ok-M__drift]:mean_estimate` | -0.0017 | Q-ok-M's mean Delta(1/2) in SE |
 | `properties[dose_status/Q-ok__n1000]:coverage` | 0.9725 | Q-ok's coverage, 2,000 direct draws |
+| `properties[dose_status/Q-ok__n1000]:se_ratio` | 1.0980 | Q-ok's SE ratio |
+| `properties[dose_status/Q-ok-C__n1000]:se_ratio` | 1.0741 | Q-ok-C's SE ratio |
 | `properties[dose_status/Q-ins__n1000]:coverage` | 0.8965 | Q-ins's coverage |
 | `properties[dose_status/Q-ins-C__n1000]:coverage` | 0.9100 | Q-ins-C's coverage |
 | `properties[dose_status/Q-ins-M__n1000]:coverage` | 0.8660 | Q-ins-M's coverage |
@@ -244,9 +288,9 @@ from the committed results and checked at the precision printed.
 | The row publishes under the reporting policy, not gated | The fast tier recomputes each verdict and does not fail on a red one |
 | There is no cross-implementation evidence | No maintained package computes these readings |
 | One family of laws at one sample size, with scalar `Shift(0.5)` fits | The readings depend on the learners, the law, the policy and $n$. The study shows what they do on pipelines of known status, not that they detect every failing learner. Vector treatments, mixed densities with atoms, dose MSMs, fold-average and fitted policies, weighted fits and intermediates are covered by exact unit tests only |
-| A learned density is often flagged | Q-ok's density was flagged on 0.1600 of data sets at $n = 1000$, and the rate grows with $n$. A flag says the miscalibration exceeds what the sample can hide, not that the estimate moves |
-| The balance check reads a finite set of functions | A ratio that omits an interaction passed at 0.0100. Add a `balance_functions` entry holding the product to read it |
-| The ladder's power is moderate and a valid pipeline rejects | A one-shot ladder caught an SE about 11% short on about half of data sets, and Q-ok rejected with $\rho < 1$ on 38 of 200. Read a rejection beside $\rho$ and the other checks |
+| A flag reads the density, and no flag is not a finding | Q-ok's inexact density was flagged on 0.1600 of data sets at $n = 1000$ while its estimate covered 0.9725, and went unflagged on 0.84. A flag says the miscalibration exceeds what the sample can hide, not that the estimate moves. The study measured one $n$ |
+| The balance check reads a finite set of functions | A ratio that omits an interaction was flagged on only 0.0100. Add a `balance_functions` entry holding the product to read it |
+| The ladder's power is moderate and a valid pipeline rejects | A one-shot ladder caught an SE about 11% short on 106 of 200 data sets, and Q-ok was rejected on 41 of 200, 38 of them with $\rho < 1$. Read a rejection's direction: below 1 is not the short-SE direction |
 | Drift has no flag | The study reports the readings and leaves the judgement to the user |
 | Some declared readings were not recorded | The tail-index warning's rate on learned ratios, the local coverage tests and the PIT histogram are not in the artifacts |
 

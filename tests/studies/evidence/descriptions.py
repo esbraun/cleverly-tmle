@@ -15989,7 +15989,7 @@ _LAD_SEPARATES = (
     "valid pipeline's"
 )
 _LAD_PIPELINES = {
-    "Q-ok": "Q-ok, a cross-fitted density-route TMLE known to work",
+    "Q-ok": "Q-ok, a cross-fitted density-route TMLE with a valid estimate and an inexact hazard density",
     "Q-drop": "Q-drop, Q-ok with the density fitted without W2",
     "Q-ratio-ok": "Q-ratio-ok, a classifier-route TMLE with the interaction term",
     "Q-ratio-mis": "Q-ratio-mis, the classifier route fitted without W2",
@@ -16005,7 +16005,7 @@ STUDY_CELLS.update(
     {
         (_LAD_SLUG, "dose_coverage", "Q-ok__coverage"): (
             f"{_LAD_PIPELINES['Q-ok']}: whether the coverage test's global p-value is at most 0.05",
-            "the valid side of G2's detection rule",
+            "read by G2's detection rule; the verdict is G2's, not one on this pipeline's density",
         ),
         (_LAD_SLUG, "dose_coverage", "Q-drop__coverage"): (
             f"{_LAD_PIPELINES['Q-drop']}: whether the coverage test's global p-value is at "
@@ -16032,7 +16032,7 @@ STUDY_CELLS.update(
         },
         (_LAD_SLUG, "dose_balance", "Q-ratio-ok__balance"): (
             f"{_LAD_PIPELINES['Q-ratio-ok']}: whether the balance check flags",
-            "the valid side of G4's detection rule",
+            "read by G4's detection rule; the verdict is G4's, not one on this pipeline's ratio",
         ),
         (_LAD_SLUG, "dose_balance", "Q-ratio-mis__balance"): (
             f"{_LAD_PIPELINES['Q-ratio-mis']}: whether the balance check flags",
@@ -16092,7 +16092,8 @@ STUDY_CELLS.update(
             (_LAD_SLUG, "dose_ladder", f"{valid}__top"): (
                 f"{_LAD_PIPELINES[valid]}: rho at the 0.7 rung (120 refits) and its two-sided 5% "
                 "test",
-                f"the valid side of {rule}'s separation rule",
+                f"read by {rule}'s separation rule; the verdict is {rule}'s, not one on this "
+                "pipeline's SE",
             )
             for rule, valid in (("G5", "Q-ok"), ("G6", "Q-ok-C"), ("G9", "Q-ok-M"))
         },

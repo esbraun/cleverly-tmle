@@ -360,8 +360,15 @@ registered [learner-assessment study on a dose](method-evidence/learner-assessme
 confirms, at $n = 1000$, that the `density` and `ratio_balance` tests hold their level on the
 true density and ratio and detect a mechanism fitted without a confounder, and that the ladder
 separates an in-sample pipeline from a cross-fitted one on a scalar dose, a clustered dose and a
-dose with missing outcomes. A learned density that works was flagged on 16% of data sets, and the
-ladder caught an SE about 11% short on about half of them.
+dose with missing outcomes.
+
+On that study, a flag reads the treatment model, not the estimate: a hazard density that
+cannot represent the true dose was flagged on 16% of data sets while its pipeline's
+interval covered 97% of the time, and it went unflagged on the other 84%, so no flag is not a
+finding either. The ladder caught an SE about 11% short, with $\rho > 1$, on 106 of 200 data sets,
+and rejected the valid pipeline on 41, 38 of them with $\rho < 1$. A rung below 1 says the refits
+scatter less than the SE predicts: the SE may be long, or the variance may not shrink as $1/m$.
+It is not the short-SE direction, which is $\rho > 1$.
 
 | check | measures | flag rule | blind to |
 | --- | --- | --- | --- |

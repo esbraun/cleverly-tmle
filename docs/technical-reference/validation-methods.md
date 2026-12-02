@@ -3728,22 +3728,26 @@ local tests (Alg. 1) read $T(x_0)$ at the rows nearest the 10th, 50th and 90th p
 first principal component, Bonferroni over the points; they say where to look and never flag.
 
 A density fitted on a reduction $W_g$ of the covariates can be exactly calibrated given $W_g$
-(Zhao et al. 2021, Thm. 1), so a test regressed on $W_g$ alone passes it, and so does a uniformity test of the
-PIT histogram, the intercept-only basis. The default basis spans the full conditioning set for
+(Zhao et al. 2021, Thm. 1), so a test regressed on $W_g$ alone does not reject it, and nor does a
+uniformity test of the PIT histogram, the intercept-only basis. The default basis spans the full conditioning set for
 that reason. The null is exact calibration of the fitted density, which a learned density never
 meets: at a large $n$ almost any learned density is rejected. A rejection says the miscalibration
 exceeds what $n$ can hide; whether it moves the estimate is what drift and the swaps read.
 
-On a learned binned density the test is conservative. The bin edges are quantiles of the whole
-sample's dose, so the share of rows below each edge is fixed by construction, and the marginal
+On a law that the hazard learner represents, the test read conservatively. The bin edges are
+quantiles of the whole sample's dose, so the share of rows below each edge is fixed by construction, and the marginal
 part of $S$ varies less than it does on i.i.d. uniforms. On a uniform dose that the default hazard
 learner represents, the cumulative PIT counts at $\alpha = k/10$ deviated from $1000\alpha$ with an
 SD of about 4.6, against 13.3 for i.i.d. uniforms, and the p-values of 30 data sets averaged 0.69:
 on this law and learner the test read conservatively. The logistic hazard's per-bin intercepts
 pin the marginal bin masses too. The power against a density that is wrong along $x$ comes from
-the covariate part of $S$, which the edges do not fix. On the dose study's law the conservative
-reading did not carry over: a cross-fitted logistic hazard with pairwise terms, close to the true
-Gaussian density but not equal to it, was flagged on 0.1600 of data sets at $n = 1000$.
+the covariate part of $S$, which the edges do not fix.
+
+On the dose study's law the conservative reading did not carry over. There a cross-fitted
+logistic hazard with pairwise terms, whose free bin intercepts and shared covariate effects
+cannot represent the Gaussian dose exactly, was flagged on 0.1600 of data sets at $n = 1000$. Its pipeline's interval still covered 0.9725, and
+the same density went unflagged on 0.84 of data sets. A flag reads the density, not the
+estimate, and no flag is not a finding that the density is right.
 
 On a clustered fit the test reads one row per cluster, drawn uniformly, so the null stays exact;
 the 100-cluster floor is a declared power floor, not a theorem. The check is a status, not a
@@ -3776,10 +3780,10 @@ moments.
 
 On the oracle ratio the rejection rate was 0.0415 at $n = 1000$ and 0.041 at $n = 250$
 on D1 (4,000 data sets each), and 0.045 with the cluster sandwich on D1-C; the row sandwich there
-rejected 0.091. A correctly specified logistic ratio was flagged in 3 of 400 pilot data sets, and in 0.0550 of
-the registered study's. A ratio that omits the $W_3 B_1$ interaction passed at the null rate (5
-of 200 in the pilot, 0.0100 in the study): the default set holds no product of covariates, and a
-`balance_functions` entry holding the product would read it.
+rejected 0.091. In the registered study a correctly specified logistic ratio was flagged on 11
+of 200 data sets (0.0550). A ratio that omits the $W_3 B_1$ interaction was flagged on 0.0100:
+the default set holds no product of covariates, and a `balance_functions` entry holding the
+product would read it.
 
 Balance on finitely many functions is necessary only. The vector density route's estimate bounds the
 categorical factor by `g_bounds`; the check balances the unbounded estimated ratio. A dose MSM
@@ -3810,12 +3814,17 @@ cluster, and on the true ratio the balance test rejected 0.0440 and, with the cl
 intercept-only basis and 0.1100 for the basis on the declared covariates; a classifier ratio
 without $W_2$ was flagged on all 200, against 0.0250 for moments in the declared covariates.
 
-On the learned mechanisms that work, the coverage test flagged the cross-fitted Super Learner
+On the pipelines whose estimates are valid, the coverage test flagged the cross-fitted Super Learner
 pipeline's binned density on 0.1600 of data sets, the balance check flagged its density-route
 ratio on 0.1700, and a correctly specified logistic classifier ratio on 0.0550. At the ladder's
 0.7 rung an in-sample random forest rejected with `rho > 1` on 106 of 200 data sets, 107 on the
 clustered law and 169 with missing outcomes, against 3, 0 and 8 for the cross-fitted or correct
-pipelines; the cross-fitted pipeline also rejected with `rho < 1` on 38 of 200. A valid adaptive
+pipelines.
+
+The cross-fitted pipeline was rejected on 41 of 200, 38 of them with `rho < 1`,
+where its direct-simulation SE ratio was 1.0980. A rung whose interval lies below 1 says the
+refits scatter less than the SE predicts: the SE may be longer than needed, or the variance may
+not shrink as $1/m$. It is not the short-SE direction, which is `rho > 1`. A valid adaptive
 pipeline can thus read a ladder rejection, which is a reading about the SE, not a finding that
 the pipeline is wrong. The run's rows hold each check's flag and statistic only, so the
 tail-index warning's rate on learned ratios is not measured. `tests/unit/test_learner_assessment_dose.py`

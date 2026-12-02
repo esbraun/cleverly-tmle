@@ -499,7 +499,7 @@ Before you report, check your learners on your data with these tools:
   ([which fits](refutation.md#which-fits-take-a-generated-outcome)), simulates data that resample
   your covariates, with a known effect, reruns your analysis on each draw and reports bias, the
   standard-error ratio and coverage. Its simulated outcome follows a simple declared shape, so a
-  learner that fails on your real outcome can still pass it; a failure is the stronger signal
+  learner that fails on your real outcome can still do well on it; a failure is the stronger signal
   ([refutation](refutation.md#check-against-a-known-answer)).
 - `CoverageStudy` runs your analysis on a simulation you write, so you can make it as hard as your
   data ([run a coverage study of your own setup](inference.md#run-a-coverage-study-of-your-own-setup)).
@@ -580,18 +580,33 @@ largest_z = dose_report["ratio_balance"].values["max_abs_z"]
 Each check keeps its own 5% error rate, and neither says the density or the ratio is right. The
 density check's null is a perfectly calibrated density, which a learned one never is, so at a
 large sample almost every learned density is flagged; a flag says the miscalibration is larger
-than the sample can hide. The balance check reads a finite set of functions, so a ratio can pass
-it and still be wrong. Neither refits, so both are free. The package fits no recalibrated
+than the sample can hide. The balance check reads a finite set of functions, so a ratio can go
+unflagged and still be wrong. Neither refits, so both are free. The package fits no recalibrated
 density or ratio for you: to see whether calibrating your treatment model would move the
 estimate, wrap a calibrated learner yourself and pass it to the swaps.
 
 A second simulation study ran these checks on data sets of 1,000 rows
-([the dose study](../technical-reference/method-evidence/learner-assessment-dose.md)). Both held
-their 5% error rate when given the true density and ratio, and both flagged every data set when
-the treatment model left out a covariate that drives the dose. The density check also flagged a
-learned density that works on 16% of the data sets, so a flag alone is not a reason to change
-the learner. The subsample ladder flagged a pipeline whose standard error was about 11% too small
-on about half of the data sets, so it can miss a short standard error.
+([the dose study](../technical-reference/method-evidence/learner-assessment-dose.md)). Given the
+true density and ratio, the checks rejected 4.4% to 5.8% of data sets. When the treatment model
+left out a covariate that drives the dose, the density check flagged that density on every data
+set, and the balance check flagged a classifier ratio fitted without it on every data set (and
+the density-route ratio on 197 of 200).
+
+A flag is about the treatment model, not the estimate. The study's density-route pipeline uses a
+hazard density that cannot represent the true dose exactly. The density check flagged that
+density on 16% of the data sets and the balance check flagged its ratio on 17%, while the
+pipeline's interval covered the truth 97% of the time. So a flag alone is not a reason to change
+the learner; drift and the swaps show whether the estimate moves. No flag is not a finding that
+the model is right either: the same inexact density went unflagged on 84% of the data sets. A
+correctly specified classifier ratio was flagged on 5.5%.
+
+The subsample ladder at 70% rejected a pipeline whose standard error was about 11% too small, in
+the direction that shows it ($\rho > 1$), on 106 of 200 data sets, so it can miss a short standard
+error. It also rejected the valid dose pipeline on 41 of 200 data sets, 38 of them with
+$\rho < 1$, where that pipeline's standard error was about 10% longer than its estimates' spread.
+Read the direction. Above 1, the refits scatter more than the reported SE predicts, which is the
+sign of a standard error that is too short. Below 1, they scatter less: the SE may be longer than
+needed, or the estimate's variance may not shrink as $1/m$. That is not the short-SE direction.
 
 `report.summary()` prints each check with what it measured, what it would show if the learners
 were not good enough, and what it cannot show. No check says that a learner is adequate. The
