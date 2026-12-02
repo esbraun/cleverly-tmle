@@ -191,6 +191,8 @@ def test_check_rule_fires_on_any_row(tmp_path) -> None:
 def test_check_reads_unweighted_only_when_the_control_detects(tmp_path) -> None:
     assert btilt.decision(_summary(_write(tmp_path / "a", {"control": 4}))) == "unweighted"
     assert btilt.decision(_summary(_write(tmp_path / "b", {}))) == "control failed"
+    # A firing check row decides whatever the control shows.
+    assert btilt.decision(_summary(_write(tmp_path / "c", {"check": 7}))) == "weighted"
 
 
 def test_refused_loops_are_misses_in_the_second_reading(tmp_path) -> None:

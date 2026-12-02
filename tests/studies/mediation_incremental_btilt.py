@@ -14,14 +14,17 @@ weighted tilt per block before any engine pilot.
 A refused targeting loop still has its one-step arm.  The rule is read twice: once on the draws
 the TMLE kept, and once with each refused draw counted as a TMLE miss; it fires if either
 reading fires.  Each arm's absolute coverage is reported beside it as context, not a second
-rule.
+rule.  A draw with no initial fit has neither arm, so it leaves both readings; it is counted and
+listed in the decision JSON.
 
 The rule is relative, so the run also has a positive control (:func:`control_draw`): the
 static functional on law ``S``, cell ``oracle_hr``, :data:`CONTROL_DRAWS` draws, the pooled
 multi-column tilts of mutation M20 against the static one-step estimator on the same fits.
 M20 is the defect the static diagnosis found (``iie`` coverage about 0.91 at a nominal 0.95),
-so the control passes only if the same rule fires on the static ``iie``; a control that does
-not fire means this harness cannot see a defect of that size and its decision is not read.
+so the control passes only if the same rule fires on the static ``iie``.  A firing check row
+decides ``"weighted"`` whatever the control shows; with no check row firing, a control that does
+not fire means this harness could not see a defect of that size, and the decision is then
+``"weighted"`` too, with no rerun (:func:`decision`).
 
 The streams are ``x5i-btilt`` and, for the control, ``x5i-btilt-control``, each with a
 ``-fit`` stream for the folds; no other run draws them.  ``mediation-incremental`` has no study
@@ -65,7 +68,7 @@ from tests.studies.evidence.seeds import stream_seed
 
 #: The draws of the check (plan 2.3) and of its positive control.
 DRAWS = 2_000
-CONTROL_DRAWS = 1_000
+CONTROL_DRAWS = 2_000
 LAW = "S"
 CELL = law.ORACLE_HR
 STREAM = "x5i-btilt"
@@ -238,6 +241,8 @@ def _rows(
     usable = [r for r in records if "onestep" in r]
     if reading == "kept":
         usable = [r for r in usable if "tmle" in r]
+    if len(usable) < 2:
+        raise SystemExit(f"the {reading} reading has {len(usable)} usable draws")
     rows = []
     for k, name in enumerate(names):
         row: dict[str, Any] = {
@@ -353,12 +358,18 @@ def control_detects(table: pd.DataFrame) -> bool:
 
 
 def decision(table: pd.DataFrame) -> str:
-    """``"weighted"`` when the rule fires on any check row in either reading,
-    ``"unweighted"`` when none fires and the control detects, else ``"control failed"``."""
-    if not control_detects(table):
-        return "control failed"
+    """The step-3 decision.
+
+    ``"weighted"`` when the rule fires on any check row in either reading, whatever the
+    control shows: a firing check is evidence by itself.  ``"unweighted"`` only when no check
+    row fires and the control detects.  ``"control failed"`` when nothing fires and the control
+    does not detect: the harness could not have seen the defect, and the decision is then
+    taken as ``"weighted"``, the conservative branch, with no rerun on a new stream.
+    """
     check = table[table["mode"] == "check"]
-    return "weighted" if bool(check["fires"].any()) else "unweighted"
+    if bool(check["fires"].any()):
+        return "weighted"
+    return "unweighted" if control_detects(table) else "control failed"
 
 
 def main(argv: list[str] | None = None) -> None:
