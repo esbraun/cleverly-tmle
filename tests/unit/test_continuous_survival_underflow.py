@@ -20,14 +20,15 @@ from __future__ import annotations
 import warnings
 from dataclasses import replace
 from decimal import Decimal, localcontext
-from typing import Any
+from functools import partial
+from typing import Any, ClassVar
 
 import numpy as np
 import pytest
 from sklearn.base import BaseEstimator
 
 from cleverly.exceptions import DataError, PositivityWarning
-from cleverly.survival import CoxHazard, _chunked, engine
+from cleverly.survival import CoxHazard, _chunked, _memory, engine
 from cleverly.survival import _targeting as T
 from cleverly.survival.data import ContinuousSurvivalData
 
@@ -359,6 +360,111 @@ def test_a_deep_pair_at_its_received_arm_is_held_at_its_own_time() -> None:
     # The deep floor as built also reads the pair low on the log scale.
     _, _, logged, _ = walker.trial(0, state, lowering, 1.0, v, floor, None, None, deep)
     assert logged[0, 2] and not logged[1].any()
+    # The retry holds the low pair, whose step is then zero, so nothing reads low.
+    _, _, again, _ = walker.trial(0, state, lowering, 1.0, v, floor, low, None, own_time)
+    assert not again.any()
+
+
+def test_an_accepted_step_keeps_a_deep_pair_s_survival_at_its_own_time() -> None:
+    """A walk whose direction would drive the received-arm survival of the copies of unit 2 at
+    their own time to about 1e-90 holds those pairs, and the accepted state keeps each at or
+    above ``min(WALK_SURVIVAL_FLOOR, initial)``.  Ten jittered copies of the four units give
+    the walk more units than targets."""
+    copies = 10
+    rng = np.random.default_rng(5)
+    base = _paths()
+    dlam = np.concatenate([base] * copies, axis=2)
+    deep = T.deep_rows(T.curves(dlam)[0])
+    ordinary = np.broadcast_to(~deep[:, None, :, None], dlam.shape)
+    # Ordinary pairs jittered and far above the floor, so the walk accepts steps on them.
+    dlam[ordinary] *= 0.1 * rng.uniform(0.9, 1.0, size=int(ordinary.sum()))
+    assert deep[0, 2::N].all()
+    small = _problem(base)
+    problem = T.Problem(
+        np.tile(ARM, copies),
+        np.tile(small.at_risk, (copies, 1)),
+        np.tile(small.events, (1, copies, 1)),
+        np.tile(small.weight, (1, copies, 1)),
+        small.target_weights,
+    )
+    twos = np.arange(2, N * copies, N)
+    direction = _chunked._Walker.direction
+
+    def steep(self: Any, k: int, state: Any, v: Any) -> Any:
+        out = direction(self, k, state, v).copy()
+        out[0][:, twos, : OWN[2] + 1] += 2000.0
+        return out
+
+    survival, _ = T.curves(dlam)
+    floor = np.minimum(T.WALK_SURVIVAL_FLOOR, survival[0, twos, OWN[2]])
+    with pytest.MonkeyPatch.context() as patch, warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        patch.setattr(_chunked._Walker, "direction", steep)
+        result = T.walk(problem, dlam, cutoff=1e-12, max_steps=5)
+    assert result.steps >= 1 and result.frozen_share > 0
+    accepted, _ = T.curves(result.dlam)
+    assert (accepted[0, twos, OWN[2]] >= floor).all()
+    moved = ~np.isclose(result.dlam, dlam, rtol=0, atol=0)
+    assert moved[1].any()
+
+
+def _reach_exact(dlam: np.ndarray, rows: np.ndarray, v: np.ndarray, ends: np.ndarray) -> Any:
+    r"""The bound of ``_Walker.reach`` at unit dropped weights, in decimal arithmetic.
+
+    At a run of dropped times ending at the kept time ``g`` the direction is
+    :math:`\max_l W_l(g) - \sum_j G_j(g)`, with :math:`G_j(g) = \sum_{s \ge g} W_j(u_s)
+    S(u_{s-1}) d\Lambda_j(u_s) / S(u_{g-1})` the inclusive sum, read here as
+    :math:`x_g + \{1 - d\Lambda(u_g)\} H_j(u_g)`.
+    """
+    Q = rows.shape[0]
+    out = np.zeros((2, N))
+    for a in (0, 1):
+        own = v[a * J * Q : (a + 1) * J * Q].reshape(J, Q) @ rows
+        revs = np.cumsum(own[:, ::-1], axis=1)[:, ::-1]
+        factor = _factors(dlam)[a]
+        for i in range(N):
+            best = []
+            for g in ends:
+                shared = Decimal(0)
+                for j in range(J):
+                    x = revs[j] * dlam[a, j, i]
+                    H = _exact_quotient(factor[i], x)
+                    shared += _decimal(x[g]) + _decimal(factor[i, g]) * H[g]
+                best.append(_decimal(revs[:, g].max()) - shared)
+            out[a, i] = max(float(max(best)), 0.0)
+    return out
+
+
+def test_the_overflow_bound_of_a_deep_row_is_exact() -> None:
+    """``_Walker.reach`` reads the inclusive quotient at each run of dropped times; on a deep
+    row before the run's end the survival is zero and the quotient comes from the recurrence.
+    Mixed signs across causes keep the bound away from zero, so a quotient of any wrong size
+    or sign moves it."""
+    dlam = _paths()
+    rows = T.point_weights(np.array([95]), M)
+    problem = _problem(dlam, rows)
+    survival, incidence = T.curves(dlam)
+    ends = np.array([25, 61, 94])
+    assert (survival[0, :3, ends[-1] - 1] < 1e-300).all()
+
+    class Dropped:
+        bounds: ClassVar = [(0, N)]
+
+        def dropped_weight(self, k: int) -> np.ndarray:
+            return np.ones((2, N))
+
+        def gap_ends(self) -> np.ndarray:
+            return ends
+
+    state = _chunked._State(dlam, survival, incidence, 0, problem)
+    walker = _chunked._Walker(Dropped(), resident=0, tilt="all")  # type: ignore[arg-type]
+    v = np.tile([1.0, -1.0, 0.5], 2)
+    bound = walker.reach(0, state, v)
+    assert bound is not None and np.all(np.isfinite(bound))
+    with _context():
+        exact = _reach_exact(dlam, rows, v, ends)
+    assert (exact[0, :3] > 0.1).all()
+    np.testing.assert_allclose(bound, exact, rtol=1e-12, atol=1e-15)
 
 
 def test_a_deep_pair_takes_its_own_floor_and_lowers_no_other() -> None:
@@ -410,12 +516,16 @@ def test_a_non_finite_initial_curve_is_refused() -> None:
 class Extrapolating(BaseEstimator):  # type: ignore[misc]
     """A Cox model that puts a cumulative hazard of ``30 m`` at grid position ``m`` on the rows
     with ``w0 < -1.8`` at arm 1, which those units did not receive, or, with ``x`` set, one run
-    of such jumps on the received arm of the unit whose ``w0`` is ``x``."""
+    of such jumps on the received arm of the unit whose ``w0`` is ``x``.  With ``on_events``
+    the first form counts ``m`` over the times at which the Cox model jumps."""
 
-    def __init__(self, x: float | None = None, own: float = 0.0, end: int = 0) -> None:
+    def __init__(
+        self, x: float | None = None, own: float = 0.0, end: int = 0, on_events: bool = False
+    ) -> None:
         self.x = x
         self.own = own
         self.end = end
+        self.on_events = on_events
 
     def fit(self, X: Any, time: Any, event: Any) -> Extrapolating:
         self.model_ = CoxHazard("main").fit(X, time, event)
@@ -426,7 +536,12 @@ class Extrapolating(BaseEstimator):  # type: ignore[misc]
         out = np.array(self.model_.cumulative_hazard(X, times), dtype=float)
         if self.x is None:
             rows = (X[:, 1] < -1.8) & (X[:, 0] == 1.0)
-            out[rows] += 30.0 * np.arange(times.size)[None, :]
+            steps = np.arange(times.size)
+            if self.on_events:
+                # Only where the fitted model jumps, so times without an event stay off the
+                # walk's grid.
+                steps = np.cumsum(np.diff(out[0], prepend=0.0) > 0)
+            out[rows] += 30.0 * steps[None, :]
             return out
         rows = X[:, 1] == self.x
         own = int(np.searchsorted(times, self.own))
@@ -501,3 +616,114 @@ def test_the_refusal_reads_the_received_arm_at_the_own_time() -> None:
     result = _crossing(1)
     assert result.record.survival_underflow_share > 0
     assert np.isfinite(result.to_frame()["psi"]).all()
+
+
+def test_the_block_walk_of_a_fit_with_deep_pairs_is_the_dense_walk() -> None:
+    """The engine's block walk on the reduced grid, its overflow bound at the dropped times
+    included, against the dense walk on the full grid, whose deep-pair quotient, residual ratio
+    and floors ``_continuous_dense_reference`` writes on its own."""
+    from .test_continuous_survival_blocks import _close as within
+    from .test_continuous_survival_blocks import _fit as block_fit
+    from .test_continuous_survival_blocks import _reference, _walk_fields
+
+    fit = block_fit(
+        "two causes",
+        data=_counterfactual_law(),
+        hazard_library=[Extrapolating(on_events=True)],
+        censoring_library=[CoxHazard("main")],
+    )
+    initial = fit.initial
+    deep = T.deep_rows(T.curves(initial.hazards.jumps(0, initial.n))[0])
+    assert deep[1].any() and not deep[0].any()
+    assert initial.kept is not None and initial.kept.size < initial.grid.size
+    assert fit.run.result.steps >= 1
+    reference = _reference(fit, "two causes")
+    assert within(_walk_fields(fit.run.result), _walk_fields(reference.result)) == []
+
+
+def _traced_peak(call: Any) -> int:
+    import tracemalloc
+
+    started = not tracemalloc.is_tracing()
+    if started:
+        tracemalloc.start()
+    try:
+        base = tracemalloc.get_traced_memory()[0]
+        tracemalloc.reset_peak()
+        with np.errstate(all="ignore"):
+            call()
+        return tracemalloc.get_traced_memory()[1] - base
+    finally:
+        if started:
+            tracemalloc.stop()
+
+
+def _all_deep(shape: tuple[int, ...], deep: bool) -> np.ndarray:
+    jumps = np.random.default_rng(0).uniform(0.001, 0.01, size=shape)
+    if deep:
+        jumps[..., ::2] = 1.0 - 1e-8
+    return jumps
+
+
+def test_the_deep_path_holds_no_more_than_the_memory_model_allows() -> None:
+    """With one cause and every row deep, the overflow bound (``Walker.reach``, one run per
+    walk-grid time) and the predictable pass's block (``_martingale_block``) peak where the
+    ordinary rows peak, within the model's terms (``_memory._trial`` and ``_variation``)."""
+    c, G, Q = 1500, 300, 3
+    ends = np.arange(1, G)
+
+    class Dropped:
+        bounds: ClassVar = [(0, c)]
+
+        def dropped_weight(self, k: int) -> np.ndarray:
+            return np.ones((2, c))
+
+        def gap_ends(self) -> np.ndarray:
+            return ends
+
+    reach, block = {}, {}
+    rows = np.vstack([T.point_weights(np.array([G - 1]), G)] * Q)
+    for deep in (False, True):
+        jumps = _all_deep((2, 1, c, G), deep)
+        survival, incidence = T.curves(jumps)
+        assert T.deep_rows(survival).all() == deep
+        problem = T.Problem(
+            np.zeros(c, int), np.ones((c, G), bool), np.zeros((1, c, G), bool),
+            np.ones((2, c, G)), rows,
+        )  # fmt: skip
+        state = _chunked._State(jumps, survival, incidence, 0, problem)
+        walker = _chunked._Walker(Dropped(), resident=0, tilt="all")  # type: ignore[arg-type]
+        reach[deep] = _traced_peak(partial(walker.reach, 0, state, np.ones(2 * Q)))
+        light = T.Evaluation(T._EMPTY, T._EMPTY, T._EMPTY, survival, incidence)
+        block[deep] = _traced_peak(partial(T._martingale_block, problem, light, jumps, None, 0))
+    cG = 8 * c * G
+    assert reach[True] <= reach[False] + 0.1 * cG
+    assert reach[True] <= 16 * c * G + 48 * c * G  # the model's term, the direction included
+    b = min(c, T.predictable_rows(1, Q, G))
+    bM = 8 * b * G
+    assert block[True] <= block[False] + 0.1 * bM
+    assert block[True] <= _memory._variation(c, 1, G, Q)[1]
+
+
+def test_a_nan_jump_on_a_bounded_pair_gets_no_numerical_failure_message() -> None:
+    """A bounded pair (``own_floor``) whose jump is NaN has a NaN curve by construction, so the
+    post-condition on a non-finite initial curve stays silent and the walk runs as before."""
+    rng = np.random.default_rng(4)
+    dlam = rng.uniform(0.0, 0.05, size=(2, J, 12, M))
+    dlam[1, 0, 3, 40] = np.nan
+    small = _problem(_paths())
+    problem = T.Problem(
+        np.tile(ARM, 3),
+        np.tile(small.at_risk, (3, 1)),
+        np.tile(small.events, (1, 3, 1)),
+        np.tile(small.weight, (1, 3, 1)),
+        small.target_weights,
+    )
+    own_floor = np.zeros((2, 12), dtype=bool)
+    own_floor[1, 3] = True
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        run = _chunked.run_walk(
+            _chunked.DensePlan(problem, dlam), cutoff=1e-3, max_steps=2, own_floor=own_floor
+        )
+    assert not np.isfinite(run.result.initial.influence).all()
