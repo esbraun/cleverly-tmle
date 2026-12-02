@@ -36,7 +36,14 @@ gain above 0 read :math:`D`, by its point and bootstrap standard error, and the 
 about :math:`\sigma_R\sqrt{2/\pi}`, the size of the gains being tested, so its intervals and its
 power depend on how the rows sit around 0.95 and on the count, while :math:`D` reads the same
 target at every count.  The margin of 0.005 stays on :math:`E`, where it was declared; the noise
-term is shared by the paired variants there.  The ship rule (:func:`ship_rule`) and the share floor
+term is shared by the paired variants there.  The gain clauses on :math:`E` are reported.  The
+claim is a gain in :math:`D`, which weights the worst rows: on the fits that chose the candidate
+:math:`D(\text{comparator}) - D(t) = 2.9 \times 10^{-5}`, :math:`D(\text{placebo}) - D(t) =
+3.0 \times 10^{-5}` and, at the first quartile, :math:`D(\text{shipped}) - D(t) = 1.6 \times
+10^{-4}`.  With no true gain, the point-and-standard-error interval passes a clause with
+probability about 0.008, not 0.005 (5,400 simulated runs at 4,000 fits per cell; its far tail is
+a little heavier than normal); the bootstrap resamples fits within cells, which is valid because
+the cells are independent draws.  The ship rule (:func:`ship_rule`) and the share floor
 (:func:`share_floor`) read the gated cells only; the reported cell's rows are published.
 """
 
@@ -519,6 +526,10 @@ CLAUSES: dict[str, tuple[str, str, str, str]] = {
     "global_110_later": ("later", "global_110", "shipped", "below"),
     "time_comparator_benefit": ("benefit", "time_comparator", "t", "above"),
     "placebo_cell_time_beaten": ("benefit", "placebo_cell_time", "t", "above"),
+    # The rule's gain clauses on E, reported (plan-a2 rev 5 quoted E; the rule reads D).
+    "benefit_comparator_e": ("benefit", "comparator", "t", "reported_e"),
+    "benefit_shipped_e": ("first_quartile", "shipped", "t", "reported_e"),
+    "placebo_beaten_e": ("benefit", "placebo", "t", "reported_e"),
 }
 
 
@@ -561,7 +572,7 @@ def clause_readings(long: pd.DataFrame, *, replicates: int = BOOTSTRAP) -> pd.Da
         else:
             interval = percentile_interval(draws, confidence_level=LEVEL)
             low, high = interval.low, interval.high
-            passed = high <= HARM_EXCESS
+            passed = high <= HARM_EXCESS if side == "below" else low > 0.0
         records.append(
             {
                 "clause": clause,
@@ -640,6 +651,10 @@ def ship_rule(
             "reported",
             bool(clauses["time_comparator_benefit"]),
             "",
+        ),
+        *(
+            (clause, "reported", bool(clauses[clause]), "")
+            for clause in ("benefit_comparator_e", "benefit_shipped_e", "placebo_beaten_e")
         ),
     ]
     frame = pd.DataFrame(rows, columns=["reading", "role", "passed", "where"])

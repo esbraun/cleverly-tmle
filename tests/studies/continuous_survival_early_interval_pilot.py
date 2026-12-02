@@ -19,13 +19,12 @@ regeneration script checks against the declaration before a declared run
 * **the powers at a count** (:func:`powers`), from :data:`PSEUDO_RUNS` pseudo-runs of the count
   resampled from the pilot on one seed (:func:`pseudo_runs`): each clause of the rule (the two
   benefit clauses and "the t beats the placebo", read on the debiased mean squared deviation) at
-  its sizing gain (the larger of :data:`DECLARED_GAIN` and the pilot's one-sided 90% lower
-  bound, :func:`sizing_gains`) with the pseudo-runs' spread, the three and the
+  its declared gain (:data:`DECLARED_GAIN`) with the pseudo-runs' spread, the three and the
   later-row harm clause jointly on the same pseudo-runs; the harm and functionals margins on
   :math:`E` at the pilot's effect (the functionals also at a true excess of 0, the plan's sizing
   reading); the harm rows by a union bound at each row's 90% upper coverage; the coverage control
   and the harm control by exact binomial laws at the pilot's 90% bounds on their coverages.
-  ``ships`` is the probability that a t with the sizing gains ships; ``void`` one minus the
+  ``ships`` is the probability that a t with the declared gains ships; ``void`` one minus the
   product of the controls' powers; each clause's detectable gain at power 0.90 and its power at
   the pilot's own effect are reported;
 * **the count** (:func:`primary_count`): the smallest multiple of 400 from 1,200 at which the
@@ -256,13 +255,13 @@ def coverage_control_power(long: pd.DataFrame, replicates: int) -> float:
 #: The clauses of the rule that need a gain above 0, and the margin clauses read on :math:`E`.
 RULE_CLAUSES = ("benefit_comparator", "benefit_shipped", "placebo_beaten")
 EXCESS_CLAUSES = ("harm_later", "functionals_excess")
-#: The declared gain each rule clause is sized to detect at least, in :math:`D` (the debiased
-#: mean squared deviation, :func:`~tests.studies.continuous_survival_early_interval_readings.msd`),
-#: declared before the pilot: the one-sided 90% lower bound of the same contrast on the fits that
-#: chose the candidate (``continuous-survival-variance`` V1, V3 to V5, about 6,000 fits each;
-#: points 2.9e-5, 3.0e-5 and 1.6e-4; their 99% bounds, 1.6e-5, 1.8e-5 and 1.0e-4, need more than
-#: the cap).  The sizing gain is the larger of this and the pilot's own one-sided 90% lower bound
-#: (:func:`sizing_gains`): both are conservative readings of the gain, the pilot's on these laws.
+#: The gain each rule clause is sized to detect, in :math:`D` (the debiased mean squared
+#: deviation, :func:`~tests.studies.continuous_survival_early_interval_readings.msd`), declared
+#: before the pilot: the one-sided 90% lower bound of the same contrast on the fits that chose the
+#: candidate (``continuous-survival-variance`` V1, V3 to V5, about 6,000 fits each; points
+#: 2.9e-5, 3.0e-5 and 1.6e-4; their 99% bounds, 1.6e-5, 1.8e-5 and 1.0e-4, need more than the
+#: cap).  The pilot gives the spread, not the gain: sizing at the pilot's own bound would
+#: undersize whenever that bound exceeds the true gain.
 DECLARED_GAIN = {
     "benefit_comparator": 2.3e-5,
     "placebo_beaten": 2.4e-5,
@@ -341,26 +340,12 @@ def pseudo_runs(long: pd.DataFrame, replicates: int) -> dict[str, np.ndarray]:
     return out
 
 
-def sizing_gains(long: pd.DataFrame) -> dict[str, float]:
-    """Each rule clause's sizing gain: the larger of :data:`DECLARED_GAIN` and the pilot's
-    one-sided 90% lower bound (its point less :math:`z_{0.90}` pseudo-run spreads at its own
-    count)."""
-    fits = int(long.loc[long["gated_cell"]].groupby("scenario")["replicate"].nunique().min())
-    draws = pseudo_runs(long, fits)
-    out = {}
-    for clause in RULE_CLAUSES:
-        x = draws[clause]
-        lower = float(x.mean() - norm.ppf(BOUND_LEVEL) * np.std(x, ddof=1))
-        out[clause] = max(DECLARED_GAIN[clause], lower)
-    return out
-
-
 def run_powers(
     draws: dict[str, np.ndarray], gains: dict[str, float] | None = None
 ) -> dict[str, float]:
     """The powers at one count, from its pseudo-runs (:func:`pseudo_runs`).
 
-    A rule clause is moved to its sizing gain (``gains``, :data:`DECLARED_GAIN` by default) and
+    A rule clause is moved to its declared gain (``gains``, :data:`DECLARED_GAIN` by default) and
     passes a pseudo-run
     when the gain minus :math:`z_{0.995}` of the pseudo-runs' spread is above 0, as the run's
     interval reads it; the three pass jointly on the same pseudo-runs.  A margin clause passes
@@ -417,16 +402,15 @@ def powers(
 ) -> dict[str, float]:
     """Every power reading at ``replicates`` fits per cell, with the ship and void readings.
 
-    ``ships`` is the joint pass of the rule's clauses at their sizing gains
-    (:func:`sizing_gains` unless given), times the harm-row bound; ``void`` is one minus the
+    ``ships`` is the joint pass of the rule's clauses at their declared gains (``gains`` when
+    given), less the harm-row bound's shortfall (a union bound); ``void`` is one minus the
     product of the controls' powers.
     """
-    gains = sizing_gains(long) if gains is None else gains
     out = run_powers(pseudo_runs(long, replicates), gains)
     out["harm_rows"] = harm_rows_pass(long, replicates)
     out["harm_control"] = harm_control_power(harm_control(long), replicates)
     out["coverage_control"] = coverage_control_power(long, replicates)
-    out["ships"] = out["rule_joint"] * out["harm_rows"]
+    out["ships"] = out["rule_joint"] - (1.0 - out["harm_rows"])
     out["void"] = 1.0 - out["harm_control"] * out["coverage_control"]
     return out
 
@@ -531,7 +515,8 @@ def primary_count(long: pd.DataFrame) -> tuple[int, bool, pd.DataFrame]:
 
     Returns ``(count, functionals_ok, ladder)``: the first count of the ladder (multiples of 400
     from :data:`LADDER_START` to the cap) at which the shared primary rule and the share-floor
-    family are met, the rule passes jointly with probability 0.90 (``ships``) and each control
+    family are met, the rule passes jointly with probability 0.90 by two Monte Carlo standard
+    errors (``ships``) and each control
     fires with probability 0.975.  The functionals clause at a true excess of 0 sizes the count
     too unless it cannot reach 0.90 by the cap.  ``count`` is 0 when no count meets them, which
     stops the declaration; ``ladder.attrs["binding"]`` names what failed.  The rule's readings
@@ -540,15 +525,17 @@ def primary_count(long: pd.DataFrame) -> tuple[int, bool, pd.DataFrame]:
     """
     floor = primary_rule_count(long)
     share = share_floor_count(long)
-    gains = sizing_gains(long)
     records = []
     for replicates in range(LADDER_START, study.REPLICATE_CAP + 1, sizing.BUDGET_STEP):
-        records.append({"replicates": replicates, **powers(long, replicates, gains)})
+        records.append({"replicates": replicates, **powers(long, replicates)})
     ladder = pd.DataFrame.from_records(records)
     checks = {
         "the shared primary rule": (floor > 0) & (ladder["replicates"] >= floor),
         "the share-floor family": (share > 0) & (ladder["replicates"] >= share),
-        "the rule's joint power 0.90": ladder["ships"] >= POWER,
+        # The joint power is a Monte Carlo reading: it must clear 0.90 by two standard errors.
+        "the rule's joint power 0.90": ladder["ships"]
+        - 2.0 * np.sqrt(ladder["ships"].clip(0, 1) * (1 - ladder["ships"].clip(0, 1)) / PSEUDO_RUNS)
+        >= POWER,
         "the controls' power 0.975": ladder[["harm_control", "coverage_control"]].min(axis=1)
         >= CONTROL_POWER,
     }

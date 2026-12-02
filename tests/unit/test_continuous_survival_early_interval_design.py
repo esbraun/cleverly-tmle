@@ -342,6 +342,14 @@ def test_the_pilot_sizes_a_correct_t_and_its_run_is_not_void(
     monkeypatch.setattr(pilot, "PSEUDO_RUNS", BOOT)
     monkeypatch.setattr(pilot, "PILOT_BOOTSTRAP", BOOT)
     long = _synthetic(fits=1_000, seed=3)
+    # The synthetic t's gains are ten times the selection fits', and so are their spreads: the
+    # declared gains scale with them (a third of the synthetic pilot's point).
+    point = pilot.pseudo_runs(long, 1_000)
+    monkeypatch.setattr(
+        pilot,
+        "DECLARED_GAIN",
+        {clause: float(point[clause].mean()) / 3.0 for clause in pilot.RULE_CLAUSES},
+    )
     count, _, ladder = pilot.primary_count(long)
     assert count, ladder.attrs["binding"]
     row = ladder.set_index("replicates").loc[count]

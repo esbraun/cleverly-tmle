@@ -61,10 +61,10 @@ Changes from plan-a2 rev 5, declared before any run (plan-a2 rev 6 records them)
   point and bootstrap standard error, and the harm margins keep :math:`E`: :math:`E` of a row at
   0.95 is about the size of the gains tested and changes with the count, :math:`D` does not;
 * the count is the smallest multiple of 400 from 1,200 to the cap at which the rule passes jointly
-  with probability 0.90 at each clause's sizing gain (the larger of its declared gain, from the
-  fits that chose the candidate, and the pilot's one-sided 90% lower bound), read on pseudo-runs
-  of the count resampled from the pilot; the controls reach 0.975; the share-floor family passes
-  with 0.95; and the shared primary rule is met;
+  with probability 0.90 (by two Monte Carlo standard errors) at each clause's declared gain, from
+  the fits that chose the candidate, read on pseudo-runs of the count resampled from the pilot;
+  the controls reach 0.975; the share-floor family passes with 0.95; and the shared primary rule
+  is met; the gain clauses on :math:`E` are reported;
 * the coverage control shrinks the standard error to 0.70 (not 0.85, at which a correct t's
   shrunken coverage sits within the pilot's noise of the clause's edge) and reads W1 at control
   cause 1, the sparse arm under the new law (not treated cause 1); the harm control's row is the
