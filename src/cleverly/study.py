@@ -7748,15 +7748,9 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
             MethodAvailability("gcomp", False, plug_in),
             MethodAvailability("ipw", False, plug_in),
             MethodAvailability("parametric_gformula", False, plug_in),
-            MethodAvailability(
-                "riesz_tmle",
-                False,
-                gap(
-                    "the direct-Riesz engine refuses mediation: no representer of the "
-                    "building blocks' nested regression is derived.",
-                    roadmap="R1",
-                ),
-            ),
+            # The Riesz catalog has no mediation row, so its default deny (R-G0, R2) answers,
+            # as for every functional the catalog does not list.
+            self._riesz_availability(),
             MethodAvailability("ep", False, EP_OTHER_ESTIMAND_REFUSAL),
             MethodAvailability("atmle", False, ATMLE_POINT_REFUSAL),
         )

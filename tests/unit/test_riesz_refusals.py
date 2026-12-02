@@ -34,13 +34,16 @@ from cleverly import (
     DoseResponseCurve,
     IncrementalEffect,
     IncrementalMean,
+    InterventionalMediation,
     LearnedRuleContrast,
     LearnedRuleValue,
     LongitudinalTreatment,
+    MediatedTreatment,
     ModifiedTreatmentPolicy,
     ModifiedTreatmentPolicyEffect,
     MSMProjection,
     NaturalCourseMean,
+    NaturalMediation,
     OddsRatio,
     OptimalRuleContrast,
     OptimalRuleValue,
@@ -142,6 +145,7 @@ NOT_ESTIMANDS = frozenset(
         "IdentifiedEffect",
         "LongPanel",
         "LongitudinalTreatment",
+        "MediatedTreatment",
         "ParameterKey",
         "PointTreatment",
         "TimeToEvent",
@@ -352,6 +356,22 @@ UNCATALOGUED: dict[str, Callable[[], Any]] = {
 Case = tuple[str, Callable[[], CausalStudy], Callable[[], Any], str]
 
 
+def _mediated(confounder: bool = True) -> CausalStudy:
+    """A mediated point treatment; the Riesz catalog has no mediation row (default deny)."""
+    from tests.unit._capability_sweep_support import _mediation_frame
+
+    return CausalStudy(
+        _mediation_frame(confounder=confounder),
+        design=MediatedTreatment(
+            outcome="Y",
+            treatment="A",
+            mediators=("M1", "M2"),
+            adjustment=("W",),
+            intermediate_confounder="Z" if confounder else None,
+        ),
+    )
+
+
 def _cases() -> list[Case]:
     regimes = {"always": 1, "never": 0}
     cases: list[Case] = [
@@ -540,6 +560,8 @@ def _cases() -> list[Case]:
             "continuous-survival",
         ),
         ("trial", _trial, lambda: TrialATE(population="trial"), "trial"),
+        ("mediation interventional", _mediated, InterventionalMediation, "R-G0"),
+        ("mediation natural", lambda: _mediated(confounder=False), NaturalMediation, "R-G0"),
     ]
     for label, policy in POLICIES.items():
         cases.append(
