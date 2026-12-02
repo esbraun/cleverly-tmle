@@ -1,28 +1,31 @@
-r"""Cell moments: the additive record of the X54 (l) few-cluster studies (plan 5.7, rev 6).
+r"""Cell moments: the committed cross-check of the X54 (l) few-cluster studies (plan 5.7, rev 6.1).
 
-S-l1 has about 32,600 estimate cells at 8,000 draws, about a billion per-draw rows, which
-cannot be committed. Every rule of plan 5.0 reads a cell through sums over its draws, except
-the two ratio intervals, so a shard writes, per estimate cell and block, the sums below, and the
-study's record is their sum over shards (:func:`combine`). The verdicts read only these sums
-(:func:`summarize`).
+S-l1 has about 22,500 estimate cells at 8,000 draws, about a billion per-draw arm rows, which
+cannot be committed. Each shard takes whole draw keys and runs the registered summary on complete
+rows; it also writes these moments, per estimate cell and block (block 0 holds the audit
+replicates), which the fast suite reads to recompute G1 and G2 exactly and to check the committed
+ratio ends against the delta method (test 17).
 
 One estimate cell is one ``(configuration, option, estimand, law, count)``; its arms share the
-point, so one moment row carries every arm. With :math:`e = \hat\psi - \psi` (the per-draw truth
-for the learned-rule kinds), :math:`s_c` the cluster SE (the positive ``t_reference`` arm) and
-:math:`s_i` the IID SE (the ``iid_t_control`` arm) of the same fit:
+point, so one moment row carries every arm. With :math:`e = \hat\psi - \psi` (against each
+draw's truth), :math:`s_c` the cluster SE (the positive ``t_reference`` arm) and :math:`s_i` the
+IID SE (the ``iid_t_control`` arm) of the same fit:
 
-- *counts*: ``present`` (draws whose fit returned the estimate), ``withheld`` (present draws
-  without an interval), and per arm ``hits__<arm>`` (shown draws whose interval covers) and
-  ``rejections__<arm>``;
-- *bias set* (every present draw with a finite estimate): ``nb``, ``be1``, ``be2``;
-- *positive shown set* (``pf.shown_mask`` of the positive arm): ``np``, ``pe1`` to ``pe4``,
-  ``ps1``, ``ps2``, ``pse1`` (:math:`\sum s_c e`), ``pse2`` (:math:`\sum s_c e^2`);
-- *paired set* (both arms shown): ``nq``, ``qi1``, ``qi2``, ``qc1``, ``qc2``, ``qic``;
-- per arm, the shown count ``shown__<arm>`` and the shown half-width sum ``half__<arm>``; and the truth's ``truth_min``,
-  ``truth_max`` and ``truth_sum`` over present draws.
+- *counts*: ``present`` (kept draws), ``withheld``, ``nonfinite`` (kept draws with a non-finite
+  estimate, which fail G2 as the shared summary does), and per arm ``shown__<arm>``,
+  ``hits__<arm>``, ``rejections__<arm>`` and the shown half-width sum ``half__<arm>``;
+- *kept set*: ``nb``, ``be1``, ``be2``, ``emin``, ``emax``, ``psi_sum``, ``truth_sum``,
+  ``truth_min``, ``truth_max``;
+- *positive shown set*: ``np``, ``pe1`` to ``pe4``, ``ps1``, ``ps2``, ``pse1``
+  (:math:`\sum s_c e`), ``pse2`` (:math:`\sum s_c e^2`), ``scmin``, ``scmax``, and ``pd1`` to
+  ``pd4``, the powers of :math:`s_c - c` with :math:`c` the cell's ``shift`` (the mean of its
+  shown :math:`s_c` over block 0, or over every draw when block 0 has none);
+- *paired set*: ``nq``, ``qi1``, ``qi2``, ``qc1``, ``qc2``, ``qic``, ``sitmax``;
+- *checksum*: ``rid1`` and ``rid2``, the sums of the kept replicate ids and their squares.
 
-A lost draw (the fit raised) adds nothing but is counted by the record's requested draws, so
-under G1 it is a miss, as a withheld draw is.
+A lost draw (the fit raised) adds nothing; the summary's requested draws count it as a miss.
+Every sum is :func:`math.fsum` over the cell's values, correctly rounded and independent of their
+order; a cell never spans shards.
 """
 
 from __future__ import annotations
@@ -127,19 +130,31 @@ def moments(records: pd.DataFrame, *, arms: Sequence[str], audit: int) -> pd.Dat
     paired = positive & _shown_of(records, CONTROL_ARM)
     sc = records[f"std_error__{POSITIVE_ARM}"].to_numpy(dtype=float)
     si = records[f"std_error__{CONTROL_ARM}"].to_numpy(dtype=float)
+    replicate = records["replicate"].to_numpy()
+    block = np.where(replicate < audit, 0, 1)
+    cell = records["cell"].to_numpy()
+    # The cell's shift for the SE powers: the mean shown s_c over block 0, else over all.
+    shown_sc = pd.Series(np.where(positive, sc, np.nan))
+    early = shown_sc.where(block == 0)
+    shift = early.groupby(cell).transform("mean")
+    shift = shift.fillna(shown_sc.groupby(cell).transform("mean")).fillna(0.0).to_numpy()
 
     def masked(values: np.ndarray, mask: np.ndarray) -> np.ndarray:
         return np.where(mask, values, 0.0)
 
     ep = masked(e, positive)
     scp = masked(sc, positive)
+    dp = masked(sc - shift, positive)
     siq, scq = masked(si, paired), masked(sc, paired)
     columns: dict[str, np.ndarray] = {
         "present": np.ones(len(records)),
         "withheld": pd.to_numeric(records[f"withheld__{POSITIVE_ARM}"]).to_numpy(dtype=float),
+        "nonfinite": (~finite).astype(float),
         "nb": finite.astype(float),
         "be1": masked(e, finite),
         "be2": masked(e * e, finite),
+        "psi_sum": masked(psi, finite),
+        "truth_sum": truth,
         "np": positive.astype(float),
         "pe1": ep,
         "pe2": ep**2,
@@ -149,13 +164,18 @@ def moments(records: pd.DataFrame, *, arms: Sequence[str], audit: int) -> pd.Dat
         "ps2": scp**2,
         "pse1": scp * ep,
         "pse2": scp * ep**2,
+        "pd1": dp,
+        "pd2": dp**2,
+        "pd3": dp**3,
+        "pd4": dp**4,
         "nq": paired.astype(float),
         "qi1": siq,
         "qi2": siq**2,
         "qc1": scq,
         "qc2": scq**2,
         "qic": siq * scq,
-        "truth_sum": truth,
+        "rid1": replicate.astype(float),
+        "rid2": replicate.astype(float) ** 2,
     }
     for arm in arms:
         shown = _shown_of(records, arm)
@@ -164,35 +184,53 @@ def moments(records: pd.DataFrame, *, arms: Sequence[str], audit: int) -> pd.Dat
         columns[f"hits__{arm}"] = records[f"covered__{arm}"].to_numpy(dtype=float)
         columns[f"rejections__{arm}"] = records[f"rejected__{arm}"].to_numpy(dtype=float)
         columns[f"half__{arm}"] = np.where(shown & np.isfinite(half), half, 0.0)
-    replicate = records["replicate"].to_numpy()
-    frame = pd.DataFrame(
-        {"cell": records["cell"].to_numpy(), "block": np.where(replicate < audit, 0, 1)}
-        | columns
-        | {"truth_min": truth, "truth_max": truth}
-    )
-    sums = list(columns)
+    extremes = {
+        "emin": np.where(finite, e, np.inf),
+        "emax": np.where(finite, e, -np.inf),
+        "truth_min": truth,
+        "truth_max": truth,
+        "scmin": np.where(positive, sc, np.inf),
+        "scmax": np.where(positive, sc, -np.inf),
+        "sitmax": np.where(_shown_of(records, CONTROL_ARM), si, -np.inf),
+    }
+    frame = pd.DataFrame({"cell": cell, "block": block} | columns | extremes | {"shift": shift})
     grouped = frame.groupby(["cell", "block"], sort=True)
-    # math.fsum: the correctly rounded sum of the cell's values, independent of their order.
-    # A cell never spans shards (plan 5.7), so the record's sums are these.
-    out = grouped[sums].agg(lambda values: math.fsum(values.to_numpy()))
-    out["truth_min"] = grouped["truth_min"].min()
-    out["truth_max"] = grouped["truth_max"].max()
+    out = grouped[list(columns)].agg(lambda values: math.fsum(values.to_numpy()))
+    for name in extremes:
+        out[name] = grouped[name].min() if name.endswith("min") else grouped[name].max()
+    out["shift"] = grouped["shift"].first()
     return out.reset_index()
 
 
-def combine(frames: Iterable[pd.DataFrame], *, blocks: bool = True) -> pd.DataFrame:
-    """The sum of moment frames per cell (and block, unless ``blocks`` is false).
+#: The extremum columns, which combine by min or max, and the per-cell shift.
+EXTREMA: Final[tuple[str, ...]] = (
+    "emin",
+    "emax",
+    "truth_min",
+    "truth_max",
+    "scmin",
+    "scmax",
+    "sitmax",
+    "shift",
+)
 
-    Sums in a fixed (sorted) order with :func:`math.fsum`, so the result does not depend on
-    the order of the frames beyond the last bit.
-    """
+
+def combine(frames: Iterable[pd.DataFrame], *, blocks: bool = True) -> pd.DataFrame:
+    """The moments of a cell's blocks summed (unless ``blocks``): sums by :func:`math.fsum`,
+    extrema by min or max, the shift kept (it is per cell)."""
     joined = pd.concat(list(frames), ignore_index=True)
     keys = ["cell", "block"] if blocks else ["cell"]
-    sums = [c for c in joined.columns if c not in ("cell", "block", "truth_min", "truth_max")]
+    sums = [c for c in joined.columns if c not in ("cell", "block", *EXTREMA)]
     grouped = joined.groupby(keys, sort=True)
-    out = grouped[sums].agg(lambda values: math.fsum(sorted(values)))
-    out["truth_min"] = grouped["truth_min"].min()
-    out["truth_max"] = grouped["truth_max"].max()
+    out = grouped[sums].agg(lambda values: math.fsum(values.to_numpy()))
+    for name in EXTREMA:
+        if name in joined:
+            if name == "shift":
+                out[name] = grouped[name].first()
+            elif name.endswith("min"):
+                out[name] = grouped[name].min()
+            else:
+                out[name] = grouped[name].max()
     return out.reset_index()
 
 
