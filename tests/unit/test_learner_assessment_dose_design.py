@@ -133,6 +133,35 @@ def test_seeds_are_distinct_across_families_and_sets() -> None:
     assert len(set(seeds)) == len(seeds)
 
 
+def test_each_family_draws_its_data_set_from_the_seed_function(monkeypatch: Any) -> None:
+    # The distinctness above reads ``sample_seed``; this binds it to the draw each key makes.
+    for family in (
+        study.COVERAGE_FAMILY,
+        study.BALANCE_FAMILY,
+        study.LADDER_FAMILY,
+        study.DRIFT_FAMILY,
+        study.STATUS_FAMILY,
+    ):
+        key = next(k for k in properties.payloads() if k[0] == family)
+        pipeline, n = key[1], study.N
+        if family == study.STATUS_FAMILY:
+            pipeline, size = key[1].split("/")
+            n = int(size)
+        expected = laws.draw_law(
+            laws.PIPELINES[pipeline].law, n, study.sample_seed(family, pipeline, key[2], n)
+        )
+        pd.testing.assert_frame_equal(properties._draw(key), expected)
+    seen: list[int] = []
+    monkeypatch.setattr(cells, "oracle_coverage", lambda law, n, seed, draw: seen.append(seed))
+    monkeypatch.setattr(cells, "oracle_balance", lambda law, n, seed: seen.append(seed))
+    study.oracle_set("D1", "coverage", 3)
+    study.oracle_set("D1-C", "balance", 4)
+    assert seen == [
+        study.sample_seed(study.ORACLE_FAMILY, "D1/coverage", 3),
+        study.sample_seed(study.ORACLE_FAMILY, "D1-C/balance", 4),
+    ]
+
+
 def test_the_smoke_stream_never_fits_a_declared_data_set() -> None:
     declared = {study.sample_seed(k[0], k[1], k[2]) for k in properties.payloads()}
     smoke = properties.payloads(scale=0.01, stream=study.SMOKE)

@@ -659,7 +659,9 @@ def _ladder_aggregates(
     rule of the ``learner-assessment-dose`` study counts only the rejections with ``rho > 1``
     (the SE-too-short side), so a page quotes ``upward_rejections:<family>/<cell>`` and
     ``downward_rejections:<family>/<cell>``, counts of data sets read from
-    ``property-replicates.parquet``. Only families whose name ends in ``_ladder`` and whose rows
+    ``property-replicates.parquet``. A rung cell (``__top`` or ``__small``) also gains
+    ``mean_log_rho:<family>/<cell>`` and ``sd_log_rho:<family>/<cell>``, the mean and the SD
+    (``ddof=1``) of ``log rho`` over its data sets. Only families whose name ends in ``_ladder`` and whose rows
     hold ``rho`` as the estimate gain them.
     """
     out: dict[str, Callable[[Mapping[str, pd.DataFrame]], float]] = {}
@@ -686,6 +688,27 @@ def _ladder_aggregates(
             )
             out[f"downward_rejections:{family}/{cell}"] = lambda data, side=side: side(
                 data, upward=False
+            )
+            if not cell.endswith(("__top", "__small")):
+                continue
+
+            def log_rho(
+                data: Mapping[str, pd.DataFrame],
+                family: str = family,
+                cell: str = cell,
+                *,
+                spread: bool,
+            ) -> float:
+                rows = data["property_replicates"]
+                rows = rows.loc[(rows["property"] == family) & (rows["cell"] == cell)]
+                values = np.log(rows["estimate"].to_numpy(dtype=float))
+                return float(np.std(values, ddof=1) if spread else np.mean(values))
+
+            out[f"mean_log_rho:{family}/{cell}"] = lambda data, log_rho=log_rho: log_rho(
+                data, spread=False
+            )
+            out[f"sd_log_rho:{family}/{cell}"] = lambda data, log_rho=log_rho: log_rho(
+                data, spread=True
             )
     return out
 

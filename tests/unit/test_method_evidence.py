@@ -4145,6 +4145,8 @@ _FAMILY = {
     "max_standardized_bias": "performance",
     # A ladder cell's rejections split by the side of ``rho``, counted from the row file.
     "upward_rejections": "property_replicates",
+    "mean_log_rho": "property_replicates",
+    "sd_log_rho": "property_replicates",
     "downward_rejections": "property_replicates",
     "paired_tests": "equivalence",
     "max_rmse_ratio": "equivalence",
