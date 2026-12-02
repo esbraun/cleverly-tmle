@@ -265,6 +265,46 @@ def test_the_fallback_leaves_a_wrong_near_duplicate_column_within_a_few_sweeps(
     )
 
 
+def test_a_support_with_several_dependent_directions_is_left_to_the_descent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Cost control: the subsets of a support with d near-null directions number about
+    # m! / (m - d)!, so only a single direction is searched, and each support and sign
+    # pattern only once per descent. Here two near-duplicate pairs are active.
+    rng = np.random.default_rng(7)
+    n = 200
+    z = rng.normal(size=(n, 6))
+    z[:, 1] = z[:, 0] + 1e-8 * rng.normal(size=n)
+    z[:, 3] = z[:, 2] + 1e-8 * rng.normal(size=n)
+    z = (z - z.mean(axis=0)) / z.std(axis=0)
+    y = z[:, 0] - z[:, 2] + rng.normal(size=n)
+    gram, linear = z.T @ z / n, z.T @ y / n
+    penalty = 0.05 * float(np.max(np.abs(linear)))
+    slack = atmle._slack(linear, penalty)
+    signs = np.array([1.0, -1.0, -1.0, 1.0, 0.0, 0.0])
+    solves = 0
+    lstsq = np.linalg.lstsq
+
+    def counted(*args: Any, **kwargs: Any) -> Any:
+        nonlocal solves
+        solves += 1
+        return lstsq(*args, **kwargs)
+
+    monkeypatch.setattr(np.linalg, "lstsq", counted)
+    searched: set[bytes] = set()
+    active = np.arange(4)
+    assert atmle._support_solution(gram, linear, penalty, signs, active, slack, searched) is None
+    assert solves == 1
+    # A single dependent pair is searched once, and not again on the next polish.
+    pair = np.array([0, 1, 2])
+    signs = np.array([1.0, -1.0, -1.0, 0.0, 0.0, 0.0])
+    atmle._support_solution(gram, linear, penalty, signs, pair, slack, searched)
+    first = solves
+    assert first > 2
+    atmle._support_solution(gram, linear, penalty, signs, pair, slack, searched)
+    assert solves == first + 1
+
+
 def test_selection_takes_the_largest_penalty_at_the_smallest_risk() -> None:
     basis, m, r = lasso_problem(2, n=400)
     inner = random_partition(400, 5, seed=3).assignment
