@@ -16,9 +16,10 @@ is not convex in general (EPL Section 3.2), so each replicate records whether th
 Hessian is positive definite. A replicate where it is not leaves its group's comparisons, and a
 gated row is red when its group excluded more than 1% of its replicates.
 
-**No canonical implementation is compared.** hte3 `Lrnr_crr_EP` at `eac64673` is declared as
-the comparator in `tests/studies/ep_crr.py`, and its R runner `hte3_crr_runner.R` has not run.
-A zero-row equivalence artifact records the absence of a comparison.
+**No canonical implementation is compared.** A zero-row equivalence artifact records the
+absence of a comparison. A comparison with hte3 `Lrnr_crr_EP` at `eac64673` on the same draws
+and nuisances, which is not a registered comparator, is reported in
+[Comparison with hte3](#comparison-with-hte3).
 
 ## What was tested
 
@@ -225,12 +226,52 @@ from the committed results and checked at the precision printed.
 | `margin:se_ratio_sanity_upper` | 1.2000 | SE-ratio screen, upper limit |
 | `margin:subject_failures_allowed` | 24 | failed primary fits that bound allows |
 
+## Comparison with hte3
+
+On the same draws and the same nuisance estimates, this package's EP curve of the log CRR is
+non-inferior to and similar to hte3 `Lrnr_crr_EP` at `eac64673` in all six cells. The margins are
+those of the [CATE comparison](ep-cate.md#comparison-with-hte3): the one-sided 99% upper bound of
+mean $D = \log \mathrm{ISE}(\text{cleverly}) - \log \mathrm{ISE}(\text{hte3})$ below
+$\log 1.25 = 0.223$, and its two-sided 98% interval inside $\pm 0.223$ for similarity. Each cell
+ran 100 replicates and lost none. This is a comparison artifact, not a registered comparator, so
+it enters neither the grid row's verdict nor the release gate.
+
+| cell | group, outcome learner | mean $D$ | upper bound | non-inferior | similarity interval | hte3 oracle upper bound (margin) | witness lower bound |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| C1 | `d3_simple_moderate_4k`, ensemble | 0.001 | 0.006 | pass | -0.003 to 0.006 | -0.009 (0.405) | not a witness cell |
+| C2 | `d3_simple_limited_4k`, ensemble | 0.021 | 0.033 | pass | 0.009 to 0.033 | -0.049 (0.405) | not a witness cell |
+| C3 | `d3_complex_moderate_4k`, ensemble | -0.002 | 0.003 | pass | -0.007 to 0.003 | -0.003 (0.405) | not a witness cell |
+| C4 | `d3_complex_limited_4k`, ensemble | 0.025 | 0.035 | pass | 0.015 to 0.035 | -0.060 (0.405) | not a witness cell |
+| C5 | `d3_complex_limited_4k`, intercept-only | 0.026 | 0.036 | pass | 0.015 to 0.036 | -0.067 (0.405) | 0.878 (above 0.405) |
+| C6 | `d3_complex_limited_4k`, offset | 0.044 | 0.081 | pass | 0.007 to 0.081 | 0.290 (0.405) | 0.909 (above 0.405) |
+
+hte3's own oracle comparison passes $\log 1.5$ in every cell, so each cell compares against a
+valid reference. In C5 and C6 hte3's lower bound of
+$\log \mathrm{ISE}(\text{T-learner}) - \log \mathrm{ISE}(\text{hte3})$ exceeds $\log 1.5$:
+its debiasing corrects the intercept-only regression, and in C6 the $1/\pi$ weight corrects the
+offset regression. The mutation control M2 (C6's inputs with the propensity set to 0.5, 20
+replicates) fails as required: the lower bound of its oracle comparison is 1.353, above
+$\log 1.5$, so the weight is what C6 tests.
+
+**How the comparison works.** Each cell re-draws the leading replicates of one group of this
+study from its own seeds, refits the EP curve as the study did, and hands the fitted outcome
+regressions and propensity to hte3 in the image `cleverly-hte3:eac64673`. hte3 truncates the
+propensity again by its adaptive rule, which is part of its estimator, and debiases both arms by
+one weighted logistic ridge fit on its cosine sieve. Its final stage is the quasibinomial fit on
+that sieve with hte3's pseudo-weights. The mean curve distance over the oracle's ISE is at most
+0.102 (C6) against a flag at 1. The R curves agree with the numpy emulation of hte3's steps
+within both declared gates in every replicate: the RMS gap over the oracle's root ISE at most
+0.0018 against 0.05 (a scale estimate of glmnet's stopping error), and the $\log \mathrm{ISE}$
+gap at most 0.0017 against 0.01 (a materiality bound, not a precision bound). The declaration
+and the diagnosis route of a red reading are in `tests/studies/ep_hte3.py`, and the readings in
+`tests/canonical/hte3_ep/comparison.csv`.
+
 ## Limitations
 
 | limitation | what it means for use |
 | --- | --- |
 | No interval | The study measures the curve's ISE against the oracle's, not any interval: the EP curve has none. The intervals of the log-CRR projection come from the projection TMLE |
-| The comparator has not run | hte3 `Lrnr_crr_EP` is declared and pending; the row rests on the oracle comparisons and the truth tests |
+| No registered comparator | The hte3 comparison above is not a registered comparator; the row's verdict rests on the oracle comparisons and the truth tests |
 | Weak signal on the ensemble cells | The log CRR varies by about 0.1 per unit of $W$, so the oracle carries much of the pseudo-outcome's noise and the T-learner beats it. The ensemble cells show EP at the oracle's level, and only the rescue cells show what the debiasing adds |
 | One schedule, one sieve, one learner | Every gated cell uses $k(n) = 3, 5$ additive cosines with the ensemble and $V = W$. Another schedule, sieve or modifier set reads supported and rests on EPL's conditions, which the user must judge |
 | Laws, sizes and compositions | n is 1,000 and 4,000 on hte3's laws with binary treatment, a binary outcome and complete outcomes. Weights, clusters, missing outcomes, three arms and a known treatment mechanism were not measured and read experimental |

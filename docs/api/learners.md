@@ -32,21 +32,38 @@ thread limits. Learners follow the relevant scikit-learn fit and predict contrac
 
 ## PyTorch training core
 
-`cleverly.learners.torch` holds the training core in the optional extra `cleverly[torch]`. It
-ships no learner: [neural-network learners](../technical-reference/nuisance-learners.md#neural-network-learners)
-says how to bring your own. The types below describe the access hooks of a learner built on the
-core, which the Deep LTMLE joint learner is to use once it ships. The package imports without
+`cleverly.learners.torch` holds the training core and the Deep LTMLE joint learner in the
+optional extra `cleverly[torch]`. It ships no nuisance learner:
+[neural-network learners](../technical-reference/nuisance-learners.md#neural-network-learners)
+says how to bring your own. `TDTransformer` is the joint learner of `LTMLE(joint_learner=...)`
+([the Deep LTMLE joint learner](../technical-reference/longitudinal-tmle.md#the-deep-ltmle-joint-learner)).
+The other types describe its access hooks and those of the core. The package imports without
 PyTorch.
 
 ```{eval-rst}
 .. autosummary::
    :nosignatures:
 
+   cleverly.learners.torch.TDTransformer
+   cleverly.learners.torch.JointSpec
+   cleverly.learners.torch.TokenBatch
+   cleverly.learners.torch.JointHeads
+   cleverly.learners.torch.PanelTokens
+   cleverly.learners.torch.JointPredictions
    cleverly.learners.torch.ModuleSpec
    cleverly.learners.torch.TrainingData
    cleverly.learners.torch.TrainStep
    cleverly.learners.torch.TrainingRecord
 ```
+
+`cleverly.learners.torch.TDTransformerModule(spec, generator, *, encoder=None)` is the default
+network, a `torch.nn.Module` that maps a `TokenBatch` to `JointHeads`: a linear embedding of each
+token plus learned type and node embeddings, a causal encoder, and the sequential-mean, treatment
+and censoring heads at every token. `encoder=` swaps the body, called as
+`encoder(x, mask=mask, is_causal=True)` like `torch.nn.TransformerEncoder` with
+`batch_first=True`; `None` builds `cleverly.learners.torch.CausalEncoder(spec, generator)`, pre-norm
+blocks under the additive attention mask. Both subclass `torch.nn.Module`, so the reference lists
+them here rather than importing PyTorch to build the page.
 
 ## Bases of effect modifiers
 

@@ -2512,6 +2512,15 @@ sizes only the cluster sum is the delta-method variance of the row mean
   not cover a network trained by a stochastic optimizer with early stopping. The package ships no
   network learner; the entry states what a user-supplied network's interval can lean on.
 
+- Shirakawa, Li, Wu, Qiu, Li, Zhao, Iso & van der Laan (2024), *Longitudinal targeted minimum
+  loss-based estimation with temporal-difference heterogeneous transformer*, Proceedings of the
+  41st International Conference on Machine Learning, PMLR 235. Read in the published PMLR text:
+  Section 4, equations (8) to (17) and Algorithm 1, give the token layout, the heads, the
+  temporal-difference loss and the joint loss; Lemma 4.4 and Algorithm 3 give per-node targeting
+  from the network's fits; Theorems C.1 and C.2 give the product remainder; Appendix I gives the
+  censoring head; Section 6 states the limits (one cause, discrete time). The source fits without
+  cross-fitting. `LTMLE(joint_learner=...)` implements the cross-fitted form.
+
 ## Simulation studies
 
 - Morris, White & Crowther (2019), [*Using simulation studies to evaluate statistical

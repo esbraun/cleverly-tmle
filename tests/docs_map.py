@@ -495,6 +495,9 @@ AREAS: tuple[Area, ...] = (
             S + "longitudinal/ipsi.py",
             S + "longitudinal/_summary.py",
             S + "longitudinal/_record_summary.py",
+            S + "longitudinal/joint.py",
+            S + "learners/torch/transformer.py",
+            S + "learners/torch/_transformer_module.py",
         ),
         (
             TR + "longitudinal-tmle.md",

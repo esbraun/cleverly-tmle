@@ -433,14 +433,23 @@ def _longitudinal_learners(estimator: Any, data: Any) -> tuple[Any, ...]:
         if not data.is_held_node(time)
     )
     mechanisms = []
+    # A Deep LTMLE joint learner fits every sequential mean, and its heads supply each
+    # mechanism whose learner is unset.
+    joint = getattr(estimator, "joint_learner", None)
     if fits_treatment:
-        mechanisms.append(estimator.treatment_learner)
+        treatment = estimator.treatment_learner
+        mechanisms.append(joint if joint is not None and treatment is None else treatment)
     if data.has_censoring:
-        # An unset censoring learner is the treatment learner, as the fit resolves it.
+        # An unset censoring learner is the joint learner's head when one is set, and
+        # otherwise the treatment learner, as the fit resolves it.
         censoring = estimator.censoring_learner
-        mechanisms.append(estimator.treatment_learner if censoring is None else censoring)
+        if censoring is None:
+            censoring = joint if joint is not None else estimator.treatment_learner
+        mechanisms.append(censoring)
     if data.eliminated and estimator.competing_learner is not None:
         mechanisms.append(estimator.competing_learner)
+    if joint is not None:
+        return (joint, joint, *mechanisms)
     # An unset pseudo learner reads the outcome learner: g-computation uses it as it is, and
     # the targeted estimators read its library as a regression.
     pseudo = getattr(estimator, "pseudo_learner", None)

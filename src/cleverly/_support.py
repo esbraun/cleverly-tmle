@@ -396,11 +396,12 @@ class SupportKey:
         :data:`IN_SAMPLE_ADAPTIVE`). A row that does not declare either still covers the fit
         (:data:`SOFT_QUALIFIERS`).
     options : tuple of tuple
-        Sorted ``(name, value)`` pairs of the options that change the estimator's arithmetic. A
-        point key holds the ``stopping`` rule, whether the fit declares ``outcome_by_arm=True``, the
-        ``conditional_form`` of the ATT and ATC,
-        a ``patience`` or a ``treatment_adjustment`` subset, and under a declared stopping rule
-        the ``step_bound`` (``"none"``, ``"search"`` or ``"fixed"``) and the reported
+        ``(name, value)`` pairs of the options that change the estimator's arithmetic, sorted
+        on a point key and in a fixed order on a longitudinal key, which the registered rows'
+        keys share. A point key holds the ``stopping`` rule, whether the fit declares
+        ``outcome_by_arm=True``, the ``conditional_form`` of the ATT and ATC, a ``patience``
+        or a ``treatment_adjustment`` subset, and under a declared stopping rule the
+        ``step_bound`` (``"none"``, ``"search"`` or ``"fixed"``) and the reported
         ``iterate``; under ``stopping="relative"`` those two read ``"none"`` and ``"last"``,
         because the walk then stops only at a solved score equation. A point key on the policy
         axis holds the policy density ``ratio``, ``tuned_cap`` when a policy has a cap tuned
@@ -412,9 +413,11 @@ class SupportKey:
         ``markov_order``, whether a regimen has a ``tuned_cap`` or a ``fitted_policy``, the
         ``stopping``, ``step_bound`` and ``iterate`` of a point key, and
         ``later_covariates``: whether a hazard fit (``survival_model="hazard"``) has a
-        covariate block at a node after the first. No key holds the band's
-        ``multiplier_kind`` or ``band_scale``: pointwise inference never reads them, so they
-        are checked against the row's ``band_options`` by :func:`band_support` alone.
+        covariate block at a node after the first, and, last and on a joint fit only,
+        ``("joint_learner", "deep_ltmle")`` for the Deep LTMLE joint construction. No key
+        holds the band's ``multiplier_kind`` or ``band_scale``: pointwise inference never
+        reads them, so they are checked against the row's ``band_options`` by
+        :func:`band_support` alone.
     """
 
     kind: str
@@ -1288,12 +1291,20 @@ def _longitudinal_nuisance_learners(
 
     The pseudo-outcome learner falls back to the outcome learner, and the censoring learner to
     the treatment learner. A mechanism whose every factor the data declare known is not fitted.
+    A Deep LTMLE joint learner fits every node's sequential mean, so it is reported as the
+    outcome and the pseudo-outcome learner, and its heads supply each mechanism whose learner
+    is unset, so it is reported there too.
     """
     known = set(known_factors)
-    outcome = estimator.outcome_learner
-    pseudo = getattr(estimator, "pseudo_learner", None)
+    joint = getattr(estimator, "joint_learner", None)
+    outcome = estimator.outcome_learner if joint is None else joint
+    pseudo = getattr(estimator, "pseudo_learner", None) if joint is None else joint
     used = [outcome, outcome if pseudo is None else pseudo]
     treatment = getattr(estimator, "treatment_learner", None)
+    if joint is not None:
+        censoring = getattr(estimator, "censoring_learner", None)
+        treatment = joint if treatment is None else treatment
+        joint_censoring = joint if censoring is None else censoring
     decisions = [
         data.decision_name(time)
         for time in range(1, data.n_times + 1)
@@ -1303,8 +1314,11 @@ def _longitudinal_nuisance_learners(
         used.append(treatment)
     censoring_names = list(getattr(data, "censoring_names", None) or ())
     if censoring_names and not set(censoring_names) <= known:
-        censoring = getattr(estimator, "censoring_learner", None)
-        used.append(treatment if censoring is None else censoring)
+        if joint is not None:
+            used.append(joint_censoring)
+        else:
+            censoring = getattr(estimator, "censoring_learner", None)
+            used.append(treatment if censoring is None else censoring)
     if getattr(data, "eliminated", ()):
         competing = getattr(estimator, "competing_learner", None)
         if competing is not None:
@@ -2076,6 +2090,13 @@ def longitudinal_key(
                 if getattr(estimator, "cluster_variance", "influence_curve") == "jackknife"
                 else ()
             ),
+            # The Deep LTMLE joint construction (X94 part (c)): one network per fold supplies
+            # the initial fit and the mechanism. The value names the path, not the learner class.
+            *(
+                (("joint_learner", "deep_ltmle"),)
+                if getattr(estimator, "joint_learner", None) is not None
+                else ()
+            ),
         ),
     )
     key = _with_dependence(key, data)
@@ -2085,11 +2106,20 @@ def longitudinal_key(
         key, _longitudinal_nuisance_learners(estimator, data, known_factors)
     )
     key = replace(key, qualifiers=key.qualifiers | adaptive)
+    joint = getattr(estimator, "joint_learner", None)
     learners = {
-        "outcome": _learner_type(estimator.outcome_learner),
-        "pseudo": _learner_type(estimator.pseudo_learner),
-        "treatment": _learner_type(estimator.treatment_learner),
-        "censoring": _learner_type(estimator.censoring_learner),
+        "outcome": _learner_type(estimator.outcome_learner if joint is None else joint),
+        "pseudo": _learner_type(estimator.pseudo_learner if joint is None else joint),
+        "treatment": _learner_type(
+            joint
+            if joint is not None and estimator.treatment_learner is None
+            else estimator.treatment_learner
+        ),
+        "censoring": _learner_type(
+            joint
+            if joint is not None and estimator.censoring_learner is None
+            else estimator.censoring_learner
+        ),
     }
     if getattr(data, "eliminated", ()):
         # The censoring learner fits the prevented cause unless a competing learner is set.

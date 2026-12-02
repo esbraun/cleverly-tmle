@@ -23,6 +23,7 @@ import pytest
 import cleverly
 from cleverly._summary import vocabulary
 from tests.unit import _capability_sweep_support as sweep
+from tests.unit._torch_support import walkable
 from tests.unit.summary_fixtures import setup as setup_fixtures
 from tests.unit.test_summary_contract import FIXTURES, _fitted
 
@@ -112,6 +113,8 @@ def _public_classes() -> dict[str, type]:
     """Every public class defined in the package, by name."""
     found: dict[str, type] = {}
     for info in pkgutil.walk_packages(cleverly.__path__, "cleverly."):
+        if not walkable(info.name):
+            continue
         module = importlib.import_module(info.name)
         for name, value in vars(module).items():
             if (
