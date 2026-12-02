@@ -199,6 +199,7 @@ def _record_fields(fit: Fit) -> dict[str, Any]:
             "last_time_floor_share",
             "jump_bound_share",
             "jump_bound_at_risk_share",
+            "survival_underflow_share",
             "frozen_share",
             "off_grid_share",
             "grid_size",
