@@ -7065,6 +7065,7 @@ def _refute_fit(
                     n_replicates=replicate_count,
                     root_seed=seed,
                     session=session,
+                    fit=fit,
                 )
             )
         elif name == "bootstrap_stability":

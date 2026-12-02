@@ -757,10 +757,33 @@ def _outside(*_args: Any, **_kwargs: Any) -> tuple[BandReading, ...]:
     return (BandReading("bias", 0.6, 0.35, 0.85, (-0.2, 0.2), False), ratio, coverage)
 
 
+def _rows_at_ten(families: tuple[str, ...] = ("gaussian", "binomial")) -> tuple[Any, ...]:
+    """The pilot's registry rows, widened to the small test fits at ten draws."""
+    from cleverly.validation._interpretation import _reassignment_rows
+
+    return tuple(
+        replace(
+            row,
+            scope=replace(
+                row.scope,
+                replicates=frozenset({10}),
+                n_min=0,
+                covariates_per_row_max=None,
+                min_event_count_min=None,
+                cross_fitting=None,
+            ),
+        )
+        for row in _reassignment_rows()
+        if row.scope.outcome_families <= frozenset(families)
+    )
+
+
 @pytest.fixture
 def verdicts(monkeypatch: pytest.MonkeyPatch) -> EquivalenceBands:
-    """Reach the verdict path at ten draws: the pilot's bands with a ten-draw minimum."""
-    monkeypatch.setattr(test_module, "VERDICT_DRAWS", 10)
+    """Reach the verdict path at ten draws: registry rows at R = 10, bands with that minimum."""
+    from cleverly.validation import _interpretation
+
+    monkeypatch.setattr(_interpretation, "VERDICT_EVIDENCE", _rows_at_ten())
     return EquivalenceBands(minimum_draws=10)
 
 
@@ -798,20 +821,24 @@ class TestVerdicts:
         assert loud.passed is False and loud.verdict == "failed"
         assert "The bias lies above its band: a confident fail." in loud.scope_sentence
 
-    def test_a_type_whose_verdicts_did_not_ship_is_descriptive(
+    def test_a_fit_outside_the_pilots_scope_is_descriptive(
         self, continuous: Any, verdicts: EquivalenceBands, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        from cleverly.validation import _interpretation
+
         monkeypatch.setattr(test_module, "band_readings", _outside)
-        monkeypatch.setattr(test_module, "SHIPPED_VERDICTS", {"binomial": frozenset({"bias"})})
+        monkeypatch.setattr(_interpretation, "VERDICT_EVIDENCE", _rows_at_ten(("binomial",)))
         test = _run(continuous, verdicts)["reassignment"]
         assert test.passed is None and not test.fail_only and test.verdict == "descriptive"
         assert not any(reading.carries_verdict for reading in test.readings)
+        assert all(reading.note == "no calibration covers this fit" for reading in test.readings)
 
-    def test_below_the_pilot_count_the_readings_are_withheld(self, continuous: Any) -> None:
+    def test_at_ten_draws_the_shipped_registry_gives_no_verdict(self, continuous: Any) -> None:
         test = _run(continuous, EquivalenceBands())["reassignment"]
-        assert test.passed is None and not test.fail_only and test.rung == "L1"
+        assert test.passed is None and not test.fail_only and test.rung == "L0"
         assert test.verdict == "descriptive"
-        assert test.withheld == "its 10 repeats are fewer than the 400 its pilot used"
+        assert all(reading.note == "no calibration covers this fit" for reading in test.readings)
+        assert "repeats" in test.scope_sentence
         text = str(
             refute(
                 continuous,
@@ -821,7 +848,14 @@ class TestVerdicts:
                 random_state=3,
             ).summary()
         )
-        assert FAIL_ONLY_SENTENCE not in text and "no pass or fail" in text
+        assert FAIL_ONLY_SENTENCE not in text and "no pass or fail" not in text
+
+    def test_a_covered_fit_below_the_bands_minimum_is_withheld(
+        self, continuous: Any, verdicts: EquivalenceBands
+    ) -> None:
+        test = _run(continuous, EquivalenceBands())["reassignment"]
+        assert test.passed is None and not test.fail_only and test.rung == "L1"
+        assert test.withheld == "10 draws are below the calibrated minimum of 400"
 
     def test_the_summary_prints_the_fail_only_words(
         self, continuous: Any, verdicts: EquivalenceBands, monkeypatch: pytest.MonkeyPatch

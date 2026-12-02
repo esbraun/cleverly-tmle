@@ -950,6 +950,7 @@ CHECK_RESULTS: Final[Mapping[str, str]] = MappingProxyType(
         "failed": "failed",
         "descriptive": "no pass or fail",
         "no_confident_fail": "no confident fail",
+        "no_verdict": "no verdict",
         "warning": "needs attention",
     }
 )
@@ -981,6 +982,9 @@ EVIDENCE_WORDS: Final[Mapping[str, str]] = MappingProxyType(
         "fail_only_failed": (
             "reports a confident fail or nothing, never a pass, and here a reading is "
             "confidently outside its band"
+        ),
+        "fail_only_withheld": (
+            "reports a confident fail or nothing, and gives neither here because {reason}"
         ),
     }
 )
@@ -1114,6 +1118,13 @@ REFUTATION_READINGS: Final[Mapping[str, str]] = MappingProxyType(
         "no_confident_fail_named": (
             "The {names} check shows no reading confidently outside its band, and it never "
             "reports a pass."
+        ),
+        "no_verdict_one": (
+            "The check gives no verdict for this fit, so compare its readings with their bands."
+        ),
+        "no_verdict_named": (
+            "The {names} check gives no verdict for this fit, so compare its readings with "
+            "their bands."
         ),
     }
 )

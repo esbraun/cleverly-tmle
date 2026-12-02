@@ -2099,6 +2099,83 @@ _PLASMODE_SCOPE = CalibrationScope(clusters_min=1)
 
 #: Rows that license a verdict. A row with ``exact=False`` is added by the registered study
 #: that measured its size and power, in the pull request that registers the study.
+#: The X130 A3 pilot of the reassignment refutation (``tests/canonical/reassignment_pilot``):
+#: per outcome family, its size cells (valid pipelines' false-alarm gates), its power cell
+#: (P-mis's detection gate) and the scope they cover. The binomial power cell ran at
+#: ``n = 4000`` only, so a binary outcome is covered from there.
+_REASSIGNMENT_PILOT: Final[dict[str, dict[str, Any]]] = {
+    "gaussian": {
+        "cells": ("C-P-ok2", "C-P-qg", "C-P-mis"),
+        "n_min": 1_000,
+        "covariates_per_row_max": 0.006,
+        "min_event_count_min": None,
+    },
+    "binomial": {
+        "cells": ("B-P-ok3", "B-P-ok4", "B-P-qg", "L2s-P-qg", "B-P-mis"),
+        "n_min": 4_000,
+        "covariates_per_row_max": 0.0015,
+        "min_event_count_min": 554,
+    },
+}
+
+_REASSIGNMENT_THEORY = (
+    "X130 plan A3, sections 2.3 and 6. The truth of the reassignment law is an exact finite sum, "
+    "but the bias and standard-error-ratio intervals add the withheld variance U_n, a "
+    "first-order plug-in that is conservative, so the false-fail rate is measured, not proved. "
+    "The separating pilot measured it: no false alarm in 30 to 60 samples of each valid "
+    "pipeline, and P-mis detected in at least 28 of 30. The standard-error ratio's power cell "
+    "is the in-sample P-ins of the continuous law (S6) for both families. A confident fail is "
+    "the only verdict; the rule never states a pass."
+)
+
+_REASSIGNMENT_SENTENCES = {
+    "bias_band": "standardized bias",
+    "se_ratio_band": "standard-error ratio",
+    "coverage_band": "95% interval coverage",
+}
+
+
+def _reassignment_rows() -> tuple[VerdictEvidence, ...]:
+    """The rows the X130 A3 pilot licenses: a confident fail of each reading, per family."""
+    rows = []
+    for family, pilot in _REASSIGNMENT_PILOT.items():
+        for rule, label in _REASSIGNMENT_SENTENCES.items():
+            cells = pilot["cells"] + (("C-P-ins",) if rule == "se_ratio_band" else ())
+            rows.append(
+                VerdictEvidence(
+                    instrument="reassignment",
+                    rule=rule,
+                    rung="L2",
+                    theory=_REASSIGNMENT_THEORY,
+                    scope=CalibrationScope(
+                        methods=frozenset({"TMLE"}),
+                        estimand_kinds=frozenset({"ate"}),
+                        outcome_families=frozenset({family}),
+                        treatment_kinds=frozenset({"discrete"}),
+                        in_sample_adaptive=False,
+                        coarsened=False,
+                        cross_fitting=frozenset({"folds=5"}),
+                        inference=frozenset({"influence_curve"}),
+                        known_mechanism=frozenset({False}),
+                        arms=frozenset({2}),
+                        replicates=frozenset({400}),
+                        nodes=frozenset({None}),
+                        n_min=pilot["n_min"],
+                        covariates_per_row_max=pilot["covariates_per_row_max"],
+                        min_event_count_min=pilot["min_event_count_min"],
+                        weighted=frozenset({False}),
+                        targeting_schemes=frozenset({"pooled"}),
+                    ),
+                    sentence=(
+                        f"On the reassignment law named here, a {label} wholly outside its band "
+                        "is a confident fail; a reading inside or near it states nothing."
+                    ),
+                    study=("reassignment-pilot", *cells),
+                )
+            )
+    return tuple(rows)
+
+
 VERDICT_EVIDENCE: tuple[VerdictEvidence, ...] = (
     VerdictEvidence(
         instrument="generated_outcome",
@@ -2201,6 +2278,7 @@ VERDICT_EVIDENCE: tuple[VerdictEvidence, ...] = (
     *_lr_rows(),
     *_sh_rows(),
     *_tilt_rows(),
+    *_reassignment_rows(),
 )
 
 

@@ -9,6 +9,7 @@ gives no pass or fail, and the summary has to print the other two results too.
 
 from __future__ import annotations
 
+import contextlib
 import functools
 from dataclasses import replace
 from typing import Any
@@ -19,7 +20,7 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 from cleverly import ATE, CausalStudy, PointTreatment
 from cleverly.datasets import make_binary_outcome, make_linear_ate
 from cleverly.estimators import TMLE
-from cleverly.validation import ReassignmentLaw
+from cleverly.validation import EquivalenceBands, ReassignmentLaw
 from cleverly.validation.outcome_processes import GaussianAdjustmentOutcome
 from cleverly.validation.refute import (
     BootstrapMeasurementError,
@@ -139,27 +140,68 @@ def reassignment() -> RefutationResult:
     )
 
 
+def _covering_rows() -> tuple[Any, ...]:
+    """The pilot's registry rows, widened to this small fit at ten draws."""
+    from cleverly.validation._interpretation import _reassignment_rows
+
+    return tuple(
+        replace(
+            row,
+            scope=replace(
+                row.scope,
+                replicates=frozenset({10}),
+                n_min=0,
+                covariates_per_row_max=None,
+                min_event_count_min=None,
+                cross_fitting=None,
+            ),
+        )
+        for row in _reassignment_rows()
+    )
+
+
+def _outside_bias(*args: Any, **kwargs: Any) -> Any:
+    """The real band readings, with the bias interval moved wholly above its band."""
+    from cleverly.validation._readings import band_readings
+
+    bias, ratio, coverage = band_readings(*args, **kwargs)
+    moved = replace(bias, estimate=0.9, lower=0.5, upper=1.3, inside=False)
+    return moved, ratio, coverage
+
+
+def _covered(tests: tuple[str, ...], *, confident_fail: bool) -> RefutationResult:
+    """The reassignment plasmode on the real verdict path, with registry rows that cover it."""
+    from unittest import mock
+
+    from cleverly.validation import _interpretation
+    from cleverly.validation import _reassignment_test as test_module
+
+    patches = [mock.patch.object(_interpretation, "VERDICT_EVIDENCE", _covering_rows())]
+    if confident_fail:
+        patches.append(mock.patch.object(test_module, "band_readings", _outside_bias))
+    with contextlib.ExitStack() as stack:
+        for item in patches:
+            stack.enter_context(item)
+        return refute(
+            _studied(),
+            tests=tests,
+            n_replicates=10,
+            reassignment=_LAW,
+            outcome_bands=EquivalenceBands(minimum_draws=10),
+            random_state=3,
+        )
+
+
+@functools.cache
 def reassignment_fail_only() -> RefutationResult:
     """The reassignment plasmode alone, in its fail-only state: no confident fail."""
-    test = reassignment()["reassignment"]
-    marked = tuple(replace(reading, carries_verdict=True) for reading in test.readings)
-    return replace(
-        reassignment(),
-        tests=(replace(test, readings=marked, fail_only=True, rung="L2", withheld=""),),
-    )
+    return _covered(("reassignment",), confident_fail=False)
 
 
+@functools.cache
 def reassignment_confident_fail() -> RefutationResult:
     """The fail-only reassignment plasmode after a confident fail, beside a shuffled treatment."""
-    placebo, test = reassignment().tests
-    marked = tuple(replace(reading, carries_verdict=True) for reading in test.readings)
-    return replace(
-        reassignment(),
-        tests=(
-            placebo,
-            replace(test, readings=marked, fail_only=True, passed=False, rung="L2", withheld=""),
-        ),
-    )
+    return _covered(("placebo", "reassignment"), confident_fail=True)
 
 
 def failed() -> RefutationResult:

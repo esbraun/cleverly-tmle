@@ -259,6 +259,7 @@ ONCE: frozenset[str] = frozenset(
         "property_law_parity",
         "property_loops",
         "python_phase_failures",
+        "reassignment_pilot",
         "red_cell_ledger",
         "refuter_calibration_band_design",
         "refuter_calibration_band_registry",

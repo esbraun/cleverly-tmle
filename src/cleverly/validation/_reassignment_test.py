@@ -7,11 +7,14 @@ coverage against the exact truth with the withheld variance ``U_n`` and the cove
 a reading that carries a verdict lies wholly outside its band, and ``None`` otherwise. It is
 never ``True``.
 
-Which readings carry a verdict is :data:`SHIPPED_VERDICTS`: the separating pilot of plan
-section 6 passed every gate for both outcome types, S6 included, so bias, coverage and the
-standard-error ratio carry one for a continuous and for a binary outcome. The pilot's law has
-an exact truth, so the verdict rule stands on an exact reference (rung ``L2``); the measured
-false-fail and detection rates belong to the later registered study (plan section 8).
+Which readings carry a verdict is a question for the registry of evidence
+(:data:`~cleverly.validation._interpretation.VERDICT_EVIDENCE`, instrument ``"reassignment"``).
+The truth is exact, but the intervals add ``U_n``, a first-order plug-in that is conservative,
+so the false-fail rate is an empirical property. The rows are therefore not exact: they cite the
+separating pilot of plan section 6, committed under ``tests/canonical/reassignment_pilot``, and
+cover only what it read (a cross-fitted ``TMLE`` fit of the ATE of a binary treatment, with a
+continuous outcome from ``n = 1000`` or a binary one from ``n = 4000``, at ``R = 400``). Every
+other fit prints the readings with no verdict.
 """
 
 from __future__ import annotations
@@ -26,7 +29,7 @@ from scipy import stats
 
 from .._refusal import Refusal
 from ..exceptions import CapabilityError
-from ._readings import DEFAULT_BAND_REPLICATES, BandReading, EquivalenceBands, band_readings
+from ._readings import BandReading, EquivalenceBands, band_readings
 from ._reassignment import (
     SCOPE_SENTENCE,
     FrozenReassignment,
@@ -43,7 +46,7 @@ __all__ = [
     "BLIND_NOTE",
     "FAIL_ONLY_SENTENCE",
     "REASSIGNMENT",
-    "SHIPPED_VERDICTS",
+    "RULES",
     "ideal_false_fail_rate",
     "law_seed",
     "reassignment_parts",
@@ -52,21 +55,10 @@ __all__ = [
 
 REASSIGNMENT: Final = "reassignment"
 
-#: The readings whose confident fail is a verdict, by outcome family: the pilot gates of plan
-#: section 6 that passed (``results-combined``: both types, S6 included). A family missing
-#: here, or a reading missing from its set, prints with no verdict, and a test with no
-#: verdict-carrying reading is descriptive rather than fail-only.
-SHIPPED_VERDICTS: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
-    {
-        "gaussian": frozenset({"bias", "se_ratio", "coverage"}),
-        "binomial": frozenset({"bias", "se_ratio", "coverage"}),
-    }
+#: The registry rule of each reading.
+RULES: Final[Mapping[str, str]] = MappingProxyType(
+    {"bias": "bias_band", "se_ratio": "se_ratio_band", "coverage": "coverage_band"}
 )
-
-#: The fewest successful draws at which a reading carries a verdict, the pilot's ``R``. A
-#: request below it prints its readings at ``L1``. A test may patch it to reach the verdict
-#: path cheaply.
-VERDICT_DRAWS: int = DEFAULT_BAND_REPLICATES
 
 #: The bands the pilot calibrated. Other bands print their readings with no verdict, since a
 #: narrower band would raise the false-fail rate the pilot measured.
@@ -233,6 +225,7 @@ def reassignment_test(
     n_replicates: int,
     root_seed: int,
     session: CheckpointSession | None = None,
+    fit: Any = None,
 ) -> RefutationTest:
     """Run the ``reassignment`` refutation on ``result``.
 
@@ -255,6 +248,8 @@ def reassignment_test(
         The call's seed.
     session : CheckpointSession or None
         The call's checkpoint.
+    fit : FitConfiguration or None
+        The fit's configuration, which the registry reads at ``R = n_replicates``.
 
     Returns
     -------
@@ -267,6 +262,7 @@ def reassignment_test(
         _MINIMUM_BAND_DRAWS,
         RefutationTest,
         _generated_child_seeds,
+        _resolve,
         _run_empirical_refits,
     )
     from .simulation import ReplicationFailure
@@ -361,23 +357,22 @@ def reassignment_test(
             jitter_variance=terms.jitter_variance,
             jitter_seed=law_seed(root_seed, tag, _JITTER_STREAM),
         )
-        shipped = SHIPPED_VERDICTS.get(family, frozenset())
-        needed = max(int(bands.minimum_draws), int(VERDICT_DRAWS))
-        calibrated = len(values) >= needed
+        calibrated = len(values) >= int(bands.minimum_draws)
         pilot_bands = (bands.bias, bands.se_ratio, bands.coverage) == (
             PILOT_BANDS.bias,
             PILOT_BANDS.se_ratio,
             PILOT_BANDS.coverage,
         )
         marked: list[BandReading] = []
+        licensed_any = False
+        uncovered = ""
         for reading in shown:
+            resolution = _resolve(REASSIGNMENT, RULES[reading.name], fit, n_replicates)
+            licensed_any = licensed_any or resolution.licensed
             why = ""
-            if reading.name not in shipped:
-                why = "the pilot for this outcome type did not ship this reading's verdict" + (
-                    "; the X129 full-refit bootstrap reads the standard error"
-                    if reading.name == "se_ratio"
-                    else ""
-                )
+            if not resolution.licensed:
+                why = "no calibration covers this fit"
+                uncovered = resolution.plain or resolution.sentence
             elif reading.name != "bias" and not interval:
                 why = f"the fit reports no interval ({status})"
             elif failures:
@@ -385,7 +380,10 @@ def reassignment_test(
             elif not pilot_bands:
                 why = "the bands differ from the ones the pilot calibrated"
             elif not calibrated:
-                why = f"{len(values):,} draws are below the calibrated minimum of {needed:,}"
+                why = (
+                    f"{len(values):,} draws are below the calibrated minimum of "
+                    f"{int(bands.minimum_draws):,}"
+                )
             note = why
             if not why and selection.yours_tied and reading.name in ("bias", "coverage"):
                 note = BLIND_NOTE
@@ -412,13 +410,12 @@ def reassignment_test(
             )
         else:
             reasons = sorted({item.note for item in readings if item.note})
-            if failures:
-                withheld = f"{len(failures):,} of its refits failed"
-            elif not calibrated and family in SHIPPED_VERDICTS:
+            if uncovered:
+                sentences.append(uncovered)
+            if licensed_any:
+                # A covering row exists, so a verdict was possible here and is withheld.
                 rung = "L1"
-                withheld = (
-                    f"its {len(values):,} repeats are fewer than the {needed:,} its pilot used"
-                )
+                withheld = "; ".join(reasons)
             sentences.append(
                 "No reading carries a verdict here ("
                 + "; ".join(reasons)

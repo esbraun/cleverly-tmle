@@ -39,12 +39,23 @@ def _name(test: RefutationTest) -> str:
     return vocabulary.REFUTATION_NAMES.get(test.name, test.name.replace("_", " "))
 
 
+#: The tests whose only verdict is a confident fail, whether or not a verdict is reached.
+_FAIL_ONLY_TESTS = frozenset({"reassignment"})
+
+
+def _fail_only_kind(test: RefutationTest) -> bool:
+    """Whether the test reports a confident fail or nothing, here or on a covered fit."""
+    return bool(test.fail_only) or test.name in _FAIL_ONLY_TESTS
+
+
 def _result(test: RefutationTest) -> str:
     key = {
         "passed": "passed",
         "failed": "failed",
         "no_confident_fail": "no_confident_fail",
     }.get(test.verdict, "descriptive")
+    if key == "descriptive" and _fail_only_kind(test):
+        key = "no_verdict"
     return vocabulary.CHECK_RESULTS[key]
 
 
@@ -101,6 +112,9 @@ def _evidence(test: RefutationTest) -> str:
     if test.fail_only:
         # A fail-only test never passes, so its evidence says which of its two states holds.
         return words["fail_only_failed" if test.passed is False else "fail_only"]
+    if _fail_only_kind(test):
+        reason = test.withheld or "no calibration covers this kind of fit"
+        return words["fail_only_withheld"].format(reason=reason)
     if test.passed is not None:
         return words[test.rung]
     if test.withheld:
@@ -192,7 +206,7 @@ def _readings_table(report: RefutationResult) -> SummaryTable | None:
                         f"[{number_text(reading.lower, 3)}, {number_text(reading.upper, 3)}]",
                     ),
                     Cell((low, high), f"[{low:g}, {high:g}]"),
-                    Cell(reading.inside, "yes" if reading.inside else "no"),
+                    _place_cell(reading),
                 )
             )
     if not rows:
@@ -204,6 +218,22 @@ def _readings_table(report: RefutationResult) -> SummaryTable | None:
     )
 
 
+def _place_cell(reading: object) -> Cell:
+    """``yes`` or ``no``, or, for a reading of a fail-only test, its place against the band.
+
+    A fail-only test's verdict turns on whether the interval lies wholly outside the band, so
+    its column says ``inside``, ``uncertain`` (the interval crosses an edge of the band, the
+    plan's "not shown inside") or ``outside``.
+    """
+    inside = bool(getattr(reading, "inside", False))
+    if getattr(reading, "carries_verdict", None) is None:
+        return Cell(inside, "yes" if inside else "no")
+    low, high = reading.band  # type: ignore[attr-defined]
+    if reading.lower > high or reading.upper < low:  # type: ignore[attr-defined]
+        return Cell("outside", "outside")
+    return Cell("inside" if inside else "uncertain", "inside" if inside else "uncertain")
+
+
 def _reading(report: RefutationResult) -> str:
     verdict = report.passed
     if verdict is True:
@@ -212,29 +242,51 @@ def _reading(report: RefutationResult) -> str:
         failed = [_name(test) for test in report.tests if test.passed is False]
         return vocabulary.REFUTATION_READINGS["failed"].format(names=_joined(failed).capitalize())
     fail_only = [_name(test) for test in report.tests if test.fail_only and test.passed is None]
+    withheld = [
+        _name(test)
+        for test in report.tests
+        if _fail_only_kind(test) and not test.fail_only and test.passed is None
+    ]
+    others = [test for test in report.tests if not _fail_only_kind(test)]
+    parts = []
+    if others:
+        parts.append(_reading_open(report))
     if fail_only and len(report.tests) == 1:
         return vocabulary.REFUTATION_READINGS["no_confident_fail"]
+    if withheld and len(report.tests) == 1:
+        return vocabulary.REFUTATION_READINGS["no_verdict_one"]
     if fail_only:
-        # Every other open test is descriptive; the fail-only one never vouches either.
-        named = vocabulary.REFUTATION_READINGS["no_confident_fail_named"].format(
-            names=_joined(fail_only)
+        parts.append(
+            vocabulary.REFUTATION_READINGS["no_confident_fail_named"].format(
+                names=_joined(fail_only)
+            )
         )
-        return f"{_reading_open(report)} {named}"
-    return _reading_open(report)
+    if withheld:
+        parts.append(
+            vocabulary.REFUTATION_READINGS["no_verdict_named"].format(names=_joined(withheld))
+        )
+    return " ".join(parts)
 
 
 def _reading_open(report: RefutationResult) -> str:
-    """The reading of a report with no failed test and at least one open test."""
-    open_tests = sum(test.passed is None for test in report.tests)
-    if len(report.tests) == 1:
+    """The reading of a report with no failed test, over the tests that are not fail-only.
+
+    A fail-only test never gives a pass, so it is not counted among the tests that give no
+    pass or fail; its own sentence follows.
+    """
+    tests = [test for test in report.tests if not _fail_only_kind(test)]
+    open_tests = sum(test.passed is None for test in tests)
+    if open_tests == 0:
+        return vocabulary.REFUTATION_READINGS["passed"]
+    if len(tests) == 1:
         return vocabulary.REFUTATION_READINGS["descriptive_one"]
-    if open_tests == len(report.tests) == 2:
+    if open_tests == len(tests) == 2:
         return vocabulary.REFUTATION_READINGS["descriptive_both"]
-    if open_tests == len(report.tests):
-        return vocabulary.REFUTATION_READINGS["descriptive_all"].format(n=_count(len(report.tests)))
+    if open_tests == len(tests):
+        return vocabulary.REFUTATION_READINGS["descriptive_all"].format(n=_count(len(tests)))
     return vocabulary.REFUTATION_READINGS["descriptive_some"].format(
         k=_count(open_tests).capitalize(),
-        n=_count(len(report.tests)),
+        n=_count(len(tests)),
         verb="gives" if open_tests == 1 else "give",
     )
 
@@ -374,8 +426,9 @@ def refutation_summary(report: RefutationResult, detail: str) -> Summary:
 def _report_result(report: RefutationResult) -> str:
     verdict = report.passed
     key = "descriptive" if verdict is None else ("passed" if verdict else "failed")
-    if verdict is None and all(test.fail_only for test in report.tests if test.passed is None):
-        key = "no_confident_fail"
+    open_tests = [test for test in report.tests if test.passed is None]
+    if verdict is None and all(_fail_only_kind(test) for test in open_tests):
+        key = "no_confident_fail" if any(test.fail_only for test in open_tests) else "no_verdict"
     return vocabulary.CHECK_RESULTS[key]
 
 
