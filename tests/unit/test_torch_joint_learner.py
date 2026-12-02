@@ -164,6 +164,67 @@ class TestKeeping:
         assert list(result.repeats[0].fitted_learners["joint"]) == [0]
 
 
+# ---------------------------------------------------------------------------- ensembles
+
+
+class TestEnsemble:
+    def test_one_network_is_the_single_fit(self) -> None:
+        single, one = _fit(), _fit(n_networks=1)
+        assert one.members_ == ()
+        assert _states_equal(single, one)
+
+    def test_the_heads_are_the_members_mean_logits(self) -> None:
+        tokens, _, arms = _panel()
+        fitted = _fit(n_networks=3)
+        assert len(fitted.members_) == 2
+        member_zero = _fit()
+        # Member 0 is the single fit with the fit's own seed, and every member differs.
+        assert _states_equal(member_zero, fitted)
+        states = [fitted, *fitted.members_]
+        assert not any(_states_equal(a, b) for i, a in enumerate(states) for b in states[i + 1 :])
+        for regimen_pass in (None, arms[1]):
+            got = fitted.predict_heads(tokens, regimen_pass=regimen_pass)
+            parts = [member_zero.predict_heads(tokens, regimen_pass=regimen_pass)] + [
+                m.predict_heads(tokens, regimen_pass=regimen_pass) for m in fitted.members_
+            ]
+            for name in ("q", "treatment", "censoring"):
+                np.testing.assert_allclose(
+                    getattr(got, name),
+                    np.mean([getattr(p, name) for p in parts], axis=0),
+                    rtol=0,
+                    atol=1e-12,
+                )
+            # Witness: the ensemble differs from member 0 alone.
+            assert np.max(np.abs(got.q - parts[0].q)) > 1e-6
+
+    def test_members_share_the_validation_split_and_repeat(self) -> None:
+        first, second = _fit(n_networks=2), _fit(n_networks=2)
+        assert _states_equal(first.members_[0], second.members_[0])
+        member = first.members_[0]
+        assert member._split_seed == transformer_module.resolve_seed(0)
+        assert member.random_state != first.random_state
+
+    def test_a_pickled_ensemble_predicts_the_same_heads(self) -> None:
+        tokens, _, arms = _panel()
+        fitted = _fit(n_networks=2)
+        loaded = pickle.loads(pickle.dumps(fitted))
+        np.testing.assert_array_equal(
+            loaded.predict_panel(tokens, arms, HORIZONS).q_regimen,
+            fitted.predict_panel(tokens, arms, HORIZONS).q_regimen,
+        )
+
+    def test_an_ltmle_fit_records_every_member(self) -> None:
+        result = _ltmle(TDTransformer(**SMALL, random_state=0, n_networks=2)).fit(
+            simulate(N, n_nodes=NODES, seed=2), **fit_kwargs(NODES)
+        )
+        networks = result.repeats[0].joint.networks
+        assert [(n.fold, n.member) for n in networks] == [(1, 0), (1, 1), (2, 0), (2, 1)]
+
+    def test_n_networks_below_one_is_refused(self) -> None:
+        with pytest.raises(ValueError, match="n_networks must be at least 1"):
+            _fit(n_networks=0)
+
+
 # ---------------------------------------------------------------------------- access
 
 

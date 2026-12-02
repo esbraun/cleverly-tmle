@@ -55,7 +55,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
-from sklearn.base import BaseEstimator
+from sklearn.base import BaseEstimator, clone
 
 from ...utils.random import note_fresh_entropy
 from ._core import (
@@ -544,6 +544,11 @@ class TDTransformer(BaseEstimator):
         outcomes until it leaves the regimen or is censored.  Every value gives a target whose
         conditional mean is the sequential mean when the later heads are exact.  The default
         keeps the source's construction.
+    n_networks : int, default=1
+        Networks trained per fit, each from its own seed, whose head logits are averaged
+        before the sigmoid.  Every member trains on the same units with the same validation
+        split; member ``0`` uses the fit's seed, so ``1`` is a single network.  The cost grows
+        in proportion.
     lr : float, default=1e-3
         AdamW learning rate.
     weight_decay : float, default=1e-4
@@ -603,6 +608,11 @@ class TDTransformer(BaseEstimator):
         Epochs run.
     best_epoch_ : int or None
         The epoch whose weights were kept.
+    members_ : tuple of TDTransformer
+        The networks beyond member ``0`` when ``n_networks > 1``, each fitted; empty otherwise.
+        The attributes above (``state_``, ``training_record``, ...) are member ``0``'s, and
+        :meth:`build_module` builds member ``0`` only; :meth:`predict_heads` averages every
+        member.
     optimizer_state_ : dict
         Only with ``keep_optimizer_state=True``: the optimizer's ``state_dict`` at the kept
         epoch, as tensors (needs PyTorch).
@@ -629,6 +639,7 @@ class TDTransformer(BaseEstimator):
         alpha: float = 1.0,
         beta: float = 1.0,
         td_lambda: float = 0.0,
+        n_networks: int = 1,
         lr: float = 1e-3,
         weight_decay: float = 1e-4,
         batch_size: int = 64,
@@ -653,6 +664,7 @@ class TDTransformer(BaseEstimator):
         self.alpha = alpha
         self.beta = beta
         self.td_lambda = td_lambda
+        self.n_networks = n_networks
         self.lr = lr
         self.weight_decay = weight_decay
         self.batch_size = batch_size
@@ -684,7 +696,7 @@ class TDTransformer(BaseEstimator):
             raise ValueError(
                 f"validation_fraction must lie in [0, 1); got {self.validation_fraction}"
             )
-        for name in ("batch_size", "max_epochs", "patience", "n_layers", "d_ff"):
+        for name in ("batch_size", "max_epochs", "patience", "n_layers", "d_ff", "n_networks"):
             if int(getattr(self, name)) < 1:
                 raise ValueError(f"{name} must be at least 1; got {getattr(self, name)}")
         if float(self.alpha) < 0.0 or float(self.beta) < 0.0:
@@ -763,7 +775,7 @@ class TDTransformer(BaseEstimator):
             raise ValueError("an end-of-study outcome has the one horizon T")
         unit_weights = np.ones(n) if weights is None else np.asarray(weights, dtype=float)
         seed = _joint_seed(self.random_state)
-        rng = np.random.default_rng(seed)
+        rng = np.random.default_rng(getattr(self, "_split_seed", seed))
         self.centre_, self.scale_ = _token_scale(tokens, unit_weights)
         train_rows, validation_rows = validation_split(
             n, float(self.validation_fraction), rng, weights=unit_weights
@@ -850,7 +862,32 @@ class TDTransformer(BaseEstimator):
         self.n_epochs_ = None if record is None else record.n_epochs
         self.best_epoch_ = None if record is None else record.best_epoch
         self._optimizer_state = None if kept is None else kept[0]
+        self.members_ = self._fit_members(seed, tokens, masks, regimens, horizons, weights)
         return self
+
+    def _fit_members(
+        self,
+        seed: int,
+        tokens: PanelTokens,
+        masks: np.ndarray,
+        regimens: np.ndarray,
+        horizons: Sequence[int],
+        weights: np.ndarray | None,
+    ) -> tuple[TDTransformer, ...]:
+        """Members ``1 .. n_networks - 1``: the same settings, seeds spawned from ``seed``, and
+        member ``0``'s validation split."""
+        count = int(self.n_networks)
+        if count == 1:
+            return ()
+        spawned = np.random.SeedSequence(seed).spawn(count)
+        members = []
+        for child in spawned[1:]:
+            member = clone(self).set_params(
+                n_networks=1, random_state=int(child.generate_state(1)[0]) % (2**31 - 1)
+            )
+            member._split_seed = seed
+            members.append(member.fit_panel(tokens, masks, regimens, horizons, weights))
+        return tuple(members)
 
     def _fit_tensors(
         self, torch: Any, tokens: PanelTokens, masks: np.ndarray, arms: np.ndarray
@@ -1126,7 +1163,18 @@ class TDTransformer(BaseEstimator):
             empty = np.zeros((0, self.spec_.n_tokens))
             shape = (0, self.spec_.n_tokens, self.spec_.n_regimens, self.spec_.n_horizons)
             return JointHeads(np.zeros(shape), empty, empty.copy())
-        return JointHeads(joined("q"), joined("treatment"), joined("censoring"), joined("hidden"))
+        heads = JointHeads(joined("q"), joined("treatment"), joined("censoring"), joined("hidden"))
+        members = getattr(self, "members_", ())
+        if not members:
+            return heads
+        # The ensemble's heads are the members' mean logits; a member's hidden state is its
+        # own representation, so the ensemble reports none.
+        everyone = [heads, *(m.predict_heads(tokens, regimen_pass=regimen_pass) for m in members)]
+        return JointHeads(
+            np.mean([h.q for h in everyone], axis=0),
+            np.mean([h.treatment for h in everyone], axis=0),
+            np.mean([h.censoring for h in everyone], axis=0),
+        )
 
     def predict_panel(
         self, tokens: PanelTokens, regimens: np.ndarray, horizons: Sequence[int]

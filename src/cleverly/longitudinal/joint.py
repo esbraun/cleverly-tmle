@@ -99,6 +99,9 @@ class NetworkDiagnostics:
         Weighted training loss after each epoch.
     validation_loss : tuple of float
         Weighted validation loss after each epoch; empty when nothing was held.
+    member : int, default=0
+        The network's index within the fold's ensemble (``TDTransformer(n_networks=...)``);
+        ``0`` for a single network.
     """
 
     fold: int
@@ -106,6 +109,7 @@ class NetworkDiagnostics:
     best_epoch: int
     train_loss: tuple[float, ...]
     validation_loss: tuple[float, ...]
+    member: int = 0
 
 
 @dataclass(frozen=True)
@@ -120,7 +124,8 @@ class JointFit:
         The treatment and censoring heads, as out-of-fold factors.  The copy a result keeps
         holds ``None``: the fitted mechanism already carries the factors it read.
     networks : tuple of NetworkDiagnostics
-        One per fold whose training returned a record, in fold order.
+        One per fold and ensemble member whose training returned a record, in fold order and
+        then member order.
 
     Notes
     -----
@@ -489,9 +494,11 @@ def joint_fold_fits(
             best_epoch=record.best_epoch,
             train_loss=record.train_loss,
             validation_loss=record.validation_loss,
+            member=member,
         )
         for fold, (_, _, network, _) in enumerate(fitted, start=1)
-        if (record := network.training_record) is not None
+        for member, each in enumerate((network, *getattr(network, "members_", ())))
+        if (record := each.training_record) is not None
     )
     return JointFit(stitched, supplied, networks)
 
