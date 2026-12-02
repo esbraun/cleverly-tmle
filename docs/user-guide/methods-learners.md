@@ -601,11 +601,14 @@ moderate sizes.
 The check runs on a fit of a yes-or-no treatment with a numeric or yes-or-no outcome, for the
 average effect, the effect on the treated or untreated, an arm's mean, the risk ratio or the odds
 ratio. Other fits refuse it with the reason
-([refutation runs](../technical-reference/scope-and-refusals.md#refutation-runs)).
+([refutation runs](../technical-reference/scope-and-refusals.md#refutation-runs)). It can give a
+confident fail only for the average effect of a standard TMLE fit with cross-fitting, at the sizes
+the pilot simulation measured: 1,000 rows or more for a numeric outcome, 4,000 or more for a
+yes-or-no one. Elsewhere it prints its readings and says no calibration covers the fit.
 `refute(tests=("reassignment",))` runs the same test directly, and `ReassignmentLaw` changes the
-treatment models it chooses from. A pilot simulation found that its fails separated a pipeline
-with a wrong outcome model from working ones; the study that measures how often it fails a
-working pipeline has not run yet
+treatment models it chooses from. A pilot simulation, whose results are in `tests/canonical/reassignment_pilot`, found that its
+fails separated a pipeline with a wrong outcome model from working ones; the larger study that
+measures how often it fails a working pipeline has not run yet
 ([refutation operations](../technical-reference/validation-methods.md#refutation-operations), "The reassignment plasmode").
 
 ## One network for every time point

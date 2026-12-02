@@ -3476,7 +3476,7 @@ reading, and one note per test with its purpose, its conditions and its rung in 
 | `dummy_outcome` | draws an outcome independent of `W` and `A` and refits | bias, standard-error ratio, and coverage against equivalence bands | outcome replacement and the full estimator pipeline |
 | `simulated_outcome` | draws `Y` from a declared mean `m(a, W)` and refits | the same three readings, against the exact truth of the target | adjustment and treatment terms in the full pipeline |
 | `plasmode` | resamples units, draws `A` from a frozen treatment model, draws `Y` from `m(a, W)`, and refits | bias, standard-error ratio, and coverage against the same bands | operating characteristics on a law fitted to resemble the data |
-| `reassignment` | keeps the rows, covariates and outcomes, draws `A` from a cross-fitted propensity model of the real treatment, imputes the other arm's outcome by a reference effect, and refits | bias, standard-error ratio, and coverage against the exact finite-sample truth, with intervals widened by the withheld variance `U_n`; a confident fail or nothing, never a pass | operating characteristics on a law that keeps the real outcomes (below) |
+| `reassignment` | keeps the rows, covariates and outcomes, draws `A` from a cross-fitted propensity model of the real treatment, imputes the other arm's outcome by a reference effect, and refits | bias, standard-error ratio, and coverage against the exact finite-sample truth, with intervals widened by the first-order withheld variance `U_n`; a confident fail or nothing, never a pass | operating characteristics on a law that keeps the real outcomes (below) |
 | `bootstrap_measurement_error` | bootstraps, perturbs declared adjustment variables, and refits; each copy of a unit keeps the unit's original fold | how far the estimate moves from the original; no verdict | stability under the declared measurement error |
 | `bootstrap_stability` | bootstraps units that keep their original folds and seeds, and refits | the spread, and the shift of the mean against the original fit; no verdict | how far the estimate moves under resampling |
 | `future_treatment` | fits a point-treatment TMLE of a declared control `C` on the longitudinal treatment at node `t + 1`, adjusted for the history | the control fit's own Wald test of the exact null, as for the negative-control outcome | the design: no unmeasured confounding of the later treatment, under the control conditions the negative-controls subsection below states |
@@ -3721,16 +3721,31 @@ n^2`, where `t_i` is the centred effect term, and the coverage jitter `J_n = max
 Cov_n(t, b) / n)`. The bias interval is `bias_hat +/- 1.96 sqrt(s^2 / R + U_n)` in units of the
 draws' SD `s`; the standard-error ratio divides by `sqrt(s^2 + U_n)`; coverage counts draw `r` as
 covered when `|psi_r - T - sqrt(J_n) Z_r| <= 1.96 se_r` (`band_readings(withheld_variance=,
-jitter_variance=)`). `tests/unit/test_reassignment.py` checks the truths and the identity `E[sum
-D*^2] / n^2 = V_c + U_n` by enumeration, each with a sign or mutation witness. `U_n` is
-conservative, so the bias interval errs wide.
+jitter_variance=)`). `U_n` is a first-order, conservative plug-in at the averaged nuisances, not
+an exact variance, so the bias interval errs wide. For the levels and the ATE,
+`tests/unit/test_reassignment.py` checks `E[sum D*^2] / n^2 = V_c + U_n` exactly by enumeration. For
+the ATT and ATC the estimating equation at `psi_n + b_bar` centres each row at `t_i + b_i - e_i
+b_bar / e_bar`, so `U_n` differs from it by a term in `b_bar`, which the same file pins to its closed
+form and to order `b_bar^2` under a constant effect. The ratios are delta-method combinations of the
+levels. Each check carries a sign or mutation witness, and an end-to-end test recomputes `U_n` from
+every refit's own nuisance fits with `b` far from zero.
 
-The verdict is fail-only (`RefutationTest.fail_only`). A reading carries a verdict
-(`BandReading.carries_verdict`) on a gaussian or binomial outcome when the refits all succeed, the
-bands are `EquivalenceBands()`'s, `R >= 400` (the draws the pilot used), and, for the standard-error
-ratio and coverage, the fit reports an interval. `passed` is `False` when such a reading lies wholly
-outside its band and `None` otherwise; it is never `True`, so `bool()` of a report holding this test
-raises unless some test failed. The `result` column says `no confident fail`. Where the selected
+The verdict is fail-only (`RefutationTest.fail_only`), and only a fit inside the pilot's scope gets
+one. A reading carries a verdict (`BandReading.carries_verdict`) when a `reassignment` row of the
+verdict registry covers the fit, every refit succeeded, the bands are `EquivalenceBands()`'s, `R >=
+400`, and, for the standard-error ratio and coverage, the fit reports an interval. The six rows
+(`bias_band`, `se_ratio_band` and `coverage_band`, for gaussian and binomial outcomes) are not exact.
+Each cites the pilot arms committed in `tests/canonical/reassignment_pilot`, and
+`tests/unit/test_reassignment_pilot.py` recomputes every gate from those rows and checks that each
+row's scope lies inside the arms it cites. They cover method `TMLE`, the ATE, a binary treatment,
+cross-fitting in 5 folds, influence-curve inference, unweighted pooled targeting and `R = 400`: a
+gaussian outcome at `n >= 1000` with at most 0.006 covariates per row, and a binomial outcome at `n
+>= 4000` with at most 0.0015 covariates per row and at least 554 events and non-events in each arm.
+Any other fit, DRTMLE, C-TMLE, the ATT, ATC, levels, risk ratio and odds ratio among them, gets
+readings only, each noted "no calibration covers this fit", because no pilot cell measured a
+false-fail rate there. `passed` is `False` when a carrying reading lies wholly outside its band and
+`None` otherwise; it is never `True`, so `bool()` of a report holding this test raises unless some
+test failed. The `result` column says `no confident fail`, or `no verdict` where none carries. Where the selected
 propensity ties the fit's own learner within one paired standard error of log loss, the bias reading
 cannot see the outcome model; the report says so (`yours_tied`) and points to the outcome-only line,
 the bias of the plug-in from the refits' outcome models alone. The test also prints the propensity
@@ -3745,10 +3760,11 @@ outcomes share one noise term (Advani, Kitagawa and Słoczyński, 2019, sec. 3.2
 outcome error shows in the bias only through structure in `e` that its propensity model misses (sec.
 3.2.2). The test runs on a point-treatment TMLE fit of a binary treatment with a continuous or
 binary outcome, unweighted, with no missing outcome or treatment, no clusters and no intermediate;
-[Refutation runs](scope-and-refusals.md#refutation-runs) lists the refusals. A pilot run before the
-study decided that bias, coverage and the standard-error ratio carry verdicts for both outcome
-types. The repeated-sampling study that measures their false-fail and detection rates is declared in
-`tests/studies/learner_assessment_reassignment.py` and has not run ([roadmap](../roadmap.md)).
+[Refutation runs](scope-and-refusals.md#refutation-runs) lists the refusals. The pilot read 30
+samples in each witness and P-mis arm and 60 in each gated P-qg arm, and no valid-pipeline arm gave
+a bias, coverage or standard-error-ratio fail. The repeated-sampling study that measures the false-fail and detection rates at larger counts,
+and may widen the scope, is declared in `tests/studies/learner_assessment_reassignment.py` and has
+not run ([roadmap](../roadmap.md)).
 
 #### Refuting a sample of the units
 
