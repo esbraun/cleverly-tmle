@@ -713,21 +713,21 @@ or `not_applicable` for one request at run time, such as a refused parameter. "n
 the family has no row: its facade has no such call, so the call raises rather than reporting a
 status.
 
-| operation | `point` | `longitudinal` | `structural` | `augmented_trial` | `continuous_survival` | `continuous_longitudinal` | `effect_modification` | `dose_response` | `mediation` |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| methods | `tmle`, `collaborative_tmle`, `drtmle`, `adaptive_iptw`, `riesz_tmle` | `tmle`, `sdr`, `ipsi`, `gcomp`, `ipw`, `parametric_gformula`, `riesz_tmle` | `snmm` | `atmle` | `tmle` | `tmle` | `tmle`, `drtmle`, `collaborative_tmle`, `ep` | `tmle` | `tmle` |
-| `support` | runs | runs | unavailable | runs | runs | runs | runs | runs | runs |
-| `nuisance_models` | runs | runs | unavailable | runs | runs | runs | runs | runs | runs |
-| `score_equations` | runs | runs | not applicable | runs | runs | runs | runs | runs | runs |
-| `corrections` | runs for `drtmle` | not applicable | not applicable | runs | not applicable | not applicable | not applicable | not applicable | not applicable |
-| `truncation_curve` | runs | runs with `bounds=` | not applicable | unavailable | runs | unavailable | unavailable | not applicable | unavailable |
-| `refute` | runs | runs | runs | unavailable | runs | unavailable | unavailable | unavailable | unavailable |
-| `calibration` | not declared | not declared | not declared | not declared | not declared | not declared | runs | not declared | not declared |
-| `risk_comparison` | not declared | not declared | not declared | not declared | not declared | not declared | runs | not declared | not declared |
-| `stability` | not declared | not declared | not declared | not declared | not declared | not declared | runs | not declared | not declared |
-| `modifier_stability` | not declared | not declared | not declared | not declared | not declared | not declared | runs | not declared | not declared |
-| `targeting_curve` | not declared | not declared | not declared | not declared | not declared | not declared | runs | not declared | not declared |
-| `learners` | runs with `checks=` | unavailable | unavailable | unavailable | unavailable | unavailable | unavailable | unavailable | unavailable |
+| operation | `point` | `longitudinal` | `structural` | `blip` | `augmented_trial` | `continuous_survival` | `continuous_longitudinal` | `effect_modification` | `dose_response` | `mediation` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| methods | `tmle`, `collaborative_tmle`, `drtmle`, `adaptive_iptw`, `riesz_tmle` | `tmle`, `sdr`, `ipsi`, `gcomp`, `ipw`, `parametric_gformula`, `riesz_tmle` | `snmm` | `tmle` | `atmle` | `tmle` | `tmle` | `tmle`, `drtmle`, `collaborative_tmle`, `ep` | `tmle` | `tmle` |
+| `support` | runs | runs | unavailable | runs | runs | runs | runs | runs | runs | runs |
+| `nuisance_models` | runs | runs | unavailable | runs | runs | runs | runs | runs | runs | runs |
+| `score_equations` | runs | runs | not applicable | runs | runs | runs | runs | runs | runs | runs |
+| `corrections` | runs for `drtmle` | not applicable | not applicable | not applicable | runs | not applicable | not applicable | not applicable | not applicable | not applicable |
+| `truncation_curve` | runs | runs with `bounds=` | not applicable | runs with `bounds=` | unavailable | runs | unavailable | unavailable | not applicable | unavailable |
+| `refute` | runs | runs | runs | unavailable | unavailable | runs | unavailable | unavailable | unavailable | unavailable |
+| `calibration` | not declared | not declared | not declared | not declared | not declared | not declared | not declared | runs | not declared | not declared |
+| `risk_comparison` | not declared | not declared | not declared | not declared | not declared | not declared | not declared | runs | not declared | not declared |
+| `stability` | not declared | not declared | not declared | not declared | not declared | not declared | not declared | runs | not declared | not declared |
+| `modifier_stability` | not declared | not declared | not declared | not declared | not declared | not declared | not declared | runs | not declared | not declared |
+| `targeting_curve` | not declared | not declared | not declared | not declared | not declared | not declared | not declared | runs | not declared | not declared |
+| `learners` | runs with `checks=` | unavailable | unavailable | unavailable | unavailable | unavailable | unavailable | unavailable | unavailable | unavailable |
 
 The methods row lists the `method=` values of each family; in the `longitudinal` column `tmle` is
 `LTMLE`. A `riesz_tmle` fit declares its family's operations, and its own rules then refuse some
@@ -745,7 +745,8 @@ declares no rows of its own ([below](#the-status-contract)), so neither is in th
 families' pages state their operations: `point` on
 [point-treatment TMLE](point-treatment-tmle.md), `longitudinal` on
 [longitudinal TMLE](longitudinal-tmle.md), `structural` under
-[assessment and refutation](structural-dynamic-effects.md#assessment-and-refutation),
+[assessment and refutation](structural-dynamic-effects.md#assessment-and-refutation), `blip` under
+[assessment](blip-projections.md#assessment),
 `augmented_trial` on [adaptive TMLE](adaptive-tmle.md), `continuous_survival` under
 [assessment](continuous-time-survival.md#assessment), `effect_modification` under
 [assessing a curve](conditional-effects.md#assessing-a-curve), and `dose_response` under

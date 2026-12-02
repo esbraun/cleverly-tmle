@@ -2708,6 +2708,11 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
 #: not test that premise.  ``survival-node-bounds``: the binding witness shows that the bounds
 #: bind on the draws of the calibration cells, so the calibration cells measure a bounded fit.
 SAME_DRAW_FAMILIES = {
+    # ``blip-projection`` (X99, plan 5.3): each D-* scene's fit is read once per coefficient,
+    # as a robustness row where the both-wrong limit misses the truth by at least 0.3 SD and as
+    # a bias row where it does not. The two families read different coefficients of one fit,
+    # and no claim reads two verdicts jointly.
+    "blip-projection": (frozenset({"bias", "double_robustness"}),),
     # ``hazard-multinode`` (design review a, F9): the power cell reads the rejection of zero on
     # the ``base`` calibration fits, and the necessity pair compares the targeted contrast with
     # the plug-in of the initial hazards of the ``base`` ``mechanism_correct`` robustness fits,
@@ -2848,6 +2853,9 @@ SAME_DRAW_FAMILIES = {
 #: refused, so no cell establishes that any of them is valid.
 DIAGNOSTIC_PROPERTIES = frozenset(
     {
+        # ``blip-projection`` (X99): StructuralNestedMean beside the projection, on law S and
+        # on law P0, reported with no verdict.
+        "structural_comparison",
         # X11 (n2) (``learned-rule-ovb-limits``): the one-sided coverage of the exact endpoint,
         # the fold-norm gap on two laws outside the gated cells, and the upper-scale control at
         # the reporting cell S9, each reported with no verdict.
@@ -3021,12 +3029,16 @@ class TestNegativeControls:
                 (scenario, name)
                 for scenario, names in study.scenarios.items()
                 for name in names
-                if (scenario, name) in valid and (scenario, name) in paired
+                if (scenario, name) in valid
+                and (scenario, name) in paired
+                and scenario not in study.reported_scenarios
             ),
             (None, None),
         )
         if estimand is None:
-            pytest.skip("study publishes no subject-valid primary cell for this mutation")
+            # A reported scenario publishes its numbers with no verdict
+            # (``StudyRecord.reported_scenarios``), so no corruption of it has a verdict to move.
+            pytest.skip("study publishes no subject-valid gated primary cell for this mutation")
         return rows.loc[(rows["scenario"] == scenario) & (rows["estimand"] == estimand)].copy()
 
     @staticmethod
@@ -3124,6 +3136,10 @@ class TestNegativeControls:
         positive_cells = set(
             calibration.loc[positive & ~conservative_red].index.get_level_values(1)
         )
+        if not positive_cells and not (calibration["role"] == "positive").any():
+            # ``blip-projection-ladder``: a reporting record whose calibration cells are all
+            # diagnostic. They publish no verdict, so a cut SE has none to move.
+            pytest.skip(f"{study.slug} gates no calibration cell")
         mutated = rows.copy()
         mask = (mutated["property"] == family) & mutated["cell"].isin(positive_cells)
         assert mask.any(), "the study declares no calibration cell to corrupt"

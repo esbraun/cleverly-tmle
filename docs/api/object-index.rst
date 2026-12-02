@@ -140,6 +140,9 @@ categorized API tables.
    cleverly.longitudinal.StructuralNestedMeanResult
    cleverly.longitudinal.StructuralModelCheck
    cleverly.longitudinal.snmm
+   cleverly.longitudinal.BlipProjection
+   cleverly.longitudinal.BlipProjectionResult
+   cleverly.longitudinal.blip_projection
    cleverly.survival.ContinuousSurvivalTMLE
    cleverly.survival.ContinuousSurvivalResult
    cleverly.survival.ContinuousSurvivalRecord

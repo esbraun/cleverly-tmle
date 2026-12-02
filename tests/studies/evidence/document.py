@@ -1103,6 +1103,14 @@ def measured(row: Any) -> str:
         # Reported means: an L2 error or its product, or the share of positive-definite
         # oracle Hessians.  No margin reads either.
         return f"mean {render(float(row.mean_estimate))}"
+    if family == "structural_comparison":
+        # ``blip-projection``: StructuralNestedMean beside the projection, reported with no
+        # verdict.  The rows hold no SE-ratio interval, so the bias interval and the point
+        # SE ratio are what a reader compares.
+        return (
+            f"bias {_interval(row.bias_ci_lower, row.bias_ci_upper)}, "
+            f"SE ratio {render(float(row.se_ratio))}"
+        )
     if family == "diagnostic":
         # The paired EP-minus-TMLE difference at a fixed basis, reported with no verdict.
         return f"mean difference {_interval(row.bias_ci_lower, row.bias_ci_upper)}"

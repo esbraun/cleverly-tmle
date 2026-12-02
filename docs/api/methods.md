@@ -84,7 +84,8 @@ the column roles, as the [longitudinal guide](../user-guide/longitudinal.md) doe
 
 `StructuralNestedMean` has no method object, so you construct it directly or call `snmm()`. Its
 `fit()` and `snmm()` return a `StructuralNestedMeanResult`, whose `check_model()` returns a
-`StructuralModelCheck`.
+`StructuralModelCheck`. `BlipProjection` has no method object either: construct it directly or
+call `blip_projection()`, and both return a `BlipProjectionResult`.
 
 ```{eval-rst}
 .. autosummary::
@@ -102,6 +103,9 @@ the column roles, as the [longitudinal guide](../user-guide/longitudinal.md) doe
    cleverly.longitudinal.StructuralNestedMeanResult
    cleverly.longitudinal.StructuralModelCheck
    cleverly.longitudinal.snmm
+   cleverly.longitudinal.BlipProjection
+   cleverly.longitudinal.BlipProjectionResult
+   cleverly.longitudinal.blip_projection
 ```
 
 ## Continuous-time survival

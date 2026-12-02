@@ -1860,6 +1860,41 @@ sizes only the cluster sum is the delta-method variance of the row mean
   Appendix B, Corollary 1, pages 179-180, gives its efficient influence curve.
   Section 3.6, journal pages 160-161, regresses each targeted later-node prediction at the next
   node. Section 3.7, journal page 162, gives inference for the completed estimator.
+  `BlipProjection` cites Section 2.3, page 153 (the summary measure may be any function of the
+  baseline covariates, and the user weight changes the target unless the model is correct, page
+  154), Section 3.4, page 159 (the sequential regressions condition on all the baseline
+  covariates), and Section 3.5, pages 159-160 (the fluctuation on the units following the
+  regimen). Appendix B, Theorem 1 and Corollary 1, pages 178-180, print the weight one node late
+  ($I(\bar A(k))$ and $g_{0:k}$); Section 3.5 indexes it correctly, and the package follows
+  Section 3.5.
+- van der Laan, Petersen & Joffe (2005), *History-adjusted marginal structural models and
+  statically-optimal dynamic treatment regimens*, *The International Journal of Biostatistics*
+  1(1), Article 4, DOI [10.2202/1557-4679.1003](https://doi.org/10.2202/1557-4679.1003). Read in
+  the published PDF. Equation (6), page 11, defines the history-adjusted parameter, which
+  conditions only on the past before the node. Pages 9-10 give the identification assumptions.
+  Appendix 1, Theorem 1, page 20, equation (9), is the g-computation formula at each node with the
+  history as the baseline: `BlipProjection` uses this reduction to fit each node on its own
+  sub-panel. Page 15 allows separate coefficients at each node. The paper gives no TMLE and no
+  efficient influence curve.
+- Vansteelandt & Joffe (2014), *Structural nested models and g-estimation: the partially
+  realized promise*, *Statistical Science* 29(4):707-731, DOI
+  [10.1214/14-STS493](https://doi.org/10.1214/14-STS493). Read in the IMS reprint (arXiv
+  1503.01589v1), which keeps the published pagination. Section 5.1, page 713, defines the blip
+  with later treatment at its reference. Equation (32), page 718, is sequential ignorability, under
+  which the blip is the same whether or not the node's own treatment is conditioned on. Section 9,
+  page 723, notes that structural nested model parameters are undefined off the model, which is
+  the gap a projection of the blip fills.
+- Zheng, Luo & van der Laan (2018), *Marginal structural models with counterfactual effect
+  modifiers*, *The International Journal of Biostatistics* 14(1), 20180039, DOI
+  [10.1515/ijb-2018-0039](https://doi.org/10.1515/ijb-2018-0039). Read in the publisher's
+  automatically generated proof PDF, Sections 1-4, whose page numbers are its own. It treats counterfactual modifiers only. Lemma 1,
+  equation (12), page 9, and Lemma 2, equation (15), pages 10-11, give the full and the projected
+  TMLE. `BlipProjection` cites it as a design reference for the choice not to project on an
+  inverse-weighted route; no result of it is used.
+- Robins, Hernán & Rotnitzky (2007), *American Journal of Epidemiology* 166(9):994-1002. Not
+  obtained. Its subject, the
+  compatibility of models across nodes, bears only on one coefficient vector shared by all nodes,
+  which `BlipProjection` does not offer. Nothing is cited from it.
 - Lendle, Schwab, Petersen & van der Laan (2017), *ltmle: An R Package Implementing
   Targeted Minimum Loss-Based Estimation for Longitudinal Data*, DOI
   [10.18637/jss.v081.i01](https://doi.org/10.18637/jss.v081.i01). Section 2.4, page 6,

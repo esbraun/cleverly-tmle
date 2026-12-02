@@ -201,6 +201,8 @@ CURRENT: dict[str, str] = {
     "learner-assessment-point": "run under the shipped intervals (X130 Part A declared run at "
     "27b00fcb)",
     "mtp-tuning-extensions": "run under the shipped intervals (X75 S1 declared run at 7f21017)",
+    "blip-projection": "run under the shipped intervals (X99 declared run at 08459dcf)",
+    "blip-projection-ladder": "run under the shipped intervals (X99 declared run at 08459dcf)",
     "mediation-static": "run under the shipped intervals (X5 PR 1 declared run)",
     "learned-rule-ovb-limits": "run under the shipped intervals (X11 (n2) declared run at "
     "80da1a41)",

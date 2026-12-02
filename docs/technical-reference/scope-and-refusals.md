@@ -185,7 +185,7 @@ roadmap item when one tracks the gap. A row marked `invalid_declaration` or
 | a declared design stratum with fewer than two positive-weight PSU groups under cross-fitting | `invalid_declaration` | PSU-balanced folds need two groups in every stratum; merge the stratum with a neighbour, as the agency's variance strata do |
 | the `bootstrap_stability` and `bootstrap_measurement_error` refutations, or `CausalData.subset` with repeated rows, on a replicate design | `invalid_declaration` | a duplicated row carries its replicate weights twice |
 | the omitted-variable and marginal-bound limits, the truncation curve, the missingness tilt and `tipping_gamma` of a `replicate_variance="refit"` fit | `inference_gap`, F28 | each would need one refit per replicate column at every point. The points stay available; refit with `replicate_variance="linearized"` for the limits |
-| `diagnostics.learners()` and a tuple `subset_fraction` on a fit that is not a TMLE fit, on a continuous dose (alone or as a component of a vector treatment), or on a longitudinal, augmented-trial, effect-modification, continuous-time, dose-response or mediation fit | `api_redirection` for a non-TMLE fit. `implementation_gap` for the families | [checks of one fit's learners](nuisance-learners.md#checks-of-one-fits-learners). The learner tools read the nuisance fits a targeted estimator's remainder depends on, so a non-TMLE fit is redirected to its TMLE counterpart. A dose's mechanism is a density or a ratio, whose checks are Part B. The families are later parts of [X130](../roadmap.md#x130-learner-assessment-tools). `learner_tools_refusal` in `src/cleverly/validation/_learner_refusals.py` holds the texts, and `tests/unit/test_learner_assessment.py` pins them |
+| `diagnostics.learners()` and a tuple `subset_fraction` on a fit that is not a TMLE fit, on a continuous dose (alone or as a component of a vector treatment), or on a longitudinal, augmented-trial, effect-modification, continuous-time, dose-response, mediation or blip projection fit | `api_redirection` for a non-TMLE fit. `implementation_gap` for the families | [checks of one fit's learners](nuisance-learners.md#checks-of-one-fits-learners). The learner tools read the nuisance fits a targeted estimator's remainder depends on, so a non-TMLE fit is redirected to its TMLE counterpart. A dose's mechanism is a density or a ratio, whose checks are Part B. The families are later parts of [X130](../roadmap.md#x130-learner-assessment-tools). `learner_tools_refusal` in `src/cleverly/validation/_learner_refusals.py` holds the texts, and `tests/unit/test_learner_assessment.py` pins them |
 | omitted-variable sensitivity on a `DRTMLE` or `CTMLE` fit, except a `CTMLE` fit with `strategy="derivative"` | `implementation_gap` | [validation and sensitivity methods](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours). Neither estimator assumes a consistent treatment mechanism, and no derivation gives $\nu^2$ or the bound's standard error without that assumption. A `"derivative"` fit assumes a consistent mechanism as `TMLE` does, so the bound admits it. `assume_consistent_mechanism=True` gives a point bound under that assumption, with no limits. A per-arm outcome-adaptive fit needs a declared `mechanism_learner=` for it, because the fit's own treatment learner reads one outcome prediction |
 | omitted-variable sensitivity on an `rr_tilt` axis, an MSM with a continuous dose or a non-identity link, a shift on a continuous dose, or a randomized, fold-tuned, fitted (`FittedPolicy`), or joint policy set | `implementation_gap` | [validation and sensitivity methods](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours). The bound covers the `regime` and `msm` axes and the `policy` axis on declared dose atoms. These configurations need a representer that the package does not build |
 | omitted-variable sensitivity on an `ipsi` parameter axis | `invalid_declaration` | [validation and sensitivity methods](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours). An incremental intervention tilts the mechanism, so the mechanism is part of the estimand rather than a nuisance |
@@ -984,6 +984,30 @@ refusal raise before any learner.
 | `arms` keys that are not the panel's causes, a level the treatment does not take, or `first=` not one of the causes | `DataError` | the unknown names or levels |
 | no static arm in `regimens=` | `DataError` | the static arm is the reference of the separable contrasts |
 | a node where every unit at risk at the `Y`-component level had `D` | `invalid_declaration` | the hazard of `Y` among the `D`-free is not identified there, positivity (7); raised after the initial fit |
+
+### Blip projections
+
+[Blip projections](blip-projections.md) states the estimand. `BlipProjection` raises
+`CapabilityError` with the reason shown. `tests/unit/test_blip_projection_refusals.py` pins
+these refusals and shows that every one fires before any learner but two: the pinned cell and
+the singular pre-node estimate of $M_t$, which are found after the node's fits start.
+
+| request | reason | why |
+| --- | --- | --- |
+| `link="logit"` or `"log"` | `different_estimand` | the arm-mean contrast of a nonlinear link is a contrast of two projections, each on its own scale |
+| `msm=` or `regimens=` | `api_redirection` | the estimator builds its own two-cell model at each node |
+| a continuous or mixed node at or after the first declared node | `different_estimand` | a static dose on a continuous treatment is not pathwise differentiable (Díaz et al. 2023, Section 4) |
+| a treatment held over the nodes | `api_redirection` | a held design has one decision; fit `LTMLE` with an MSM over the two arms |
+| a feature that reads the node's treatment or later, or a later covariate | `invalid_declaration` | the parser's texts, shared with `StructuralNestedMean` |
+| a feature that reads a mixed node before the declared one | `invalid_declaration` | a vector node with a continuous component has no single coding; a mixed node no feature reads is history |
+| a malformed `nodes=` or `reference=` entry, a reference level the node does not hold, or a `reference=` key for a node before the first declared node | `invalid_declaration` | a node before the first declared one is history, held as observed, and has no reference |
+| two levels of a node whose printed names coincide | `invalid_declaration` | each cell is named by its level's printed name |
+| `weights=` without `weights_kind="known"`, `weights_kind=` without `weights=`, or a negative or non-finite weight | `invalid_declaration` | the projection weight must be a known function of the history |
+| $M_t$ singular on the rows at $t$, or its pre-node estimate singular under censoring before $t$ | `invalid_declaration` | the shipped rank check, naming the node; the pre-node estimate is checked after its stage runs |
+| `horizons=` on an end-of-study outcome | `invalid_declaration` | the outcome's only horizon is the end of the study; pass event columns or a `Repeated` outcome |
+| a horizon before a declared node | `invalid_declaration` | the outcome at that horizon is measured before the treatment the blip would set |
+| a `horizons=` entry that is not a time point of the panel, an empty list, or a repeated entry | `invalid_declaration` | each horizon names one time point of the outcome |
+| a cell whose followers all hold one outcome value | `invalid_declaration` | the shipped pooled-fluctuation refusal, raised inside the node's pass and naming the node |
 
 ### Data-tuned caps
 

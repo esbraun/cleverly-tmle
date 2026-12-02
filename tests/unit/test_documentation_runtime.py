@@ -300,6 +300,7 @@ PRELUDES: dict[str, str] = {
     "docs/getting-started/installation.md": "",
     "docs/getting-started/quickstart.md": "",
     "docs/technical-reference/adaptive-iptw.md": "",
+    "docs/technical-reference/blip-projections.md": "",
     "docs/technical-reference/dose-response.md": "",
     "docs/technical-reference/dr-tmle/supported-estimands.md": "",
     "docs/technical-reference/longitudinal-tmle.md": "",

@@ -257,6 +257,79 @@ each refusal and its alternative. The
 [three offers after discharge tutorial](../examples/model-based-over-time.ipynb) fits blip models
 to ask how much each single offer adds.
 
+## Summarize the effect of a node by its history
+
+`BlipProjection` answers the question `StructuralNestedMean` answers without assuming its model.
+At each declared node $t$ it takes the effect of setting the node's treatment to a level instead
+of its reference, with earlier treatments as observed and later treatments at their reference.
+That effect can depend on the whole history. The estimator reports the best weighted linear
+summary of it in the features you declare, a weighted least-squares fit of the effect on the
+features.
+
+The intervals do not assume that the effect is linear in the features. They target
+that summary asymptotically, under the identification, positivity and rate conditions of
+[the influence curve](../technical-reference/blip-projections.md#the-influence-curve). A
+[validation study](../technical-reference/method-evidence/blip-projection.md) measured that
+coverage on simulated data with known answers: for a nominal 95% interval, the cross-fitted
+intervals for single coefficients covered between 0.94 and 0.96 of the time in each setting the
+study checks for coverage.
+
+```python
+from cleverly.datasets import make_longitudinal
+from cleverly.learners import GLM
+from cleverly.longitudinal import BlipProjection
+
+frame, _ = make_longitudinal(n=300, seed=3, censoring=False)
+result = BlipProjection(
+    features={1: ["W1"], 2: ["L2", "A1"]},
+    outcome_learner=GLM(family="binomial"),
+    treatment_learner=GLM(family="binomial"),
+    n_folds=2,
+    random_state=0,
+).fit(
+    frame,
+    outcome="Y",
+    treatment=["A1", "A2"],
+    baseline=["W1", "W2"],
+    time_varying=[[], ["L2"]],
+)
+print(result.summary())
+print(result.blip(2))
+```
+
+`features` reads as `blip_features` does: a feature may read the baseline columns, the covariates
+through its node and the earlier treatments, and the intercept is always one. `weights=` takes a
+known function `weights(node, frame)` of the history at the node, declared with
+`weights_kind="known"`; without it every unit weighs the same. The coefficients of every node
+share one covariance, so `result.contrast` and the simultaneous bands read them together.
+`result.node_fit(t)` is the working-model fit of node $t$, on which the overlap, weight and
+learner views draw.
+
+| | `StructuralNestedMean` | `BlipProjection` |
+| --- | --- | --- |
+| what a coefficient is | a parameter of the linear blip model | the weighted least-squares summary of the blip |
+| when the blip is linear in the features | the blip | the blip, for every weight |
+| when it is not | at the last node, the projection with weight $g(1 - g)$; at an earlier node, that kind of projection plus the error the later nodes' misspecified models carry back; neither weight is one you choose | the summary, which depends on the weight and on the treatment before the node |
+| plan means and contrasts | read from the blips | not reported; fit `LTMLE` |
+
+It fits end-of-study, survival, competing-risk and repeated outcomes, with censoring at any node.
+On an outcome measured at each time, a node reports one set of coefficients per time point at or
+after it, chosen with `horizons=`; on a survival or competing-risk outcome the summary covers
+the units still event-free at the node. `eliminate=` prevents a competing cause, as `LTMLE`
+reads it. Censoring before a declared node is handled by a second targeting stage over the earlier nodes:
+`censoring_learner` fits the chance of staying in the study there, and `pseudo_learner` the
+regressions of the projection's terms.
+
+A cross-fitted fit of a yes/no outcome at the end of study, with censoring after or before the
+node, or of a survival outcome, reads `supported` when it matches a setting the validation study
+checked. With three nodes and drop-out before the node, or with a survival outcome, the study
+needed 16,000 rows for the intervals to reach their nominal coverage.
+An in-sample fit, a competing-risk or repeated outcome, `eliminate=`, clusters and observation
+weights read `experimental`. [Status](../technical-reference/blip-projections.md#status) lists the
+settings.
+[Blip projections](../technical-reference/blip-projections.md) gives the estimand, the curve and
+each refusal.
+
 ## Simulate the parametric g-formula
 
 `ParametricGFormula` estimates the same regimen levels and contrasts as `LTMLE`. It fits a model for

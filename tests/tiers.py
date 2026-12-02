@@ -56,6 +56,8 @@ ONCE: frozenset[str] = frozenset(
         "band_shortfall_reading",
         "band_t_reference_design",
         "baseline_bootstrap_docstrings",
+        "blip_projection_design",
+        "blip_projection_run",
         "boundary_node_study_design",
         "canonical_line_endings",
         "canonical_regenerate",

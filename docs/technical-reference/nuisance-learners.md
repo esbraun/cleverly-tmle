@@ -79,6 +79,7 @@ as given. A categorical treatment's route is unchanged.
 | the pseudo-outcome regression of the earlier nodes | the outcome learner | `_SequentialEstimator._pseudo_learner` |
 | the `DRTMLE` reduced regressions | the outcome learner for the reduced outcome and the mechanism residual, the treatment learner for the reduced treatment | `src/cleverly/estimators/drtmle.py` |
 | the `SDR` and `IPSI` pseudo-outcome regression, with the outcome slot empty too | the default ensemble with no clip, because a transformed pseudo-outcome leaves $[0, 1]$ | `SDR._pseudo_learner`, `IPSI._pseudo_learner` |
+| the pre-node stage of `BlipProjection`: the retention before a declared node, and the regressions of the projection's terms | `censoring_learner` fits the full panel's retention, falling back to the treatment learner; `pseudo_learner` fits each term scaled into $[0, 1]$ by its fold's own range, falling back to the outcome learner, and to the default ensemble when both are empty. The package does not clip a stage-B prediction; the targeting clips it before the logit | `_prefix_stage` and `fit` in `src/cleverly/longitudinal/blip.py`; `src/cleverly/longitudinal/_prefix.py` |
 | a regression of `StructuralNestedMean` | the outcome learner, and when that slot is empty too, the default ensemble with no clip; its classifications keep the clip | `src/cleverly/longitudinal/structural.py` |
 | every learner of `SequentialGComputation`, `SequentialIPW` and `ParametricGFormula` | a main-terms `GLM`, as R `ltmle`'s `SL.library="glm"` | `_Baseline` in `src/cleverly/longitudinal/estimator.py`; `src/cleverly/longitudinal/gformula.py` |
 
@@ -346,8 +347,8 @@ certified or failed learners, and a support label never reads the learner beyond
 below. `result.diagnostics.learners()` (`src/cleverly/validation/_learner_assessment.py`) is the
 tool for that validation on a point-treatment `TMLE`, `CTMLE` or `DRTMLE` fit of an arm-coded treatment; a continuous dose waits for Part B of X130. A fit of another method is refused with its TMLE
 counterpart named, and the families that X130's later parts cover (longitudinal, augmented
-trials, effect modification, continuous-time survival and longitudinal, dose response and
-mediation) are refused as an implementation gap. Each check reads the learners through
+trials, effect modification, continuous-time survival and longitudinal, dose response,
+mediation and blip projections) are refused as an implementation gap. Each check reads the learners through
 their effect on the estimate, in units of the fit's standard error, and states what it cannot
 show. None returns a verdict that a learner is adequate.
 

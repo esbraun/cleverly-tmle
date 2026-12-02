@@ -80,7 +80,9 @@ __all__ = [
     "adaptive_nuisance",
     "adaptive_nuisance_shortfall",
     "band_shape",
+    "blip_key",
     "classify",
+    "classify_blip_fit",
     "classify_key",
     "classify_longitudinal_fit",
     "classify_point_fit",
@@ -2220,6 +2222,85 @@ def structural_key(
     return key, learners
 
 
+def blip_key(
+    estimator: Any,
+    data: Any,
+    *,
+    cross_fitted: bool,
+    nodes: tuple[int, ...],
+    covariate_features: bool,
+    pre_node_censoring: bool,
+) -> tuple[SupportKey, dict[str, type | None]]:
+    """The key and the learner classes of a blip projection fit.
+
+    The key reads the axes of a longitudinal key. The engine is ``("blip_tmle",)``, and the
+    family holds the outcome kind and the flag ``blip_projection``. The options hold the
+    declared nodes, whether a feature reads a time-varying covariate, and whether a unit is
+    censored before a declared node: that selects the pre-node targeting stage, a different
+    estimator of the projection's moments, which ``missing`` does not say.
+
+    Parameters
+    ----------
+    estimator : BlipProjection
+        The estimator. It is read and never modified.
+    data : LongitudinalData
+        The prepared panel.
+    cross_fitted : bool
+        Whether the outer split holds more than one fold.
+    nodes : tuple of int
+        The declared nodes, counted from one.
+    covariate_features : bool
+        Whether a feature reads a time-varying covariate.
+    pre_node_censoring : bool
+        Whether a unit is censored before a declared node.
+
+    Returns
+    -------
+    tuple of SupportKey and dict
+        The key, and the learner class per nuisance role (``None`` for a default learner).
+    """
+    from .longitudinal.estimator import _known_nodes, outcome_kind
+
+    levels = tuple(
+        kind if kind != "categorical" else str(len(node))
+        for kind, node in (
+            (data.node_kind(time), node) for time, node in enumerate(data.treatment_levels, 1)
+        )
+    )
+    key = SupportKey(
+        kind="longitudinal",
+        engine=("blip_tmle",),
+        family=frozenset((outcome_kind(data), "blip_projection")),
+        outcome=_outcome(data, estimator.q_bounds),
+        missing=(
+            ("censoring", "eliminated")
+            if getattr(data, "eliminated", ())
+            else ("censoring",)
+            if data.has_censoring
+            else ("complete",)
+        ),
+        treatment=levels,
+        weighting=_weighting(data),
+        splitting=("cross_fitted",) if cross_fitted else ("in_sample",),
+        dependence="",
+        qualifiers=frozenset(_known_nodes(data)),
+        options=(
+            ("nodes", tuple(int(node) for node in nodes)),
+            ("covariate_features", bool(covariate_features)),
+            ("pre_node_censoring", bool(pre_node_censoring)),
+            ("markov_order", getattr(data, "markov_order", None) is not None),
+        ),
+    )
+    key = _with_dependence(key, data)
+    learners = {
+        "outcome": _learner_type(estimator.outcome_learner),
+        "pseudo": _learner_type(estimator.pseudo_learner),
+        "treatment": _learner_type(estimator.treatment_learner),
+        "censoring": _learner_type(estimator.censoring_learner),
+    }
+    return key, learners
+
+
 # ------------------------------------------------------------------ rows and classify
 
 
@@ -3250,6 +3331,66 @@ def classify_longitudinal_fit(
             separable_first=separable_first,
         )
         classification = classify_key(key, learners)
+    except Exception as error:
+        directory = recording_directory()
+        if directory is not None:
+            _record_error(directory, source, error)
+        return None
+    record_fit(classification, source=source)
+    return classification
+
+
+def classify_blip_fit(
+    estimator: Any,
+    data: Any,
+    *,
+    source: str,
+    cross_fitted: bool,
+    nodes: tuple[int, ...],
+    covariate_features: bool,
+    pre_node_censoring: bool,
+) -> Classification | None:
+    """Classify a blip projection fit before any learner is fitted.
+
+    Only the rows of the blip estimator are searched, so a nearest row is always a ``G66`` row.
+    A classifier failure never reaches the caller, as in
+    :func:`classify_point_fit`.
+
+    Parameters
+    ----------
+    estimator : BlipProjection
+        The estimator.
+    data : LongitudinalData
+        The prepared panel.
+    source : str
+        The entry point.
+    cross_fitted : bool
+        Whether the outer split holds more than one fold.
+    nodes : tuple of int
+        The declared nodes, counted from one.
+    covariate_features : bool
+        Whether a feature reads a time-varying covariate.
+    pre_node_censoring : bool
+        Whether a unit is censored before a declared node.
+
+    Returns
+    -------
+    Classification or None
+        The classification, to pass to :func:`record_fit` with the finished result.
+    """
+    try:
+        key, learners = blip_key(
+            estimator,
+            data,
+            cross_fitted=cross_fitted,
+            nodes=nodes,
+            covariate_features=covariate_features,
+            pre_node_censoring=pre_node_censoring,
+        )
+        # Only a row of the blip estimator is near: a row of another engine differs in nearly
+        # every option, and naming them would point the reader at keywords this fit lacks.
+        own = [row for row in registered_rows() if row.key.engine == key.engine]
+        classification = classify_key(key, learners, rows=own)
     except Exception as error:
         directory = recording_directory()
         if directory is not None:

@@ -43,6 +43,12 @@ its models' calibration with `calibration`. `curve`, `balance` and `weights` ref
 estimates lie along no axis and its rows are weighted by three models together. The
 [plot results](../examples/plots.ipynb) tutorial draws the main figures on simulated data.
 
+A blip projection (`BlipProjection`) fits one model at each treatment time, so the overlap,
+weight, learner and calibration plots refuse its result and name the call to make instead:
+pass `result.node_fit(t)`, the fit at time `t`.
+[Blip projections](../technical-reference/blip-projections.md#assessment) lists what each
+assessment reads.
+
 ## Read the notes before you publish
 
 The figure shows no caveats; `notes(fig)` returns them. They say what a reader of that fit needs,

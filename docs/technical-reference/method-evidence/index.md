@@ -195,6 +195,8 @@ vector-modified-treatment-policies
 :caption: Learned rules, conditional effects and scores
 :maxdepth: 1
 
+blip-projection
+blip-projection-ladder
 conditional-projection
 ep-assessment
 ep-cate

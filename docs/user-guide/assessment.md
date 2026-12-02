@@ -599,6 +599,12 @@ report = regimes.diagnostics.run_all(
 )
 ```
 
+A blip projection (`BlipProjection`) fits one model at each declared treatment time. Its
+support, model and score reports combine the reports of those fits, and its weight-cap curve
+refits every time on the fit's own split. It has no refutation test or sensitivity analysis yet;
+[blip projections](../technical-reference/blip-projections.md#assessment) gives the reason for
+each.
+
 Refutation tests and sensitivity analyses of a fit over time have sections on their own pages:
 [refutation of a fit over time](refutation.md#refutation-of-a-fit-over-time) and [sensitivity
 analysis of a fit over time](sensitivity.md#sensitivity-analysis-of-a-fit-over-time).

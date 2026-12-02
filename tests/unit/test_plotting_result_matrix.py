@@ -67,7 +67,7 @@ from cleverly.datasets import (
 from cleverly.estimators.dose_response import DoseResponse, DoseResponseTMLE
 from cleverly.exceptions import CapabilityError
 from cleverly.learners import GLM
-from cleverly.longitudinal import LTMLE, StructuralNestedMean
+from cleverly.longitudinal import LTMLE, BlipProjection, StructuralNestedMean
 from tests.unit import _capability_sweep_support as sweep
 from tests.unit import _mtp_route_kinds as mtp_route_kinds
 from tests.unit import _riesz_kinds as riesz_kinds
@@ -356,6 +356,23 @@ def _dose_response() -> Any:
     ).fit(pd.DataFrame({"Y": y, "A": dose, "W": w}), outcome="Y", treatment="A", covariates=["W"])
 
 
+def _blip_projection() -> Any:
+    frame, _ = make_longitudinal(n=300, seed=0, censoring=False)
+    return BlipProjection(
+        features={2: ["L2"]},
+        outcome_learner=GLM(family="binomial"),
+        treatment_learner=GLM(family="binomial"),
+        n_folds=2,
+        random_state=0,
+    ).fit(
+        frame,
+        outcome="Y",
+        treatment=["A1", "A2"],
+        baseline=["W1", "W2"],
+        time_varying=[[], ["L2"]],
+    )
+
+
 def _structural_nested_mean() -> Any:
     frame, _ = make_longitudinal(n=300, seed=0, censoring=False)
     return StructuralNestedMean(
@@ -468,6 +485,7 @@ FAMILIES: dict[str, Callable[[], Any]] = {
     # X5: the static interventional mediation effects, fitted through CausalStudy.
     "mediation_interventional": sweep.fit_mediation_interventional,
     "structural_nested_mean": _structural_nested_mean,
+    "blip_projection": _blip_projection,
     # The P1 PR 1 compositions of the conditional-contrast projection, and the EP rule with a
     # declared sieve or final learner: the capability sweep's own fits.
     "projection_missing_treatment": sweep.fit_projection_missing_treatment,
@@ -1267,6 +1285,18 @@ EXPECTED: dict[str, dict[str, str]] = {
         "balance": "CapabilityError: covariate_balance weighs the covariates by",
         "learners": "CapabilityError: diagnostic 'nuisance_models' is unavailable: a",
         "calibration": "CapabilityError: diagnostic 'nuisance_models' is unavailable: a",
+        "repeats": "CapabilityError: repeats() draws the estimate of",
+        "bootstrap": "ValueError: this fit holds no bootstrap",
+    },
+    "blip_projection": {
+        "forest": "draws",
+        "curve": "TypeError: curve() draws a longitudinal fit,",
+        "influence": "draws",
+        "overlap": "CapabilityError: overlap() draws the predicted probability",
+        "weights": "CapabilityError: weights() draws each time point's",
+        "balance": "CapabilityError: covariate_balance weighs the covariates by",
+        "learners": "CapabilityError: learners() draws the nuisance learner",
+        "calibration": "CapabilityError: calibration() draws the nuisance model",
         "repeats": "CapabilityError: repeats() draws the estimate of",
         "bootstrap": "ValueError: this fit holds no bootstrap",
     },
