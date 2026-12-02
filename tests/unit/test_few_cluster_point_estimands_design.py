@@ -334,3 +334,17 @@ def test_the_audit_block_rebuilds_every_arm_row():
     right = rebuilt[left.columns].sort_values(keys, ignore_index=True)
     pd.testing.assert_frame_equal(left, right, check_dtype=False)
     assert len(audit.columns) <= 16
+
+
+def test_the_witness_fails_the_main_terms_learner_through_the_pipeline():
+    """Design review point 5: on the committed mutation draws (two rule laws at 10 clusters,
+    in-sample and stacked, through the study's fit and ``realized_arms``) every declared-learner
+    cell passes the witness and every main-terms cell fails it."""
+    frame = _table(pilot.MUTATION).assign(
+        kind="learned_rule_mean", family="mutation", zero_se=False
+    )
+    table = pilot.witness_table(frame, by=("learner", "fit", "law", "clusters"))
+    assert len(table) == 8
+    assert (table["draws"] == study.MUTATION_REPLICATES).all()
+    assert table.loc[table["learner"] == "declared", "passed"].all()
+    assert not table.loc[table["learner"] == "main_terms", "passed"].any()
