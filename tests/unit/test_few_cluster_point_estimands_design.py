@@ -294,3 +294,20 @@ def test_a_kind_is_licensed_per_estimate():
     assert pilot.size_types_missing(table) == {("tmle_in_sample", "regime_mean"): ()}
     unlicensed = table.assign(licensed=False)
     assert pilot.size_types_missing(unlicensed) == {("tmle_in_sample", "regime_mean"): ("equal",)}
+
+
+def test_a_zero_standard_error_withholds_that_estimate_and_keeps_the_fit():
+    """Design review B1: on pilot draw 8 of ``equal10_crd`` at 6 clusters every cluster's
+    outcome mean is 0.5, so ``ey_obs`` is shown with a standard error of exactly 0. That
+    estimate is withheld under :data:`study.ZERO_SE` in every arm; the fit's other estimates
+    keep their shown rows (before the fix the fit raised and lost the draw everywhere)."""
+    name, option, clusters = "equal10_crd", "plain", 6
+    frame = study.draw(name, clusters, option, study.draw_seed(name, option, clusters, 8, "pilot"))
+    rows = pd.DataFrame(
+        study.fit_rows("tmle_in_sample_known", option, name, clusters, 8, frame, requested=1)
+    )
+    estimand = rows["cell"].str.split("__").str[0].str.split("-", n=2).str[2]
+    zero = rows.loc[estimand == "ey_obs"]
+    assert len(zero) and (zero["withheld"] == 1).all() and (zero["trigger"] == study.ZERO_SE).all()
+    shown = rows.loc[(estimand == "ate") & (rows["role"] == "positive")]
+    assert (shown["withheld"] == 0).all() and (shown["std_error"] > 0).all()

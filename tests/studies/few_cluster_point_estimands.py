@@ -24,7 +24,7 @@ difference-projection fits.
 
 **Kinds.** Each row records the estimate's kind as the package reads it
 (``cleverly.estimators._estimand_kinds.point_estimand_kind``), so the study's keys are the
-package's by construction. A learned-rule estimate with a zero standard error (a constant
+package's by construction. An estimate shown with a zero standard error (a constant
 learned rule against the matching static arm) is withheld (plan 5.0): a miss under G1, and out
 of both control clauses.
 """
@@ -122,7 +122,7 @@ DELTAS: Final[tuple[float, ...]] = (1.0, 2.0, 0.5)
 SHIFTS: Final[tuple[float, ...]] = (0.0, 0.5, -0.5)
 #: The label of the learned rule in the fit's regimes.
 LEARNED_RULE: Final[str] = "learned rule"
-#: The withheld trigger of a learned-rule estimate with a zero standard error (plan 5.0).
+#: The withheld trigger of a shown estimate with a zero standard error (plan 5.0).
 ZERO_SE: Final[str] = "zero standard error"
 #: The estimates the learned-rule fit reports without a truth (plan 1.3).
 REPORTED_ONLY: Final[tuple[str, ...]] = ("ey_optimal_rule", "ate_optimal_rule")
@@ -337,7 +337,12 @@ OPTIONS: Final[dict[str, Option]] = {
 
 
 def options_of(fit: str, name: str) -> tuple[str, ...]:
-    """The options a configuration runs on law ``name`` (plan 5.1 and the package's refusals)."""
+    """The options a configuration runs on law ``name`` (plan 5.1 and the package's refusals);
+    on a clause-1 step law, its base law's step option only."""
+    if name in laws.CLAUSE_ONE_STEP_LAWS:
+        base = laws.CLAUSE_ONE_STEP_LAWS[name]
+        step = laws.CLAUSE_ONE_STEP_BASES[base]
+        return (step,) if step in options_of(fit, base) else ()
     family = family_of(fit)
     if family == "tmle_fold_evaluated" and not law(name).equal:
         return ()  # it refuses every estimand at unequal total mass
@@ -470,13 +475,35 @@ def learned_rule_truths(result: Any, spec: laws.PointLaw) -> tuple[dict[str, flo
 # ----------------------------------------------------------------------------------- the fit
 
 
-def fit_result(fit: str, option: str, name: str, frame: pd.DataFrame, clusters: int) -> Any:
-    """One fit of one draw."""
+#: ``DRTMLE``'s propensity bounds on the laws where :math:`V` enters the propensity (design
+#: review B2). The declared mechanism must lie inside them, or the fit refuses the draw: at
+#: part (k)'s 0.01 the share, three-arm and strata laws (propensity index SD about 1.04) put a
+#: row outside on up to 0.75% of draws at 39 clusters, a positivity property of the law against
+#: a constant, not a few-cluster property. At 0.001 a row falls outside with probability about
+#: 4e-11. Part (k)'s laws keep the canonical 0.01 (``few_cluster_floor_tmle.DRTMLE_G_BOUNDS``).
+DRTMLE_SHARED_G_BOUNDS: Final[tuple[float, float]] = (0.001, 0.999)
+
+
+def fit_result(
+    fit: str,
+    option: str,
+    name: str,
+    frame: pd.DataFrame,
+    clusters: int,
+    *,
+    outcome_learner: Any = None,
+) -> Any:
+    """One fit of one draw; ``outcome_learner`` replaces the learned-rule fit's declared
+    learner (the witness mutation, design review point 5)."""
     spec = law(name)
     chosen = OPTIONS[option]
     overrides = chosen.overrides(spec, fit)
+    if outcome_learner is not None:
+        overrides["outcome_learner"] = outcome_learner
     if family_of(fit) != "drtmle_known" and "g_bounds" not in overrides:
         overrides["g_bounds"] = source.G_BOUNDS if mechanism(fit) == "known" else "auto"
+    elif family_of(fit) == "drtmle_known" and spec.shared:
+        overrides["g_bounds"] = DRTMLE_SHARED_G_BOUNDS
     roles = {} if chosen.roles is None else chosen.roles(spec, fit)
     if option == "shift":
         roles.pop("treatment_probabilities", None)
@@ -577,10 +604,16 @@ def on_interval_scale(estimate: Any, truth: float) -> tuple[Any, float]:
     return _OnIntervalScale(estimate), INTERVAL_SCALES[scale](truth)
 
 
-def _readings(estimate: Any, clusters: int, fit: str, kind: str | None) -> dict[str, Any]:
+def _readings(estimate: Any, clusters: int, fit: str) -> dict[str, Any]:
+    """Every arm's reading of one estimate. A shown estimate with a standard error of exactly
+    0 (a constant learned rule against the matching static arm; ``ey_obs`` on a draw whose
+    cluster means coincide, as on ``equal10_crd`` when the latent makes the outcome follow the
+    treatment) is withheld for that estimate alone (plan 5.0, extended to every kind by the
+    S-l1 design review B1): a miss under G1 and out of both control clauses, never a covered
+    zero-width interval, and the fit's other estimates keep their draw."""
     arms = [arm for arm, _ in source.arms(fit, clusters)]
     se = float(estimate.plugin_std_error)
-    if kind in LEARNED_KINDS and math.isfinite(se) and se == 0.0:
+    if math.isfinite(se) and se == 0.0 and not floor.trigger_of(estimate):
         df = float(estimate.reference_df) if estimate.reference_df is not None else math.inf
         reading = floor.Reading(float(estimate.psi), float("nan"), math.nan, df, ZERO_SE)
         return dict.fromkeys(arms, reading)
@@ -626,7 +659,7 @@ def fit_rows(
             family=PACKAGE_FAMILIES[family_of(fit)],
         )
         read, target = on_interval_scale(estimate, truth[estimand])
-        readings = _readings(read, clusters, fit, declared_kind(option, estimand))
+        readings = _readings(read, clusters, fit)
         for arm, role in source.arms(fit, clusters):
             row = floor.arm_row(
                 readings[arm],
@@ -1121,14 +1154,22 @@ STUDY = StudyRecord(
 
 
 def step_keys() -> list[tuple[str, str, int]]:
-    """The draw keys of the dose laws' clause-1 latent steps (plan 5.0, 5.1)."""
+    """The draw keys of the clause-1 latent steps (plan 5.0, 5.1; design review point 2):
+    the dose laws' shift fits, then every clause-1 step law's one option."""
     counts = sorted({count for ladder in LADDERS.values() for count in ladder})
-    return [
-        (name, "shift", clusters)
-        for name in laws.DOSE_STEP_LAWS
-        for clusters in counts
-        if any("shift" in options_of(f, name) and clusters in ladder(f) for f in CONFIGURATIONS)
-    ]
+    out = []
+    for name in laws.STEP_LAWS:
+        option = (
+            "shift"
+            if name in laws.DOSE_STEP_LAWS
+            else laws.CLAUSE_ONE_STEP_BASES[laws.CLAUSE_ONE_STEP_LAWS[name]]
+        )
+        out += [
+            (name, option, clusters)
+            for clusters in counts
+            if any(option in options_of(f, name) and clusters in ladder(f) for f in CONFIGURATIONS)
+        ]
+    return out
 
 
 def step_cells(rows: pd.DataFrame) -> pd.DataFrame:
@@ -1160,6 +1201,60 @@ def step_cells(rows: pd.DataFrame) -> pd.DataFrame:
             }
         )
     return pd.DataFrame(out)
+
+
+#: The witness mutation's draws (design review point 5): two rule laws at 10 clusters, the
+#: known-mechanism in-sample and stacked fits, 100 pilot-stream draws each.
+MUTATION_LAWS: Final[tuple[str, ...]] = ("equal10_rule", "unequal_rule")
+MUTATION_FITS: Final[tuple[str, ...]] = ("tmle_in_sample_known", "tmle_stacked_known")
+MUTATION_CLUSTERS: Final[int] = 10
+MUTATION_REPLICATES: Final[int] = 100
+
+
+def main_terms_learner() -> Any:
+    """The mutation's outcome learner: the declared learner without its treatment
+    interactions, whose plug-in rule cannot vary with the covariates (constant rules)."""
+    from sklearn.pipeline import Pipeline
+
+    return Pipeline([("model", LogisticRegression(C=1e6, max_iter=5000, tol=1e-10))])
+
+
+def witness_mutation_rows(name: str, fit: str, replicate: int) -> list[dict[str, Any]]:
+    """The learned rule's treated share on one draw under the declared learner and under
+    :func:`main_terms_learner`, through the study's own fit and :func:`realized_arms`."""
+    clusters = MUTATION_CLUSTERS
+    option = "learned_rule"
+    frame = draw(name, clusters, option, draw_seed(name, option, clusters, replicate, "pilot"))
+    out = []
+    for label, learner in (("declared", None), ("main_terms", main_terms_learner())):
+        result = fit_result(fit, option, name, frame, clusters, outcome_learner=learner)
+        share = float(np.mean(realized_arms(result.nuisance.regimes) == 1))
+        out.append(
+            {
+                "law": name,
+                "fit": fit,
+                "learner": label,
+                "clusters": clusters,
+                "replicate": replicate,
+                "treated_share": share,
+            }
+        )
+    return out
+
+
+def run_witness_mutation(output: Any) -> None:
+    """Write ``output/witness-mutation.csv`` (:func:`witness_mutation_rows` on every draw)."""
+    from pathlib import Path
+
+    rows = [
+        row
+        for name in MUTATION_LAWS
+        for fit in MUTATION_FITS
+        for replicate in range(MUTATION_REPLICATES)
+        for row in witness_mutation_rows(name, fit, replicate)
+    ]
+    Path(output).mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(rows).to_csv(Path(output) / "witness-mutation.csv", index=False)
 
 
 def run_steps(*, replicates: int, output: Any, keys_: list[tuple[str, str, int]]) -> None:
@@ -1208,17 +1303,41 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--scratch", type=Path, default=None)
     parser.add_argument(
-        "--dose-steps",
+        "--steps",
         action="store_true",
-        help="fit this shard of the dose laws' clause-1 latent steps (plan 5.0) instead",
+        help="fit this shard of the clause-1 latent step laws (plan 5.0) instead",
+    )
+    parser.add_argument(
+        "--witness-mutation",
+        action="store_true",
+        help="run the learned-rule witness mutation (design review point 5) instead",
+    )
+    parser.add_argument(
+        "--keys",
+        type=Path,
+        default=None,
+        help="a CSV of law,option,clusters: fit only these draw keys (a pilot rerun)",
     )
     args = parser.parse_args()
-    if args.dose_steps:
+    if args.witness_mutation:
+        run_witness_mutation(args.output)
+        return
+    if args.steps:
         chosen = step_keys()[args.shard :: args.shards]
         run_steps(replicates=args.replicates, output=args.output, keys_=chosen)
         return
     if args.scratch is None:
         parser.error("--scratch is required")
+    costs = None
+    if args.keys is not None:
+        listed = pd.read_csv(args.keys)
+        known = probe_costs()
+        costs = {
+            key: known[key]
+            for key in zip(
+                listed["law"], listed["option"], listed["clusters"].astype(int), strict=True
+            )
+        }
     run_shard(
         stream=args.stream,
         replicates=args.replicates,
@@ -1226,6 +1345,7 @@ def main() -> None:
         shards=args.shards,
         output=args.output,
         scratch=args.scratch,
+        costs=costs,
     )
 
 

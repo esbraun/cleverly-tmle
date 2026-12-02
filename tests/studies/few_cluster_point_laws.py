@@ -243,6 +243,49 @@ LAWS.update(
 )
 
 
+def _stepped(base: PointLaw, step: int) -> PointLaw:
+    """``base`` after ``step`` clause-1 latent steps (S-l1 design review, point 2): a law
+    with :math:`c < 0` and a modifier takes :math:`|c|` up by one per step and every
+    :math:`m_a` scaled by the same factor, so each arm's latent :math:`c + m_a` keeps its sign
+    and ratio (the cancelling laws keep :math:`|c| = |c + m_1|`); a law without the modifier
+    (:math:`m = 0`) raises :math:`c` by one."""
+    if not any(base.arm_latent):
+        return dataclasses.replace(base, latent=base.latent + step)
+    if base.latent < 0:
+        factor = (abs(base.latent) + step) / abs(base.latent)
+        return dataclasses.replace(
+            base,
+            latent=base.latent * factor,
+            arm_latent=tuple(m * factor for m in base.arm_latent),
+        )
+    raise ValueError(f"{base.name}: no declared latent step")
+
+
+#: The clause-1 latent steps of the keys that miss a licensed estimate on a size type (S-l1
+#: design review, point 2), each a pilot law of the one option those keys read. A step that
+#: licenses a key adds its law for that key only; the declared laws are unchanged.
+CLAUSE_ONE_STEP_BASES: Final[dict[str, str]] = {
+    "unequal_share": "plain",
+    "equal10_rule": "learned_rule",
+    "equal10_ruleanti": "learned_rule",
+    "equal10_ruleweak": "learned_rule",
+    "unequal_ruleweak": "learned_rule",
+    "equal10_share3": "three_arm",
+    "equal10_strata": "stratum_row",
+}
+CLAUSE_ONE_STEP_LAWS: Final[dict[str, str]] = {
+    f"{base}_step{step}": base for step in (1, 2) for base in CLAUSE_ONE_STEP_BASES
+}
+LAWS.update(
+    {
+        name: dataclasses.replace(_stepped(LAWS[base], int(name[-1])), name=name)
+        for name, base in CLAUSE_ONE_STEP_LAWS.items()
+    }
+)
+#: Every pilot step law and its declared base law.
+STEP_LAWS: Final[dict[str, str]] = {**DOSE_STEP_LAWS, **CLAUSE_ONE_STEP_LAWS}
+
+
 # --------------------------------------------------------------------------------------- draws
 
 
