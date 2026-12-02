@@ -720,8 +720,8 @@ status.
 | `nuisance_models` | runs | runs | unavailable | runs | runs | runs | runs | runs | runs |
 | `score_equations` | runs | runs | not applicable | runs | runs | runs | runs | runs | runs |
 | `corrections` | runs for `drtmle` | not applicable | not applicable | runs | not applicable | not applicable | not applicable | not applicable | not applicable |
-| `truncation_curve` | runs for `tmle`, `collaborative_tmle`, `drtmle`, `riesz_tmle` | runs with `bounds=` | not applicable | unavailable | runs | unavailable | unavailable | not applicable | unavailable |
-| `refute` | runs for `tmle`, `collaborative_tmle`, `drtmle`, `riesz_tmle` | runs | runs | unavailable | runs | unavailable | unavailable | unavailable | unavailable |
+| `truncation_curve` | runs | runs with `bounds=` | not applicable | unavailable | runs | unavailable | unavailable | not applicable | unavailable |
+| `refute` | runs | runs | runs | unavailable | runs | unavailable | unavailable | unavailable | unavailable |
 | `calibration` | not declared | not declared | not declared | not declared | not declared | not declared | runs | not declared | not declared |
 | `risk_comparison` | not declared | not declared | not declared | not declared | not declared | not declared | runs | not declared | not declared |
 | `stability` | not declared | not declared | not declared | not declared | not declared | not declared | runs | not declared | not declared |
