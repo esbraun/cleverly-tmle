@@ -3178,7 +3178,7 @@ class SDRMethod(TMLEMethod):
     name: str = "sdr"
 
     def __post_init__(self) -> None:
-        """Refuse the jackknife and the replicate refit, which the SDR recursion cannot linearize."""
+        """Refuse the jackknife and the replicate refit, which SDR cannot linearize."""
         super().__post_init__()
         _refuse_jackknife(self, jackknife_learner_refusal(SDR_JACKKNIFE_CONSTRUCTION))
         _refuse_replicate_refit(

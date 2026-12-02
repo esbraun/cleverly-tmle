@@ -188,17 +188,6 @@ from ..inference.cluster_jackknife import (
     refit_folds,
 )
 from ..inference.delta import Transform
-from ..inference.replicate import BOOTSTRAP_REFUSAL as REPLICATE_BOOTSTRAP_REFUSAL
-from ..inference.replicate import (
-    CROSS_FIT_REFIT_REFUSAL,
-    REFIT_WITHOUT_REPLICATES_REFUSAL,
-    REPLICATE_VARIANCES,
-    baseline_refusal,
-    jackknife_beside_replicates,
-    refit_estimates,
-    replicate_estimates,
-)
-from ..inference.replicate import POLICY_WEIGHTED_REFUSAL as REPLICATE_POLICY_WEIGHTED_REFUSAL
 from ..inference.influence import (
     ParameterEstimate,
     Scale,
@@ -226,6 +215,17 @@ from ..inference.multiplier import (
     simultaneous_bands,
 )
 from ..inference.policy import PolicyCovariance
+from ..inference.replicate import BOOTSTRAP_REFUSAL as REPLICATE_BOOTSTRAP_REFUSAL
+from ..inference.replicate import (
+    CROSS_FIT_REFIT_REFUSAL,
+    REFIT_WITHOUT_REPLICATES_REFUSAL,
+    REPLICATE_VARIANCES,
+    baseline_refusal,
+    jackknife_beside_replicates,
+    refit_estimates,
+    replicate_estimates,
+)
+from ..inference.replicate import POLICY_WEIGHTED_REFUSAL as REPLICATE_POLICY_WEIGHTED_REFUSAL
 from ..inference.results import (
     RatioKind,
     _named_draw,
