@@ -107,8 +107,12 @@ fit_plan <- function(frame, label, horizon) {
     outcome_type = if (horizon == 1) "binomial" else "survival",
     fold_assignment = fold,
     learners_outcome = SATURATED_LEARNER,
-    # lmtp's own ratios are fitted only for the supplied-ratio screens of the adapter.
-    learners_trt = "SL.glm",
+    # lmtp's own ratios are fitted only for the supplied-ratio screens of the adapter, and with
+    # the saturated learner they are the same cell frequencies the supplied ratios are built
+    # from, so the screen's correlation checks the supplied formula tightly.  With "SL.glm" its
+    # main-effects ratios correlated 0.799 with the (correct) saturated ones on replicate 282,
+    # under the adapter's 0.8 floor, a false alarm of the screen rather than a wrong ratio.
+    learners_trt = SATURATED_LEARNER,
     density_ratios = ratios,
     control = lmtp_control(
       .trim = 1,

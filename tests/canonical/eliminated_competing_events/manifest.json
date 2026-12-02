@@ -167,11 +167,11 @@
     },
     "declared_sources_sha256": {
       "tests/canonical/lmtp_crossfit/Dockerfile": "a083e24a15a8a80bd28b491edfb425d791be3f39f10ffd6b1430c6f4ff1db9b1",
-      "tests/canonical/eliminated_competing_events/run_study.R": "4775c9909fb428af99b177c046a339a575594f976f1d1559d4a40628ec8a5699",
+      "tests/canonical/eliminated_competing_events/run_study.R": "c5856c3f791fcfe383436b32cdef3767205e2d5d6aaf577db4ebe357a7e45a27",
       "tests/canonical/lmtp_crossfit_adapter.R": "2298699d254e09b342ce071213d9fb020d4776a30ccc5b1cbc29ffa778de289d",
       "tests/canonical/lmtp_competing_adapter.R": "da2215c307efd3fe3b72ddbb5aa9d9caea48994a829e2de6970cf0fc9bc5c47d",
       "tests/canonical/study_harness.R": "ef78795459f0d41a7e112435bee900b1a982b39044a6d44b66be0fb599664b51",
-      "tests/canonical/lmtp_saturated_learner.R": "b3434cba7c13014b971693ccce8761f7507633cb50b14201a99e651ebed27d89"
+      "tests/canonical/lmtp_saturated_learner.R": "f4ed892fbeec6ad048520cf393f57aee3b4f6674da3ebc1298fbbe87ef1f3842"
     }
   }
 }
