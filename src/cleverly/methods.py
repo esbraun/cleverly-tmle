@@ -3237,7 +3237,8 @@ class SDRMethod(TMLEMethod):
             self, jackknife_learner_refusal(SDR_JACKKNIFE_CONSTRUCTION, "refit")
         )
         kwargs = super().estimator_kwargs(longitudinal=True)
-        del kwargs["cluster_variance"], kwargs["replicate_variance"]
+        # The engine reads replicate_variance; the refusal above leaves only "linearized".
+        del kwargs["cluster_variance"]
         for engine_name in (
             "alpha",
             "max_iter",
@@ -3692,8 +3693,9 @@ class IPSIMethod(TMLEMethod):
         _refuse_ipsi_variance(self)
         kwargs = super().estimator_kwargs(longitudinal=True)
         # IPSI names variance= itself and refuses "policy_weighted" there too, so the
-        # resolved "influence_curve" passes through as a backstop.
-        del kwargs["cluster_variance"], kwargs["replicate_variance"]
+        # resolved "influence_curve" passes through as a backstop. The engine reads
+        # replicate_variance, and refuses the refit itself.
+        del kwargs["cluster_variance"]
         for engine_name in (
             "alpha",
             "max_iter",
