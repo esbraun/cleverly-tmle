@@ -339,7 +339,7 @@ def _retarget(name: str, wrong: str, mutation: str, submodel: str = "weighted") 
     return np.average(targeting.influence, axis=0, weights=weights)
 
 
-def _psi(name: str, wrong: str, submodel: str) -> np.ndarray:
+def _targeting(name: str, wrong: str, submodel: str) -> Any:
     result = _cached(name, wrong)
     data = result.data
     estimator = MediationTMLE(functional="incremental", interventions=INTERVENTIONS, tol=1e-13)
@@ -353,7 +353,11 @@ def _psi(name: str, wrong: str, submodel: str) -> np.ndarray:
         alpha=estimator.submodel_alpha,
         tol=1e-13,
         submodel=submodel,  # type: ignore[arg-type]
-    ).psi
+    )
+
+
+def _psi(name: str, wrong: str, submodel: str) -> np.ndarray:
+    return np.asarray(_targeting(name, wrong, submodel).psi)
 
 
 @pytest.mark.parametrize(
@@ -369,12 +373,13 @@ def _psi(name: str, wrong: str, submodel: str) -> np.ndarray:
         ("u_initial", "b", (1, 3)),
     ],
 )
+@pytest.mark.parametrize("submodel", ["weighted", "pooled"])
 def test_each_engine_mutation_leaves_a_score_unsolved(
-    mutation: str, wrong: str, blocks: tuple[int, ...]
+    mutation: str, wrong: str, blocks: tuple[int, ...], submodel: str
 ) -> None:
-    shipped = _retarget("with_z", wrong, "")
+    shipped = _retarget("with_z", wrong, "", submodel)
     assert np.max(np.abs(shipped)) < 1e-12
-    mutated = _retarget("with_z", wrong, mutation)
+    mutated = _retarget("with_z", wrong, mutation, submodel)
     for block in blocks:
         assert abs(mutated[block]) > 1e-6, (mutation, block, mutated)
 
@@ -404,3 +409,20 @@ def test_both_submodels_solve_every_score_and_differ_off_the_truth(wrong: str) -
 def test_an_unknown_submodel_is_refused() -> None:
     with pytest.raises(ValueError, match="no incremental submodel"):
         _retarget("with_z", "", "", "typo")
+
+
+def test_the_weighted_b_tilt_shifts_each_block_by_one_constant() -> None:
+    """The weighted form moves each block's b by one constant on the logit scale, at every row,
+    arm and Z level (b-tilde_k = expit(logit b-hat + beta_k)); an unweighted clever-covariate
+    column would also solve every score but move b by different amounts across rows."""
+    result = _cached("with_z", "qb")
+    initial = _mediation_targeting._shrunk_logit(result.nuisance.oof.b, 0.9995)
+    for submodel, constant in (("weighted", True), ("pooled", False)):
+        state = _targeting("with_z", "qb", submodel).state
+        assert state is not None
+        for slot in range(state.b.shape[0]):  # type: ignore[attr-defined]
+            shift = state.b[slot] - initial  # type: ignore[attr-defined]
+            spread = float(np.ptp(shift))
+            assert (spread < 1e-12) is constant, (submodel, slot, spread)
+            if constant:
+                assert abs(float(shift.mean())) > 1e-6

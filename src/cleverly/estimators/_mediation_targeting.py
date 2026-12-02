@@ -624,6 +624,9 @@ class IncrementalTargeting:
         Each tilt's inner-solve codes over every pass, counted per code.
     bound : float
         The lower bound applied to ``h`` and ``r``; ``g`` is not truncated.
+    state : object or None
+        The final logits of ``g`` and each slot's :math:`\bar u`, ``q`` and ``b``, kept for
+        the tests of the submodel's form.
     """
 
     psi: FloatArray
@@ -633,6 +636,7 @@ class IncrementalTargeting:
     passes: int
     codes: dict[str, dict[str, int]]
     bound: float
+    state: object | None = field(default=None, repr=False, compare=False)
 
 
 def incremental_blocks(deltas: Sequence[float]) -> tuple[tuple[float, int], ...]:
@@ -675,53 +679,59 @@ def _jd(g1: FloatArray, delta: float) -> FloatArray:
     return np.column_stack([(1.0 - gd1) / (1.0 - g1), gd1 / g1])
 
 
+def _g_column(
+    block: tuple[float, int], first: bool, g1: FloatArray, ubar: FloatArray, q2: FloatArray
+) -> FloatArray:
+    r"""``(n,)`` one block's ``g`` column: :math:`q_1` for :math:`\theta_{1,0}` (the column
+    the supplement's typeset covariates leave out, mutation M13), :math:`\delta q_1 / D^2` for
+    :math:`\theta_{1,\delta}` and :math:`\delta q_2 / D^2` for :math:`\theta_{2,\delta}`, with
+    :math:`q_1 = \bar u(1) - \bar u(0)` from the block's own :math:`\bar u`."""
+    delta, which = block
+    if which == 2:
+        return delta * q2 / _shifted(g1, delta)[1]
+    q1 = ubar[:, 1] - ubar[:, 0]
+    return q1 if first else delta * q1 / _shifted(g1, delta)[1]
+
+
 def _g_columns(
     g1: FloatArray, ubar: FloatArray, q2: FloatArray, deltas: Sequence[float]
 ) -> FloatArray:
-    r"""``(n, K)``: :math:`q_1` and, per ``delta``, :math:`\delta q_1 / D^2` and
-    :math:`\delta q_2 / D^2`, with :math:`q_1 = \bar u(1) - \bar u(0)`.
-
-    The first column is the ``g``-score of :math:`\theta_{1,0}`, which the supplement's
-    typeset covariates leave out (mutation M13).
-    """
-    q1 = ubar[:, 1] - ubar[:, 0]
-    columns = [q1]
-    for delta in deltas:
-        _, d2 = _shifted(g1, delta)
-        columns += [delta * q1 / d2, delta * q2 / d2]
-    return np.column_stack(columns)
+    """``(n, K)`` every block's ``g`` column at one shared :math:`\bar u`."""
+    blocks = incremental_blocks(deltas)
+    return np.column_stack(
+        [_g_column(block, k == 0, g1, ubar, q2) for k, block in enumerate(blocks)]
+    )
 
 
-def _u_columns(g1: FloatArray, deltas: Sequence[float]) -> FloatArray:
-    r"""``(n, 2, K)``: the intercept (mutation M14 drops it) and :math:`J_\delta` per ``delta``."""
-    return np.stack([np.ones((g1.shape[0], 2)), *(_jd(g1, delta) for delta in deltas)], axis=2)
+def _u_column(block: tuple[float, int], first: bool, g1: FloatArray) -> FloatArray:
+    r"""``(n, 2)`` a :math:`\theta_{1,\cdot}` block's :math:`\bar u` column at each arm: the
+    intercept for :math:`\theta_{1,0}` (mutation M14 drops it), else :math:`J_\delta`."""
+    return np.ones((g1.shape[0], 2)) if first else _jd(g1, block[0])
 
 
-def _q_columns(
-    g1: FloatArray, dv: FloatArray, ds: FloatArray, deltas: Sequence[float]
+def _q_column(
+    block: tuple[float, int], first: bool, g1: FloatArray, dv: FloatArray, ds: FloatArray
 ) -> FloatArray:
-    r"""``(n, 2, K)``: :math:`\Delta v` and, per ``delta``, :math:`J \Delta v` and
-    :math:`J \Delta s`.
-    """
-    columns = [dv]
-    for delta in deltas:
-        jd = _jd(g1, delta)
-        columns += [jd * dv, jd * ds]
-    return np.stack(columns, axis=2)
+    r"""``(n, 2)`` one block's ``q`` column: :math:`\Delta v`, :math:`J \Delta v` or
+    :math:`J \Delta s`."""
+    delta, which = block
+    if first:
+        return dv
+    return _jd(g1, delta) * (dv if which == 1 else ds)
 
 
-def _b_columns(
-    g1: FloatArray, ratio: FloatArray, h: FloatArray, deltas: Sequence[float]
+def _b_column(
+    block: tuple[float, int], first: bool, g1: FloatArray, ratio: FloatArray, h: FloatArray
 ) -> FloatArray:
-    r"""``(n, 2, Z, K)``: :math:`q / r` and, per ``delta``, :math:`J q / r` and
-    :math:`g_\delta / h \cdot q / r`, from ``ratio`` ``(n, 2, Z)``.
-    """
-    columns = [ratio]
-    for delta in deltas:
-        gd1, _ = _shifted(g1, delta)
-        over_h = np.column_stack([1.0 - gd1, gd1]) / h
-        columns += [_jd(g1, delta)[:, :, None] * ratio, over_h[:, :, None] * ratio]
-    return np.stack(columns, axis=3)
+    r"""``(n, 2, Z)`` one block's ``b`` clever covariate from ``ratio = q / r``: the ratio,
+    :math:`J q / r` or :math:`g_\delta / h \cdot q / r`; non-negative."""
+    delta, which = block
+    if first:
+        return ratio
+    if which == 1:
+        return _jd(g1, delta)[:, :, None] * ratio
+    gd1, _ = _shifted(g1, delta)
+    return (np.column_stack([1.0 - gd1, gd1]) / h)[:, :, None] * ratio
 
 
 @dataclass
@@ -731,7 +741,8 @@ class _IncrementalState:
     ``g`` is shared by every block.  :math:`\bar u`, ``q`` and ``b`` carry a leading slot axis:
     one slot shared by every block under the pooled submodel, one slot per block under the
     weighted one, where each block has its own :math:`\tilde b_k`, :math:`\tilde q_k` and
-    :math:`\tilde{\bar u}_k` (plan X5 2.3 (IPSI)).
+    :math:`\tilde{\bar u}_k` (plan X5 2.3 (IPSI)); a :math:`\theta_{2,\delta}` block's
+    :math:`\bar u` slot is carried but never read.
     """
 
     g: FloatArray
@@ -885,32 +896,17 @@ def target_incremental(
     # ---------------------------------------------------------------- per-block columns
 
     def g_column(k: int, g1: FloatArray, st: _IncrementalState) -> FloatArray:
-        delta, which = blocks[k]
-        if which == 2:
-            return delta * q2 / _shifted(g1, delta)[1]
-        ubar = expit(st.ubar[slot(k)])
-        q1 = ubar[:, 1] - ubar[:, 0]
-        return q1 if k == 0 else delta * q1 / _shifted(g1, delta)[1]
+        return _g_column(blocks[k], k == 0, g1, expit(st.ubar[slot(k)]), q2)
 
     def u_column(k: int, g1: FloatArray) -> FloatArray:
-        delta = blocks[k][0]
-        return np.ones((n, 2)) if k == 0 else _jd(g1, delta)
+        return _u_column(blocks[k], k == 0, g1)
 
     def q_column(k: int, g1: FloatArray) -> FloatArray:
-        delta, which = blocks[k]
-        if k == 0:
-            return dv
-        return _jd(g1, delta) * (dv if which == 1 else ds)
+        return _q_column(blocks[k], k == 0, g1, dv, ds)
 
     def b_column(k: int, g1: FloatArray, st: _IncrementalState) -> FloatArray:
-        delta, which = blocks[k]
         ratio = q_level(expit(st.q[slot(k)])) / r_level
-        if k == 0:
-            return ratio
-        if which == 1:
-            return _jd(g1, delta)[:, :, None] * ratio
-        gd1, _ = _shifted(g1, delta)
-        return (np.column_stack([1.0 - gd1, gd1]) / h)[:, :, None] * ratio
+        return _b_column(blocks[k], k == 0, g1, ratio, h)
 
     u_blocks = [
         k
@@ -933,14 +929,25 @@ def target_incremental(
     def g_problem(st: _IncrementalState) -> Problem:
         g1 = expit(st.g)
 
-        def update(st: _IncrementalState, beta: FloatArray) -> None:
-            st.g = st.g + np.column_stack([g_column(k, g1, st) for k in g_blocks]) @ beta
-
         columns = np.column_stack([g_column(k, g1, st) for k in g_blocks])
+
+        def update(st: _IncrementalState, beta: FloatArray) -> None:
+            st.g = st.g + columns @ beta
+
         return st.g, columns, treatment, weights, update
 
-    def pooled_problems(st: _IncrementalState) -> dict[str, Problem]:
+    def pooled_problems(st: _IncrementalState, stages: frozenset[str]) -> dict[str, Problem]:
         g1 = expit(st.g)
+        out: dict[str, Problem] = {}
+        if "u" in stages:
+            out.update(pooled_u(st, g1))
+        if "q" in stages and has_z:
+            out.update(pooled_q(st, g1))
+        if "b" in stages:
+            out.update(pooled_b(st, g1))
+        return out
+
+    def pooled_u(st: _IncrementalState, g1: FloatArray) -> dict[str, Problem]:
         out: dict[str, Problem] = {}
         u_cols = np.stack([u_column(k, g1) for k in u_blocks], axis=2)
 
@@ -954,13 +961,18 @@ def target_incremental(
             weights,
             u_update,
         )
-        if has_z:
-            q_cols = np.stack([q_column(k, g1) for k in range(len(blocks))], axis=2)
+        return out
 
-            def q_update(st: _IncrementalState, beta: FloatArray) -> None:
-                st.q[0] = st.q[0] + q_cols @ beta
+    def pooled_q(st: _IncrementalState, g1: FloatArray) -> dict[str, Problem]:
+        q_cols = np.stack([q_column(k, g1) for k in range(len(blocks))], axis=2)
 
-            out["q"] = (st.q[0][rows, a_obs], q_cols[rows, a_obs], z_obs, weights, q_update)
+        def q_update(st: _IncrementalState, beta: FloatArray) -> None:
+            st.q[0] = st.q[0] + q_cols @ beta
+
+        return {"q": (st.q[0][rows, a_obs], q_cols[rows, a_obs], z_obs, weights, q_update)}
+
+    def pooled_b(st: _IncrementalState, g1: FloatArray) -> dict[str, Problem]:
+        out: dict[str, Problem] = {}
         b_cols = np.stack([b_column(k, g1, st) for k in range(len(blocks))], axis=3)
 
         def b_update(st: _IncrementalState, beta: FloatArray) -> None:
@@ -975,12 +987,12 @@ def target_incremental(
         )
         return out
 
-    def weighted_problems(st: _IncrementalState) -> dict[str, Problem]:
+    def weighted_problems(st: _IncrementalState, stages: frozenset[str]) -> dict[str, Problem]:
         g1 = expit(st.g)
         out: dict[str, Problem] = {}
         ones = np.ones((n, 1))
         for k in range(len(blocks)):
-            if k in u_blocks:
+            if "u" in stages and k in u_blocks:
                 u_col = u_column(k, g1)
 
                 def u_update(
@@ -995,7 +1007,7 @@ def target_incremental(
                     weights,
                     u_update,
                 )
-            if has_z:
+            if "q" in stages and has_z:
                 q_col = q_column(k, g1)
 
                 def q_update(
@@ -1010,6 +1022,8 @@ def target_incremental(
                     weights,
                     q_update,
                 )
+            if "b" not in stages:
+                continue
             weight = b_column(k, g1, st)[rows, a_obs, level]
 
             def b_update(st: _IncrementalState, beta: FloatArray, k: int = k) -> None:
@@ -1026,9 +1040,13 @@ def target_incremental(
 
     block_problems = weighted_problems if weighted else pooled_problems
 
-    def every_problem(st: _IncrementalState) -> dict[str, Problem]:
-        out = {} if mutation == "no_g_tilt" else {"g": g_problem(st)}
-        out.update(block_problems(st))
+    every_stage = frozenset(("g", "u", "q", "b"))
+
+    def every_problem(
+        st: _IncrementalState, stages: frozenset[str] = every_stage
+    ) -> dict[str, Problem]:
+        out = {"g": g_problem(st)} if "g" in stages and mutation != "no_g_tilt" else {}
+        out.update(block_problems(st, stages))
         return out
 
     def solve(name: str, problem: Problem, st: _IncrementalState) -> None:
@@ -1060,12 +1078,12 @@ def target_incremental(
     while targeted and passes < max_passes:
         passes += 1
         for stage in order:
-            # Within a stage the blocks' problems read disjoint parts of the state, so one
-            # build serves the whole stage.
-            problems = every_problem(state)
-            for name, problem in problems.items():
-                if name.split("[")[0] == stage:
-                    solve(name, problem, state)
+            # One build serves a stage: its tilts write disjoint parts of the state, and none
+            # reads what another writes (u[k] reads ubar[k], q[k] and b[k] and writes
+            # ubar[k]; q[k] reads and writes q[k]; b[k] reads q[k] and b[k] and writes b[k];
+            # every column reads g, which only the g stage writes).
+            for name, problem in every_problem(state, frozenset((stage,))).items():
+                solve(name, problem, state)
         final = relative_scores(state)
         if not all(np.isfinite(value) for value in final.values()):
             raise DataError(
@@ -1093,6 +1111,7 @@ def target_incremental(
         passes=passes,
         codes=codes,
         bound=bound,
+        state=state,
     )
 
 
