@@ -3654,6 +3654,103 @@ when `b <= 0.1 n`, from about `n = 2000`; below that the small rung is only a sm
 Without a `random_state`, `learners()` uses the fit's own seed, or draws one for an unseeded fit,
 and records it on the assessment.
 
+#### The dose checks
+
+On a point `TMLE` fit of a continuous dose, `learners()` adds two checks of the treatment
+mechanism, `density` and `ratio_balance` (`src/cleverly/validation/_density_checks.py`). Neither
+refits. Each keeps its own 5% family, apart from the other's, and neither prints that a density or
+a ratio is adequate. The share refits of `drift`, `swaps` and the ladder draw whole units on a
+dose fit: each unit is kept with probability $f$, so the density's expanded hazard records, an
+atom classifier and a vector's cell model keep or drop a unit alike, and a fit that would lose an
+atom class keeps its smallest-key carrier unit (`_training_share.py`).
+
+**Coverage tests.** For each row the check reads the probability integral transform
+$u_i = \hat F(A_i \mid x_i)$ of the out-of-fold density, with $x$ the full conditioning set: every
+adjustment covariate and, for a factor of a vector dose, the categorical components one-hot and
+the earlier doses. At a declared atom it is randomized, $u = \hat F(a^-) + V \hat p(a)$ with
+$V \sim U(0, 1)$. When $\hat F$ is the true conditional law and was fitted without the row,
+$u \sim U(0, 1)$ independently of $x$.
+
+The global test (Zhao et al. 2021, Alg. 3) regresses
+$1\{u < \alpha\}$ on a fixed basis $B(x)$ for $\alpha = 0.1, \dots, 0.9$ and reads
+$S = \operatorname{mean}_{\alpha} \operatorname{mean}_i (\hat r_\alpha(x_i) - \alpha)^2$ against
+199 draws of the same statistic on i.i.d. uniforms at the same $x$. The p-value
+$(1 + \#\{S^* > S\} + V \#\{S^* = S\}) / 200$ has level exactly 0.05, since $0.05 \times 200$
+is an integer, and the tie term keeps it exact on a discrete basis.
+
+$B$ is an intercept, a cubic
+B-spline of each continuous column with 4 degrees of freedom, and each indicator; above $n/20$
+columns it falls back to the standardized linear terms, and above $n/20$ again to the leading
+$\lfloor n/20 \rfloor - 1$ principal components. A user `coverage_basis` must read $x$ alone. The
+local tests (Alg. 1) read $T(x_0)$ at the rows nearest the 10th, 50th and 90th percentiles of the
+first principal component, Bonferroni over the points; they say where to look and never flag.
+
+A density fitted on a reduction $W_g$ of the covariates can be exactly calibrated given $W_g$
+(Zhao et al. 2021, Thm. 1), so a test regressed on $W_g$ alone passes it, and so does a uniformity test of the
+PIT histogram, the intercept-only basis. The default basis spans the full conditioning set for
+that reason. The null is exact calibration of the fitted density, which a learned density never
+meets: at a large $n$ almost any learned density is rejected. A rejection says the miscalibration
+exceeds what $n$ can hide; whether it moves the estimate is what drift and the swaps read.
+
+On a clustered fit the test reads one row per cluster, drawn uniformly, so the null stays exact;
+the 100-cluster floor is a declared power floor, not a theorem. The check is a status, not a
+raise, in these cases:
+
+| case | status | why |
+| --- | --- | --- |
+| an in-sample density | refused; the PIT histogram is drawn | the density saw the rows it is tested on, so the PIT is not uniform even when the density is right |
+| the classifier route | refused | no dose density was fitted; the balance check reads the ratio |
+| a clustered fit with fewer than 100 clusters | refused; the histogram of every row is drawn | the one-row-per-cluster test sees only gross miscalibration |
+| a weighted fit | refused (`implementation_gap`); the weighted histogram is drawn | the null treats each row as one draw from the law the density describes |
+| a vector factor with declared atoms | refused for that factor | the fit stores only the factor's continuous part, not the atom probabilities the transform needs |
+| an arm-coded fit, requested by name | refused | the calibration check reads a probability per arm |
+
+**Ratio balance.** For a policy component $d$ with pushforward density $g^d$ and ratio
+$r = g^d / g$, $E[r(A, W) h(A, W)] = \int h(a, w) g^d(a \mid w)\, da\, dP(w) = E[h(d(A, W), W)]$
+for every bounded $h$. The check reads $\bar\phi_h$, the mean of
+$\hat r(A, W) h(A, W) - h(d(A, W), W)$ over the rows the component reads (its `component_rows` on
+a fold-average fit), for $h \in \{1, t(A), t(A)^2, X_j, t(A) X_j\}$, with $t = \tanh$ of the
+standardized value, indicators centred, and $X_j$ over the leading principal components when $X$
+has more than 10 columns. On a vector the other components enter $X$, read on the right side at
+the value the policy assigns. The SE is the sandwich over rows or clusters with the $k/(k-1)$
+factor, weighted by `data.weights`, and a moment flags beyond $t_{k-1}(1 - 0.025/m)$ over the $m$
+moments.
+
+On the oracle ratio the rejection rate was 0.0415 at $n = 1000$ and 0.041 at $n = 250$
+on D1 (4,000 data sets each), and 0.045 with the cluster sandwich on D1-C; the row sandwich there
+rejected 0.091. A correctly specified logistic ratio was flagged in 3 of 400 data sets. A ratio
+that omits the $W_3 B_1$ interaction passed at the null rate (5 of 200): the default set holds no
+product of covariates, and a `balance_functions` entry holding the product would read it.
+
+Balance on finitely many functions is necessary only. The vector density route's estimate bounds the
+categorical factor by `g_bounds`; the check balances the unbounded estimated ratio. A dose MSM
+declares no policy, so the check is refused there.
+
+The sandwich needs $E[r^2] < \infty$, a finite chi-square divergence of $g^d$ from $g$, which the
+fit's influence curve needs too. It can fail for a well-posed policy: `Scale(1.5)` on a Gaussian
+dose has tail index $s^2/(s^2-1) = 1.8$. No test can confirm a moment from one sample, so the
+reading prints the Hill estimate of the tail index of $\hat r$ over the $k$ units it reads,
+$q = \lceil \sqrt{k} \rceil$, and warns below 2.5.
+
+On true ratios the warning fired in 0.88 of
+`Scale(1.5)` data sets at $n = 1000$ (0.76 at 250), 0.34 of `Scale(1.3)` (tail index 2.45), and in
+none of 4,000 on D1's shift ratio. On `Scale(1.5)` the balance test rejected the true ratio in
+about 0.09 of data sets at $n = 1000$ (0.094 in the pilot; the design test's recomputation with
+the dose's one covariate reads 0.12): that is the measured cost of the violated condition. Among
+the data sets it flagged the warning had fired in 0.61, against 0.88 overall, because a sample
+that misses the extreme ratios understates the SE and flags with no warning. A flag without the
+warning is therefore not evidence that the tail is harmless. On a binned density's learned ratio
+the warning can fire although the true ratio has every moment; the study prints that rate.
+
+**Evidence.** The learner-assessment study on a dose (`learner-assessment-dose`) is declared and
+not yet run: `tests/studies/learner_assessment_dose.py` fixes its laws, pipelines,
+rules and seeds, and `tests/unit/test_learner_assessment_dose_design.py` recomputes its pass
+probabilities and the rates above from the declared pilots. Its pilot on the ladder measured an
+in-sample random forest's `rho > 1` rejection at the 0.7 rung in 33 of 60 data sets, and the
+declared cross-fitted Super Learner in 2 of 50: a valid adaptive pipeline can read `rho > 1` at
+that rate, so a ladder rejection is a reading about the SE, not a finding that the pipeline is
+wrong. `tests/unit/test_learner_assessment_dose.py` holds the exact checks (T1 to T10).
+
 #### Refuting a sample of the units
 
 `refute(result, sample_limit=m, sampling=None)` draws a simple random sample `S` of `m` of the

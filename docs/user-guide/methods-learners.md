@@ -528,8 +528,11 @@ because a learner that settles on the wrong answer does not drift.
 
 `result.diagnostics.learners()` reads your learners through their effect on the estimate. It
 runs on a point-treatment TMLE fit of a yes-or-no or categorical treatment, collaborative and
-DR-TMLE included. Other methods refuse it and name the TMLE fit to use instead, and a continuous
-dose refuses it until a later release.
+DR-TMLE included, and on a TMLE fit of a continuous dose, alone or as one component of a
+treatment with several columns. Other methods refuse it and name the TMLE fit to use instead. A
+fit of a two-phase or case-control sample refuses it too, because the refits treat every row as
+a draw from one population, which such a sample is not
+([refusals](../technical-reference/scope-and-refusals.md)).
 
 ```python
 from cleverly import ModelSpec, TMLEMethod
@@ -548,6 +551,38 @@ gap = report["overfit_gap"].values
 plan = tmle.diagnostics.learners(plan_only=True)  # counts the refits of the default checks
 ```
 
+On a dose fit two more checks read the treatment model, and they run by default. The density
+check asks whether the fitted dose density is calibrated given the covariates: for each row it
+computes where the observed dose falls in its fitted distribution (a value between 0 and 1, the
+probability integral transform), and a regression of those values on the covariates should find
+nothing. It runs on a cross-fitted fit of the density route (`ratio="density"`). The balance
+check asks whether the policy's estimated density ratio reweights the observed doses into the
+policy's doses: weighted by the ratio, the mean of a function of the dose and the covariates
+should equal its mean at the policy dose. It runs on either route.
+
+```python
+from cleverly import ModifiedTreatmentPolicy
+from cleverly.interventions import Shift
+
+shifted = dose_study.estimate(
+    ModifiedTreatmentPolicy([Shift(0.5, cap=None)]),
+    outcome_learner=LogisticRegression(max_iter=1000),
+    treatment_learner=LogisticRegression(max_iter=1000),
+    ratio="density",
+    random_state=3,
+)
+dose_report = shifted.diagnostics.learners(checks=("density", "ratio_balance"), random_state=0)
+largest_z = dose_report["ratio_balance"].values["max_abs_z"]
+```
+
+Each check keeps its own 5% error rate, and neither says the density or the ratio is right. The
+density check's null is a perfectly calibrated density, which a learned one never is, so at a
+large sample almost every learned density is flagged; a flag says the miscalibration is larger
+than the sample can hide. The balance check reads a finite set of functions, so a ratio can pass
+it and still be wrong. Neither refits, so both are free. The package fits no recalibrated
+density or ratio for you: to see whether calibrating your treatment model would move the
+estimate, wrap a calibrated learner yourself and pass it to the swaps.
+
 `report.summary()` prints each check with what it measured, what it would show if the learners
 were not good enough, and what it cannot show. No check says that a learner is adequate. The
 checks refit the model, so their cost is counted in refits; `plan_only=True` returns that count
@@ -559,9 +594,12 @@ without fitting.
 | `"overfit_gap"` | the estimate and each model's error with in-sample instead of cross-fitted predictions, or the reverse | 1 | a small gap does not show the cross-fitted estimate is unbiased |
 | `"drift"` | how far the estimate moves when every model trains on a half or a quarter of its rows; a large move means the models are still learning at this sample size | 10 to 80, stopping once the move is measured to 0.05 standard errors, plus 1 when the fit set no `random_state` | a model that settles on the wrong answer does not drift |
 | `"swaps"` | how far the estimate moves when you swap in other learners, against its own spread across seeds | 3 per learner set, plus 3 | which learner is right |
+| `"density"` | on a dose fit, whether the out-of-fold dose density is calibrated given the covariates (a global test, and local tests that say where to look) | none | a miscalibration along a direction the regression does not read, such as an interaction |
+| `"ratio_balance"` | on a dose fit, whether the estimated policy ratio balances bounded functions of the dose and the covariates | none | a ratio wrong only along functions it does not read |
 | `"subsample"` | whether the reported standard error matches the scatter of refits on random subsets of the rows, at 70% and at a small share | 120 per subset size | bias |
 
-The first four run by default. `checks="all"` adds the expensive one, the subset ladder of the
+The first four run by default, and on a dose fit the density and balance checks too, where
+they apply. `checks="all"` adds the expensive one, the subset ladder of the
 [refutation tests](refutation.md#run-the-default-checks). `alternatives=` chooses the swaps. A single learner replaces both nuisance learners, so it must
 suit both tasks (`GLM()` does); a mapping by role swaps each one, as in
 `alternatives={"forest": {"outcome": RandomForestRegressor(), "treatment": RandomForestClassifier()}}`.

@@ -347,6 +347,11 @@ each cause under the table, and `nuisance.to_frame()` has no column for it. The
 [calibration-slope study](../technical-reference/method-evidence/calibration-slope-warning.md)
 measures the rule's false-warning rate and its detection rate for a yes/no treatment.
 
+On a fit whose treatment has a dose and a categorical column, such as `["dose", "F"]` fitted by a
+density, the report adds one yes/no model per observed level of the categorical column after the
+first, named like `treatment_cell[F=1]`: the chance of that level given the covariates, with its
+calibration slope read as above.
+
 ### Other single checks
 
 ```python

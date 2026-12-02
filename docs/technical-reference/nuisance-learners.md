@@ -344,10 +344,10 @@ repeated-sampling claim.
 The user brings the nuisance learners and owns their validation. The package keeps no list of
 certified or failed learners, and a support label never reads the learner beyond the family rules
 below. `result.diagnostics.learners()` (`src/cleverly/validation/_learner_assessment.py`) is the
-tool for that validation on a point-treatment `TMLE`, `CTMLE` or `DRTMLE` fit of an arm-coded treatment; a continuous dose waits for Part B of X130. A fit of another method is refused with its TMLE
-counterpart named, and the families that X130's later parts cover (longitudinal, augmented
-trials, effect modification, continuous-time survival and longitudinal, dose response and
-mediation) are refused as an implementation gap. Each check reads the learners through
+tool for that validation on a point-treatment `TMLE`, `CTMLE` or `DRTMLE` fit of an arm-coded treatment, and on a point `TMLE` fit of a continuous dose, alone or as a component of a vector treatment. A fit of another method is refused with its TMLE
+counterpart named, and the sampling designs (two-phase and case-control) and the families that
+X130's later parts cover (longitudinal, augmented trials, effect modification, continuous-time
+survival and longitudinal, dose response and mediation) are refused as an implementation gap. Each check reads the learners through
 their effect on the estimate, in units of the fit's standard error, and states what it cannot
 show. None returns a verdict that a learner is adequate.
 
@@ -362,6 +362,8 @@ its rejection is not a test at its nominal size, and no check gives a verdict on
 | `overfit_gap` | one refit with the other evaluation (in sample if the fit is cross-fitted, and the reverse): the estimate gap and each nuisance's in-sample to out-of-fold risk ratio | none; descriptive | bias of the cross-fitted estimate |
 | `drift` | $\Delta(f)$, the mean change of the estimate when every learner trains on a random share $f \in \{1/2, 1/4\}$ of its training rows, on the fit's own folds and seeds. Draws start at 5 per share and stop at a 95% half-width of 0.05 SE or 40 draws | none; a reading: $\Delta(1/2)$ and $\Delta(1/4)$ with their 95% intervals, and the extrapolation | a learner that converges to the wrong function |
 | `swaps` | the shift and SE ratio of each alternative learner set over 3 seeds, against the fit's own set at the same seeds | none; descriptive | which learner is right |
+| `density` | on a dose fit, the global and local coverage tests of the out-of-fold dose density (Zhao et al. 2021, Alg. 3 and Alg. 1) | the global Monte Carlo p-value at most 0.05, Bonferroni over the factors of a vector dose | a miscalibration the basis does not span, such as an interaction; [the dose checks](validation-methods.md#refutation-operations) |
+| `ratio_balance` | on a dose fit, the balance identity $E[r(A, W) h(A, W)] = E[h(d(A, W), W)]$ of each policy component over bounded functions $h$ | a moment beyond the Bonferroni-$t$ critical value | a ratio wrong only along functions outside the set |
 | `subsample` | the `subset` refutation at fraction 0.7 and a small fraction $b/n$, $b = \max(200, \lceil n^{2/3} \rceil)$ when $4b \le n$, 120 draws each | none: a ladder is a reading, because the scatter ratio varies across data sets enough that a valid pipeline is often rejected; each rung's ratio, interval and p-value are printed | bias |
 
 Under a power-law remainder $R(m) \propto m^{-b}$ with $b \le 1$, the vanishing part of the
@@ -370,7 +372,9 @@ suggests that part is at least 0.1 SE. The check gives no verdict. The interval 
 the data and folds, so it reads this data set's drift, whose sign can differ from the trend across
 data sets, and a fit whose SE is too small moves it beyond 0.1 SE more readily. The reading also
 prints the extrapolation $\Delta(1/2)/(\sqrt{2}-1)$, the remainder at the rate $n^{-1/2}$.
-Clustered fits subsample clusters.
+Clustered fits subsample clusters. On a dose fit, the density, atom and cell-model fits draw
+whole units, each kept with probability $f$, so every fit of one refit keeps or drops a unit
+alike ([the dose checks](validation-methods.md#refutation-operations)).
 
 The drift was planned as a flag at $\tau = 0.1$ SE, with its rates to be fixed by the X130 study on
 a slow pipeline and an adequate one. At every declared setting of the slow pipeline, the flag
