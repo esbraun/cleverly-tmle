@@ -2933,14 +2933,15 @@ with hooks needs PyTorch. A hook that closes over an object cloudpickle cannot s
 
 **The causality probe.** The construction needs each head to read only earlier tokens of its own
 unit, and a module built by `module=` can break that. After every fold's training, on up to 16
-training units that include units with an event, censored units and each regimen's followers when
-the fold has them, the probe re-draws at random every token value after each read position and
-flips at random the attention entries whose query or key is after it, on the observed pass and on
-each regimen's pass. It refuses the fit when an output at the position moves by more than
-$10^{-6}$ of its scale or is not finite. It then predicts each unit alone and in a permuted batch
-where the other units' values are replaced by noise, and refuses a module whose output for a unit
-moves by more than $10^{-5}$. The probe is a randomized check, not a proof: a module that leaks
-only for inputs it does not draw passes it.
+training units that include units with an event, censored units, units with a masked token before
+their last token and each regimen's followers when the fold has them, the probe re-draws at random
+every token value after each read position and flips at random the attention entries whose query or
+key is after it, on the observed pass and on each regimen's pass. It refuses the fit when an output
+at the position moves by more than $10^{-6}$ of its scale or is not finite. It then predicts each
+unit alone and in two permuted batches, each replacing by noise the values of the half of the units
+the other keeps, and refuses a module whose output for a unit moves by more than $10^{-5}$. The
+probe is a randomized check, not a proof: a module that leaks only for inputs it does not draw
+passes it.
 
 A network built by `module=`, or trained by your own
 `optimizer=`, `lr_scheduler=`, `train_step=` or `train_fn=`, keeps the support key, because the
