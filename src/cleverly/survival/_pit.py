@@ -96,7 +96,7 @@ class PITReading:
     df : int or None
         Its degrees of freedom, the rank of the null covariance.
     p_value : float or None
-        Hotelling's upper tail: :math:`F(df, n - df)` at :math:`W (n - df) / (df (n - 1))`.
+        The upper tail of :math:`\\chi^2_{df}` at the statistic.
     reason : str or None
         Why the test is withheld, or ``None``.
     """
@@ -194,13 +194,9 @@ def null_wald(contributions: FloatArray, widths: FloatArray) -> tuple[float, int
 
     With :math:`z_i = c_i - w` over the first ``G - 1`` groups (the masses sum to one),
     :math:`\\hat\\Sigma_0 = n^{-1}\\sum_i z_i z_i^\\top` and :math:`d = \\bar z`, the statistic
-    is :math:`W = n\\, d^\\top \\hat\\Sigma_0^{+} d`
-    with :math:`r = \\mathrm{rank}\\,\\hat\\Sigma_0`.
-    The pseudo-inverse keeps the eigenvalues above :data:`EIGEN_TOLERANCE` times the largest.
-    The p-value is Hotelling's: :math:`W (n - r) / (r (n - 1))` against :math:`F(r, n - r)`.
-    Its finite-sample scaling corrects the slightly heavy tail of :math:`W` that the
-    :math:`\\chi^2_r` limit misses (oracle size about 0.053 under :math:`\\chi^2_r`, 0.051 under
-    :math:`F`, in the X131 P0 diagnosis).
+    is :math:`n\\, d^\\top \\hat\\Sigma_0^{+} d` on :math:`r = \\mathrm{rank}\\,\\hat\\Sigma_0`
+    degrees of freedom. The pseudo-inverse keeps the eigenvalues above
+    :data:`EIGEN_TOLERANCE` times the largest.
 
     Parameters
     ----------
@@ -212,8 +208,8 @@ def null_wald(contributions: FloatArray, widths: FloatArray) -> tuple[float, int
     Returns
     -------
     tuple
-        The statistic, its degrees of freedom :math:`r`, and the p-value (``None`` at zero
-        degrees of freedom or when :math:`n \\le r`).
+        The statistic, its degrees of freedom, and the p-value (``None`` at zero degrees of
+        freedom).
     """
     contributions = np.asarray(contributions, dtype=float)
     n = contributions.shape[0]
@@ -224,12 +220,11 @@ def null_wald(contributions: FloatArray, widths: FloatArray) -> tuple[float, int
     top = float(values.max()) if values.size else 0.0
     keep = values > EIGEN_TOLERANCE * top if top > 0.0 else np.zeros(values.size, dtype=bool)
     rank = int(keep.sum())
-    if rank == 0 or n <= rank:
+    if rank == 0:
         return 0.0, 0, None
     projected = vectors[:, keep].T @ d
     statistic = float(n * np.sum(projected**2 / values[keep]))
-    scaled = statistic * (n - rank) / (rank * (n - 1))
-    return statistic, rank, float(stats.f.sf(scaled, rank, n - rank))
+    return statistic, rank, float(stats.chi2.sf(statistic, rank))
 
 
 def _intervals(

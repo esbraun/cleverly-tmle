@@ -6,8 +6,10 @@ covariance, pseudo-inverse, merged groups, :func:`~cleverly.survival._pit.pit_re
 construction) on oracle draws of ``C``, ``Cc``, ``Ch`` and ``C10`` at ``m = 10`` (and ``m = 20``
 on ``C``) under four calibrations:
 
-1. ``chi2``: ``chi^2_r``, as shipped at the time (the library now uses (2));
-2. ``f``: ``W (n - r) / (r (n - 1))`` against ``F(r, n - r)`` (Hotelling);
+1. ``chi2``: ``chi^2_r``, as shipped (computed directly since b266f2be7, which leaves the
+   results unchanged);
+2. ``f``: ``W (n - r) / (r (n - 1))`` against ``F(r, n - r)``, a conservative scaling of the
+   null-centred statistic (not Hotelling's conversion, which centres at the mean);
 3. ``boot``: a studentized nonparametric bootstrap, :data:`RESAMPLES` row resamples, ``W* = n
    (b* - b)' S*^+ (b* - b)`` with ``S*`` the resample's covariance centred at its own mean ``b*``,
    the same groups and rank rule, ``p = (1 + #{W* >= W}) / (B + 1)``;
