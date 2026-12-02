@@ -391,7 +391,7 @@ DIRECT_SUPPORT_CONDITION: Final[str] = (
     "projection error of the dictionary and the regression's error must be o(n^{-1/2}) at "
     "every stage. Studied with two "
     "continuous history columns and two joint categorical levels (point, MTP and weak-overlap "
-    "laws), or one continuous column and four levels (regimen node 2), so p <= 51 per stage; "
+    "laws), or one continuous column and two levels (regimen node 2), so p <= 51 per stage; "
     "the default dictionary has p = 1 + L J^{d_c} columns and refuses (R-D4) above 4,096, "
     "which at J = 4 means six continuous columns, or five with four categorical levels, and at "
     "J = 5 (3,125 to 7,775 training rows) five continuous columns with two levels, or four "

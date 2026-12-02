@@ -453,9 +453,10 @@ Riesz-representer stage. An analytic fit whose twin is a shipped construction ta
 construction's row, as [the support paragraph](riesz-tmle.md#catalog-refusals-and-evidence) says.
 Its four repeated-sampling studies are registered and passed every gated cell. Support rows
 `RZ01` to `RZ03` cite `riesz-point`, `riesz-direct` and `riesz-weak-overlap` for a cross-fitted
-point fit with the direct representer on the default dictionary and tuning. No row cites
-`riesz-regimen`, because a longitudinal key does not name the representer, so a regimen fit off
-its `LTMLE` twin reads experimental. The table gives each instrument and what it cannot see.
+point fit with the direct representer on the default dictionary and tuning. `RZ04` and `RZ05`
+cite `riesz-regimen` for a cross-fitted censored two-node regimen fit with the analytic or the
+direct representer under the covariate submodel; a longitudinal Riesz key names the
+representer, its dictionary and tuning, the submodel and the fluctuation. The table gives each instrument and what it cannot see.
 
 | instrument | what it checks | what it cannot see |
 | --- | --- | --- |

@@ -28,7 +28,7 @@ from ._support import (
     SupportRow,
 )
 from .learners.glm import GLM
-from .riesz._refusals import DIRECT_POLICY_CONDITION, DIRECT_SUPPORT_CONDITION
+from .riesz._refusals import DIRECT_POLICY_CONDITION, DIRECT_SUPPORT_CONDITION, RIESZ_LABEL_TEXT
 
 __all__ = [
     "ADAPTIVE_LEARNER_NOTES",
@@ -4615,9 +4615,8 @@ def _riesz_direct_rows() -> tuple[SupportRow, ...]:
     condition text opens with the X129 label text: supported means the estimator and this
     configuration passed a registered study, the interval assumes nuisance fits that meet the
     rate and product condition, and no learner is certified. An analytic fit takes its shipped
-    twin's row instead (:func:`cleverly._support.classify`). The regimen fits of
-    ``riesz-regimen`` have no row: a longitudinal key does not name the representer, its
-    dictionary or its tuning, so a row would cover fits the study did not measure.
+    twin's row instead (:func:`cleverly._support.classify`). The regimen rows are
+    :func:`_riesz_regimen_rows`.
     """
     common: dict[str, Any] = {
         "engine": ("riesz_tmle",),
@@ -7863,6 +7862,66 @@ def _x80_trim_hazard_rows() -> tuple[SupportRow, ...]:
     return tuple(rows)
 
 
+#: What both ``riesz-regimen`` rows state of the law the study measured (R1 plan 5.4).
+_RIESZ_REGIMEN_LAW: Final[str] = (
+    "Measured on one censored two-node law with a binary outcome and treatment, one baseline "
+    "and one binary time-varying covariate, at n = 1,000 to 4,000 with ten outer folds, for "
+    "the static regimens (1, 1) and (0, 0), a known dynamic rule, and the contrast of the two "
+    "static regimens: bias at every size, and calibration at n = 2,000 on (1, 1), the dynamic "
+    "rule and the contrast."
+)
+
+
+def _riesz_regimen_rows() -> tuple[SupportRow, ...]:
+    """The ``riesz_tmle`` regimen rows of ``riesz-regimen`` (R1 plan 6.4): ``RZ04``, ``RZ05``.
+
+    Each covers the cross-fitted, unweighted, unclustered censored two-node fit with one draw,
+    the default covariate submodel and the logistic fluctuation, as
+    :func:`cleverly._support.longitudinal_key` keys it with the Riesz options: ``RZ04`` the
+    analytic representer, ``RZ05`` the direct one on the default dictionary and tuning. The
+    analytic fit under the weighted submodel is ``LTMLE``'s exact twin and keys the shipped
+    ``tmle`` engine, so it takes the shipped row.
+    """
+
+    def row(row_id: str, arm: str, options: Mapping[str, str], limits: Sequence[str]) -> SupportRow:
+        base = long_row(
+            row_id,
+            ["riesz-regimen"],
+            engine="riesz_tmle",
+            splitting=("cross_fitted",),
+            kinds=_LONG_DERIVED,
+            cells=[
+                *(
+                    f"interval_calibration/{arm}_{estimand}_n2000__declared"
+                    for estimand in ("s11", "d", "contrast")
+                ),
+                *(
+                    f"regimen_bias/{arm}_{estimand}_n{n}"
+                    for estimand in ("s11", "s00", "d", "contrast")
+                    for n in (1000, 2000, 4000)
+                ),
+            ],
+            limits=limits,
+        )
+        riesz = (*options.items(), ("fluctuation", "logistic"))
+        return replace(base, key=replace(base.key, options=(*base.key.options, *riesz)))
+
+    return (
+        row(
+            "RZ04",
+            "A-both",
+            {"representer": "analytic", "submodel": "covariate", "dictionary": "none"},
+            [RIESZ_LABEL_TEXT, _RIESZ_REGIMEN_LAW],
+        ),
+        row(
+            "RZ05",
+            "D-both",
+            _DIRECT_RIESZ,
+            [DIRECT_SUPPORT_CONDITION, _RIESZ_REGIMEN_LAW],
+        ),
+    )
+
+
 def _x76_markov_rows() -> tuple[SupportRow, ...]:
     """A Markov-order window on ``LTMLE`` (``G57``, study ``option-markov-order``)."""
     return (
@@ -7918,6 +7977,7 @@ LONGITUDINAL_ROWS: Final[tuple[SupportRow, ...]] = _with_shortfalls(
         *_x76_trim_rows(),
         *_x80_trim_hazard_rows(),
         *_x76_markov_rows(),
+        *_riesz_regimen_rows(),
     )
 )
 
@@ -8210,14 +8270,6 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "separate candidate fits that no support key reads. "
         "cleverly.exposure_ranking.exposure_ranking_support, not a support row, records the "
         "configurations the study licenses."
-    ),
-    "riesz-regimen": (
-        "It measures RieszLTMLE regimen means with the analytic and the direct representer, "
-        "and passed every gated cell. A longitudinal support key does not name the "
-        "representer, its dictionary or its tuning, so a row for the direct regimen fit would "
-        "also cover an analytic fit under the covariate submodel and a direct fit on another "
-        "dictionary, which the study did not license. The study licenses no row until the "
-        "longitudinal key names them, and a regimen fit off its LTMLE twin reads experimental."
     ),
 }
 

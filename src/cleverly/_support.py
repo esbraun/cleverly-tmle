@@ -2090,6 +2090,18 @@ def longitudinal_key(
                 if getattr(estimator, "cluster_variance", "influence_curve") == "jackknife"
                 else ()
             ),
+            # A Riesz regimen fit keyed on the ``riesz_tmle`` engine names its representer,
+            # submodel, dictionary and tuning, as a point fit does, and its fluctuation link,
+            # so a row of one configuration never covers another (R1 plan 6.4). The analytic
+            # weighted twin keys the shipped ``tmle`` engine and carries none of them.
+            *(
+                (
+                    *riesz_options(**estimator.support_options(data)).items(),
+                    ("fluctuation", estimator.fluctuation),
+                )
+                if engine == ("riesz_tmle",)
+                else ()
+            ),
         ),
     )
     key = _with_dependence(key, data)

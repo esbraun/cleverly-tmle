@@ -815,6 +815,47 @@ class RieszLTMLE(LTMLE):
             return ("tmle",)
         return ("riesz_tmle",)
 
+    def support_options(self, data: LongitudinalData) -> dict[str, Any]:
+        """The arguments of :func:`cleverly._support.riesz_options` for this fit's key.
+
+        As on a point fit: the representer and the submodel, and on a direct fit the
+        dictionary's kind and the tuning. Each node classifies its dictionary on its own
+        covariate history, read on every row before any learner, and the key holds the one
+        kind every node shares, else the first non-default kind in
+        :data:`cleverly._support.RIESZ_OPTION_VALUES` order, so a fit with any node off the
+        default sieve is never covered by a row of the default dictionary.
+
+        Parameters
+        ----------
+        data : LongitudinalData
+            The prepared panel.
+
+        Returns
+        -------
+        dict of str to Any
+            ``representer``, ``submodel`` and, for a direct fit, ``dictionary`` and ``tuning``.
+        """
+        options: dict[str, Any] = {"representer": self.representer.kind, "submodel": self.submodel}
+        strategy = self.representer
+        if not isinstance(strategy, DirectRiesz):
+            return options
+        from .._support import RIESZ_OPTION_VALUES
+        from .dictionary import dictionary_kind
+
+        kinds: set[str] = set()
+        for time in range(1, data.n_times + 1):
+            names = tuple(data.history_names(time))
+            observed = np.asarray(data.covariate_history(time), dtype=float)
+            continuous = history_kinds(observed, np.ones(len(observed), dtype=bool))
+            kinds.add(dictionary_kind(strategy.dictionary, names, continuous))
+        options["dictionary"] = (
+            kinds.pop()
+            if len(kinds) == 1
+            else next(kind for kind in RIESZ_OPTION_VALUES["dictionary"] if kind in kinds)
+        )
+        options["tuning"] = strategy.tuning
+        return options
+
     def _fit_mechanism(
         self,
         data: LongitudinalData,

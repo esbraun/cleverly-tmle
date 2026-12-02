@@ -138,8 +138,11 @@ point fit with the default learned weights, cross-fitted and without weights or 
 supported for a binary outcome's arm means, ATE and risk and odds ratios, for a binary arm mean
 with missing outcomes, and for a continuous outcome with declared bounds under a smooth policy
 declared as one piece over a declared treatment range, as the [Riesz reference](../technical-reference/riesz-tmle.md#catalog-refusals-and-evidence)
-lists. Over several time points every `riesz_tmle` fit reads experimental unless it is the
-analytic fit with `submodel="weighted"`.
+lists. Over time, a cross-fitted fit at two time points, without weights or clusters, reads
+supported for the plan means and their contrast on a binary outcome with dropout, with either
+kind of weights at their defaults; any other configuration over time reads experimental, except
+the fit with `AnalyticRepresenter()` and `submodel="weighted"`, which matches `LTMLE` exactly
+and reads as `LTMLE` does.
 
 `effect.available_methods()` gives the reason `riesz_tmle` refuses every other effect, and
 [scope and refusals](../technical-reference/scope-and-refusals.md#riesz-representer-tmle) lists

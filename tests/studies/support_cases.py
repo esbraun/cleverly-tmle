@@ -4028,7 +4028,10 @@ def _riesz_smooth_fit(study: Any, frame: pd.DataFrame) -> Any:
 
 
 def _riesz_cases() -> tuple[RowCase, ...]:
-    """The direct representer's rows ``RZ01`` to ``RZ03`` (R1 plan 6.4).
+    """The Riesz rows ``RZ01`` to ``RZ05`` (R1 plan 6.4).
+
+    ``RZ01`` to ``RZ03`` stand for direct point fits, ``RZ04`` and ``RZ05`` for the analytic and
+    direct regimen fits.
 
     Each runs the study's own fit of a gated direct cell on a draw of its law, up to the
     classifier.
@@ -4081,6 +4084,18 @@ def _riesz_cases() -> tuple[RowCase, ...]:
             "riesz_direct",
             lambda study: study.draw("dl_mtp", 400, 0),
             _riesz_smooth_fit,
+        ),
+        *(
+            _observed(
+                row,
+                "riesz-regimen",
+                f"interval_calibration/{arm}_contrast_n2000__declared",
+                "riesz_regimen.py:316",
+                "riesz_regimen",
+                lambda study: study.draw_from_seed(study.SCENARIO, 1_000, 0)[0],
+                lambda study, frame, arm=arm: study.fit_arm(study.ARMS[arm], frame, 0),
+            )
+            for row, arm in (("RZ04", "A-both"), ("RZ05", "D-both"))
         ),
     )
 

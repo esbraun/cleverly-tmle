@@ -281,9 +281,13 @@ tuning: the arm means, ATE, RR and OR of a binary outcome (`riesz-point`, `riesz
 `riesz-weak-overlap`), the binary arm mean with the outcome missing at random, and a modified
 treatment policy whose `policy_form` is `single_covering_piece`, on a continuous outcome with
 declared bounds (`riesz-direct`). Each row's condition is the
-support condition above. A regimen fit reads experimental unless it is the analytic weighted
-twin of `LTMLE`: a longitudinal key does not name the representer, its dictionary or its tuning,
-so no row cites `riesz-regimen`.
+support condition above. Rows `RZ04` and `RZ05` cite `riesz-regimen` for a cross-fitted,
+unweighted, unclustered censored two-node regimen fit with one fold draw, the covariate submodel
+and the logistic fluctuation: `RZ04` with the analytic representer, `RZ05` with the direct
+representer on the default dictionary and tuning, each for the regimen means and their contrast.
+A longitudinal Riesz key names the representer, submodel, dictionary, tuning and fluctuation, so
+a regimen fit on any other configuration reads experimental. The analytic weighted fit is the
+exact twin of `LTMLE` and takes the shipped row.
 
 The unit evidence is in `tests/unit/test_riesz_exact.py` (exact laws, Gateaux derivatives and
 remainders with both errors nonzero), `test_riesz_parity.py` (analytic parity with the shipped

@@ -286,11 +286,13 @@ from the committed results and checked at the precision printed.
 ## Support label
 
 An analytic fit whose numbers equal a shipped engine's takes that engine's support row, as the
-[support paragraph](../riesz-tmle.md#catalog-refusals-and-evidence) says. No row of
-`cleverly._support_rows` cites this study. A longitudinal support key does not name the
-representer, its dictionary or its tuning, so a row would also cover fits the study did not
-measure. Every regimen fit other than the analytic weighted twin of `LTMLE` reads
-`experimental`.
+[support paragraph](../riesz-tmle.md#catalog-refusals-and-evidence) says. Rows `RZ04` and
+`RZ05` of `cleverly._support_rows` cite this study for the cross-fitted, unweighted, unclustered
+censored two-node fit with one fold draw, the covariate submodel and the logistic fluctuation:
+`RZ04` with the analytic representer (arm A-both), `RZ05` with the direct representer on the
+default dictionary and tuning (arm D-both). A longitudinal Riesz key names the representer, the
+submodel, the dictionary, the tuning and the fluctuation, so a fit on any other configuration
+reads `experimental`.
 
 ## Limits
 

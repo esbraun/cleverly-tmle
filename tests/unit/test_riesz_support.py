@@ -7,6 +7,7 @@ wrong predicate fails before the fit that reads it is built.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -128,3 +129,100 @@ def test_a_policy_form_option_separates_direct_mtp_keys() -> None:
     assert covering.differing_axes(covering) == ()
     assert covering.differing_axes(other) == ("options",)
     assert other.differing_axes(unmarked) == ("options",)
+
+
+# ------------------------------------------------------------------ the regimen rows
+
+
+def _regimen_row(row_id: str) -> Any:
+    from cleverly._support_rows import LONGITUDINAL_ROWS
+
+    (row,) = (row for row in LONGITUDINAL_ROWS if row.id == row_id)
+    return row
+
+
+@pytest.mark.parametrize(
+    ("row_id", "options"),
+    [
+        ("RZ04", {"representer": "analytic", "submodel": "covariate"}),
+        (
+            "RZ05",
+            {
+                "representer": "direct",
+                "submodel": "covariate",
+                "dictionary": "sieve",
+                "tuning": "theorem",
+            },
+        ),
+    ],
+)
+def test_a_regimen_row_names_the_riesz_options_a_fit_key_holds(
+    row_id: str, options: dict[str, str]
+) -> None:
+    """The regimen rows end their options as ``longitudinal_key`` ends a Riesz fit's key."""
+    key = _regimen_row(row_id).key
+    expected = (*riesz_options(**options).items(), ("fluctuation", "logistic"))
+    assert key.engine == ("riesz_tmle",)
+    assert key.options[-len(expected) :] == expected
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("representer", "analytic"),
+        ("dictionary", "fixed"),
+        ("dictionary", "saturated"),
+        ("tuning", "appendix"),
+        ("submodel", "weighted"),
+        ("fluctuation", "linear"),
+    ],
+)
+def test_the_direct_regimen_row_covers_only_its_configuration(name: str, value: str) -> None:
+    """Witness: one changed Riesz option takes a fit key off ``RZ05`` (the key differs).
+
+    Before the longitudinal key named these options, ``engine=('riesz_tmle',)`` alone would
+    have let one row cover every one of these fits.
+    """
+    row = _regimen_row("RZ05")
+    options = tuple((n, value if n == name else v) for n, v in row.key.options)
+    assert options != row.key.options
+    moved = replace(row.key, options=options)
+    assert row.key.differing_axes(row.key) == ()
+    assert moved.differing_axes(row.key) == ("options",)
+
+
+def _regimen_key(fit: Any) -> SupportKey:
+    """The support key a regimen fit's classifier reads."""
+    from cleverly import _support
+
+    seen: list[SupportKey] = []
+    original = _support.longitudinal_key
+
+    def spy(*args: Any, **kwargs: Any) -> Any:
+        key, learners = original(*args, **kwargs)
+        seen.append(key)
+        return key, learners
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(_support, "longitudinal_key", spy)
+        fit()
+    assert seen
+    return seen[-1]
+
+
+def test_a_regimen_fit_key_holds_its_riesz_options() -> None:
+    """A direct regimen fit's key names its representer and dictionary; the twin's none."""
+    from tests.unit import _riesz_kinds as kinds
+
+    direct = dict(_regimen_key(kinds.fit_direct_regimen_dynamic).options)
+    assert direct["representer"] == "direct"
+    assert direct["dictionary"] == "sieve"
+    assert direct["tuning"] == "theorem"
+    assert direct["fluctuation"] == "logistic"
+    analytic = dict(_regimen_key(kinds.fit_analytic_regimen).options)
+    assert analytic["representer"] == "analytic"
+    assert analytic["dictionary"] == "none"
+    assert "tuning" not in analytic
+    twin = _regimen_key(kinds.fit_analytic_regimen_weighted)
+    assert twin.engine == ("tmle",)
+    assert not set(dict(twin.options)) & {"representer", "dictionary", "fluctuation"}
