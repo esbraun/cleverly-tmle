@@ -583,6 +583,14 @@ it and still be wrong. Neither refits, so both are free. The package fits no rec
 density or ratio for you: to see whether calibrating your treatment model would move the
 estimate, wrap a calibrated learner yourself and pass it to the swaps.
 
+A second simulation study ran these checks on data sets of 1,000 rows
+([the dose study](../technical-reference/method-evidence/learner-assessment-dose.md)). Both held
+their 5% error rate when given the true density and ratio, and both flagged every data set when
+the treatment model left out a covariate that drives the dose. The density check also flagged a
+learned density that works on 16% of the data sets, so a flag alone is not a reason to change
+the learner. The subsample ladder flagged a pipeline whose standard error was about 11% too small
+on about half of the data sets, so it can miss a short standard error.
+
 `report.summary()` prints each check with what it measured, what it would show if the learners
 were not good enough, and what it cannot show. No check says that a learner is adequate. The
 checks refit the model, so their cost is counted in refits; `plan_only=True` returns that count

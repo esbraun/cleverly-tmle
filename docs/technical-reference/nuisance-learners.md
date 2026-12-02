@@ -354,7 +354,13 @@ show. None returns a verdict that a learner is adequate.
 The registered [learner-assessment study](method-evidence/learner-assessment-point.md) confirms,
 on one law at $n = 1000$, that the drift and the subsample ladder compute what they claim. The
 ladder rejected at the 0.7 rung on 40% and 46% of data sets from two pipelines known to work, so
-its rejection is not a test at its nominal size, and no check gives a verdict on a learner.
+its rejection is not a test at its nominal size, and no check gives a verdict on a learner. The
+registered [learner-assessment study on a dose](method-evidence/learner-assessment-dose.md)
+confirms, at $n = 1000$, that the `density` and `ratio_balance` tests hold their level on the
+true density and ratio and detect a mechanism fitted without a confounder, and that the ladder
+separates an in-sample pipeline from a cross-fitted one on a scalar dose, a clustered dose and a
+dose with missing outcomes. A learned density that works was flagged on 16% of data sets, and the
+ladder caught an SE about 11% short on about half of them.
 
 | check | measures | flag rule | blind to |
 | --- | --- | --- | --- |
