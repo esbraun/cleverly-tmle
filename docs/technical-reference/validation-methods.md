@@ -3476,6 +3476,7 @@ reading, and one note per test with its purpose, its conditions and its rung in 
 | `dummy_outcome` | draws an outcome independent of `W` and `A` and refits | bias, standard-error ratio, and coverage against equivalence bands | outcome replacement and the full estimator pipeline |
 | `simulated_outcome` | draws `Y` from a declared mean `m(a, W)` and refits | the same three readings, against the exact truth of the target | adjustment and treatment terms in the full pipeline |
 | `plasmode` | resamples units, draws `A` from a frozen treatment model, draws `Y` from `m(a, W)`, and refits | bias, standard-error ratio, and coverage against the same bands | operating characteristics on a law fitted to resemble the data |
+| `reassignment` | keeps the rows, covariates and outcomes, draws `A` from a cross-fitted propensity model of the real treatment, imputes the other arm's outcome by a reference effect, and refits | bias, standard-error ratio, and coverage against the exact finite-sample truth, with intervals widened by the withheld variance `U_n`; a confident fail or nothing, never a pass | operating characteristics on a law that keeps the real outcomes (below) |
 | `bootstrap_measurement_error` | bootstraps, perturbs declared adjustment variables, and refits; each copy of a unit keeps the unit's original fold | how far the estimate moves from the original; no verdict | stability under the declared measurement error |
 | `bootstrap_stability` | bootstraps units that keep their original folds and seeds, and refits | the spread, and the shift of the mean against the original fit; no verdict | how far the estimate moves under resampling |
 | `future_treatment` | fits a point-treatment TMLE of a declared control `C` on the longitudinal treatment at node `t + 1`, adjusted for the history | the control fit's own Wald test of the exact null, as for the negative-control outcome | the design: no unmeasured confounding of the later treatment, under the control conditions the negative-controls subsection below states |
@@ -3690,6 +3691,64 @@ when `b <= 0.1 n`, from about `n = 2000`; below that the small rung is only a sm
 `rho` with the interval `rho * sqrt((R - 1) / chi^2_{R-1})` at its two quantiles and its p-value.
 Without a `random_state`, `learners()` uses the fit's own seed, or draws one for an unseeded fit,
 and records it on the assessment.
+
+#### The reassignment plasmode
+
+`refute(tests=("reassignment",))`, and `learners(checks=("reassignment",))` through it, build a law
+from the fit's own rows
+([`_reassignment.py`](https://github.com/esbraun/cleverly-tmle/blob/main/src/cleverly/validation/_reassignment.py),
+[`_reassignment_test.py`](https://github.com/esbraun/cleverly-tmle/blob/main/src/cleverly/validation/_reassignment_test.py)).
+Every row is kept once with its covariates `W_i` and observed outcome. A propensity `e` is
+cross-fitted on the real treatment over 10 stratified folds and chosen by out-of-fold log loss from
+main terms, pairwise interactions, splines, gradient boosting and the fit's own propensity learner
+(`"yours"`); it is clipped to the fit's recorded `g` bounds. A reference AIPW, with gradient
+boosting per arm (`ReassignmentLaw(reference_learner=)`) cross-fitted over the same folds, gives the
+imputed effect.
+
+A continuous outcome shifts by the reference effect `tau`; a binary one thins or flips by the
+reference ratio, so `m_{1i}` and `m_{0i}` are known for every row. Each draw takes `A~_i ~
+Bern(e_i)`, sets the observed outcome from the imputed pair, and refits the pipeline as the fit ran.
+The levels, ATE, ATT, ATC, risk ratio and odds ratio have exact truths, finite sums over the rows
+(`SHIPPED_TARGETS`); `effect="cate"` imputes each row's cross-fitted reference effect instead, for
+continuous outcomes only.
+
+The draws are conditional on the sample, so their spread misses the variance of the imputed outcomes
+between samples. Writing the pipeline's error as the centred efficient-influence term plus the
+remainder `b_i = (e_i - g_i){(m_{1i} - Q_{1i})/g_i + (m_{0i} - Q_{0i})/(1 - g_i)}` (the ATE; the
+other targets by their estimating equations, and the ratios by the delta method), the test averages
+the refits' `(g, Q_0, Q_1)` and computes the withheld variance `U_n = sum_i (t_i + b_i - b_bar)^2 /
+n^2`, where `t_i` is the centred effect term, and the coverage jitter `J_n = max(0, Delta_n + 2
+Cov_n(t, b) / n)`. The bias interval is `bias_hat +/- 1.96 sqrt(s^2 / R + U_n)` in units of the
+draws' SD `s`; the standard-error ratio divides by `sqrt(s^2 + U_n)`; coverage counts draw `r` as
+covered when `|psi_r - T - sqrt(J_n) Z_r| <= 1.96 se_r` (`band_readings(withheld_variance=,
+jitter_variance=)`). `tests/unit/test_reassignment.py` checks the truths and the identity `E[sum
+D*^2] / n^2 = V_c + U_n` by enumeration, each with a sign or mutation witness. `U_n` is
+conservative, so the bias interval errs wide.
+
+The verdict is fail-only (`RefutationTest.fail_only`). A reading carries a verdict
+(`BandReading.carries_verdict`) on a gaussian or binomial outcome when the refits all succeed, the
+bands are `EquivalenceBands()`'s, `R >= 400` (the draws the pilot used), and, for the standard-error
+ratio and coverage, the fit reports an interval. `passed` is `False` when such a reading lies wholly
+outside its band and `None` otherwise; it is never `True`, so `bool()` of a report holding this test
+raises unless some test failed. The `result` column says `no confident fail`. Where the selected
+propensity ties the fit's own learner within one paired standard error of log loss, the bias reading
+cannot see the outcome model; the report says so (`yours_tied`) and points to the outcome-only line,
+the bias of the plug-in from the refits' outcome models alone. The test also prints the propensity
+recovery, `U_n / s^2` with its effect and remainder parts, the selection table with paired SEs, the
+share of `e` at the clip, the reference effect, and the false-fail rate the bands alone give a
+pipeline that recovers `e`.
+
+The scope sentence
+([`SCOPE_SENTENCE`](https://github.com/esbraun/cleverly-tmle/blob/main/src/cleverly/validation/_reassignment.py))
+states what the law cannot show: the generated law has no unmeasured confounding, both potential
+outcomes share one noise term (Advani, Kitagawa and Słoczyński, 2019, sec. 3.2.1), and a pipeline's
+outcome error shows in the bias only through structure in `e` that its propensity model misses (sec.
+3.2.2). The test runs on a point-treatment TMLE fit of a binary treatment with a continuous or
+binary outcome, unweighted, with no missing outcome or treatment, no clusters and no intermediate;
+[Refutation runs](scope-and-refusals.md#refutation-runs) lists the refusals. A pilot run before the
+study decided that bias, coverage and the standard-error ratio carry verdicts for both outcome
+types. The repeated-sampling study that measures their false-fail and detection rates is declared in
+`tests/studies/learner_assessment_reassignment.py` and has not run ([roadmap](../roadmap.md)).
 
 #### Refuting a sample of the units
 

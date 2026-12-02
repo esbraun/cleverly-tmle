@@ -706,6 +706,20 @@ T15, the bit-equality of the targeting curves across the refactor onto the share
 fluctuation, is a one-time record; `tests/unit/test_targeting_curves.py` keeps the curves'
 identity tests.
 
+## The reassignment check
+
+The `reassignment` refutation reads a pipeline against the exact truth of a law built from the
+fit's rows ([refutation operations](validation-methods.md#refutation-operations), "The reassignment plasmode"). Its
+verdict is a confident fail or nothing, so the evidence it needs is a false-fail rate on valid
+pipelines and a detection rate on misspecified ones.
+
+| instrument | what it checks | what it cannot see |
+| --- | --- | --- |
+| `tests/unit/test_reassignment.py`, truths and identities (T1, T2, T4) | each shipped target's truth as a finite sum, with a sign or population mutation that fails; the first-order identities of the levels and the ATE and the estimating-equation expectations of the ATT and ATC by exact enumeration over the draws; a large simulation of the risk ratio, odds ratio and ATT remainder with a sign witness; `E[sum D*^2] / n^2 = V_c + U_n`; the bias and ratio intervals with and without `U_n`, and the coverage jitter | the false-fail and detection rates on real pipelines |
+| `tests/unit/test_reassignment.py`, law and verdict (T3, T5 to T8) | the leak witness of an in-sample propensity, the draws from a known mechanism, the selection by out-of-fold log loss with the tie rule, every refusal with its text, and the fail-only verdict: `passed` is `False` or `None`, a reading carries a verdict only at the pilot's bands and at least 400 draws, the blind note, `bool()` refusing a fail-only report, the learner check's `flagged`, the planned refits and a checkpoint resume | as above |
+| the pilot that preceded the declared study | that the readings separated a misspecified pipeline from valid ones for continuous and binary outcomes, and that the standard-error ratio separated an in-sample pipeline whose SE is too small; it decided which readings carry verdicts | rates with registered intervals; laws other than the two pilot laws |
+| the declared study (`tests/studies/learner_assessment_reassignment.py`, `tests/unit/test_learner_assessment_reassignment_design.py`) | once it runs: false fails of valid witnesses at each declared size against binomial caps, detection of a misspecified pipeline, the SE-ratio verdict, and two controls that must fail | it has not run, so no rate is registered |
+
 ## A simulated law is an instrument too, and it can be wrong the same way
 
 A coverage study is only evidence if the number it calls the truth is the number an adjusted

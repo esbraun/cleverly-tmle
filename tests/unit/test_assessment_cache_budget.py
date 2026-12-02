@@ -877,8 +877,7 @@ _SAFE = {
     ("validation/_reassignment.py", "default_rng(seed)"): "child seed",
     ("validation/_reassignment_test.py", "SeedSequence([int(root_seed)"): "list seed",
     ("validation/_readings.py", "default_rng(jitter_seed)"): (
-        "band_readings refuses a positive jitter without a seed; the caller passes a list-seed "
-        "int"
+        "band_readings refuses a positive jitter without a seed; the caller passes a list-seed int"
     ),
     ("validation/refute.py", "SeedSequence([root_seed"): "list seed",
     ("validation/_planned_refits.py", "np.random.default_rng(root),"): (
