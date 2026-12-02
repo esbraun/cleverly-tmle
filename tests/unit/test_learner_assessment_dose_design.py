@@ -560,3 +560,140 @@ def test_a_displaced_truth_is_found() -> None:
     assert _committed_truth(study.LADDER_FAMILY, "Q-ok__top") != _committed_truth(
         study.LADDER_FAMILY, "Q-ok-M__drift"
     )
+
+
+# ---- the declared supplement (review B3, finding B1) -----------------------------------------
+
+
+def test_the_supplement_replays_every_committed_coverage_and_balance_key() -> None:
+    from tests.studies import learner_assessment_dose_supplement as supplement
+
+    keys = supplement.supplement_keys()
+    replayed = [key for key in keys if key[0] == "replay"]
+    assert len(replayed) == 1_000
+    declared = {
+        key
+        for key in properties.payloads()
+        if key[0] in (study.COVERAGE_FAMILY, study.BALANCE_FAMILY)
+    }
+    assert {supplement.study_key(key) for key in replayed} == declared
+    for key in replayed:
+        sample, tool = supplement.seeds_of(key)
+        assert sample == study.sample_seed(key[1], key[2], key[3])
+        assert tool == study.tool_seed(key[1], key[2], key[3])
+
+
+def test_the_supplement_s_large_cell_is_declared() -> None:
+    from tests.studies import learner_assessment_dose_supplement as supplement
+
+    large = [key for key in supplement.supplement_keys() if key[0] == "large"]
+    assert (supplement.LARGE_PIPELINE, supplement.LARGE_N, supplement.LARGE_SETS) == (
+        "Q-ok",
+        4_000,
+        200,
+    )
+    assert large == [("large", supplement.STREAM, "Q-ok", index) for index in range(200)]
+    assert supplement.REPLAY_TOLERANCE == 1e-9
+    smoke = supplement.supplement_keys(smoke=True)
+    assert {key[1] for key in smoke if key[0] == "large"} == {supplement.SMOKE_STREAM}
+
+
+def test_the_supplement_s_seeds_are_disjoint_from_every_other_key() -> None:
+    from tests.studies import learner_assessment_dose_supplement as supplement
+
+    def seeds(stream: str) -> tuple[set[int], set[int]]:
+        samples, tools = set(), set()
+        for key in properties.payloads(1.0 if stream == study.DECLARED else 0.01, stream):
+            family, pipeline, index = key[0], key[1], key[2]
+            if family == study.STATUS_FAMILY:
+                name, size = pipeline.split("/")
+                samples.add(study.sample_seed(family, name, index, int(size), stream))
+            else:
+                samples.add(study.sample_seed(family, pipeline, index, stream=stream))
+            tools.add(study.tool_seed(family, pipeline, index, stream))
+        return samples, tools
+
+    samples, tools = seeds(study.DECLARED)
+    smoke_samples, smoke_tools = seeds(study.SMOKE)
+    others = samples | tools | smoke_samples | smoke_tools
+    large = [supplement.large_seeds(i) for i in range(supplement.LARGE_SETS)]
+    smoke = [supplement.large_seeds(i, supplement.SMOKE_STREAM) for i in range(200)]
+    drawn = {seed for pair in large for seed in pair}
+    assert len(drawn) == 2 * supplement.LARGE_SETS
+    assert not drawn & others
+    assert not drawn & {seed for pair in smoke for seed in pair}
+
+
+def _committed_supplement_rows() -> pd.DataFrame:
+    from tests.studies import learner_assessment_dose_supplement as supplement
+
+    return supplement.committed_rows()
+
+
+def test_the_replay_holds_the_committed_rows_and_finds_a_moved_flag() -> None:
+    from tests.studies import learner_assessment_dose_supplement as supplement
+
+    committed = _committed_supplement_rows()
+    key = ("replay", study.COVERAGE_FAMILY, "Q-drop", 7)
+    mine = committed.loc[
+        (committed["property"] == key[1])
+        & (committed["replicate"] == key[3])
+        & committed["cell"].str.startswith("Q-drop__")
+    ]
+    rows = mine.to_dict("records")
+    assert len(rows) == 4
+    assert supplement.replay_misses(key, rows, committed) == []
+    # Deliberate mutations: a flipped flag, an estimate moved past the tolerance, a lost cell.
+    flipped = [dict(row) for row in rows]
+    flipped[0]["rejected"] = 1 - int(flipped[0]["rejected"])
+    assert any("rejected" in m for m in supplement.replay_misses(key, flipped, committed))
+    moved = [dict(row) for row in rows]
+    moved[1]["estimate"] = float(moved[1]["estimate"]) + 1e-6
+    assert any("estimate" in m for m in supplement.replay_misses(key, moved, committed))
+    within = [dict(row) for row in rows]
+    within[1]["estimate"] = float(within[1]["estimate"]) * (1 + 1e-12)
+    assert supplement.replay_misses(key, within, committed) == []
+    assert supplement.replay_misses(key, rows[1:], committed)
+
+
+def test_a_replay_miss_publishes_nothing() -> None:
+    from tests.canonical.learner_assessment_dose import supplement as driver
+
+    committed = _committed_supplement_rows()
+    row = committed.loc[
+        (committed["property"] == study.BALANCE_FAMILY)
+        & (committed["cell"] == "Q-ratio-int__balance")
+        & (committed["replicate"] == 3)
+    ].to_dict("records")[0]
+    good = {
+        "key": ["replay", study.BALANCE_FAMILY, "Q-ratio-int", 3],
+        "rows": [row],
+        "readings": [],
+        "seconds": 1.0,
+    }
+    bad = {**good, "rows": [{**row, "rejected": 1 - int(row["rejected"])}]}
+    assert driver.evaluate([good])[3] == []
+    assert driver.evaluate([bad])[3]
+    lost = {"key": ["replay", study.BALANCE_FAMILY, "Q-ratio-int", 3], "error": "boom"}
+    assert driver.evaluate([lost])[4] == [lost]
+
+
+def test_the_tail_warning_reading_is_the_library_s_rule() -> None:
+    from types import SimpleNamespace
+
+    from cleverly.validation import _density_checks as dc
+    from cleverly.validation._learner_assessment import BALANCE_TAIL_WARNING
+    from tests.studies import learner_assessment_dose_supplement as supplement
+
+    assert dc.BALANCE_TAIL_INDEX == 2.5
+    printed = BALANCE_TAIL_WARNING.format(index="2.10")
+    for index, text, warned in ((2.1, printed, 1.0), (2.6, "", 0.0)):
+        check = SimpleNamespace(
+            flagged=False, values={"tail_index[+0.5]": index, "max_abs_z": 1.0}, reading=text
+        )
+        out = supplement.readings_of(
+            {"ratio_balance": check}, family="f", pipeline="p", replicate=0, n=1
+        )
+        by_label = {row["label"]: row["value"] for row in out}
+        assert by_label["tail_warning[+0.5]"] == warned
+        assert by_label["warning_printed"] == warned

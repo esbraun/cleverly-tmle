@@ -30,6 +30,17 @@ Regenerate from the repository root, into an empty scratch directory outside the
 uv run --extra dev python -m tests.canonical.learner_assessment_dose.regenerate --output <scratch> --jobs 4
 ```
 
+A declared supplement (`supplement.py`, design in
+`tests/studies/learner_assessment_dose_supplement.py`) replays the 1,000 coverage and balance keys
+on their committed seeds. It publishes nothing unless every committed row reproduces. It then
+records the readings the declared run dropped: the tail-index warning on each fitted ratio, the
+local coverage tests and the PIT histogram. It also fits Q-ok's coverage cell at `n = 4000` on its
+own seed stream. Its record goes to `supplement/` (about 0.4 CPU-hours):
+
+```powershell
+uv run --extra dev python -m tests.canonical.learner_assessment_dose.supplement --output <scratch> --jobs 4
+```
+
 The declarations are in `tests/studies/learner_assessment_dose.py`,
 `tests/studies/learner_assessment_dose_properties.py` and
 `tests/studies/_learner_assessment_dose_rules.py`. The X130 Part B plan (rev B4) fixed them before
