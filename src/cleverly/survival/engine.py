@@ -1585,7 +1585,9 @@ class ContinuousSurvivalTMLE:
         # PIT and the time-t risk table read (survival/diagnostics.py).
         survival_before_time = np.empty(n)
         survival_through_time = np.empty(n)
-        risk_at_targets = np.empty((J, n, len(self.horizons)))
+        risk_at_targets = np.zeros((J, n, len(self.horizons)))
+        # Which grid times each target time's risk sums over.
+        upto = (np.arange(grid.size)[:, None] <= target_index[None, :]).astype(float)
         lowest = np.empty(n)
         jumping = np.zeros(grid.size, dtype=bool)
         combined = low_survival = False
@@ -1636,14 +1638,26 @@ class ContinuousSurvivalTMLE:
             # A NaN jump is not zero, so its time stays on the walk's grid.
             jumping |= (dlam != 0).any(axis=(0, 1, 2))
             rows = np.arange(hi - lo)
-            received = survival[A[lo:hi], rows]
-            received_before = np.concatenate([np.ones((hi - lo, 1)), received[:, :-1]], axis=-1)
-            survival_before_time[lo:hi] = received_before[rows, own[lo:hi]]
-            survival_through_time[lo:hi] = received[rows, through[lo:hi]]
-            # F_j(t_k) sums S(u-) dLambda_j(u) over the grid times u <= t_k.
-            risks = np.cumsum(received_before[:, None, :] * dlam[A[lo:hi], :, rows], axis=-1)
-            risk_at_targets[:, lo:hi] = risks[..., target_index].transpose(1, 0, 2)
-            del dlam, total, survival, received, received_before, risks
+            arm = A[lo:hi]
+            first = own[lo:hi] == 0
+            survival_before_time[lo:hi] = np.where(
+                first, 1.0, survival[arm, rows, np.maximum(own[lo:hi] - 1, 0)]
+            )
+            survival_through_time[lo:hi] = survival[arm, rows, through[lo:hi]]
+            if not combined:
+                # F_j(t_k) sums S(u-) dLambda_j(u) over the grid times u <= t_k, at the arm
+                # each row received. One einsum per arm holds no (J, block, M) temporary, so
+                # the pass stays within the memory model's initial phase.
+                for a in (0, 1):
+                    mask = (arm == a).astype(float)
+                    risk_at_targets[:, lo:hi] += np.einsum(
+                        "r,rm,jrm,mk->jrk",
+                        mask,
+                        survival[a, :, :-1],
+                        dlam[a, :, :, 1:],
+                        upto[1:],
+                    ) + np.einsum("r,jr,k->jrk", mask, dlam[a, :, :, 0], upto[0])
+            del dlam, total, survival
             retention = np.cumprod(
                 1.0 - np.clip(hazards.censoring_jumps(lo, hi), 0.0, 1.0), axis=-1
             )
