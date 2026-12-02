@@ -526,6 +526,9 @@ def differential_cells() -> frozenset[str]:
 #: The draw-level statistic the accounting reports for each lost replicate.
 PROPERTY_WITNESS = property_verdicts.SAMPLE_WITNESS
 FAILURE_BOUND: Final[float] = study.FAILURE_BOUND
+#: The families whose published SE ratio reads the shown draws only: a withheld refit keeps its
+#: row but not its estimate's spread (``replicate_variance_verdicts``).
+SE_RATIO_SHOWN_FAMILIES: Final[frozenset[str]] = frozenset({FAMILY})
 
 __all__: Sequence[str] = (
     "PROPERTY_GROUPS",

@@ -1110,9 +1110,9 @@ def test_m3_the_fixture_fits_raise_no_centring_warning(
 
 def test_t25_the_refit_names_the_joint_learner() -> None:
     """``replicate_variance="refit"`` with a Deep LTMLE joint learner refuses by the refit's
-    own text, which names the linearized alternative, not the jackknife's.
+    own text, which names the network and the linearized alternative, not the jackknife's.
 
-    The joint learner cross-fits, so the refit's cross-fitting refusal is the one met first.
+    In sample, so the cross-fitting refusal does not fire first.
     """
     from cleverly.learners.torch import TDTransformer
 
@@ -1122,7 +1122,7 @@ def test_t25_the_refit_names_the_joint_learner() -> None:
         _fit(
             LTMLE(
                 REGIMENS,
-                n_folds=2,
+                n_folds=1,
                 joint_learner=TDTransformer(),
                 treatment_learner=GLM(),
                 replicate_variance="refit",
@@ -1130,5 +1130,6 @@ def test_t25_the_refit_names_the_joint_learner() -> None:
             data,
         )
     text = str(raised.value)
+    assert "Deep LTMLE joint learner" in text
     assert "replicate_variance='linearized'" in text
     assert "cluster_variance" not in text

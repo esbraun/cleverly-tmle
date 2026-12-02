@@ -1250,3 +1250,14 @@ rewritten.
 | source | edit |
 | --- | --- |
 | `tests/studies/replicate_weight_tmle_properties.py` | `summarize_properties`'s `paired` drops `requested_replicates` and `failed_replicates` from the shared, shown draws before `paired_se_ratio_interval` |
+
+## Registration edits to the replicate-weight study modules (X2 PR 2)
+
+After the declared run of `replicate-weight-ltmle` (S2) at `5a7d6609`, three modules that the S1
+or S2 manifest records were edited, and no edit reaches a seed, a draw, a fit or a verdict:
+
+| source | edit |
+| --- | --- |
+| `tests/studies/replicate_weight_ltmle.py` | the module docstring's status line reads registered |
+| `tests/studies/replicate_weight_ltmle_properties.py` | adds `SE_RATIO_SHOWN_FAMILIES`, which only `tests/unit/test_method_evidence.py` reads |
+| `tests/studies/replicate_weight_tmle_properties.py` | adds the same `SE_RATIO_SHOWN_FAMILIES` |

@@ -415,8 +415,9 @@ weight, takes them with `replicates=` on the same design, one value per person i
 comes from those columns, on the survey's degrees of freedom, in place of the cluster rule.
 `LTMLE`, `SDR` and `IPSI` read them; the baselines such as `SequentialGComputation` refuse them.
 A validation study supports `LTMLE` fitted without cross-fitting (`n_folds=1`) on BRR and JKn
-replicates with fixed weights and no dropout, by either variance; other replicate fits over time
-are marked `experimental`
+replicates, by either variance, with fixed weights, no dropout, two yes-or-no treatment decisions,
+a yes-or-no outcome at the end and fixed treatment plans. Other replicate fits over time, such as
+more decisions or a rule that reads the person's history, are marked `experimental`
 ([which fits it covers](../technical-reference/replicate-weights.md#validation)).
 
 The [discharge to readmission tutorial](../examples/discharge-to-readmission.ipynb) fits a

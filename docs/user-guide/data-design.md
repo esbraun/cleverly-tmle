@@ -629,7 +629,8 @@ of `TMLE` with fixed weights, the outcome model fitted separately in each arm
 supported on BRR, Fay, JKn and bootstrap replicates, in sample or cross-fitted, and on JK1
 cross-fitted only. The bootstrap needs more than 15 strata to reach that df. The refit is
 supported in sample on BRR, Fay and JKn. A second study, `replicate-weight-ltmle`, supports
-`LTMLE` over time in sample on BRR and JKn by either variance, with fixed weights and no dropout.
+`LTMLE` over time in sample on BRR and JKn by either variance, with fixed weights, no dropout, two
+yes-or-no treatment decisions, a yes-or-no outcome at the end and fixed treatment plans.
 Other replicate fits read experimental
 ([which fits it covers](../technical-reference/replicate-weights.md#validation)).
 

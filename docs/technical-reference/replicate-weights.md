@@ -185,11 +185,15 @@ correctly specified logistic node models, on one survey law at 31 strata of two 
 rows passed over 5,600 draws: the linearized and the refitted route on BRR and JKn, and an IID
 control, a cluster witness and the JKn mutation, each failing its paired positive as declared.
 The refitted BRR route withheld 95 of 5,600 draws, where a half-sample separated a node's
-logistic fit, inside its declared allowance. The support rows `G67` cover the linearized and the
-refitted route on BRR and JKn, in sample, with fixed weights and no censoring. At two PSUs per
-stratum the linearized JKn equals the linearized BRR exactly, so JKn at three or more PSUs per
-stratum rests on the exact tests. `SDR`, `IPSI`, the other types, cross-fitting, censoring,
-survival and repeated outcomes read experimental. An R comparison is pending.
+logistic fit, inside the allowance S1's rule gives. The support rows `G67` cover the linearized
+and the refitted route on BRR and JKn, in sample, with fixed weights, no censoring, two binary
+treatment nodes, a binary end-of-study outcome, static regimens and a design df at or above
+`REPLICATE_DF_FLOOR`. The rows reach design df 15 to 30, which the study did not measure, because
+the replicate tier starts at the point study's floor and the `LTMLE` refit has none of its own.
+At two PSUs per stratum the linearized JKn equals the linearized BRR exactly, so JKn at three or
+more PSUs per stratum rests on the exact tests. `SDR`, `IPSI`, the other types, cross-fitting,
+censoring, more nodes, other outcomes, dynamic or stochastic regimens, survival and repeated
+outcomes read experimental. An R comparison is pending.
 
 ## Conditions
 

@@ -3085,7 +3085,7 @@ def _replicate_weight_long_cases() -> tuple[RowCase, ...]:
             f"G67.{route}_in_sample_{kind.lower()}",
             slug,
             "L31",
-            f"{module}.py:534",
+            f"{module}.py:532",
             module,
             lambda study: study.draw(study.CELLS["L31"], study.draw_seed("L31", 0)),
             fit(kind, route == "refit"),

@@ -7400,7 +7400,9 @@ _REPLICATE_LONG_LIMIT = (
     "allowance of 106. At two PSUs per stratum linearized JKn equals linearized BRR exactly, "
     "so JKn with three or more PSUs per stratum, Fay, the bootstrap, JK1, cross-fitting, "
     "censoring, survival and repeated outcomes, more nodes, SDR and IPSI rest on the exact-law "
-    "tests alone. Every row has fixed weights. No comparator: the R comparison is pending."
+    "tests alone. The rows read design df from REPLICATE_DF_FLOOR (15) up, set by the point "
+    "study; S2 measured df 31 only, and the LTMLE refit has no floor of its own. Every row has "
+    "fixed weights. No comparator: the R comparison is pending."
 )
 
 

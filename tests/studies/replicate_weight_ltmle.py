@@ -1,7 +1,7 @@
 r"""Declared evidence for survey replicate-weight variances of LTMLE (X2 S2).
 
-**Status: declared and piloted (pilot read 2026-12-02: declare).** The record is not registered, and every longitudinal
-replicate fit reads ``experimental`` until the declared run registers it. The pilot
+**Status: registered.** The declared run passed every gate, and support rows ``G67`` cover its
+configurations; every other longitudinal replicate fit reads ``experimental``. The pilot
 (:func:`run_pilot`, ``python -m tests.studies.replicate_weight_ltmle --pilot DIR``) measures what
 the declaration reads (:data:`PILOT_READ`), plan rev 6 section 5.2 and ``plan-pr2.md``
 sections 6 and 11 in the plans repository.

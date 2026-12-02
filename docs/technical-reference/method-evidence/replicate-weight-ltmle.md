@@ -24,8 +24,9 @@ gated row passes, and every control fails its paired positive as declared.
 The law is a two-stage survey sample with a known truth, `S2Law` in
 `tests/studies/replicate_weight_laws.py`. There are 31 strata of two PSUs, and each PSU samples
 40 rows with replacement, with probability rising in a baseline covariate $W$, so
-$n = 2{,}480$ and the design has 31 degrees of freedom. A PSU-level variable $V$ and a
-stratum-level variable $S$ enter every node, and the treatment effects vary with them, so the
+$n = 2{,}480$ and the design has 31 degrees of freedom. A PSU-level variable $V$ enters every
+node, a stratum-level variable $S$ every node but the second treatment, and the treatment effects
+vary with them, so the
 PSUs carry dependence that an IID variance misses. The treatment is binary at two nodes. A binary
 covariate is measured between them, and the outcome at the end is binary. Nothing is censored.
 
@@ -90,7 +91,11 @@ constants themselves.
 
 A refit can fail on a replicate. A BRR half-sample can separate a node's logistic regression, and
 the fit then withholds that draw's interval. Such a draw counts as a miss in G1. The (R) BRR arm
-withheld 95 of 5,600 draws, inside its declared allowance of 106. The (R) JKn arm withheld none.
+withheld 95 of 5,600 draws, inside the allowance of 106 that S1's rule gives at its 1.5% rate.
+`RED_READING` names the 1.25% share the review stream measured, but the allowance the study
+computes is S1's. The observed share, 1.70%, is above both rates, so (R) BRR fails on this law
+somewhat more often than planned, and G1 counts every such draw as a miss. The (R) JKn arm
+withheld none. No code checks the allowance; the declared reading does.
 
 ## The declared red-cell reading
 
@@ -107,6 +112,22 @@ The reading was declared before the run, in `RED_READING` in
 - **Defect suspect.** A red control, or any other red, is a defect suspect.
 
 No row is red, so none of these outcomes arises.
+
+## Reported readings
+
+These readings carry no verdict.
+
+- **Simultaneous band.** The t-referenced band over the two means and their difference covers at
+  about the nominal rate on each positive arm. A replicate fit reports no default band, so no
+  row licenses one.
+- **Normal reference.** Coverage on the normal reference instead of t on the design df runs about
+  one point lower on each positive arm.
+- **Refit against linearized.** The paired ratio of the (R) SE over the (L) SE is 1.008 on BRR
+  and 1.001 on JKn. With correctly specified parametric node models the two routes nearly agree,
+  so this study does not show that the refit refits the nuisances. The exact check of that is
+  `test_t24_jk1_refits_are_the_delete_one_psu_refits` in
+  `tests/unit/test_replicate_weights_longitudinal.py`, which matches each JK1 refit to the fit
+  with that PSU deleted.
 
 ## Red-cell route
 
@@ -133,6 +154,10 @@ from the committed results and checked at the precision printed.
 | `properties[replicate_variance/L31__refit_brr]:se_ratio` | 0.9908 | SE ratio of (R) BRR |
 | `properties[replicate_variance/L31__refit_brr]:coverage` | 0.9273 | all-draw coverage of (R) BRR, withheld draws counted as misses |
 | `properties[replicate_variance/L31__refit_jkn]:se_ratio` | 0.9819 | SE ratio of (R) JKn |
+| `properties[replicate_variance/L31__refit_brr]:paired_se_ratio` | 1.0080 | (R) BRR over (L) BRR |
+| `properties[replicate_variance/L31__refit_jkn]:paired_se_ratio` | 1.0012 | (R) JKn over (L) BRR |
+| `properties[replicate_variance/L31__linearized_brr]:band_coverage` | 0.9409 | band coverage of (L) BRR, reported |
+| `properties[replicate_variance/L31__linearized_brr]:coverage_normal` | 0.9348 | normal-reference coverage of (L) BRR, reported |
 | `properties[replicate_variance/L31__iid_control]:paired_se_ratio` | 0.6809 | the IID control over (L) BRR |
 | `properties[replicate_variance/L31__cluster_ic_witness]:paired_se_ratio` | 1.2386 | the cluster witness over (L) BRR |
 | `margin:confidence_level` | 0.9900 | Monte Carlo confidence level |
@@ -164,8 +189,11 @@ from the committed results and checked at the precision printed.
 ## Limitations
 
 - **One law and one layout.** Two binary treatment nodes, a binary covariate between them and a
-  binary end-of-study outcome, on 31 strata of two PSUs of 40 rows. More nodes, other outcomes,
-  censoring, survival and repeated outcomes rest on the exact-law tests alone.
+  binary end-of-study outcome, static regimens, on 31 strata of two PSUs of 40 rows. More nodes,
+  other outcomes, dynamic or stochastic regimens, censoring, survival and repeated outcomes read
+  experimental. The rows also cover design df from 15 to 30, which the study did not measure:
+  the replicate tier starts at `REPLICATE_DF_FLOOR`, set by the point study, and the `LTMLE`
+  refit has no floor of its own.
 - **Two replicate types.** BRR and JKn were measured, and at two PSUs per stratum (L) JKn equals
   (L) BRR. JKn with three or more PSUs per stratum, Fay, the bootstrap and JK1 on `LTMLE` read
   experimental.
