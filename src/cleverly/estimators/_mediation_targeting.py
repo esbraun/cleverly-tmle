@@ -37,6 +37,12 @@ multi-column ``b`` tilt over every block with the clever covariates as columns a
 and a ``v`` tilt along :math:`1\{A = a^*_k\} / g(a^*_k \mid W)`.  It solves the same scores along
 another path, and lets the rows with the largest density ratios absorb the tilt.  The fit never
 selects it; it is the mutation arm M20 of the validation study's ``submodel_witness`` cell.
+
+The incremental loop (:func:`target_incremental`) shares one multi-column ``g`` tilt over every
+block, whose columns are bounded, and gives each block its own :math:`\bar u`, ``q`` and ``b``
+tilt, the ``b`` tilt weighted by its clever covariate as the static ``b`` tilts are.  Its
+``submodel="pooled"`` keeps one multi-column :math:`\bar u`, ``q`` and ``b`` tilt over every
+block (mutation M21), the form the declared ``b``-tilt check found under-covering.
 """
 
 from __future__ import annotations
@@ -720,17 +726,18 @@ def _b_columns(
 
 @dataclass
 class _IncrementalState:
-    """The moving logits of one incremental fit: ``g``, :math:`\\bar u`, ``q`` and ``b``."""
+    r"""The moving logits of one incremental fit.
+
+    ``g`` is shared by every block.  :math:`\bar u`, ``q`` and ``b`` carry a leading slot axis:
+    one slot shared by every block under the pooled submodel, one slot per block under the
+    weighted one, where each block has its own :math:`\tilde b_k`, :math:`\tilde q_k` and
+    :math:`\tilde{\bar u}_k` (plan X5 2.3 (IPSI)).
+    """
 
     g: FloatArray
     ubar: FloatArray
     q: FloatArray
     b: FloatArray
-
-    @property
-    def probabilities(self) -> tuple[FloatArray, FloatArray, FloatArray, FloatArray]:
-        """The four nuisances on the probability scale."""
-        return expit(self.g), expit(self.ubar), expit(self.q), expit(self.b)
 
 
 def _u_tilde(q: FloatArray, b: FloatArray) -> FloatArray:
@@ -738,6 +745,10 @@ def _u_tilde(q: FloatArray, b: FloatArray) -> FloatArray:
     if b.shape[2] == 1:
         return np.asarray(b[:, :, 0])
     return np.asarray(b[:, :, 1] * q + b[:, :, 0] * (1.0 - q))
+
+
+INCREMENTAL_SUBMODELS = ("weighted", "pooled")
+INCREMENTAL_MUTATIONS = ("", "no_g_tilt", "s4_g", "no_u_intercept", "u_initial")
 
 
 def target_incremental(
@@ -752,23 +763,33 @@ def target_incremental(
     tol: float,
     max_passes: int = INCREMENTAL_MAX_PASSES,
     targeted: bool = True,
+    submodel: Literal["weighted", "pooled"] = "weighted",
     mutation: str = "",
 ) -> IncrementalTargeting:
     r"""Run the incremental targeting loop of plan X5 2.3 (IPSI) and return the estimates.
 
-    Each pass tilts ``g`` (offset :math:`\operatorname{logit} g(1 \mid W)`, outcome ``A``),
-    then :math:`\bar u` (offset :math:`\operatorname{logit} \bar u(A, W)`, pseudo-outcome
-    :math:`\tilde u(M, A, W)` at the current ``b`` and ``q``), then ``q`` and then ``b``, each a
-    logistic tilt with no intercept of its own, one column per block, solved in the
-    rank-revealed basis of :func:`solve_tilt`.  ``h``, ``r``, :math:`\Delta v`,
-    :math:`\Delta s` and :math:`q_2` stay at their initial out-of-fold fits, and the influence
-    curve reads the same fits, so the solved scores are the scores of the EIF.  The loop stops
-    when every column's relative score is at most ``tol``.
+    Each pass tilts ``g`` (offset :math:`\operatorname{logit} g(1 \mid W)`, outcome ``A``, one
+    column per block, solved in the rank-revealed basis of :func:`solve_tilt`), then, per
+    block, :math:`\bar u_k` (offset :math:`\operatorname{logit} \bar u_k(A, W)`,
+    pseudo-outcome :math:`\tilde u_k(M, A, W)` at the block's current ``b`` and ``q``; the
+    :math:`\theta_{1,\cdot}` blocks only), ``q_k`` (its clever covariate as the column) and
+    ``b_k``: the column 1 on every row with the clever covariate :math:`H_{b,k} \ge 0` as the
+    weight, :math:`\tilde b_k = \operatorname{expit}(\operatorname{logit} \hat b + \beta_k)`,
+    whose weighted score is the clever-covariate score.  The ``b`` columns carry the density
+    ratios ``q / r`` and :math:`g_\delta / h`, and the plan's declared check found the pooled
+    multi-column ``b`` tilt under-covering (``tests/studies/mediation_incremental_btilt.py``),
+    so the weighted form ships.  ``submodel="pooled"`` keeps one shared ``u``, ``q`` and ``b``
+    tilt over every block, with the clever covariates as columns: the check's mutation arm.
 
-    The estimates are the substitution of Hejazi et al. (2023, eq. (4.21)):
-    :math:`\theta_{1,0}` and :math:`\theta_{1,\delta}` average
-    :math:`\sum_a \tilde{\bar u}(a, W) \tilde g_\delta(a \mid W)`, and :math:`\theta_{2,\delta}`
-    averages :math:`\sum_a \tilde u(M, a, W) \tilde g_\delta(a \mid W)` at the observed ``M``.
+    ``h``, ``r``, :math:`\Delta v`, :math:`\Delta s` and :math:`q_2` stay at their initial
+    out-of-fold fits, and the influence curve reads the same fits, so the solved scores are
+    the scores of the EIF.  The loop stops when every relative score is at most ``tol``.
+
+    The estimates are the substitution of Hejazi et al. (2023, eq. (4.21)), each block at its
+    own nuisances: :math:`\theta_{1,0}` and :math:`\theta_{1,\delta}` average
+    :math:`\sum_a \tilde{\bar u}_k(a, W) \tilde g_\delta(a \mid W)`, and
+    :math:`\theta_{2,\delta}` averages :math:`\sum_a \tilde u_k(M, a, W) \tilde g_\delta(a
+    \mid W)` at the observed ``M``.
 
     Parameters
     ----------
@@ -795,12 +816,15 @@ def target_incremental(
     targeted : bool
         ``False`` runs no pass: the estimates are the plug-in at the initial fits, and each
         influence curve is the EIF there, uncentred, whose mean is the one-step correction.
+    submodel : {"weighted", "pooled"}
+        The per-block weighted tilts, or the pooled multi-column ones.
     mutation : str
         A test-only deliberate defect of plan X5 4.2, ``""`` for none: ``"no_g_tilt"`` (M12,
-        ``g`` held at its initial fit, its score left out of the stopping rule),
-        ``"s4_g"`` (M13, the supplement's typeset ``g`` covariates, without the
-        :math:`\theta_{1,0}` column), ``"no_u_intercept"`` (M14) and ``"u_initial"`` (M18,
-        :math:`\tilde u` held at the initial :math:`\hat u`).
+        ``g`` held at its initial fit, its score left out of the stopping rule), ``"s4_g"``
+        (M13, the supplement's typeset ``g`` covariates, without the :math:`\theta_{1,0}`
+        column), ``"no_u_intercept"`` (M14, no intercept in the :math:`\theta_{1,0}`
+        :math:`\bar u` tilt) and ``"u_initial"`` (M18, :math:`\tilde u` held at the initial
+        :math:`\hat u`).
 
     Returns
     -------
@@ -813,8 +837,19 @@ def target_incremental(
         On a non-finite inner step, or a loop that has not solved every score after
         ``max_passes`` passes.
     """
+    if submodel not in INCREMENTAL_SUBMODELS:
+        raise ValueError(f"no incremental submodel {submodel!r}")
+    if mutation not in INCREMENTAL_MUTATIONS:
+        raise ValueError(f"no incremental mutation {mutation!r}")
     n = data.n
     deltas = tuple(float(delta) for delta in deltas)
+    blocks = incremental_blocks(deltas)
+    weighted = submodel == "weighted"
+    slots = len(blocks) if weighted else 1
+
+    def slot(k: int) -> int:
+        return k if weighted else 0
+
     weights = np.asarray(data.weights, dtype=float)
     treatment = np.asarray(data.treatment, dtype=float)
     a_obs = treatment.astype(int)
@@ -830,54 +865,177 @@ def target_incremental(
         if has_z
         else np.ones((n, 2, 1))
     )
+
+    def stacked(value: FloatArray) -> FloatArray:
+        return np.repeat(value[None], slots, axis=0)
+
     state = _IncrementalState(
         g=_shrunk_logit(view.g[:, 1], alpha),
-        ubar=_shrunk_logit(np.asarray(pseudo["ubar"], dtype=float), alpha),
-        q=_shrunk_logit(view.q, alpha),
-        b=_shrunk_logit(view.b, alpha),
+        ubar=stacked(_shrunk_logit(np.asarray(pseudo["ubar"], dtype=float), alpha)),
+        q=stacked(_shrunk_logit(view.q, alpha)),
+        b=stacked(_shrunk_logit(view.b, alpha)),
     )
-    if mutation not in ("", "no_g_tilt", "s4_g", "no_u_intercept", "u_initial"):
-        raise ValueError(f"no incremental mutation {mutation!r}")
+    initial_u = _u_tilde(expit(state.q[0]), expit(state.b[0]))
     codes: dict[str, dict[str, int]] = {}
     tilts: dict[str, TiltSolve] = {}
-    initial_u = _u_tilde(expit(state.q), expit(state.b))
-
-    def g_columns(g1: FloatArray, ubar: FloatArray) -> FloatArray:
-        columns = _g_columns(g1, ubar, q2, deltas)
-        return columns[:, 1:] if mutation == "s4_g" else columns
-
-    def u_columns(g1: FloatArray) -> FloatArray:
-        columns = _u_columns(g1, deltas)
-        return columns[:, :, 1:] if mutation == "no_u_intercept" else columns
 
     def q_level(q: FloatArray) -> FloatArray:
         return np.stack([1.0 - q, q], axis=2) if has_z else np.ones((n, 2, 1))
 
-    def problems(st: _IncrementalState) -> dict[str, tuple[FloatArray, FloatArray, FloatArray]]:
-        """Each tilt's ``(offset, columns, outcome)`` on the observed rows at ``st``."""
-        g1, ubar, q, b = st.probabilities
-        pseudo_u = initial_u if mutation == "u_initial" else _u_tilde(q, b)
-        out = {
-            "g": (st.g, g_columns(g1, ubar), treatment),
-            "u": (st.ubar[rows, a_obs], u_columns(g1)[rows, a_obs], pseudo_u[rows, a_obs]),
-        }
-        if mutation == "no_g_tilt":
-            del out["g"]
+    # ---------------------------------------------------------------- per-block columns
+
+    def g_column(k: int, g1: FloatArray, st: _IncrementalState) -> FloatArray:
+        delta, which = blocks[k]
+        if which == 2:
+            return delta * q2 / _shifted(g1, delta)[1]
+        ubar = expit(st.ubar[slot(k)])
+        q1 = ubar[:, 1] - ubar[:, 0]
+        return q1 if k == 0 else delta * q1 / _shifted(g1, delta)[1]
+
+    def u_column(k: int, g1: FloatArray) -> FloatArray:
+        delta = blocks[k][0]
+        return np.ones((n, 2)) if k == 0 else _jd(g1, delta)
+
+    def q_column(k: int, g1: FloatArray) -> FloatArray:
+        delta, which = blocks[k]
+        if k == 0:
+            return dv
+        return _jd(g1, delta) * (dv if which == 1 else ds)
+
+    def b_column(k: int, g1: FloatArray, st: _IncrementalState) -> FloatArray:
+        delta, which = blocks[k]
+        ratio = q_level(expit(st.q[slot(k)])) / r_level
+        if k == 0:
+            return ratio
+        if which == 1:
+            return _jd(g1, delta)[:, :, None] * ratio
+        gd1, _ = _shifted(g1, delta)
+        return (np.column_stack([1.0 - gd1, gd1]) / h)[:, :, None] * ratio
+
+    u_blocks = [
+        k
+        for k, (_, which) in enumerate(blocks)
+        if which == 1 and not (k == 0 and mutation == "no_u_intercept")
+    ]
+    g_blocks = [k for k in range(len(blocks)) if not (k == 0 and mutation == "s4_g")]
+
+    def pseudo_u(st: _IncrementalState, s: int) -> FloatArray:
+        if mutation == "u_initial":
+            return initial_u
+        return _u_tilde(expit(st.q[s]), expit(st.b[s]))
+
+    # ---------------------------------------------------------------- the tilt problems
+    # Each problem is (offset, columns, outcome, weights, update), where update(st, beta)
+    # moves the state along the solved coefficients.
+
+    Problem = tuple[FloatArray, FloatArray, FloatArray, FloatArray, Callable[..., None]]
+
+    def g_problem(st: _IncrementalState) -> Problem:
+        g1 = expit(st.g)
+
+        def update(st: _IncrementalState, beta: FloatArray) -> None:
+            st.g = st.g + np.column_stack([g_column(k, g1, st) for k in g_blocks]) @ beta
+
+        columns = np.column_stack([g_column(k, g1, st) for k in g_blocks])
+        return st.g, columns, treatment, weights, update
+
+    def pooled_problems(st: _IncrementalState) -> dict[str, Problem]:
+        g1 = expit(st.g)
+        out: dict[str, Problem] = {}
+        u_cols = np.stack([u_column(k, g1) for k in u_blocks], axis=2)
+
+        def u_update(st: _IncrementalState, beta: FloatArray) -> None:
+            st.ubar[0] = st.ubar[0] + u_cols @ beta
+
+        out["u"] = (
+            st.ubar[0][rows, a_obs],
+            u_cols[rows, a_obs],
+            pseudo_u(st, 0)[rows, a_obs],
+            weights,
+            u_update,
+        )
         if has_z:
-            out["q"] = (st.q[rows, a_obs], _q_columns(g1, dv, ds, deltas)[rows, a_obs], z_obs)
-        ratio = q_level(q) / r_level
+            q_cols = np.stack([q_column(k, g1) for k in range(len(blocks))], axis=2)
+
+            def q_update(st: _IncrementalState, beta: FloatArray) -> None:
+                st.q[0] = st.q[0] + q_cols @ beta
+
+            out["q"] = (st.q[0][rows, a_obs], q_cols[rows, a_obs], z_obs, weights, q_update)
+        b_cols = np.stack([b_column(k, g1, st) for k in range(len(blocks))], axis=3)
+
+        def b_update(st: _IncrementalState, beta: FloatArray) -> None:
+            st.b[0] = st.b[0] + b_cols @ beta
+
         out["b"] = (
-            st.b[rows, a_obs, level],
-            _b_columns(g1, ratio, h, deltas)[rows, a_obs, level],
+            st.b[0][rows, a_obs, level],
+            b_cols[rows, a_obs, level],
             outcome,
+            weights,
+            b_update,
         )
         return out
 
-    def solve(name: str, st: _IncrementalState) -> FloatArray:
-        offset, columns, y = problems(st)[name]
-        if not np.any(columns):
-            return np.zeros(columns.shape[1])
-        solved = solve_tilt(offset, columns, y, weights, tol=tol)
+    def weighted_problems(st: _IncrementalState) -> dict[str, Problem]:
+        g1 = expit(st.g)
+        out: dict[str, Problem] = {}
+        ones = np.ones((n, 1))
+        for k in range(len(blocks)):
+            if k in u_blocks:
+                u_col = u_column(k, g1)
+
+                def u_update(
+                    st: _IncrementalState, beta: FloatArray, k: int = k, c: FloatArray = u_col
+                ) -> None:
+                    st.ubar[k] = st.ubar[k] + c * beta[0]
+
+                out[f"u[{k}]"] = (
+                    st.ubar[k][rows, a_obs],
+                    u_col[rows, a_obs][:, None],
+                    pseudo_u(st, k)[rows, a_obs],
+                    weights,
+                    u_update,
+                )
+            if has_z:
+                q_col = q_column(k, g1)
+
+                def q_update(
+                    st: _IncrementalState, beta: FloatArray, k: int = k, c: FloatArray = q_col
+                ) -> None:
+                    st.q[k] = st.q[k] + c * beta[0]
+
+                out[f"q[{k}]"] = (
+                    st.q[k][rows, a_obs],
+                    q_col[rows, a_obs][:, None],
+                    z_obs,
+                    weights,
+                    q_update,
+                )
+            weight = b_column(k, g1, st)[rows, a_obs, level]
+
+            def b_update(st: _IncrementalState, beta: FloatArray, k: int = k) -> None:
+                st.b[k] = st.b[k] + beta[0]
+
+            out[f"b[{k}]"] = (
+                st.b[k][rows, a_obs, level],
+                ones,
+                outcome,
+                weights * weight,
+                b_update,
+            )
+        return out
+
+    block_problems = weighted_problems if weighted else pooled_problems
+
+    def every_problem(st: _IncrementalState) -> dict[str, Problem]:
+        out = {} if mutation == "no_g_tilt" else {"g": g_problem(st)}
+        out.update(block_problems(st))
+        return out
+
+    def solve(name: str, problem: Problem, st: _IncrementalState) -> None:
+        offset, columns, y, w, update = problem
+        if not np.any(columns * w[:, None]):
+            return
+        solved = solve_tilt(offset, columns, y, w, tol=tol)
         tilts[name] = solved
         record_codes(codes, name, solved)
         if solved.failure == "nonfinite_step" or not np.all(np.isfinite(solved.coefficients)):
@@ -885,29 +1043,29 @@ def target_incremental(
                 f"the incremental mediation {name} tilt took a non-finite step; a fitted "
                 "probability reached 0 or 1, so check positivity of g(1 | W)"
             )
-        return solved.coefficients
+        update(st, solved.coefficients)
 
     def relative_scores(st: _IncrementalState) -> dict[str, float]:
         mask = np.ones(n, dtype=bool)
         out = {}
-        for name, (offset, columns, y) in problems(st).items():
-            score = score_columns(y, expit(offset), columns, weights, mask)
-            out[name] = relative_score(score, score_scale(columns, weights, mask))
+        for name, (offset, columns, y, w, _) in every_problem(st).items():
+            score = score_columns(y, expit(offset), columns, w, mask)
+            out[name] = relative_score(score, score_scale(columns, w, mask))
         return out
 
+    # The order of a pass: g, then u, q and b, each over its blocks in order.
+    order = ("g", "u", "q", "b")
     passes = 0
     final = relative_scores(state)
     while targeted and passes < max_passes:
         passes += 1
-        g1 = expit(state.g)
-        if mutation != "no_g_tilt":
-            state.g = state.g + g_columns(g1, expit(state.ubar)) @ solve("g", state)
-            g1 = expit(state.g)
-        state.ubar = state.ubar + u_columns(g1) @ solve("u", state)
-        if has_z:
-            state.q = state.q + _q_columns(g1, dv, ds, deltas) @ solve("q", state)
-        ratio = q_level(expit(state.q)) / r_level
-        state.b = state.b + _b_columns(g1, ratio, h, deltas) @ solve("b", state)
+        for stage in order:
+            # Within a stage the blocks' problems read disjoint parts of the state, so one
+            # build serves the whole stage.
+            problems = every_problem(state)
+            for name, problem in problems.items():
+                if name.split("[")[0] == stage:
+                    solve(name, problem, state)
         final = relative_scores(state)
         if not all(np.isfinite(value) for value in final.values()):
             raise DataError(
@@ -916,7 +1074,7 @@ def target_incremental(
             )
         if max(final.values()) <= tol:
             break
-    if targeted and max(final.values()) > tol:
+    if targeted and not max(final.values()) <= tol:
         unsolved = sorted(name for name, value in final.items() if not value <= tol)
         worst = max(unsolved, key=lambda name: final[name])
         raise DataError(
@@ -925,7 +1083,7 @@ def target_incremental(
             f"{final[worst]:.3g} in {worst}, bar {tol:g}); raise Targeting(max_iter=...)"
         )
     psi, influence = _incremental_estimates(
-        state, outcome, treatment, z_obs, h, r_level, dv, ds, q2, deltas, weights, has_z
+        state, slot, outcome, treatment, z_obs, h, r_level, dv, ds, q2, deltas, weights, has_z
     )
     return IncrementalTargeting(
         psi=psi,
@@ -940,6 +1098,7 @@ def target_incremental(
 
 def _incremental_estimates(
     state: _IncrementalState,
+    slot: Callable[[int], int],
     outcome: FloatArray,
     treatment: FloatArray,
     z_obs: FloatArray,
@@ -952,22 +1111,25 @@ def _incremental_estimates(
     weights: FloatArray,
     has_z: bool,
 ) -> tuple[FloatArray, FloatArray]:
-    """The substitution estimates and the EIF of plan X5 2.2 at the targeted nuisances."""
+    """The substitution estimates and the EIF of plan X5 2.2, each block at its own targeted
+    nuisances."""
     n = treatment.shape[0]
     rows = np.arange(n)
     a_obs = treatment.astype(int)
     level = z_obs.astype(int)
-    g1, ubar, q, b = state.probabilities
-    u = _u_tilde(q, b)
-    q_obs = np.where(level == 1, q[rows, a_obs], 1.0 - q[rows, a_obs]) if has_z else 1.0
-    ratio = q_obs / r_level[rows, a_obs, level]
-    residual = outcome - b[rows, a_obs, level]
-    z_residual = z_obs - q[rows, a_obs] if has_z else np.zeros(n)
-    q1 = ubar[:, 1] - ubar[:, 0]
+    g1 = expit(state.g)
     blocks = incremental_blocks(deltas)
     psi = np.empty(len(blocks))
     influence = np.empty((n, len(blocks)))
     for k, (delta, which) in enumerate(blocks):
+        s = slot(k)
+        ubar, q, b = expit(state.ubar[s]), expit(state.q[s]), expit(state.b[s])
+        u = _u_tilde(q, b)
+        q_obs = np.where(level == 1, q[rows, a_obs], 1.0 - q[rows, a_obs]) if has_z else 1.0
+        ratio = q_obs / r_level[rows, a_obs, level]
+        residual = outcome - b[rows, a_obs, level]
+        z_residual = z_obs - q[rows, a_obs] if has_z else np.zeros(n)
+        q1 = ubar[:, 1] - ubar[:, 0]
         gd1, d2 = _shifted(g1, delta)
         gd = np.column_stack([1.0 - gd1, gd1])
         jd = _jd(g1, delta)[rows, a_obs]

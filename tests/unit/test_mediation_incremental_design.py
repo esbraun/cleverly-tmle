@@ -210,7 +210,7 @@ def test_population_g1_b1_loop_solves_the_b_tilt() -> None:
     eta stalls the line search, converges with every score, the b tilt's included, below 1e-10."""
     target = law.LAWS["S"]
     result, _ = law.fit(target, _grid("S"), "g1+b1", seed=0, population=True)
-    assert result.targeting.final["b"] < 1e-10
+    assert max(v for k, v in result.targeting.final.items() if k.startswith("b[")) < 1e-10
     assert max(result.targeting.final.values()) <= 1e-10
 
 

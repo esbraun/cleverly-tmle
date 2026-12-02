@@ -259,9 +259,18 @@ class TestInnerCodes:
         monkeypatch.setattr(_mediation_targeting, "solve_tilt", stamped)
         result = _fit("with_z", "b")
         passes = _passes(result)
-        assert result.inner_codes == {
-            tilt: {"singular_hessian": passes} for tilt in ("g", "u", "q", "b")
+        assert isinstance(result.targeting, _mediation_targeting.IncrementalTargeting)
+        tilts = set(result.targeting.tilts)
+        # The weighted submodel solves g, then a u tilt per theta_1 block and a q and b tilt
+        # per block, each recording its code on every pass.
+        assert tilts == {
+            "g",
+            "u[0]",
+            "u[1]",
+            "u[3]",
+            *(f"{t}[{k}]" for t in "qb" for k in range(5)),
         }
+        assert result.inner_codes == {tilt: {"singular_hessian": passes} for tilt in tilts}
         np.testing.assert_allclose(
             _blocks(result), law_module.ipsi_truth(_law("with_z")), atol=1e-11
         )
@@ -305,7 +314,7 @@ def test_the_summary_support_and_saved_result_read_the_incremental_fit(tmp_path:
     assert loaded.interventions == INTERVENTIONS
 
 
-def _retarget(name: str, wrong: str, mutation: str) -> np.ndarray:
+def _retarget(name: str, wrong: str, mutation: str, submodel: str = "weighted") -> np.ndarray:
     """Each block's mean influence curve, ``P_n D``, of the fit re-targeted under ``mutation``.
 
     The influence curve is centred at the substitution estimate, so its mean is the part of the
@@ -324,9 +333,27 @@ def _retarget(name: str, wrong: str, mutation: str) -> np.ndarray:
         alpha=estimator.submodel_alpha,
         tol=1e-13,
         mutation=mutation,
+        submodel=submodel,  # type: ignore[arg-type]
     )
     weights = np.asarray(data.weights, dtype=float)
     return np.average(targeting.influence, axis=0, weights=weights)
+
+
+def _psi(name: str, wrong: str, submodel: str) -> np.ndarray:
+    result = _cached(name, wrong)
+    data = result.data
+    estimator = MediationTMLE(functional="incremental", interventions=INTERVENTIONS, tol=1e-13)
+    return _mediation_targeting.target_incremental(
+        data,
+        estimator._outcome(data),
+        result.nuisance,
+        mediation.fit_incremental_pseudo(data, result.nuisance).oof,
+        law_module.DELTAS,
+        bound=1e-6,
+        alpha=estimator.submodel_alpha,
+        tol=1e-13,
+        submodel=submodel,  # type: ignore[arg-type]
+    ).psi
 
 
 @pytest.mark.parametrize(
@@ -355,3 +382,25 @@ def test_each_engine_mutation_leaves_a_score_unsolved(
 def test_an_unknown_mutation_is_refused() -> None:
     with pytest.raises(ValueError, match="no incremental mutation"):
         _retarget("with_z", "", "typo")
+
+
+@pytest.mark.parametrize("wrong", ["qb", "gb", "hb", "rb"])
+def test_both_submodels_solve_every_score_and_differ_off_the_truth(wrong: str) -> None:
+    """M21: the pooled multi-column u, q and b tilts are a different estimator.
+
+    Both solve every block's EIF mean to rounding, so the substitution identity cannot tell
+    them apart; at perturbed nuisances that include b they move the blocks differently (a
+    nonzero witness), while at the truth both are the enumerated truth.
+    """
+    for submodel in ("weighted", "pooled"):
+        assert np.max(np.abs(_retarget("with_z", wrong, "", submodel))) < 1e-12
+    gap = _psi("with_z", wrong, "weighted") - _psi("with_z", wrong, "pooled")
+    assert np.max(np.abs(gap)) > 1e-5
+    truth = law_module.ipsi_truth(_law("with_z"))
+    for submodel in ("weighted", "pooled"):
+        np.testing.assert_allclose(_psi("with_z", "", submodel), truth, atol=1e-12)
+
+
+def test_an_unknown_submodel_is_refused() -> None:
+    with pytest.raises(ValueError, match="no incremental submodel"):
+        _retarget("with_z", "", "", "typo")

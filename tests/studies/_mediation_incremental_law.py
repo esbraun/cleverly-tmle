@@ -363,7 +363,9 @@ class Initial:
     nuisance: Any
     pseudo: Any
 
-    def target(self, *, targeted: bool = True, mutation: str = "") -> Any:
+    def target(
+        self, *, targeted: bool = True, mutation: str = "", submodel: str = "weighted"
+    ) -> Any:
         """:func:`~cleverly.estimators._mediation_targeting.target_incremental` on these fits,
         with the engine's own settings."""
         estimator = self.estimator
@@ -379,6 +381,7 @@ class Initial:
             max_passes=estimator.resolved_max_iter,
             targeted=targeted,
             mutation=mutation,
+            submodel=submodel,
         )
 
     def one_step(self) -> tuple[np.ndarray, np.ndarray]:

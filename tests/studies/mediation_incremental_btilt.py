@@ -140,7 +140,8 @@ def one_draw(replicate: int) -> dict[str, Any]:
             record["cpu"] = time.process_time() - start
             return record
         try:
-            targeting = fits.target()
+            # The check read the pooled form, which shipped when it ran (50fb21e7).
+            targeting = fits.target(submodel="pooled")
             record["tmle"] = _arm(targeting.psi, targeting.influence, law.contrasts())
             record["passes"] = int(targeting.passes)
             record["codes"] = targeting.codes
