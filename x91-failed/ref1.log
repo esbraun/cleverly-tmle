@@ -1,0 +1,187 @@
+reference-only run of lmtp: 2800 paired samples
+run scratch: C:\Users\erics\x91-lmtp\cache
+regenerating eliminated competing events longitudinal TMLE: 2800 x n=16000
+reusing the committed cleverly-eliminated-ltmle rows in C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\tests\canonical\eliminated_competing_events
+wrote 50/2800 paired samples
+wrote 100/2800 paired samples
+wrote 150/2800 paired samples
+wrote 200/2800 paired samples
+wrote 250/2800 paired samples
+wrote 300/2800 paired samples
+wrote 350/2800 paired samples
+wrote 400/2800 paired samples
+wrote 450/2800 paired samples
+wrote 500/2800 paired samples
+wrote 550/2800 paired samples
+wrote 600/2800 paired samples
+wrote 650/2800 paired samples
+wrote 700/2800 paired samples
+wrote 750/2800 paired samples
+wrote 800/2800 paired samples
+wrote 850/2800 paired samples
+wrote 900/2800 paired samples
+wrote 950/2800 paired samples
+wrote 1000/2800 paired samples
+wrote 1050/2800 paired samples
+wrote 1100/2800 paired samples
+wrote 1150/2800 paired samples
+wrote 1200/2800 paired samples
+wrote 1250/2800 paired samples
+wrote 1300/2800 paired samples
+wrote 1350/2800 paired samples
+wrote 1400/2800 paired samples
+wrote 1450/2800 paired samples
+wrote 1500/2800 paired samples
+wrote 1550/2800 paired samples
+wrote 1600/2800 paired samples
+wrote 1650/2800 paired samples
+wrote 1700/2800 paired samples
+wrote 1750/2800 paired samples
+wrote 1800/2800 paired samples
+wrote 1850/2800 paired samples
+wrote 1900/2800 paired samples
+wrote 1950/2800 paired samples
+wrote 2000/2800 paired samples
+wrote 2050/2800 paired samples
+wrote 2100/2800 paired samples
+wrote 2150/2800 paired samples
+wrote 2200/2800 paired samples
+wrote 2250/2800 paired samples
+wrote 2300/2800 paired samples
+wrote 2350/2800 paired samples
+wrote 2400/2800 paired samples
+wrote 2450/2800 paired samples
+wrote 2500/2800 paired samples
+wrote 2550/2800 paired samples
+wrote 2600/2800 paired samples
+wrote 2650/2800 paired samples
+wrote 2700/2800 paired samples
+wrote 2750/2800 paired samples
+wrote 2800/2800 paired samples
+reference run of ltmle_time_varying
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 1.12kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c
+#2 DONE 0.0s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 2B done
+#3 DONE 0.0s
+
+#4 [1/3] FROM docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c
+#4 resolve docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c 0.0s done
+#4 DONE 0.0s
+
+#5 [2/3] RUN install2.r --error --skipinstalled       nnls cli R6 generics future progressr data.table checkmate SuperLearner isotone lifecycle       collapse S7     && Rscript -e "download.file('https://cran.r-project.org/src/contrib/Archive/ife/ife_0.2.3.tar.gz', '/tmp/ife.tar.gz', mode = 'wb')"     && echo "b6be1e9ba514db95118e425d2f78deabb2c9f745f44f35a301ff9b5f266d5ed2  /tmp/ife.tar.gz" | sha256sum -c -     && R CMD INSTALL /tmp/ife.tar.gz     && Rscript -e "download.file('https://github.com/nt-williams/lmtp/archive/f04a2b47f46debc515ce4ae778e05ebfde922c44.tar.gz', '/tmp/lmtp.tar.gz', mode = 'wb')"     && echo "fd49d9f291d4ddabb78c36d152b25aaa234a7204b645b9921f998c152e3d2ba5  /tmp/lmtp.tar.gz" | sha256sum -c -     && R CMD INSTALL /tmp/lmtp.tar.gz     && Rscript -e "stopifnot(as.character(packageVersion('ife')) == '0.2.3', as.character(packageVersion('lmtp')) == '1.5.4')"     && rm /tmp/ife.tar.gz /tmp/lmtp.tar.gz
+#5 CACHED
+
+#6 [3/3] WORKDIR /work
+#6 CACHED
+
+#7 exporting to image
+#7 exporting layers done
+#7 exporting manifest sha256:aeb946135a15b9036d4893d902c543978724efae065e04d61af545a613025814 done
+#7 exporting config sha256:13be9f69c27e31d6fd047bc2521d2565d4b446f24fbfbb64161015db0c0ca004 done
+#7 naming to docker.io/library/cleverly-lmtp-crossfit:1.5.4 done
+#7 unpacking to docker.io/library/cleverly-lmtp-crossfit:1.5.4 done
+#7 DONE 0.0s
+
+View build details: docker-desktop://dashboard/build/desktop-linux/desktop-linux/26dnfgzeek61aelm1sxpqpto9
+Loading required package: nnls
+calibration r000000000: peak_growth 317 MB, private_after_gc 344 MB, per_worker 661 MB
+calibration: parent private 503 MB; MemTotal 24032 MB, MemAvailable 21931 MB, cgroup limit none
+Loading required package: nnls
+cleared 0 stale start markers without counting them as kills
+resumed: reused 0 groups, fitting the rest
+MemTotal 24032 MB, MemAvailable 22279 MB, cgroup limit none
+calibration: group r000000000: peak_growth 317 MB, private_after_gc 344 MB, per_worker 661 MB; planned 1918 MB per worker for a read of 6 replicates
+declared per-worker MB: none
+parent private MB: 82
+worker plan: granted 14, worker cap none, per-worker 1918 MB, factor 1.25, share 0.84999999999999998, available 22279 MB, workers 7, binding memory
+fitting 2800 samples on 7 cores
+retry loop: 31 groups, workers 7, chunk 1
+pass: 31 pending, 0 killed, MemAvailable 21885 MB, workers 7, chunk 1
+completed 31/2800 samples
+retry loop: 32 groups, workers 7, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 20548 MB, workers 7, chunk 1
+completed 63/2800 samples
+retry loop: 32 groups, workers 7, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 20894 MB, workers 7, chunk 1
+completed 95/2800 samples
+retry loop: 32 groups, workers 7, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 21183 MB, workers 7, chunk 1
+completed 127/2800 samples
+retry loop: 32 groups, workers 7, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 20707 MB, workers 7, chunk 1
+completed 159/2800 samples
+retry loop: 32 groups, workers 7, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 20538 MB, workers 7, chunk 1
+completed 191/2800 samples
+retry loop: 32 groups, workers 7, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 20719 MB, workers 7, chunk 1
+completed 223/2800 samples
+retry loop: 32 groups, workers 7, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 20501 MB, workers 7, chunk 1
+completed 255/2800 samples
+retry loop: 32 groups, workers 7, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 20496 MB, workers 7, chunk 1
+Error: ltmle_time_varying replicate 282 (group r000000282): the supplied cumulative density ratio correlates 0.7990 with lmtp's own estimate of
+       the same quantity; a correct formula tracks it closely even where the two differ
+       on the value
+call: check_supplied_density_ratios(density_ratios, density$density_ratios)
+In addition: Warning message:
+In parallel::mclapply(chunks, function(part) { :
+  1 function calls resulted in an error
+Execution halted
+Traceback (most recent call last):
+  File "C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\tests\canonical\eliminated_competing_events\regenerate.py", line 74, in <module>
+    entry(
+    ~~~~~^
+        eliminated_competing_events,
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<2 lines>...
+        reference=REFERENCE,
+        ^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\tests\canonical\regenerate.py", line 2395, in main
+    _regenerate(
+    ~~~~~~~~~~~^
+        study,
+        ^^^^^^
+    ...<6 lines>...
+        base_record=base,
+        ^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\tests\canonical\regenerate.py", line 2479, in _regenerate
+    [phase.rows, _reference_rows(study, reference, arguments, here, phase, record)],
+                 ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\tests\canonical\regenerate.py", line 1769, in _reference_rows
+    return _reference_rows_by_scenario(study, reference, arguments, here, phase, record)
+  File "C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\tests\canonical\regenerate.py", line 2002, in _reference_rows_by_scenario
+    reference.run(
+    ~~~~~~~~~~~~~^
+        here,
+        ^^^^^
+    ...<8 lines>...
+        },
+        ^^
+    )
+    ^
+  File "C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\tests\canonical\regenerate.py", line 219, in run
+    _run_resumable(
+    ~~~~~~~~~~~~~~^
+        self, active, here, samples, truths, output, cores, selected_runner, env or {}
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\tests\canonical\regenerate.py", line 905, in _run_resumable
+    raise RuntimeError(
+    ...<2 lines>...
+    )
+RuntimeError: the reference container exited 1: ltmle_time_varying replicate 282 (group r000000282): the supplied cumulative density ratio correlates 0.7990 with lmtp's own estimate of        the same quantity; a correct formula tracks it closely even where the two differ        on the value call: check_supplied_density_ratios(density_ratios, density$density_ratios). Checkpoints are kept in /cache/eliminated-competing-events/33080ef21e7b/run_study__reference-results__ltmle_time_varying
