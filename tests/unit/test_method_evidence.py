@@ -5347,11 +5347,31 @@ NOT_ACCOUNTABLE_CLAUSES = frozenset(
             "learner_drift_tuning",
             "within-pipeline slope of the tool's Delta(1/2) on the study code's",
         ),
+        # learner-assessment-dose (declared, not run): each gated row reads a binomial count
+        # against a declared range or a pair of Clopper-Pearson intervals across cells, and a
+        # lost data set has no candidate value the study can defend.
+        ("dose_oracle", "G1 on D1__coverage"),
+        ("dose_oracle", "G3 on D1__balance"),
+        ("dose_oracle", "G7 on D1-C__coverage"),
+        ("dose_oracle", "G8 on D1-C__balance"),
+        ("dose_oracle", "C3 on D1__balance_right_at_a"),
+        ("dose_oracle", "C5 on D1-C__coverage_all_rows"),
+        ("dose_oracle", "C6 on D1-C__balance_rows"),
+        ("dose_coverage", "G2 on Q-drop__coverage"),
+        ("dose_coverage", "C1 on Q-drop__intercept"),
+        ("dose_coverage", "C2 on Q-drop__restricted"),
+        ("dose_balance", "G4 on Q-ratio-mis__balance"),
+        ("dose_balance", "C4 on Q-ratio-mis__narrow"),
+        ("dose_ladder", "G5' on Q-ok__scaled_top"),
+        ("dose_ladder", "G5 on Q-ins__top"),
+        ("dose_ladder", "G6 on Q-ins-C__top"),
+        ("dose_ladder", "G9 on Q-ins-M__top"),
     }
 )
 
 #: The property modules with no committed rows, which declare their cells but publish none.
 UNCOMMITTED_MODULES: tuple[str, ...] = (
+    "tests.studies.learner_assessment_dose_properties",
     "tests.studies.mtp_density_tails_properties",
     "tests.studies.replicate_weight_tmle_properties",
     "tests.studies.variable_importance_properties",
