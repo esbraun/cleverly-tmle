@@ -1,7 +1,8 @@
 """The record of a blip projection fit: key, label, status, persistence, summary (X99 B17).
 
-No validation row covers a blip projection yet, so every coefficient reads ``experimental``
-under a key whose engine and family name the estimator. A saved fit loads back with its
+The rows ``G66`` cover the study's laws only; this fit's declaration differs from each of them,
+so every coefficient reads ``experimental`` under a key whose engine and family name the
+estimator, and the nearest row it names is a blip projection row. A saved fit loads back with its
 numbers; the truncation curve at the fit's own bound reproduces the fit; and each per-node
 plot draws on the node's own fit.
 """
@@ -83,8 +84,8 @@ def test_every_coefficient_is_experimental_with_its_label(result: BlipProjection
     for estimate in result.values():
         assert estimate.support.label == "experimental"
         assert estimate.inference == "influence_curve"
-        # No row of the blip estimator exists, so no row of another engine is named as near.
-        assert "Nearest row" not in estimate.support.reason
+        # Only a row of the blip estimator is named as near, never a row of another engine.
+        assert "Nearest row: G66." in estimate.support.reason
     assert result.label.startswith("the weighted least-squares projection of each node's blip")
     assert result.inference_status == "influence_curve"
     assert result.simultaneous is not None
