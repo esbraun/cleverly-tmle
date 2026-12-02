@@ -40,7 +40,11 @@ def _name(test: RefutationTest) -> str:
 
 
 def _result(test: RefutationTest) -> str:
-    key = {"passed": "passed", "failed": "failed"}.get(test.verdict, "descriptive")
+    key = {
+        "passed": "passed",
+        "failed": "failed",
+        "no_confident_fail": "no_confident_fail",
+    }.get(test.verdict, "descriptive")
     return vocabulary.CHECK_RESULTS[key]
 
 
@@ -94,6 +98,9 @@ def _evidence(test: RefutationTest) -> str:
     words = vocabulary.EVIDENCE_WORDS
     if _not_run(test):
         return words["not_run"]
+    if test.fail_only:
+        # A fail-only test never passes, so its evidence says which of its two states holds.
+        return words["fail_only_failed" if test.passed is False else "fail_only"]
     if test.passed is not None:
         return words[test.rung]
     if test.withheld:
@@ -204,6 +211,20 @@ def _reading(report: RefutationResult) -> str:
     if verdict is False:
         failed = [_name(test) for test in report.tests if test.passed is False]
         return vocabulary.REFUTATION_READINGS["failed"].format(names=_joined(failed).capitalize())
+    fail_only = [_name(test) for test in report.tests if test.fail_only and test.passed is None]
+    if fail_only and len(report.tests) == 1:
+        return vocabulary.REFUTATION_READINGS["no_confident_fail"]
+    if fail_only:
+        # Every other open test is descriptive; the fail-only one never vouches either.
+        named = vocabulary.REFUTATION_READINGS["no_confident_fail_named"].format(
+            names=_joined(fail_only)
+        )
+        return f"{_reading_open(report)} {named}"
+    return _reading_open(report)
+
+
+def _reading_open(report: RefutationResult) -> str:
+    """The reading of a report with no failed test and at least one open test."""
     open_tests = sum(test.passed is None for test in report.tests)
     if len(report.tests) == 1:
         return vocabulary.REFUTATION_READINGS["descriptive_one"]
@@ -353,6 +374,8 @@ def refutation_summary(report: RefutationResult, detail: str) -> Summary:
 def _report_result(report: RefutationResult) -> str:
     verdict = report.passed
     key = "descriptive" if verdict is None else ("passed" if verdict else "failed")
+    if verdict is None and all(test.fail_only for test in report.tests if test.passed is None):
+        key = "no_confident_fail"
     return vocabulary.CHECK_RESULTS[key]
 
 
