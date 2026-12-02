@@ -684,6 +684,9 @@ def test_the_declared_counts_are_the_committed_pilots() -> None:
     assert {(name, cell) for name, cell, _ in outcome["demoted"]} == set(incremental.PILOT_DEMOTED)
     assert outcome["declared_cap"] == pilot.CAP
     assert not outcome["slow_g_claim"]
+    from tests.studies import mediation_incremental_slow_g as slow
+
+    assert slow.SLOW_G_CLAIMED is outcome["slow_g_claim"]
 
 
 def test_the_record_keeps_the_pilots_seeds() -> None:
@@ -728,7 +731,10 @@ def test_the_cells_cover_the_plan_s_families() -> None:
     every = sum(len(c) for c in incremental.CELLS.values()) * 6
     assert len(cells["mediation_robustness"]) + len(cells["mediation_robustness_reading"]) == every
     assert cells["g_targeting_necessity"] == ("S_te_x0.5__untilted", "S0_te_x0.5__untilted")
-    assert len(cells["g_targeting_necessity_reading"]) == 2 * 12 - 2
+    assert len(cells["g_targeting_necessity_reading"]) == 2 * 12 - 2 + 2
+    assert "S_te_x0.5__displacement" in cells["g_targeting_necessity_reading"]
+    assert set(cells[incremental.CALIBRATION_READING]) == set(incremental.READING_PREDICTIONS)
+    assert len(cells[incremental.CALIBRATION_READING]) == 11
     assert len(cells["targeting_necessity"]) == 2 * 4 * 2
     assert len(cells["type_i_error"]) == len(cells["power"]) == 4
     # Every declared control is gated on its declared effect, and nothing else is.
@@ -771,6 +777,7 @@ def _replications() -> dict[str, list[dict]]:
         ("g_tilt", "S", "g1"),
         ("type_i", "null_iie", "truth"),
         ("power", "S0", "truth"),
+        ("reading", "S", "truth"),
     }
     out = {}
     for key in properties.payloads(cap=1):
@@ -787,7 +794,7 @@ def test_each_group_writes_exactly_its_declared_cells_with_their_roles() -> None
 
     derived = {c for cells in properties.DERIVED_CELLS.values() for c in cells}
     replications = _replications()
-    assert len(replications) == 7
+    assert len(replications) == 8
     for key, rows in replications.values():
         written = {f"{row['property']}/{row['cell']}" for row in rows}
         assert written == set(properties._cells_of(key)) - derived
@@ -925,7 +932,7 @@ def test_the_slow_g_rows_gate_only_the_one_third_rungs() -> None:
     }
 
 
-def test_the_slow_g_sentence_needs_every_gated_rung() -> None:
+def test_the_slow_g_sentence_needs_every_gated_rung(monkeypatch: pytest.MonkeyPatch) -> None:
     import pandas as pd
 
     from tests.studies import mediation_incremental_slow_g as slow
@@ -937,6 +944,9 @@ def test_the_slow_g_sentence_needs_every_gated_rung() -> None:
             "passed": [True, True, True],
         }
     )
+    # Not claimed (the pilots' predictive passes): no run states it.
+    assert slow.slow_g_sentence(summary) is None
+    monkeypatch.setattr(slow, "SLOW_G_CLAIMED", True)
     assert slow.slow_g_sentence(summary) == slow.SLOW_G_SENTENCE
     summary.loc[1, "passed"] = False
     assert slow.slow_g_sentence(summary) is None
@@ -959,3 +969,34 @@ def test_the_slow_g_limits_are_the_engine_s(rung: tuple[int, float]) -> None:
     sds = incremental.efficient_sds("S", n)
     limits = [(result[e].psi - truths[e]) / sds[e] for e in law.effect_names()]
     np.testing.assert_allclose(limits, slow.SLOW_G_LIMITS[(n, cell)], atol=6e-4)
+
+
+@pytest.mark.parametrize("module", ["mediation_incremental", "mediation_incremental_slow_g"])
+def test_the_declared_run_reads_every_attribute_it_needs(module: str) -> None:
+    """Design review ipsi-1, B1: the driver's arguments resolve on both study modules."""
+    import importlib
+    from pathlib import Path
+
+    from tests.canonical import regenerate
+
+    study = importlib.import_module(f"tests.studies.{module}")
+    for name in ("PRIMARY_N", "PRIMARY_REPLICATES", "draw_and_fit", "CONFIGURATION", "STUDY"):
+        assert hasattr(study, name), name
+    here = Path(study.STUDY.artifacts)
+    import sys
+
+    argv = sys.argv
+    try:
+        sys.argv = ["regenerate"]
+        # A pending comparator's run passes no Reference here (regenerate.declared).
+        arguments = regenerate._arguments(study, here, None)
+    finally:
+        sys.argv = argv
+    assert arguments.n == study.PRIMARY_N
+    assert arguments.replicates == study.PRIMARY_REPLICATES
+
+
+def test_the_slow_g_primary_is_a_reported_scenario() -> None:
+    from tests.studies import mediation_incremental_slow_g as slow
+
+    assert slow.STUDY.reported_scenarios == frozenset(slow.SCENARIOS)

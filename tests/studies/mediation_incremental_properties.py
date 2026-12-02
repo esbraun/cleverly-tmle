@@ -32,6 +32,7 @@ from scipy.stats import norm
 
 from tests.parallel import STUDY_JOBS
 from tests.studies import _mediation_incremental_law as law
+from tests.studies import _mediation_static_law as static
 from tests.studies import mediation_incremental as study
 from tests.studies.evidence import property_verdicts
 from tests.studies.evidence.properties import (
@@ -93,6 +94,7 @@ GROUP_STREAMS = {
     "g_tilt": "g_targeting",
     "type_i": "type_i",
     "power": "power",
+    "reading": "calibration_reading",
 }
 
 
@@ -139,6 +141,14 @@ def payloads(record: StudyRecord = STUDY, cap: int | None = None) -> list[_Key]:
         out += _group(record, "type_i", name, "truth", study.N, count(study.NULL_REPLICATES))
     for name in study.POWER:
         out += _group(record, "power", name, "truth", study.N, count(study.POWER_REPLICATES))
+    out += _group(
+        record,
+        "reading",
+        "S",
+        "truth",
+        study.CALIBRATION_READING_N,
+        count(study.CALIBRATION_READING_REPLICATES),
+    )
     return out
 
 
@@ -171,11 +181,20 @@ def _cells_of(key: _Key) -> list[str]:
                 ]
         return out
     if group == "g_tilt":
+        control = study.CONTROLS[name][study.G_TILT_CONTROL]
         return [
-            f"{_g_tilt_family(study.g_tilt_role(name, arm, effect))}/"
-            f"{study.g_tilt_cell(name, arm, effect)}"
-            for arm in study.G_TILT_ARMS
-            for effect in study.EFFECT_LABELS
+            *(
+                f"{_g_tilt_family(study.g_tilt_role(name, arm, effect))}/"
+                f"{study.g_tilt_cell(name, arm, effect)}"
+                for arm in study.G_TILT_ARMS
+                for effect in study.EFFECT_LABELS
+            ),
+            f"{G_TILT_READING}/{study.g_tilt_cell(name, 'displacement', control)}",
+        ]
+    if group == "reading":
+        return [
+            f"{study.CALIBRATION_READING}/{label}__{study.S_READING}"
+            for label in study.labels(name)
         ]
     if group == "type_i":
         return [
@@ -249,7 +268,10 @@ def _replication(key: _Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
     group, name, cell, _, _, _, _, seed = key[0]
     model = law.LAWS[name]
     truths = study.truths(name)
-    result, estimator = law.fit(model, frame, cell, seed=seed)
+    n = key[0][4]
+    # Every fit takes the bound 5 / (sqrt(n) log n) at its own n (the n = 8000 readings).
+    estimator = law.engine(model, cell, seed=seed, bound=law.bound_at(n))
+    result = estimator.fit(static.mediation_data(model, frame))
     rows: list[dict[str, Any]] = []
     if group == "calibration":
         for label in study.labels(name):
@@ -336,6 +358,35 @@ def _replication(key: _Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
                     error,
                 )
             )
+        # m3 of design review ipsi-1: the paired displacement the tilt removes, untilted minus
+        # tilted, on the control's effect; a reading with the tilted fit's SE as its scale.
+        control = study.CONTROLS[name][study.G_TILT_CONTROL]
+        engine = study.EFFECT_ENGINE[control]
+        rows.append(
+            _bias_row(
+                G_TILT_READING,
+                study.g_tilt_cell(name, "displacement", control),
+                DIAGNOSTIC,
+                key,
+                0.0,
+                untilted[control][0] - float(result[engine].psi),
+                result[engine].std_error,
+            )
+        )
+        return rows
+    if group == "reading":
+        for label in study.labels(name):
+            engine = study.ENGINE[label[len(name) + 1 :]]
+            rows.append(
+                _row(
+                    study.CALIBRATION_READING,
+                    f"{label}__{study.S_READING}",
+                    DIAGNOSTIC,
+                    key,
+                    truths[engine],
+                    result[engine],
+                )
+            )
         return rows
     family, suffix, effects = (
         ("type_i_error", "sharp_null", study.TYPE_I[name])
@@ -408,6 +459,8 @@ def role_of(family: str, cell: str) -> str:
         return study.g_tilt_role(name, arm, effect)
     if family == "targeting_necessity":
         return "positive" if cell.endswith("__targeted") else "control"
+    if family == study.CALIBRATION_READING:
+        return DIAGNOSTIC
     return "positive"
 
 
@@ -436,6 +489,7 @@ def _declared_replicates(key: _Key) -> int:
     if group == "robustness":
         return replicates_of(name, cell)
     return {
+        "reading": study.CALIBRATION_READING_REPLICATES,
         "calibration": study.CALIBRATION_REPLICATES,
         "g_tilt": study.G_TARGETING_REPLICATES,
         "type_i": study.NULL_REPLICATES,
@@ -514,11 +568,11 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
         rows,
         STUDY,
         positive_suffix=study.POSITIVE,
-        families=(),
+        families=(study.CALIBRATION_READING,),
         efficiency_bounds=study.EFFICIENCY_BOUNDS,
     )
     necessity_verdicts(summary, rows, TARGETING_NECESSITY)
-    reported_verdicts(summary, families=(READING, G_TILT_READING))
+    reported_verdicts(summary, families=(READING, G_TILT_READING, study.CALIBRATION_READING))
     return finish(summary, rates)
 
 

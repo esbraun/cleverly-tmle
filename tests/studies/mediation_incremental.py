@@ -1,44 +1,81 @@
-r"""Declared evidence for the incremental (IPSI) mediation effects (plan X5 5.4), in progress.
+r"""Declared evidence for the incremental (IPSI) mediation effects (plan X5 5.1, 5.4 and 5.6).
 
 The subject is :class:`~cleverly.estimators.mediation.MediationTMLE` with
 ``functional="incremental"``: the blocks :math:`\theta_{1,0}`, :math:`\theta_{1,\delta}` and
 :math:`\theta_{2,\delta}` of Hejazi et al. (2023) and the effects ``de_ipsi``, ``ie_ipsi`` and
 ``te_ipsi`` at :math:`\delta \in \{0.5, 2\}` in one fit, cross-fitted on ten folds at n = 2000,
-on laws ``S`` and ``S0``.  The laws, learners and truths are those of
-:mod:`tests.studies._mediation_incremental_law`.
+on laws ``S`` and ``S0``, under the weighted per-block ``b`` tilt the declared ``b``-tilt check
+(:mod:`tests.studies.mediation_incremental_btilt`) selected.  The laws, learners and truths are
+those of :mod:`tests.studies._mediation_incremental_law`; every fit uses the correctly specified
+learners, with a robustness cell's declared wrong versions in place of their correct ones.  The
+slow-g ladder is its own reporting study (:mod:`tests.studies.mediation_incremental_slow_g`).
 
-This module holds what is fixed before the engine pilot: the robustness cells, their kinds and
-their large-n limits under the shipped weighted per-block ``b`` tilt, which the declared
-``b``-tilt check (:mod:`tests.studies.mediation_incremental_btilt`) selected, the controls'
-limits, the ``g_slow`` ladder's rungs and the pilot's seeds.  Plan 2.3 (IPSI) fixed that a
-firing check recomputes every IPSI limit under the weighted form and re-chooses the cells by
-the rules of plan 5.1 before the engine pilot; the families and the record follow in later
-steps of plan 8 (PR 2 step 4).
+**Kinds after the weighted recompute.**  Plan 5.1 fixes a must-fail kind before the pilot from
+its prediction, the limit over own/eff at n = 2000, on the effect with the largest prediction;
+the own/eff (:data:`OWN_OVER_EFFICIENT`) come from a Monte Carlo of the shipped engine (1,000
+draws a cell, ``rows/X5/pilots/ipsi-weighted-limits/ownsd_engine.py`` in the plans).  Against
+plan 5.4's pooled table: ``S q1+b1`` stays must-fail on ``te[2]`` (prediction -2.29); ``S r1+b1``
+becomes a reading (largest prediction ``te[2]`` -0.32, carried by its exact-law pin
+``test_uncovered_errors_miss_the_truth[rb]`` and the contract line "not robust in theory; the
+study cannot see the failure at n = 2000"); ``S q1+p1`` becomes must-fail on ``de[2]`` (-0.96);
+``h1+b2`` stays on ``de[2]`` (``ie``'s own SD collapses at fixed nuisance limits); the ``g``
+cells' limits are for reference and the pilot's one-sided bound classifies them (``g1+p1``
+must-fail on ``te[2]``).  Every consistent cell's limit is 0.00.
 
-**Kinds after the recompute.**  Plan 5.1 fixes a must-fail kind before the pilot from its
-prediction, the limit over own/eff at n = 2000, on the effect with the largest prediction.
-The own/eff come from a Monte Carlo of the shipped engine with the study's learners at
-n = 2000 (1,000 draws a cell, ``rows/X5/pilots/ipsi-weighted-limits/ownsd_engine.py`` in the
-plans); :data:`OWN_OVER_EFFICIENT` records them on each cell's declared effect.  Against plan
-5.4's pooled table:
+**Families** (:data:`PROPERTY_CELLS`, built by
+:mod:`tests.studies.mediation_incremental_properties`), each fixed from the committed ipsi-1
+pilots (:func:`~tests.studies.mediation_incremental_pilot.classify_committed`):
 
-- ``S q1+b1`` stays must-fail on ``te[2]``: limit -2.93, own/eff 1.28, prediction -2.29;
-- ``S r1+b1`` becomes a reading (``r+b``): its largest prediction is ``te[2]``, limit -0.43,
-  own/eff 1.36, prediction -0.32, below 0.377 (pooled: -0.56 and -0.66).  The pair keeps its
-  exact-law pin (``test_uncovered_errors_miss_the_truth[rb]`` in
-  ``tests/unit/test_mediation_incremental.py``) and the contract line "not robust in theory;
-  the study cannot see the failure at n = 2000";
-- ``S q1+p1`` moves from a reading (``q+p`` limit 0.00 under the pooled tilts) to a must-fail
-  cell on ``de[2]``, its largest prediction: limit -0.91, own/eff 0.95, prediction -0.96
-  (``ie[0.5]`` predicts +0.92).  Under the weighted form the ``q+p`` failure of plan 2.5's
-  exact-law table is no longer absorbed, so the study can see it;
-- ``h1+b2`` stays on ``de[2]`` on both laws (5.4: ``ie``'s own SD collapses at fixed nuisance
-  limits, own/eff 0.09 on S), prediction +5.5 on S;
-- the ``g`` cells' limits are for reference only, and the pilot's one-sided bound classifies
-  them (5.4); ``g1+p1`` stays must-fail on ``te[2]``.
+- ``interval_calibration``, :data:`CALIBRATION_REPLICATES` (8,000) draws a law: five blocks and
+  six effects on ``S`` and ``S0``, 22 gated rows, each with the shared shrunken-SE (0.70) and
+  noise controls.  Each gated row also reads calibrated, conservative, a finite-sample red or a
+  defect suspect at R = 8,000 (plan 5.1).  Prediction: the ``S0`` rows and the ``S`` blocks and
+  ``te`` rows read calibrated; the ``S`` ``de`` and ``ie`` rows read SE ratios of 0.953 to 0.974
+  (stage 2, 16,000 draws), at the band's edge, and the chance that none of them reads a defect
+  suspect is about 0.35 to 0.39.  Their route is :data:`CALIBRATION_ROUTE`, declared here.
+- ``calibration_reading``, no verdict: the 11 ``S`` rows at n = 8000 on their own 1,000 draws,
+  each against :data:`READING_PREDICTIONS`; they show whether the ``S`` shortfall closes with n.
+- ``mediation_robustness``: the consistent family at :data:`CONSISTENT_REPLICATES` (4,400, by
+  the fixed path of 5.1 within R_max 5,600; designed pass 0.951 at the rule's s = 0.003, 0.916
+  at s = 0.005, 0.982 with every extended mean) and every other cell at
+  :data:`ROBUSTNESS_REPLICATES` (2,000).  A consistent row is a positive (the 99% bias interval
+  inside 0.25 own SD), except ``S q2 te[0.5]`` (:data:`PILOT_READINGS`, ``b_u`` 0.25 or more after
+  diagnosis).  A must-fail cell's declared effect is a control read on the side of its limit;
+  every control is predicted at least 0.56 own SD beyond the truth on its side, so each passes
+  with about 1.  Every other row and every reading cell is filed under
+  ``mediation_robustness_reading``, against :data:`LIMITS` and the pilot means
+  (``tests/studies/mediation_incremental_pilot.csv``).
+- ``g_targeting_necessity``, :data:`G_TARGETING_REPLICATES` draws a law on ``x5i-gtilt``: ``g1``
+  fitted as shipped (a reading) and re-targeted on the same fits without the ``g`` tilt (M12),
+  whose ``te[0.5]`` is the control on the side of its limit (pilot +0.71 on S, +0.81 on S0).
+  The paired displacement, untilted minus tilted on ``te[0.5]``, is a reading
+  (``..._te_x0.5__displacement``; pilot 0.87 and 0.91 of the tilted arm's SD, 2.9 and 2.8 of its
+  own), which shows the tilt is what moves the estimate.
+- ``targeting_necessity``: the ``b3`` cell's draws read twice, targeted (a positive) and as the
+  untargeted plug-in on the same fits (a control), on ``de`` and ``ie`` at both deltas; the
+  smallest predicted displacement is S0 ``de[0.5]``, about 0.33 against 0.25.  The plug-in row
+  borrows the targeted fit's SE, so its published coverage and SE ratio read that SE; no verdict
+  reads them.
+- ``type_i_error``, 1,000 draws: ``ie`` on null-iie and ``de`` on null-ide at both deltas
+  (truths exactly 0).  The reviewer's 1,000-draw probe (design review ipsi-1, m1) read rejection
+  0.049 to 0.056 and SE ratios 0.95 to 1.01, so each passes with about 1.
+- ``power``, 1,000 draws: ``de[0.5]`` and ``ie[2]`` on each law, against 0.80 (S ``ie[2]`` 0.912
+  designed, about 0.89 at the pilot's SE; each passes with about 1).
 
-Every consistent cell's limit stays 0.00, and the ``g`` cells move by at most 0.03 efficient SD,
-so they keep their kinds.
+The primary phase fits the truth cell on ``S`` and ``S0``, :data:`PRIMARY_REPLICATES` draws, and
+is predicted to pass with about 0.98.  The comparator, ``medshift`` on ``S0``, runs in a later
+local phase, so the record declares it pending.
+
+**Reading, declared before the run** (plan 5.6).  A red calibration row follows
+:data:`CALIBRATION_ROUTE`; a wider band is never the fix.  A red consistent robustness row
+withdraws its claim from the contract.  A must-fail control that passes is a design defect and
+is redesigned from a recomputed prediction.  A red untilted M12 control or plug-in control
+falsifies the prediction that the tilt is needed there: the prediction is recomputed and the
+claim withdrawn.  A red type-I row blocks the test claim for that effect; a red power row
+withdraws the power statement.  The ``g``, ``g+h``, ``g+r``, ``g+q``, ``g+b`` and ``r+b`` pairs
+have no must-fail cell: each is carried by its exact-law pin, a reading cell and the contract
+line above.  Every red cell is diagnosed before it is routed; a defect is fixed and re-run
+under a fresh declaration commit.
 """
 
 from __future__ import annotations
@@ -177,17 +214,22 @@ CONTROL_LIMITS = {
 _Q_REMAINDER = (
     "Finite-n second-order remainder of the wrong q, no defect: the limit is 0.00, and the "
     "gap to the truth cell on the same draws halves with each fourfold n (S q1 te[2] -0.31,"
-    " -0.14, -0.07 own SD and q2 te[2] +0.35, +0.15, +0.08 at n = 500, 2000, 8000; "
-    "rows/X5/pilots/ipsi-1/qscale.txt), so it is O(1/n) and leaves the root-n theory "
-    "intact."
+    " -0.14, -0.07 own SD, q2 te[2] +0.35, +0.15, +0.08 and q2 te[0.5] -0.35, -0.17, -0.08 "
+    "at n = 500, 2000, 8000; rows/X5/pilots/ipsi-1/qscale.txt), so it is O(1/n) and leaves "
+    "the root-n theory intact.  q1+h1 was not on the n-ladder; its te[2] row moves with "
+    "q1's (q1+h1 te[2] -0.140 against q1 te[2] -0.139 on the extended pilots)."
 )
 _SE_FINITE = (
     "Finite-sample spread, no defect: the IC SE estimates the efficient SD (SE ratio times "
     "own/eff is 1.00 to 1.01 on the engine pilot), while the n = 2000 SD exceeds it by 3 to"
     " 5% on S de and ie (SE ratio 0.953 to 0.974 on the 16,000 pooled stage-2 draws; S0 "
     "does not), and the SE ratio rises toward 1 with n on the slow-g pilot's truth cell "
-    "(0.90 to 0.94 at n = 500, 0.97 to 1.00 at n = 8000). The run reads the rows by 5.1's "
-    "conservative reading; none lies in the defect-suspect region."
+    "(0.90 to 0.94 at n = 500, 0.96 to 1.00 at n = 8000 on 1,000 draws). None refuses: "
+    "no family-wise interval lies wholly in the defect-suspect region.  They are below 1, "
+    "so the conservative reading does not apply; at R = 8,000 a row needs a true SE ratio "
+    "above about 0.952 to clear the band, and the chance that no S row reads a defect "
+    "suspect is about 0.35 to 0.39 on the stage-2 readings (design review ipsi-1, M1).  "
+    "The run reads them by CALIBRATION_ROUTE."
 )
 #: Each row the pilots flag, confirm or demote, with its diagnosis (plan 5.1, 5.6).
 DIAGNOSED: dict[tuple[str, str, str], str] = {
@@ -270,7 +312,10 @@ STREAMS = {
     "extended_pilot": "x5i-extpilot",
     "calibration_pilot": "x5i-calpilot",
     "primary": "x5i-primary",
+    "calibration_reading": "x5i-calreading",
 }
+# Plan 5.4's ``x5i-controls`` is not used: the plug-in rides the ``b3`` draws and M12's
+# untilted arm the ``x5i-gtilt`` draws, so no control draws anything of its own.
 
 
 def sample_seed(stream: str, name: str, cell: str, replicate: int) -> int:
@@ -349,6 +394,35 @@ NULL_REPLICATES = 1_000
 POWER_REPLICATES = 1_000
 #: The primary phase: the truth cell on ``S`` and ``S0`` (medshift's comparator law is S0).
 PRIMARY_REPLICATES = 1_200
+PRIMARY_N = N
+#: The S calibration readings at n = 8000 (no verdict), on their own 1,000 draws: they show
+#: whether the S de and ie SE shortfall at n = 2000 closes with n (design review ipsi-1, M1).
+CALIBRATION_READING = "calibration_reading"
+CALIBRATION_READING_N = 8_000
+CALIBRATION_READING_REPLICATES = 1_000
+S_READING = "n_8000"
+#: Each reading's prediction ``(SE ratio, coverage)``: the ipsi-1 slow-g pilot's truth cell at
+#: n = 8000 (1,000 draws, ``mediation_incremental_pilot_gslow.csv``), effects only; a block's
+#: prediction is the SE ratio 1 its n = 2000 calibration rows read.
+READING_PREDICTIONS: dict[str, tuple[float, float]] = {
+    **{f"S_{short}__{S_READING}": (1.0, 0.95) for short in SHORT[:5]},
+    "S_de_x0.5__n_8000": (0.965, 0.932),
+    "S_ie_x0.5__n_8000": (0.984, 0.946),
+    "S_te_x0.5__n_8000": (0.963, 0.941),
+    "S_de_x2__n_8000": (0.981, 0.945),
+    "S_ie_x2__n_8000": (0.996, 0.943),
+    "S_te_x2__n_8000": (0.965, 0.937),
+}
+#: The route of a red S de or ie calibration row at n = 2000, declared before the run.
+CALIBRATION_ROUTE = (
+    "A red S de or ie interval_calibration row at n = 2000 whose SE ratio interval lies below "
+    "the band, with coverage within 0.01 of 0.95 and the n = 8000 reading moving toward 1, is "
+    "the finite-sample SE shortfall diagnosed before the run (DIAGNOSED, _SE_FINITE), not a "
+    "defect: it is published red with that diagnosis under an owner row (X5-ipsi-finite-se) "
+    "and its claim in red_cells.CLAIMS, added in the PR that registers the result.  Any other "
+    "red calibration row, or one whose n = 8000 reading does not move toward 1, is a defect "
+    "suspect and blocks the family's interval for its law until diagnosed."
+)
 #: Consistent rows the ipsi-1 pilot reads (``b_u`` at or above 0.25 after diagnosis), as
 #: ``(law, cell, engine effect name)`` as :data:`DIAGNOSED` keys them.
 PILOT_READINGS: frozenset[tuple[str, str, str]] = frozenset({("S", "q2", "te_ipsi[odds x0.5]")})
@@ -442,6 +516,8 @@ def g_tilt_role(name: str, arm: str, effect: str) -> str:
     control; every other row (the tilted arm is the ``g1`` reading) is diagnostic."""
     if arm == "untilted" and CONTROLS[name][G_TILT_CONTROL] == effect:
         return "control"
+    if arm == "displacement" and CONTROLS[name][G_TILT_CONTROL] != effect:
+        raise ValueError(f"the displacement reading is on {CONTROLS[name][G_TILT_CONTROL]} only")
     return "diagnostic"
 
 
@@ -458,6 +534,7 @@ def _g_tilt_cells() -> dict[str, tuple[str, ...]]:
             for effect in EFFECT_LABELS:
                 role = g_tilt_role(name, arm, effect)
                 (reading if role == "diagnostic" else gated).append(g_tilt_cell(name, arm, effect))
+    reading += [g_tilt_cell(name, "displacement", CONTROLS[name][G_TILT_CONTROL]) for name in LAWS]
     return {"g_targeting_necessity": tuple(gated), "g_targeting_necessity_reading": tuple(reading)}
 
 
@@ -496,6 +573,7 @@ PROPERTY_CELLS = {
         for name, effects in POWER.items()
         for effect in effects
     ),
+    CALIBRATION_READING: tuple(f"{label}__{S_READING}" for label in labels("S")),
 }
 
 # ----------------------------------------------------------------------- the record

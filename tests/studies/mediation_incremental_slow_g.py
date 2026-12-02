@@ -21,16 +21,22 @@ which no limit gives) and the ipsi-1 pilot.  No row gates on its bias or its SE 
 
 **Reading, declared before the run** (plan 5.4, 5.6).  The study publishes under
 ``reporting``, so a red rung is published red and blocks nothing.  The contract's slow-g
-sentence (:data:`SLOW_G_SENTENCE`) is stated only when every r = 1/3 row passes
-(:func:`slow_g_sentence`).  The ipsi-1 pilot (``tests/studies/mediation_incremental_pilot_gslow
-.csv``) predicts it will not be: at n = 500 the SE ratios of de and ie are 0.87 to 0.93 and
-their predictive passes 0.26 to 0.93, so the declaration does not claim the sentence, and a
-red n = 500 rung is read as the finite-sample SE shortfall of plan 5.4 (the truth cell's own SE
-ratio at n = 500 is 0.90 to 0.94), not as a learner-rate defect.  A red rung at n = 2000 or 8000
-is diagnosed against the truth cell's calibration at that n.
+sentence (:data:`SLOW_G_SENTENCE`) is claimed only when the pilot's predictive pass of every
+r = 1/3 row is at least 0.99 (:data:`SLOW_G_CLAIMED`, pinned to ``classify``): the ipsi-1
+pilot (``tests/studies/mediation_incremental_pilot_gslow.csv``) reads SE ratios of 0.87 to 0.93
+on de and ie at n = 500 and predictive passes of 0.26 to 0.93, so the sentence is not claimed,
+and :func:`slow_g_sentence` states it after no run, however the run reads.  The n = 500 rung's
+six rows are predicted to pass together with about 0.06, so a red n = 500 rung is the likely
+reading: it is the finite-sample SE shortfall of plan 5.4 (the pilot's truth cell on the same
+draws reads SE ratios of 0.90 to 0.94 on de and ie at n = 500), not a learner-rate defect.  A
+red rung at n = 2000 or 8000 is diagnosed against the pilot's truth cell at that n (SE ratios
+0.97 to 1.02 and 0.96 to 1.00).  A red rung is owned by ``X5-slow-g``, added with its claim in
+``red_cells.CLAIMS`` in the PR that registers the result.
 
 The primary phase fits the n = 2000 r = 1/3 rung, :data:`PRIMARY_REPLICATES` draws, on its own
-seed.  There is no comparator.
+seed, and is a reported scenario (``reported_scenarios``): its rows publish bias, coverage and
+the SE ratio and gate nothing, since the rung's bias carries the g+p term no limit gives
+(``te[2]`` reads +0.19 own SD on the pilot).  There is no comparator.
 """
 
 from __future__ import annotations
@@ -74,6 +80,9 @@ SLOW_G_LIMITS = {
     (2_000, "gt0.637"): (-0.023, -0.016, -0.066, 0.020, 0.015, 0.067),
     (8_000, "gt0.482"): (-0.037, -0.026, -0.105, 0.034, 0.026, 0.112),
 }
+#: Whether the contract may state :data:`SLOW_G_SENTENCE` (plan 5.4): ``classify`` of the
+#: committed pilots says no; the design test pins it there.
+SLOW_G_CLAIMED = False
 SLOW_G_SENTENCE = (
     "With g learned at the n^(-1/3) rate along the declared direction, the intervals keep "
     "coverage at or above 0.90 at n <= 8000."
@@ -139,6 +148,7 @@ STUDY = StudyRecord(
     properties_module="tests.studies.mediation_incremental_slow_g_properties",
     property_cells=PROPERTY_CELLS,
     publication_policy="reporting",
+    reported_scenarios=frozenset({LAW}),
 )
 
 CONFIGURATION = {
@@ -157,7 +167,9 @@ CONFIGURATION = {
 
 
 def slow_g_sentence(summary: pd.DataFrame) -> str | None:
-    """The contract's slow-g sentence when every gated rung row passed, else ``None``."""
+    """The contract's slow-g sentence when it is claimed and every gated rung row passed."""
+    if not SLOW_G_CLAIMED:
+        return None
     rows = summary.loc[(summary["property"] == FAMILY) & (summary["role"] == "positive")]
     if rows.empty or not bool(rows["passed"].astype(bool).all()):
         return None
