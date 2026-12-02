@@ -1,0 +1,15 @@
+=== survival-calibration-continuous shard 2/2
+command: /home/user/cleverly-tmle/.venv/bin/python /home/user/cleverly-tmle/tests/canonical/survival_calibration_continuous/regenerate.py --shard 2/2 --output /tmp/x131-declared/s2 --jobs 4
+commit: 703e410d32b97a6bad2541eec7154aab46341c24; upstream 703e410d32b97a6bad2541eec7154aab46341c24
+clean tree: True
+cleverly 0.2.10 from /home/user/cleverly-tmle/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.5; scipy 1.18.1; pandas 3.1.2; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 117, sha256 61d114819296efc14b843354d79c0b783f51006f8a2953e919e01817b81bf56d
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-12-02T17:07:04+00:00
+finished: 2026-12-02T19:06:54+00:00
+wall seconds: 7190.5
+exit code: 0
+sha256 shard.json: 8c98445d454418196e09c031bd247995bc9dfb1d790833524fe430cc0f7a1f39
+
