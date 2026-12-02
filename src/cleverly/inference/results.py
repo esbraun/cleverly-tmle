@@ -761,6 +761,7 @@ def smooth_contrast(
         reference_df=minimum_reference_df([estimates[key] for key in chosen]),
         support=combine_support((estimates[key].support for key in chosen), kind=support_kind),
         outcome_family=shared_family([estimates[key] for key in chosen]),
+        curve_t_reference=all(estimates[key].curve_t_reference for key in chosen),
         rule_widened=any(estimates[key].rule_widened for key in chosen),
     )
     estimate = replace(estimate, **floors)
@@ -913,6 +914,7 @@ def transform_estimate(
         reference_df=estimate.reference_df,
         support=estimate.support,
         outcome_family=estimate.outcome_family,
+        curve_t_reference=estimate.curve_t_reference,
         rule_widened=estimate.rule_widened,
         # The delta method carries the predictable variation by the same slope as the curve.
         predictable_variance=None
@@ -1495,6 +1497,7 @@ def ratio_contrast(
         reference_df=minimum_reference_df([estimates[key] for key in chosen]),
         support=combine_support((estimates[key].support for key in chosen), kind="derived"),
         outcome_family=shared_family([estimates[key] for key in chosen]),
+        curve_t_reference=all(estimates[key].curve_t_reference for key in chosen),
         rule_widened=any(estimates[key].rule_widened for key in chosen),
     )
     return replace(estimate, **floors)

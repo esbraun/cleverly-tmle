@@ -570,9 +570,9 @@ class WaldTest:
     scale : {"level", "difference", "ratio", "fraction"}
         The reported scale of the estimate.
     reference_df : float or None, default=None
-        The degrees of freedom of the t reference, as
-        :attr:`ParameterEstimate.reference_df` gives them. ``None`` for the normal
-        reference.
+        The degrees of freedom of the t reference the p-value reads:
+        :attr:`ParameterEstimate.reference_df`, or the curve's df of an estimate that declares
+        :attr:`ParameterEstimate.curve_t_reference`. ``None`` for the normal reference.
     transform : str or None, default=None
         The name of the transform the estimate's interval is built on, or ``None`` when
         the estimate carries none. The test is computed on that scale.
@@ -1231,6 +1231,12 @@ class ParameterEstimate:
     floor_reason : str or None
         Why no study measured the estimate below 40 clusters, one of
         :data:`~cleverly._inference_status.UNMEASURED_REASONS`; ``None`` for a measured estimate.
+    curve_t_reference : bool
+        Whether an unclustered estimate with no :attr:`reference_df` reads a Student t at
+        ``max(small_sample_df, 5)`` on the scale it already uses (range-logit, identity, log
+        or a transform). The interval stays symmetric on that scale, so the test is the Wald
+        test with that reference and :attr:`interval_scale` keeps its name. A continuous-time
+        survival risk and difference declare it.
 
     Attributes
     ----------
@@ -1342,6 +1348,7 @@ class ParameterEstimate:
     floor_count: int | None = None
     estimand_floor: int | None = None
     floor_reason: str | None = None
+    curve_t_reference: bool = False
     small_sample_df: float | None = field(init=False, compare=False, repr=False)
     acceleration: float | None = field(init=False, compare=False, repr=False)
 
@@ -1415,7 +1422,24 @@ class ParameterEstimate:
         """
         if self.n_clusters < self.n:
             return self.reference_df
+        if self.curve_t_reference:
+            return self._curve_df()
         if self.outcome_family != "gaussian" or self.small_sample_df is None:
+            return None
+        return max(self.small_sample_df, 5.0)
+
+    def _curve_df(self) -> float | None:
+        """The df of the curve's t reference (:attr:`curve_t_reference`), or ``None``.
+
+        ``max(small_sample_df, 5)`` on an unclustered estimate that declares the reference and
+        carries no :attr:`reference_df`; ``None`` otherwise, which is the normal reference.
+        """
+        if (
+            not self.curve_t_reference
+            or self.reference_df is not None
+            or self.n_clusters < self.n
+            or self.small_sample_df is None
+        ):
             return None
         return max(self.small_sample_df, 5.0)
 
@@ -1480,6 +1504,7 @@ class ParameterEstimate:
             or self.bounds != (-1.0, 1.0)
             or self.n_clusters < self.n
             or self.reference_df is not None
+            or self.curve_t_reference
             or outside_bounds(self.psi, self.bounds)
         ):
             return None
@@ -1757,7 +1782,7 @@ class ParameterEstimate:
         if self.inference in UNREPORTED_INTERVAL_STATUSES:
             return (float("nan"), float("nan"))
         center = self.inference_value
-        df = self.reference_df
+        df = self.reference_df if self.reference_df is not None else self._curve_df()
         asymmetric = self._asymmetric_interval(alpha, margin)
         if asymmetric is not None:
             return asymmetric
@@ -1768,7 +1793,7 @@ class ParameterEstimate:
                 float(scale.forward(self.psi)),
                 slope,
                 alpha,
-                df=None,
+                df=self._curve_df(),
                 margin=margin * slope,
             )
             if not (np.isfinite(low) and np.isfinite(high)):
@@ -1873,7 +1898,7 @@ class ParameterEstimate:
             statistic, pvalue = self.policy.test(
                 value,
                 mapped,
-                None if scale is not None else self.reference_df,
+                self._curve_df() if scale is not None else self._test_df(),
                 slope=slope,
                 margin=self.residual_margin * slope,
             )
@@ -1883,7 +1908,7 @@ class ParameterEstimate:
                 float(scale.forward(self.psi)),
                 mapped,
                 self._plugin_std_error() * slope,
-                df=None,
+                df=self._curve_df(),
                 margin=self.residual_margin * slope,
             )
         else:
@@ -1891,7 +1916,7 @@ class ParameterEstimate:
                 self.inference_value,
                 mapped,
                 self._plugin_std_error(),
-                df=self.reference_df,
+                df=self._test_df(),
                 margin=self.residual_margin,
             )
         return WaldTest(
@@ -1901,10 +1926,14 @@ class ParameterEstimate:
             statistic=statistic,
             pvalue=pvalue,
             scale=self.scale,
-            reference_df=self.reference_df,
+            reference_df=self._test_df(),
             transform=None if self.transform is None else self.transform.name,
             interval_scale=self.interval_scale,
         )
+
+    def _test_df(self) -> float | None:
+        """The df of the symmetric t reference: :attr:`reference_df`, else the curve's."""
+        return self.reference_df if self.reference_df is not None else self._curve_df()
 
     def _plugin_pvalue(self) -> float:
         """The two-sided p-value at the scale's default null, under any inference status."""
@@ -2171,7 +2200,9 @@ class ParameterEstimate:
         row.update(self.spread_columns())
         if self.reference_df is not None:
             row["reference_df"] = self.reference_df
-        if self.interval_scale == "skew_t" and self.effective_df is not None:
+        if (
+            self.interval_scale == "skew_t" or self._curve_df() is not None
+        ) and self.effective_df is not None:
             row["effective_df"] = float(self.effective_df)
         if self.policy is not None:
             row["variance_source"] = self.variance_source
@@ -2542,8 +2573,9 @@ class IntervalReference:
     df : float or None
         The Student t degrees of freedom the rule reads, or ``None`` for the normal
         reference: :attr:`~ParameterEstimate.effective_df` on ``"skew_t"``, ``None`` on
-        ``"range_logit"`` and ``"mover"``, and :attr:`~ParameterEstimate.reference_df`
-        otherwise.
+        ``"mover"``, and otherwise :attr:`~ParameterEstimate.reference_df`, or the curve's
+        df when the estimate declares :attr:`~ParameterEstimate.curve_t_reference` (on
+        ``"range_logit"`` too).
     acceleration : float or None
         The acceleration the skew-widened rule reads, and ``None`` under any other rule.
     margin : float
@@ -2746,10 +2778,11 @@ def interval_reference(
         low, high = endpoint._interval_limits(alpha, margin)
     if rule == "skew_t":
         df, acceleration = endpoint.effective_df, endpoint.acceleration
-    elif rule in ("range_logit", "mover"):
+    elif rule == "mover":
         df = None
     else:
-        df = None if endpoint.reference_df is None else float(endpoint.reference_df)
+        test_df = endpoint._test_df()
+        df = None if test_df is None else float(test_df)
     return IntervalReference(
         psi=point,
         std_error=spread,
@@ -2817,6 +2850,7 @@ def make_estimate(
     bounds: tuple[float, float] | None = None,
     outcome_family: OutcomeFamily | None = None,
     range_interval: bool = False,
+    curve_t_reference: bool = False,
     predictable_variance: float | None = None,
     policy: PolicyCovariance | None = None,
     gradient: FloatArray | None = None,
@@ -2889,6 +2923,9 @@ def make_estimate(
     range_interval : bool, default=False
         Whether a level estimate with finite ``bounds`` forms its interval on the logit of its
         position in them (:attr:`ParameterEstimate.range_interval`).
+    curve_t_reference : bool, default=False
+        Whether the interval reads a Student t at the curve's moment degrees of freedom
+        (:attr:`ParameterEstimate.curve_t_reference`).
     predictable_variance : float or None, default=None
         The estimate's predictable variation on its inference scale, under the
         ``"switched"`` rule only, which refuses ``policy``, ``gradient``, ``node`` and
@@ -3093,6 +3130,7 @@ def make_estimate(
         rule_widened=rule_widened,
         outcome_family=outcome_family,
         range_interval=range_interval,
+        curve_t_reference=curve_t_reference,
         switched=switched,
     )
 
@@ -3393,6 +3431,7 @@ def median_estimates(
             support=parts[0].support,
             bounds=parts[0].bounds,
             outcome_family=parts[0].outcome_family,
+            curve_t_reference=all(part.curve_t_reference for part in parts),
             rule_widened=any(part.rule_widened for part in parts),
             # Every draw shares one replicate design, so the median carries the record and
             # its contrasts, covariance and band read the replicate operator.

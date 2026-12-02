@@ -60,6 +60,14 @@ IN_SAMPLE_N: Final[int] = 1_000
 #: carry over.  The functionals design test checks it against that study's record.
 FUNCTIONALS_N: Final[int] = 1_000
 
+#: Whether a risk ratio and a restricted mean (stored, or from ``ratio()``, ``rmtl()`` and
+#: ``rmst()``) read the Student t at their curve's moment degrees of freedom, as every risk and
+#: risk difference does (:attr:`~cleverly.inference.ParameterEstimate.curve_t_reference`). X6
+#: part (a2) sets it from the ratio and restricted-mean clause of
+#: ``continuous-survival-early-interval``; until that study reads them they keep the normal
+#: reference.
+CURVE_T_FUNCTIONALS: Final[bool] = False
+
 #: The study that measures the default interval's sparse-cell floors (X6 part (a)).
 VARIANCE_STUDY: Final[str] = "continuous-survival-variance"
 
@@ -1029,6 +1037,9 @@ def build_estimates(
         name: str, value: float, curve: FloatArray, row: FloatArray, scale: str, q: int, **kw: Any
     ) -> ParameterEstimate:
         relative_sd = float(influence_row(name, curve).variance_rel_sd)
+        # Every risk and risk difference reads the curve's t (X6 (a2)); a ratio or restricted
+        # mean only when CURVE_T_FUNCTIONALS.
+        t_reference = CURVE_T_FUNCTIONALS or (q < K and scale != "ratio")
         extra: dict[str, Any] = {}
         if matrix is not None:
             gradients[name] = row
@@ -1045,6 +1056,7 @@ def build_estimates(
             alpha=alpha,
             rule_widened=False,
             support=support(scale, q, relative_sd),
+            curve_t_reference=t_reference,
             **kw,
             **extra,
         )
@@ -1162,6 +1174,15 @@ def build_estimates(
     return out, covariance
 
 
+def _functional_t(derived: ParameterEstimate) -> bool:
+    """Whether a derived ratio or transformed contrast keeps the curve's t reference.
+
+    It keeps the flag its inputs gave it only while :data:`CURVE_T_FUNCTIONALS` is true, so a
+    ratio of two risks reads the normal reference until X6 (a2)'s study measures ratios.
+    """
+    return bool(CURVE_T_FUNCTIONALS and derived.curve_t_reference)
+
+
 class _TargetedRisks:
     """The reading of targeted risks shared by the continuous-time survival results.
 
@@ -1274,6 +1295,7 @@ class _TargetedRisks:
             bounds=derived.bounds,
             outcome_family=derived.outcome_family,
             range_interval=derived.range_interval,
+            curve_t_reference=derived.curve_t_reference,
             predictable_variance=covariance.quadratic(gradient),
         )
         return replace(rebuilt, transform=derived.transform)
@@ -1388,6 +1410,10 @@ class _TargetedRisks:
         support = combine_support(
             [self._contrast_support, *(self.estimates[key].support for key in names)]
         )
+        if scale == "ratio" or transform is not None:
+            # A ratio or a transformed contrast reads the curve's t only once X6 (a2) has
+            # measured ratios (CURVE_T_FUNCTIONALS).
+            return replace(derived, support=support, curve_t_reference=_functional_t(derived))
         return replace(derived, support=support)
 
     def _ratio(
@@ -1447,7 +1473,9 @@ class _TargetedRisks:
                     contrast_name("rr_regimen", first[0], second[0], first[1], first[2])
                 )
                 if stored is not None:
-                    return replace(derived, support=stored.support)
+                    return replace(
+                        derived, support=stored.support, curve_t_reference=_functional_t(derived)
+                    )
         support = combine_support(
             [
                 self._ratio_support,
@@ -1455,7 +1483,7 @@ class _TargetedRisks:
                 self.estimates[denominator].support,
             ]
         )
-        return replace(derived, support=support)
+        return replace(derived, support=support, curve_t_reference=_functional_t(derived))
 
     def _frame(self) -> Any:
         rows = [estimate.to_dict() for estimate in self.estimates.values()]
@@ -1892,6 +1920,7 @@ class ContinuousSurvivalResult(_TargetedRisks, Mapping[str, ParameterEstimate]):
             rule_widened=False,
             support=stored.support,
             covariance_rule=stored.covariance_rule,
+            curve_t_reference=stored.curve_t_reference,
             predictable_variance=None if record is None else record.predictable_variance,
         )
 

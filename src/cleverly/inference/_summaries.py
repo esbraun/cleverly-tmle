@@ -105,6 +105,8 @@ def estimate_reference_text(estimate: ParameterEstimate) -> str:
         return f"t, {float(estimate.effective_df):.1f} df, skew-widened"
     if scale == "mover":
         return "MOVER (range-logit arms)"
+    if estimate.curve_t_reference and estimate.effective_df is not None:
+        return reference_text(estimate.effective_df)
     return reference_text(estimate.reference_df)
 
 
@@ -278,7 +280,8 @@ def wald_summary(test: WaldTest, detail: Detail) -> Summary:
         reference = (
             "the normal distribution"
             if test.reference_df is None
-            else f"a t distribution with {test.reference_df} degrees of freedom"
+            else f"a t distribution with {reference_text(test.reference_df)[3:-3]} degrees of "
+            "freedom"
         )
         if test.interval_scale in ("mover", "skew_t"):
             lines = [
