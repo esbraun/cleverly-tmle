@@ -748,6 +748,15 @@ class TestLoss:
         )
         assert tokens.at_risk.all(axis=1).any() and (~tokens.uncensored & tokens.at_risk).any()
 
+    def test_td_lambda_reaches_the_sequential_mean_terms(self) -> None:
+        # td_lambda=0 is the default loss bit for bit; td_lambda=1 moves the terms of followers
+        # whose later outcome differs from the network's next head, so the switch is wired.
+        default = _loss_terms(TDTransformer(alpha=0.0, beta=0.0, module=_Positional))
+        zero = _loss_terms(TDTransformer(alpha=0.0, beta=0.0, td_lambda=0.0, module=_Positional))
+        full = _loss_terms(TDTransformer(alpha=0.0, beta=0.0, td_lambda=1.0, module=_Positional))
+        np.testing.assert_array_equal(default, zero)
+        assert np.max(np.abs(full - default)) > 1e-4
+
     def test_units_that_follow_no_regimen_carry_no_sequential_mean_term(self) -> None:
         followers = _panel()[1]
         got = _loss_terms(TDTransformer(alpha=0.0, beta=0.0, module=_Positional))

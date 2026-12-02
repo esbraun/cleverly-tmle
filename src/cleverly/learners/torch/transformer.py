@@ -533,6 +533,17 @@ class TDTransformer(BaseEstimator):
         Weight of the treatment loss.
     beta : float, default=1.0
         Weight of the censoring loss.
+    td_lambda : float, default=0.0
+        Weight of the unit's own later outcomes in each sequential mean's training target, in
+        ``[0, 1]``.  ``0`` is the source's one-step temporal-difference target
+        :math:`Y_t + (1 - Y_t) \\hat V_{t+1}`.  Above ``0`` the target is the
+        :math:`\\lambda`-return :math:`Y_t + (1 - Y_t) B_{t+1}`, where
+        :math:`B_{t+1} = \\lambda Z^\\lambda_{t+1} + (1 - \\lambda) \\hat V_{t+1}` on a unit that
+        still follows the regimen, uncensored, at node :math:`t + 1` and
+        :math:`B_{t+1} = \\hat V_{t+1}` on one that does not; ``1`` reads the unit's observed
+        outcomes until it leaves the regimen or is censored.  Every value gives a target whose
+        conditional mean is the sequential mean when the later heads are exact.  The default
+        keeps the source's construction.
     lr : float, default=1e-3
         AdamW learning rate.
     weight_decay : float, default=1e-4
@@ -617,6 +628,7 @@ class TDTransformer(BaseEstimator):
         d_ff: int = 64,
         alpha: float = 1.0,
         beta: float = 1.0,
+        td_lambda: float = 0.0,
         lr: float = 1e-3,
         weight_decay: float = 1e-4,
         batch_size: int = 64,
@@ -640,6 +652,7 @@ class TDTransformer(BaseEstimator):
         self.d_ff = d_ff
         self.alpha = alpha
         self.beta = beta
+        self.td_lambda = td_lambda
         self.lr = lr
         self.weight_decay = weight_decay
         self.batch_size = batch_size
@@ -676,6 +689,8 @@ class TDTransformer(BaseEstimator):
                 raise ValueError(f"{name} must be at least 1; got {getattr(self, name)}")
         if float(self.alpha) < 0.0 or float(self.beta) < 0.0:
             raise ValueError("alpha and beta must be non-negative")
+        if not 0.0 <= float(self.td_lambda) <= 1.0:
+            raise ValueError(f"td_lambda must lie in [0, 1]; got {self.td_lambda}")
 
     def _build(self, torch: Any, spec: JointSpec, generator: Any) -> Any:
         if self.module is None:
@@ -902,6 +917,7 @@ class TDTransformer(BaseEstimator):
         l_at = torch.as_tensor([covariate_position(t) for t in times])
         a_at = torch.as_tensor([treatment_position(t) for t in times])
         alpha, beta = float(self.alpha), float(self.beta)
+        lam = float(self.td_lambda)
         bce = torch.nn.functional.binary_cross_entropy_with_logits
 
         def loss(module: Any, batch: Sequence[Any]) -> Any:
@@ -919,17 +935,15 @@ class TDTransformer(BaseEstimator):
                     )
                     later = torch.sigmoid(passed.q[:, c_at, r, :])  # (b, T, K)
                 for h, horizon in enumerate(horizons):
+                    targets = (
+                        one_step_targets(later[:, :, h], event, final, horizon, survival)
+                        if lam == 0.0
+                        else lambda_targets(
+                            later[:, :, h], event, final, followers[:, r], horizon, survival, lam
+                        )
+                    )
                     for t in range(1, horizon + 1):
-                        if t == horizon:
-                            target = event[:, t - 1] if survival else final
-                        else:
-                            value = later[:, t, h]
-                            target = (
-                                event[:, t - 1] + (1.0 - event[:, t - 1]) * value
-                                if survival
-                                else value
-                            )
-                        term = bce(q_observed[:, t - 1, r, h], target, reduction="none")
+                        term = bce(q_observed[:, t - 1, r, h], targets[t - 1], reduction="none")
                         total = total + torch.where(followers[:, r, t - 1], term, 0.0)
             if alpha:
                 term = bce(heads.treatment[:, l_at], treatment, reduction="none")
@@ -1198,6 +1212,62 @@ class TDTransformer(BaseEstimator):
 
 
 # ---------------------------------------------------------------------------- helpers
+
+
+def one_step_targets(later: Any, event: Any, final: Any, horizon: int, survival: bool) -> list[Any]:
+    """The source's one-step temporal-difference targets of nodes ``1 .. horizon``.
+
+    ``later`` is ``(b, T)``: the detached regimen-pass head of each node.  Node ``horizon``'s
+    target is :math:`Y_k` (``final`` on an end-of-study outcome); node ``t < horizon``'s is
+    :math:`Y_t + (1 - Y_t) \\hat V_{t+1}` on a survival outcome and :math:`\\hat V_{t+1}` otherwise.
+    """
+    targets = []
+    for t in range(1, horizon + 1):
+        if t == horizon:
+            targets.append(event[:, t - 1] if survival else final)
+        else:
+            value = later[:, t]
+            targets.append(event[:, t - 1] + (1.0 - event[:, t - 1]) * value if survival else value)
+    return targets
+
+
+def lambda_targets(
+    later: Any,
+    event: Any,
+    final: Any,
+    followers: Any,
+    horizon: int,
+    survival: bool,
+    lam: float,
+) -> list[Any]:
+    """The :math:`\\lambda`-return targets of nodes ``1 .. horizon`` (``td_lambda``).
+
+    ``later`` is ``(b, T)``, the detached regimen-pass heads; ``followers`` is ``(b, T)``,
+    whether each unit followed the regimen through each node, was still observed after it and,
+    on a survival outcome, had no event before it.  From the horizon backwards,
+    :math:`B_{t+1}` is :math:`\\lambda Z_{t+1} + (1 - \\lambda) \\hat V_{t+1}` on a follower of node
+    :math:`t + 1` and :math:`\\hat V_{t+1}` otherwise, and :math:`Z_t = Y_t + (1 - Y_t) B_{t+1}`
+    on a survival outcome (:math:`B_{t+1}` otherwise).  Every branch is a ``where``, never a
+    product with an indicator, because a position masked after an event or censoring can hold
+    any value, NaN included.
+    """
+    targets: list[Any] = [None] * horizon
+    carried = event[:, horizon - 1] if survival else final
+    targets[horizon - 1] = carried
+    for t in range(horizon - 1, 0, -1):
+        value = later[:, t]
+        follows = followers[:, t]
+        blended = lam * carried + (1.0 - lam) * value
+        bootstrap = blended.where(follows, value)
+        if survival:
+            had_event = event[:, t - 1] > 0.5
+            carried = bootstrap.where(~had_event, event[:, t - 1])
+        else:
+            carried = bootstrap
+        targets[t - 1] = carried
+    # A non-follower's target is never read (the loss term is masked), but a NaN there would
+    # still poison the masked term's gradient, so the unread values are made finite.
+    return [target.nan_to_num(nan=0.0, posinf=1.0, neginf=0.0) for target in targets]
 
 
 def _joint_seed(random_state: Any) -> int:
