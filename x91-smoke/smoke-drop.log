@@ -1,0 +1,203 @@
+reference-only run of lmtp: 4 paired samples
+run scratch: C:\Users\erics\AppData\Local\cleverly\runs\eliminated-competing-events\e5259e7c629f
+regenerating eliminated competing events longitudinal TMLE: 2800 x n=16000
+reusing the committed cleverly-eliminated-ltmle rows in C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\tests\canonical\eliminated_competing_events
+wrote 4/4 paired samples
+reference run of ltmle_time_varying
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 1.12kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c
+#2 DONE 0.0s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 2B done
+#3 DONE 0.0s
+
+#4 [1/3] FROM docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c
+#4 resolve docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c 0.0s done
+#4 DONE 0.0s
+
+#5 [2/3] RUN install2.r --error --skipinstalled       nnls cli R6 generics future progressr data.table checkmate SuperLearner isotone lifecycle       collapse S7     && Rscript -e "download.file('https://cran.r-project.org/src/contrib/Archive/ife/ife_0.2.3.tar.gz', '/tmp/ife.tar.gz', mode = 'wb')"     && echo "b6be1e9ba514db95118e425d2f78deabb2c9f745f44f35a301ff9b5f266d5ed2  /tmp/ife.tar.gz" | sha256sum -c -     && R CMD INSTALL /tmp/ife.tar.gz     && Rscript -e "download.file('https://github.com/nt-williams/lmtp/archive/f04a2b47f46debc515ce4ae778e05ebfde922c44.tar.gz', '/tmp/lmtp.tar.gz', mode = 'wb')"     && echo "fd49d9f291d4ddabb78c36d152b25aaa234a7204b645b9921f998c152e3d2ba5  /tmp/lmtp.tar.gz" | sha256sum -c -     && R CMD INSTALL /tmp/lmtp.tar.gz     && Rscript -e "stopifnot(as.character(packageVersion('ife')) == '0.2.3', as.character(packageVersion('lmtp')) == '1.5.4')"     && rm /tmp/ife.tar.gz /tmp/lmtp.tar.gz
+#5 CACHED
+
+#6 [3/3] WORKDIR /work
+#6 CACHED
+
+#7 exporting to image
+#7 exporting layers done
+#7 exporting manifest sha256:aeb946135a15b9036d4893d902c543978724efae065e04d61af545a613025814 done
+#7 exporting config sha256:13be9f69c27e31d6fd047bc2521d2565d4b446f24fbfbb64161015db0c0ca004 done
+#7 naming to docker.io/library/cleverly-lmtp-crossfit:1.5.4 done
+#7 unpacking to docker.io/library/cleverly-lmtp-crossfit:1.5.4 done
+#7 DONE 0.0s
+
+View build details: docker-desktop://dashboard/build/desktop-linux/desktop-linux/h4kactsdh1hy1qdeazgdomh8m
+Loading required package: nnls
+calibration r000000000: peak_growth 161 MB, private_after_gc 216 MB, per_worker 376 MB
+calibration: parent private 145 MB; MemTotal 24032 MB, MemAvailable 21679 MB, cgroup limit none
+Loading required package: nnls
+cleared 0 stale start markers without counting them as kills
+resumed: reused 0 groups, fitting the rest
+MemTotal 24032 MB, MemAvailable 21770 MB, cgroup limit none
+calibration: group r000000000: peak_growth 161 MB, private_after_gc 216 MB, per_worker 376 MB; planned 1173 MB per worker for a read of 12 replicates
+declared per-worker MB: none
+parent private MB: 79
+worker plan: granted 14, worker cap none, per-worker 1173 MB, factor 1.25, share 0.84999999999999998, available 21770 MB, workers 12, binding memory
+fitting 4 samples on 12 cores
+retry loop: 3 groups, workers 12, chunk 1
+pass: 3 pending, 0 killed, MemAvailable 21755 MB, workers 12, chunk 1
+completed 3/4 samples
+retry loop: 1 groups, workers 12, chunk 1
+pass: 1 pending, 0 killed, MemAvailable 21820 MB, workers 12, chunk 1
+completed 4/4 samples
+lmtp 1.5.4
+R R version 4.5.2 (2025-10-31)
+C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\tests\studies\evidence\performance.py:162: RuntimeWarning: divide by zero encountered in divide
+  draw["std_error"].mean(axis=1) / draw["inference"].std(axis=1, ddof=1)
+C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\.venv\Lib\site-packages\numpy\lib\_function_base_impl.py:4609: RuntimeWarning: invalid value encountered in subtract
+  diff_b_a = b - a
+C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\tests\studies\evidence\performance.py:162: RuntimeWarning: divide by zero encountered in divide
+  draw["std_error"].mean(axis=1) / draw["inference"].std(axis=1, ddof=1)
+C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\tests\studies\evidence\performance.py:162: RuntimeWarning: divide by zero encountered in divide
+  draw["std_error"].mean(axis=1) / draw["inference"].std(axis=1, ddof=1)
+C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\tests\studies\evidence\performance.py:162: RuntimeWarning: divide by zero encountered in divide
+  draw["std_error"].mean(axis=1) / draw["inference"].std(axis=1, ddof=1)
+C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\.venv\Lib\site-packages\numpy\lib\_function_base_impl.py:4609: RuntimeWarning: invalid value encountered in subtract
+  diff_b_a = b - a
+C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\.venv\Lib\site-packages\numpy\lib\_function_base_impl.py:4609: RuntimeWarning: invalid value encountered in subtract
+  diff_b_a = b - a
+C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\.venv\Lib\site-packages\numpy\lib\_function_base_impl.py:4609: RuntimeWarning: invalid value encountered in subtract
+  diff_b_a = b - a
+C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\tests\studies\evidence\performance.py:162: RuntimeWarning: divide by zero encountered in divide
+  draw["std_error"].mean(axis=1) / draw["inference"].std(axis=1, ddof=1)
+C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\.venv\Lib\site-packages\numpy\lib\_function_base_impl.py:4609: RuntimeWarning: invalid value encountered in subtract
+  diff_b_a = b - a
+C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\tests\studies\evidence\performance.py:162: RuntimeWarning: divide by zero encountered in divide
+  draw["std_error"].mean(axis=1) / draw["inference"].std(axis=1, ddof=1)
+C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\tests\studies\evidence\performance.py:162: RuntimeWarning: divide by zero encountered in divide
+  draw["std_error"].mean(axis=1) / draw["inference"].std(axis=1, ddof=1)
+C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\.venv\Lib\site-packages\numpy\lib\_function_base_impl.py:4609: RuntimeWarning: invalid value encountered in subtract
+  diff_b_a = b - a
+C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\tests\studies\evidence\performance.py:162: RuntimeWarning: divide by zero encountered in divide
+  draw["std_error"].mean(axis=1) / draw["inference"].std(axis=1, ddof=1)
+C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\.venv\Lib\site-packages\numpy\lib\_function_base_impl.py:4609: RuntimeWarning: invalid value encountered in subtract
+  diff_b_a = b - a
+C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\.venv\Lib\site-packages\numpy\lib\_function_base_impl.py:4609: RuntimeWarning: invalid value encountered in subtract
+  diff_b_a = b - a
+C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\tests\studies\evidence\comparison.py:267: RuntimeWarning: divide by zero encountered in divide
+  subject_ratio = draw[f"std_error_{subject}"].mean(axis=1) / draw[
+C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\tests\studies\evidence\comparison.py:270: RuntimeWarning: divide by zero encountered in divide
+  reference_ratio = draw[f"std_error_{reference}"].mean(axis=1) / draw[
+C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\tests\studies\evidence\comparison.py:273: RuntimeWarning: invalid value encountered in subtract
+  return np.abs(subject_ratio - 1.0) - np.abs(reference_ratio - 1.0)
+C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\tests\studies\evidence\comparison.py:267: RuntimeWarning: divide by zero encountered in divide
+  subject_ratio = draw[f"std_error_{subject}"].mean(axis=1) / draw[
+C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\tests\studies\evidence\comparison.py:270: RuntimeWarning: divide by zero encountered in divide
+  reference_ratio = draw[f"std_error_{reference}"].mean(axis=1) / draw[
+C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\tests\studies\evidence\comparison.py:273: RuntimeWarning: invalid value encountered in subtract
+  return np.abs(subject_ratio - 1.0) - np.abs(reference_ratio - 1.0)
+C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\tests\studies\evidence\comparison.py:267: RuntimeWarning: divide by zero encountered in divide
+  subject_ratio = draw[f"std_error_{subject}"].mean(axis=1) / draw[
+C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\tests\studies\evidence\comparison.py:270: RuntimeWarning: divide by zero encountered in divide
+  reference_ratio = draw[f"std_error_{reference}"].mean(axis=1) / draw[
+C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\tests\studies\evidence\comparison.py:273: RuntimeWarning: invalid value encountered in subtract
+  return np.abs(subject_ratio - 1.0) - np.abs(reference_ratio - 1.0)
+C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\tests\studies\evidence\comparison.py:267: RuntimeWarning: divide by zero encountered in divide
+  subject_ratio = draw[f"std_error_{subject}"].mean(axis=1) / draw[
+C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\tests\studies\evidence\comparison.py:270: RuntimeWarning: divide by zero encountered in divide
+  reference_ratio = draw[f"std_error_{reference}"].mean(axis=1) / draw[
+C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\tests\studies\evidence\comparison.py:273: RuntimeWarning: invalid value encountered in subtract
+  return np.abs(subject_ratio - 1.0) - np.abs(reference_ratio - 1.0)
+C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\tests\studies\evidence\comparison.py:267: RuntimeWarning: divide by zero encountered in divide
+  subject_ratio = draw[f"std_error_{subject}"].mean(axis=1) / draw[
+C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\tests\studies\evidence\comparison.py:267: RuntimeWarning: divide by zero encountered in divide
+  subject_ratio = draw[f"std_error_{subject}"].mean(axis=1) / draw[
+C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\tests\studies\evidence\comparison.py:270: RuntimeWarning: divide by zero encountered in divide
+  reference_ratio = draw[f"std_error_{reference}"].mean(axis=1) / draw[
+C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\tests\studies\evidence\comparison.py:273: RuntimeWarning: invalid value encountered in subtract
+  return np.abs(subject_ratio - 1.0) - np.abs(reference_ratio - 1.0)
+C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\tests\studies\evidence\comparison.py:270: RuntimeWarning: divide by zero encountered in divide
+  reference_ratio = draw[f"std_error_{reference}"].mean(axis=1) / draw[
+C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\tests\studies\evidence\comparison.py:273: RuntimeWarning: invalid value encountered in subtract
+  return np.abs(subject_ratio - 1.0) - np.abs(reference_ratio - 1.0)
+C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\tests\studies\evidence\comparison.py:267: RuntimeWarning: divide by zero encountered in divide
+  subject_ratio = draw[f"std_error_{subject}"].mean(axis=1) / draw[
+C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\tests\studies\evidence\comparison.py:270: RuntimeWarning: divide by zero encountered in divide
+  reference_ratio = draw[f"std_error_{reference}"].mean(axis=1) / draw[
+C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\tests\studies\evidence\comparison.py:273: RuntimeWarning: invalid value encountered in subtract
+  return np.abs(subject_ratio - 1.0) - np.abs(reference_ratio - 1.0)
+C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\tests\studies\evidence\comparison.py:267: RuntimeWarning: divide by zero encountered in divide
+  subject_ratio = draw[f"std_error_{subject}"].mean(axis=1) / draw[
+C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\tests\studies\evidence\comparison.py:270: RuntimeWarning: divide by zero encountered in divide
+  reference_ratio = draw[f"std_error_{reference}"].mean(axis=1) / draw[
+C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\tests\studies\evidence\comparison.py:273: RuntimeWarning: invalid value encountered in subtract
+  return np.abs(subject_ratio - 1.0) - np.abs(reference_ratio - 1.0)
+Traceback (most recent call last):
+  File "C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\tests\canonical\eliminated_competing_events\regenerate.py", line 74, in <module>
+    entry(
+    ~~~~~^
+        eliminated_competing_events,
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<2 lines>...
+        reference=REFERENCE,
+        ^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\tests\canonical\regenerate.py", line 2395, in main
+    _regenerate(
+    ~~~~~~~~~~~^
+        study,
+        ^^^^^^
+    ...<6 lines>...
+        base_record=base,
+        ^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\tests\canonical\regenerate.py", line 2730, in _regenerate
+    raise RuntimeError(
+    ...<4 lines>...
+    )
+RuntimeError: independent performance gates failed:
+implementation           scenario                                   estimand  replicates  confidence_level inference_scale      bias  bias_ci_lower  bias_ci_upper  bias_margin  standardized_bias  bias_equivalent  coverage  coverage_ci_lower  coverage_ci_upper  coverage_floor  coverage_valid  over_covered  se_ratio  se_ratio_ci_lower  se_ratio_ci_upper  se_ratio_resolution  se_ratio_margin_lower  se_ratio_margin_upper  se_calibrated  passed
+          lmtp ltmle_time_varying         ate_regimen[always vs never @ t=1]           4              0.99        identity  0.001385      -0.017138       0.019908     0.001586           0.218347            False      1.00           0.265915           1.000000             0.9           False         False  1.927867           1.416664                NaN             0.416664                    0.8                    1.2          False   False
+          lmtp ltmle_time_varying         ate_regimen[always vs never @ t=2]           4              0.99        identity  0.004592      -0.055138       0.064322     0.005113           0.224515            False      1.00           0.265915           1.000000             0.9           False         False  0.877672           0.671448                NaN             0.328552                    0.8                    1.2          False   False
+          lmtp ltmle_time_varying ate_regimen[continue_if_l2 vs never @ t=2]           4              0.99        identity  0.003054      -0.032688       0.038796     0.003060           0.249549            False      1.00           0.265915           1.000000             0.9           False         False  1.456749           1.198464                NaN             0.198464                    0.8                    1.2          False   False
+          lmtp ltmle_time_varying                 risk_regimen[always @ t=1]           4              0.99        identity -0.000953      -0.019102       0.017196     0.001554          -0.153367            False      1.00           0.265915           1.000000             0.9           False         False  1.559873           1.156204                NaN             0.156204                    0.8                    1.2          False   False
+          lmtp ltmle_time_varying                 risk_regimen[always @ t=2]           4              0.99        identity -0.000789      -0.042245       0.040667     0.003549          -0.055595            False      1.00           0.265915           1.000000             0.9           False         False  1.055821           0.863986                NaN             0.136014                    0.8                    1.2          False   False
+          lmtp ltmle_time_varying         risk_regimen[continue_if_l2 @ t=2]           4              0.99        identity -0.002327      -0.023097       0.018443     0.001778          -0.327189            False      1.00           0.265915           1.000000             0.9           False         False  2.087180           1.678505                NaN             0.678505                    0.8                    1.2          False   False
+          lmtp ltmle_time_varying                  risk_regimen[never @ t=1]           4              0.99        identity -0.002338      -0.019926       0.015250     0.001506          -0.388224            False      1.00           0.265915           1.000000             0.9           False         False  1.221969           0.878270                NaN             0.121730                    0.8                    1.2          False   False
+          lmtp ltmle_time_varying                  risk_regimen[never @ t=2]           4              0.99        identity -0.005381      -0.047997       0.037235     0.003648          -0.368762            False      0.75           0.110885           0.998748             0.9           False         False  0.674207           0.481263                NaN             0.518737                    0.8                    1.2          False   False
+
+paired similarity and non-inferiority gates failed:
+          scenario                                   estimand                   subject reference  paired_replicates  dropped_replications  confidence_level  mean_difference    paired_se  paired_ci_lower  paired_ci_upper  mean_margin  margin_utilization  paired_similarity  rmse_ratio  rmse_ratio_upper  rmse_noninferiority_margin  coverage_difference  subject_coverage_shortfall  coverage_difference_lower  coverage_noninferiority_margin  se_comparable  se_ratio_difference  subject_calibration_excess  calibration_excess_upper  calibration_excess_resolution  calibration_resolved  calibration_noninferiority_margin  rmse_screen  coverage_shortfall_screen  subject_valid  reference_valid  coverage_superior  subject_not_inferior comparison_conclusion  passed
+ltmle_time_varying         ate_regimen[always vs never @ t=1] cleverly-eliminated-ltmle      lmtp                  4                     0              0.99    -6.500304e-13 2.965343e-13    -2.382060e-12     1.081999e-12     0.000951        6.832385e-10               True         1.0          1.000000                         1.1                 0.00                         0.0                        0.0                          -0.025           True         4.641443e-11                0.000000e+00                       NaN                            NaN                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+ltmle_time_varying         ate_regimen[always vs never @ t=2] cleverly-eliminated-ltmle      lmtp                  4                     0              0.99     1.111839e-08 1.112333e-08    -5.385197e-08     7.608875e-08     0.003068        3.624172e-06               True         1.0          1.000000                         1.1                 0.00                         0.0                        0.0                          -0.025           True         4.035879e-01                1.589313e-01                       NaN                            NaN                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+ltmle_time_varying ate_regimen[continue_if_l2 vs never @ t=2] cleverly-eliminated-ltmle      lmtp                  4                     0              0.99    -1.223250e-11 6.563061e-11    -3.955750e-10     3.711100e-10     0.001836        6.663381e-09               True         1.0          1.000000                         1.1                 0.00                         0.0                        0.0                          -0.025           True         5.201055e-01                5.201055e-01                       NaN                            NaN                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+ltmle_time_varying                 risk_regimen[always @ t=1] cleverly-eliminated-ltmle      lmtp                  4                     0              0.99    -6.500217e-13 2.964102e-13    -2.381327e-12     1.081284e-12     0.000932        6.973141e-10               True         1.0          1.000000                         1.1                 0.00                         0.0                        0.0                          -0.025           True         1.396008e-10                0.000000e+00                       NaN                            NaN                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+ltmle_time_varying                 risk_regimen[always @ t=2] cleverly-eliminated-ltmle      lmtp                  4                     0              0.99     1.108655e-08 1.109068e-08    -5.369310e-08     7.586620e-08     0.002129        5.206758e-06               True         1.0          1.000006                         1.1                 0.00                         0.0                        0.0                          -0.025           True         4.745829e-01                4.745829e-01                       NaN                            NaN                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+ltmle_time_varying         risk_regimen[continue_if_l2 @ t=2] cleverly-eliminated-ltmle      lmtp                  4                     0              0.99    -4.407177e-11 4.620925e-11    -3.139758e-10     2.258323e-10     0.001067        4.131303e-08               True         1.0          1.000000                         1.1                 0.00                         0.0                        0.0                          -0.025           True         6.202319e-01                6.202319e-01                       NaN                            NaN                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+ltmle_time_varying                  risk_regimen[never @ t=1] cleverly-eliminated-ltmle      lmtp                  4                     0              0.99     0.000000e+00 8.171020e-17    -4.772619e-16     4.772619e-16     0.000903        0.000000e+00               True         1.0          1.000000                         1.1                 0.00                         0.0                        0.0                          -0.025           True         8.215650e-15                8.215650e-15                       NaN                            NaN                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+ltmle_time_varying                  risk_regimen[never @ t=2] cleverly-eliminated-ltmle      lmtp                  4                     0              0.99    -3.183920e-11 3.265158e-11    -2.225541e-10     1.588757e-10     0.002189        1.454624e-08               True         1.0          1.000000                         1.1                 0.25                         0.0                        0.0                          -0.025           True         3.278667e-01                0.000000e+00                       NaN                            NaN                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+
+reference validity gates failed:
+          scenario                                   estimand                   subject reference  paired_replicates  dropped_replications  confidence_level  mean_difference    paired_se  paired_ci_lower  paired_ci_upper  mean_margin  margin_utilization  paired_similarity  rmse_ratio  rmse_ratio_upper  rmse_noninferiority_margin  coverage_difference  subject_coverage_shortfall  coverage_difference_lower  coverage_noninferiority_margin  se_comparable  se_ratio_difference  subject_calibration_excess  calibration_excess_upper  calibration_excess_resolution  calibration_resolved  calibration_noninferiority_margin  rmse_screen  coverage_shortfall_screen  subject_valid  reference_valid  coverage_superior  subject_not_inferior comparison_conclusion  passed
+ltmle_time_varying         ate_regimen[always vs never @ t=1] cleverly-eliminated-ltmle      lmtp                  4                     0              0.99    -6.500304e-13 2.965343e-13    -2.382060e-12     1.081999e-12     0.000951        6.832385e-10               True         1.0          1.000000                         1.1                 0.00                         0.0                        0.0                          -0.025           True         4.641443e-11                0.000000e+00                       NaN                            NaN                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+ltmle_time_varying         ate_regimen[always vs never @ t=2] cleverly-eliminated-ltmle      lmtp                  4                     0              0.99     1.111839e-08 1.112333e-08    -5.385197e-08     7.608875e-08     0.003068        3.624172e-06               True         1.0          1.000000                         1.1                 0.00                         0.0                        0.0                          -0.025           True         4.035879e-01                1.589313e-01                       NaN                            NaN                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+ltmle_time_varying ate_regimen[continue_if_l2 vs never @ t=2] cleverly-eliminated-ltmle      lmtp                  4                     0              0.99    -1.223250e-11 6.563061e-11    -3.955750e-10     3.711100e-10     0.001836        6.663381e-09               True         1.0          1.000000                         1.1                 0.00                         0.0                        0.0                          -0.025           True         5.201055e-01                5.201055e-01                       NaN                            NaN                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+ltmle_time_varying                 risk_regimen[always @ t=1] cleverly-eliminated-ltmle      lmtp                  4                     0              0.99    -6.500217e-13 2.964102e-13    -2.381327e-12     1.081284e-12     0.000932        6.973141e-10               True         1.0          1.000000                         1.1                 0.00                         0.0                        0.0                          -0.025           True         1.396008e-10                0.000000e+00                       NaN                            NaN                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+ltmle_time_varying                 risk_regimen[always @ t=2] cleverly-eliminated-ltmle      lmtp                  4                     0              0.99     1.108655e-08 1.109068e-08    -5.369310e-08     7.586620e-08     0.002129        5.206758e-06               True         1.0          1.000006                         1.1                 0.00                         0.0                        0.0                          -0.025           True         4.745829e-01                4.745829e-01                       NaN                            NaN                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+ltmle_time_varying         risk_regimen[continue_if_l2 @ t=2] cleverly-eliminated-ltmle      lmtp                  4                     0              0.99    -4.407177e-11 4.620925e-11    -3.139758e-10     2.258323e-10     0.001067        4.131303e-08               True         1.0          1.000000                         1.1                 0.00                         0.0                        0.0                          -0.025           True         6.202319e-01                6.202319e-01                       NaN                            NaN                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+ltmle_time_varying                  risk_regimen[never @ t=1] cleverly-eliminated-ltmle      lmtp                  4                     0              0.99     0.000000e+00 8.171020e-17    -4.772619e-16     4.772619e-16     0.000903        0.000000e+00               True         1.0          1.000000                         1.1                 0.00                         0.0                        0.0                          -0.025           True         8.215650e-15                8.215650e-15                       NaN                            NaN                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+ltmle_time_varying                  risk_regimen[never @ t=2] cleverly-eliminated-ltmle      lmtp                  4                     0              0.99    -3.183920e-11 3.265158e-11    -2.225541e-10     1.588757e-10     0.002189        1.454624e-08               True         1.0          1.000000                         1.1                 0.25                         0.0                        0.0                          -0.025           True         3.278667e-01                0.000000e+00                       NaN                            NaN                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+
+exact parity gates failed:
+gate           scenario                                   estimand  quantity  paired_replicates  max_abs_difference  max_replicate      rms  tolerance  passed  graded
+  G1 ltmle_time_varying                  risk_regimen[never @ t=2] std_error                  4            0.005087              0 0.004797   0.000001   False    True
+  G1 ltmle_time_varying                 risk_regimen[always @ t=2] std_error                  4            0.008193              2 0.006792   0.000001   False    True
+  G1 ltmle_time_varying         risk_regimen[continue_if_l2 @ t=2] std_error                  4            0.004712              1 0.004424   0.000001   False    True
+  G1 ltmle_time_varying         ate_regimen[always vs never @ t=2] std_error                  4            0.009551              2 0.008289   0.000001   False    True
+  G1 ltmle_time_varying ate_regimen[continue_if_l2 vs never @ t=2] std_error                  4            0.006705              1 0.006369   0.000001   False    True
