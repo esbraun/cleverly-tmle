@@ -339,9 +339,16 @@ def replicate_variance_verdicts(
         both = np.intersect1d(numerator["replicate"], denominator["replicate"])
         if len(both) < 2:
             return None
+        # Withheld draws were dropped above, so the requested and failed counts no longer
+        # describe these rows; the paired interval reads only the shared, shown draws.
+        accounting = ["requested_replicates", "failed_replicates"]
         return paired_se_ratio_interval(
-            numerator.loc[numerator["replicate"].isin(both)],
-            denominator.loc[denominator["replicate"].isin(both)],
+            numerator.loc[numerator["replicate"].isin(both)].drop(
+                columns=accounting, errors="ignore"
+            ),
+            denominator.loc[denominator["replicate"].isin(both)].drop(
+                columns=accounting, errors="ignore"
+            ),
             replicates=margins.bootstrap_replicates,
             confidence_level=margins.confidence_level,
             seed=stream_seed(record, FAMILY, control),

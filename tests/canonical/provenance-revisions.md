@@ -1222,3 +1222,15 @@ code. It is result-neutral, and no recorded hash is rewritten.
 | source | edit |
 | --- | --- |
 | `tests/studies/replicate_weight_laws.py` | adds `S2_C_V`, `S2_C_S`, `S2_STRATA`, `S2_PER_STRATUM`, `S2_SAMPLED`, `S2_BASELINE`, the `S2Law` dataclass and `S2_LAW` |
+
+## The paired interval after withheld draws in `replicate_weight_tmle_properties.py` (X2 PR 2)
+
+S2's pre-run review (round 3, B1) found that the paired SE-ratio summary raised once an arm had
+withheld draws: it kept the stamped requested and failed counts on rows from which those draws
+were already dropped. S1's committed run withheld no draws, so the summary took the same path it
+takes now, and its verdicts do not move. The edit is result-neutral, and no recorded hash is
+rewritten.
+
+| source | edit |
+| --- | --- |
+| `tests/studies/replicate_weight_tmle_properties.py` | `summarize_properties`'s `paired` drops `requested_replicates` and `failed_replicates` from the shared, shown draws before `paired_se_ratio_interval` |

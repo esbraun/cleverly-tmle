@@ -353,13 +353,54 @@ def test_the_committed_pilot_recomputes_and_licenses_the_run(tmp_path: Any) -> N
         )
     rows = pd.read_csv(rows_path)
     plan = study.pilot_plan()
+    factors = set()
     for part, (start, stop) in plan.items():
         arms = [arm for arm, _ in study.part_arms(study.CELLS["L31"], part[1])]
-        drawn = rows.loc[rows["cell"] == study.cell_name("L31", arms[0]), "replicate"]
+        for arm in arms:
+            drawn = rows.loc[rows["cell"] == study.cell_name("L31", arm), "replicate"]
+            # Every draw from the start up, with none missing and none repeated.
+            assert drawn.min() == start
+            assert drawn.is_unique and len(drawn) == drawn.max() + 1 - start
         # The declared plan, or an extension of it within the cap.
-        assert drawn.min() == start and drawn.max() + 1 in {
-            stop * k for k in range(1, study.PILOT_EXTENSION_CAP + 1)
-        }
+        factor, remainder = divmod(int(drawn.max()) + 1 - start, stop - start)
+        assert remainder == 0 and 1 <= factor <= study.PILOT_EXTENSION_CAP
+        factors.add(factor)
+    # An extension doubles every part together.
+    assert len(factors) == 1
     decision = pd.read_csv(study.PILOT_DIR / "pilot-decision.csv")
     if study.PILOT_READ:
         assert decision.iloc[-1]["value"] == "declare"
+
+
+def test_the_summary_reads_arms_with_withheld_refits() -> None:
+    """A withheld refit leaves the paired SE-ratio interval readable (design review 3, B1).
+
+    The committed pilot's (R) BRR rows hold withheld draws; summarizing them as the declared
+    run does must give a finite paired ratio rather than raise on the dropped draws.
+    """
+    import pandas as pd
+
+    from tests.studies.evidence import property_failures as failures
+    from tests.studies.evidence.properties import REPLICATE_COLUMNS
+
+    rows_path = study.PILOT_DIR / "pilot-rows.csv.gz"
+    if not rows_path.exists():
+        pytest.skip("not yet piloted")
+    rows = pd.read_csv(rows_path, low_memory=False)
+    rows = rows.loc[rows["replicate"] < 800].copy()
+    rows["requested_replicates"] = 800
+    rows = rows.reindex(columns=[*REPLICATE_COLUMNS, *study.EXTRA_COLUMNS]).sort_values(
+        ["property", "cell", "replicate"], ignore_index=True
+    )
+    rows["trigger"] = rows["trigger"].fillna("")
+    rows = failures.stamp(rows, None)
+    exhausted = {name for name, _ in failures.exhausted(rows, None)}
+    kept, kept_records, _, _ = failures.set_aside(
+        rows, None, exhausted, bound=float(properties.FAILURE_BOUND)
+    )
+    failures.reconcile(kept, kept_records, derived=getattr(properties, "DERIVED_CELLS", None))
+    summary = properties.summarize_properties(kept).set_index("cell")
+    refit = summary.loc[study.cell_name("L31", "refit_brr")]
+    assert refit["withheld_draws"] > 0
+    paired = refit[["paired_se_ratio", "paired_se_ratio_ci_lower", "paired_se_ratio_ci_upper"]]
+    assert np.isfinite(paired.to_numpy(dtype=float)).all()

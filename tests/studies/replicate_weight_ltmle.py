@@ -1,6 +1,6 @@
 r"""Declared evidence for survey replicate-weight variances of LTMLE (X2 S2).
 
-**Status: declared, not yet piloted.** The record is not registered, and every longitudinal
+**Status: declared and piloted (pilot read 2026-12-02: declare).** The record is not registered, and every longitudinal
 replicate fit reads ``experimental`` until the declared run registers it. The pilot
 (:func:`run_pilot`, ``python -m tests.studies.replicate_weight_ltmle --pilot DIR``) measures what
 the declaration reads (:data:`PILOT_READ`), plan rev 6 section 5.2 and ``plan-pr2.md``
@@ -126,8 +126,9 @@ PILOT_DIR: Final[Path] = ROOT / "tests" / "canonical" / "replicate_weight_ltmle"
 #: Read 2026-12-02: the declared pilot read ``extend`` (the (L) centre 0.971, SE 0.011, pass
 #: 0.88) and its declared extension (8,000 (L) and 800 (R) draws) reads ``declare``: centres
 #: 0.984 (L), 0.994 (R) BRR and 0.985 (R) JKn, each predictive G0 pass at least 0.99; coverage
-#: 0.944 to 0.953; withheld (R) BRR 9 of 800 (allowance 17), (R) JKn none; controls 0.682,
-#: 1.241 and 1.403. The levers, the learner and R = 5,600 stay as declared.
+#: 0.944 to 0.953; withheld (R) BRR 9 of 800 (allowance 21), (R) JKn none; controls 0.682,
+#: 1.241 and 1.403. In the declared pilot (R) JKn read a predictive pass of 0.8998, just under
+#: the extend threshold, which the extension resolved. The levers, the learner and R = 5,600 stay as declared.
 PILOT_READ: Final[bool] = True
 
 #: The withheld-refit share an (R) arm may show and stay a positive (S1's rule): at most
@@ -819,10 +820,14 @@ def control_reading(rows: pd.DataFrame) -> pd.DataFrame:
 #: The reading of a red row, declared before the declared run (guide/studies.md).
 RED_READING: Final[dict[str, str]] = {
     "g0": (
-        "a red G0 row is a finite-sample red only when the 99% interval of its SE ratio contains "
-        "c4(31) = 0.992 or 1, the upper end of its exact coverage interval is at or above 0.95, "
+        "a red G0 row is a finite-sample red only when the 99% interval of its SE ratio meets "
+        "[c4(31) (1 - a), c4(31) (1 + a)] = [0.967, 1.017] with a = 0.025 (S1's fit allowance "
+        "form; at R = 5,600 the interval's half-width is about 0.025, so a chance red still "
+        "meets this band), the upper end of its exact coverage interval is at or above 0.95, "
         "and the diagnosis finds no defect; it then goes to reporting with an owner row in the "
-        "roadmap's Red-cell owners table"
+        "roadmap's Red-cell owners table. A red interval wholly outside that band, or one whose "
+        "diagnosis finds a defect, is a defect suspect: the defect is fixed in this row and the "
+        "study rerun under a new declaration"
     ),
     "refit": (
         "a red (R) arm with a green linearized_brr row, and no defect found, withdraws that "
@@ -833,8 +838,14 @@ RED_READING: Final[dict[str, str]] = {
         "so its verdict is linearized_brr's; a difference between them is a defect"
     ),
     "control": "a red control, or any other red row, is a defect suspect",
+    "withheld": (
+        "an (R) arm whose withheld draws exceed its declared allowance (106 of 5,600 for "
+        "refit_brr at the 1.25% expected share; S1's withheld_allowance rule) is red and a "
+        "defect suspect, whatever its G0 reading"
+    ),
     "frozen": (
-        "no margin, sample size, replicate count, law, lever, learner, seed or threshold moves "
+        "no margin, sample size, replicate count, law, lever, learner, seed, threshold, "
+        "reference, allowance or fold count moves "
         "after a verdict is seen"
     ),
 }
