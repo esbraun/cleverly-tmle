@@ -62,7 +62,7 @@ def _data(n: int, causes: int, seed: int = 1, covariates: int = 1) -> Continuous
     return ContinuousSurvivalData(t, d, a, w, names, None, "pandas")
 
 
-def _estimator(**extra: Any) -> ContinuousSurvivalTMLE:
+def _estimator(horizons: tuple[float, ...] = (1.0, 2.0), **extra: Any) -> ContinuousSurvivalTMLE:
     settings: dict[str, Any] = {
         "cross_fit": False,
         "n_folds": 3,
@@ -73,7 +73,7 @@ def _estimator(**extra: Any) -> ContinuousSurvivalTMLE:
         "tol": 1e-3,
     }
     settings.update(extra)
-    return ContinuousSurvivalTMLE((1.0, 2.0), **settings)
+    return ContinuousSurvivalTMLE(horizons, **settings)
 
 
 def _quiet(call: Callable[[], Any]) -> Any:
@@ -350,6 +350,25 @@ def test_the_nuisance_phase_bounds_wide_cox_fits() -> None:
     assert peak <= predicted <= 1.25 * peak
     # Mutation control: without the Cox fits' (n, d, d) arrays the prediction misses the peak.
     assert predicted - _terms(measured)["nuisance"] < peak
+
+
+def test_the_record_s_readers_are_counted_at_many_target_times() -> None:
+    """The ``(J, n, K)`` risks and per-unit curves the censored PIT reads, at 24 target times.
+
+    At two target times ``FIXED`` absorbs them.  Here they outweigh the final pass's slack, so
+    the prediction without :func:`~cleverly.survival._memory.record_readers` (mutation control)
+    falls below the measured peak, while the prediction with it bounds every phase.
+    """
+    horizons = tuple(float(t) for t in np.round(np.linspace(0.1, 2.0, 24), 3))
+    estimator = _estimator(horizons, variance="influence_curve")
+    measured = _measure(estimator, _data(4_000, 2), resident=0.0)
+    assert measured.result.record.risk_at_targets.shape == (2, 4_000, 24)
+    assert measured.result.record.steps >= 2
+    for window, phase in _windows(measured):
+        assert measured.peaks[window] <= measured.predicted[phase], window
+    readers = _memory.record_readers(4_000, 2, measured.shape["rows"])
+    assert readers == 8 * 4_000 * (2 * 24 + 3)
+    assert measured.predicted["off_grid"] - readers < measured.peaks["final"]
 
 
 def test_the_exact_overflow_check_stays_within_the_walk_s_prediction(
