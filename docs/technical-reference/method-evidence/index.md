@@ -24,9 +24,12 @@ studies declare neither, so each has a page and no grid row:
 - [collaborative TMLE of a risk curve](survival-ctmle.md): no property cell and no comparator in its record; published under the `reporting` policy.
 - [continuous-time survival switched variance](continuous-survival-variance.md): no property cell and no comparator in its record; published under the `gated` policy; the reason is recorded in `GATED_OFF_GRID` in `tests/unit/test_method_evidence.py`.
 - [continuous-time survival full-refit bootstrap](continuous-survival-bootstrap.md): no property cell and no comparator in its record; published under the `gated` policy; the reason is recorded in `GATED_OFF_GRID` in `tests/unit/test_method_evidence.py`.
+- [continuous-time survival full-refit bootstrap, cross-fitted](continuous-survival-bootstrap-cross-fitted.md): no property cell and no comparator in its record; published under the `reporting` policy.
 - [continuous-time longitudinal TMLE](continuous-time-longitudinal.md): no property cell and no comparator in its record; published under the `gated` policy; the reason is recorded in `GATED_OFF_GRID` in `tests/unit/test_method_evidence.py`.
 - [Adaptive TMLE with external data](adaptive-tmle-trial.md): no property cell and no comparator in its record; published under the `gated` policy; the reason is recorded in `GATED_OFF_GRID` in `tests/unit/test_method_evidence.py`.
 - [Adaptive TMLE under selective enrollment](adaptive-tmle-selective.md): no property cell and no comparator in its record; published under the `gated` policy; the reason is recorded in `GATED_OFF_GRID` in `tests/unit/test_method_evidence.py`.
+- [The augmented two-phase TMLE at n = 1,000](two-phase-tmle-small.md): no property cell and no comparator in its record; published under the `reporting` policy.
+- [The case-control TMLE with a known prevalence at 500 cases](case-control-known-prevalence-small.md): no property cell and no comparator in its record; published under the `reporting` policy.
 <!-- /generated -->
 
 The study pages are grouped by method family below, and the grid's `family` column uses the same
@@ -48,19 +51,25 @@ red-cells
 :maxdepth: 1
 
 canonical-point-treatment-tmle
+case-control-known-prevalence
+case-control-known-prevalence-small
 controlled-direct-effect-tmle
 deterministic-point-treatment-regimes
 known-mechanism-sample-weights
 known-score-att
 known-treatment-mechanism
 learned-weighted-point-treatment-tmle
+mediation-effects
 missing-outcome-attributable-effects-tmle
 ordinary-missing-outcome-natural-course-tmle
 ordinary-missing-outcome-tmle
 ordinary-multi-arm-tmle
 point-treatment-msm-projection
+replicate-weight-tmle
 stratified-msm-identity
 stratified-point-treatment-tmle
+two-phase-tmle
+two-phase-tmle-small
 weighted-point-treatment-tmle
 ```
 
@@ -87,8 +96,11 @@ clustered-few-cluster-tmle
 clustered-point-treatment-cv-tmle
 clustered-unequal-cv-tmle
 few-cluster-adaptive-learners
+few-cluster-arm-means
+few-cluster-arm-means-cross-fitted-ltmle
 few-cluster-cross-fitted-longitudinal-tmle
 few-cluster-floor-cross-fitted-ltmle
+few-cluster-floor-stacked
 few-cluster-floor-tmle
 few-cluster-fold-variance
 ```
@@ -135,6 +147,7 @@ stratified-dr-tmle-foldwise
 adaptive-iptw
 adaptive-iptw-pairing
 adaptive-iptw-regime-missing-crossfit
+adaptive-iptw-repeats
 adaptive-tmle-selective
 adaptive-tmle-trial
 ```
@@ -167,7 +180,9 @@ mtp-policy-variance
 mtp-pricing
 mtp-pricing-censored
 mtp-tuning
+mtp-tuning-extensions
 point-modified-treatment-policies
+point-mtp-tuning
 point-shift-learned-density
 repeated-outcome-ipsi
 stochastic-categorical-longitudinal-tmle
@@ -185,6 +200,8 @@ ep-assessment
 ep-cate
 ep-crr
 learned-regimen-ltmle
+learned-regimen-ltmle-three-node
+learned-regimen-ltmle-three-node-adaptive
 learned-rule-arms
 learned-rule-compositions
 learned-rule-contrast
@@ -239,6 +256,7 @@ structural-nested-mean
 :maxdepth: 1
 
 continuous-survival-bootstrap
+continuous-survival-bootstrap-cross-fitted
 continuous-survival-causes
 continuous-survival-functionals
 continuous-survival-variance
@@ -301,6 +319,7 @@ variable-importance
 calibration-slope-warning
 evalue-limit-coverage
 learned-rule-ovb-limits
+learner-assessment-point
 marginal-bound-limit-coverage
 missingness-tilt
 omitted-variable-bound-plugin-standard-error

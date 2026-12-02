@@ -131,6 +131,8 @@ from ..fluctuation._score import (
     rule_ratio_at,
 )
 from ..fluctuation.iterative import TargetingFailure, _line_step, _Visited
+from ..interventions.policy import declares_fitted
+from ..learners._keeping import kept_as
 from ..learners.crossfit import Folds
 from ..msm import ProjectionFit, solve_projection
 from ._fit_cache import frozen
@@ -138,7 +140,7 @@ from .data import LongitudinalData
 from .msm import MSMRegimenFit, RegimenMSM
 from .pooled_hazards import refuse_pooled_designs, stacked_design
 from .ratio_trim import TrimmedWeights, trimmed_level_weights
-from .regimen import Plan, RegimenSpec, declares_tuned
+from .regimen import Plan, RegimenSpec, declares_data_dependent
 from .sequential import BoundaryCell, Mechanism, NodeBound, RegimenFit
 
 __all__ = [
@@ -229,19 +231,28 @@ HAZARD_MSM_PER_HORIZON_REFUSAL = Refusal(
 )
 
 
-def hazard_tuned_cap_refusal(label: str) -> Refusal:
-    """The refusal of a tuned cap on a hazard fit (H16).
+def hazard_tuned_cap_refusal(label: str, *, fitted: bool = False) -> Refusal:
+    """The refusal of a tuned cap or a fitted policy on a hazard fit (H16).
 
     Parameters
     ----------
     label : str
         The regimen's label.
+    fitted : bool
+        Whether the regimen holds a :class:`~cleverly.interventions.FittedPolicy` node.
 
     Returns
     -------
     Refusal
         An ``api_redirection``.
     """
+    if fitted:
+        return Refusal(
+            RefusalReason.API_REDIRECTION,
+            f"regimen {label!r} holds a fitted policy, and survival_model='hazard' does not "
+            "build the fold-average parameter of a policy fitted on each fold.",
+            "Use survival_model='iterated_mean', which builds it.",
+        )
     return Refusal(
         RefusalReason.API_REDIRECTION,
         f"regimen {label!r} tunes its cap from the treatment law, and survival_model='hazard' "
@@ -1474,20 +1485,26 @@ def fit_hazards(
                 predictions = None
             else:
                 constant: list[int] = []
-                predictions, fold_diagnostics = cross_fit_predictions(
-                    learner,
-                    design,
-                    target,
-                    data.weights,
-                    folds,
-                    task="classification",
-                    predict_designs=predict,
-                    fit_mask=rows,
-                    groups=data.cluster,
-                    clip=(0.0, 1.0),
-                    n_jobs=n_jobs,
-                    constant_folds=constant,
-                )
+                with kept_as(
+                    nuisance="hazard",
+                    role="outcome_learner",
+                    node=time,
+                    cause=(data.cause_labels or (None,))[cause],
+                ):
+                    predictions, fold_diagnostics = cross_fit_predictions(
+                        learner,
+                        design,
+                        target,
+                        data.weights,
+                        folds,
+                        task="classification",
+                        predict_designs=predict,
+                        fit_mask=rows,
+                        groups=data.cluster,
+                        clip=(0.0, 1.0),
+                        n_jobs=n_jobs,
+                        constant_folds=constant,
+                    )
                 node_diagnostics[cause] = tuple(fold_diagnostics)
                 rho = (
                     np.column_stack([predictions[key] for key in level_keys])
@@ -1698,19 +1715,24 @@ def _fit_pooled_hazards(
             rho = np.zeros((n, n_times, len(levels)))
         else:
             # Node-major stacking, as stacked_design orders its blocks.
-            predictions, fold_diagnostics = cross_fit_predictions(
-                learner,
-                designs[observed_key],
-                target.T.reshape(-1),
-                weights,
-                stacked_folds,
-                task="classification",
-                predict_designs=designs,
-                fit_mask=rows.T.reshape(-1),
-                groups=groups,
-                clip=(0.0, 1.0),
-                n_jobs=n_jobs,
-            )
+            with kept_as(
+                nuisance="hazard",
+                role="outcome_learner",
+                cause=(data.cause_labels or (None,))[cause],
+            ):
+                predictions, fold_diagnostics = cross_fit_predictions(
+                    learner,
+                    designs[observed_key],
+                    target.T.reshape(-1),
+                    weights,
+                    stacked_folds,
+                    task="classification",
+                    predict_designs=designs,
+                    fit_mask=rows.T.reshape(-1),
+                    groups=groups,
+                    clip=(0.0, 1.0),
+                    n_jobs=n_jobs,
+                )
             by_cause[cause] = tuple(fold_diagnostics)
             rho = np.stack(
                 [
@@ -5057,7 +5079,11 @@ def refuse_hazard_design(
         refuse_multinode_design(data, regimens)
     for regimen in regimens:
         label = getattr(regimen, "label", "")
-        if declares_tuned([regimen]):
-            raise CapabilityError.from_refusal(hazard_tuned_cap_refusal(label))
+        if declares_data_dependent([regimen]):
+            raise CapabilityError.from_refusal(
+                hazard_tuned_cap_refusal(
+                    label, fitted=declares_fitted(getattr(regimen, "plan", ()))
+                )
+            )
         if msm and bool(getattr(regimen, "has_mtp", False)):
             raise CapabilityError.from_refusal(hazard_msm_mtp_refusal(label))

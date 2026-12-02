@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from ._learner_assessment import LearnerAssessment, LearnerCheck
 from ._planned_refits import PlannedRefits, PlannedRefitTest, planned_refits
 from ._refute_checkpoint import RefutationCheckpoint, RefutationProgress
 from ._sampled_refute import RefutationSample
@@ -73,6 +74,8 @@ __all__ = [
     "GaussianAdjustmentOutcome",
     "GaussianIndependentOutcome",
     "GaussianNoise",
+    "LearnerAssessment",
+    "LearnerCheck",
     "LogisticHazardOutcome",
     "MultinomialHazardOutcome",
     "NuisanceDiagnostics",

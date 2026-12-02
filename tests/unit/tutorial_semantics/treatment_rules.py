@@ -313,6 +313,8 @@ def _check_rule_options(namespace: dict[str, Any]) -> None:
 
 
 def _check_rule_sensitivity(namespace: dict[str, Any]) -> None:
+    from cleverly.exceptions import CapabilityError
+
     robustness, bound = namespace["rule_robustness"], namespace["rule_bound"]
     value = namespace["value"]
     # "The robustness value, 0.079 ... cannot lower the value by 0.05".
@@ -326,6 +328,11 @@ def _check_rule_sensitivity(namespace: dict[str, Any]) -> None:
     # as a description".
     assert bound.ci_lower < bound.lower and bound.ci_upper > bound.upper
     assert bound.limit_descriptive
+    # "No benchmark is possible here: the rules use every covariate" (refusal 2, X11 (n2)).
+    learned = namespace["learned"]
+    covariate = learned.data.covariate_names[0]
+    with pytest.raises(CapabilityError, match="this fit's learned rules read"):
+        learned.sensitivity.benchmark([covariate], estimand=namespace["RULE"])
 
 
 def check(namespace: dict[str, Any]) -> None:

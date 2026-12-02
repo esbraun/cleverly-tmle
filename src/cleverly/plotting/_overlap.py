@@ -338,6 +338,15 @@ def overlap(
     )
     if drawn is not None:
         return drawn
+    from ..estimators.mediation import MediationResult
+
+    if isinstance(result, MediationResult):
+        if regimen is not None or nodes is not None or censoring or horizon is not None or cause:
+            raise ValueError(
+                "regimen=, nodes=, censoring=, horizon= and cause= apply to a fit over time; "
+                "a mediation fit gives its treatment once"
+            )
+        return _mediation_overlap(result, treatment_label=treatment_label, title=title)
     if not hasattr(result, "repeats") or not hasattr(result, "nuisance"):
         from .._refusal import RefusalReason
         from ..exceptions import CapabilityError
@@ -448,6 +457,52 @@ def overlap(
             "in every panel."
         )
     _core.add_notes(axes[-1], found)
+    return fig
+
+
+def _mediation_overlap(
+    result: Any, *, treatment_label: str | None, title: str | Literal[False] | None
+) -> Figure:
+    """The fitted ``g(a | W)`` of a mediation fit, one panel per arm beyond the first of two."""
+    data = result.data
+    name = treatment_label or str(data.treatment_name)
+    g = np.asarray(result.nuisance.oof.g, dtype=float)
+    treatment = np.asarray(data.treatment, dtype=int)
+    weights = np.asarray(data.weights, dtype=float)
+    labels = list(data.treatment_levels)
+    binary = len(labels) == 2
+    shown = (1,) if binary else tuple(range(len(labels)))
+    bound = float(result.targeting.bound)
+    limits = [Limit(bound, None, "Lower limit applied to g, h and r")]
+    fig, axes = _core.new_figure(
+        len(shown), figsize=(7.0, 4.5 if binary else 1.0 + 2.4 * len(shown)), sharex=True
+    )
+    peak = max(peak_share(g[:, arm], weights, treatment == arm) for arm in shown)
+    for axis, arm in zip(axes, shown, strict=True):
+        inside = treatment == arm
+        rest = f"Units with {name} = {labels[0]}" if binary else "Units in every other arm"
+        _mirror(
+            axis,
+            g[:, arm],
+            weights,
+            inside,
+            names=(f"Units with {name} = {labels[arm]}", rest),
+            bounds=limits,
+            peak=peak,
+        )
+        axis.set_ylabel("Share of units")
+        axis.set_xlabel(f"Predicted probability of {name} = {labels[arm]}")
+    predictions = (
+        "Out-of-fold predictions"
+        if result.cross_fitted
+        else "In-sample predictions (not cross-fitted)"
+    )
+    _core.header(
+        axes[0],
+        title or "Predicted probability of treatment, by group",
+        f"{predictions} of g(a | W), before the limit was applied",
+    )
+    _core.add_notes(axes[-1], ["The share of units beyond the limit is printed at its foot."])
     return fig
 
 

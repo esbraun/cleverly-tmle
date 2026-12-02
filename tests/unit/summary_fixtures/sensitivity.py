@@ -81,6 +81,30 @@ def _optimal_rule() -> Any:
 
 
 @functools.cache
+def _optimal_rule_estimated() -> Any:
+    """The value of the optimal rule, by its study spelling with an estimated treatment mechanism.
+
+    ``benchmark`` refuses a known mechanism, since dropping a covariate cannot change it, so the
+    benchmark fixture needs this fit rather than :func:`_optimal_rule`.
+    """
+    from cleverly import CausalStudy, OptimalRuleValue, PointTreatment
+    from tests.unit import _learned_rule_support as support
+
+    study = CausalStudy(
+        support.law_frame(403, 1),
+        design=PointTreatment(outcome="Y", treatment="A", adjustment=support.COVARIATES),
+    )
+    return study.identify(OptimalRuleValue()).estimate(
+        outcome_learner=support.outcome_learner(),
+        treatment_learner=support.treatment_learner(),
+        n_folds=5,
+        cv_evaluation=True,
+        simultaneous=False,
+        random_state=0,
+    )
+
+
+@functools.cache
 def _forest() -> Any:
     """A fit whose treatment learner the plug-in limits do not admit."""
     from sklearn.ensemble import RandomForestClassifier
@@ -270,6 +294,16 @@ FIXTURES = {
     ),
     "benchmark": Case(
         lambda: _linear().sensitivity.benchmark(covariates=("W1",)),
+        names=NAMES,
+        fidelity=read.benchmark,
+    ),
+    # uniform_benchmark: a benchmark of the optimal rule's value.
+    "benchmark_optimal_rule": Case(
+        lambda: _optimal_rule_estimated().sensitivity.benchmark(
+            covariates=("W2",),
+            estimand="ey_optimal_rule[learned rule]",
+            nu_regressor=LinearRegression(),
+        ),
         names=NAMES,
         fidelity=read.benchmark,
     ),

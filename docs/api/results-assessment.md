@@ -11,6 +11,7 @@ rows as a dataframe.
    cleverly.CausalResult
    cleverly.estimators.TMLEResult
    cleverly.estimators.DoseResponseResult
+   cleverly.estimators.MediationResult
    cleverly.estimators.PairSupport
    cleverly.estimators.dose_response.DoseResponseSupportReport
    cleverly.estimators.dose_response.DoseResponseScoreReport
@@ -54,6 +55,14 @@ rows as a dataframe.
 `AdaptiveTMLEResult` for a randomized trial pooled with external data (`TrialWithExternalData`);
 `estimate()` returns one of them. The adaptive fit's diagnostics return the four
 `cleverly.estimators.atmle_result` reports listed above.
+
+Every result has `fitted_learners`: under `keep_learners=True` a
+`cleverly.learners.kept.FittedLearners` of the reported draw's fold learners, and `None`
+otherwise or on a result that keeps none. A `LongitudinalResult` holds its first draw's there,
+and each draw's in `result.repeats[r].fitted_learners`
+([fitted learners on the result](../technical-reference/nuisance-learners.md#fitted-learners-on-the-result)).
+`cleverly.load()` raises `ImportError` naming a module the saved result needs and this
+environment cannot import.
 
 `TMLEResult.fluctuations` returns one `Fluctuation` for each target group. A fold-targeted
 cross-validated fit fills that record's `folds` field with one `FoldFluctuation` for each

@@ -14,8 +14,10 @@ from __future__ import annotations
 import copy
 import functools
 import gc
+import json
 import pickle
 import re
+import subprocess
 import sys
 import tracemalloc
 import warnings
@@ -511,20 +513,66 @@ def test_dropping_arrays_from_the_count_fails_the_lower_bound(
 
 
 def test_the_count_of_a_filled_cache_is_at_most_twice_what_clearing_it_releases() -> None:
-    """The over-count from arrays the answers share with the fit stays within a factor of two."""
+    """The over-count from arrays the answers share with the fit stays within a factor of two.
+
+    The release is measured in a fresh interpreter. Clearing frees only what nothing else in
+    the process shares, and a worker that has filled other results first shares more of it: in
+    one process the ratio was 1.87 alone and 1.94 with two other filled copies alive, and CI's
+    3.11 workers read 2.01 (2026-11-29). A fresh process reads the cache's own release.
+    """
+    completed = subprocess.run(
+        [sys.executable, "-c", f"import {__name__} as module; module._print_release()"],
+        cwd=Path(__file__).resolve().parents[2],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr[-4000:]
+    counted, released, report = json.loads(completed.stdout.strip().splitlines()[-1])
+    # Clearing a filled cache frees its answers, so a release of nothing means nothing was read.
+    assert released > 0, report
+    assert counted <= 2 * released, report
+
+
+def _print_release() -> None:
+    """Fill one result, clear its cache and print the count, the release and the report."""
     tracemalloc.start()
     try:
         result, _ = _filled(_QUICK)
         gc.collect()
         cache = result.assessment_cache
         counted = cache.nbytes
+        start = tracemalloc.take_snapshot()
         before, _ = tracemalloc.get_traced_memory()
         cache.clear()
         gc.collect()
         after, _ = tracemalloc.get_traced_memory()
+        end = tracemalloc.take_snapshot()
     finally:
         tracemalloc.stop()
-    assert counted <= 2 * (before - after)
+    print(json.dumps([counted, before - after, _release_report(counted, start, end)]))
+
+
+def _release_report(counted: int, start: tracemalloc.Snapshot, end: tracemalloc.Snapshot) -> str:
+    """What clearing freed and what was allocated meanwhile, by site, for a failure message.
+
+    The traced totals cannot say whether the cache freed less or something allocated during
+    the window; the sites can.
+    """
+    diff = end.compare_to(start, "lineno")
+    freed = [d for d in diff if d.size_diff < 0]
+    grown = [d for d in diff if d.size_diff > 0]
+
+    def sites(stats: list[tracemalloc.StatisticDiff]) -> str:
+        return "; ".join(f"{d.size_diff:+d} {d.traceback[0]}" for d in stats[:8])
+
+    return (
+        f"counted {counted}, freed {-sum(d.size_diff for d in freed)}, "
+        f"allocated {sum(d.size_diff for d in grown)} on {sys.version.split()[0]} "
+        f"({sys.platform}, {sys.implementation.cache_tag}); "
+        f"freed at {sites(sorted(freed, key=lambda d: d.size_diff))}; "
+        f"allocated at {sites(sorted(grown, key=lambda d: -d.size_diff))}"
+    )
 
 
 def test_the_count_stops_at_a_result_and_counts_a_shared_array() -> None:
@@ -799,6 +847,14 @@ _SAFE = {
     ("sensitivity/simulated_confounding.py", "SeedSequence([root_seed"): "list seed",
     ("sensitivity/simulated_confounding.py", "default_rng(latent_seed)"): "spawned int",
     ("learners/crossfit.py", "RandomState(seed)"): "seed validated as an integer",
+    ("learners/crossfit.py", "RandomState(int(seed))"): (
+        "psu_balanced_folds takes an int seed; its caller TMLE._folds resolves None through "
+        "_fresh_seed, which marks the fresh entropy"
+    ),
+    (
+        "learners/torch/_core.py",
+        "SeedSequence(seed).generate_state",
+    ): "seed from resolve_seed, an int",
     ("learners/crossfit.py", "SeedSequence(self.random_state)"): "only when random_state is set",
     ("targeting_curves.py", "default_rng([0 if random_state"): "list seed",
     ("riesz/direct.py", "default_rng([0 if seed is None"): (
@@ -824,6 +880,12 @@ _SAFE = {
         "constant: the noise frame's columns only, for counting"
     ),
     ("validation/refute.py", "default_rng(seed)"): "child seed from the resolved root",
+    ("validation/_learner_assessment.py", "default_rng(seed)"): (
+        "resolve_assessment_seed's root or its child ints"
+    ),
+    ("learners/_training_share.py", "default_rng(int(self.seed))"): (
+        "the share draw's int seed, set by the drift check"
+    ),
     ("validation/refute.py", "np.random.default_rng(seed), observed"): "child seed",
     ("longitudinal/structural.py", "SeedSequence([int(random_state)"): "list seed",
     ("longitudinal/frequency.py", "default_rng(0)"): "constant",
@@ -944,7 +1006,9 @@ _DIRECT_FITS = {
     "estimators/atmle.py": (1, "fit time"),
     "estimators/ep.py": (2, "fit time"),
     "estimators/tmle.py": (1, "fit time"),
+    "interventions/fitted.py": (1, "fit time: the user's fit, one call per outer fold"),
     "interventions/tuning.py": (2, "fit time"),
+    "learners/library.py": (2, "inside a library learner's own fit: its inner model"),
     "learners/screeners.py": (1, "fit time and refit rows, the screen inside a nuisance fit"),
     "learners/super_learner.py": (1, "inside fit_learner's own learner"),
     "longitudinal/drift.py": (8, "fit time"),
@@ -955,7 +1019,7 @@ _DIRECT_FITS = {
     "sensitivity/_simulated_confounding_longitudinal.py": (1, "simulated_confounding, a refit"),
     "sensitivity/_simulated_confounding_survival.py": (2, "simulated_confounding, a refit"),
     "sensitivity/simulated_confounding.py": (3, "simulated_confounding, a refit"),
-    "study.py": (6, "fit time"),
+    "study.py": (7, "fit time, including the mediation fit"),
     "survival/cox.py": (2, "fit time and the refit truncation curve"),
     "survival/engine.py": (3, "fit time and the refit truncation curve"),
     "survival/_longitudinal_nuisance.py": (6, "fit time; the engine refuses every refit"),

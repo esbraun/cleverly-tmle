@@ -255,12 +255,13 @@ the label.
 | --- | --- |
 | cross-fitted fit, with or without baseline strata | accepted. A continuous $Y$ needs `q_bounds=`, its declared range, as every cross-fitted fit does ([fold and outcome-scale rules](cv-tmle.md#fold-and-outcome-scale-rules)) |
 | in-sample fit (`cross_fit=False`), observation weights | accepted, with an `experimental:` note in `result.warnings` and the `experimental` support label. No registered study measures them |
-| clustered rows (`id=`) | refused, `implementation_gap`, [X95](../roadmap.md#x95-dose-response-intervals-below-the-support-floor) part (b). The intervals would need the few-cluster rule |
+| clustered rows (`id=`), or a replicate-weight design (`replicates=`), whose PSUs are its clusters | refused, `implementation_gap`, [X95](../roadmap.md#x95-dose-response-intervals-below-the-support-floor) part (b). The intervals would need the few-cluster rule |
 | a dose with fewer than 20 distinct values | refused, `invalid_declaration`. A discrete dose has no density between its values. Fit its levels as arms with `TMLE` |
 | `one_step` targeting | not offered. Each pair takes its own one-dimensional fluctuation |
 | baseline strata | each stratum $v$ gets its own curve, $E\{\int_D w(a) \bar Q(a, W)\,da \mid V = v\}$, from one nuisance fit, named with a `[V=v]` suffix |
 | a binary, categorical or vector treatment | refused, `invalid_declaration` |
 | missing outcome, missing treatment, intermediate variable | refused, `implementation_gap`, roadmap X10. The second mechanism would have to be evaluated at every node |
+| a two-phase or case-control sample (`phase_two=`, `case_control=`) | refused, `implementation_gap`, [X7](../roadmap.md#x7-two-phase-and-outcome-dependent-sampling) part (b). The design corrections are tested for the point `TMLE` only ([two-phase and case-control samples](point-treatment-tmle.md#two-phase-and-case-control-samples)) |
 | a treatment with declared dose atoms, or a declared known treatment mechanism | refused, `implementation_gap`; [X95](../roadmap.md#x95-dose-response-intervals-below-the-support-floor) part (c) |
 | a declared conditional dose support (`treatment_support=`) | accepted when it covers every pair's kernel on every row; otherwise refused, `invalid_declaration` ([The estimator](#the-estimator)) |
 | a declared treatment-mechanism subset (`treatment_adjustment=`) | accepted, `experimental`. The influence function lies in the tangent space of a model that restricts only $g$, so it is unchanged; no registered study fits a restricted density |

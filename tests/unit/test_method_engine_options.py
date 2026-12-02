@@ -228,8 +228,12 @@ def test_an_option_reaches_sdr_and_ipsi(
 def test_the_jackknife_reaches_the_point_engine_and_meets_its_refusal() -> None:
     method = TMLEMethod().with_overrides(cluster_variance="jackknife")
     assert method.estimator_kwargs()["cluster_variance"] == "jackknife"
+    # The default engine is stacked, which takes the jackknife from 10 clusters (X54 part (j)),
+    # so the option reaches it; the in-sample engine refuses it at construction.
+    assert _point_effect()._point_engine(method).cluster_variance == "jackknife"
+    in_sample = method.with_overrides(cross_fit=False)
     with pytest.raises(CapabilityError, match="few-cluster-floor-tmle"):
-        _point_effect()._point_engine(method)
+        _point_effect()._point_engine(in_sample)
 
 
 def test_the_continuous_settings_reach_the_engine() -> None:
@@ -810,6 +814,11 @@ _STUDY_SET = {
 }
 
 
+#: Engine arguments the translation passes only when the method sets them, so a default
+#: translation, and every default cache key and provenance record, stays as it was.
+_SET_WHEN_ON = {"keep_learners"}
+
+
 @pytest.mark.parametrize(
     ("engine", "translated"),
     [
@@ -835,5 +844,8 @@ def test_every_engine_parameter_is_reached_set_by_the_study_or_listed(
         if engine is ContinuousSurvivalTMLE
         else set(translated())
     )
-    unreached = sorted(parameters - reached - _STUDY_SET - set(ENGINE_ONLY))
+    unreached = sorted(parameters - reached - _STUDY_SET - set(ENGINE_ONLY) - _SET_WHEN_ON)
     assert unreached == []
+    for name in _SET_WHEN_ON & parameters:
+        on = TMLEMethod(runtime=Runtime(**{name: True})).estimator_kwargs()
+        assert on[name] is True, name

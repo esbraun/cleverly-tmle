@@ -248,6 +248,9 @@ class W1QuasiBinomial(QuasiBinomialGLM):
     iterated-mean fit it serves is misspecified the same way as the wrong hazard fit.
     """
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> W1QuasiBinomial:
         super().fit(np.asarray(X, dtype=float)[:, :1], y, sample_weight=sample_weight)
         return self

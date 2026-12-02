@@ -101,8 +101,14 @@ class TestTheTruths:
         a, w, y = frame["A"].to_numpy(), frame[list(study.COVARIATES)].to_numpy(), frame["Y"]
         nodes, mass = law._dose_rule((h, a0))
         weight = equivalent_kernel(nodes, a0, h, law.SUPPORT)
-        linear = law.f(nodes)[None, :] + law.c(nodes)[None, :] * law.index(w)[:, None]
-        integral = expit(linear) @ (weight * mass)
+        # The 2,000,000 by 192 node matrix in row blocks: whole, it and its expit held 6 GB.
+        index, rule = law.index(w), weight * mass
+        integral = np.concatenate(
+            [
+                expit(law.f(nodes)[None, :] + law.c(nodes)[None, :] * block[:, None]) @ rule
+                for block in np.array_split(index, 20)
+            ]
+        )
         clever = equivalent_kernel(a, a0, h, law.SUPPORT) / law.density(a, w)
         curve = clever * (y.to_numpy() - law.q_bar(a, w)) + integral
         assert float(curve.mean()) == pytest.approx(law.smoothed(h, a0), abs=4e-3)

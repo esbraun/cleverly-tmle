@@ -16,6 +16,7 @@ import pytest
 from cleverly._summary import vocabulary
 from cleverly.datasets import navigation_protocol
 from cleverly.datasets.synthetic import nonlinear_bounded_dgp
+from cleverly.validation.nuisance import _critical_value
 from tests.documents import ROOT
 from tests.unit.tutorial_semantics import (
     EXAMPLES,
@@ -174,15 +175,17 @@ def _check_refutation(namespace: dict[str, Any]) -> None:
     tests = {test.name: test for test in refutation.tests}
     assert list(tests) == ["placebo", "random_common_cause", "subset"]
     for test in tests.values():
-        # No registry row covers this configuration, so every test is descriptive at L0.
-        assert (test.rung, test.verdict, test.passed) == ("L0", "descriptive", None)
         assert len(test.values) == 20
         assert test.original == estimate.psi
-    assert refutation.passed is None
-    assert (
-        "This fit differs on learner HistGradientBoostingRegressor("
-        in tests["placebo"].scope_sentence
-    )
+    # "The placebo's verdict reads passed": verdict rows read no learner, so the placebo row
+    # covers this boosted fit. No row covers the other two, which stay descriptive at L0.
+    assert (tests["placebo"].verdict, tests["placebo"].passed) == ("passed", True)
+    for name in ("random_common_cause", "subset"):
+        assert (tests[name].rung, tests[name].verdict, tests[name].passed) == (
+            "L0",
+            "descriptive",
+            None,
+        )
 
     # Placebo: the exact null is 0, and the mean placebo estimate sits far below the effect.
     placebo = tests["placebo"]
@@ -275,13 +278,11 @@ def _check_odds_bounds(namespace: dict[str, Any]) -> None:
     assert bounds.rows[2].lower_limit > 0.0 > bounds.rows[3].lower_limit
     assert bounds.limit_breakdown == 4.0
     assert bounds.breakdown is None
-    # "no simulation study backs these limits for this fit. The study behind them used linear
-    # models and at least 8,000 patients, while this fit uses boosted models and 3,000".
+    # "no simulation study backs these limits for this fit. The study behind them used at least
+    # 8,000 patients, while this fit uses 3,000".
     assert bounds.limit_descriptive
     sentence = bounds.limit_reading.sentence
-    assert "This fit differs on learner HistGradientBoostingRegressor(" in sentence
-    assert "n = 3000 (below 8000)" in sentence
-    assert "'LinearRegression()'" in sentence
+    assert "This fit differs on n = 3000 (below 8000)." in sentence
 
 
 def _check_surface(namespace: dict[str, Any]) -> None:
@@ -436,15 +437,24 @@ def check(namespace: dict[str, Any]) -> None:
         assert covers(namespace["dr_points"][label], ate), label
     assert not covers(namespace["dr_points"]["both linear"], ate)
 
-    # Step 8: no row needs attention, the score-equation check passed, and the shallow booster's
-    # calibration slope is near 1.  The verdict the reading quotes is the report's own.
+    # Step 8: only the models need attention, for the outcome slope "0.95, with an interval of
+    # 0.93 to 0.98 that excludes 1"; the score-equation check passed, and the treatment model's
+    # slope is near 1.  The verdict the reading quotes is the report's own.
     assessment = namespace["assessment"]
-    assert tuple(item.name for item in assessment.attention) == ()
+    assert tuple(item.name for item in assessment.attention) == ("nuisance_models",)
+    outcome = namespace["nuisance"]["outcome"].metrics
+    half = _critical_value(len(namespace["nuisance"]._calibration_tested))
+    half *= outcome["calibration_slope_se"]
+    assert round(outcome["calibration_slope"], 2) == 0.95
+    assert round(outcome["calibration_slope"] - half, 2) == 0.93
+    assert round(outcome["calibration_slope"] + half, 2) == 0.98
     ledger = assessment.to_frame()
     assert set(ledger.loc[ledger["check"] == "score_equations", "status"]) == {"passed"}
     # The printed ratio rounds to 0.00, below 0.01, and is never a raw residual.
     assert namespace["scores"].passed and namespace["worst"] < 0.005
-    assert namespace["nuisance"].summary().reading == vocabulary.MODEL_READINGS["clear"]
+    assert namespace["nuisance"].summary().reading == vocabulary.MODEL_READINGS["findings"].format(
+        count=1, findings="finding"
+    )
     (propensity,) = (m for m in namespace["nuisance"].models if m.name == "propensity")
     assert abs(propensity.metrics["calibration_slope"] - 1.0) < 0.1
     assert figure_title(namespace["overlap_fig"]) == "Predicted probability of treatment, by group"

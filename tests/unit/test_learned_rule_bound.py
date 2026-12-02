@@ -19,6 +19,9 @@ stores every fold's rule at every row, and the bound reads that matrix.
   diagonal representer, each row's own fold rule only, gives a strictly larger :math:`\nu^2`.
 * :class:`TestTheBoundAndItsLimits` checks the limits, the summary notes, the refusals
   and serialization.
+* :class:`TestTheBenchmarkHoldsTheRulesFixed` and
+  :class:`TestTheBenchmarkRefusesACovariateTheRulesRead` are W12: the benchmark's refit holds
+  every fold rule, its gains are the shipped formulas, and a covariate a rule reads is refused.
 """
 
 from __future__ import annotations
@@ -41,10 +44,11 @@ from cleverly.estimators import TMLE, serialize
 from cleverly.exceptions import CapabilityError, RefusalReason
 from cleverly.interventions import LearnedRule, Rule
 from cleverly.interventions.learned import (
-    LEARNED_RULE_BENCHMARK_REFUSAL,
     fold_rules,
     freeze_learned_rule,
     frozen_rule_replay,
+    learned_rule_benchmark_refusal,
+    rule_inputs,
 )
 from tests.unit import _learned_rule_support as support
 from tests.unit.test_learned_rule_compositions import SignOfW1
@@ -668,14 +672,16 @@ class TestTheBoundAndItsLimits:
         facade = result.sensitivity.omitted_confounding(support.NAME)
         assert facade.lower == ov.omitted_variable_bounds(result, support.NAME).lower
 
-    def test_the_benchmark_refuses(self, result: Any) -> None:
+    def test_the_benchmark_refuses_a_covariate_the_rules_read(self, result: Any) -> None:
+        """The plug-in rule reads every covariate, so the short model has another target."""
+        expected = learned_rule_benchmark_refusal(("W2",))
         with pytest.raises(CapabilityError) as caught:
             ov.benchmark(result, ["W2"], estimand=support.NAME)
-        assert caught.value.refusal.reason is RefusalReason.IMPLEMENTATION_GAP
-        assert LEARNED_RULE_BENCHMARK_REFUSAL.condition in str(caught.value)
+        assert caught.value.refusal.reason is RefusalReason.INVALID_DECLARATION
+        assert expected.condition in str(caught.value)
         row = result.sensitivity.capability("benchmark")
         assert not row.available
-        assert LEARNED_RULE_BENCHMARK_REFUSAL.condition in (row.reason or "")
+        assert "this fit's learned rules read" in (row.reason or "")
 
     def test_the_rules_survive_serialization(self, result: Any, tmp_path: Any) -> None:
         expected = ov.omitted_variable_bounds(result, support.NAME)
@@ -685,3 +691,119 @@ class TestTheBoundAndItsLimits:
             np.testing.assert_array_equal(_rules(loaded), _rules(result))
             bounds = ov.omitted_variable_bounds(loaded, support.NAME)
             assert (bounds.lower, bounds.upper) == (expected.lower, expected.upper)
+
+
+# ----------------------------------------------------------------------- the benchmark
+
+
+def _ep_on_w1() -> Any:
+    from cleverly.bases import Modifiers
+
+    return LearnedRule(loss="ep", modifiers=Modifiers(["W1"], domains={"W1": (-1.0, 1.0)}))
+
+
+class TestTheBenchmarkHoldsTheRulesFixed:
+    """W12: the benchmark of a learned-rule value refits with every fold rule frozen.
+
+    An EP rule on the modifier ``W1`` reads ``W1`` only, so dropping ``W2`` leaves its value a
+    functional of the short model, and the shipped gain formulas apply at the combined
+    representer.  The in-sample fit holds its one rule the same way.  Dropping ``W1`` is
+    refusal 2, on every scheme and loss.
+    """
+
+    @pytest.fixture(
+        scope="class",
+        params=[{}, {"repeats": 2}, {"cross_fit": False, "cv_evaluation": False}],
+        ids=["one_split", "repeats", "in_sample"],
+    )
+    def result(self, request: pytest.FixtureRequest) -> Any:
+        return support.fit(learned_rule=_ep_on_w1(), **request.param)
+
+    def test_the_refit_holds_every_fold_rule(self, result: Any) -> None:
+        seed = 7
+        short = ov._learned_rule_refit(
+            result, result.data.without_covariates(("W2",)), ("W2",), seed
+        )
+        assert len(short.repeats) == len(result.repeats)
+        for long, other in zip(result.repeats, short.repeats, strict=True):
+            np.testing.assert_array_equal(fold_rules(other.nuisance), fold_rules(long.nuisance))
+            np.testing.assert_array_equal(
+                other.nuisance.folds.assignment, long.nuisance.folds.assignment
+            )
+
+    def test_the_gains_are_the_shipped_formulas(self, result: Any) -> None:
+        record = ov.benchmark(result, ["W2"], estimand=support.NAME, random_state=7)
+        short_data = result.data.without_covariates(("W2",))
+        short = ov._learned_rule_refit(result, short_data, ("W2",), 7)
+        long_el = ov.sensitivity_elements(result, support.NAME)
+        short_el = ov.sensitivity_elements(short, support.NAME)
+        var_y = float(np.var(result.data.outcome))
+        r2_long, r2_short = 1 - long_el.sigma2 / var_y, 1 - short_el.sigma2 / var_y
+        assert record.nu2_long == pytest.approx(long_el.nu2, rel=1e-12)
+        assert record.nu2_short == pytest.approx(short_el.nu2, rel=1e-12)
+        assert record.cf_y == pytest.approx(
+            np.clip((r2_long - r2_short) / (1 - r2_long), 0, 1), rel=1e-12
+        )
+        assert record.cf_d == pytest.approx(
+            np.clip(long_el.nu2 / short_el.nu2 - 1.0, 0, 1), rel=1e-12, abs=1e-15
+        )
+        delta = short[support.NAME].psi - result[support.NAME].psi
+        assert record.delta_psi == pytest.approx(delta, rel=1e-12)
+        var_g, var_riesz = short_el.sigma2 - long_el.sigma2, long_el.nu2 - short_el.nu2
+        rho = (
+            np.sign(delta) * min(abs(delta) / np.sqrt(var_g * var_riesz), 1.0)
+            if var_g > 0 and var_riesz > 0
+            else np.sign(delta)
+        )
+        assert record.rho == pytest.approx(rho, rel=1e-12)
+        # The short value reads the same rules: nonzero, so a moved target would show.
+        assert record.psi_short != record.psi_long
+
+    def test_a_relearning_refit_trips_the_guard(
+        self, result: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Mutation control: a refit that relearns the rule differs from the stored rules."""
+        monkeypatch.setattr(ov, "frozen_rule_replay", lambda estimator, rule: estimator)
+        with pytest.raises(RuntimeError, match="evaluated other fold rules"):
+            ov.benchmark(result, ["W2"], estimand=support.NAME, random_state=7)
+
+
+class TestTheBenchmarkRefusesACovariateTheRulesRead:
+    """W12: refusal 2 on the covariates a rule reads, on every scheme and loss."""
+
+    @pytest.mark.parametrize(
+        ("rule", "settings"),
+        [
+            (_ep_on_w1(), {}),
+            (_ep_on_w1(), {"cross_fit": False, "cv_evaluation": False}),
+            (LearnedRule(), {}),
+        ],
+        ids=["ep_cross_fitted", "ep_in_sample", "plug_in"],
+    )
+    def test_the_text(self, rule: Any, settings: dict[str, Any]) -> None:
+        result = support.fit(learned_rule=rule, **settings)
+        expected = learned_rule_benchmark_refusal(("W1",))
+        assert ov.benchmark_refusal(result, ["W1"]) == expected
+        assert expected.condition == (
+            "benchmark refits the model without 'W1', and this fit's learned rules read it, so "
+            "the short model would estimate another target: the value of the rules averaged "
+            "over the dropped covariates given the rest, not the value of the rules. The "
+            "benchmark compares two fits of one parameter."
+        )
+        with pytest.raises(CapabilityError) as caught:
+            ov.benchmark(result, ["W1"], estimand=support.NAME)
+        assert caught.value.refusal.reason is RefusalReason.INVALID_DECLARATION
+        both = learned_rule_benchmark_refusal(("W1", "W2"))
+        assert "read them, so" in both.condition and "'W1', 'W2'" in both.condition
+
+    def test_the_ep_rule_passes_a_covariate_it_does_not_read(self) -> None:
+        result = support.fit(learned_rule=_ep_on_w1())
+        assert ov.benchmark_refusal(result, ["W2"]) is None
+        assert rule_inputs(_ep_on_w1(), ("W1", "W2")) == ("W1",)
+        assert rule_inputs(LearnedRule(), ("W1", "W2")) == ("W1", "W2")
+        # The facade's row reads the covariates passed by position too: the default
+        # covariate W1 is one the rule reads, and the request names W2.
+        record = result.sensitivity.benchmark(["W2"], estimand=support.NAME, random_state=7)
+        assert record.covariates == ("W2",)
+        with pytest.raises(CapabilityError, match="this fit's learned rules read it"):
+            result.sensitivity.benchmark(["W1"], estimand=support.NAME)

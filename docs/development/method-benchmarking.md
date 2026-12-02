@@ -90,8 +90,12 @@ A failure message can carry a container path. The record keeps it as written.
 
 ### Property fitting failures
 
-A property loop fits through `fit_properties` (`tests/studies/evidence/replication.py`). A
-recordable error in one fit costs the cells that the fit writes one replicate each. The run
+A property loop fits through `fit_properties` (`tests/studies/evidence/replication.py`). A loop
+whose keys return row dictionaries can call `fit_property_rows` instead, which keeps the rows as
+columns while the keys finish and returns the published frame. Use it for a study of millions of
+rows, whose dictionaries would not fit in the driver's memory.
+
+A recordable error in one fit costs the cells that the fit writes one replicate each. The run
 continues. The driver opens `replication.recording()` around the property phase and publishes the
 records. These files exist only when a property fit failed. A study with no failure publishes the
 bytes it published before.
@@ -101,6 +105,10 @@ bytes it published before.
 | `property-failures.csv` | one record for each failed fit, with the columns of `failures.csv`. The `scenarios` field lists the `property/cell` names that the fit writes |
 | `property-failure-accounting.csv` | for each summary row that read a lost replicate: the bound, then one row for each declared clause. Each clause row gives the complete-case slack, the worst-case slack, the label, and the gate |
 | `property-failure-witnesses.parquet` | the witness of each draw in each cell that lost a replicate |
+
+`property_accounting` pickles its rows into each worker's payload. Rows larger than
+`PARALLEL_ROW_BYTES` reach the workers by `fork` instead and share the driver's copy. Without
+`fork`, the driver accounts them itself.
 
 #### Record and stamp rules
 
@@ -379,7 +387,8 @@ the source before you accept one.
 | R `tmle` 2.1.1 population-mean path | accepts stitched out-of-fold outcome and response predictions, targets once, and evaluates on the whole sample | Used by the stacked missing-outcome natural-course row and, once for each arm, by the stacked arm-indexed row. Each comparison is conditional on the supplied predictions. |
 | R `drtmle` 1.1.2 | pools the out-of-fold predictions and forms one estimate on the whole sample | Rejected for the fold-evaluated row. |
 | R `lmtp` 1.5.4 | takes `weighted.mean` of the pooled shifted regression column. Its TMLE fits each fold's fluctuation on that fold's training rows. After upstream commit `9996b04`, it fits the fluctuation on validation rows. Neither version fits the pooled fluctuation of Section 5.2 of Díaz, Williams, Hoffman and Schenck (2023) | Rejected for the fold-evaluated row. Used elsewhere for its intervention family. |
-| R `medoutcon` at `nhejazi/medoutcon` | binds the per-fold results, then targets over the pooled validation rows | Rejected. Its estimand is a mediation effect, and its aggregation is pooled. |
+| R `medoutcon` at `307b576` | binds the per-fold results, then targets over the pooled validation rows. Each contrast $(a', a^*)$ is a separate call with its own folds (`R/medoutcon.R:202-260`) | Rejected for the fold-evaluated row: its estimand is a mediation effect, and its aggregation is pooled. It is the declared comparator of the [`mediation-static` study](../technical-reference/method-evidence/mediation-effects.md), whose runs are pending. [Mediation effects](../technical-reference/mediation.md#differences-from-medoutcon-and-medshift) lists its documented differences |
+| R `medshift` at `0ae0572` | its one-step estimator stacks each fold's out-of-fold influence-function values and takes their mean over all rows (`R/estim_onestep.R:83-94`); its `"tmle"` option runs through `tmle3` | Rejected for the fold-evaluated row: its estimand is an incremental mediation effect without an intermediate confounder, and its aggregation is pooled. It is the related-target comparator for that effect once [X5](../roadmap.md#x5-natural-and-interventional-mediation-effects) ships it. Its sign, natural course minus intervention, is the negative of `cleverly`'s |
 | R `npcausal` at `56a5ac1` | averages the influence-function values over all rows | Rejected. It is a one-step AIPW estimator, and its aggregation is pooled. |
 | Julia `TMLE.jl` v0.20.4 | takes the mean of the counterfactual aggregate over all rows, after one fluctuation | Rejected for the fold-evaluated row. The multi-arm selector survey below also rejects it as a canonical comparator. |
 | Python `zEpid` 0.9.1 at [`16a0f96`](https://github.com/pzivich/zEpid/blob/16a0f96f8b2c65df8715085801f21757d1478e1e/zepid/causal/doublyrobust/crossfit.py#L976-L1048) | `SingleCrossfitTMLE` targets separately by validation split, then takes the mean over the stacked targeted rows, which size-weights the folds. It uses a within-fold sample variance with `ddof=1`; `cleverly` uses an equal $1/V$ fold average and the raw influence-curve second moment instead | Used by the fold-targeted CV-TMLE row at two equal folds and one partition. The two point-estimate weightings coincide only at these equal sizes. At two folds, each nuisance training split is the complete validation-fold complement. It also corroborates repeated-report aggregation, but it does not compare with the stacked pooled update. |
@@ -505,6 +514,18 @@ failed replications. The [red cells](#red-cells) section states what may change 
 The three row files are Parquet files. Write them with `write_rows` and read them with
 `read_rows`, both in `tests/studies/evidence/manifest.py`. The function `csv_text` returns the
 canonical CSV text of a row file.
+
+A frame of more than `SPOOL_CELLS` cells is written through its CSV text on disk, with the same
+bytes. The driver spools the property rows before their summary and writes the Parquet file after
+it, so the frame and the table are never in memory together.
+
+A compact file still larger than `PART_BYTES` is published as numbered parts instead, such as
+`property-replicates.part-001.parquet`. Each part holds whole `(property, cell)` runs in the
+published order, and the manifest hashes each part. `read_rows` reads the parts as one file.
+Code that opens a row file without `read_rows` goes through `row_parts`, `row_file_exists`,
+`row_schema` or `row_count`. A fast-tier check that reads a few columns of a large study calls
+`read_row_columns`, which holds each text column as codes.
+
 The footer of a Parquet file names the `pyarrow` version that wrote it. Write row files with the `pyarrow` version that `uv.lock` pins. To tell whether a row file moved, compare its `csv_text` and not its bytes.
 
 A regeneration owns its declared core budget. Do not run the Python and R full-core phases concurrently. Do not run the fast tests

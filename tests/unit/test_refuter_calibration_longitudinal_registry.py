@@ -77,12 +77,20 @@ def _cells() -> dict[str, CalibrationCell]:
             replicates=REFITS[instrument],
             nodes=int(recorded["nodes"]),
             placebo_draw=PLACEBO_DRAW if instrument == "placebo" else None,
+            # Law S censors and law E does not (the study's docstring); the recorded L1
+            # fingerprints hold the censoring learner the others lack.
+            coarsened=str(recorded["outcome_family"]) == "survival",
         )
         kind: Literal["size", "power"] = "size" if row.property == "refuter_size" else "power"
         cells[f"{row.property}/{row.cell}"] = CalibrationCell(
             kind=kind, passed=bool(row.property_passed), configuration=configuration
         )
     return cells
+
+
+#: Readings the study registered whose rows were withdrawn: a valid SDR pipeline on another law
+#: inside the same scope was rejected at 0.127 against the study law's 0.045 (X130 plan 2.2).
+WITHDRAWN = frozenset({"subset"})
 
 
 def test_the_study_registers_one_row_per_size_reading() -> None:
@@ -97,10 +105,11 @@ def test_the_study_registers_one_row_per_size_reading() -> None:
                 "negative_control": "negative_control_outcome",
             }[reading]
         ]
+        if instrument not in WITHDRAWN
     }
     found = {(row.instrument, row.study[1].split("/")[1].split("__")[0]) for row in _rows()}
     assert found == expected
-    assert len(_rows()) == 20
+    assert len(_rows()) == 13
 
 
 @pytest.mark.parametrize("row", _rows(), ids=lambda row: f"{row.instrument}-{row.study[1]}")
@@ -128,13 +137,14 @@ def test_a_failed_size_cell_would_withdraw_the_row() -> None:
 
 
 def test_a_wider_row_fails_containment() -> None:
-    # A row that claimed n = 500 or a second learner would reach fits no cell ran.
+    # A row that claimed n = 500, or an in-sample fit with an adaptive learner, would reach
+    # fits no cell ran.
     row = _rows()[0]
     wider = replace(row, scope=replace(row.scope, n_min=500))
     assert check_scope_containment(wider, _cells())
-    assert row.scope.learners is not None
-    learners = replace(row, scope=replace(row.scope, learners=row.scope.learners | {"Lasso()"}))
-    assert check_scope_containment(learners, _cells())
+    assert not row.scope.in_sample_adaptive
+    adaptive = replace(row, scope=replace(row.scope, in_sample_adaptive=True))
+    assert check_scope_containment(adaptive, _cells())
 
 
 def _ipw_placebo(n: int) -> bool | None:

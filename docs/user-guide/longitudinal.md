@@ -240,6 +240,8 @@ Most registered evidence for `LTMLE` and `SDR` covers two decision nodes. Three 
 five: [binary `LTMLE`](../technical-reference/method-evidence/long-horizon-longitudinal-tmle.md),
 [three-level `LTMLE`](../technical-reference/method-evidence/long-horizon-categorical-longitudinal-tmle.md) and
 [`SDR`](../technical-reference/method-evidence/long-horizon-sequentially-doubly-robust-estimation.md).
+A [three-node study](../technical-reference/method-evidence/learned-regimen-ltmle-three-node.md)
+covers a plan learned from the data, `LearnedRegimen`, at three decisions.
 Every $L_t$ block accumulates into the history design, so a long panel adds columns
 at each node and needs more customers. `markov_order=` limits each model to the most recent nodes,
 as [Weight trimming, shorter histories, and node bounds](longitudinal-estimators.md#weight-trimming-shorter-histories-and-node-bounds)
@@ -370,15 +372,19 @@ degrees of freedom of the interval. Below 40 clusters the interval comes from a 
 with the cluster count minus 2 degrees of freedom, which widens it. Below 3 clusters the fit
 reports no interval.
 
-How few clusters an interval can rest on depends on the estimate. A simulation study measured this
+How few clusters an interval can rest on depends on the estimate. Simulation studies measured this
 difference, on a cross-fitted fit with two time points, dropout and parametric models such as these,
-at every count from 4 clusters, so it reads `supported` here. With the default learner library, or
-for any other estimate such as each plan's own mean from `RegimeMean`, the fit reads
-`experimental` below 20 clusters.
-[Few clusters](../technical-reference/inference.md#few-clusters) gives the floor for each kind of
-fit, and the
-[few-cluster floor study](../technical-reference/method-evidence/few-cluster-floor-cross-fitted-ltmle.md)
-holds the measurements.
+at every count from 4 clusters, so it reads `supported` here. They measured the mean under each of
+the two plans, which `RegimeMean` reports, from 9 clusters. With a flexible learner (anything but a
+parametric model), the default library included, the fit reads `experimental` below 40 clusters. Any
+other estimate, such as a plan that depends on `L2`, also reads `experimental` below 40 clusters,
+because no study measured it with fewer. [Few
+clusters](../technical-reference/inference.md#few-clusters) gives the floor for each kind of fit,
+and the [few-cluster floor
+study](../technical-reference/method-evidence/few-cluster-floor-cross-fitted-ltmle.md) and the
+[plan-mean
+study](../technical-reference/method-evidence/few-cluster-arm-means-cross-fitted-ltmle.md) hold the
+measurements.
 
 The second line uses `cluster_variance="jackknife"`, which refits the whole analysis once for each
 clinic left out, here 12 times, and reads the standard error from the spread of those refits. Its

@@ -137,6 +137,9 @@ class OracleLogOdds(BaseEstimator):
         The policy whose ratio is the feature.
     """
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     #: Reads the stacked design by position, so it takes the design without the policy's
     #: step columns (``classifier_ratio(steps=)``).
     policy_steps = "omit"

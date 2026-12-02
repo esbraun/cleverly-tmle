@@ -54,7 +54,6 @@ from cleverly.exceptions import (
 )
 from cleverly.interventions import LearnedRule, NaturalCourse, Rule, Static, Stochastic
 from cleverly.interventions.learned import (
-    OPTIMAL_RULE_BENCHMARK_REFUSAL,
     OPTIMAL_RULE_DOUBLY_ROBUST_NU2,
     OPTIMAL_RULE_TARGET,
     fold_rules,
@@ -925,12 +924,67 @@ class TestTheBoundRefusals:
         assert bounds.limit_scale == "+".join(item for item in (lower, upper) if item)
         assert "rva" in ov.robustness_value(result, OPTIMAL)
 
-    def test_benchmark_refuses(self) -> None:
+    def test_benchmark_runs_with_an_estimated_mechanism(self) -> None:
+        """W13 on a fit: the uniform benchmark's fields obey the shipped gain formula."""
+        from sklearn.linear_model import LinearRegression
+
         _, result = _pair("rows")
-        assert ov.benchmark_refusal(result, ["W2"]) is OPTIMAL_RULE_BENCHMARK_REFUSAL
-        row = result.sensitivity.capability("benchmark")
-        assert not row.available
-        assert "benchmark of the value of the optimal rule is not built" in (row.reason or "")
+        assert ov.benchmark_refusal(result, ["W2"]) is None
+        assert result.sensitivity.capability("benchmark").available
+        record = ov.benchmark(result, ["W2"], estimand=OPTIMAL, nu_regressor=LinearRegression())
+        assert record.rho == 1.0
+        assert record.gain_d == pytest.approx(record.nu2_long / record.nu2_short - 1.0)
+        assert record.cf_d == pytest.approx(min(max(record.gain_d, 0.0), 1.0))
+        assert record.delta_psi == pytest.approx(record.psi_short - record.psi_long)
+        assert record.psi_long == result[OPTIMAL].psi
+        assert "optimal_rule" in record.features
+        summary = record.summary()
+        text = summary.note("uniform_benchmark").text
+        assert "so rho is one, the worst case" in text and "W2" in text
+
+    def test_the_facade_routes_nu_regressor(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The facade binds benchmark's signature, so the keyword reaches uniform_gains."""
+        from sklearn.linear_model import LinearRegression
+
+        fitted: list[int] = []
+
+        class Recording(LinearRegression):
+            def fit(self, X: Any, y: Any, sample_weight: Any = None) -> Any:
+                fitted.append(len(y))
+                return super().fit(X, y, sample_weight=sample_weight)
+
+        calls: list[Any] = []
+        honest = ov.uniform_gains
+
+        def spy(*args: Any, **kwargs: Any) -> Any:
+            calls.append(args)
+            return honest(*args, **kwargs)
+
+        monkeypatch.setattr(ov, "uniform_gains", spy)
+        _, result = _pair("rows")
+        record = result.sensitivity.benchmark(["W2"], estimand=OPTIMAL, nu_regressor=Recording())
+        assert len(calls) == 1 and fitted
+        assert record.rho == 1.0
+
+    def test_nu_regressor_is_refused_off_the_optimal_value(self) -> None:
+        from sklearn.linear_model import LinearRegression
+
+        from cleverly.bases import Modifiers
+
+        rule = LearnedRule(loss="ep", modifiers=Modifiers(["W1"], domains={"W1": (-1.0, 1.0)}))
+        result = support.fit(learned_rule=rule)
+        with pytest.raises(ValueError, match="nu_regressor= is the regressor of the uniform"):
+            ov.benchmark(result, ["W2"], estimand=support.NAME, nu_regressor=LinearRegression())
+        with pytest.raises(ValueError, match="nu_regressor="):
+            result.sensitivity.benchmark(
+                ["W2"], estimand=support.NAME, nu_regressor=LinearRegression()
+            )
+
+    def test_benchmark_keeps_the_known_treatment_refusal(self) -> None:
+        _, result = _pair("known_g")
+        refusal = ov.benchmark_refusal(result, ["W2"])
+        assert refusal is not None
+        assert "declares the mechanism known" in refusal.condition
 
 
 class TestTheBoundReports:
@@ -1722,3 +1776,726 @@ class TestTheRelearningReplayAtALevel:
         with pytest.raises(CapabilityError) as caught:
             simulated_confounding(result, estimand="ey_optimal_rule[learned rule]", grid=_GRID)
         assert caught.value.refusal.roadmap == "F15"
+
+
+# ----------------------------------------------------------------- the uniform benchmark
+
+
+def _cells(g_long: np.ndarray, p_j: np.ndarray, p_cell: np.ndarray) -> dict[str, np.ndarray]:
+    r"""An exact law with binary ``W_j``: per cell of ``W_{-j}``, the long and short moments.
+
+    ``g_long[c, j, a]`` is :math:`g(a \mid W_{-j} = c, W_j = j)` and ``p_j[c, j]`` the law of
+    :math:`W_j` given the cell, so :math:`r_a = E[1/g(a \mid W) \mid W_{-j}]` and the short
+    mechanism :math:`g_s(a) = E[g(a \mid W) \mid W_{-j}]`.
+    """
+    r = np.einsum("cj,cja->ca", p_j, 1.0 / g_long)
+    g_short = np.einsum("cj,cja->ca", p_j, g_long)
+    return {"r": r, "h": 1.0 / g_short, "g_short": g_short, "w": p_cell / p_cell.sum()}
+
+
+#: W13's two-cell law (``rows/X11/plan.md`` review finding 4): in cell 0 ``g`` ignores
+#: ``W_j``, so ``r = h = 2``; in cell 1 ``g(1 | W) = p`` or ``1 - p`` with ``p(1 - p) = 1/8``,
+#: so ``r = 4`` and ``h = 2``.  Every deterministic rule gives the ratio ``(2 + 4)/(2 + 2) =
+#: 1.5``, and the uniform regime in cell 0 gives ``(1 + 4)/(1 + 2) = 5/3``.
+_P = (1.0 - np.sqrt(0.5)) / 2.0
+TWO_CELL = _cells(
+    np.array([[[0.5, 0.5], [0.5, 0.5]], [[1.0 - _P, _P], [_P, 1.0 - _P]]]),
+    np.full((2, 2), 0.5),
+    np.ones(2),
+)
+
+#: A three-arm law with no tie: ``W_j`` moves every arm's mechanism a little.
+THREE_ARM = _cells(
+    np.array(
+        [
+            [[0.2, 0.3, 0.5], [0.4, 0.3, 0.3]],
+            [[0.1, 0.6, 0.3], [0.5, 0.2, 0.3]],
+        ]
+    ),
+    np.array([[0.5, 0.5], [0.3, 0.7]]),
+    np.array([0.6, 0.4]),
+)
+
+#: A three-arm law whose second cell has two positive coefficients at the root, tied: ``W_j``
+#: swaps the mechanisms of arms 0 and 1.  Rev 1's "the vertex of any positive coefficient"
+#: rule took the largest without asking whether the rest were negative.
+TIED = _cells(
+    np.array(
+        [
+            [[1 / 3, 1 / 3, 1 / 3], [1 / 3, 1 / 3, 1 / 3]],
+            [[0.05, 0.6, 0.35], [0.6, 0.05, 0.35]],
+        ]
+    ),
+    np.full((2, 2), 0.5),
+    np.ones(2),
+)
+
+
+def _simplex(arms: int, step: float) -> np.ndarray:
+    """Every point of the simplex over ``arms`` arms on a grid of ``step``."""
+    ticks = round(1.0 / step)
+    points = [
+        np.array(combo) / ticks
+        for combo in itertools.product(range(ticks + 1), repeat=arms - 1)
+        if sum(combo) <= ticks
+    ]
+    return np.array([np.append(point, 1.0 - point.sum()) for point in points])
+
+
+def _brute_ratio(law: dict[str, np.ndarray], comparator: np.ndarray | None, step: float) -> float:
+    r"""The largest :math:`\nu^2_L/\nu^2_s` over regimes on a grid per cell, polished.
+
+    Every pair of grid regimes of the two cells is scored, then the best pair is refined by a
+    bounded local search on the two cells' simplex coordinates.  The regime equal to the
+    comparator in both cells (ratio 0/0) is excluded.
+    """
+    from scipy.optimize import minimize
+
+    arms = law["r"].shape[1]
+    grid = _simplex(arms, step)
+    k = np.zeros((2, arms)) if comparator is None else comparator
+
+    def moments(cell: int, pi: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        gap = (pi - k[cell]) ** 2
+        return gap @ law["r"][cell], gap @ law["h"][cell]
+
+    (l0, s0), (l1, s1) = moments(0, grid), moments(1, grid)
+    w = law["w"]
+    long = w[0] * l0[:, None] + w[1] * l1[None, :]
+    short = w[0] * s0[:, None] + w[1] * s1[None, :]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        ratio = np.where(short > 1e-12, long / short, -np.inf)
+    i, j = np.unravel_index(np.argmax(ratio), ratio.shape)
+
+    def project(x: np.ndarray) -> np.ndarray:
+        x = np.clip(x, 0.0, None)
+        return x / x.sum() if x.sum() > 0 else np.full(arms, 1.0 / arms)
+
+    def negative(x: np.ndarray) -> float:
+        a, b = project(x[:arms]), project(x[arms:])
+        la, sa = moments(0, a[None, :])
+        lb, sb = moments(1, b[None, :])
+        total = w[0] * sa[0] + w[1] * sb[0]
+        return -(w[0] * la[0] + w[1] * lb[0]) / total if total > 1e-12 else 0.0
+
+    start = np.concatenate([grid[i], grid[j]])
+    polished = minimize(
+        negative,
+        start,
+        method="Nelder-Mead",
+        options={"xatol": 1e-12, "fatol": 1e-14, "maxiter": 20_000},
+    )
+    return max(float(ratio[i, j]), -float(polished.fun))
+
+
+def _uniform(law: dict[str, np.ndarray], **kwargs: Any) -> Any:
+    from cleverly.sensitivity._rule_bound import uniform_gains
+
+    return uniform_gains(law["r"], law["h"], law["w"], **kwargs)
+
+
+class TestTheUniformGains:
+    """W13: Dinkelbach's uniform treatment gain against a brute-force search over regimes."""
+
+    def test_the_two_cell_law_takes_the_mixed_regime(self) -> None:
+        gains = _uniform(TWO_CELL)
+        assert gains.lambda_star - 1.0 == pytest.approx(2.0 / 3.0, abs=1e-9)
+        assert gains.lambda_star == pytest.approx(_brute_ratio(TWO_CELL, None, 0.01), abs=1e-6)
+        np.testing.assert_allclose(gains.regime, [[0.5, 0.5], [1.0, 0.0]], atol=1e-6)
+        assert gains.nu2_long / gains.nu2_short == pytest.approx(gains.lambda_star, rel=1e-9)
+
+    def test_vertices_only_miss_the_mixed_regime(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Mutation control: the inner maximum over the vertices alone returns 0.5."""
+        from cleverly.sensitivity import _rule_bound
+
+        monkeypatch.setattr(_rule_bound, "_value_maximum", _rule_bound._natural_maximum)
+        gains = _uniform(TWO_CELL)
+        assert gains.lambda_star - 1.0 == pytest.approx(0.5, abs=1e-9)
+        assert abs(gains.lambda_star - _brute_ratio(TWO_CELL, None, 0.01)) > 0.1
+
+    @pytest.mark.parametrize("law", [THREE_ARM, TIED], ids=["three", "tied"])
+    def test_three_arms(self, law: dict[str, np.ndarray]) -> None:
+        gains = _uniform(law)
+        assert gains.lambda_star == pytest.approx(_brute_ratio(law, None, 0.02), abs=1e-6)
+        assert gains.nu2_long / gains.nu2_short == pytest.approx(gains.lambda_star, rel=1e-9)
+
+    def test_two_positive_coefficients_at_the_root(self) -> None:
+        """The tied law has a row with two positive coefficients at lambda*, and every
+        coefficient of the other row negative, whose maximizer is interior."""
+        gains = _uniform(TIED)
+        c = TIED["r"] - gains.lambda_star * TIED["h"]
+        assert np.sum(c[1] > 0.0) == 2
+        assert np.all(c[0] < 0.0)
+        np.testing.assert_allclose(gains.regime[0], np.full(3, 1.0 / 3.0), atol=1e-9)
+
+    @pytest.mark.parametrize(
+        "comparator",
+        [
+            np.array([[1.0, 0.0], [1.0, 0.0]]),
+            np.array([[0.3, 0.7], [0.6, 0.4]]),
+        ],
+        ids=["static0", "stochastic"],
+    )
+    def test_a_contrast(self, comparator: np.ndarray) -> None:
+        gains = _uniform(TWO_CELL, comparator=comparator)
+        assert gains.lambda_star == pytest.approx(
+            _brute_ratio(TWO_CELL, comparator, 0.01), abs=1e-6
+        )
+        assert gains.nu2_long / gains.nu2_short == pytest.approx(gains.lambda_star, rel=1e-9)
+
+    def test_a_zero_coefficient_face_holds_its_maximum(self) -> None:
+        """n1: an arm with c = 0 takes slack mass, so the face's maximum is not skipped."""
+        from cleverly.sensitivity._rule_bound import _contrast_maximum
+
+        c = np.array([[0.0, -1.0, 1.0]])
+        k = np.array([[0.1, 0.1, 0.8]])
+        value, regime = _contrast_maximum(c, k)
+        assert value[0] == pytest.approx(0.64, abs=1e-12)
+        np.testing.assert_allclose(regime[0], [0.9, 0.1, 0.0], atol=1e-12)
+        assert float(np.sum(c * (regime - k) ** 2)) == pytest.approx(value[0], abs=1e-12)
+
+    def test_a_three_arm_contrast(self) -> None:
+        comparator = np.array([[0.2, 0.5, 0.3], [0.6, 0.1, 0.3]])
+        gains = _uniform(THREE_ARM, comparator=comparator)
+        assert gains.lambda_star == pytest.approx(
+            _brute_ratio(THREE_ARM, comparator, 0.02), abs=1e-6
+        )
+
+    def test_a_sign_change_root_finder_fails_on_a_contrast(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Mutation control: F >= 0 everywhere on a contrast, so Brent's method stops at the
+        bracket, which is not the root."""
+        from scipy.optimize import brentq
+
+        from cleverly.sensitivity import _rule_bound
+
+        def brent(objective: Any, high: float, floor: float) -> tuple[float, float]:
+            root = brentq(objective, 0.0, high)
+            return root, root
+
+        # On THREE_ARM the root of the contrast with Static(0) lies below the bracket.
+        comparator = np.array([[1.0, 0.0, 0.0], [1.0, 0.0, 0.0]])
+        right = _uniform(THREE_ARM, comparator=comparator).lambda_star
+        assert right < _rule_bound._value_bracket(THREE_ARM["r"], THREE_ARM["h"]) - 0.1
+        monkeypatch.setattr(_rule_bound, "_bisect", brent)
+        wrong = _uniform(THREE_ARM, comparator=comparator).lambda_star
+        assert abs(wrong - right) > 0.1
+
+
+def _enumerated_natural(law: dict[str, np.ndarray]) -> float:
+    """The largest natural-course ratio over the deterministic rules, by enumeration.
+
+    ``T = P_n t`` is the natural course's term, 1 off strata, and ``law["t"]`` when given.
+    """
+    arms = law["r"].shape[1]
+    w = law["w"]
+    total = float(w @ law["t"]) if "t" in law else 1.0
+    best = -np.inf
+    for rule in itertools.product(range(arms), repeat=law["r"].shape[0]):
+        rows = np.arange(len(rule))
+        long = float(w @ law["r"][rows, list(rule)]) - total
+        short = float(w @ law["h"][rows, list(rule)]) - total
+        best = max(best, long / short)
+    return best
+
+
+def _stratum_law() -> dict[str, np.ndarray]:
+    """A natural-course law in a stratum, so ``T = P_n t`` is 2 and not 1.
+
+    Rows 0 and 1 form the stratum, with share 1/2, and rows 2 and 3 lie outside it, where
+    ``r = h = t = 0``. In the stratum ``t = 1/p_s^2 = 4``, and each moment carries that scale.
+    """
+    g_short = np.array([[0.5, 0.5], [0.2, 0.8], [0.5, 0.5], [0.5, 0.5]])
+    rows = np.array([1.0, 1.0, 0.0, 0.0])
+    scale = rows / 0.5**2
+    h = scale[:, None] / g_short
+    r = h * np.array([[1.3, 0.9], [0.95, 1.2], [1.0, 1.0], [1.0, 1.0]])
+    return {"r": r, "h": h, "w": np.full(4, 0.25), "t": scale}
+
+
+#: The law where the value's bracket is not one: one cell with ``g_s = (0.5, 0.5)`` and
+#: ``r = (2.2, 2.2)``, so lambda* = 1.2 > lambda_hi = 1.1.
+ABOVE_HI = {"r": np.array([[2.2, 2.2]]), "h": np.array([[2.0, 2.0]]), "w": np.ones(1)}
+
+#: The review's ``lowhi.py`` law: r_hat g_s = 0.9 at every row, so lambda_hi = 0.9 < 1, and the
+#: rule that takes the rarer arm of the second cell gives (0.9 * 6 - 1)/(6 - 1) = 0.88.
+LOW_HI = {
+    "r": 0.9 / np.array([[0.5, 0.5], [0.1, 0.9]]),
+    "h": 1.0 / np.array([[0.5, 0.5], [0.1, 0.9]]),
+    "w": np.ones(2) / 2.0,
+}
+
+
+class TestTheNaturalCourseGains:
+    """W13: the contrast with the natural course, over the deterministic rules only."""
+
+    @pytest.mark.parametrize(
+        "law",
+        [TWO_CELL, THREE_ARM, TIED, ABOVE_HI, LOW_HI],
+        ids=["two", "three", "tied", "above_hi", "low_hi"],
+    )
+    def test_the_rules_match_enumeration(self, law: dict[str, np.ndarray]) -> None:
+        gains = _uniform(law, natural=np.ones(law["w"].size))
+        assert gains.lambda_star == pytest.approx(_enumerated_natural(law), abs=1e-6)
+        assert np.all((gains.regime == 0.0) | (gains.regime == 1.0))
+
+    def test_the_known_roots(self) -> None:
+        assert _uniform(ABOVE_HI, natural=np.ones(1)).lambda_star == pytest.approx(1.2, abs=1e-9)
+        assert _uniform(LOW_HI, natural=np.ones(2)).lambda_star == pytest.approx(0.88, abs=1e-9)
+
+    @pytest.mark.parametrize(
+        "law",
+        [TWO_CELL, THREE_ARM, TIED, ABOVE_HI, LOW_HI],
+        ids=["two", "three", "tied", "above_hi", "low_hi"],
+    )
+    def test_the_bracket_holds(self, law: dict[str, np.ndarray]) -> None:
+        from cleverly.sensitivity import _rule_bound
+
+        ones = np.ones(law["w"].size)
+        high = _rule_bound._natural_bracket(law["r"], law["h"], ones, law["w"])
+        c = law["r"] - high * law["h"]
+        value = float(law["w"] @ _rule_bound._natural_maximum(c)[0]) + high - 1.0
+        assert value <= 1e-12
+
+    def test_the_value_bracket_is_not_one(self) -> None:
+        from cleverly.sensitivity import _rule_bound
+
+        high = _rule_bound._value_bracket(ABOVE_HI["r"], ABOVE_HI["h"])
+        assert high == pytest.approx(1.1)
+        c = ABOVE_HI["r"] - high * ABOVE_HI["h"]
+        assert float(_rule_bound._natural_maximum(c)[0][0]) + high - 1.0 > 0.05
+
+    def test_the_value_bracket_mismatches(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Mutation control (i): the value's bracket in place of the natural course's."""
+        from cleverly.sensitivity import _rule_bound
+
+        monkeypatch.setattr(
+            _rule_bound, "_natural_bracket", lambda r, h, t, w: _rule_bound._value_bracket(r, h)
+        )
+        gains = _uniform(ABOVE_HI, natural=np.ones(1))
+        assert abs(gains.lambda_star - _enumerated_natural(ABOVE_HI)) > 0.05
+
+    def test_a_bracket_below_one_mismatches(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Mutation control (i): the bracket at lambda_hi = 0.9 in place of max(lambda_hi, 1)
+        stops at (0.9 m - 1)/(m - 1) = 0.72, below the root 0.88."""
+        from cleverly.sensitivity import _rule_bound
+
+        def unclamped(r: Any, h: Any, t: Any, w: Any) -> float:
+            top = _rule_bound._value_bracket(r, h)
+            floor = float(np.average(np.min(h, axis=1), weights=w))
+            return (top * floor - 1.0) / (floor - 1.0)
+
+        monkeypatch.setattr(_rule_bound, "_natural_bracket", unclamped)
+        gains = _uniform(LOW_HI, natural=np.ones(2))
+        assert gains.lambda_star == pytest.approx(0.72, abs=1e-9)
+        assert abs(gains.lambda_star - _enumerated_natural(LOW_HI)) > 0.1
+
+    def test_stochastic_regimes_mismatch(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Mutation control (i): admitting stochastic regimes moves the result off the rules."""
+        from cleverly.sensitivity import _rule_bound
+
+        monkeypatch.setattr(_rule_bound, "_natural_maximum", _rule_bound._value_maximum)
+        gains = _uniform(TWO_CELL, natural=np.ones(2))
+        assert abs(gains.lambda_star - _enumerated_natural(TWO_CELL)) > 0.05
+
+    def test_a_stratum_law_reads_its_own_term(self) -> None:
+        """m5: T = P_n t = 2, so the bracket, the objective and the ratio read T, not 1."""
+        from cleverly.sensitivity import _rule_bound
+
+        law = _stratum_law()
+        assert float(law["w"] @ law["t"]) == pytest.approx(2.0)
+        gains = _uniform(law, natural=law["t"])
+        assert gains.lambda_star == pytest.approx(_enumerated_natural(law), abs=1e-9)
+        ratio = gains.nu2_long / gains.nu2_short
+        assert ratio == pytest.approx(gains.lambda_star, rel=1e-9)
+        high = _rule_bound._natural_bracket(law["r"], law["h"], law["t"], law["w"])
+        c = law["r"] - high * law["h"]
+        value = float(law["w"] @ _rule_bound._natural_maximum(c)[0]) + (high - 1.0) * 2.0
+        assert value <= 1e-12
+        # Mutation control: T hard-coded to 1 reads another ratio.
+        wrong = _uniform(law, natural=np.full(4, 1.0))
+        assert abs(wrong.lambda_star - gains.lambda_star) > 0.01
+
+    def test_stochastic_regimes_diverge(self) -> None:
+        """Over stochastic regimes the ratio has no supremum: pi -> g_s sends the short
+        moment to 0 while the long one stays positive, where g depends on W_j."""
+        law = TWO_CELL
+        w = law["w"]
+        start = np.array([[1.0, 0.0], [1.0, 0.0]])
+        ratios = []
+        for t in (0.9, 0.99, 0.999):
+            pi = (1.0 - t) * start + t * law["g_short"]
+            long = float(w @ np.sum(pi**2 * law["r"], axis=1)) - 1.0
+            short = float(w @ np.sum(pi**2 * law["h"], axis=1)) - 1.0
+            ratios.append(long / short)
+        assert ratios[0] < ratios[1] < ratios[2]
+        assert ratios[2] > 100.0
+
+    @pytest.mark.parametrize(
+        "g_short",
+        [np.array([[1.0, 0.0], [1.0, 0.0]]), np.array([[0.5, 0.5, 0.0], [0.2, 0.3, 0.5]])],
+        ids=["m_is_1", "m_above_1"],
+    )
+    @pytest.mark.parametrize("target", ["natural", "value", "static0"])
+    def test_a_zero_short_probability_refuses(self, g_short: np.ndarray, target: str) -> None:
+        """m1: every target refuses, where the moments would read 0 * inf = nan."""
+        from cleverly.sensitivity._rule_bound import ZERO_SHORT_PROBABILITY_REFUSAL, uniform_gains
+
+        with np.errstate(divide="ignore"):
+            h = 1.0 / g_short
+        r = np.where(np.isfinite(h), h * 1.2, 5.0)
+        static0 = np.zeros_like(h)
+        static0[:, 0] = 1.0
+        keywords: dict[str, Any] = {
+            "natural": {"natural": np.ones(2)},
+            "value": {},
+            "static0": {"comparator": static0},
+        }[target]
+        with pytest.raises(CapabilityError) as caught:
+            uniform_gains(r, h, np.ones(2), **keywords)
+        assert caught.value.refusal.condition == ZERO_SHORT_PROBABILITY_REFUSAL.condition
+        assert "short mechanism gives some arm probability 0" in str(caught.value)
+
+
+def _split_moments(result: Any, parameter: Any, *, splits: int | None = None) -> Any:
+    """The per-arm second moments of each split, averaged by hand over the first ``splits``.
+
+    Each split's moment is read from its own stored nuisance; ``splits=1`` reads only the
+    first split, the control of the average.
+    """
+    repeats = result.repeats if splits is None else result.repeats[:splits]
+    moments = []
+    for repeat in repeats:
+        data, nuisance, bounds = ov._bound_inputs(result, repeat, parameter.group)
+        scale = ov._sup_rule_nu2(
+            result,
+            data,
+            nuisance,
+            parameter,
+            bounds,
+            result.config.reference_arm,
+            data.weights,
+            ov._stratum_rows(result, parameter),
+        )
+        moments.append(np.asarray(scale.inverse, dtype=float))
+    return sum(moments) / len(moments)
+
+
+def _uniform_inputs(
+    result: Any,
+    estimand: str,
+    names: tuple[str, ...],
+    seed: int | None,
+    *,
+    splits: int | None = None,
+) -> dict[str, Any]:
+    """The uniform benchmark's inputs rebuilt by hand from the two fits' stored nuisances.
+
+    The per-arm second moments are averaged by hand over the splits of each fit, and the
+    long one is regressed on the short design with a fresh ``LinearRegression`` and the
+    first split's folds; the stratum rows and share, the comparator density and the
+    natural-course flag are read off the long fit.
+    """
+    from sklearn.linear_model import LinearRegression
+
+    from cleverly.estimators._nuisance import cross_fit_predictions
+
+    parameter = ov.resolve_parameter(result, estimand)
+    short = ov._learned_rule_refit(result, result.data.without_covariates(names), names, seed)
+    long_scale, _ = ov._sup_moments(result, parameter)
+    inverse = _split_moments(result, parameter, splits=splits)
+    short_inverse = _split_moments(short, parameter, splits=splits)
+    weights = np.asarray(result.data.weights, dtype=float)
+    design = np.asarray(short.data.covariates, dtype=float)
+    regressed = np.column_stack(
+        [
+            np.asarray(
+                cross_fit_predictions(
+                    LinearRegression(),
+                    design,
+                    inverse[:, arm],
+                    weights,
+                    result.repeats[0].nuisance.folds,
+                    task="regression",
+                    predict_designs={"rows": design},
+                    groups=short.data.cluster,
+                )[0]["rows"],
+                dtype=float,
+            )
+            for arm in range(inverse.shape[1])
+        ]
+    )
+    rows = (
+        np.ones(len(weights))
+        if parameter.stratum is None
+        else np.asarray(result.data.strata == parameter.stratum, dtype=float)
+    )
+    share = float(np.average(rows, weights=weights))
+    return {
+        "parameter": parameter,
+        "long_scale": long_scale,
+        "inverse": inverse,
+        "regressed": regressed,
+        "short_inverse": short_inverse,
+        "weights": weights,
+        "rows": rows,
+        "share": share,
+    }
+
+
+def _gains_from(
+    inputs: dict[str, Any],
+    *,
+    regress: bool = True,
+    comparator: Any = "stored",
+    natural: bool | None = None,
+    share: bool = True,
+) -> Any:
+    """``uniform_gains`` on the hand inputs, with one piece switched off for a control."""
+    from cleverly.sensitivity._rule_bound import uniform_gains
+
+    scale = inputs["rows"] / (inputs["share"] ** 2 if share else 1.0)
+    long = (inputs["regressed"] if regress else inputs["inverse"]) * scale[:, None]
+    short = inputs["short_inverse"] * scale[:, None]
+    stored = inputs["long_scale"]
+    flag = stored.natural if natural is None else natural
+    return uniform_gains(
+        long,
+        short,
+        inputs["weights"],
+        comparator=stored.comparator if comparator == "stored" else comparator,
+        natural=scale if flag else None,
+    )
+
+
+@cache
+def _with_static0() -> Any:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return (
+            support.learned_tmle(
+                estimands=["ey_optimal_rule", "ate_optimal_rule"], interventions=[Static(0)]
+            )
+            .fit(support.law_frame(), outcome="Y", treatment="A", covariates=support.COVARIATES)
+            .single()
+        )
+
+
+@cache
+def _natural_course_fit() -> Any:
+    from tests.unit._capability_sweep_support import fit_optimal_rule_natural_course_study
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return fit_optimal_rule_natural_course_study()
+
+
+@cache
+def _strata_fit() -> Any:
+    from tests.unit._capability_sweep_support import fit_optimal_rule_strata
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return fit_optimal_rule_strata()
+
+
+@cache
+def _repeats_fit() -> Any:
+    from tests.unit._capability_sweep_support import fit_optimal_rule_repeats
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return fit_optimal_rule_repeats()
+
+
+#: Each fit-level case: the fit, its estimand, and the covariate the benchmark drops.
+_UNIFORM_CASES: dict[str, tuple[Any, str, tuple[str, ...]]] = {
+    "value": (_with_static0, OPTIMAL, ("W2",)),
+    "static0": (_with_static0, "ate_optimal_rule[learned rule vs always 0]", ("W2",)),
+    "natural": (_natural_course_fit, "ate_optimal_rule[learned rule vs natural course]", ("W2",)),
+    "stratum": (_strata_fit, "ey_optimal_rule[learned rule][W2=1.0]", ("W1",)),
+    "repeats": (_repeats_fit, OPTIMAL, ("W2",)),
+}
+
+
+@cache
+def _uniform_case(name: str) -> tuple[Any, dict[str, Any]]:
+    """The benchmark record of one case and its hand-built inputs, at one seed."""
+    from sklearn.linear_model import LinearRegression
+
+    build, estimand, names = _UNIFORM_CASES[name]
+    result = build()
+    record = ov.benchmark(
+        result, list(names), estimand=estimand, nu_regressor=LinearRegression(), random_state=3
+    )
+    return record, _uniform_inputs(result, estimand, names, 3)
+
+
+class TestTheUniformBenchmarkOnAFit:
+    """M1 and r2-m1 (PR 3 reviews): the fit-level inputs of the uniform benchmark, by hand.
+
+    The record's second moments must equal ``uniform_gains`` on the long moment averaged
+    over the splits and regressed on the remaining covariates, the stratum scale, the stored
+    comparator and the natural-course flag, each read here from the stored nuisances. Each
+    piece has a control: switched off, it moves the moments, so a source that drops it fails
+    the equality.
+    """
+
+    @pytest.mark.parametrize("name", list(_UNIFORM_CASES))
+    def test_the_record_reads_the_hand_inputs(self, name: str) -> None:
+        record, inputs = _uniform_case(name)
+        stored = inputs["long_scale"]
+        # The pieces read by hand: the comparator is the stored Static(0) density, the
+        # natural course flags only its contrast, and a stratum reads its rows and share.
+        if name == "static0":
+            static0 = np.zeros_like(stored.comparator)
+            static0[:, 0] = 1.0
+            np.testing.assert_array_equal(stored.comparator, static0)
+        else:
+            assert stored.comparator is None
+        assert stored.natural is (name == "natural")
+        np.testing.assert_allclose(stored.rows, inputs["rows"], rtol=0, atol=0)
+        assert stored.share == pytest.approx(inputs["share"], rel=1e-12)
+        if name == "stratum":
+            assert 0.2 < inputs["share"] < 0.8
+        gains = _gains_from(inputs)
+        assert record.nu2_long == pytest.approx(gains.nu2_long, rel=1e-12)
+        assert record.nu2_short == pytest.approx(gains.nu2_short, rel=1e-12)
+        assert record.gain_d == pytest.approx(gains.lambda_star - 1.0, abs=1e-9)
+        assert record.gain_d > 0.0
+
+    @pytest.mark.parametrize("name", list(_UNIFORM_CASES))
+    def test_an_unregressed_moment_moves_it(self, name: str) -> None:
+        """Control: the long moment read at W rather than regressed on W_{-j}."""
+        record, inputs = _uniform_case(name)
+        gains = _gains_from(inputs, regress=False)
+        assert abs(gains.nu2_long / gains.nu2_short - 1.0 - record.gain_d) > 1e-3
+
+    @pytest.mark.parametrize(
+        ("name", "control"),
+        [
+            ("static0", {"comparator": None}),
+            ("natural", {"natural": False}),
+            ("stratum", {"share": False}),
+        ],
+        ids=["dropped_comparator", "dropped_natural_flag", "omitted_share"],
+    )
+    def test_each_target_piece_moves_it(self, name: str, control: dict[str, Any]) -> None:
+        """Controls: a dropped comparator, a dropped natural flag and an omitted share. The
+        share scales both moments of a value alike, so the ratio stays and the moments move."""
+        record, inputs = _uniform_case(name)
+        gains = _gains_from(inputs, **control)
+        assert abs(gains.nu2_long - record.nu2_long) > 1e-3 * record.nu2_long
+
+    def test_the_moments_average_every_split(self) -> None:
+        """Control (r2-m1): the first split's moments alone move the record of two splits."""
+        record, _ = _uniform_case("repeats")
+        build, estimand, names = _UNIFORM_CASES["repeats"]
+        result = build()
+        assert len(result.repeats) == 2
+        first = _gains_from(_uniform_inputs(result, estimand, names, 3, splits=1))
+        assert abs(first.nu2_long - record.nu2_long) > 1e-3 * record.nu2_long
+        assert abs(first.nu2_short - record.nu2_short) > 1e-3 * record.nu2_short
+
+
+class TestTheReviewFixesOfTheUniformBenchmark:
+    """M2, m3 and m4 of the PR 3 review."""
+
+    def test_a_declared_sieve_benchmarks_with_the_default_sieve(self) -> None:
+        """M2: the row and the call agree; the short rule takes the default sieve of W1."""
+        from sklearn.linear_model import LinearRegression
+
+        from cleverly.bases import Additive, BSpline, Indicators, Modifiers, Sieve
+
+        modifiers = Modifiers(["W1", "W2"], domains={"W1": (-1.0, 1.0)}, levels={"W2": (0.0, 1.0)})
+        sieve = Sieve(Additive(BSpline(["W1"], 4), Indicators("W2")), size=3)
+        rule = LearnedRule(loss="ep", modifiers=modifiers, sieve=sieve)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            result = support.fit(learned_rule=rule, estimands=["ey_optimal_rule"])
+        assert ov.benchmark_refusal(result, ["W2"], OPTIMAL) is None
+        row = result.sensitivity._capability_for_arguments(
+            "benchmark", {"covariates": ["W2"], "estimand": OPTIMAL}
+        )
+        assert row.available
+        short = ov._short_optimal_estimator(result.estimator, ("W2",))
+        assert short.learned_rule.sieve is None
+        assert short.learned_rule.modifiers.columns == ("W1",)
+        assert dict(short.learned_rule.modifiers.domains) == {"W1": (-1.0, 1.0)}
+        assert dict(short.learned_rule.modifiers.levels) == {}
+        assert result.estimator.learned_rule.sieve is sieve  # the fit's estimator is untouched
+        record = result.sensitivity.benchmark(
+            ["W2"], estimand=OPTIMAL, nu_regressor=LinearRegression(), random_state=0
+        )
+        assert record.gain_d > 0.0 and record.rho == 1.0
+        assert record.psi_short != record.psi_long
+
+    def test_a_strata_covariate_refuses_on_a_stratum_value(self) -> None:
+        """m3: within a stratum its covariate is constant, so the row and the call refuse."""
+        from sklearn.linear_model import LinearRegression
+
+        result = _strata_fit()
+        stratum = "ey_optimal_rule[learned rule][W2=1.0]"
+        refusal = ov.benchmark_refusal(result, ["W2"], stratum)
+        assert refusal is not None and refusal.reason is RefusalReason.INVALID_DECLARATION
+        assert "which this fit's strata read" in refusal.condition
+        row = result.sensitivity._capability_for_arguments(
+            "benchmark", {"covariates": ["W2"], "estimand": stratum}
+        )
+        assert not row.available
+        with pytest.raises(CapabilityError, match="which this fit's strata read"):
+            ov.benchmark(result, ["W2"], estimand=stratum, nu_regressor=LinearRegression())
+        # Nonzero witnesses: the marginal value benchmarks W2, and the stratum value W1.
+        assert ov.benchmark_refusal(result, ["W2"], OPTIMAL) is None
+        assert ov.benchmark_refusal(result, ["W1"], stratum) is None
+
+    def test_nu2_estimator_does_not_reach_the_uniform_benchmark(self) -> None:
+        """m4: the gains read plug-in moments, so every nu2_estimator gives the same record."""
+        from sklearn.linear_model import LinearRegression
+
+        _, result = _pair("rows")
+        records = [
+            ov.benchmark(
+                result,
+                ["W2"],
+                estimand=OPTIMAL,
+                nu_regressor=LinearRegression(),
+                nu2_estimator=estimator,
+                random_state=0,
+            )
+            for estimator in ("auto", "plugin", "doubly_robust")
+        ]
+        for record in records[1:]:
+            assert record.nu2_long == records[0].nu2_long
+            assert record.cf_y == records[0].cf_y
+        # Control: the bound itself still refuses the doubly robust nu2 here.
+        with pytest.raises(CapabilityError, match="F27"):
+            ov.omitted_variable_bounds(result, OPTIMAL, nu2_estimator="doubly_robust")
+
+
+def test_an_unrelated_covariate_reads_a_positive_uniform_gain() -> None:
+    """m2: the supremum turns estimation error into a gain, so independent noise reads one.
+
+    ``W3`` is drawn independently of the support law. At n = 400 its uniform gain is positive
+    and of the size of the gain of ``W2``, which moves ``g``; the docs state this floor.
+    """
+    from sklearn.linear_model import LinearRegression
+
+    frame = support.law_frame(n=400, seed=0)
+    frame["W3"] = np.random.default_rng(100).normal(size=len(frame))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = (
+            support.learned_tmle(estimands=["ey_optimal_rule"])
+            .fit(frame, outcome="Y", treatment="A", covariates=("W1", "W2", "W3"))
+            .single()
+        )
+    gains = {
+        name: ov.benchmark(
+            result, [name], estimand=OPTIMAL, nu_regressor=LinearRegression(), random_state=0
+        ).gain_d
+        for name in ("W3", "W2")
+    }
+    assert 0.01 < gains["W3"] < 0.1
+    assert gains["W3"] > 0.5 * gains["W2"]

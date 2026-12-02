@@ -52,6 +52,8 @@ row labelled by its candidate ([rank candidate exposures](rank-exposures.md)).
 `result.diagnostics.planned_refits(...)`, called with the arguments you would pass to `refute()`,
 counts the refits a refutation would make ([count the
 refits](refutation.md#count-the-refits-before-a-long-test)).
+`result.diagnostics.learners(plan_only=True)` counts the refits of the learner checks the same
+way ([choosing and checking learners](methods-learners.md#choosing-and-checking-learners)).
 
 ## Fit less
 
@@ -116,6 +118,16 @@ returns.
 Each check counts the arrays the fit itself holds. A learner's own working memory is not counted,
 so a fit that passes can still run out of memory.
 
+A fit with `keep_learners=True` holds every fold's fitted model, so its result grows with the
+number of draws, folds and models. DR-TMLE and adaptive IPTW keep their reduced regressions
+from every round of their alternation, so the number of rounds multiplies those models. A fit
+over time keeps up to one model per time point for each treatment and follow-up model, and one per time
+point, regimen, horizon and competing event for the regressions that work backward through the
+times, so its count grows with the number of time points. A Super Learner holds its whole
+library and its out-of-fold predictions. No memory check counts them, and
+`result.fitted_learners.pickled_size()` gives their size in bytes, before the compression
+`result.save()` applies.
+
 A result also keeps the answers of its checks, so a second call returns at once. Set
 `result.assessment_cache.max_bytes` to cap that memory, as
 [limit the memory of saved answers](results-assessment.md#limit-the-memory-of-saved-answers)
@@ -135,3 +147,7 @@ Two kinds of run repeat a full fit many times and can save each one as it finish
 
 A refutation run over a ranking of candidate exposures saves each candidate's draws in its own
 subfolder of the checkpoint folder.
+
+The learner checks of `result.diagnostics.learners()` take no checkpoint. The subsample
+ladder (a tuple `subset_fraction`: 120 refits per rung, so 240 from 800 units) cannot resume yet: it has no
+checkpoint until roadmap item X130 (A2).

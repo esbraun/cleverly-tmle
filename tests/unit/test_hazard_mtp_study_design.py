@@ -27,6 +27,7 @@ from cleverly.interventions import ModifiedPolicy, Randomizer
 from cleverly.learners.density import bin_edges
 from cleverly.longitudinal import LTMLE
 from cleverly.utils.bounds import DEFAULT_LTMLE_G_BOUNDS
+from tests.pilot_rows import Pilot
 from tests.studies import canonical_hazard_mtp as study
 from tests.studies import hazard_mtp_law as law
 from tests.studies import hazard_mtp_pilot as pilot
@@ -635,14 +636,19 @@ class TestTheRobustnessCells:
 # ---------------------------------------------------------------------------- wrong learner
 
 
-PILOT = pd.read_csv(pilot.OUTPUT) if pilot.OUTPUT.exists() else pd.DataFrame()
+#: Read on first use (:mod:`tests.pilot_rows`), not at import.
+PILOT = Pilot(pilot.OUTPUT)
 
 
 def _pilot(label: str) -> pd.DataFrame:
-    return PILOT.loc[PILOT["label"] == label] if not PILOT.empty else PILOT
+    return PILOT.rows(label)
 
 
-CALIBRATION_PILOTED = not PILOT.empty and PILOT["label"].str.startswith("calibration_").any()
+def _skip_if_calibration_piloted() -> None:
+    """Skip once the committed calibration pilot sizes R, which replaces this reading."""
+    if PILOT.has_prefix("calibration_"):
+        pytest.skip("the committed calibration pilot sizes R")
+
 
 #: The pass probability each positive bias arm needs (design review d).
 POSITIVE_PASS = 0.99
@@ -907,13 +913,13 @@ class TestTheSizes:
             )
             assert probability >= sizing.discrimination_floor(2)
 
-    @pytest.mark.skipif(CALIBRATION_PILOTED, reason="the committed calibration pilot sizes R")
     def test_the_calibration_replicates_at_a_calibrated_pilot(self) -> None:
         """The arm-pooled rule at a pilot of the declared size that reads a ratio of one.
 
         Every calibration positive arm is one arm (two per fit label).  The committed pilot
         replaces this reading once it exists, and this test then skips.
         """
+        _skip_if_calibration_piloted()
         arms = sum(len(properties.COEFFICIENTS[label]) for label in properties.CALIBRATION_FITS)
         assert arms == 12
         replicates, cell, family = mtp_study_tools.smallest_replicates(
@@ -1129,11 +1135,10 @@ class TestTheFitsDifferPilot:
         print(reading["text"])
 
 
-@pytest.mark.skipif(
-    _pilot("fits_differ_mechanism_correct").empty, reason="the pilot has not been committed"
-)
 def test_the_mechanism_correct_ratios_are_reported() -> None:
     rows = _pilot("fits_differ_mechanism_correct")
+    if rows.empty:
+        pytest.skip("the pilot has not been committed")
     assert rows["refusal"].fillna("").eq("").all()
     ratios = _paired_ratios(rows, "levels")
     assert all(np.isfinite(value) and value > 0.0 for value in ratios.values()), ratios

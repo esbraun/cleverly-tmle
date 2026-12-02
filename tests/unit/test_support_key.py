@@ -115,6 +115,15 @@ class TestCombineSupport:
         other = Support("supported", "A study covers it.", ("study-c",), row="R1", limits=("l1",))
         assert combine_support([SUPPORTED_A, other]).label == "experimental"
 
+    def test_a_point_estimate_and_an_interval_of_one_row_stay_supported(self) -> None:
+        """Only the rate sentence differs, so the two are one record (X129, 3.2)."""
+        from cleverly._support import RATE_CONDITION_SENTENCE
+
+        interval = replace(SUPPORTED_A, reason=f"{SUPPORTED_A.reason} {RATE_CONDITION_SENTENCE}")
+        combined = combine_support([SUPPORTED_A, interval])
+        assert combined == interval
+        assert combine_support([interval, SUPPORTED_A]) == interval
+
     def test_an_empty_list_is_refused(self) -> None:
         with pytest.raises(ValueError, match="at least one"):
             combine_support([])
@@ -631,11 +640,11 @@ class TestClassify:
 
     def test_a_learner_the_row_names_must_be_the_fits(self, frame: Any) -> None:
         key, learners = key_of(TMLE(**linear_in_sample()), frame)
-        row = make_row("R1", key, learners={"outcome": LogisticRegression})
+        row = make_row("R1", key, stacked_score_learners={"outcome": LogisticRegression})
         classification = classify_key(key, learners, rows=[row])
         assert classification.row is None
         assert classification.nearest == ("R1", ("learners",))
-        exact = make_row("R2", key, learners={"outcome": LinearRegression})
+        exact = make_row("R2", key, stacked_score_learners={"outcome": LinearRegression})
         assert classify_key(key, learners, rows=[exact]).row is exact
 
     def test_two_matching_rows_are_a_bug(self, frame: Any) -> None:

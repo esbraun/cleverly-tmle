@@ -15,7 +15,7 @@ treatment plan followed at every node, by iterating a regression backward throug
 | --- | --- | --- |
 | repeated treatment with time-varying confounders | the mean outcome under a plan, identified by the g-formula and estimated as a plug-in | one regression per node per regimen, and positivity is now a statement about a *cumulative* product |
 | units drop out over time | censoring enters the same cumulative product as treatment, and each node's regression uses only its uncensored followers | a censoring model per node |
-| the plan depends on the history | fixed, rowwise dynamic rules receive the history available at their node, and no static plan can express them | the fixed rule is part of the estimand. A rule learned from the same sample needs additional inference; [learned regimens](#learned-regimens) give it for a two-node binary rule |
+| the plan depends on the history | fixed, rowwise dynamic rules receive the history available at their node, and no static plan can express them | the fixed rule is part of the estimand. A rule learned from the same sample needs additional inference; [learned regimens](#learned-regimens) give it for binary rules at two or more nodes |
 | the plan draws the arm at random | a known policy $q_t(a \mid H_t)$ at a node, with the integrated influence curve | the policy is part of the estimand and must be fixed before the fit |
 | you want a survival curve | the same recursion, seeded at the horizon, reports cumulative risk at each horizon you name | each horizon is its own backward pass. The cost is quadratic in the node count |
 | you want a survival curve that never decreases | `survival_model="hazard", targeting="one_step"` reads every horizon from one set of targeted hazards. `isotonic=True` projects any curve onto a non-decreasing one | the hazard model takes one baseline treatment held over the nodes or [a categorical treatment at several nodes](#a-treatment-at-several-nodes-on-the-hazard-path), and needs `targeting="one_step"` when a covariate is measured after baseline. A projected level has a valid pointwise interval only where the true curve strictly increases |
@@ -870,11 +870,77 @@ refusals. The registered study is
 mechanism-only cells read oracle bins that grow as $n^{2/3}$, 320 at n = 2,000, for the reason
 above. So they test the targeting with a nearly exact ratio and not the default density.
 
+### Data-tuned caps and fitted policies
+
+A `Shift` or `Scale` may take its cap from the at-risk dose law through a tuner, `DoseQuantile`
+or `SupportBoundary`, and declare `target="population"` or `target="fold_average"`. The module
+docstring of `cleverly.interventions.tuning` states the two parameters. The population target
+$\Psi = \Phi(\theta(P))$ adds the chain-rule term $\partial_t\Phi(\theta_0)' \mathrm{IF}_t$ of
+each tuned node to the curve. The fold-average target is the average
+$V^{-1}\sum_v \Phi(P_0, \theta_{n,v})$ of Hubbard, Kherad-Pajouh and van der Laan (2016),
+estimated by a TMLE per fold on the fold's held-out rows.
+
+**Atoms.** At a node with declared atoms, `dose_atoms={name: (...)}`, the at-risk dose law is
+$F = F_c + \sum_k p_k 1\{\cdot \ge a_k\}$. Along a smooth submodel the atoms keep their place
+and only their masses and the continuous part move. So the sample quantile has the influence
+function $-(1\{A \le \theta_0\} - q) 1\{r\} / (\pi f_c(\theta_0))$ when $\theta_0$ is a
+continuity point with $f_c(\theta_0) > 0$, where $f_c$ is the sub-density of the continuous part
+(Hjort and Pollard 1993, Sections 3A and 3B). It has influence function zero when $q$ falls inside
+a jump, where the cap is the atom with probability tending to one. When $q$ sits at a jump's edge
+(condition A3) the quantile is not pathwise differentiable. The kernel estimate of $f_c$ sums over
+the at-risk rows off the atoms and divides by the weight of every at-risk row.
+
+The atom-image rule R-b3 holds for the map at $\theta_n$ and for each fold map: an atom may move
+only onto a declared atom, and a draw on which the cap lets it move elsewhere is refused. The
+derivative of the mean in the cap then has two terms: the continuous Leibniz term, read at the
+sub-density, and an atom term where an atom $a_k$ moves onto $a_j$ once the cap passes
+$b_k = a_k + \delta$ (`Shift`) or $a_k f$ (`Scale`). For a `DoseQuantile` the boundary is
+constant, so the atom term is zero in a neighbourhood of $\theta_0$ when $\theta_0 \ne b_k$
+(condition A4), and the code reports it as exactly zero. For a `LinearQuantileRegression`
+boundary whose index has a density at $b_k$, the term is a surface integral over
+$\{c(H) = b_k\}$, estimated with a normal kernel at Silverman's bandwidth of the at-risk
+boundary. The quantile regression's Jacobian gains the atoms' index term, which Powell's box
+estimator already counts; Hjort and Pollard's Theorem 2.1 covers it, because it needs only the
+averaged expansion. A boundary whose index sits on an atom with positive probability, detected as
+more than $p$ at-risk atom rows on the fitted index, is refused (R75-3).
+
+A3 and A4 are properties of $P_0$ that no pre-fit check can see. `diagnostics.tuning()` reports,
+for each tuned map, the case it read, the distance of $q$ to the nearest jump edge in units of
+$\sqrt{q(1-q)/n_r}$, and the distance of $\theta_n$ to each $b_k$ in tuner standard errors. For a
+boundary it reports the at-risk share of rows whose index lies within one Powell bandwidth of an
+atom, without a warning. A distance below 2 raises `TuningEdgeWarning`, which changes no
+estimate and no label.
+
+**Fitted policies.** `FittedPolicy(name, fit=..., target="fold_average")` passes a fitting step in
+place of a policy. The fit calls `fit` once per outer fold on the training rows at risk at the
+node (the node's policy frame, the node's dose under its column name, and the outcome columns),
+and evaluates fold $v$'s held-out rows under fold $v$'s returned policy. Hubbard et al. (2016),
+Section 2 and Theorem 1, let the fitting step depend arbitrarily on the training rows, the
+outcome included, and give the fold-average variance $V^{-1}\sum_v \sigma_v^2$ when each fold's
+TMLE is asymptotically linear for its fixed policy and each fold's curve converges in
+$L_2(P_0)$. The second condition fails when a discrete choice has a tied best value, which no
+check can see. `fit` must return a fixed known policy (R75-6). The population target is refused
+(R75-1), because a callable declares no pathwise derivative of its fitting rule, and a fitted
+policy meets every refusal of the fold-average target (R75-5).
+
+**Targeting options.** On the fold-average target a declared `stopping`, `step_bound`,
+`step_search` or `iterate` applies to each fold's fluctuation. Scores are means over all $n$
+rows and a fold's column is zero off its fold, so the `sample_size` threshold $1/n$ on the
+all-rows score reads $|P_{n,v} S_v| \le 1/n_v$ on the fold. The interval adds the mean of the
+fold-average curve, the exact remaining score, to the half-width, as for any declared rule.
+
+**Repeated splits.** On the population target every split estimates the same $\Psi(P_0)$. The
+tuner reads every at-risk row, and the split changes only the nuisances, so `repeats=` takes the
+shipped median aggregate. Each repeat refits the tuner on its own split. The fold-average target
+with `repeats=` stays refused (R75-4), because each split defines its own parameter.
+
 ### Limits of the continuous-policy evidence
 
 The registered studies [`mtp-boundaries`](method-evidence/mtp-boundaries.md),
-[`mtp-pricing`](method-evidence/mtp-pricing.md), [`mtp-pricing-censored`](method-evidence/mtp-pricing-censored.md)
-and [`mtp-tuning`](method-evidence/mtp-tuning.md) test the continuous policies of this section.
+[`mtp-pricing`](method-evidence/mtp-pricing.md), [`mtp-pricing-censored`](method-evidence/mtp-pricing-censored.md),
+[`mtp-tuning`](method-evidence/mtp-tuning.md) and
+[`mtp-tuning-extensions`](method-evidence/mtp-tuning-extensions.md) test the continuous policies
+of this section.
 They publish these limits.
 
 | limit | what it means for use |
@@ -1890,67 +1956,84 @@ three nodes beside an estimated consent model.
 
 ### Learned regimens
 
-`LTMLE(regimens=LearnedRegimen())` estimates the value of a two-node treatment rule learned from
-the data. It needs two decision nodes, a binary treatment at each, an end-of-study outcome and at
-least two folds. The target is the stacked value of
+`LTMLE(regimens=LearnedRegimen())` estimates the value of a sequence of treatment rules learned
+from the data, one rule at each of $K \ge 2$ decision nodes. It needs a binary treatment at each
+node, an end-of-study outcome and at least two folds. The target is the stacked value of
 [part (e) of the learned-rule contract](point-treatment-tmle.md#learned-rules),
 
 $$
 \psi_n^{\mathrm{target}} = \sum_{v=1}^{V} \frac{n_v}{n}\, \Psi_{d_{nv}}(P_0),
 $$
 
-where $d_{nv} = (d_{nv,1}, d_{nv,2})$ is the rule pair learned on the training rows of fold $v$ and
+where $d_{nv} = (d_{nv,1}, \dots, d_{nv,K})$ is the rule sequence learned on the training rows of
+fold $v$ and
 $\Psi_d$ is the mean outcome had every unit followed $d$ and stayed uncensored. Nodes are counted
 from 1 here, so node $t$ is the intervention node $A(t-1)$ of van der Laan and Luedtke (2015). The
 target depends on the sample through the rules (Section 7 of that paper).
 
-The interval covers the target under the conditions of that paper's Theorem 6: a fixed limit rule
-pair, a bounded efficient influence function and the usual second-order remainder. An optimal
+The interval covers the target under the conditions of that paper's Theorem 6, read node by node:
+a fixed limit rule sequence, a bounded efficient influence function and the usual second-order remainder. An optimal
 rule can be nonregular at a tie, which this limit condition excludes. With an estimated
 mechanism, the reported curve omits the $D_g$ term of Corollary 3. It is then the influence curve
 when the outcome regressions are consistent, and conservative when each fold's mechanism is a
 maximum-likelihood fit in a correct model.
 
-Each fold learns its pair by backward plug-in Q-learning inside its own untargeted recursion on
-its training rows (van der Laan and Luedtke 2015, Theorem 1). Node 2 is fitted once per node-1 arm
-$a_1$, on the training rows that took $a_1$ and are at risk, and
-$d_{nv,2}(a_1, \bar L(2)) = 1\{\bar Q_{2}(a_1, \bar L(2), 1) - \bar Q_{2}(a_1, \bar L(2), 0) > 0\}$,
-with a tie to arm 0. The node-1 regression is then fitted under the static branch $a_1$ on every
-training row, with the node-2 value carried at $d_{nv,2}(a_1, \cdot)$, and $d_{nv,1}$ takes the
-arm whose regression is larger, with a tie to arm 0. Each validation row is evaluated under its
-own fold's pair. The mechanism is fitted after the rules, at the stitched plan of each row's own
-pair, so the clever covariate $H_t$ reads each row's own rule.
+The source treats two time points. At $K$ nodes the step is the package's own extension: within a
+fold the rules are fixed, so each fold's target is the value of a fixed dynamic regime, whose
+sequential g-formula and influence function are the ones `LTMLE` uses at any number of nodes.
+The remainder is the double-robust product summed over the $K$ nodes, and the limit-rule condition
+must hold at every node, so the count enters only as a finite sum. The positivity product has
+$K$ factors, so the mechanism bounds bind sooner.
 
-Targeting fits one pooled logistic fluctuation per node, node 2 and then node 1, over every
+Each fold learns its sequence by backward plug-in Q-learning on its training rows (van der Laan
+and Luedtke 2015, Theorem 1), from node $K$ down. Node $k$ is fitted once per arm prefix
+$\bar a_{k-1} = (a_1, \dots, a_{k-1})$ and arm $a_k$, on the training rows uncensored through
+node $k$ that took $\bar a_{k-1}$ and $a_k$. At node $K$ the regression is of the outcome; below
+it, of the node-$(k+1)$ value carried at that node's rule under the prefix $(\bar a_{k-1}, a_k)$.
+Then
+$d_{nv,k}(\bar a_{k-1}, \bar L(k)) = 1\{\bar Q_{k}(\bar a_{k-1}, \bar L(k), 1) - \bar Q_{k}(\bar a_{k-1}, \bar L(k), 0) > 0\}$,
+with a tie to arm 0, so each earlier rule reads the learned later ones. A fold fits
+$2^{K+1} - 2$ regressions, 6 at two nodes and 14 at three.
+
+Each row's rule sequence is read forward: node $k$'s rule is the one of the prefix the earlier rules assigned. Each validation row
+is evaluated under its own fold's sequence. The mechanism is fitted after the rules, at the
+stitched plan of each row's own sequence, so the clever covariate $H_t$ reads each row's own
+rule. Before any learner, a fold whose training rows hold no at-risk row of a prefix and arm
+refuses, and the message names that branch, such as `learned regimen branch (1, 1, 1)`.
+
+Targeting fits one pooled logistic fluctuation per node, from node $K$ down to node 1, over every
 validation row (van der Laan and Luedtke 2015, Appendix B). The curve of row $i$ is
 $Z_i - \hat\psi$, with $Z_i = \bar Q^*_{1}(d_{n v(i)}) + \sum_t H_{t,i}(\bar Q^*_{t+1,i} - \bar Q^*_{t,i})$
-and $\bar Q^*_{3} = Y$. The variance is $\frac{1}{n(n-1)}\sum_i (Z_i - \hat\psi)^2$. It is the
+and $\bar Q^*_{K+1} = Y$. The variance is $\frac{1}{n(n-1)}\sum_i (Z_i - \hat\psi)^2$. It is the
 fold-centred form of Appendix B plus the spread of the fold means around $\hat\psi$, so it is
 never smaller. Under Theorem 6's fixed limit the spread is $O_P(1/n)$, and both forms estimate the
 same variance. The fit uses the pooled-centred form for its stacked target, as the point-treatment
 report does.
 
-`result.learned_regimen` is a `LearnedRegimenRecord`. It holds each fold's stored rule pairs,
-`fold_rules` with shape (folds, rows, 2), each fold's blips, the fold weights $n_v/n$ and a
-`LearnedRegimenNode` per node. A node record gives each fold's treated share among the rows at
-risk, quantiles of the absolute blip and the share of rows on which two folds' rules disagree.
-At node 2 the rows at risk are the uncensored rows whose node-1 arm is the one their fold's rule
-assigns. Node 2's disagreement reads every row uncensored after node 1, and it also counts a row
-whose folds chose different node-1 arms, because each fold's node-2 rule is the one of its chosen
-arm. The summary prints the target and these shares.
+`result.learned_regimen` is a `LearnedRegimenRecord`. It holds each fold's stored rule
+sequences, `fold_rules` with shape (folds, rows, $K$), each fold's blips, the fold weights
+$n_v/n$ and a `LearnedRegimenNode` per node. A node record gives each fold's treated share among
+its held-out rows at risk, quantiles of the absolute blip and the share of rows on which two
+folds' rules disagree. At node $k$ the rows at risk are the rows uncensored through node $k-1$
+whose arms at every earlier node are the ones their fold's rules assign. Node $k$'s disagreement
+reads every row uncensored through node $k-1$, and it also counts a row whose folds chose
+different earlier arms, because each fold's node-$k$ rule is the one of its chosen prefix. The
+summary prints the target and these shares.
 
 | request | result |
 | --- | --- |
-| the pair above, with censoring after each node and every option at its default | supported, row `G47` of the [learned-regimen study](method-evidence/learned-regimen-ltmle.md), under the support kind `learned`. Censoring is part of the intervention node, as in the source. The study measures one law at n = 2,000 with ten folds and correct treatment and censoring models, on which coverage rests |
-| the pair above on an uncensored panel | experimental. The key reads no censoring, and no cell measures it |
+| two nodes, with censoring after each node and every option at its default | supported, row `G47` of the [learned-regimen study](method-evidence/learned-regimen-ltmle.md), under the support kind `learned`. Censoring is part of the intervention node, as in the source. The study measures one law at n = 2,000 with ten folds and correct treatment and censoring models, on which coverage rests |
+| two nodes on an uncensored panel | experimental. The key reads no censoring, and no cell measures it |
 | `node_bounds=`, `ratio_trim=`, a stopping rule, `treatment_probabilities=`, a continuous outcome with `q_bounds=` | experimental. Bounds and trimming change the estimator and leave the target unchanged. A node bound also bounds the Q-learning regression of its node, so it can change the rules. A trimmed ratio reads the node-2 code on every uncensored row, so the rule is evaluated there. On a continuous outcome the regressions run on the outcome rescaled to $[0, 1]$ by the declared support. The rule is the sign of a blip, so a wider support leaves it unchanged under a learner whose predictions follow an affine change of the outcome, such as least squares |
-| more than two nodes; a survival, competing or repeated outcome; a node that is not one binary treatment; `msm=`; `SDR`, `IPSI` or another estimator; another regimen beside it | refused (X11 (b2)). No source beyond two nodes was read, and no construction of these compositions is checked |
+| more than two nodes, with every option at its default | experimental. The node count is part of the support key, so G47 does not cover it, and no study cell measures it yet. The construction at three and four nodes is checked below |
+| one node | refused. One node is a point treatment; use the [learned rules](point-treatment-tmle.md#learned-rules) of a point treatment |
+| a survival, competing or repeated outcome; a node that is not one binary treatment; `msm=`; `SDR`, `IPSI` or another estimator; another regimen beside it | refused (X11 (b2)). No source for these compositions was read, and no construction of them is checked |
 | `repeats` above 1 | refused (X11 (b2)). The median over draws estimates no defined parameter. Use `repeats=1` |
-| `n_folds=1` | refused (X11 (b2)). Theorem 5 of the source covers the in-sample rule pair, which is not built |
+| `n_folds=1` | refused (X11 (b2)). Theorem 5 of the source covers the in-sample rule sequence, which is not built |
 | `weights=`, `id=`, a Markov order | refused (X11 (b2)). No construction is checked on the longitudinal path |
 | the one-step targeting option | refused (X11 (b2)). Appendix B states the logistic fluctuation |
-| a `pseudo_learner` (the node-1 regression) that selects by an internal cross-validated risk: a `SuperLearner`, a class whose name ends in `CV`, or a learner with a `cv` setting, alone or inside any wrapper; with `pseudo_learner=None`, an `outcome_learner` of that kind, or the default library | refused (X11 (b2)). Its internal risk would read a node-2 rule trained on its own validation rows. Luedtke and van der Laan (2016) nest the rule inside each inner fold, which is not built. Pass one learner |
-| `n_bootstrap=`, `refit()`, the truncation curve and the refit surfaces, a subset refutation | refused (F27). Each refit relearns the rules, so it targets other rule pairs |
+| a `pseudo_learner` (the regressions below the last node) that selects by an internal cross-validated risk: a `SuperLearner`, a class whose name ends in `CV`, or a learner with a `cv` setting, alone or inside any wrapper; with `pseudo_learner=None`, an `outcome_learner` of that kind, or the default library | refused (X11 (b2)). Its internal risk would read a later rule trained on its own validation rows. Luedtke and van der Laan (2016) nest the rule inside each inner fold, which is not built. Pass one learner |
+| `n_bootstrap=`, `refit()`, the truncation curve and the refit surfaces, a subset refutation | refused (F27). Each refit relearns the rules, so it targets other rule sequences |
 | `DynamicRegimen(..., rule_kind="estimated")` | refused. The message names `LearnedRegimen` |
 
 A learned regimen is fitted alone, so no simultaneous band is formed. The
@@ -1972,6 +2055,17 @@ The node-1 rule under treat-all at node 2 differs from the learned one on more t
 rows in each fold. The variance matches the pooled-centred identity. At the test's seed the
 observed values are 0.21 and 0.15 for the moved folds, 0.10 for the mutation, 0.28 to 0.49 for
 the treat-all share, and a 0.4% gap to the fold-centred variance.
+
+`tests/unit/test_longitudinal_learned_regimen_k.py` checks the construction on censored panels
+whose node-3 effect reads both earlier arms. At three and four nodes each fold's stored sequence
+and every branch blip equal a scikit-learn-only longhand Q-learning
+(`tests/studies/_learned_regimen_k.py`) on its training rows, and at two nodes the rules equal
+the two-node code they replace, array for array. The remaining checks run at three nodes.
+Stubbed known rules give the known `DynamicRegimen` fit bit for bit, and fold-specific rules
+give a longhand of the three pooled fluctuations to $10^{-8}$. Each node's pooled score is solved at each row's own rule and not at
+another fold's, the node-3 rule changes when either earlier arm changes, and each earlier rule
+changes when a later rule is replaced. Mutations of the prefix index, the node-$K$ strata, the
+carried value, the record's at-risk rows and the targeting horizon each fail a check.
 
 ## Functionals of a fitted result
 
@@ -2175,7 +2269,7 @@ prefix. A control at `g_bounds=(0.05, 1)` checks that the bound leaves each unit
 
 | option | what it does |
 | --- | --- |
-| `regimens=` | static plans, fixed rowwise dynamic rules, categorical arms, or [known stochastic policies](#known-stochastic-policies). A plan is a sequence of arms, or one arm meaning that arm at every node. A plan with a callable node must be a `DynamicRegimen` declared `rule_kind="known"`. `LTMLE.fit` refuses an undeclared or `"estimated"` rule, and a callable written inline in a mapping, before any learner. Sample-adaptive thresholds and learned rules need additional inference and are outside this contract, except `LearnedRegimen`, the two-node binary rule of [learned regimens](#learned-regimens). The [scope page](scope-and-refusals.md#wrong-by-construction) gives the threshold witness |
+| `regimens=` | static plans, fixed rowwise dynamic rules, categorical arms, or [known stochastic policies](#known-stochastic-policies). A plan is a sequence of arms, or one arm meaning that arm at every node. A plan with a callable node must be a `DynamicRegimen` declared `rule_kind="known"`. `LTMLE.fit` refuses an undeclared or `"estimated"` rule, and a callable written inline in a mapping, before any learner. Sample-adaptive thresholds and learned rules need additional inference and are outside this contract, except `LearnedRegimen`, the binary rules at two or more nodes of [learned regimens](#learned-regimens). The [scope page](scope-and-refusals.md#wrong-by-construction) gives the threshold witness |
 | `reference=` | which regimen the contrasts are taken against. It is part of the estimand rather than a display setting |
 | `horizons=` | which time points a survival fit reports cumulative risk at. `None` reports the whole curve. Name the horizons you will report: the cost is $T(T+1)/2$ regressions per regimen rather than $T$ |
 | `survival_model=` | `"iterated_mean"` (default) runs one backward recursion per horizon. `"hazard"` fits and targets the cause-specific hazards, as [hazard-based survival targeting](#hazard-based-survival-targeting) states. The outcome learner is then the hazard learner |
@@ -2669,8 +2763,11 @@ the method is called.
 
 A fit with `repeats` above 1 carries `repeated` in the `splitting` axis of its support key
 (`longitudinal_key` in `src/cleverly/_support.py`). No single-draw row matches that key, so every
-estimate reads `experimental` until a registered row names `repeated`. `survival_model="hazard"`
-and `isotonic=True` fit with `repeats` above 1 and read `experimental` for the same reason. Each
+estimate reads `experimental` unless a registered row names `repeated`. One row does:
+`G41.ltmle_repeated_classifier` covers a tuned cap on the population target over two continuous
+nodes on the classifier route ([`mtp-tuning-extensions`](method-evidence/mtp-tuning-extensions.md)).
+`survival_model="hazard"` and `isotonic=True` fit with `repeats` above 1 and read `experimental`
+for the same reason. Each
 draw projects its levels under `isotonic=True`, and the median of non-decreasing curves is
 non-decreasing. No source gives the projection of the limits of a median band, so that fit builds
 no simultaneous band and the summary says so.
@@ -2700,7 +2797,7 @@ unit, in sample and under cross-fitting. The table gives each part of a clustere
 | inner Super Learner folds | grouped on the same labels, at every mechanism and node regression |
 | targeting | the pooled fluctuation over every follower of each node, as on an unclustered fit |
 | curve and variance | the row curve summed within each cluster. The variance is $J\,\widehat{\mathrm{var}}(S_c)/n^2$, with $S_c = \sum_{i \in c} D_i$ and $J$ clusters |
-| status, reference and bands | the rules of [clusters](inference.md#clusters) for a longitudinal fit. Below 40 positive-mass clusters the reference is Student $t$ with $J - 2$ degrees of freedom. Below its floor the fit takes `"few_cluster_plugin"`: 6 clusters in sample and 4 cross-fitted for the always-against-never contrast, the counts from which the registered floor studies pass. The lower floor holds only on the design each study measured: one binary node without censoring in sample, two binary nodes with censoring cross-fitted. Every other estimate, and that contrast on any other design, keeps 20 and takes `"few_cluster_estimand_plugin"` below it. Simultaneous bands need 40 or more |
+| status, reference and bands | the rules of [clusters](inference.md#clusters) for a longitudinal fit. Below 40 positive-mass clusters the reference is Student $t$ with $J - 2$ degrees of freedom. Below its floor the fit takes `"few_cluster_plugin"`: 6 clusters in sample and 4 cross-fitted for the always-against-never contrast, the counts from which the registered floor studies pass. The lower floor holds only on the design each study measured: one binary node without censoring in sample, two binary nodes with censoring cross-fitted. The always and never means read their own floors there, 12 in sample and 9 cross-fitted, and take `"few_cluster_estimand_plugin"` below them. Every other estimate, and every estimate on any other design, reads 40 and takes `"unmeasured_estimand_plugin"` below it. Simultaneous bands need 40 or more |
 | jackknife | `cluster_variance="jackknife"` replaces the cluster influence-curve variance, as [cluster jackknife](inference.md#cluster-jackknife) states. A study declares it as `Inference(cluster_variance="jackknife")` |
 | bootstrap | no support row lists `bootstrap` for a clustered cross-fitted fit, so the percentile interval is shown with the label `experimental`. Each replicate redraws a grouped split over its resampled clusters, so two copies of one cluster can land in different folds |
 
@@ -2737,7 +2834,7 @@ tilt.
 
 Two side effects follow from the cross-fitted default. A fit with fewer than 10 clusters warns that
 it reduces `n_folds` to the cluster count. 3 clusters take `"few_cluster_plugin"`, and fewer
-than 3 take `"no_cluster_variance_plugin"`, which withholds the interval. Below 20 every estimate other than the always-against-never contrast of a two-binary-node censored panel takes `"few_cluster_estimand_plugin"`: each such $t$ interval is shown under the `experimental` label. At few clusters a training fold can lack a first-node
+than 3 take `"no_cluster_variance_plugin"`, which withholds the interval. On a two-binary-node censored panel the always and never means take `"few_cluster_estimand_plugin"` below 9, and every other estimate except the always-against-never contrast takes `"unmeasured_estimand_plugin"` below 40: each such $t$ interval is shown under the `experimental` label. At few clusters a training fold can lack a first-node
 level. The fit then raises `LongitudinalError` after the draw, and the message names the
 in-sample fit. A training fold whose followers all hold one outcome value reads that value, as
 [a node with no event](#a-node-with-no-event) states.
@@ -2753,7 +2850,7 @@ mutation control that fails it.
 | the curve is cluster-summed | the variance of every reported and derived estimate equals the cluster-sum variance of its curve to `rel=1e-12`. At 60 clusters of 10 to 70 rows it exceeds the row variance by a factor above 3 |
 | the size term is carried | the variance reads $A_c - N_c\hat\psi$, which differs from $A_c$ by more than 10% at unequal sizes |
 | every target kind | end of study (static, dynamic, categorical), survival, competing risks with `incidence_total()`, weights with a zero-mass cluster, ratios, RMST and RMTL, at 40 and 21 clusters |
-| the floor | the cross-fitted floor of 4 keeps $t_2$ and 3 clusters take `"few_cluster_plugin"`; the in-sample floor is 6. Every estimate other than always against never keeps 20. A fit that reads the point-treatment floor of 10 fails it |
+| the floor | the cross-fitted floor of 4 keeps $t_2$ and 3 clusters take `"few_cluster_plugin"`; the in-sample floor is 6. The arm means keep their arm-mean floors, 9 cross-fitted and 12 in sample, and every other estimate keeps 20. A fit that reads the point-treatment floor of 10 fails it |
 
 Two registered studies measure the fit, and both publish under `reporting`. The
 [clustered cross-fitted study](method-evidence/clustered-cross-fitted-longitudinal-tmle.md) pairs
@@ -2771,7 +2868,7 @@ $t$ reference at 20 and 30 clusters, and all 8 scored cells pass.
 | no informative-size cell | the size enters no longitudinal study law. `clustered-unequal-cvtmle` measures the row-weighted target for point treatment |
 | no bootstrap licence | the `cluster_cross_fit` kind has no study cell |
 | the `lmtp` pair at equal sizes only | `ife` aggregates cluster means, which equal cluster sums at equal sizes only |
-| 4 to 19 clusters | [`few-cluster-floor-cross-fitted-ltmle`](method-evidence/few-cluster-floor-cross-fitted-ltmle.md) measures every count from 4 for always against never, which passes at each, so its floor is 4. It measures no arm mean or other contrast below 20, so those keep 20 under `"few_cluster_estimand_plugin"`. [X54](../roadmap.md#x54-small-sample-evidence-for-clustered-intervals-and-boundary-nodes) part (k) holds the arm-mean cells |
+| 4 to 19 clusters | [`few-cluster-floor-cross-fitted-ltmle`](method-evidence/few-cluster-floor-cross-fitted-ltmle.md) measures every count from 4 for always against never, which passes at each, so its floor is 4. [`few-cluster-arm-means-cross-fitted-ltmle`](method-evidence/few-cluster-arm-means-cross-fitted-ltmle.md) measures the two static regimen means from 4, and their floor is 9. Every other estimate keeps 20 under `"few_cluster_estimand_plugin"`, and [X54](../roadmap.md#x54-small-sample-evidence-for-clustered-intervals-and-boundary-nodes) part (l) holds those cells |
 
 [Discharge to readmission](../examples/discharge-to-readmission.ipynb) fits a clustered
 two-decision program at 100 teams, and compares its interval with the fit that leaves `cluster=`
@@ -2978,15 +3075,12 @@ draws. The fit support key does not read the plan or the pseudo learner, so `G24
 carries these numbers as notes, and `variance="policy_weighted"` covers 0.971 on the default
 `SuperLearner` cell.
 
-**Scale policies on the classifier route.** On the continuous law of `longitudinal-mtp`, the
-default classifier stack's intervals for a scale policy run narrow: an SE ratio of 0.955 to 0.972
-at n = 2,000 in [`mtp-density-tails`](method-evidence/mtp-density-tails.md), and 0.894 at
-n = 8,000 with correct outcome regressions. The stack's ratio is shrunk in the dose band just
-below the policy's cap, where the true ratio rises steeply. On a law whose dose is a skewed
-mixture, the same stack's intervals ran wide instead (SE ratio 1.11 at n = 8,000 on a scale
-policy), and a shift policy's curve also fell short of the efficient one, so the error's direction
-depends on the law ([`mtp-density-tails`](method-evidence/mtp-density-tails.md)).
-These intervals are labelled `experimental`.
+**Scale policies on the classifier route.** The variance is the fitted influence curve's, and
+that curve is first order in the fitted ratio's error. A scale policy's ratio rises steeply just
+below its cap, so a classifier whose ratio is shrunk there reports a narrow interval. In
+[`mtp-density-tails`](method-evidence/mtp-density-tails.md) the registered classifier's SE ratio
+is 0.955 to 0.972 at n = 2,000. These intervals are labelled `experimental`, a limit of the
+route. The default ratio library is not gated or labelled by any study.
 
 ### Choices that differ from LTMLE
 
@@ -3438,13 +3532,17 @@ fits of the baselines and `ParametricGFormula` before they run
 (`tests/unit/test_planned_fits_longitudinal.py`). The guard predicts one call. A caller that runs guarded refits in
 parallel processes owns their sum.
 
+The guard does not count the fold learners a fit keeps under `keep_learners=True`, which stay on
+the result after the call. [Fitted learners on the result](nuisance-learners.md#fitted-learners-on-the-result)
+gives their count over nodes, regimens, horizons and causes.
+
 ### What the prediction counts
 
 | count | meaning |
 | --- | --- |
 | $n$ | units |
 | $T$ | nodes |
-| $R$ | the plans the recursion fits: the declared regimens and separable arms, and the four branch plans of a learned regimen. On a path fit a regimen that draws from a policy counts once, and its treatment paths are $U$ |
+| $R$ | the plans the recursion fits: the declared regimens and separable arms, and the $2^K$ branch plans of a learned regimen at $K$ nodes, an upper bound. On a path fit a regimen that draws from a policy counts once, and its treatment paths are $U$ |
 | $H$, $S$ | the number of reported horizons, and their sum (the horizon-node pairs the recursion fits); $H = 1$ and $S = T$ at the end of the study |
 | $J$ | causes, 1 without competing events |
 | $F$ | outer folds |
@@ -3644,6 +3742,18 @@ on, and more with n_jobs > 1 or a liblinear treatment learner." Over the 92 para
 two and four workers, 2 to 20 folds, and parallel bootstraps) the prediction reads 1.29 to 1.94
 times the measured resident footprint of the parent and every worker. The lowest, 1.29 to 1.30, are
 `SDR` and `IPSI` at 5,000 units and 7 to 10 folds (`rev9/coldterm.out`).
+
+A learned regimen at $K$ nodes counts each of its $2^K$ branch plans as a full recursion, with no
+simultaneous band, which it never builds. The count is an upper bound that over-predicts by more
+as $K$ grows: at one worker the prediction read 3.54 to 3.86 times the traced peak of a two-node
+fit at 20,000 to 100,000 units, and about 3 to 11 at three and four nodes and 2,000 to 20,000 units
+(`tests/unit/test_longitudinal_learned_regimen_k.py`, which checks at least 1.35 and that the guard
+receives the $2^K$ plans). From three nodes the plan count is outside the calibrated range, and
+the `outside_range` note names it. Because 3.5 does not bound these fits, their refusal states no
+factor: "For a learned regimen at $K$ nodes the prediction counts each of its $2^K$ branch plans as
+a full recursion, an upper bound that over-predicts by more as the node count grows; no factor is
+stated." A large $K$ can therefore refuse well before memory runs out. Raise `max_memory_bytes=`,
+which the guard honours above the memory available.
 
 The prediction counts the arrays the estimator holds, calibrated with GLM, logistic and linear
 learners. On the binned density route the default learner library as treatment learner adds its

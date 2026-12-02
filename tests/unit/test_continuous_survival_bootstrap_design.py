@@ -235,7 +235,7 @@ def test_the_calibration_rule_and_its_control_are_reported_readings() -> None:
     reported = cross_fitted.calibration(rows.query("scenario == @cross_fitted.CELL"))
     assert len(reported) == len(low)
     assert list(reported["meets_rule"]) == list(low["meets_rule"])
-    assert cross_fitted.scientific_failures({study.CALIBRATION_FILE: reported}) == {}
+    assert not hasattr(cross_fitted, "scientific_failures")
     # A bootstrap SE 15% high leaves the shrunk control inside the band: the reading says so.
     high = study.calibration(_rows(b1_ratio=1.15).query("scenario == @study.GATED_CELL"))
     missed = high.loc[~high["meets_rule"]]

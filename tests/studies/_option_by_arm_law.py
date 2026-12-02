@@ -219,6 +219,9 @@ class _NewtonGLM(BaseEstimator):
         The design columns the GLM reads; ``None`` reads all and ``()`` none.
     """
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def __init__(self, columns: tuple[int, ...] | None = None) -> None:
         self.columns = columns
 
@@ -246,6 +249,9 @@ class Logistic(_NewtonGLM, ClassifierMixin):
         The design columns the GLM reads; ``None`` reads all and ``()`` none.
     """
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def fit(self, design: Any, target: Any, sample_weight: Any = None) -> Logistic:
         super().fit(design, target, sample_weight)
         self.classes_ = np.array([0.0, 1.0])
@@ -264,6 +270,9 @@ class FractionalLogit(_NewtonGLM, RegressorMixin):
     columns : tuple of int or None
         The design columns the GLM reads; ``None`` reads all and ``()`` none.
     """
+
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
 
     def predict(self, design: Any) -> np.ndarray:
         return self._mean(design)

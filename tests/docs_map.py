@@ -77,6 +77,9 @@ IN_SCOPE: tuple[str, ...] = (
     "tests/unit/test_documentation_*.py",
     "tests/docs_map.py",
     "tests/docs_impact.py",
+    "tests/ci_timings.py",
+    "tests/tiers.py",
+    "tests/memory_budget.py",
     "uv.lock",
 )
 
@@ -264,8 +267,13 @@ AREAS: tuple[Area, ...] = (
     ),
     _area(
         "observation weights and their variance",
-        (S + "data/weighting.py", S + "data/_weight_summary.py"),
-        (TR + "inference.md",),
+        (
+            S + "data/weighting.py",
+            S + "data/_weight_summary.py",
+            S + "data/replicates.py",
+            S + "inference/replicate.py",
+        ),
+        (TR + "inference.md", TR + "replicate-weights.md"),
         see=(UG + "assessment.md", EX + "sampling-weights.ipynb"),
     ),
     _area(
@@ -314,7 +322,12 @@ AREAS: tuple[Area, ...] = (
     ),
     _area(
         "inference statuses and intervals",
-        (S + "_inference_status.py", S + "inference/*"),
+        (
+            S + "_inference_status.py",
+            S + "inference/*",
+            S + "estimators/_estimand_kinds.py",
+            S + "longitudinal/_estimand_kinds.py",
+        ),
         (TR + "inference.md",),
         see=(UG + "inference.md",),
         guards=("tests/unit/test_inference_status_registry.py",),
@@ -351,6 +364,7 @@ AREAS: tuple[Area, ...] = (
             S + "estimators/_strata.py",
             S + "estimators/composite.py",
             S + "estimators/direct_effect.py",
+            S + "estimators/two_phase.py",
             S + "_pooled_targeting.py",
             S + "targets/*",
         ),
@@ -425,6 +439,19 @@ AREAS: tuple[Area, ...] = (
         see=(EX + "dose-response.ipynb",),
     ),
     _area(
+        "mediation effects",
+        (
+            S + "data/mediation_data.py",
+            S + "estimators/mediation.py",
+            S + "estimators/_mediation_nuisance.py",
+            S + "estimators/_mediation_targeting.py",
+            S + "estimators/_mediation_summary.py",
+            S + "estimators/_mediation_assessment.py",
+        ),
+        (TR + "mediation.md", UG + "mediation.md"),
+        see=(TR + "method-evidence/mediation-effects.md",),
+    ),
+    _area(
         "conditional effects and the EP learner",
         (
             S + "estimators/ep.py",
@@ -460,6 +487,7 @@ AREAS: tuple[Area, ...] = (
         (
             S + "interventions/policy.py",
             S + "interventions/tuning.py",
+            S + "interventions/fitted.py",
             S + "interventions/joint_density.py",
             S + "estimators/_tuned_policies.py",
             S + "_ratio_route.py",
@@ -608,6 +636,17 @@ AREAS: tuple[Area, ...] = (
         see=(TR + "validation-methods.md", API + "sensitivity-validation.md"),
     ),
     _area(
+        "learner assessment",
+        (
+            S + "validation/_learner_assessment.py",
+            S + "validation/_learner_refusals.py",
+            S + "validation/_subsample_ladder.py",
+            S + "learners/_training_share.py",
+        ),
+        (UG + "methods-learners.md", UG + "refutation.md"),
+        see=(TR + "validation-methods.md", API + "sensitivity-validation.md"),
+    ),
+    _area(
         "simulation studies of a configuration",
         (S + "validation/simulation.py",),
         (UG + "inference.md",),
@@ -748,9 +787,20 @@ AREAS: tuple[Area, ...] = (
     _area("nox sessions", ("noxfile.py",), (DEV + "contributing.md",)),
     _area(
         "CI",
-        (".github/workflows/ci.yml", ".github/actions/*", "scripts/ci_resources.sh"),
-        (DEV + "pull-requests.md",),
-        see=(DEV + "testing-strategy.md",),
+        (
+            ".github/workflows/ci.yml",
+            ".github/actions/*",
+            "scripts/ci_resources.sh",
+            "tests/ci_timings.py",
+            "tests/tiers.py",
+            "tests/memory_budget.py",
+        ),
+        (DEV + "pull-requests.md", DEV + "testing-strategy.md"),
+    ),
+    _area(
+        "the every-cell verification workflow",
+        (".github/workflows/verification.yml",),
+        (DEV + "testing-strategy.md",),
     ),
     _area(
         "pull request workflows and template",

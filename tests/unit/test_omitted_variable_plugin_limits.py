@@ -794,13 +794,22 @@ class TestTheClusteredLimit:
         ) / (2.0 * elements.max_bias)
         rows = np.asarray(result["ate"].influence_curve) - STRENGTH * psi_bias
         clustered = float(np.sqrt(influence_variance(rows, CLUSTER)))
-        original = ov.influence_variance
+        original = ov.variance_operator
 
-        def corrected(curve: Any, cluster: Any) -> float:
-            return 0.99 * float(original(curve, cluster))
+        class Corrected:
+            """The data's variance operator with its variance shrunk by 1%."""
+
+            def __init__(self, data: Any) -> None:
+                self.operator = original(data)
+
+            def __getattr__(self, name: str) -> Any:
+                return getattr(self.operator, name)
+
+            def variance(self, curve: Any) -> float:
+                return 0.99 * float(self.operator.variance(curve))
 
         with pytest.MonkeyPatch.context() as patch:
-            patch.setattr(ov, "influence_variance", corrected)
+            patch.setattr(ov, "variance_operator", Corrected)
             bounds = ov.omitted_variable_bounds(
                 result, "ate", cf_y=CF_Y, cf_d=CF_D, rho=1.0, nu2_estimator="plugin"
             )

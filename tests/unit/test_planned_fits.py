@@ -410,6 +410,12 @@ ROUTES: dict[
         lambda: lawp.sample(240, 11),
         TUNED_COLUMNS,
     ),
+    # X75 part (b): one tuner per stratum, in sample and on each fold's training rows.
+    "tuned_cap_learner_strata": (
+        _tuned(lambda: _tuner_learner("tuner")),
+        lambda: lawp.sample(240, 11).assign(S=lambda f: (f["W"] > 0).astype(int)),
+        {**TUNED_COLUMNS, "covariates": ["W", "S"], "strata": ["S"]},
+    ),
     "bootstrap_no_binding_cap": (lambda: _plain(n_bootstrap=2), _linear_frame, COLUMNS),
     "bootstrap_repeats": (lambda: _plain(n_bootstrap=2, repeats=2), _linear_frame, COLUMNS),
     "cde_bootstrap": (
@@ -780,6 +786,7 @@ VARIANT_ROUTES: dict[
     "iptw_cross_fit": (AdaptiveIPTW, _iptw(), _linear_frame, COLUMNS, {}),
     "iptw_at_max_iter": (AdaptiveIPTW, _iptw(tol=0.0, max_iter=2), _linear_frame, COLUMNS, {}),
     "iptw_in_sample": (AdaptiveIPTW, _iptw(cross_fit=False), _linear_frame, COLUMNS, {}),
+    "iptw_repeats": (AdaptiveIPTW, _iptw(repeats=2), _linear_frame, COLUMNS, {}),
     "iptw_reduced_learner": (
         AdaptiveIPTW,
         lambda: {
@@ -813,6 +820,13 @@ VARIANT_ROUTES: dict[
     "iptw_known_mechanism": (
         AdaptiveIPTW,
         _iptw(),
+        lambda: _known_weighted()[0],
+        {**_known_weighted()[1], "mechanism_law": "target"},
+        {},
+    ),
+    "iptw_known_mechanism_repeats": (
+        AdaptiveIPTW,
+        _iptw(repeats=2),
         lambda: _known_weighted()[0],
         {**_known_weighted()[1], "mechanism_law": "target"},
         {},
@@ -882,6 +896,13 @@ def test_the_reduced_learners_fall_back_to_the_primary_fields() -> None:
         "reduced_treatment_learner",
         "reduced_mechanism_residual_learner",
     } <= roles
+
+
+def test_a_repeated_adaptive_iptw_preview_counts_every_draw() -> None:
+    """Each draw refits the leave-two-folds-out mechanisms and the reduced regressions."""
+    single, repeated = _variant("iptw_cross_fit").plan, _variant("iptw_repeats").plan
+    assert dict(repeated.multipliers)["repeats"] == 2
+    assert repeated.total_fits == 2 * single.total_fits
 
 
 def test_the_adaptive_iptw_update_cap_is_reached() -> None:
@@ -1357,3 +1378,79 @@ def test_each_mutation_fails_its_fixture(label: str) -> None:
 def test_the_unmutated_mutation_fixtures_pass() -> None:
     for name in {name for name, _, _ in MUTATIONS.values()}:
         support.check(_route(name), plain=PLAIN)
+
+
+# ------------------------------------------------- the classifier ratio route's dose candidates
+
+
+def _counting_dose_candidates(patch: pytest.MonkeyPatch) -> None:
+    """Count each dose second-order fit under ``classification:<its library name>``."""
+    from cleverly.learners import library as library_module
+
+    class Counted(library_module.DoseSecondOrder):
+        def fit(self, X: Any, y: Any, sample_weight: Any = None) -> Any:
+            support.COUNTS[f"classification:dose_second_order_c{self.C:g}"] += 1
+            return super().fit(X, y, sample_weight)
+
+    patch.setattr(library_module, "DoseSecondOrder", Counted)
+
+
+def _default_ratio_witness(
+    settings: dict[str, Any], frame: pd.DataFrame, columns: dict[str, Any]
+) -> support.Witness:
+    with support.counting_default_library(), pytest.MonkeyPatch.context() as patch:
+        _counting_dose_candidates(patch)
+        return support.witness(
+            lambda: TMLE(**settings)._planned_fits(frame, **columns),
+            lambda: TMLE(**settings).fit(frame, **columns),
+        )
+
+
+def _agrees_by_name(found: support.Witness) -> dict[str, int]:
+    """The preview's candidate fits equal the fit's, by name, summed over both tasks."""
+    plan = found.plan
+    planned = {name: fits for name, fits, _ in plan.candidates}
+    observed: dict[str, int] = {}
+    for label, value in found.counts.items():
+        task, _, name = label.partition(":")
+        if task in ("classification", "regression") and name:
+            observed[name] = observed.get(name, 0) + value
+    assert not [m for m in found.warnings if "dropping learner" in m], found.warnings
+    assert plan.exact
+    assert planned == observed, (planned, observed)
+    assert sum(found.class_wide.values()) == plan.total_candidate_fits
+    return planned
+
+
+DEFAULT_RATIO = {"n_folds": 3, "random_state": 0, "q_bounds": BOUNDS, "ratio": "classifier"}
+
+
+def test_the_preview_names_the_dose_candidates_a_continuous_ratio_fits() -> None:
+    settings = {**DEFAULT_RATIO, "policies": [Shift(0.5, cap=5.0)]}
+    planned = _agrees_by_name(_default_ratio_witness(settings, _dose(), DOSE_COLUMNS))
+    assert planned["dose_second_order_c1"] == planned["dose_second_order_c100"] > 0
+
+
+def test_the_preview_names_the_dose_candidates_a_vector_ratio_fits() -> None:
+    settings = {**DEFAULT_RATIO, "policies": _dose_up()}
+    planned = _agrees_by_name(_default_ratio_witness(settings, _vector_frame(), VECTOR_COLUMNS))
+    assert planned["dose_second_order_c1"] > 0
+
+
+def test_a_binary_treatment_gains_no_dose_candidate() -> None:
+    frame, _ = make_linear_ate(n=240, seed=1)
+    settings = {"n_folds": 3, "random_state": 0, "q_bounds": BOUNDS}
+    columns = {"outcome": "Y", "treatment": "A", "covariates": COVARIATES}
+    planned = _agrees_by_name(_default_ratio_witness(settings, frame, columns))
+    assert not [name for name in planned if name.startswith("dose_second_order")]
+
+
+def test_the_grouped_lasso_reports_its_own_folds_on_the_ratio_route() -> None:
+    from cleverly.learners.crossfit import make_folds
+    from cleverly.learners.density_ratio import plan_classifier_ratio
+
+    folds = make_folds(200, 2, random_state=0)
+    default = SuperLearner(task="classification", n_folds=2, random_state=0)
+    count = plan_classifier_ratio(default, 200, folds, dose_columns=(0,))
+    assert count.internal_cv["lasso"] == 5
+    assert not [note for note in count.notes if "UnitGroupedLogisticCV" in note]

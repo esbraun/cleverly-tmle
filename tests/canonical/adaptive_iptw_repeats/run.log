@@ -1,0 +1,21 @@
+=== adaptive-iptw-repeats declared run
+command: /root/cleverly-tmle/.venv/bin/python /root/cleverly-tmle/tests/canonical/adaptive_iptw_repeats/regenerate.py --output /root/x81-merged --jobs 4
+commit: ee28b380ee0d3069264c11b93b2c8cc096c4eceb; upstream ee28b380ee0d3069264c11b93b2c8cc096c4eceb
+clean tree: True
+cleverly 0.2.9 from /root/cleverly-tmle/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.4; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 117, sha256 bb9eb63db07dc0b627f7b98803baea54f200738789af9d71a5472283fef5aafc
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-11-30T01:39:55+00:00
+finished: 2026-11-30T01:40:08+00:00
+wall seconds: 12.7
+exit code: 0
+sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
+sha256 manifest.json: 998022c37d370a0600327dca7fdfa51760125d9cdb93bd0666499311ff9080d9
+sha256 performance-tests.csv: 9969b13b7a5a68e478d70e8d4e148b5d2df9166118db5da22682e728f076cbf5
+sha256 properties.csv: 5b0349ec8a99ac3204a2eda6d0048ead7b1e65e95fe6fd8337b18de4168237c4
+sha256 property-replicates.parquet: ed2f911de6afb8a54894a442dc5c1585c4cba4bdbbff5faa4b3aeb6c47713c1d
+sha256 replicates.parquet: 297d61db7ce5730f3e59b5ae12175d038d67ccd73828dbadc54ff42852cb5eb7
+sha256 summary.csv: 2305cd695da185f7608bf5d404ef1aee73471a3a26d3ce3e0046e723c708aadb
+

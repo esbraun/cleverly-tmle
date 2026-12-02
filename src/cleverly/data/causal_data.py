@@ -17,6 +17,7 @@ role                 R name      meaning
 ``treatment_delta``  ``DeltaA``  1 when the treatment is recorded
 ``weights``          ``obsWeights``  observation weights
 ``cluster``          ``id``      independent unit for variance estimation
+``replicates``       --          replicate weight columns of a survey design
 ``intermediate``     ``Z``       binary intermediate, for controlled direct effects
 ===================  ==========  ==========================================
 
@@ -29,8 +30,13 @@ the estimand the day a new batch of data added one more dose.
 Supplying ``weights`` changes the parameter being estimated, not just its weighting:
 the estimand becomes the causal parameter in the weight-tilted population.
 :mod:`cleverly.data.weighting` states that parameter, the influence function that goes
-with it, and the readings of "weight" -- frequency counts, replicate weights -- that this
-container refuses rather than approximates.
+with it, and the reading of "weight" -- frequency counts -- that this container refuses
+rather than approximates.
+
+Replicate weight columns (``replicates=``, a :class:`~cleverly.data.replicates.ReplicateDesign`)
+leave the estimand alone and replace the variance of every estimate.  They resolve to
+:attr:`~CausalData.replicates`, and their PSU groups become :attr:`~CausalData.cluster`, so every
+clustered fold rule and refusal applies to them (:mod:`cleverly.data.replicates`).
 """
 
 from __future__ import annotations
@@ -64,6 +70,7 @@ from .known_mechanism import (
     probability_columns,
     refuse_ambiguous_weighted_declaration,
 )
+from .replicates import ReplicateDesign, ReplicateWeights, replicate_columns, resolve_replicates
 from .treatment_covariates import check_treatment_covariates, known_and_restricted
 from .validate import (
     MIN_OBSERVATIONS,
@@ -434,6 +441,20 @@ class CausalData:
     source: BoolArray | None = None
     #: The column that marks trial membership, or ``None``.
     source_name: str | None = None
+    #: The resolved replicate-weight design, or ``None``.  Its groups are :attr:`cluster`, and
+    #: :mod:`cleverly.inference.replicate` replaces every estimate's variance with it.
+    replicates: ReplicateWeights | None = None
+    #: The two-phase sampling record of a cohort whose phase-2 columns were measured on a
+    #: subsample, or ``None``: a :class:`~cleverly.estimators.two_phase.TwoPhaseRecord`.
+    #: The point TMLE fits such data with the augmented two-phase TMLE
+    #: (:func:`~cleverly.estimators.two_phase.fit_two_phase`), and every reader that subsets
+    #: rows carries the matching rows.
+    two_phase: Any = None
+    #: The case-control design record, or ``None``: a
+    #: :class:`~cleverly.estimators.two_phase.CaseControlRecord`.  The weights are the
+    #: design's, and the point TMLE fits such data with
+    #: :func:`~cleverly.estimators.two_phase.fit_case_control`.
+    case_control: Any = None
 
     # ------------------------------------------------------------------ build
 
@@ -462,6 +483,7 @@ class CausalData:
         continuous_treatment: Sequence[str] = (),
         source: str | None = None,
         trial: Any = 1,
+        replicates: ReplicateDesign | None = None,
     ) -> CausalData:
         """Build from a pandas or polars dataframe by column name.
 
@@ -562,6 +584,10 @@ class CausalData:
             It is a role, so ``covariates=None`` does not adjust for it.
         trial : Any
             The value of ``source`` on trial rows.  Every other value marks an external row.
+        replicates : ReplicateDesign or None
+            The replicate weight columns of a survey design and their constants.  They are
+            roles, so ``covariates=None`` does not adjust for them, and they replace the
+            variance of every estimate (:mod:`cleverly.data.replicates`).
 
         Returns
         -------
@@ -594,6 +620,10 @@ class CausalData:
         ):
             if name is not None:
                 roles[role] = name
+        if replicates is not None:
+            roles.update({f"replicate column {name!r}": name for name in replicates.columns})
+            if replicates.strata is not None:
+                roles["replicate strata"] = replicates.strata
         strata_names = tuple(strata or ())
         absent_strata = [name for name in strata_names if name not in columns]
         if absent_strata:
@@ -694,6 +724,12 @@ class CausalData:
             treatment_covariates=treatment_covariates,
             component_names=components,
             continuous_components=tuple(str(name) for name in continuous_treatment),
+            replicates=replicates,
+            replicate_data=(
+                None
+                if replicates is None
+                else {name: frame[name].to_numpy() for name in _replicate_roles(replicates)}
+            ),
         )
         if source is None:
             return built
@@ -736,6 +772,8 @@ class CausalData:
         mechanism_law: MechanismLaw | None = None,
         treatment_covariates: Sequence[str] | None = None,
         continuous_treatment: Sequence[str] = (),
+        replicates: ReplicateDesign | None = None,
+        replicate_data: Mapping[str, Any] | None = None,
     ) -> CausalData:
         """Build from numpy arrays, mirroring ``tmle(Y, A, W, ...)`` in R.
 
@@ -745,7 +783,8 @@ class CausalData:
         ``treatment_delta`` is the 0/1 array itself, in the role of R ``drtmle``'s ``DeltaA``,
         and ``treatment_probabilities`` takes the array forms only, in the role of R ``tmle``'s
         ``g1W``.  A vector treatment is an ``(n, d)`` ``treatment`` with ``treatment_name`` a list
-        of its ``d`` column names.
+        of its ``d`` column names.  ``replicates`` names the replicate columns and the design
+        strata, and ``replicate_data`` maps each of those names to its ``(n,)`` array.
         """
         if probability_columns(treatment_probabilities) is not None:
             raise DataError(_COLUMN_FORM_NEEDS_A_FRAME)
@@ -799,6 +838,8 @@ class CausalData:
             treatment_covariates=treatment_covariates,
             component_names=components,
             continuous_components=tuple(str(name) for name in continuous_treatment),
+            replicates=replicates,
+            replicate_data=replicate_data,
         )
 
     @classmethod
@@ -836,6 +877,8 @@ class CausalData:
         treatment_covariates: Sequence[str] | None = None,
         component_names: Sequence[str] = (),
         continuous_components: Sequence[str] = (),
+        replicates: ReplicateDesign | None = None,
+        replicate_data: Mapping[str, Any] | None = None,
     ) -> CausalData:
         check_mechanism_law(mechanism_law)
         if mechanism_law is not None and treatment_probabilities is None:
@@ -914,6 +957,21 @@ class CausalData:
             weights_name=weights_name,
         )
         codes = None if cluster is None else encode_clusters(cluster, cluster_name or "id")
+        resolved_replicates: ReplicateWeights | None = None
+        if replicates is not None:
+            if replicate_data is None:
+                raise DataError(
+                    "replicates= names its replicate columns, and replicate_data= gives no "
+                    "array for them; pass replicate_data={name: array, ...}"
+                )
+            resolved_replicates = resolve_replicates(
+                replicate_columns(replicate_data, replicates),
+                None if weights is None else np.asarray(weights, dtype=float),
+                replicates,
+                codes,
+                None if replicates.strata is None else replicate_data[replicates.strata],
+            )
+            codes = resolved_replicates.groups
         z = None
         if intermediate is not None:
             z, _ = encode_binary(intermediate, intermediate_name or "Z")
@@ -1009,6 +1067,7 @@ class CausalData:
             component_names=tuple(component_names),
             component_levels=component_levels,
             treatment_components=components,
+            replicates=resolved_replicates,
         )
 
     # ------------------------------------------------------------- properties
@@ -1630,7 +1689,7 @@ class CausalData:
         )
         selected = self.weights[idx]
         mean = float(selected.mean())
-        return replace(
+        subset = replace(
             self,
             outcome=self.outcome[idx],
             treatment=self.treatment[idx],
@@ -1651,7 +1710,83 @@ class CausalData:
                 None if self.treatment_components is None else self.treatment_components[idx]
             ),
             source=None if self.source is None else self.source[idx],
+            replicates=None if self.replicates is None else self.replicates.subset(idx),
+            two_phase=None if self.two_phase is None else self.two_phase.subset(idx),
         )
+        if self.case_control is not None:
+            # The design fixes the weights from the case and control counts, so a subset
+            # (whole matched sets, or cases and controls at one rate) reads its own counts.
+            record = self.case_control.subset(idx)
+            subset = replace(
+                subset,
+                case_control=record,
+                weights=check_weights(record.weights(subset.outcome, subset.cluster), idx.size),
+            )
+        return subset
+
+    def with_weights(self, weights: Any, *, estimated: bool) -> CausalData:
+        """A copy whose observation weights are replaced, normalised to mean one.
+
+        The internal step of a sampling design: the two-phase engine fits each pass at its
+        own weights, the phase-two indicator over the sampling probability.
+
+        Parameters
+        ----------
+        weights : array-like
+            ``(n,)`` the new weights, before normalisation.  Zero weights are kept.
+        estimated : bool
+            What :attr:`WeightSpec.estimated` records.
+
+        Returns
+        -------
+        CausalData
+            The copy.
+        """
+        values = check_weights(np.asarray(weights, dtype=float), self.n, "weights")
+        spec = self.weight_spec
+        return replace(
+            self,
+            weights=values,
+            weight_spec=WeightSpec(
+                kind=spec.kind, estimated=bool(estimated), name=spec.name, scale=spec.scale
+            ),
+        )
+
+    def with_replicate_weights(self, r: int) -> CausalData:
+        """The data a refit under replicate weight column ``r`` fits.
+
+        The weights become :math:`m_{ri}w_i`, normalised to mean one, the replicate design is
+        dropped, and every row and the PSU groups (:attr:`cluster`) are kept, so the refit
+        reads the same rows under the replicate's tilt.
+
+        Parameters
+        ----------
+        r : int
+            The replicate's column index.
+
+        Returns
+        -------
+        CausalData
+            The refit's data.
+
+        Raises
+        ------
+        DataError
+            When the replicate gives no weight to every row of a treatment arm, whose mean
+            it then does not define, so the refit has no estimate to report.
+        """
+        if self.replicates is None:
+            raise DataError("this data declares no replicate weights")
+        weights = self.replicates.replicate_weights(r, self.weights)
+        if self.has_arms:
+            treatment = np.asarray(self.treatment, dtype=float)
+            for level in np.unique(treatment):
+                if not np.any(weights[treatment == level] > 0.0):
+                    raise DataError(
+                        f"replicate column {self.replicates.columns[r]} gives no weight to any "
+                        f"row with treatment {level:g}, so that arm's mean is not defined there"
+                    )
+        return replace(self, weights=check_weights(weights, self.n), replicates=None)
 
     def with_dose_declarations(
         self,
@@ -2197,6 +2332,12 @@ class CausalData:
             # The new column joins the treatment mechanism's covariates, so a refit that adds
             # a covariate (the common-cause refutation) keeps the restriction on the rest.
             treatment_covariate_names=None if mechanism is None else (*mechanism, name),
+            # A column recorded on every row is a phase-one column of a two-phase design.
+            two_phase=(
+                None
+                if self.two_phase is None
+                else self.two_phase.with_phase_one_column(column[:, 0], name)
+            ),
         )
 
     def without_covariates(self, names: Sequence[str]) -> CausalData:
@@ -2232,12 +2373,27 @@ class CausalData:
         """
         return frame_from_dict(payload, backend=self.backend)
 
-    def to_frame(self) -> Any:
+    def to_frame(self, rows: BoolArray | None = None) -> Any:
         """Round-trip the validated data back into a dataframe.
 
         The frame uses the backend the data arrived in (pandas when it arrived as
         numpy arrays), which makes it easy to inspect exactly what the estimator
         saw after encoding and validation.
+
+        On a two-phase cohort the phase-two-only columns hold ``NaN`` outside phase two, as
+        they arrived: the fill values the container carries there are read by no fit.
+
+        Parameters
+        ----------
+        rows : ndarray of bool or None
+            ``(n,)`` the rows to keep, in their order; every row by default.  A fitted
+            policy's ``fit`` reads a fold's training rows this way
+            (:class:`~cleverly.interventions.FittedPolicy`).
+
+        Returns
+        -------
+        dataframe
+            The outcome, the treatment, the encoded covariates, and the declared columns.
         """
         payload: dict[str, Any] = {self.outcome_name: self.outcome}
         if self.is_vector_treatment:
@@ -2258,6 +2414,18 @@ class CausalData:
             payload[self.intermediate_name or "Z"] = self.intermediate
         if self.source is not None:
             payload[self.source_name or "S"] = self.source.astype(float)
+        if self.two_phase is not None:
+            off = ~np.asarray(self.two_phase.phase_two, dtype=bool)
+            source = {name: enc.column for enc in self.encodings for name in enc.generated}
+            for key in list(payload):
+                if source.get(key, key) in self.two_phase.filled:
+                    values = np.array(payload[key], dtype=float, copy=True)
+                    values[off] = np.nan
+                    payload[key] = values
+            payload.update(self.two_phase.columns())
+        if rows is not None:
+            keep = np.asarray(rows, dtype=bool)
+            payload = {name: np.asarray(column)[keep] for name, column in payload.items()}
         return frame_from_dict(payload, backend=self.backend)
 
     def _component_columns(self) -> dict[str, Any]:
@@ -2588,6 +2756,11 @@ def _reject_null_labels(frame: nw.DataFrame[Any], name: str, role: str) -> None:
         "Impute them, drop those rows, or encode the column yourself before "
         f"handing it to CausalData.{declaration}"
     )
+
+
+def _replicate_roles(design: ReplicateDesign) -> tuple[str, ...]:
+    """The columns a replicate design reads: its replicate columns and its design strata."""
+    return design.columns + (() if design.strata is None else (design.strata,))
 
 
 def _python_scalar(value: Any) -> Any:

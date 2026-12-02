@@ -50,7 +50,10 @@ from cleverly.longitudinal.estimator import _SequentialEstimator
 from cleverly.longitudinal.structural import StructuralNestedMean
 from cleverly.survival.engine import ContinuousSurvivalTMLE
 from tests.unit import _planned_fits_support as support
-from tests.unit._capability_sweep_support import KINDS, fit_continuous_survival
+from tests.unit._capability_sweep_support import (
+    KINDS,
+    fit_continuous_survival,
+)
 
 SOURCE = Path(cleverly.__file__).parent
 
@@ -76,7 +79,8 @@ def _final_estimators() -> tuple[type, ...]:
             for value in vars(module).values()
             if inspect.isclass(value) and "fit" in vars(value)
         )
-    return (*found, GLM, L1Logistic, _ParametricLogistic, CoxHazard, StratifiedNelsonAalen)
+    own = (GLM, L1Logistic, _ParametricLogistic, CoxHazard, StratifiedNelsonAalen)
+    return (*found, *own)
 
 
 @contextlib.contextmanager
@@ -167,7 +171,7 @@ def test_refit_plan_counts_the_fits_of_one_refit(kind: str) -> None:
     assert refused == refit_refused
     if refused is not None:
         # The reconfigured kinds and a learned regimen, whose refit this version refuses.
-        assert not KINDS[kind].refits or kind == "learned_regimen"
+        assert not KINDS[kind].refits or kind.startswith("learned_regimen")
         return
     plan = refit_plan(result)
     assert plan.folds == "realized"
@@ -175,11 +179,12 @@ def test_refit_plan_counts_the_fits_of_one_refit(kind: str) -> None:
     if plan.exact:
         assert realized == plan.total_candidate_fits, (dict(counts), plan.total_candidate_fits)
     else:
-        # A direct Riesz fit's representer row counts minimum-distance Lasso solves, which
-        # fit no learner, so the hooks see only the rows that fit one.
-        solves = [row for row in plan.rows if row.fits and not row.candidate_fits]
-        assert all(row.role == "representer" for row in solves), solves
-        rows = [row for row in plan.rows if row not in solves]
+        # Two kinds of row count fits no learner hook sees: a direct Riesz fit's representer
+        # row counts minimum-distance Lasso solves, and a fitted policy's row counts calls of
+        # the user's ``fit`` (X75 part (e)). The other rows hold one candidate per fit.
+        uncounted = [row for row in plan.rows if row.fits and not row.candidate_fits]
+        assert all(row.role in {"representer", "fitted policy"} for row in uncounted), uncounted
+        rows = [row for row in plan.rows if row not in uncounted]
         most = sum(row.fits for row in rows)
         fewest = sum(row.fits if row.min_fits is None else row.min_fits for row in rows)
         assert most == sum(row.candidate_fits for row in rows)

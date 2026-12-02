@@ -772,14 +772,20 @@ def _refuse_sequential(result: Any) -> None:
         )
     if isinstance(result, (LongitudinalResult, ContinuousSurvivalResult)):
         return
-    if not hasattr(result, "nuisance"):
+    from ..estimators.mediation import MediationResult
+
+    if not hasattr(result, "nuisance") or isinstance(result, MediationResult):
         from ..estimators.dose_response import DoseResponseResult
 
-        why = (
-            "a dose-response fit has a continuous treatment, which has no groups to compare"
-            if isinstance(result, DoseResponseResult)
-            else f"this {type(result).__name__} holds no such model"
-        )
+        if isinstance(result, DoseResponseResult):
+            why = "a dose-response fit has a continuous treatment, which has no groups to compare"
+        elif isinstance(result, MediationResult):
+            why = (
+                "a mediation fit weighs its rows by g, h and r together, and no balance of "
+                "the covariates under those weights is built"
+            )
+        else:
+            why = f"this {type(result).__name__} holds no such model"
         raise CapabilityError(
             "covariate_balance weighs the covariates by a point-treatment fit's treatment "
             f"model; {why}.",

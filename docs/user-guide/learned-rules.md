@@ -120,13 +120,15 @@ standard errors in that study.
 `CrossFitting(enabled=False)` runs too, and it answers a different question. It learns one rule
 from all the rows and reports the value of that one rule, scored on the same rows that chose it.
 Its interval rests on two things: the rule settles as the data grow, and the models are simple
-enough not to chase noise in the rows that chose the rule. A model with a fixed set of terms and
-nothing selected from the data is simple enough. cleverly reads this from the model's class: a
-`LogisticRegression`, a `LinearRegression`, a `GLM`, or a class marked
-`cleverly_learner_family = "parametric"` passes, and any other model, the pipeline above
-included, makes the fit warn with `InSampleLearnerWarning`.
+enough not to chase noise in the rows that chose the rule. A linear or logistic model on a fixed
+set of terms is simple enough, even when a penalty is tuned. cleverly reads this from the model's
+class: `LogisticRegression`, `LinearRegression`, `GLM`, the penalized linear models such as
+`LassoCV` and `LogisticRegressionCV`, and a pipeline of fixed feature expansions before one of
+them pass. Trees, boosting, forests, networks and the default library make the fit warn with
+`InSampleLearnerWarning`. A class of your own can declare that it passes with
+`cleverly_learner_family = "donsker"`, a statement cleverly does not test.
 
-To declare that the pipeline above has fixed terms, subclass it and add the mark:
+The pipeline above passes as it is:
 
 ```python
 from sklearn.linear_model import LogisticRegression
@@ -134,14 +136,9 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import PolynomialFeatures
 from cleverly import CrossFitting, LearnedRuleValue, ModelSpec, TMLEMethod
 
-
-class FixedTerms(Pipeline):
-    cleverly_learner_family = "parametric"
-
-
 in_sample = TMLEMethod(
     models=ModelSpec(
-        outcome_learner=FixedTerms(
+        outcome_learner=Pipeline(
             [
                 ("terms", PolynomialFeatures(2, interaction_only=True, include_bias=False)),
                 ("fit", LogisticRegression(max_iter=1000)),
@@ -154,8 +151,7 @@ in_sample = TMLEMethod(
 full_sample = study.estimate(LearnedRuleValue(), method=in_sample, random_state=3)
 ```
 
-The mark is your statement that the model has fixed terms, and cleverly does not test it. With
-it the fit gives no warning. The result is marked supported when both models have fixed terms,
+The fit gives no warning. The result is marked supported when both models pass,
 the rule comes from the outcome model as above, the outcome and the treatment are binary, and the
 fit has no weights, clusters or strata. An
 [in-sample study](../technical-reference/method-evidence/learned-rule-in-sample.md) measures
@@ -205,6 +201,15 @@ end of the range the sampling uncertainty of the estimate and of that shift. A s
 covers them when the treatment probabilities are known, as in a randomized trial, and the fit
 matches the one it measured, and otherwise the output labels them descriptive. The bound runs
 with every setting the fit takes, including a comparison with a fixed policy.
+
+When the treatment probabilities are estimated, `benchmark()` runs on this fit too. It reports the
+largest strength that leaving out the named covariates shows over every rule of the remaining
+covariates, and it assumes the worst alignment of the two strengths (`rho` of 1), since no single
+rule defines one. Because it takes a largest value, random error in the fitted models pushes it up:
+even a covariate unrelated to treatment shows a small positive strength. In the package's test
+a pure-noise covariate read 0.06 at 400 rows, as much as a real one
+(`tests/unit/test_optimal_rule_sensitivity.py`). Compare a benchmark with that floor before
+reading it as a real confounder.
 
 `simulated_confounding` learns the rule again in each simulated scenario, so the rule moves with
 the confounding, also with `strata=`, beside fixed rules and with an intermediate held at a value.
@@ -287,14 +292,20 @@ a fixed policy or with current practice. It gives its one-sided limits too, whic
 sampling uncertainty of the estimate and of the shift to each end of the range. Under
 cross-fitting the shift they read scores each fold's rule only on the rows it was not learned
 from. A simulation study covers them only for fits set up like the ones it measured: ten folds
-(five with groups), at least 2,000 rows, the learners the study used, the default rule, no
-weights, and a hidden confounder no stronger than it tried
+(five with groups), at least 2,000 rows, the default rule, no weights, and a hidden confounder no stronger than it tried
 ([learned-rule omitted-variable bound limits](../technical-reference/method-evidence/learned-rule-ovb-limits.md)).
 Other fits print them as descriptive. The study does not check that your data follow its
 simulated laws.
 
-`benchmark()`, the E-value and the missingness tilt read
-`unavailable`. The support report and `truncation_curve` run.
+A benchmark refits without a covariate you did measure and reports how much its absence moves
+the fit, as a yardstick for how strong a left-out cause would have to be. `benchmark()` keeps every
+fold's rule fixed at every row in that refit, so it needs a covariate the rules do not use. A rule
+learned with `loss="ep"` uses only its `modifiers`, and every other rule uses every covariate. Leaving out a
+covariate the rules use would estimate something other than the value of these rules, so that
+request refuses
+([benchmarks of learned-rule values](../technical-reference/validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)).
+The E-value and the missingness tilt read `unavailable`. The support report and
+`truncation_curve` run.
 
 With an intermediate held at a value, `simulated_confounding` keeps the rules learned at that value, and the `placebo` test
 compares against the average outcome at that value of the intermediate, adjusted for the

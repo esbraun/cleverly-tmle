@@ -73,12 +73,14 @@ clustered resampling and the fits that refuse a bootstrap.
 
 ### Run a coverage study of your own setup
 
-A support label says whether a simulation study covers your kind of fit. When the label reads
-`experimental`, or your learners, sample size or kind of outcome differ from the studied ones, you
-can run a small study of your own. A coverage study draws many data sets from a simulated process
-whose true effect you know, runs your analysis on each, and counts how often the interval holds the
-truth (`CoverageStudy`). One fit cannot tell you this, because coverage describes repeated samples
-([coverage studies](../technical-reference/validation-methods.md#coverage-studies)).
+A support label says whether a simulation study covers your kind of fit. It does not test your
+learners on data like yours. When the label reads `experimental`, when your sample size or kind of
+outcome differs from the studied ones, or when you want to see whether your learners are good enough
+on a law as hard as your data, you can run a small study of your own. A coverage study draws many
+data sets from a simulated process whose true effect you know, runs your analysis on each, and
+counts how often the interval holds the truth (`CoverageStudy`). One fit cannot tell you this,
+because coverage describes repeated samples ([coverage
+studies](../technical-reference/validation-methods.md#coverage-studies)).
 
 ```python
 import numpy as np
@@ -187,12 +189,17 @@ independent unit is the cluster, not the row. A cluster counts when at least one
 nonzero weight. Below 40 such clusters, the interval uses a t distribution with the cluster count
 minus 2 degrees of freedom, and the summary prints a `df` column.
 
-Each kind of fit has a floor. Below it, the interval carries the `experimental` label, and below 3
-clusters the fit reports no interval. The floor is 10 clusters for most fits of a treatment given
-once and 20 for a treatment over time. A lower floor holds only for a contrast that a simulation
-study measured at few clusters for that kind of fit, such as the average treatment effect of an
-in-sample TMLE fit. [Few clusters](../technical-reference/inference.md#few-clusters) gives each
-floor and the estimators it covers.
+Each estimate has a floor: below it the interval carries the `experimental` label, and below 3
+clusters the fit reports no interval. A floor under 40 holds only for an estimate that a
+simulation study measured at few clusters for that kind of fit. For example, the average treatment
+effect of an in-sample TMLE fit holds from 6 clusters, and the mean outcome under each treatment
+(the arm means) can hold from a lower or a higher count than 10. Any other estimate, such as the
+effect on the treated, a ratio or a contrast you build after the fit, has a floor of 40, and
+`result.estimand_floors` and `result.estimand_floor_reasons` give each estimate's floor and why.
+A fit that no study covers at all keeps 10 clusters for a treatment given once and 20 for a
+treatment over time.
+[Few clusters](../technical-reference/inference.md#few-clusters) gives each floor and the
+estimators it covers.
 
 For TMLE and `DRTMLE` (a TMLE variant whose interval aims to stay valid when one of the two models
 is wrong), these rules also apply to each reported subgroup (stratum). Below the floor, the fit's
@@ -512,7 +519,9 @@ gives both reasons. A [simulation
 study](../technical-reference/method-evidence/continuous-survival-bootstrap.md) of fits without
 cross-fitting, on one simulated population of 1,000 patients with two events, found the
 percentile interval covering 94% to 95% of the time, as often as the usual interval of the same
-fits. The label waits on the theory, not on more simulation.
+fits. A [second study](../technical-reference/method-evidence/continuous-survival-bootstrap-cross-fitted.md)
+of the default cross-fitted fits on the same population found it covering 93% to 96% of the time,
+close to the usual interval. The label waits on the theory, not on more simulation.
 
 :::{dropdown} Details: which bootstrap fits a study covers
 For the discrete-time fits of the earlier sections, the registered study covers an in-sample,

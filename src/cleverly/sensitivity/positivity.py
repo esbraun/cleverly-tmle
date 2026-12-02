@@ -679,16 +679,28 @@ def _refuse_unreportable(result: Any) -> None:
         )
 
 
+def _design_rows(result: TMLEResult) -> np.ndarray | None:
+    """The phase-two rows of a two-phase fit, which recorded the treatment; else ``None``.
+
+    The other rows hold fill values and weight zero, and the learners never saw them, so
+    every overlap measure reads the phase-two rows only.
+    """
+    record = getattr(result.data, "two_phase", None)
+    return None if record is None else np.asarray(record.phase_two, dtype=bool)
+
+
 def _binary_positivity_report(result: TMLEResult) -> PositivityReport:
     """Overlap for a two-armed treatment, in terms of the single propensity ``g(W)``."""
     data = result.data
     bounds = result.config.g_bounds
     propensity = result.nuisance.propensity
-    raw = propensity.arm(1.0)
+    rows = _design_rows(result)
+    keep = slice(None) if rows is None else rows
+    raw = propensity.arm(1.0)[keep]
     # Each arm is the rows that recorded it.  A row with a missing treatment is in neither,
     # so the control arm is ``A == 0`` rather than the complement of the treated rows.
-    treated = data.treatment == 1.0
-    control = data.treatment == 0.0
+    treated = (data.treatment == 1.0)[keep]
+    control = (data.treatment == 0.0)[keep]
 
     quantiles: dict[str, dict[float, float]] = {
         "overall": {q: float(np.quantile(raw, q)) for q in _QUANTILES},
@@ -708,14 +720,15 @@ def _binary_positivity_report(result: TMLEResult) -> PositivityReport:
     # from a clip written here and a complement written beside it.  The two forms agree
     # only while the bound pair is symmetric.
     truncation = propensity.truncate(bounds)
-    bounded = truncation.values
+    bounded = truncation.values[keep]
+    row_weights = np.asarray(data.weights, dtype=float)[keep]
     ess: dict[str, dict[str, float]] = {}
     share: dict[str, dict[str, float]] = {}
     for arm, mask, weights in (
         ("treated", treated, 1.0 / bounded[:, propensity.column_for(1.0)]),
         ("control", control, 1.0 / bounded[:, propensity.column_for(0.0)]),
     ):
-        arm_weights = weights[mask] * data.weights[mask]
+        arm_weights = weights[mask] * row_weights[mask]
         ess[arm] = {
             "n": float(mask.sum()),
             "effective": _kish_ess(arm_weights),
@@ -726,7 +739,7 @@ def _binary_positivity_report(result: TMLEResult) -> PositivityReport:
             "top_5pct": top_weight_share(arm_weights, 0.05),
         }
 
-    clipped = truncation.units
+    clipped = truncation.units[keep]
     if propensity.simplex:
         # On the simplex the control denominator is the complement of ``g1``, so the most
         # extreme value is the nearer of ``g1`` to zero and to one.
@@ -735,7 +748,7 @@ def _binary_positivity_report(result: TMLEResult) -> PositivityReport:
     else:
         # Off the simplex each column is its own denominator and is clipped on its own, so
         # the most extreme value is the smallest untruncated cell of either column.
-        cells = np.asarray(propensity.values, dtype=float)[~truncation.clipped]
+        cells = np.asarray(propensity.values, dtype=float)[keep][~truncation.clipped[keep]]
         most_extreme = float(cells.min()) if cells.size else float("nan")
 
     group_score_load, group_omissions = _group_score_load(result)
@@ -753,7 +766,7 @@ def _binary_positivity_report(result: TMLEResult) -> PositivityReport:
             group: _max_abs_covariate(result, group) for group in result.fluctuations
         },
         bounds=bounds,
-        n=data.n,
+        n=data.n if rows is None else int(rows.sum()),
         mechanisms=_mechanism_overlap(result),
         composed_excluded=_composed_excluded(result),
         nuisance_bound=result.config.missingness_bound,
@@ -783,11 +796,15 @@ def _multi_arm_positivity_report(result: TMLEResult) -> PositivityReport:
     data = result.data
     bounds = result.config.g_bounds
     propensity = result.nuisance.propensity
-    raw = np.asarray(propensity.values, dtype=float)
+    rows = _design_rows(result)
+    keep = slice(None) if rows is None else rows
+    raw = np.asarray(propensity.values, dtype=float)[keep]
     labels = {arm: str(data.arm_label(arm)) for arm in propensity.arms}
 
     quantiles: dict[str, dict[float, float]] = {
-        f"g[{labels[arm]}]": {q: float(np.quantile(propensity.arm(arm), q)) for q in _QUANTILES}
+        f"g[{labels[arm]}]": {
+            q: float(np.quantile(propensity.arm(arm)[keep], q)) for q in _QUANTILES
+        }
         for arm in propensity.arms
     }
 
@@ -800,13 +817,14 @@ def _multi_arm_positivity_report(result: TMLEResult) -> PositivityReport:
     }
 
     truncation = propensity.truncate(bounds)
-    bounded = truncation.values
+    bounded = truncation.values[keep]
+    row_weights = np.asarray(data.weights, dtype=float)[keep]
     ess: dict[str, dict[str, float]] = {}
     share: dict[str, dict[str, float]] = {}
     for arm in propensity.arms:
-        mask = data.treatment == arm
+        mask = (data.treatment == arm)[keep]
         column = bounded[:, propensity.column_for(arm)]
-        arm_weights = (1.0 / column)[mask] * data.weights[mask]
+        arm_weights = (1.0 / column)[mask] * row_weights[mask]
         nominal = float(mask.sum())
         ess[labels[arm]] = {
             "n": nominal,
@@ -818,8 +836,8 @@ def _multi_arm_positivity_report(result: TMLEResult) -> PositivityReport:
             "top_5pct": top_weight_share(arm_weights, 0.05),
         }
 
-    clipped_cells = truncation.clipped
-    clipped_units = truncation.units
+    clipped_cells = truncation.clipped[keep]
+    clipped_units = truncation.units[keep]
     inside = raw[~clipped_cells]
     # Only the approach to zero matters per arm, so the "most extreme" untruncated value
     # is the smallest surviving probability rather than the two-sided minimum the binary
@@ -841,7 +859,7 @@ def _multi_arm_positivity_report(result: TMLEResult) -> PositivityReport:
             group: _max_abs_covariate(result, group) for group in result.fluctuations
         },
         bounds=bounds,
-        n=data.n,
+        n=data.n if rows is None else int(rows.sum()),
         mechanisms=_mechanism_overlap(result),
         composed_excluded=_composed_excluded(result),
         nuisance_bound=result.config.missingness_bound,
@@ -1093,8 +1111,16 @@ def _group_submodel(result: TMLEResult, group: str) -> Submodel:
 
 
 def _max_abs_covariate(result: TMLEResult, group: str) -> float:
-    """Largest absolute clever-covariate value for one targeted family."""
-    return _group_submodel(result, group).max_abs
+    """Largest absolute clever-covariate value for one targeted family.
+
+    On a two-phase fit, over the phase-two rows, the only rows the covariate weighs.
+    """
+    submodel = _group_submodel(result, group)
+    rows = _design_rows(result)
+    if rows is None:
+        return submodel.max_abs
+    values = np.asarray(submodel.observed, dtype=float)[rows]
+    return float(np.max(np.abs(values))) if values.size else 0.0
 
 
 def _group_score_load(
@@ -1132,8 +1158,14 @@ def _group_score_load(
             omissions[group] = reason
             continue
 
+        design = _design_rows(result)
+        n_total = result.data.n
+        if design is not None:
+            # A two-phase fit's score reads the phase-two rows; the others carry weight zero.
+            loads = loads[design]
+            n_total = int(np.count_nonzero(design))
         columns = [
-            score_load_row(loads[:, index], name, result.data.n)
+            score_load_row(loads[:, index], name, n_total)
             for index, name in enumerate(fluctuation.names)
         ]
         # The most concentrated column over the rows that carry a load, so an arm-indexed
@@ -1225,6 +1257,9 @@ def group_clipping(
         return GroupClipping(pair, float("nan"), float("nan"), TARGETED_MECHANISM_CLIPPING)
     propensity = (result.nuisance if nuisance is None else nuisance).propensity
     clipped = propensity.truncate(pair).units
+    rows = _design_rows(result)
+    if rows is not None:
+        clipped = clipped[rows]
     return GroupClipping(pair, float(np.count_nonzero(clipped)), float(np.mean(clipped)))
 
 
@@ -1396,7 +1431,9 @@ def refits_reduced_regressions(result: TMLEResult) -> bool:
     A guarded DR-TMLE fit alternates its targeting against the reduced regressions, and
     :func:`truncation_curve` refits them inside ``retarget``.  The capability row prices
     that curve as a refit, and :func:`truncation_refusal` asks the estimator whether its
-    reduction settings admit that refit.
+    reduction settings admit that refit.  An ``AdaptiveIPTW`` fit refits its reduced
+    regression of the outcome on the clipped propensity in every round of every key's
+    targeting loop, at each bound and in each draw, so its curve is refitting work too.
 
     Parameters
     ----------
@@ -1406,11 +1443,17 @@ def refits_reduced_regressions(result: TMLEResult) -> bool:
     Returns
     -------
     bool
-        ``True`` for a DR-TMLE fit that solved its correction equations.
+        ``True`` for a DR-TMLE fit that solved its correction equations, and for every
+        ``AdaptiveIPTW`` fit except the complete-data natural-course mean alone, which is the
+        sample mean of the outcome and refits nothing.
     """
-    return getattr(result, "fitted_method", None) == "drtmle" and bool(
-        getattr(result, "solved_corrections", False)
-    )
+    method = getattr(result, "fitted_method", None)
+    if method == "adaptive_iptw":
+        from ..estimators.iptw import AdaptiveIPTW
+
+        # A complete-data ``ey_obs`` alone reads no key, so its curve fits no learner.
+        return not AdaptiveIPTW._closed_form_only(result.data, tuple(result.estimates))
+    return method == "drtmle" and bool(getattr(result, "solved_corrections", False))
 
 
 def truncation_refusal(result: TMLEResult, mechanism: bool | None = None) -> Refusal | None:
@@ -1441,13 +1484,13 @@ def truncation_refusal(result: TMLEResult, mechanism: bool | None = None) -> Ref
         The refusal, or ``None`` when the requested axis can be swept.
     """
     from ..estimators.drtmle import DRTMLE
-    from ..estimators.iptw import OPERATION_REFUSALS
     from ..inference.cluster_jackknife import JACKKNIFE_TRUNCATION_REFUSAL, jackknife_fit
+    from ..inference.replicate import REFIT_LIMIT_REFUSAL, refit_fit
 
-    if getattr(result, "fitted_method", None) == "adaptive_iptw":
-        return OPERATION_REFUSALS["truncation_curve"]
     if jackknife_fit(result):
         return JACKKNIFE_TRUNCATION_REFUSAL
+    if refit_fit(result):
+        return REFIT_LIMIT_REFUSAL
     if refits_reduced_regressions(result) and isinstance(result.estimator, DRTMLE):
         settings = result.estimator._reduction_configuration_refusal(
             result.extra.get("drtmle"), result.nuisance
@@ -1501,6 +1544,24 @@ def truncation_curve(
     less than a fit -- but the default grid has several of them, so the **whole curve can
     cost more than the fit it describes**.  Budget it as refitting work.
 
+    An **AdaptiveIPTW** fit has no outcome regression.  At each bound pair every key clips its
+    cached initial mechanism to the pair, refits the reduced regression on the clipped index,
+    and reruns the targeting loop, on the fold slabs of a cross-fitted fit and in every draw of
+    a repeated one, so each point is the fit at that bound and the curve is refitting work.  At
+    a bound that leaves the true mechanism :math:`g_0` unclipped, WP302 Lemma 2 covers the
+    point under the conditions at that bound: the norm-product rate conditions for
+    :math:`R_{1,n}` and :math:`R_{2,n}`, with the reduced learner's rate on the clipped index
+    as an assumption, and for :math:`R_{3,n}` cross-fitting or a Donsker class of :math:`g_n`
+    and of the reduced learner on the clipped index, the latter an assumption at that bound.
+    At a bound that clips :math:`g_0`, a Horvitz-Thompson mean divides by the truncated
+    mechanism, so the point is the package's truncated functional, with no limit claim and no
+    source.  The curve makes no joint statement across bounds and names no preferred bound.
+    Only a known complete-data mechanism reports intervals, at the admitted pairs, which leave
+    the declared mechanism unclipped.  The registered calibration cells measured bounds that do
+    not bind; at a pair that touches the declared mechanism the interval rests on the
+    derivation on the contract page and on the unit identity of the bounded solver, as a direct
+    fit at that bound does.
+
     A **continuous-time survival** fit refits its initial hazards once from the stored
     estimator and data, proves that the replay reproduces the fit at its own floor, and reruns
     the targeting walk at each floor on :math:`\pi(a \mid L) S_c(u^- \mid a, L)`
@@ -1547,10 +1608,12 @@ def truncation_curve(
         estimand contains ``g``.  ``truncation_refusal`` states every refusal, and
         the capability row reads it too.
 
-        Note what the curve does and does not show.  Truncating a mechanism cannot move
-        the *estimand*: the plug-in is an average of targeted predictions and contains
-        no mechanism at all.  What moves is the second-order remainder, so a curve that
-        drifts is saying the estimate is leaning on rows the bound is holding up.
+        Note what the curve does and does not show.  On a TMLE fit, truncating a mechanism
+        cannot move the *estimand*: the plug-in is an average of targeted predictions and
+        contains no mechanism at all.  What moves is the second-order remainder, so a curve
+        that drifts is saying the estimate is leaning on rows the bound is holding up.  An
+        AdaptiveIPTW estimate divides by the truncated mechanism, so there a bound that clips
+        the true mechanism also moves the point toward a truncated functional.
 
     Returns
     -------
@@ -1896,7 +1959,12 @@ def _clipped_fraction(result: TMLEResult, pair: tuple[float, float], mechanism: 
     cell and is reported that way.
     """
     if not mechanism:
-        return result.nuisance.propensity.truncate(pair).fraction
+        truncation = result.nuisance.propensity.truncate(pair)
+        rows = _design_rows(result)
+        if rows is None or np.asarray(truncation.clipped).shape[1] == 0:
+            return truncation.fraction
+        # A two-phase fit's mechanism is read on the phase-two rows only (X7).
+        return float(np.mean(truncation.units[rows]))
     lower, upper = pair
     # The intermediate entry must be the density for the level being targeted, not the
     # raw P(Z = 1 | A, W): at z = 0 the covariate divides by the complement, so reading

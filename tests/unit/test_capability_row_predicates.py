@@ -119,6 +119,7 @@ TILT_RULE_OF: dict[str, str | None] = {
     "missing": None,
     "shift+missing": "continuous",
     "incremental+missing": "incremental",
+    "shift+tuned+missing": "continuous",
     "regime+missing": None,
     "msm+missing": None,
     "rr+missing": None,
@@ -214,6 +215,7 @@ class TestTheTiltRowsReadTheCallsPredicate:
             "riesz_tmle",
             "longitudinal",
             "adaptive_iptw",
+            "replicate_refit",
             "learned_rule",
             "missing_outcome",
             "continuous",
@@ -604,7 +606,9 @@ class TestTheRefuteRowResolvesEachRequest:
         assert [name for name, _ in _REQUEST_RULES] == [
             "estimator",
             "estimand",
+            "learner_tools",
             "structural_tests",
+            "sampling_design",
             "longitudinal_tests",
             "placebo_mode",
             "placebo_kernel",
@@ -614,6 +618,7 @@ class TestTheRefuteRowResolvesEachRequest:
             "level_reference",
             "no_effect_null",
             "row_set_under_plan",
+            "replicate_rows",
             "learned_rule_splits",
             "generated_rule",
             "generated_eligibility",
@@ -1381,8 +1386,13 @@ class TestTheBenchmarkRowResolvesEachRequest:
         row = result.sensitivity._capability_for_arguments("benchmark", {"covariates": every})
         assert row.status is AssessmentStatus.UNAVAILABLE
         assert row.reason == _text(benchmark_refusal(result, every))
+        # The facade gates a positional request as it gates the keyword (X11 (n2)).
+        for call in ({"covariates": every}, {}):
+            with pytest.raises(CapabilityError) as error:
+                result.sensitivity.benchmark(*([] if call else [every]), random_state=0, **call)
+            assert str(error.value) == f"sensitivity 'benchmark' is unavailable: {row.reason}"
         with pytest.raises(CapabilityError) as error:
-            result.sensitivity.benchmark(every, random_state=0)
+            benchmark(result, every, random_state=0)
         assert str(error.value) == row.reason
         report = result.sensitivity.run_all(
             include_refits=True, arguments={"benchmark": {"covariates": every}}, random_state=0
@@ -1512,6 +1522,7 @@ class TestARowItsRequestRefusesCarriesTheRequest:
             "covariates": every,
             "estimand": "ate",
             "nu2_estimator": "auto",
+            "nu_regressor": None,
             "random_state": 0,
         }
 

@@ -257,6 +257,8 @@ def _limits_withheld(refusal: MechanismRefusal | None) -> Note:
         key = "limits_withheld_consistent"
     elif refusal.key == "jackknife":
         key = "limits_withheld_jackknife"
+    elif refusal.key == "replicate_refit":
+        key = "limits_withheld_replicate_refit"
     elif refusal.key == "fold_norm":
         key = "limits_withheld_fold_norm"
     elif refusal.key == "fold_norm_mechanism":
@@ -788,6 +790,11 @@ def benchmark_summary(record: BenchmarkResult, detail: Detail) -> Summary:
     joint = _joint_note(record.features)
     if joint is not None:
         notes.append(joint)
+    if "optimal_rule" in record.features:
+        # The uniform benchmark of the value of the optimal rule (X11 (n2)).
+        notes.append(
+            note("uniform_benchmark", TEXTS["uniform_benchmark"].format(covariates=covariates))
+        )
     sections: list[SummarySection] = []
     if detail == "full":
         sections = [

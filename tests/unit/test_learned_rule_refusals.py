@@ -52,12 +52,11 @@ from cleverly.exceptions import (
 from cleverly.interventions import Incremental, LearnedRule, Rule, Shift, Static
 from cleverly.interventions.learned import (
     LEARNED_RULE_ARM_REMEDY,
-    LEARNED_RULE_BENCHMARK_REFUSAL,
     LEARNED_RULE_CONFIGURATION,
     LEARNED_RULE_EVALUE_REFUSAL,
-    LEARNED_RULE_IN_SAMPLE_BENCHMARK_REFUSAL,
     LEARNED_RULE_REMEDY,
     LEARNED_RULE_TILT_REFUSAL,
+    learned_rule_benchmark_refusal,
 )
 from cleverly.learners.crossfit import (
     _LEARNED_RULE_METHOD_CLAUSE,
@@ -263,14 +262,24 @@ class TestEachRowRefusesBeforeAnyLearner:
     def test_the_in_sample_fit_is_no_row(self) -> None:
         """``cross_fit=False`` fits the full-sample rule's value (X11 (a)), keyed and experimental.
 
-        The helper's outcome learner is a ``Pipeline``, which keys ``adaptive``, so T43, the
-        row of parametric in-sample learners, does not cover it.
+        A tree outcome learner keys ``adaptive``, so T43, the row of Donsker in-sample learners,
+        does not cover it.
         """
-        result = support.fit(cross_fit=False, cv_evaluation=False)
+        result = support.fit(
+            cross_fit=False, cv_evaluation=False, outcome_learner=support.adaptive_learner()
+        )
         assert result.extra["learned_rule"].scheme == "in_sample"
         assert result.config.support_key.splitting == ("in_sample",)
         assert dict(result.config.support_key.options)["outcome_learner_family"] == "adaptive"
         assert result.estimates[support.NAME].support.label == "experimental"
+
+    def test_the_in_sample_fit_with_the_polynomial_pipeline_reads_t43(self) -> None:
+        """The helper's fixed-basis logistic pipeline keys ``donsker``, so T43 covers it."""
+        result = support.fit(cross_fit=False, cv_evaluation=False)
+        options = dict(result.config.support_key.options)
+        assert options["outcome_learner_family"] == "donsker"
+        assert options["treatment_learner_family"] == "donsker"
+        assert result.estimates[support.NAME].support.row == "T43"
 
     def test_the_in_sample_bootstrap_keeps_the_in_sample_target(self) -> None:
         """The bootstrap row stays in sample, and its remedy keeps the caller's target."""
@@ -449,7 +458,7 @@ def _method_as_written(message: str) -> CrossFitting:
     return eval(METHOD_REMEDY, {"CrossFitting": CrossFitting})
 
 
-def _study_fit(cross_fitting: CrossFitting) -> Any:
+def _study_fit(cross_fitting: CrossFitting, outcome_learner: Any = None) -> Any:
     """Fit ``LearnedRuleValue`` in a study, under ``cross_fitting``."""
     study = CausalStudy(
         support.law_frame(),
@@ -457,7 +466,7 @@ def _study_fit(cross_fitting: CrossFitting) -> Any:
     )
     method = TMLEMethod(
         models=ModelSpec(
-            outcome_learner=support.outcome_learner(),
+            outcome_learner=outcome_learner or support.outcome_learner(),
             treatment_learner=support.treatment_learner(),
         ),
         cross_fitting=cross_fitting,
@@ -763,8 +772,8 @@ class TestTheStudyRefusesTheSameRows:
         assert np.isfinite(result.estimates[support.NAME].psi)
 
     def test_the_in_sample_method_fits_the_full_sample_rule(self) -> None:
-        """``CrossFitting(enabled=False)`` is no row: it fits the full-sample rule's value."""
-        result = _study_fit(CrossFitting(enabled=False))
+        """``CrossFitting(enabled=False)`` fits the full-sample rule's value; a tree is no row."""
+        result = _study_fit(CrossFitting(enabled=False), support.adaptive_learner())
         assert result.extra["learned_rule"].scheme == "in_sample"
         assert result.estimates[support.NAME].support.label == "experimental"
 
@@ -812,8 +821,9 @@ class TestTheAssessmentRows:
     """The rows of the sensitivity analyses that a learned-rule fit reads.
 
     The omitted-variable bound with its limits, and its robustness value, elements and contour,
-    run on the fit's frozen fold rules (X11 parts (n) and (n2)). The benchmark, the E-value and the missingness
-    analyses read unavailable, and each call refuses with the same sentence. Simulated
+    run on the fit's frozen fold rules (X11 parts (n) and (n2)). The E-value and the missingness
+    analyses read unavailable, and each call refuses with the same sentence. The benchmark
+    reads unavailable too, because this fit's rules read every covariate (refusal 2, X11 (n2)). Simulated
     confounding and the other refutations run, because their replay holds the realized fold
     rules (X82 part F4).  The summarize rows and ``truncation_curve`` run; the capability sweep
     (``tests/unit/test_capability_row_sweep.py``, kind ``learned_rule``) pins that.
@@ -831,7 +841,6 @@ class TestTheAssessmentRows:
     @pytest.mark.parametrize(
         ("operation", "item"),
         [
-            ("benchmark", "X11 (n2)"),
             ("evalue", "F27"),
             ("missingness", "F27"),
             ("tipping_gamma", "F27"),
@@ -843,6 +852,14 @@ class TestTheAssessmentRows:
         row = result.sensitivity.capability(operation)
         assert not row.available
         assert f"{item} in docs/roadmap.md" in (row.reason or "")
+
+    def test_the_benchmark_row_reads_the_rule_input_refusal(self, result: Any) -> None:
+        """Refusal 2 is a declaration error with no roadmap row: the rules read ``W1``."""
+        row = result.sensitivity.capability("benchmark")
+        assert not row.available
+        assert row.reason is not None
+        assert learned_rule_benchmark_refusal(("W1",)).condition in row.reason
+        assert "docs/roadmap.md" not in row.reason
 
     @pytest.mark.parametrize(
         "operation", ["omitted_confounding", "robustness_value", "elements", "contour"]
@@ -863,26 +880,27 @@ class TestTheAssessmentRows:
 
     def test_each_call_refuses_with_its_row_sentence(self, result: Any) -> None:
         assert fit_wide_bound_refusal(result) is None
-        assert benchmark_refusal(result, ["W2"]) is LEARNED_RULE_BENCHMARK_REFUSAL
+        expected = learned_rule_benchmark_refusal(("W2",))
+        assert benchmark_refusal(result, ["W2"]) == expected
         with pytest.raises(CapabilityError) as caught:
             benchmark(result, ["W2"], estimand=support.NAME)
-        assert LEARNED_RULE_BENCHMARK_REFUSAL.condition in str(caught.value)
+        assert expected.condition in str(caught.value)
         reason = fit_wide_tilt_refusal(result)
         assert reason is not None and LEARNED_RULE_TILT_REFUSAL in reason.message()
         with pytest.raises(CapabilityError) as caught:
             evalue(result, support.NAME)
         assert LEARNED_RULE_EVALUE_REFUSAL in str(caught.value)
 
-    def test_the_in_sample_benchmark_names_its_one_rule(self) -> None:
-        """An in-sample fit has one rule, so the stated reason is the missing build."""
+    def test_the_in_sample_benchmark_refuses_a_covariate_its_rule_reads(self) -> None:
+        """An in-sample fit has one rule, which reads every covariate: refusal 2 again."""
         result = support.fit(cross_fit=False, cv_evaluation=False)
-        assert benchmark_refusal(result, ["W2"]) is LEARNED_RULE_IN_SAMPLE_BENCHMARK_REFUSAL
+        expected = learned_rule_benchmark_refusal(("W2",))
+        assert benchmark_refusal(result, ["W2"]) == expected
         with pytest.raises(CapabilityError) as caught:
             benchmark(result, ["W2"], estimand=support.NAME)
         message = str(caught.value)
-        assert LEARNED_RULE_IN_SAMPLE_BENCHMARK_REFUSAL.condition in message
+        assert expected.condition in message
         assert "training fold" not in message
-        assert "X11 (n2)" in message
         row = result.sensitivity.capability("benchmark")
         assert not row.available
         assert "training fold" not in (row.reason or "")

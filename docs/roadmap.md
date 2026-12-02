@@ -71,7 +71,7 @@ tier is the one the legend lists.
 | scale | the scaling and efficiency work of [X106](#x106-scaling-and-efficiency-of-the-shipped-tmle-paths). The owner put it ahead of every fix and feature not already in progress on 2026-11-14 |
 | fix | evidence for an option or an interval that already ships; see [Fixes](#fixes) |
 | 2 | survival targets, in this order: X91, X6. Most trial endpoints are times to an event |
-| 3 | gaps in shipped functionality, in this order: X54 parts (h), (j) and (k), X11, X81, X75 |
+| 3 | gaps in shipped functionality, in this order: X54 parts (h) and (l), X11 |
 | 4 | Riesz catalog expansion |
 | 5 | further estimands, designs and nuisance learners, in this order: X5, X2, X7, X99, X94 |
 | 6 | compositions of advanced options. An item here starts when a user or a higher item needs it |
@@ -100,7 +100,6 @@ different pages and run in parallel.
 
 | item | tier | readiness | depends on |
 | --- | --- | --- | --- |
-| [X75](#x75-data-tuned-policies-beyond-the-shipped-tuned-caps) Data-tuned policies beyond the shipped tuned caps | 3 | published support for the shipped caps; source audit for the other tuned policies | the shipped data-tuned caps of modified treatment policies |
 | [X99](#x99-history-dependent-treatment-effects-by-targeted-estimation) History-dependent treatment effects by targeted estimation | 5 | source audit: no targeted estimator of these effects has been read here | the shipped `LTMLE` sequential regression; the shipped `StructuralNestedMean` defines the target |
 | [X60](#x60-settings-of-the-stacked-and-natural-course-contracts) Settings of the stacked and natural-course contracts | 6 | no new theory for part (a); natural extension for parts (b) to (d) | the shipped stacked and natural-course contracts; the shipped controlled direct effect for part (d) |
 | [X78](#x78-bounded-node-fits-under-a-working-model) Bounded node fits under a working model | 6 | the bounded form of a pooled fluctuation is not written | the shipped `node_bounds=` and `msm=` of `LTMLE` |
@@ -109,7 +108,7 @@ different pages and run in parallel.
 
 | item | tier | readiness | depends on |
 | --- | --- | --- | --- |
-| [X11](#x11-learned-policy-follow-ups) Learned-policy follow-ups | 3 | natural extension for parts (i2), (j2), (n2) and part (b2) beyond two nodes; published support for part (f2b); source audit for parts (c2), (d2) and the other compositions of part (b2) | the shipped learned-rule value |
+| [X11](#x11-learned-policy-follow-ups) Learned-policy follow-ups | 3 | natural extension for parts (i2) and (j2); published support for part (f2b); source audit for parts (c2), (d2) and the other compositions of part (b2) | the shipped learned-rule value |
 | [X28](#x28-fold-evaluated-cv-tmle-with-baseline-strata) Fold-evaluated CV-TMLE with baseline strata | 6 | [published support; finite-partition extension](technical-reference/natural-extension-verdicts.md); the regime means are implemented and read experimental | the shipped fold-evaluated estimate and the shipped stratified fluctuation |
 | [X64](#x64-intervention-and-policy-declarations) Intervention and policy declarations | 6 | natural extension for parts (a) to (d); no new theory for part (e) | the shipped intervention declarations |
 | [X57](#x57-joint-intervention-axes-and-tilt-compositions) Joint intervention axes and tilt compositions | 6 | [natural extension](technical-reference/hard-stop-review.md) | the shipped single-axis fits and the MNAR tilt |
@@ -135,7 +134,6 @@ different pages and run in parallel.
 | item | tier | readiness | depends on |
 | --- | --- | --- | --- |
 | [X54](#x54-small-sample-evidence-for-clustered-intervals-and-boundary-nodes) Small-sample evidence for clustered intervals and boundary nodes | 3 | [no new theory](technical-reference/hard-stop-review.md) | the shipped clustered intervals and `constant_node_plugin` status |
-| [X81](#x81-adaptiveiptw-follow-ups) AdaptiveIPTW follow-ups | 3 | natural extension for parts (c) and (d); no read source for part (a) | the shipped `AdaptiveIPTW` |
 | [X36](#x36-projected-variance-for-adaptiveiptw-with-a-declared-parametric-mechanism) Projected variance for AdaptiveIPTW with a declared parametric mechanism | 6 | natural extension; the base result is van der Laan (2012), WP302, Section 2.1 | the shipped `AdaptiveIPTW` |
 | [X55](#x55-bootstrap-extensions) Bootstrap extensions | 6 | [published support](technical-reference/hard-stop-review.md); the book chapter of part (c) is not read | the shipped full-refit bootstrap; a HAL learner for part (b) |
 
@@ -152,16 +150,17 @@ different pages and run in parallel.
 
 | item | tier | readiness | depends on |
 | --- | --- | --- | --- |
-| [X5](#x5-natural-and-interventional-mediation-effects) Natural and interventional mediation effects | 5 | published support; pending source read | target-specific identification and evidence |
-| [X2](#x2-replicate-weight-designs) Replicate-weight designs | 5 | source audit | weighted-law variance construction |
-| [X7](#x7-two-phase-and-outcome-dependent-sampling) Two-phase and outcome-dependent sampling | 5 | published support; pending source read | observed-data likelihood and influence correction |
+| [X5](#x5-natural-and-interventional-mediation-effects) Natural and interventional mediation effects | 5 | the static and natural effects ship; published support for the incremental effects | the shipped `MediationTMLE` |
+| [X2](#x2-replicate-weight-designs) Replicate-weight designs | 5 | [natural extension](technical-reference/natural-extension-verdicts.md); point-treatment part delivered and its study registered (rows `T59`); open: longitudinal designs | the shipped observation weights and cluster variance |
+| [X7](#x7-two-phase-and-outcome-dependent-sampling) Two-phase and outcome-dependent sampling | 5 | published support for the shipped designs; each remaining part needs its own identity test or adapter | the shipped two-phase and case-control designs |
 | [X63](#x63-missing-data-intermediates-and-designs) Missing data, intermediates and designs | 6 | natural extension for parts (a), (b) and (e); no new theory for parts (c) and (d) | the shipped controlled direct effect and known treatment mechanism |
 
 ### Nuisance learners
 
 | item | tier | readiness | depends on |
 | --- | --- | --- | --- |
-| [X94](#x94-pytorch-nuisance-learners) PyTorch nuisance learners | 5 | published support for targeting from a network's initial fit; no theorem that a network meets the rate conditions, so each interval claim needs cross-fitting and a registered study | the shipped [learner library](technical-reference/nuisance-learners.md), `LTMLE` per-node targeting, and `survival_model="hazard"` |
+| [X94](#x94-pytorch-training-core-and-deep-ltmle) PyTorch training core and Deep LTMLE | 5 | published support for targeting from a network's initial fit; no theorem that a network meets the rate conditions, so an interval rests on cross-fitting and the stated rate assumption. The package ships no network nuisance learner: part (a), the training core, is accepted on unit tests, part (b) is dropped, and only part (c) registers a study, for the joint-learner row | the shipped [learner library](technical-reference/nuisance-learners.md) and `LTMLE` per-node targeting |
+| [X130](#x130-learner-assessment-tools) Learner-assessment tools | 5 | Part A ships: a published source for subsampling; the drift bound is this item's derivation. The learned plasmode was withdrawn from Part A after a pilot and needs a redesign (A3). Parts B to D extend the tools to further families | the shipped `refute` tests and `nuisance_diagnostics` |
 
 ### Riesz representers
 
@@ -218,7 +217,7 @@ It moved each part that an established method or a natural extension carries to 
 | Learned-policy value outside the published conditions | an interval at an exceptional law; the full-refit bootstrap; a continuous treatment; a fold-evaluated `DRTMLE` learned rule; `CTMLE` with `learned_rule=`; a learned rule with missing outcomes or a missing treatment; an E-value for a learned-rule contrast | adaptive-optimum inference; asymptotic; regularity | `LearnedRuleValue` fits the fold-evaluated CV-TMLE of [learned rules](technical-reference/point-treatment-tmle.md#learned-rules) under the limiting-rule condition. Its boundary study measures under-coverage at an exceptional law. [X11](#x11-learned-policy-follow-ups) holds the compositions that moved | [F27](#f27-learned-policy-value-outside-the-published-conditions) |
 | Inference at a boundary node estimate | an interval in the rare-event local regime, where the node hazard shrinks with $n$; an interval for a fit outside the reach of the node-variance supplement | asymptotic | an `LTMLE` fit inside the reach adds the node-variance supplement. Any other fit keeps the point estimate under the `constant_node_plugin` status. [X54](#x54-small-sample-evidence-for-clustered-intervals-and-boundary-nodes) holds the measurement at a fixed law | [F31](#f31-inference-at-a-boundary-node-estimate) |
 | Inference after quantile ratio trimming | an interval for a longitudinal TMLE whose per-node density ratios are trimmed at a fixed quantile, or a trim level that tends to 1 at stated rates, with its coverage | `LTMLE(ratio_trim=q)` reports the point estimate. A fit whose trim moves a positive ratio takes the `trimmed_ratio_plugin` status and reports the plug-in diagnostic only. `ratio_trim=None` keeps the untrimmed fit and its interval | [F30](#f30-inference-after-quantile-ratio-trimming) |
-| Finite-sample limits of clustered intervals | an interval below 4 clusters | arbitrary dependence | `few_cluster_plugin` from 3 positive-mass clusters up to one below the fit's floor, which shows a labelled $t_{J-2}$ interval. A measured family's floor holds for its measured contrast, and every other estimate keeps 10 (point treatment) or 20 (longitudinal) under `few_cluster_estimand_plugin`. `no_cluster_variance_plugin` below 3. [X54](#x54-small-sample-evidence-for-clustered-intervals-and-boundary-nodes) holds the stacked redeclaration and the arm-mean cells | [F28](#f28-finite-sample-limits-of-clustered-intervals) |
+| Finite-sample limits of clustered intervals | an interval below 4 clusters | arbitrary dependence | `few_cluster_plugin` from 3 positive-mass clusters up to one below the fit's floor, which shows a labelled $t_{J-2}$ interval. A measured family's floor holds for its measured contrast and its arm-mean floor for its two arm means, and every other estimate keeps 10 (point treatment) or 20 (longitudinal) under `few_cluster_estimand_plugin`. `no_cluster_variance_plugin` below 3. [X54](#x54-small-sample-evidence-for-clustered-intervals-and-boundary-nodes) holds the cells for the other estimates | [F28](#f28-finite-sample-limits-of-clustered-intervals) |
 | The `ctmleGlmnet` type-2 path | a type-2 candidate sequence and its fluctuation | algorithm definition. No published source defines the type-2 sequence, and the R code disagrees with itself | `strategy="lasso"` runs the C-TMLE1 construction only, and no keyword selects a type-2 path | [F29](#f29-the-ctmleglmnet-type-2-path) |
 | Fold policies that read the treatment or the outcome | outer folds stratified on the treatment or the outcome | asymptotic | unstratified folds, `stratify_by="none"`, which is the default. A split that reads $A$ or $Y$ refuses before any learner | [F32](#f32-fold-policies-that-read-the-treatment-or-the-outcome) |
 | Other intervention and design compositions | the composite missing-treatment indicator with a controlled direct effect; an `IPSI` plan with a modified-policy or risk-ratio-tilt node; an MSM weight from a learned mechanism; automatic cumulative-bound selection for `LTMLE` | identification; regularity; adaptive-optimum inference | named pre-fit refusals. [X63](#x63-missing-data-intermediates-and-designs) and [X64](#x64-intervention-and-policy-declarations) hold the declarations that a natural extension carries | [F33](#f33-other-intervention-and-design-compositions) |
@@ -227,6 +226,7 @@ It moved each part that an established method or a natural extension carries to 
 | Adaptive TMLE for a trial with external data | an interval for the trial effect itself rather than its working-model projection; a treatment with more than two levels; a ratio scale; use of the trial's known randomization probability | adaptive-optimum inference for the interval; regularity for the next two; efficiency for the known probability | `AdaptiveTMLEMethod` reports the projection interval under the `working_model_projection` status, for a binary treatment on the difference scale. Every other treatment and scale refuses before any learner | [F40](#f40-adaptive-tmle-the-oracle-approximation-condition-and-the-underived-scope) |
 | Intervals for a constant arm cell or an estimate on its bound | an interval for a mean of a yes/no outcome whose treatment arm holds one observed outcome value in its stratum, or whose estimate lies on its bound, and for every contrast that reads it | asymptotic | the point estimate stands under the `constant_arm_cell_plugin` or `out_of_range_plugin` status, with no interval, p-value or band ([small-sample scale](technical-reference/inference.md#small-sample-scale)) | [F41](#f41-intervals-for-a-constant-arm-cell-or-an-estimate-on-its-bound) |
 | EP learner theory | an interval for the EP curve, pointwise or over a range; the EP curve with a sieve size chosen by cross-validation; a declared final learner on the curve, on either scale; the value of the optimal rule from an EP rule with a declared final learner | asymptotic; adaptive-optimum inference for the CV size and the optimal value | the EP curve reports points with no interval. A declared fixed-size sieve reads supported where `ep-cate` and `ep-crr` measured it. A CV-chosen size and a declared final learner read experimental. `T51` and `T51.optimal` label the EP rule's learned value supported with a declared sieve or learner. The optimal value with a declared final learner keeps its interval, labelled experimental | [F42](#f42-ep-learner-theory) |
+| Mediation with a non-binary intermediate confounder | an interventional direct or indirect effect whose mediator-outcome confounder `Z` takes more than two values | algorithm definition | `MediatedTreatment` refuses a confounder with more than two values before any learner | [F43](#f43-mediation-with-a-non-binary-intermediate-confounder) |
 
 ## Eligibility
 
@@ -490,8 +490,9 @@ holds that leg of the always risk and the contrast. It is a standing record of a
 gates no release. The study also declared a conditional owner for its `risk[never]` coverage leg,
 as F31's rare-event limit; that leg passed, so the owner was not needed and holds no row here.
 
-The `X54-cluster-floor` owner holds the red cells of the two few-cluster floor studies,
-`few-cluster-floor-tmle` and `few-cluster-floor-cross-fitted-ltmle`, declared before their runs.
+The `X54-cluster-floor` owner holds the red cells of the three few-cluster floor studies,
+`few-cluster-floor-tmle`, `few-cluster-floor-cross-fitted-ltmle` and `few-cluster-floor-stacked`,
+declared before their runs.
 Below a family's floor a red positive cell reads as availability (withheld and lost draws) or as
 a finite-sample miss. A red IID control reads as control power: it cannot show the cluster
 effect at that count, its positive reports wide standard errors, or too few intervals are shown
@@ -503,16 +504,31 @@ at the anchor.
 
 The below-floor readings also hold a primary's truth rows below their estimand's
 floor: the family floor for the measured contrast, and 10 or 20 for every other estimate. In the
-registered runs the owner holds 73 property cells of `few-cluster-floor-tmle` and its primary's
-`ey_regimen[never]` row at 10 clusters, below the arm-mean floor of 20. It is a standing record of
-a reading, and it gates no release.
+registered runs the owner holds 74 property cells of `few-cluster-floor-tmle` and its primary's
+`ey_regimen[never]` row at 10 clusters, below the arm-mean floor of 20, and the 12 red cells of
+`few-cluster-floor-stacked`, all at 4 and 5 clusters, below the redeclared stacked floor of 6. It
+is a standing record of a reading, and it gates no release.
 
-The `X54-stacked-d5-redeclaration` owner holds the one red of `few-cluster-floor-tmle` that no
-declared reading holds: the IID control of the five-covariate estimated stacked fit at 10
-clusters. Its positive passes but reads SE ratio 1.158 [1.062, 1.390], a conservative interval,
-so the control cannot be licensed there. Its reading is `redeclaration`, not a finite-sample or
-chance reading. The stacked floor stays 10, and X54 part (j) holds the redeclaration. The owner
-closes when that redeclaration owns the cell, and it gates no release.
+One of those cells is the red that no declared reading holds: the IID control of the
+five-covariate estimated stacked fit at 10 clusters. Its positive passes but reads SE ratio 1.158
+[1.062, 1.390], so the control cannot be licensed there. The study fitted that estimated mechanism
+with the exact-propensity bounds `(1e-9, 1 - 1e-9)`, and a near-separated training fold then puts
+weights near 1e9 in the influence curve, a study defect. Its reading is
+`superseded (study defect)`: `few-cluster-floor-stacked` re-measured the stacked family at the
+package's default bounds (X54 part (j)). There the same control passes, with a paired ratio
+ending at 0.654, and the stacked floor is 6.
+
+The `X54-estimand-floor` owner holds the red cells of the two arm-mean floor studies,
+`few-cluster-arm-means` and `few-cluster-arm-means-cross-fitted-ltmle`, declared before their runs
+(X54 part (k)). Below a family's arm-mean floor a red positive reads as availability or as a
+finite-sample miss, and a red IID control as control power, as under `X54-cluster-floor`. On the
+two ATE laws the untreated arm carries almost no cluster dependence, so an IID control there whose
+only failing condition is the paired ratio reads `control unpowered by law` at any count. A red
+transfer check, the ATE at the default truncation, reads below floor when it lies below its
+family's shipped contrast floor; at or above it, it is a defect suspect. In the registered runs
+the owner holds 191 cells of `few-cluster-arm-means` (94 below a floor, 97 unpowered controls) and
+7 of `few-cluster-arm-means-cross-fitted-ltmle`. It is a standing record of a reading, and it gates
+no release.
 
 The `X54-training-floor` owner holds the positive cells of `few-cluster-fold-variance` that fall
 below their configuration's training floor, declared before the run. It covers only their
@@ -597,8 +613,8 @@ measured the replacements, which closed the former owners `F3-difference-near-bo
 | `X8-drtmle-small-stratum` | the two primary truth rows of `ey[1][V=2]` and the `interval_calibration/v2_ate__correctly_specified` cell of `canonical-stratified-drtmle`, and the `ey[1][V=2]` truth row of `stratified-drtmle-foldwise` | reading `finite-sample, shared with the comparator`. Stratum 2 holds about 400 of the 2,000 rows. Coverage of `ey[1][V=2]` is 0.900 in the package and 0.8925 in R `drtmle` on the same draws, with estimates 4e-5 apart on average. The calibration cell's SE-ratio interval ends at 0.9294 against a floor of 0.93, and on the primary draws the same ATE reads 0.985 in the package and 0.973 in R ([`tests/unit/test_band_shortfall_reading.py`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/unit/test_band_shortfall_reading.py)). The fourth cell is the foldwise default's row in the gated, comparator-free [`stratified-drtmle-foldwise` study](technical-reference/method-evidence/stratified-dr-tmle-foldwise.md): coverage 0.907 and SE ratio 0.882 (99% interval 0.858 to 0.908), so the reported SE is about 12% short and the row fails the finite-sample rule. Under the reading declared before that run it is a defect suspect, held here pending Fix-3's small-stratum correction, and support row `D13` marks its intervals experimental. The owner closes when a re-declared cell, with its law or size declared before its run, passes. Until then the three `canonical-stratified-drtmle` cells stay published red under `reporting`, and the fourth stays red in its gated record. The fourth row's run predates the logit interval of a bounded mean: on the same committed estimates and standard errors that interval covers 0.919, with a 99% interval from 0.9075, above the floor (`tests/canonical/stratified_drtmle_foldwise/interval-audit.parquet`). Its SE ratio is unchanged, so the owner stays |
 | `X16-plugin-variance` | the `binary_lasso` truth row of `canonical-ctmle-sequences` | reading `plug-in variance under near-positivity, shared with TMLE`. Coverage is 0.92375, with a 99% interval of 0.896 to 0.946 against a floor of 0.90, and the SE ratio is 0.905. The declaration expected the red: the plan's probe read 0.899 and 0.881. The final step reports the penalty 0 on 771 of 800 fits, so the reported mechanism is the unpenalized logistic fit. Plain TMLE with the same learners and bounds on the same 800 samples covers 0.9225 with an SE ratio of 0.913. Both cover below 0.85 in the lowest quartile of the reported standard error. On average 10.6% of the true propensity lies outside the bounds of 0.025 and 0.975 ([`tests/diagnostics/x16_lasso_coverage/`](https://github.com/esbraun/cleverly-tmle/tree/main/tests/diagnostics/x16_lasso_coverage), [`tests/unit/test_x16_lasso_coverage_reading.py`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/unit/test_x16_lasso_coverage_reading.py)). The selection is not the cause, and the row does not test $\Delta(P_1)$ of F18. The package refuses `ci`, `pvalue` and `std_error` on a lasso fit, which stays correct. The owner closes when a re-declared cell, with its law or size declared before its run, or a small-sample interval correction with its own registered study passes. Until then the row stays published red under `reporting` |
 | `mtp-longitudinal-limits` | the `interval_calibration/categorical_mtp__correctly_specified` cell of `longitudinal-mtp` | reading `finite-sample, sparse cells`: the efficiency ratios read 1.120 and 1.098 against a band of 0.9 to 1.1, and coverage 0.9430 and the SE ratio pass. The cell fits saturated cell probabilities for the six-level mechanism. A diagnostic refitted it on fresh draws. The in-sample fit reads a reported efficiency ratio of 1.103 at n = 2,000 and 1.023 at n = 8,000, and the five-fold fit 1.389 and 1.048, on 300 fresh draws per size. The reported ratio's excess falls about four times as n grows four times, the order of the cost of estimating sparse cell probabilities, and reads 1.003 at n = 128,000. A wrong bound or an inefficient curve would keep its excess. Both outcome regressions are misspecified, and the saturated mechanism makes the fit the NPMLE whatever the outcome learner, so the estimate is unaffected ([`tests/diagnostics/longitudinal_mtp_categorical_efficiency/`](https://github.com/esbraun/cleverly-tmle/tree/main/tests/diagnostics/longitudinal_mtp_categorical_efficiency), [`tests/unit/test_longitudinal_mtp_reading.py`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/unit/test_longitudinal_mtp_reading.py)). The cell read the same in runs 2 and 3. The owner closes when a re-declared cell, with its size declared before its run, passes. Until then the cell stays published red under `reporting` |
-| `X54-cluster-floor` | the red cells of `few-cluster-floor-tmle` and `few-cluster-floor-cross-fitted-ltmle` (`few_cluster_reference`, `few_cluster_candidate` and `few_cluster_candidate_pooled`), declared `reporting` before the runs; `declared_route` and `candidate_owners` in `tests/studies/few_cluster_floor.py` assign them (`RED_OWNER`) | reading `below floor (availability)` for a red positive cell below its family's floor whose withheld-and-lost share exceeds 3%, whose shown-only 99% coverage interval holds 0.95 and whose SE-ratio interval holds 1. Shown-only means the draws whose interval is shown (`withheld == 0`): the interval is calibrated when shown, and withholding at a constant arm or node, or lost fits, pull all-draw coverage below the floor. The registered run measured the five-covariate estimated stacked configuration losing 13.4% of its draws at 4 clusters to a singular treatment GLM (the pilot read 11.8%). Reading `below floor (finite-sample)` for any other red positive cell below the floor. Reading `control power` for a red IID control below the floor: the paired IID-to-cluster SE ratio cannot be shown below 0.80 at that count (clause 1), or the control turns red with its positive because the positive's shown-only SE-ratio upper end exceeds 1.20 (clause 2), or the cell has fewer than two shown draws, an availability cause. Reading `candidate not non-inferior` for a red `few_cluster_candidate` or pooled row: the part (c) decision reads it and the candidate is refused there or limited to the counts where it passes. Reading `finite-sample (plug-in sizing)` for a red at or above an anchor (10 for point families, 20 for LTMLE) only when a diagnosis recorded in `NO_DEFECT_DIAGNOSES` finds no defect and the cell agrees with the committed anchor cell of `clustered-few-cluster-tmle` or `few-cluster-cross-fitted-ltmle` at the same family, law and count (the two-sample 99% interval of the difference holds 0; `agrees_with_committed`). Otherwise the red is a defect suspect, which no owner holds; one that disagrees with the committed cell, with no code defect found, withdraws the support of the shipped floor for that family. A red at or above the anchor with no committed counterpart (J15 and J39 of the point families, J39 of the LTMLE families, every five-covariate stacked cell) is never read as chance: its family's route is `redeclaration`, its floor stays at the anchor, and it goes to a redeclaration. `tmle_fold_evaluated` is declared to keep its floor of 10: its J10 control cannot show the paired ratio below 0.80. The below-floor readings also hold a primary's truth rows below their estimand's floor (`primary_owners`): the family floor for the measured contrast, and 10 or 20 for every other estimate. A red primary row at or above that floor is a defect suspect. In the registered runs `CLUSTER_INTERVAL_FLOORS` ships 6, 10, 8, 8, 6 and 4 for the measured contrast, and the owner holds 73 property cells and the primary row `ey_regimen[never]` of `few-cluster-floor-tmle` at 10 clusters. The cells stay red as a standing record and gate no release |
-| `X54-stacked-d5-redeclaration` | the `few_cluster_reference/tmle_stacked_d5_estimated__unequal_informative__j10__iid_t_control` cell of `few-cluster-floor-tmle`, the one red no declared reading holds (`REDECLARED_REDS` in `tests/studies/few_cluster_floor.py`) | reading `redeclaration`. The positive passes (coverage 0.956) with SE ratio 1.158 [1.062, 1.390], so the cluster SE is conservative at 10 clusters and the control's clause 2 cannot license it. Any other unowned red still fails the post-run test. The stacked floor stays 10, and X54 part (j) redeclares the family. The owner closes when that redeclaration owns the cell |
+| `X54-cluster-floor` | the red cells of `few-cluster-floor-tmle`, `few-cluster-floor-cross-fitted-ltmle` and `few-cluster-floor-stacked` (`few_cluster_reference`, `few_cluster_candidate` and `few_cluster_candidate_pooled`), declared `reporting` before the runs; `declared_route` and `candidate_owners` in `tests/studies/few_cluster_floor.py` assign them (`RED_OWNER`) | reading `below floor (availability)` for a red positive cell below its family's floor whose withheld-and-lost share exceeds 3%, whose shown-only 99% coverage interval holds 0.95 and whose SE-ratio interval holds 1. Shown-only means the draws whose interval is shown (`withheld == 0`): the interval is calibrated when shown, and withholding at a constant arm or node, or lost fits, pull all-draw coverage below the floor. The registered run measured the five-covariate estimated stacked configuration losing 13.4% of its draws at 4 clusters to a singular treatment GLM (the pilot read 11.8%). Reading `below floor (finite-sample)` for any other red positive cell below the floor. Reading `control power` for a red IID control below the floor: the paired IID-to-cluster SE ratio cannot be shown below 0.80 at that count (clause 1), or the control turns red with its positive because the positive's shown-only SE-ratio upper end exceeds 1.20 (clause 2), or the cell has fewer than two shown draws, an availability cause. Reading `candidate not non-inferior` for a red `few_cluster_candidate` or pooled row: the part (c) decision reads it and the candidate is refused there or limited to the counts where it passes. Reading `finite-sample (plug-in sizing)` for a red at or above an anchor (10 for point families, 20 for LTMLE) only when a diagnosis recorded in `NO_DEFECT_DIAGNOSES` finds no defect and the cell agrees with the committed anchor cell of `clustered-few-cluster-tmle` or `few-cluster-cross-fitted-ltmle` at the same family, law and count (the two-sample 99% interval of the difference holds 0; `agrees_with_committed`). Otherwise the red is a defect suspect, which no owner holds; one that disagrees with the committed cell, with no code defect found, withdraws the support of the shipped floor for that family. A red at or above the anchor with no committed counterpart (J15 and J39 of the point families, J39 of the LTMLE families, every five-covariate stacked cell) is never read as chance: its family's route is `redeclaration`, its floor stays at the anchor, and it goes to a redeclaration. `tmle_fold_evaluated` is declared to keep its floor of 10: its J10 control cannot show the paired ratio below 0.80. The below-floor readings also hold a primary's truth rows below their estimand's floor (`primary_owners`): the family floor for the measured contrast, and 10 or 20 for every other estimate. A red primary row at or above that floor is a defect suspect. Reading `superseded (study defect)` for the one red no declared reading holds, the `few_cluster_reference/tmle_stacked_d5_estimated__unequal_informative__j10__iid_t_control` cell of `few-cluster-floor-tmle` (`SUPERSEDED_REDS`): its positive passes (coverage 0.956) with SE ratio 1.158 [1.062, 1.390], so the control's clause 2 cannot license it, and the cell fitted an estimated mechanism with the exact-propensity bounds, a study defect that `few-cluster-floor-stacked` (X54 part (j)) re-measured at the default bounds, where the control passes. Any other unowned red still fails the post-run test. In the registered runs `CLUSTER_INTERVAL_FLOORS` ships 6, 6, 8, 8, 6 and 4 for the measured contrast, and the owner holds 74 property cells and the primary row `ey_regimen[never]` of `few-cluster-floor-tmle` at 10 clusters, and the 12 red cells of `few-cluster-floor-stacked` at 4 and 5 clusters. The cells stay red as a standing record and gate no release |
+| `X54-estimand-floor` | the red cells of `few-cluster-arm-means` and `few-cluster-arm-means-cross-fitted-ltmle` (`few_cluster_reference`), declared `reporting` before the runs; `route` and `transfer_owners` in their property modules assign them from the committed summary with each cell's failure accounting (`few_cluster_floor.arm_mean_floor`) | reading `below floor (availability)` or `below floor (finite-sample)` for a red arm-mean positive below its family's arm-mean floor, by the rule of `X54-cluster-floor`, and `control power` for a red IID control below it. Reading `control unpowered by law` for a red IID control on an ATE law (`equal10`, `unequal_informative`) whose only failing condition is the paired ratio (clause 1), at any count: there the untreated arm carries almost no cluster latent, so the control has nothing to detect. A red transfer check (the ATE of an estimated configuration at `g_bounds="auto"`) below its family's shipped contrast floor reads `below floor`; at or above it, it is a defect suspect that returns the floor to 10. A cell whose lost fits exceed its failure bound reads red in every role and takes the below-floor reading. In the registered runs the arm-mean entries of `POINT_ESTIMAND_FLOORS` and `LONGITUDINAL_ESTIMAND_FLOORS` ship 8 (fold-evaluated `TMLE`), 15 (declared-mechanism `DRTMLE`), 12 (in-sample `LTMLE`) and 9 (cross-fitted `LTMLE`), in-sample and stacked `TMLE` keep 10, and the owner holds 191 cells of `few-cluster-arm-means`, six of them stacked transfer checks at 4 and 5 clusters, and 7 of `few-cluster-arm-means-cross-fitted-ltmle`, all on `unequal40` below 9. The cells stay red as a standing record and gate no release |
 | `mtp-point-calibration` | the `interval_calibration/halve__correctly_specified` cell of `policy-point-mtp` | reading `Monte Carlo excursion`. The SE ratio is 1.0435, with a 99% interval of 1.0017 to 1.0886 against an upper bound of 1.07. It was 1.0430 at 160 bins and 1.0429 under the earlier density reading, so neither the bin count nor the reading moves it. Coverage is 0.9610, and the reported standard error matches the efficiency bound (ratio 1.0018). The influence curve with the binned ratio predicts a ratio of 0.9998. A diagnostic refitted the same configuration on 2,000 fresh draws and read 0.999, with a bootstrap 99% interval of 0.959 to 1.043. Fewer than 1% of its bootstrap ratios reach 1.0429, the ratio of the earlier run ([`tests/diagnostics/mtp_point_halve_excursion/`](https://github.com/esbraun/cleverly-tmle/tree/main/tests/diagnostics/mtp_point_halve_excursion)). The diagnostic cannot change the verdict. The owner closes when a re-declared calibration cell for this policy passes, with a budget of no more than 2,000 replications fixed before its run. Until then the cell stays published red under `reporting` |
 | `X19-competing-calibration` | the `interval_calibration/competing_contrast_x2_h3__correctly_specified` cell of `longitudinal-incremental-dropout` | reading `finite-sample, conservative`. At n = 96,000 and 3,000 replications the SE ratio is 1.047, with an interval of 1.012 to 1.083 against an upper bound of 1.07. Coverage is 0.959. The reported standard error matches the exact efficient influence-function standard deviation (ratio 1.0006), and the empirical spread sits 4.4% below it. The design probes on other draws read 0.948 at n = 32,000 and 0.980 at n = 64,000 (`tests/diagnostics/x19_sizing/reading.csv`). The owner closes when a re-declared competing-risk calibration cell passes its band at a budget fixed before its run. Until then the cell stays published red under `reporting` |
 | `X13-finite-sample` | the `interval_calibration/weighted_t5__correctly_specified` cell of `point-treatment-survival` and the `interval_calibration/three_arm_t3__correctly_specified` cell of `point-treatment-survival-crossfit` | reading `finite-sample`. The weighted cell's SE ratio is 1.027, with a 99% interval of 0.981 to 1.076 against an upper bound of 1.07. Its reported standard error equals the weighted efficiency bound (ratio 1.0007), and the interval of its empirical efficiency ratio, 0.930 to 1.020, contains one. A diagnostic on 1,000 fresh draws ([`tests/diagnostics/x13_weighted_calibration/`](https://github.com/esbraun/cleverly-tmle/tree/main/tests/diagnostics/x13_weighted_calibration)) reads an SE ratio of 1.022 and a coverage of 0.957. The cross-fitted three-arm cell's empirical efficiency interval is 1.010 to 1.108 against 1.10, with an SE ratio of 1.008. A diagnostic on fresh draws ([`tests/diagnostics/x13_crossfit_three_arm/`](https://github.com/esbraun/cleverly-tmle/tree/main/tests/diagnostics/x13_crossfit_three_arm)) put its reported standard error over the bound at 1.0003 in sample, 1.082 at five folds and 1.055 at ten folds at n = 2,000, and 1.0085 at five folds at n = 8,000, so the excess is the finite-sample cost of cross-fitting saturated cell means. The owner closes when a cell is re-declared with its size and replication count chosen before its run by a stated sizing rule, such as a pass probability of at least 0.90 under exact calibration, and that cell passes. A larger run that happens to pass does not close it. Until then each cell stays published red under `reporting` |
@@ -708,9 +724,14 @@ removed, and a registered repeated-sampling study declared before its run.
 
 ### X2. Replicate-weight designs
 
-Rust and Rao (1996) govern replication variance for complex surveys. Add BRR, jackknife, or
-another replicate design only after a source audit matches its construction to this package's
-weighted-law estimands and inference conventions.
+Delivered for point treatments: `replicates=` (`ReplicateDesign`) declares BRR, Fay, JK1, JKn,
+bootstrap or `"other"` replicate columns, and `Inference(replicate_variance=)` reads them
+linearized or by refit ([replicate weights](technical-reference/replicate-weights.md)). The
+registered [replicate-weight study](technical-reference/method-evidence/replicate-weight-tmle.md)
+supports the point `TMLE` arm means and ATE in the configurations of rows `T59`
+([validation](technical-reference/replicate-weights.md#validation)), and kept the df floor at 15.
+Open: replicate weights on the longitudinal designs, which refuse with `implementation_gap` (X2),
+a registered study for each, and the R `survey` comparison of the variance arithmetic.
 
 ### X36. Projected variance for AdaptiveIPTW with a declared parametric mechanism
 
@@ -745,17 +766,21 @@ status names this item as `reopened_by`.
 
 ### X5. Natural and interventional mediation effects
 
-`cleverly` reports controlled direct effects only. Natural and interventional direct and indirect
-effects are separate estimands, and each carries its own identification assumptions. Díaz, Hejazi,
-Rudolph and van der Laan (2021) derive the interventional effects and their efficient influence
-function under an intermediate confounder. R `medoutcon` implements a cross-fitted one-step
-estimator and a cross-validated TMLE for them, and it pins by commit. Read the identification, the
-influence function, the targeting construction, and the interval conditions first-hand. Add each
-accepted target to the oracle registry and the evidence gates in both directions.
+`MediationTMLE` ships the static interventional effects of Díaz, Hejazi, Rudolph and van der Laan
+(2021), with a binary intermediate confounder, and the natural effects without one, validated by
+the gated [`mediation-static`](technical-reference/method-evidence/mediation-effects.md) study. Its
+comparator, R `medoutcon` at a pinned commit, is declared and its runs are pending; they run
+locally in a later change. The truncation curve of a mediation fit is not built yet, and refutation
+and sensitivity checks are [X82](#x82-refutation-and-sensitivity-checks-for-every-estimator) part L
+and [X66](#x66-simulated-confounding-beyond-x82-part-f) part (n).
 
-Mediation under an incremental tilt is a further target of this row. Hejazi, Rudolph, van der Laan
-and Díaz (2023), arXiv:2009.06203v4, Lemma 3 and Theorems 3 and 4, give its identification and
-efficient estimators.
+Mediation under an incremental tilt is a further target of this row: the incremental (IPSI)
+direct and indirect effects of a binary treatment, with or without the confounder. Hejazi,
+Rudolph, van der Laan and Díaz (2023), *Biostatistics* 24(3), Theorem 2.1, Theorem 3.1 with
+Lemma 3.4, and Theorems 4.1 and 4.2, give their identification and efficient estimators, and
+part (ax) of the [natural-extension verdicts](technical-reference/natural-extension-verdicts.md)
+records the audit.
+The [contract page](technical-reference/mediation.md) states the shipped static effects.
 
 ### X6. Continuous-time survival and competing risks
 
@@ -770,16 +795,19 @@ gates the same fit with one restricted horizon, and
 gates it with one cause and with three.
 [Continuous-time longitudinal TMLE](technical-reference/method-evidence/continuous-time-longitudinal.md)
 gates the default cross-fitted fit of `ContinuousLongitudinalTMLE`, whose treatment and
-covariates change at visits. This item holds what remains.
+covariates change at visits. A [comparator
+phase](technical-reference/method-evidence/continuous-time-survival.md#the-concrete-comparator-phase)
+pairs the archived R `concrete` 1.0.5 with `ContinuousSurvivalTMLE` on the registered law: the plug-ins agree within
+1e-5 in `concrete`'s form, and with the event hazards wrong only `cleverly`'s all-unit tilt removes
+the bias. This item holds what remains.
 
 | part | what to add | base |
 | --- | --- | --- |
 | (a2) a corrected interval for the first quartile | the default switched variance (the influence-curve variance raised to the predictable variation where the curve is sparse) shipped with the study `continuous-survival-variance`, which passed its ship rule and set the support floors (`variance_rel_sd` 0.246, share 0.40, 500 units). The first quartile stays experimental under the share floor of 0.40, and the default interval there under-covers by a one-sided miss. On exploratory fits the predictable variation carried per-draw information at matched width, but its level was biased low by the fitted hazards, and the switched variance gained mostly through a width that adapts to each row. A shift by the influence curve's skewness, a derivation with no source cited, did not help in those runs. A cell at 4,000 units runs once a candidate exists, and the full-refit bootstrap of part (d) gives the next reading at the first quartile. It also owns the one cell the study reports rather than gates, heavy weights: the weight-driven shortfall, where the pilot's switched interval covered control cause 1 at time 1.12 at 0.894 with an SE ratio of 0.88, and the influence-curve interval at 0.874; no label detects heavy weights, such estimates read experimental only where their `variance_rel_sd` lies above the study's floor, and (a2) owns measuring that configuration. The 500-unit cell is gated in the study, not owned here: the first pilot's `DataError` refusals came from a loss of digits in the clever covariate, now computed without cancellation. Every gated row of the cell passed, which lowered `MEASURED_N` to 500 | the study's `candidate-readings.csv` (width-matched readings); [continuous-time survival](technical-reference/continuous-time-survival.md), "Why the early-time interval under-covers" |
 | (b) four or more causes, and other cause counts with a restricted horizon | the study [continuous-time survival with one and three causes](technical-reference/method-evidence/continuous-survival-causes.md) gates the default fit at n = 1,000 on the registered law with one cause and with a third cause added: its 24 rows and 15 property cells pass, so a fit with one or three causes (`MEASURED_CAUSES`) reads supported from 1,000 units (`CAUSES_N`). Open: four or more causes, which no study measures and which always read experimental, and a fit with one or three causes and a restricted horizon, which reads experimental because the restricted-means study measures two causes only. The exact-law tests in `tests/unit/test_continuous_survival_causes.py` check one and three causes | Rytgaard and van der Laan (2024), Section 3.1, covers any number of causes |
 | (c) the band of a fit with restricted means | `curve()`, `contrast()`, `to_dict()`, `ratio()`, `rmtl()`, `rmst()` and `evalue` ship on `ContinuousSurvivalResult`, and `restricted_horizons=` targets each restricted mean. The registered study [continuous-time survival restricted means and risk ratios](technical-reference/method-evidence/continuous-survival-functionals.md) gates the risks, risk ratios and restricted means of a fit with one restricted horizon at the last target time. Its declared band row over every risk and risk difference runs as a second phase after the band thread's PR 2; until then the band reads experimental | the study's declaration in `tests/studies/continuous_survival_functionals_properties.py` |
-| (d) a bootstrap | `n_bootstrap=` and `bootstrap_interval=` on `ContinuousSurvivalTMLE` ship the full-refit bootstrap: every copy of a resampled unit shares its cross-fitting and learner-selection folds (`replicate_plan`), the percentile or BCa interval and, with `simultaneous=True`, the studentized band read the replicates, and more than 1% of failed refits withholds them. Every bootstrap interval reads experimental: in sample until the conditions of the bootstrap delta method (van der Vaart and Wellner 1996, Theorems 3.9.11 and 3.9.13) are read first-hand, cross-fitted for want of a theorem (Cai and van der Laan 2020 warn against it). `continuous-survival-bootstrap` is registered: it gates the in-sample fit on the 12 percentile rows at the median and upper quartile by the primary rule (coverage, SE ratio and bias) at 3,200 fits of 500 refits, and all 12 pass on 3,198 fits with coverage 0.942 to 0.952. Every percentile row also meets the reported calibration rule, which the pilot had expected 1.2 to 3.1 rows to miss, and the shrunk-SE control falls below its band on every row ([its page](technical-reference/method-evidence/continuous-survival-bootstrap.md)). Open: `continuous-survival-bootstrap-cross-fitted`, which reports the cross-fitted fit at 1,000 fits and gates nothing, is running at idle priority on a local machine; it registers when it lands. The resampling refutations of [X105](#x105-negative-controls-generated-outcomes-and-resampling-for-continuous-time-fits) can now use the same fold rule. The [exact event times](examples/exact-event-times.ipynb) tutorial's lesson "A second interval from resampled patients" fits `n_bootstrap=500` in sample and reads its interval beside the Wald interval, citing the study; the interval still reads experimental unless this part changes the label | [continuous-time survival](technical-reference/continuous-time-survival.md#the-full-refit-bootstrap); `tests/canonical/continuous_survival_bootstrap/regenerate.py` |
+| (d) a bootstrap | `n_bootstrap=` and `bootstrap_interval=` on `ContinuousSurvivalTMLE` ship the full-refit bootstrap: every copy of a resampled unit shares its cross-fitting and learner-selection folds (`replicate_plan`), the percentile or BCa interval and, with `simultaneous=True`, the studentized band read the replicates, and more than 1% of failed refits withholds them. Every bootstrap interval reads experimental: in sample until the conditions of the bootstrap delta method (van der Vaart and Wellner 1996, Theorems 3.9.11 and 3.9.13) are read first-hand, cross-fitted for want of a theorem (Cai and van der Laan 2020 warn against it). `continuous-survival-bootstrap` is registered: it gates the in-sample fit on the 12 percentile rows at the median and upper quartile by the primary rule (coverage, SE ratio and bias) at 3,200 fits of 500 refits, and all 12 pass on 3,198 fits with coverage 0.942 to 0.952. Every percentile row also meets the reported calibration rule, which the pilot had expected 1.2 to 3.1 rows to miss, and the shrunk-SE control falls below its band on every row ([its page](technical-reference/method-evidence/continuous-survival-bootstrap.md)). `continuous-survival-bootstrap-cross-fitted` is registered too: it reports the default cross-fitted fit on 18 rows at 1,000 fits and gates nothing; on 998 fits the percentile interval covers 0.927 to 0.960 with SE ratio 0.965 to 1.046 ([its page](technical-reference/method-evidence/continuous-survival-bootstrap-cross-fitted.md)). The resampling refutations of [X105](#x105-negative-controls-generated-outcomes-and-resampling-for-continuous-time-fits) can now use the same fold rule. The [exact event times](examples/exact-event-times.ipynb) tutorial's lesson "A second interval from resampled patients" fits `n_bootstrap=500` in sample and reads its interval beside the Wald interval, citing the study; the interval still reads experimental unless this part changes the label | [continuous-time survival](technical-reference/continuous-time-survival.md#the-full-refit-bootstrap); `tests/canonical/continuous_survival_bootstrap/regenerate.py` |
 | (e) time-varying fits outside the measured configuration | `ContinuousLongitudinalTMLE` ships the TMLE of Rytgaard, Gerds and van der Laan (2022) for static regimes and declared rules with a binary treatment and covariates that change at irregular visits, with delayed entry (`entry=`) in the hazard learners, a visit cap $K^*_r$ per regime and the influence-curve variance. The registered study [continuous-time longitudinal TMLE](technical-reference/method-evidence/continuous-time-longitudinal.md) gates its default cross-fitted fit at n = 1,000 with two causes on law CT, in continuous time and on whole days, under always, never and the rule "treat when $L(s) = 1$": every gated row passes, the five exposed rows took no route, and the one lost fit, from a defect in the default continuation learner that is fixed, turns two accounting rows red that the red-cell ledger accepts by a named exception. A risk or risk difference reads supported inside the measured configuration (`continuous_longitudinal_support`: `LONGITUDINAL_REL_SD` 0.224, event shares 0.092 to 0.244, at least 49 followers, a share past the cap at most 0.178, a weight-floor share at most 0.0018, no bounded jump). Open, each read experimental with this id: another number of causes, fewer than 1,000 units, an in-sample fit, other settings, event shares or sparsity outside the measured ranges, risk ratios, smooth contrasts and the band. A user learner never reads supported | [continuous-time longitudinal TMLE](technical-reference/continuous-time-longitudinal.md); Rytgaard, Gerds and van der Laan (2022), *Annals of Statistics* 50(5) |
-| (f) a comparator | `concrete` 1.0.5 implements the form of Rytgaard, Eriksson and van der Laan (2023), tilts only each unit's received arm, which a mutation test shows is not doubly robust, and is archived. Pin it by commit before any paired cell | the `concrete` source |
 
 A NaN initial hazard jump, which only a user learner can give, is walked, not refused: the jump
 bound leaves a NaN cell alone, and the block walk follows the dense walk on it
@@ -804,16 +832,32 @@ name no method today, must exclude continuous-time configurations until a study 
 
 ### X7. Two-phase and outcome-dependent sampling
 
-A two-phase design measures some variables on a subsample only. An outcome-dependent design samples
-on the outcome itself. Each design changes the observed-data likelihood, so each needs its own
-influence-function correction.
+The point `TMLE` reads a two-phase cohort (`phase_two=`, `phase_one=`, a declared or fitted
+sampling probability, a certainty stratum) with the augmented two-phase TMLE of Hejazi, van der
+Laan, Janes, Gilbert and Benkeser (2021), and a case-control sample with a known prevalence,
+unmatched or matched, with the weights and influence curve of van der Laan (2008)
+([two-phase and case-control samples](technical-reference/point-treatment-tmle.md#two-phase-and-case-control-samples)).
+The registered studies `two-phase-tmle` and `case-control-known-prevalence` back the support rows
+`T-two-phase-tmle` and `T-case-control`. R `txshift` 0.3.8 implements the two-phase correction of
+a shift; its comparator study waits on the local R queue and is not a precondition of either
+study.
 
-Hejazi, van der Laan, Janes, Gilbert and Benkeser (2021) derive the
-two-phase correction, and R `txshift` 0.3.8 implements it. Van der Laan (2008) derives case-control
-weighting under a known prevalence. Fixed observation weights do not replace either correction.
-The comparator survey rejects `txshift` as a second opinion on
-continuous shifts. That verdict does not carry here, because the two-phase correction is a
-different feature.
+This item holds the compositions the shipped designs refuse with an `implementation_gap` that
+names X7. Each starts on demand.
+
+| part | what to add | base |
+| --- | --- | --- |
+| (a) clusters | two-phase or case-control sampling of rows inside clusters (`id=`): the sampling unit becomes the cluster, with $C$ constant within it and $V$ a cluster-level record | the shipped two-phase curve with the cluster as the row |
+| (b) other estimators | the designs beside `DRTMLE`, `CTMLE`, `AdaptiveIPTW`, `EP`, `DoseResponseTMLE`, `LTMLE` and the survival designs: each needs its full-data curve shown to be the design weight times a curve at the tilted law | an identity test per estimator, as the point TMLE's |
+| (c) other options | `cv_evaluation=True`, `repeats` above 1, learned rules, `msm=`, `incremental=`, effect modification, conditional forms, `strata=`, `intermediate=`, natural-course targets, regimes and `interventions=`, fold or weight targeting, a vector treatment on the density route and the classifier density-ratio route | the identity test of the admitted families |
+| (d) the bootstrap | `n_bootstrap` and the bootstrap refutations: a two-phase replicate redraws cohort units and refits the sampling model and both passes; a case-control replicate resamples within the outcome strata or the matched sets | the shipped full-refit bootstrap |
+| (e) generated outcomes and the placebo | the generated-outcome refutations, and the placebo of a two-phase fit whose treatment is a phase-one column: an adapter that keeps the original column as a sampling variable, and for case-control a draw that keeps the strata | the shipped refutation adapters |
+| (f) omitted-variable and marginal bounds | the omitted-variable bounds and the marginal sensitivity bounds read with the augmented or stratified curve, not the i.i.d.-row variance | the shipped sensitivity catalog |
+
+Out of scope: a second phase that depends on unrecorded variables, which is not identified;
+multi-wave adaptive sampling and sampling without replacement, for which no source has been read;
+and survey designs with strata and primary sampling units, which [X2](#x2-replicate-weight-designs)
+and the survey rows hold.
 
 ### X10. Continuous-dose MSM with a second mechanism
 
@@ -858,7 +902,7 @@ own contract, witnesses and registered study before it ships, as the learned-rul
 
 | part | the request that the contract refuses | published source | readiness |
 | --- | --- | --- | --- |
-| (b2) learned longitudinal regimens beyond the two-node fit | `LearnedRegimen` at more than two nodes; with a survival, competing or repeated outcome, a node that is not one binary treatment, `msm=`, `SDR`, `IPSI`, another regimen beside it, `repeats` above 1, `n_folds=1`, `weights=`, `id=`, a Markov order or the one-step targeting option; a cross-validated selector as the first-node regression; a registered study estimand | van der Laan and Luedtke (2015), Sections 2 and 7, and Theorem 5 for `n_folds=1`, cover two time points. The supplement of Luedtke and van der Laan (2016), *Annals of Statistics*, read on 2026-11-04, treats two time points only and states that the general case follows along the same lines. It gives no identification result, influence function or Wald interval for more than two nodes. Luedtke and van der Laan (2016), *International Journal of Biostatistics*, Sections 2.2 and 3.2, nest the second-node rule inside each inner fold of a selector, which is not built. The compositions need their own constructions and witnesses. More than two nodes, for the value of the learned rules only, is a natural extension of the two-node result. Within a fold the learned rules are fixed, so each fold's target is the value of a fixed dynamic regime, whose sequential g-formula and influence function are those the shipped `LTMLE` uses at any number of nodes, and the two-node argument does not use the node count. The step is the package's own. It needs the Q-learning's stratified per-arm fits below the last node ($2^{K-1}$ branches at $K$ nodes, which the shipped recursion refuses), an exact witness at three nodes with a nonzero check of each node's rule, and a registered study. The value of the optimal rule at more than two nodes adds a margin and a no-tie condition at every node and is not part of the move | natural extension for more than two nodes; source audit for the other compositions |
+| (b2) learned longitudinal regimens beyond the shipped fit | `LearnedRegimen` with a survival, competing or repeated outcome, a node that is not one binary treatment, `msm=`, `SDR`, `IPSI`, another regimen beside it, `repeats` above 1, `n_folds=1`, `weights=`, `id=`, a Markov order or the one-step targeting option; a cross-validated selector as a regression below the last node; a registered study estimand | van der Laan and Luedtke (2015), Sections 2 and 7, and Theorem 5 for `n_folds=1`, cover two time points. The supplement of Luedtke and van der Laan (2016), *Annals of Statistics*, read on 2026-11-04, treats two time points only and states that the general case follows along the same lines. It gives no identification result, influence function or Wald interval for more than two nodes. Luedtke and van der Laan (2016), *International Journal of Biostatistics*, Sections 2.2 and 3.2, nest the second-node rule inside each inner fold of a selector, which is not built. The compositions need their own constructions and witnesses. The value of the learned rules at more than two nodes shipped as the package's own extension ([learned regimens](technical-reference/longitudinal-tmle.md#learned-regimens)), supported at three nodes by the [three-node study](technical-reference/method-evidence/learned-regimen-ltmle-three-node.md). The value of the optimal rule at more than two nodes adds a margin and a no-tie condition at every node and is not part of it | source audit |
 | (c2) a learned rule beside another parameter axis, and the simultaneous band of a learned rule with known regimes | `learned_rule=` beside `policies=`, `incremental=` or `msm=`; `simultaneous_bands()` over a known-regime value or contrast, whose default band a fit skips | another axis needs a fit whose one fluctuation solves the score equations of two axes, which no source gives. The band over a data-adaptive value, known regimes and their contrasts follows from the joint normality that part (c) uses, and it needs its own witness | source audit |
 | (c3) a contrast of two learned rules | `LearnedRuleContrast(against=...)` or `OptimalRuleContrast(against=...)` holding a second `LearnedRule` | each learned value is a data-adaptive target of its own fold rules. A contrast needs both rule families learned on the same folds, a joint fluctuation of two learned columns and a witness that the difference's curve is the difference of the two curves when both rules move with the data. No source states the joint result | natural extension |
 | (c4) a known regime against the natural course | `NaturalCourse()` beside known regimes without `learned_rule=`, in `RegimeMean`, `RegimeContrast` or a longitudinal regimen | the regime fit has no natural-course column. The contrast $\Psi_K - E[Y]$ would carry the regime curve minus $Y - \bar Y$, as the learned-rule fit does, and needs that column outside the regime fluctuation, an exact witness and a registered study. For a static arm, `PopulationAttributableRisk(reference=a)` already reports $E[Y] - E[Y^a]$ | natural extension |
@@ -878,16 +922,20 @@ fixed-limit form (van der Laan and Luedtke 2015, Theorem 6) the fixed-dimension 
 case, and it shares the source audit of part (c2). Its row on `intermediate=` was part (j), which
 ships for the plug-in rule.
 
-Part (b) now ships for two nodes: `LTMLE(regimens=LearnedRegimen())` estimates the stacked value
-of the rule pairs learned inside each training fold
+Part (b) now ships for two or more nodes: `LTMLE(regimens=LearnedRegimen())` estimates the
+stacked value of the rule sequences learned inside each training fold
 ([learned regimens](technical-reference/longitudinal-tmle.md#learned-regimens)). The gated
 [learned-regimen study](technical-reference/method-evidence/learned-regimen-ltmle.md) calibrates
 it on one censored law at n = 2,000 with ten folds and correct treatment and censoring models, so
 the cross-fitted censored fit with every option at its default reads supported (row `G47`). Its
-interval covers the value of the learned rule pairs, not of the optimal pair, and no cell measures
+interval covers the value of the learned rules, not of the optimal rules, and no cell measures
 a limit rule without a margin. Node bounds, `ratio_trim=`, a stopping rule, a known mechanism, an
 uncensored panel and a continuous outcome read experimental, and part (b2) holds the refused
-compositions.
+compositions. The gated
+[three-node study](technical-reference/method-evidence/learned-regimen-ltmle-three-node.md)
+calibrates the same fit at three nodes on one censored law at n = 3,200 (row `G66`), and the gated
+[adaptive three-node study](technical-reference/method-evidence/learned-regimen-ltmle-three-node-adaptive.md)
+measures it with every nuisance a data-adaptive sieve; four or more nodes read experimental.
 
 The learned-rule value now also runs with fold-specific targeting, known observation weights and
 clusters ([learned rules](technical-reference/point-treatment-tmle.md#learned-rules)).
@@ -1037,8 +1085,11 @@ Weights declared estimated (`weights_estimated=True`, part (k2)) now run with th
 reading that the ordinary TMLE gives them: the target is the value on the population the
 supplied weights describe, the interval treats them as fixed, and every number equals the
 known-weight fit's. No study measures estimated weights, so such a fit reads experimental. A
-variance that credits the weight estimate against the whole population needs the weight model,
-which [X7](#x7-two-phase-and-outcome-dependent-sampling) holds.
+variance that credits the weight estimate against the whole population needs the weight model.
+The shipped two-phase design supplies it for the targets it admits
+([two-phase and case-control samples](technical-reference/point-treatment-tmle.md#two-phase-and-case-control-samples)),
+and a learned rule under that design is part (c) of
+[X7](#x7-two-phase-and-outcome-dependent-sampling).
 
 The rule learners of [learned rules](technical-reference/point-treatment-tmle.md#learned-rules),
 `LearnedRule(loss="blip")` and `LearnedRule(loss="weighted_classification")`, learn each fold's
@@ -1076,18 +1127,18 @@ course, more than two arms and an intermediate. Its limits read a fold-norm scal
 rule scored on its own held-out rows, which is at least the point scale in the population. The
 [learned-rule-ovb-limits](technical-reference/method-evidence/learned-rule-ovb-limits.md) study
 licenses them on the configurations its cells ran, and its page lists the axes it leaves
-unkeyed. Part (n2) is what remains of that part: the benchmark.
+unkeyed.
 
-The in-sample fit of part (a) has one rule, and its limits read the point scale. Its benchmark is well
-posed and not built, and part (n2) holds it too. The bound of the value of the optimal rule, one
-of whose sides is the learned-rule bound, runs with its limits in the same settings and beside
-known regimes, and part (n2) also holds its benchmark. Its doubly
+The benchmark ships. It refits the short model with every fold rule held fixed, and it runs when no
+rule reads a dropped covariate. The in-sample fit of part (a) has one rule, and its limits read the
+point scale. The bound of the value of the optimal rule, one of whose sides is the learned-rule
+bound, runs with its limits in the same settings and beside known regimes, and its benchmark reads
+gains uniform over every regime of the remaining covariates. Its doubly
 robust $\nu^2_{\sup}$ with an estimated mechanism is an [F27](#f27-learned-policy-value-outside-the-published-conditions) row.
 
 | part | the request that the contract refuses | step | readiness |
 | --- | --- | --- | --- |
 | (i2) the mean over splits with clusters | `repeats` above 1 with `id=` | a variance for the mean of cluster curves centred on different partitions, which lose about $2V - V/R - 1$ cluster degrees of freedom. No finite-sample correction is derived | natural extension |
-| (n2) the benchmark of the learned-rule bound | `benchmark()` on a learned-rule fit and on a fit of the value of the optimal rule | the benchmark needs a short-model refit that holds all $V$ rules fixed at every row, which `FrozenLearnedRule` does not hold. On the in-sample fit of part (a) the one rule is the rule of every row, so a short model that keeps it fixed is well posed; that benchmark is not built either. The benchmark of the optimal value needs gains that a witness relates to the uniform strengths | natural extension |
 
 ### X28. Fold-evaluated CV-TMLE with baseline strata
 
@@ -1231,14 +1282,13 @@ Acceptance: a nonzero witness for each changed term; a registered study for each
 The cluster-as-unit theory is the same at 4 clusters as at 10. Each part below needs a registered
 measurement or a declared construction, not a theorem.
 [F28](#f28-finite-sample-limits-of-clustered-intervals) stays the owner id of the clustered red
-cells. Parts (a) to (g) and (i), and part (h) for the default learner library, are delivered
-([delivered items](roadmap-delivered.md)).
+cells. Parts (a) to (g), (i), (j) and (k), and part (h) for the default learner library, are
+delivered ([delivered items](roadmap-delivered.md)).
 
 | part | request | the evidence that reopens it |
 | --- | --- | --- |
-| (h) | data-adaptive nuisance learners at few clusters outside the measured ground | a registered study for each composition. Wang, Park, Small and Li (2024), accepted manuscript PMC11795269, Section 4.2, Remark 3, recommend parsimonious working models at about 20 clusters. [`few-cluster-adaptive-learners`](technical-reference/method-evidence/few-cluster-adaptive-learners.md) measures stacked `TMLE` at 10 to 40 clusters and cross-fitted `LTMLE` at 20 clusters, with the default library, and that part is delivered. Unmeasured, and experimental with the reason "not measured with an adaptive learner": fold-evaluated `TMLE`, `DRTMLE` and `SDR` with an adaptive outcome or treatment learner, cross-fitted `LTMLE` below 20 clusters, and any adaptive learner other than the default library. An in-sample fit with an adaptive learner stays experimental by theory. Also unmeasured, though the label does not yet say so: unequal cluster sizes and non-binary outcomes with the default library, and an adaptive reduced-regression learner of `DRTMLE`, which the classifier does not read. Reading the reduced-regression learners first needs the parametric test learners, such as `ColumnLogistic` in `tests/studies/canonical_drtmle.py`, to declare their family (`cleverly_learner_family = "parametric"`), so that the registered `DRTMLE` evidence keeps its label |
-| (j) | redeclare the stacked family (d5 estimated SE tail at 10 clusters; slack at J15/J20) | a redeclaration fixed before its run, which owns the red `X54-stacked-d5-redeclaration` holds. The five-covariate estimated stacked fit reads SE ratio 1.158 [1.062, 1.390] at 10 clusters and 1.048 at 15 and 20, so its IID control cannot be licensed at 10. The redeclaration reads the SE tail (the largest standard errors, a median or trimmed SE ratio, near-separation of the five-covariate treatment GLM) and the slack at 15 and 20 clusters. It covers the stacked floor and its control reading only: the stacked part (c) result stands, (A) over (B) by 5 calibrated counts to 2. It decides the stacked jackknife, which stays refused until then. The stacked floor stays 10 |
-| (k) | cells for the unmeasured estimates below the default floors | a registered study whose cells read the arm means at every count from the family's contrast floor to one below its default floor: `ey1` and `ey0` of in-sample `TMLE` at 6 to 9, of fold-evaluated `TMLE` and declared-mechanism `DRTMLE` at 8 to 9, and `ey_regimen[always]` and `ey_regimen[never]` of in-sample `LTMLE` at 6 to 19 and of cross-fitted `LTMLE` at 4 to 19. The same counts leave unmeasured the ATT and ATC, the `rr` and `or` ratios, a second `LTMLE` contrast such as a rule against never, survival and competing-risk curves, working-model coefficients, and the always-versus-never contrast on a panel design other than the measured one (more nodes, a node with three levels, another censoring pattern). A study that adds any of them names its cells and counts here. The floor studies measured the contrast at every count and arm means only on their primaries: in-sample `LTMLE` `ey_regimen[never]` covers 0.914 [0.889, 0.935] at 10 clusters, where the ATE covers 0.931. Until then those estimates, and any other estimate than the measured contrast, keep the default floor under `few_cluster_estimand_plugin`, and no page claims them below it |
+| (h) | data-adaptive nuisance learners at few clusters | closed by X129: the library certifies no nuisance learner, so below 40 clusters every fit with a data-adaptive outcome or treatment learner reads experimental, the default library included. Wang, Park, Small and Li (2024), accepted manuscript PMC11795269, Section 4.2, Remark 3, recommend parsimonious working models at about 20 clusters. [`few-cluster-adaptive-learners`](technical-reference/method-evidence/few-cluster-adaptive-learners.md) measured stacked `TMLE` at 10 to 40 clusters and cross-fitted `LTMLE` at 20 with the default library; its readings are limits for information and license no row. The analyst validates their own learner |
+| (l) | cells for the other estimates below the default floors | a registered study whose cells read the estimate at every count from its family's contrast floor to one below the default floor of its kind. [`few-cluster-arm-means`](technical-reference/method-evidence/few-cluster-arm-means.md) and [`few-cluster-arm-means-cross-fitted-ltmle`](technical-reference/method-evidence/few-cluster-arm-means-cross-fitted-ltmle.md) measured the two arm means of each family (part (k), delivered). Unmeasured: the ATT and ATC, the `rr` and `or` ratios, a second `LTMLE` contrast such as a rule against never, the mean of a dynamic regimen, survival and competing-risk curves, working-model coefficients, and the always-versus-never contrast and arm means on a panel design other than the measured one (more nodes, a node with three levels, another censoring pattern). A study that adds any of them names its cells and counts here. Until then those estimates keep the default floor under `few_cluster_estimand_plugin`, and no page claims them below it |
 
 [F31](#f31-inference-at-a-boundary-node-estimate) keeps the rare-event regime, and F28 keeps fits
 below 4 clusters. Acceptance: each part's registered study passes under a declaration fixed before
@@ -1442,25 +1492,10 @@ request checks in `sensitivity/` refuse each request before any refit.
 | (j) | a longitudinal node with more than two levels, or a vector node | the pairwise swap of point law (a) at each node, with a declared pair for each node, and a law for each component of a vector node |
 | (k) | a clustered longitudinal panel | the declared latent level of point law (b), shared by every node |
 | (l) | a kernel-smoothed dose-response curve (`DoseResponseTMLE`) | a declared law for a continuous dose in the latent tail, and a replay of each declared pair. The result keeps no estimator, so the replay also needs the fit's configuration kept |
+| (m) | a treatment axis on a dose with declared atoms (`dose_atoms=`), at a point treatment or a longitudinal node | a latent law that keeps each atom's recorded mass, such as a shift of the continuous part with a declared flip between atoms. Adding the scaled latent spreads each atom over a continuum, so the refit cannot read the declared atoms. `simulated_confounding` refuses it and names this item |
+| (n) | a mediation fit (`MediationTMLE`) | a declared latent law for each of the three no-confounding conditions, and a replay of the fit. The result keeps no estimator, so the replay also needs the fit's configuration kept |
 
 Acceptance: the replay at zero strength reproduces the estimate; a nonzero witness for each part.
-
-### X75. Data-tuned policies beyond the shipped tuned caps
-
-The shipped data-tuned caps tune one cap at a continuous node on training rows. Each fit refuses
-the compositions in the table below before any learner. The refusals name this item.
-
-| part | request that stays refused | what it needs |
-| --- | --- | --- |
-| (a) | a tuned cap at a node with dose atoms | the mixed-law ratio at the cap, and the derivative term of the tuned cap at an atom |
-| (b) | a tuned cap with baseline strata | a cap fitted within each stratum, and the target that averages the stratum parameters |
-| (c) | a tuned cap with a missing treatment or a missing outcome | the observation weights in the tuning loss, and the influence curve with the tuned cap |
-| (d) | a tuned cap with an intermediate | the tuned cap in the controlled direct effect, and its derivative term |
-| (e) | a policy fitted to the analysis sample other than a declared tuned cap | a declared target for the fitted policy, and its derivative term |
-| (f) | a fold-average target with a declared stopping rule, step bound or best iterate | the declared rule in each fold's intercept fluctuation |
-
-Acceptance: a pre-fit refusal test for each request that stays refused until its part ships. Each
-part that ships needs an exact-law check with a nonzero witness for the derivative term.
 
 ### X78. Bounded node fits under a working model
 
@@ -1488,35 +1523,56 @@ Acceptance: a source audit that names the base result, exact-law checks of the i
 with a nonzero witness for each history feature, a mutation control that drops the later-node
 terms, and a registered study.
 
-### X94. PyTorch nuisance learners
+### X94. PyTorch training core and Deep LTMLE
 
-Neural-network learners for the nuisance fits, in the optional extra `cleverly[torch]`. PyTorch is
-imported only when one of these learners is used, and the extra adds no lightning, pycox or optuna.
-The estimators stay TMLE: a network supplies an initial fit, and the shipped targeting step makes
-the estimate.
+The package ships no neural-network nuisance learner: a user who wants one brings their own
+scikit-learn-compatible estimator, which may wrap a PyTorch model. The optional extra
+`cleverly[torch]` holds a shared training core. PyTorch is imported only when a fit uses it, and
+the extra adds no lightning, pycox or optuna. The estimators stay TMLE: a network supplies an
+initial fit, and the shipped targeting step makes the estimate.
 
 | part | request | the evidence that accepts it |
 | --- | --- | --- |
-| (a) | a multilayer perceptron learner for any nuisance (outcome regression, treatment mechanism, censoring mechanism), usable alone or as a Super Learner candidate | fixed-seed reproducibility on CPU, and a registered study whose cross-fitted fits with the learner cover at their level on a law where a main-terms learner is misspecified |
-| (b) | a discrete-time cause-specific hazard network for `survival_model="hazard"`, one output per cause and time interval | the same, on a competing-risks law, with the hazard learner beside the shipped hazard fits on the same draws |
-| (c) | the Deep LTMLE joint learner: one decoder-only transformer whose heads give every node's treatment mechanism and sequential mean, trained with a temporal-difference loss. Shirakawa, Li, Wu, Qiu, Li, Zhao, Iso and van der Laan (2024), PMLR 235, Algorithm 1 and equations (11) to (17) | targeting starts from the network's per-node fits with no re-regression, which solves the efficient influence function equation (Lemma 4.4, Algorithm 3), so the shipped per-node step needs no common fluctuation. The paper fits without cross-fitting and states no theorem that the transformer meets the remainder conditions (Theorems C.1 and C.2), and its coverage on the complex survival law falls to 0.78 at 30 periods (Table 1, 100 replications). An interval ships only for cross-fitted fits that pass a registered study at the horizons it claims |
+| (a) | the shared PyTorch training core (`cleverly.learners.torch`): one-seed fits that leave the caller's generator and thread count alone, early stopping on training rows only, and the access hooks with their refusals. It ships no learner | unit tests that drive the core through a test-only regressor (`tests/unit/test_torch_core.py`): fixed-seed reproducibility on CPU, weights, early stopping, out-of-fold fits, the access hooks and pickling. No study is registered |
+| (b) | dropped (owner decision, 2026-11-30): the package ships no hazard network for `survival_model="hazard"`, and a user brings their own hazard learner | none |
+| (c) | the Deep LTMLE joint learner: one decoder-only transformer whose heads give every node's treatment mechanism and sequential mean, trained with a temporal-difference loss on the core of part (a). Shirakawa, Li, Wu, Qiu, Li, Zhao, Iso and van der Laan (2024), PMLR 235, Algorithm 1 and equations (11) to (17) | targeting starts from the network's per-node fits with no re-regression, which solves the efficient influence function equation (Lemma 4.4, Algorithm 3), so the shipped per-node step needs no common fluctuation. The paper fits without cross-fitting and states no theorem that the transformer meets the remainder conditions (Theorems C.1 and C.2), and its coverage on the complex survival law falls to 0.78 at 30 periods (Table 1, 100 replications). An interval ships only for cross-fitted fits that pass the reduced registered study `deep-ltmle-crossfit` at T = 5, which registers the joint-learner row |
+
+Part (a) ships the core ([neural-network learners](technical-reference/nuisance-learners.md#neural-network-learners)).
+Part (c) remains.
 
 The source covers one cause, discrete time and binary treatment with static or precomputed rules
 (Section 6). Competing risks and a visit process under part (c) are outside it and stay refused. A
 network learner never lifts a refusal that a hard stop or a missing condition imposes.
 
-### X81. AdaptiveIPTW follow-ups
+The estimator-wide option `keep_learners=True` keeps every fold's fitted learner on the result
+([fitted learners on the result](technical-reference/nuisance-learners.md#fitted-learners-on-the-result)).
+It ships for the point-treatment estimators, adaptive TMLE, EP, `DoseResponseTMLE`,
+`StructuralNestedMean` and the longitudinal estimators (`LTMLE`, `SDR`, `IPSI`, the sequential
+baselines, the parametric g-formula, `SurvivalCTMLE` and `SurvivalDRTMLE`), whose keys name the
+node, regimen, horizon and cause. `CTMLE`, the continuous-time survival engine and
+`rank_exposures` refuse it. The joint learner of part (c) is filed with the same machinery when
+it ships.
 
-`AdaptiveIPTW` refuses the requests below. No registered study measures them.
+### X130. Learner-assessment tools
 
-| part | request | step |
+The user brings the nuisance learners and owns their validation; the library ships the tools for
+it and tracks no learner. The tools cover TMLE estimators only. A non-TMLE fit is redirected to
+its TMLE counterpart, because no tool here extends a non-TMLE estimator.
+
+| part | request | the evidence that accepts it |
 | --- | --- | --- |
-| (a) | `repeats > 1` | a repeat aggregate of the targeted propensity, with the median rule of the other estimators. No read source states one for this estimator |
-| (c) | `truncation_curve` | a retargeting of the IPTW propensity at each bound. The base result is Lemma 2 of WP302 for the loop at that bound |
-| (d) | `simulated_confounding` of a regime or an MSM | the frozen-regime replay of the ordinary TMLE, refitting the targeted propensity in each cell |
+| (A) | on point-treatment TMLE fits of a binary or categorical treatment: the subsample ladder (a tuple `subset_fraction`), and `result.diagnostics.learners()` with outcome calibration, the overfit gap, training-size drift and learner swaps | unit witnesses with mutation controls for each part, and a registered study that measures how the subsample ladder and the drift read on laws where the pipeline is and is not adequate |
+| (A2) | a checkpoint for the subsample ladder's refits, which `subset` lacks because it draws from the call's shared generator and keeps estimate and SE pairs rather than stored refit records | a resume test that reproduces an interrupted ladder |
+| (A3) | a learned plasmode: refits of the stored pipeline on draws from a law learned from the data, read against that law's truth. The first design read a misspecified pipeline as adequate on a binary-outcome pilot law, so the generators need a redesign that keeps the pipeline's error on the learned law | a pilot that separates an adequate from a misspecified pipeline on each declared law, then a registered study of the verdict's agreement with the real law |
+| (B) | the tools for a continuous treatment, an observation process and a clustered fit (the learned plasmode there once A3 lands), and the density checks of a continuous treatment: the probability integral transform and the ratio balance | the same kind of evidence, on a dose law, a law with missing outcomes and a clustered law |
+| (C) | the longitudinal families: the per-node checks, and a learned plasmode over time once A3 lands | the same kind of evidence, on a longitudinal law |
+| (D) | the augmented-trial, effect-modification, continuous-time, dose-response and mediation families | the same kind of evidence, family by family |
 
-Acceptance: a pre-fit refusal test for each request that stays refused; a registered study for
-each request that ships.
+Part A ships ([checks of one fit's learners](technical-reference/nuisance-learners.md#checks-of-one-fits-learners),
+[refutation operations](technical-reference/validation-methods.md#refutation-operations), "The subsample ladder"). Until the
+study registers, the spread of the ladder and of the drift on valid pipelines is unmeasured. The drift
+ships as a reading: on the study's tuning sets no declared setting of the slow pipeline reached the flag
+rate the plan required. A family that a later part reaches refuses with this item's id.
 
 ### X82. Refutation and sensitivity checks for every estimator
 
@@ -1539,6 +1595,7 @@ and the default refit cap. Any check that needs more than 20 refits is opt-in.
 | J | the band-rank placebo on a dose whose declared support is a function of the covariates or the history, shipped: each dose's position within its band is permuted or kernel-drawn, then mapped into the receiving unit's band. The follow-up study SJ registers `L2` rows for its cells PJ1 and LJ1, and every other banded reading stays descriptive. A stratified draw for a bound pattern that varies by row, or for an atom outside some band, is exact but not built | an exact enumeration of the point and the longitudinal placebo laws, and a mutation control for each guard |
 | I | every applicable instrument for `AdaptiveIPTW`, shipped: every point `refute` test, simulated confounding on the arm axis, and the derived risk ratio of the E-value. Each study-backed reading stays descriptive until the follow-up study SI registers its rows | an exact enumeration of the placebo law, a zero paired shift on a known mechanism, and a zero-strength reproduction |
 | K | refutation and omitted-variable and marginal bounds for a kernel-smoothed dose-response curve (`DoseResponseTMLE`). Each pair is a smoothed mean outcome at one dose, and the placebo, common-cause and subset references of `refute` are written for a contrast or an arm mean of a point treatment. The result keeps no estimator to refit | a reference value for each test at a pair, exact on a finite law, and the representer of a pair for the bounds |
+| L | refutation and sensitivity checks for mediation effects (`MediationTMLE`). The identification has three no-confounding conditions, and a cross-world one for the natural effects, so a bound for one missing confounder does not carry over, and the references of `refute` are written for a contrast of a point treatment. The result keeps no estimator to refit | a declared reference for each test of a block or an effect, exact on the finite mediation law, and a derived bound for each no-confounding condition |
 
 Each short-study follow-up adds the registry rows that its passing cells license. A failed cell
 keeps its rule descriptive. Parts C to G hold the requests that the tables below list. Each
@@ -2363,7 +2420,7 @@ The [learned-rule contract](technical-reference/point-treatment-tmle.md#learned-
 request below before any learner, except the exceptional-law row. The
 [boundary study](technical-reference/method-evidence/learned-rule-cvtmle-boundary.md) measures the
 exceptional-law row and the `weak_blip` row. F27 owns every red cell of the boundary study.
-[X11](#x11-learned-policy-follow-ups) parts (c), (c2), (i2), (j2) and (n2), and [X82](#x82-refutation-and-sensitivity-checks-for-every-estimator) part F, hold the
+[X11](#x11-learned-policy-follow-ups) parts (c), (c2), (i2) and (j2), and [X82](#x82-refutation-and-sensitivity-checks-for-every-estimator) part F, hold the
 compositions that moved.
 
 | kept claim | kind | missing argument |
@@ -2395,27 +2452,41 @@ to that floor, in the fit or in one reported baseline stratum, the fit takes the
 `"few_cluster_plugin"` status and shows its interval under the experimental label. Below 3
 clusters it takes `"no_cluster_variance_plugin"` and withholds the interval. A measured family's
 floor is the smallest count from which every count of
-[`few-cluster-floor-tmle`](technical-reference/method-evidence/few-cluster-floor-tmle.md) or
+[`few-cluster-floor-tmle`](technical-reference/method-evidence/few-cluster-floor-tmle.md),
+[`few-cluster-floor-stacked`](technical-reference/method-evidence/few-cluster-floor-stacked.md) or
 [`few-cluster-floor-cross-fitted-ltmle`](technical-reference/method-evidence/few-cluster-floor-cross-fitted-ltmle.md)
-passes. Those cells read one contrast, so the floor holds for it alone, and every other estimate
-keeps 10 (point treatment) or 20 (longitudinal) under `"few_cluster_estimand_plugin"`.
+passes. Those cells read one contrast, so the floor holds for it alone. The two arm means take the
+arm-mean floor of
+[`few-cluster-arm-means`](technical-reference/method-evidence/few-cluster-arm-means.md) or
+[`few-cluster-arm-means-cross-fitted-ltmle`](technical-reference/method-evidence/few-cluster-arm-means-cross-fitted-ltmle.md),
+and every other estimate keeps 10 (point treatment) or 20 (longitudinal) under
+`"few_cluster_estimand_plugin"`.
 
 | kept claim | kind | missing argument |
 | --- | --- | --- |
 | an interval below 4 clusters | arbitrary dependence | a supported construction for a fixed number of dependent units. Below 4 clusters the reference has fewer than 2 degrees of freedom, and at 2 clusters or fewer no independent-cluster argument applies |
 
-The two studies record these limits below the shipped floors. Each count below a floor has a red
-cell the `X54-cluster-floor` owner holds.
+The studies record these limits below the shipped floors. Each count below a floor has a red
+cell the `X54-cluster-floor` or `X54-estimand-floor` owner holds.
 
 | fit and estimate | measured limit | source |
 | --- | --- | --- |
 | in-sample `TMLE`, ATE | 4 and 5 clusters fail the coverage floor with either mechanism; floor 6 | `few-cluster-floor-tmle` |
-| stacked cross-fitted `TMLE`, ATE | 4 clusters fail the coverage floor and the IID controls stay red to 6, so the two-covariate cells alone would reach 7. The five-covariate estimated configuration reads SE ratio 1.158 [1.062, 1.390] at 10 clusters, a conservative interval whose IID control cannot be licensed, so the floor stays 10 | `few-cluster-floor-tmle` |
+| stacked cross-fitted `TMLE`, ATE | at the default bounds, 4 and 5 clusters fail: the five-covariate estimated fit loses 546 of 4,000 draws to a singular or separated GLM at 4 and covers 0.833; floor 6. It holds for a declared mechanism and for an estimated one at `g_bounds="auto"` or at fixed bounds at least as wide as `(0.01, 0.99)`; a narrower fixed bound keeps 10 | `few-cluster-floor-stacked` |
 | fold-evaluated `TMLE`, ATE | 4 and 5 clusters fail the coverage floor, and the IID controls stay red to 7; floor 8 | `few-cluster-floor-tmle` |
 | cross-fitted `DRTMLE` with a declared mechanism, ATE | 4 clusters fail the coverage floor, and the IID controls stay red to 7; floor 8 | `few-cluster-floor-tmle` |
 | in-sample `LTMLE`, always against never | 4 and 5 clusters fail the coverage floor; floor 6 | `few-cluster-floor-tmle` |
-| in-sample `LTMLE`, arm mean `ey_regimen[never]` | 10 clusters: coverage 0.914 [0.889, 0.935], SE ratio 0.887 (the primary) | `few-cluster-floor-tmle` |
+| in-sample and stacked `TMLE`, arm means | positives red below 10, on `unequal_arms` up to 9 (stacked `ey1` covers 0.905 at 8); arm-mean floor 10, the default | `few-cluster-arm-means` |
+| fold-evaluated `TMLE`, arm means | every count from 8 passes; arm-mean floor 8 | `few-cluster-arm-means` |
+| cross-fitted `DRTMLE` with a declared mechanism, arm means | the IID control of `ey1` at 10 clusters of `equal10_arms` cannot be read: its positive's SE-ratio upper end is 1.82, above 1.20; arm-mean floor 15 | `few-cluster-arm-means` |
+| in-sample `LTMLE`, arm means | `ey_regimen[never]` on `unequal_arms` covers 0.908 at 11 clusters; arm-mean floor 12 | `few-cluster-arm-means` |
 | cross-fitted `LTMLE`, always against never | every count from 4 passes; floor 4 | `few-cluster-floor-cross-fitted-ltmle` |
+| cross-fitted `LTMLE`, regimen means | on `unequal40` five positives at 5 to 8 clusters cover 0.902 to 0.910; arm-mean floor 9 | `few-cluster-arm-means-cross-fitted-ltmle` |
+
+`TMLE` refuses `cluster_variance="jackknife"` in sample, where the floor study found it not
+non-inferior to the shipped interval, and on a stacked fit below 10 positive-mass clusters
+(`STACKED_JACKKNIFE_CLUSTERS`), where no cell measured it. Both refusals have code
+`inference_gap` and name F28.
 
 An in-sample fit on the $t$ tier with a data-adaptive nuisance learner keeps the experimental
 label by theory: each learner predicts from its fit to the full sample, so no Donsker argument
@@ -2424,8 +2495,8 @@ reports its in-sample cells with the default learner library at coverage 0.906 t
 variance ratio of 0.72 to 0.88 from 10 to 40 clusters, while stacked `TMLE` at 10 to 40 clusters
 and cross-fitted `LTMLE` at 20 clusters, with the default library, pass.
 
-[X54](#x54-small-sample-evidence-for-clustered-intervals-and-boundary-nodes) parts (h), (j) and
-(k) hold the remaining small-sample work. The cluster-as-unit theory is the same at 4 clusters as
+[X54](#x54-small-sample-evidence-for-clustered-intervals-and-boundary-nodes) parts (h) and (l)
+hold the remaining small-sample work. The cluster-as-unit theory is the same at 4 clusters as
 at 10, so that work needs evidence and not a theorem. F28 stays the owner id of the clustered red
 cells.
 
@@ -2611,3 +2682,18 @@ the claims that need a theorem EPL does not give.
 
 Acceptance: a published theorem for the claim, read first-hand; then the exact checks and a
 registered study of the configuration it covers. A comparator never moves a claim out of this item.
+
+
+### F43. Mediation with a non-binary intermediate confounder
+
+The interventional effects of Díaz, Hejazi, Rudolph and van der Laan (2021), arXiv:1912.09936v2,
+are targeted for a binary intermediate confounder `Z` through the logistic tilt of `q(1 | A, W)`
+and the counterfactual regression of `b(a', 1, M, W) - b(a', 0, M, W)` (Section 4.2). The paper
+says a continuous `Z` "may also be incorporated" with continuous fluctuation models, which it does
+not develop, and that a multivariate `Z` "would require a multivariate fluctuation model and is the
+subject of future research" (p. 11-12). `MediatedTreatment` refuses a `Z` with more than two values
+before any learner.
+
+Acceptance: a published algorithm for a categorical or continuous `Z`, read first-hand; then the
+exact-law checks of `tests/discrete_law_mediation.py` on a law with that `Z`, and a registered
+study of the configuration it covers.

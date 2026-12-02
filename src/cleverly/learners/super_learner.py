@@ -59,6 +59,7 @@ from ._fitting import (
     predict_mean,
     seed_unset,
 )
+from ._keeping import KeepingError
 from .crossfit import Folds, make_folds
 from .library import _resolve_library
 
@@ -194,7 +195,10 @@ class SuperLearner(BaseEstimator):
     library : sequence of estimators or None
         A sequence of scikit-learn estimators or ``(name, estimator)`` pairs. When
         omitted, the concrete default library is histogram gradient boosting, a
-        random forest, and a task-appropriate lasso model.
+        random forest, and a task-appropriate lasso model.  On the classifier density-ratio
+        route of a continuous, vector or mixed dose, an omitted library also gains two dose
+        second-order logistic candidates and groups the lasso's inner folds by unit
+        (``cleverly.learners.library.ratio_library``).
     task : {"classification", "regression"} or None
         ``"classification"`` for a class target (0/1, or three or more class codes,
         fitted one-vs-rest), ``"regression"`` otherwise. ``None`` infers it from ``y`` at
@@ -230,6 +234,9 @@ class SuperLearner(BaseEstimator):
     cv_predictions_ : ndarray
         ``(n, n_candidates)`` matrix of out-of-fold predictions.  The validation
         module reuses it to assess calibration without refitting.
+    grouped_ : bool
+        Whether the last fit received ``groups``, so its inner folds kept every cluster
+        whole.  The classifier ratio route refuses a fit that ends without it.
 
     See Also
     --------
@@ -328,6 +335,7 @@ class SuperLearner(BaseEstimator):
             This object, fitted, as scikit-learn expects.
         """
         self._clear_fitted_state()
+        self.grouped_ = groups is not None
         x = np.asarray(X, dtype=float)
         if x.ndim == 1:
             x = x.reshape(-1, 1)
@@ -373,7 +381,9 @@ class SuperLearner(BaseEstimator):
             seed = int(seed.integers(2**32))
         library = [(name, seed_unset(estimator, seed)) for name, estimator in library]
 
-        cv_predictions = self._cross_validate(x, target, weights, library, folds, resolved_task)
+        cv_predictions = self._cross_validate(
+            x, target, weights, library, folds, resolved_task, groups=groups
+        )
 
         usable: BoolArray = np.asarray(~np.isnan(cv_predictions).any(axis=0), dtype=bool)
         failed = tuple(name for name, ok in zip(names, usable, strict=True) if not ok)
@@ -411,7 +421,9 @@ class SuperLearner(BaseEstimator):
                 x,
                 as_target(target, resolved_task),
                 weights,
+                groups=groups,
                 warn_unweighted=sample_weight is not None,
+                check_groups=False,
             )
             for name, estimator in library
             if name in set(kept_names)
@@ -503,8 +515,13 @@ class SuperLearner(BaseEstimator):
         library: list[tuple[str, Learner]],
         folds: Folds,
         task: Task,
+        groups: IntArray | None = None,
     ) -> FloatArray:
-        """Out-of-fold predictions, one column per candidate."""
+        """Out-of-fold predictions, one column per candidate.
+
+        A candidate whose ``fit`` names ``groups`` receives its training rows' cluster codes,
+        so its own inner folds can keep a cluster together.
+        """
         jobs = [
             (index, train, test, estimator)
             for index, (_, estimator) in enumerate(library)
@@ -520,9 +537,13 @@ class SuperLearner(BaseEstimator):
                     x[train],
                     as_target(y[train], task),
                     weights[train],
+                    groups=None if groups is None else np.asarray(groups)[train],
                     warn_unweighted=False,
+                    check_groups=False,
                 )
                 return index, test, self._clip(predict_mean(model, x[test], task))
+            except KeepingError:
+                raise  # a defect in cleverly, never a failed candidate
             except Exception:
                 return index, test, None
 
@@ -849,6 +870,11 @@ def resolve_learner(
     :func:`~cleverly.learners._fitting.infer_task` reads only a 0/1 target as classification,
     so a treatment with three or more arms would fit a regression ensemble with no
     ``predict_proba``. A regression role leaves ``task=None`` to the target.
+
+    The classifier density-ratio route of a continuous, vector or mixed dose then augments a
+    resolved default :class:`SuperLearner` (one whose ``library`` is ``None``) with its dose
+    second-order candidates (``cleverly.learners.library.ratio_library``); any other learner is
+    fitted as given.
 
     A free function rather than a method so that the C-TMLE candidate search -- and
     anything else that needs the same learner the estimator would have built -- does

@@ -89,7 +89,7 @@ the checks that refit its models. `save()` writes the result with `cloudpickle`.
 importable function or class by reference, and a lambda, a closure, or an object defined in a
 notebook or in `__main__` by value, so a result keeps the treatment rules, models and other
 functions you wrote inline. A by-value object loads only under the Python minor version that saved
-it.
+it. A [mediation fit](mediation.md) saves and loads the same way.
 
 The loader is `joblib.load`, which uses pickle. Loading can execute arbitrary code, so load only
 trusted files. Use an environment with the same Python minor version and compatible sklearn and

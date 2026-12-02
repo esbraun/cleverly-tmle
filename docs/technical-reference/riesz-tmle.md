@@ -219,7 +219,7 @@ Q_0\rVert = o_P(n^{-1/2})$, which needs both nuisances consistent. With an incon
 regression the remainder is $O(\lVert\alpha_n - \alpha_0\rVert)$: the estimate stays consistent
 and its interval is not supported. The finite $c_1$ grid chosen by inner cross-validation and the
 column scaling are the steps the theorems do not state as printed; the
-[natural-extension verdicts](natural-extension-verdicts.md) record them in part (az).
+[natural-extension verdicts](natural-extension-verdicts.md) record them in part (bd).
 
 ## Diagnostics, assessment and persistence
 

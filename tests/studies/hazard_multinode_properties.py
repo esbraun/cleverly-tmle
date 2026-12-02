@@ -288,6 +288,9 @@ class CellMeans(BaseEstimator):
     regression of every node.  A row unseen in training predicts the overall weighted mean.
     """
 
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     classes_ = np.array([0.0, 1.0])
 
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> CellMeans:
@@ -320,6 +323,9 @@ class NoWQuasiBinomial(QuasiBinomialGLM):
     an intercept, and the iterated-mean fit it serves omits ``W`` as
     :class:`~tests.studies.hazard_multinode_law.LastArmLogistic` does.
     """
+
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
 
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> NoWQuasiBinomial:
         super().fit(np.asarray(X, dtype=float)[:, 2:], y, sample_weight=sample_weight)

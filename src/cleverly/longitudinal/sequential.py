@@ -136,9 +136,9 @@ from ..data.known_mechanism import (
     tilted_censoring_at,
     tilted_treatment_at,
 )
-from ..data.validate import arm_indicators
+from ..data.validate import arm_indicators, component_dose_layout
 from ..data.weighting import effective_sample_size
-from ..estimators._nuisance import cross_fit_predictions, fit_mixed_density
+from ..estimators._nuisance import ConstantFit, cross_fit_predictions, fit_mixed_density
 from ..exceptions import (
     CapabilityError,
     ConvergenceWarning,
@@ -188,6 +188,7 @@ from ..interventions.policy import (
     policy_moves_dose,
     refuse_component_atoms,
 )
+from ..learners._keeping import file_constant, held_out, kept_as
 from ..learners.crossfit import Folds
 from ..learners.density import (
     ConditionalDensity,
@@ -1479,6 +1480,7 @@ def fit_mechanism(
     no_competing_nodes: list[int] = []
     no_competing_folds: dict[int, tuple[int, ...]] = {}
     tilt_effective_n: dict[str, float] = {}
+    competing_role = "censoring_learner" if competing_learner is None else "competing_learner"
     competing_learner = censoring_learner if competing_learner is None else competing_learner
     # Neither factor depends on a regimen, so one scan serves every node.  `followed` is
     # unused here and the all-true assignment makes that explicit rather than implicit.
@@ -1486,16 +1488,18 @@ def fit_mechanism(
         fit_masks = data.regimen_masks(data.treatment)
     if fit_rows is None:
         preflight_mechanism_support(data, fit_masks, folds, ratio=ratio)
-    pooled = (
-        _pooled_censoring(data, plans, fit_masks, censoring_learner, folds, n_jobs, fit_rows)
-        if hazard_pooling == "pooled" and data.censoring_names
-        else None
-    )
-    pooled_competing = (
-        _pooled_competing(data, plans, fit_masks, competing_learner, folds, n_jobs, fit_rows)
-        if hazard_pooling == "pooled" and data.eliminated
-        else None
-    )
+    with kept_as(nuisance="censoring", role="censoring_learner"):
+        pooled = (
+            _pooled_censoring(data, plans, fit_masks, censoring_learner, folds, n_jobs, fit_rows)
+            if hazard_pooling == "pooled" and data.censoring_names
+            else None
+        )
+    with kept_as(nuisance="competing", role=competing_role):
+        pooled_competing = (
+            _pooled_competing(data, plans, fit_masks, competing_learner, folds, n_jobs, fit_rows)
+            if hazard_pooling == "pooled" and data.eliminated
+            else None
+        )
     for time in range(1, data.n_times + 1):
         at_risk = fit_masks.uncensored[:, time - 1] & fit_masks.event_free[:, time - 1]
         # The rows a learner trains on.  The same array as ``at_risk`` on a fit of every
@@ -1509,24 +1513,25 @@ def fit_mechanism(
             treatment_observed.append(np.zeros((data.n, 0)))
             treatment_diagnostics.append(())
         elif tilted_treatment_at(data, time) is not None:
-            _categorical_node(
-                data,
-                plans,
-                time,
-                at_risk,
-                fit_at,
-                np.nan_to_num(data.node_codes(time), nan=0.0),
-                treatment,
-                treatment_observed,
-                treatment_diagnostics,
-                numerators,
-                treatment_learner=treatment_learner,
-                folds=folds,
-                n_jobs=n_jobs,
-                models=node_models,
-                declared=_filled_matrix(tilted_treatment_at(data, time)),
-                tilt_effective_n=tilt_effective_n,
-            )
+            with kept_as(nuisance="treatment", node=time, role="treatment_learner"):
+                _categorical_node(
+                    data,
+                    plans,
+                    time,
+                    at_risk,
+                    fit_at,
+                    np.nan_to_num(data.node_codes(time), nan=0.0),
+                    treatment,
+                    treatment_observed,
+                    treatment_diagnostics,
+                    numerators,
+                    treatment_learner=treatment_learner,
+                    folds=folds,
+                    n_jobs=n_jobs,
+                    models=node_models,
+                    declared=_filled_matrix(tilted_treatment_at(data, time)),
+                    tilt_effective_n=tilt_effective_n,
+                )
         elif divided_treatment_at(data, time) is not None:
             declared = _filled_matrix(divided_treatment_at(data, time))
             rows = np.arange(data.n)
@@ -1540,7 +1545,10 @@ def fit_mechanism(
                 data, plans, time, at_risk, {plan.label: declared for plan in plans}, numerators
             )
         elif data.node_kind(time) == "mixed" and ratio == "density":
-            with phase("mechanism_fit"):
+            with (
+                phase("mechanism_fit"),
+                kept_as(nuisance="density", node=time, role="treatment_learner"),
+            ):
                 parts = _mixed_node_density(
                     data,
                     plans,
@@ -1568,7 +1576,7 @@ def fit_mechanism(
             for name, component_density in parts.densities.items():
                 densities[(time, name)] = component_density
         elif data.node_kind(time) != "categorical":
-            with phase("mechanism_fit"):
+            with phase("mechanism_fit"), kept_as(node=time, role="treatment_learner"):
                 density = _continuous_node_ratios(
                     data,
                     plans,
@@ -1593,22 +1601,23 @@ def fit_mechanism(
             treatment_observed.append(np.zeros((data.n, 0)))
             treatment_diagnostics.append(())
         else:
-            _categorical_node(
-                data,
-                plans,
-                time,
-                at_risk,
-                fit_at,
-                np.nan_to_num(data.node_codes(time), nan=0.0),
-                treatment,
-                treatment_observed,
-                treatment_diagnostics,
-                numerators,
-                treatment_learner=treatment_learner,
-                folds=folds,
-                n_jobs=n_jobs,
-                models=node_models,
-            )
+            with kept_as(nuisance="treatment", node=time, role="treatment_learner"):
+                _categorical_node(
+                    data,
+                    plans,
+                    time,
+                    at_risk,
+                    fit_at,
+                    np.nan_to_num(data.node_codes(time), nan=0.0),
+                    treatment,
+                    treatment_observed,
+                    treatment_diagnostics,
+                    numerators,
+                    treatment_learner=treatment_learner,
+                    folds=folds,
+                    n_jobs=n_jobs,
+                    models=node_models,
+                )
         treatment_models.append(node_models[0] if node_models else None)
         if not data.censoring_names:
             censoring.append({plan.label: np.ones(data.n) for plan in plans})
@@ -1630,19 +1639,20 @@ def fit_mechanism(
                 no_censoring_folds[time] = pooled.constant_folds
             censoring_models.append(None)
         else:
-            factor = _retention_factor(
-                data,
-                plans,
-                time,
-                fit_at,
-                target=data.censoring_target[:, time - 1],
-                learner=censoring_learner,
-                folds=folds,
-                n_jobs=n_jobs,
-                keep_models=keep_models,
-                key="observed_censoring",
-                declared=tilted,
-            )
+            with kept_as(nuisance="censoring", node=time, role="censoring_learner"):
+                factor = _retention_factor(
+                    data,
+                    plans,
+                    time,
+                    fit_at,
+                    target=data.censoring_target[:, time - 1],
+                    learner=censoring_learner,
+                    folds=folds,
+                    n_jobs=n_jobs,
+                    keep_models=keep_models,
+                    key="observed_censoring",
+                    declared=tilted,
+                )
             censoring.append(factor.by_plan)
             censoring_observed.append(factor.observed)
             censoring_diagnostics.append(factor.diagnostics)
@@ -1668,18 +1678,19 @@ def fit_mechanism(
                 no_competing_folds[time] = pooled_competing.constant_folds
             competing_models.append(None)
         else:
-            factor = _retention_factor(
-                data,
-                plans,
-                time,
-                passed,
-                target=data.uncensored[:, time - 1],
-                learner=competing_learner,
-                folds=folds,
-                n_jobs=n_jobs,
-                keep_models=keep_models,
-                key="observed_competing",
-            )
+            with kept_as(nuisance="competing", node=time, role=competing_role):
+                factor = _retention_factor(
+                    data,
+                    plans,
+                    time,
+                    passed,
+                    target=data.uncensored[:, time - 1],
+                    learner=competing_learner,
+                    folds=folds,
+                    n_jobs=n_jobs,
+                    keep_models=keep_models,
+                    key="observed_competing",
+                )
             by_plan, observed = factor.by_plan, factor.observed
             competing_diagnostics.append(factor.diagnostics)
             competing_models.append(factor.model)
@@ -1857,7 +1868,7 @@ def plan_mechanism(
             treatment_learner, target, folds, task="classification", fit_mask=fit_at
         )
 
-    def ratio_classifier(fit_at: BoolArray) -> Any:
+    def ratio_classifier(fit_at: BoolArray, dose_columns: tuple[int, ...]) -> Any:
         return plan_classifier_ratio(
             treatment_learner,
             data.n,
@@ -1866,6 +1877,7 @@ def plan_mechanism(
             groups=data.cluster,
             seed_fixed=seed_fixed,
             nominal_folds=nominal,
+            dose_columns=dose_columns,
         )
 
     def retention(target: BoolArray, fit_at: BoolArray, learner: Learner) -> Any:
@@ -1906,9 +1918,22 @@ def plan_mechanism(
             ):
                 out.append(("treatment", what, count))
         elif kind == "mixed" or ratio == "classifier":
+            dose_columns = (
+                component_dose_layout(
+                    data.component_levels[time - 1],
+                    data.component_names(time),
+                    data.component_atoms(time),
+                )[0]
+                if kind == "mixed"
+                else (0,)
+            )
             for _ in range(len(plans) + unresolved):
                 out.append(
-                    ("treatment", "treatment density-ratio classifier", ratio_classifier(fit_at))
+                    (
+                        "treatment",
+                        "treatment density-ratio classifier",
+                        ratio_classifier(fit_at, dose_columns),
+                    )
                 )
         else:
             dose = np.nan_to_num(data.node_codes(time), nan=0.0)
@@ -2703,20 +2728,21 @@ def _continuous_node_ratios(
         # A dose with declared atoms: the multinomial "which atom, or none" and the binned
         # density of the rows with no atom, on the same folds.  A
         # training fold's own fit reads its bin edges from every row at risk.
-        density, _ = fit_mixed_density(
-            treatment_learner,
-            history,
-            dose,
-            data.weights,
-            folds,
-            atoms=atoms,
-            n_bins=density_bins,
-            groups=data.cluster,
-            n_jobs=n_jobs,
-            fit_mask=fit_at,
-            edge_rows=None if np.array_equal(fit_at, at_risk) else at_risk,
-            support=support,
-        )
+        with kept_as(nuisance="density"):
+            density, _ = fit_mixed_density(
+                treatment_learner,
+                history,
+                dose,
+                data.weights,
+                folds,
+                atoms=atoms,
+                n_bins=density_bins,
+                groups=data.cluster,
+                n_jobs=n_jobs,
+                fit_mask=fit_at,
+                edge_rows=None if np.array_equal(fit_at, at_risk) else at_risk,
+                support=support,
+            )
     elif ratio == "density":
         edges = None
         occupied = None
@@ -2730,20 +2756,21 @@ def _continuous_node_ratios(
             grid = bin_edges(grid_values, bins)
             edges = grid.tolist()
             occupied = bin_occupancy(grid_values, grid)
-        density, _ = fit_conditional_density(
-            treatment_learner,
-            history,
-            dose,
-            data.weights,
-            folds,
-            n_bins=density_bins,
-            edges=edges,
-            occupied=occupied,
-            support=support,
-            groups=data.cluster,
-            n_jobs=n_jobs,
-            fit_mask=fit_at,
-        )
+        with kept_as(nuisance="density"):
+            density, _ = fit_conditional_density(
+                treatment_learner,
+                history,
+                dose,
+                data.weights,
+                folds,
+                n_bins=density_bins,
+                edges=edges,
+                occupied=occupied,
+                support=support,
+                groups=data.cluster,
+                n_jobs=n_jobs,
+                fit_mask=fit_at,
+            )
     if shifted is not None:
         # variance="policy_weighted": the same ratios, and each plan's ratio at every plan's
         # branch doses.  The default runs the shipped loop below.
@@ -2761,23 +2788,24 @@ def _continuous_node_ratios(
                     _density_numerator(plan, time, target, frame, density) for _, target in sources
                 ]
             else:
-                numerator, *moved = _classifier_numerators(
-                    plan,
-                    time,
-                    targets,
-                    [target for _, target in sources],
-                    treatment_learner=treatment_learner,
-                    history=history,
-                    dose=dose,
-                    weights=data.weights,
-                    folds=folds,
-                    fit_at=fit_at,
-                    groups=data.cluster,
-                    n_jobs=n_jobs,
-                    atoms=atoms,
-                    frame=frame,
-                    support=steps_support,
-                )
+                with kept_as(nuisance="ratio", regimen=plan.label):
+                    numerator, *moved = _classifier_numerators(
+                        plan,
+                        time,
+                        targets,
+                        [target for _, target in sources],
+                        treatment_learner=treatment_learner,
+                        history=history,
+                        dose=dose,
+                        weights=data.weights,
+                        folds=folds,
+                        fit_at=fit_at,
+                        groups=data.cluster,
+                        n_jobs=n_jobs,
+                        atoms=atoms,
+                        frame=frame,
+                        support=steps_support,
+                    )
             numerators[plan.label][time] = np.where(at_risk, numerator, 0.0)
             shifted[plan.label][time] = {
                 key: np.where(at_risk, value, 0.0)
@@ -2790,22 +2818,23 @@ def _continuous_node_ratios(
         if density is not None:
             numerator = _density_numerator(plan, time, dose, frame, density)
         else:
-            numerator = _classifier_numerator(
-                plan,
-                time,
-                targets,
-                treatment_learner=treatment_learner,
-                history=history,
-                dose=dose,
-                weights=data.weights,
-                folds=folds,
-                fit_at=fit_at,
-                groups=data.cluster,
-                n_jobs=n_jobs,
-                atoms=atoms,
-                frame=frame,
-                support=steps_support,
-            )
+            with kept_as(nuisance="ratio", regimen=plan.label):
+                numerator = _classifier_numerator(
+                    plan,
+                    time,
+                    targets,
+                    treatment_learner=treatment_learner,
+                    history=history,
+                    dose=dose,
+                    weights=data.weights,
+                    folds=folds,
+                    fit_at=fit_at,
+                    groups=data.cluster,
+                    n_jobs=n_jobs,
+                    atoms=atoms,
+                    frame=frame,
+                    support=steps_support,
+                )
         numerators[plan.label][time] = np.where(at_risk, numerator, 0.0)
     return density
 
@@ -2927,6 +2956,7 @@ def _classifier_numerator(
         atoms=atoms,
         assigned_by_fold=by_fold,
         steps=steps,
+        dose_columns=(0,),
     )
     return numerator
 
@@ -2992,6 +3022,7 @@ def _classifier_numerators(
         atoms=atoms,
         assigned_by_fold=by_fold,
         steps=steps,
+        dose_columns=(0,),
     )
 
 
@@ -3019,6 +3050,9 @@ def _mixed_node_ratios(
         raise ValueError("the density route at a mixed node is _mixed_node_density")
     history = data.history_design(time)
     observed = data.component_design(time)
+    dose_columns, atom_columns = component_dose_layout(
+        data.component_levels[time - 1], data.component_names(time), data.component_atoms(time)
+    )
     for plan in plans:
         targets = plan.carry_targets(time)
         assert targets is not None
@@ -3043,19 +3077,22 @@ def _mixed_node_ratios(
                 own = fold_plan.carry_targets(time)
                 assert own is not None
                 by_fold.append(stacked(own))
-        (numerator,) = classifier_ratio(
-            treatment_learner,
-            history,
-            observed,
-            stacked(targets) if by_fold is None else by_fold[0],
-            data.weights,
-            folds,
-            evaluate_at=[observed],
-            fit_mask=fit_at,
-            groups=data.cluster,
-            n_jobs=n_jobs,
-            assigned_by_fold=by_fold,
-        )
+        with kept_as(nuisance="ratio", regimen=plan.label):
+            (numerator,) = classifier_ratio(
+                treatment_learner,
+                history,
+                observed,
+                stacked(targets) if by_fold is None else by_fold[0],
+                data.weights,
+                folds,
+                evaluate_at=[observed],
+                fit_mask=fit_at,
+                groups=data.cluster,
+                n_jobs=n_jobs,
+                assigned_by_fold=by_fold,
+                dose_columns=dose_columns,
+                atom_columns=atom_columns,
+            )
         numerators[plan.label][time] = np.where(at_risk, numerator, 0.0)
 
 
@@ -3621,6 +3658,14 @@ def _fit_node_regression(
             predict_designs[f"probe_{2 * index + side}"] = outcome_design(
                 data, plan, time, arm=branch, dose=dose, component=column
             )
+    atom_columns = _atom_probe_columns(slots)
+    for (index, move), pair in atom_columns.items():
+        tuning, branch, _ = slots[index]
+        column = tuned_column(data, tuning)
+        for key, value in zip(pair, tuning.moves[move][::-1], strict=True):
+            predict_designs[f"probe_{key}"] = outcome_design(
+                data, plan, time, arm=branch, dose=np.full(data.n, value), component=column
+            )
     carry = carry_plan if carry_plan is not None and policy_node else None
     if carry is not None:
         for code in levels:
@@ -3634,14 +3679,25 @@ def _fit_node_regression(
     fitted_target = next_outcome if bound is None else bound.scale(next_outcome)
     constant = constant_target(fitted_target, fitted_on)
     models: list[Any] | None = [] if keep_model else None
+    keyed = kept_as(
+        nuisance="outcome" if time == horizon else "pseudo_outcome",
+        role="outcome_learner" if learner is outcome_learner else "pseudo_learner",
+        node=time,
+        horizon=horizon,
+        regimen=plan.label,
+        cause=cause,
+    )
     if constant is not None:
         # Every row the regression is fitted on holds 0, such as a grid node at which no
         # follower had the event, or every row holds 1.  The maximum-likelihood regression is
-        # that value, so the node fits no learner, and the node's score is zero there.
+        # that value, so the node fits no learner, and the node's score is zero there.  The
+        # constant is kept under each fold label in the learner's place.
+        with keyed:
+            file_constant(ConstantFit(constant), folds)
         predictions = {name: np.full(data.n, constant) for name in predict_designs}
         diagnostics: list[SuperLearnerDiagnostics] = []
     else:
-        with phase("outcome_learner_fit"):
+        with phase("outcome_learner_fit"), keyed:
             predictions, diagnostics = cross_fit_predictions(
                 learner,
                 design,
@@ -3710,7 +3766,7 @@ def _fit_node_regression(
         else np.column_stack(
             [
                 np.where(at_risk, predictions[f"probe_{index}"], _FILLER)
-                for index in range(2 * len(slots))
+                for index in range(2 * len(slots) + 2 * len(atom_columns))
             ]
         )
     )
@@ -3810,23 +3866,24 @@ def _single_arm_predictions(
         values = np.array(plan.values, dtype=float, copy=True)
         values[:, time - 1] = float(code)
         single = plan.with_assignment(values)
-        node = _fit_node_regression(
-            data,
-            single,
-            carried,
-            time,
-            horizon,
-            outcome_learner=outcome_learner,
-            pseudo_learner=pseudo_learner,
-            folds=folds,
-            cause=cause,
-            masks=single.masks(data),
-            fit_rows=fit_rows,
-            outer_fold=outer_fold,
-            n_jobs=n_jobs,
-            clip=clip,
-            bound=bound,
-        )
+        with kept_as(arm=float(code)):
+            node = _fit_node_regression(
+                data,
+                single,
+                carried,
+                time,
+                horizon,
+                outcome_learner=outcome_learner,
+                pseudo_learner=pseudo_learner,
+                folds=folds,
+                cause=cause,
+                masks=single.masks(data),
+                fit_rows=fit_rows,
+                outer_fold=outer_fold,
+                n_jobs=n_jobs,
+                clip=clip,
+                bound=bound,
+            )
         columns.append(node.initial)
     return np.column_stack(columns)
 
@@ -3871,6 +3928,23 @@ def tuned_dose(data: LongitudinalData, tuning: Any) -> FloatArray:
     if column is None:
         return np.nan_to_num(data.node_codes(tuning.time), nan=0.0)
     return np.nan_to_num(data.node_values(tuning.time)[:, column], nan=0.0)
+
+
+def _atom_probe_columns(
+    slots: Sequence[tuple[Any, int, float]],
+) -> dict[tuple[int, int], tuple[int, int]]:
+    """The probe columns of each slot's moved atoms: at the image, then at the atom.
+
+    They follow the two columns of every slot, in slot order and then in the order of the
+    slot's :attr:`~cleverly.longitudinal.regimen.NodeTuning.moves` (X75 part (a)).
+    """
+    out: dict[tuple[int, int], tuple[int, int]] = {}
+    column = 2 * len(slots)
+    for index, (tuning, _, _) in enumerate(slots):
+        for move in range(len(tuning.moves)):
+            out[index, move] = (column, column + 1)
+            column += 2
+    return out
 
 
 def _probe_slots(plan: Plan, time: int) -> tuple[tuple[Any, int, float], ...]:
@@ -4795,7 +4869,7 @@ def tuning_term(
         The ``(n,)`` term, ``None`` without a population-target tuned node, and the
         ``(p,)`` derivative of each such node, in time order.
     """
-    from ..interventions.tuning import cap_derivative
+    from ..interventions.tuning import atom_cap_derivative, cap_derivative
 
     tunings = [tuning for tuning in plan.tuning if tuning.influence is not None]
     if not tunings:
@@ -4817,13 +4891,16 @@ def tuning_term(
         # The node's value is linear in its slots' terms: each tuned component of each
         # branch adds its own Leibniz term, weighted by the branch probability.
         derivative = np.zeros(np.shape(tuning.gradient)[1])
-        for index, (slot, _, probability) in enumerate(_probe_slots(plan, tuning.time)):
+        slots = _probe_slots(plan, tuning.time)
+        atom_columns = _atom_probe_columns(slots)
+        dose = tuned_dose(data, tuning)
+        for index, (slot, _, probability) in enumerate(slots):
             if slot is not tuning:
                 continue
             derivative = derivative + probability * cap_derivative(
                 weights=data.weights,
                 prefix=prefix,
-                dose=tuned_dose(data, tuning),
+                dose=dose,
                 edge=tuning.edge,
                 high=step.probes[:, 2 * index],
                 low=step.probes[:, 2 * index + 1],
@@ -4831,7 +4908,23 @@ def tuning_term(
                 slope=tuning.slope,
                 at_risk=step.at_risk,
                 rule=tuning.fitted.tuner.bandwidth,
+                atoms=tuning.atoms,
             )
+            for move, (atom, image) in enumerate(tuning.moves):
+                at_image, at_atom = atom_columns[index, move]
+                derivative = derivative + probability * atom_cap_derivative(
+                    weights=data.weights,
+                    prefix=prefix,
+                    dose=dose,
+                    boundary=tuning.boundary,
+                    atom=atom,
+                    image=image,
+                    moved=step.probes[:, at_image],
+                    held=step.probes[:, at_atom],
+                    gradient=tuning.gradient,
+                    at_risk=step.at_risk,
+                    rule=tuning.fitted.tuner.bandwidth,
+                )
         derivatives.append(derivative)
         term = term + data.weights * (influence @ derivative)
     return term, tuple(derivatives)
@@ -5620,7 +5713,7 @@ def untargeted_fold_recursions(
     ) -> tuple[IntArray, list[_FoldOutputs], PhaseProfile | None]:
         outer_train = np.zeros(data.n, dtype=bool)
         outer_train[train] = True
-        with collect_phases(wanted) as profile:
+        with collect_phases(wanted) as profile, held_out(fold, folds):
             outputs = [
                 _untargeted_recursion_in_fold(
                     data,
@@ -5666,7 +5759,7 @@ def untargeted_fold_recursions(
                 # The probes are the sixth entry of a population-target node and the
                 # per-arm predictions the seventh, and an entry without one reads as a node
                 # with none.
-                held_out, target, fold_diagnostics, arms, constant, *rest = entry
+                held, target, fold_diagnostics, arms, constant, *rest = entry
                 probe = rest[0] if rest else None
                 every_arm = rest[1] if len(rest) > 1 else None
                 if every_arm is not None:
@@ -5674,7 +5767,7 @@ def untargeted_fold_recursions(
                     if time not in arm_predictions:
                         arm_predictions[time] = np.full(np.shape(every_arm), _FILLER)
                     arm_predictions[time][test] = every_arm[test]
-                initial[time][test] = held_out
+                initial[time][test] = held
                 regression_target[time][test] = target
                 diagnostics[time].extend(fold_diagnostics)
                 if arms is not None:
@@ -5929,6 +6022,11 @@ def _pooled_targeting(
                     alpha=alpha,
                     max_iter=max_iter,
                     tol=tol,
+                    stopping=stopping,
+                    stop=stop,
+                    step_bound=step_bound,
+                    step_search=step_search,
+                    iterate=iterate,
                     bound=None if node_bounds is None else node_bounds.get(time),
                 )
             else:
@@ -5974,6 +6072,11 @@ def _fold_fluctuations(
     alpha: float,
     max_iter: int,
     tol: float,
+    stopping: str = "relative",
+    stop: StopContext | None = None,
+    step_bound: float | None = None,
+    step_search: bool = True,
+    iterate: str = "last",
     bound: NodeBound | None = None,
 ) -> tuple[Fluctuation, tuple[float, ...]]:
     """One fluctuation per outer fold, each solved on that fold's own held-out rows.
@@ -5984,6 +6087,11 @@ def _fold_fluctuations(
     (Hubbard, Kherad-Pajouh and van der Laan 2016, Theorem 1).  The targeted predictions
     are stitched by row.  The returned fluctuation reports the mass-weighted mean
     coefficient, the pooled score, and each fold's solve under ``folds``.
+
+    A declared ``stopping`` rule, step bound and iterate apply to each fold's walk (X75
+    part (f)).  ``stop`` is the all-rows context of :func:`node_stop_context`: a fold's
+    score is a mean over all ``n`` rows of a column that is zero off the fold, so the
+    ``sample_size`` threshold ``1/n`` reads ``|P_{n,v} S_v| <= 1/n_v``, the rule per fold.
     """
     assert plan.folds is not None
     owner = np.asarray(plan.folds.assignment)
@@ -6006,6 +6114,11 @@ def _fold_fluctuations(
             max_iter=max_iter,
             tol=tol,
             arms=node.initial_by_arm,
+            stopping=stopping,
+            step_bound=step_bound,
+            step_search=step_search,
+            iterate=iterate,
+            stop=stop,
             bound=bound,
         )
         solves.append(solve)

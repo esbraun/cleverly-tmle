@@ -227,23 +227,24 @@ The rows `G42` name this engine. Each row covers one key that the
 cross-fitted, with a Gaussian outcome and no declared bounds. Each row licenses the point estimate
 and the Wald interval. The study fits no simultaneous band, so a band reads `experimental`.
 
-| row | key | learners (`outcome` and `treatment`) |
-| --- | --- | --- |
-| `G42.two_nodes` | two binary nodes, with static regimens. Laws `S2`, `H`, `P` and `M` | `GLM` |
-| `G42.three_nodes` | three binary nodes. Law `S3` | `GLM` |
-| `G42.categorical` | two nodes of three levels. Law `K` | `GLM` |
-| `G42.dose` | two dose nodes. Law `C` | `GLM` |
-| `G42.covariate_feature` | a feature that reads a time-varying covariate, with no regimen. Law `L` | `GLM` |
-| `G42.weighted` | two binary nodes with known weights. Law `S2W` | `GLM` |
-| `G42.clustered` | two binary nodes with 40 or more clusters. Law `S2C` | `GLM` |
+| row | key |
+| --- | --- |
+| `G42.two_nodes` | two binary nodes, with static regimens. Laws `S2`, `H`, `P` and `M` |
+| `G42.three_nodes` | three binary nodes. Law `S3` |
+| `G42.categorical` | two nodes of three levels. Law `K` |
+| `G42.dose` | two dose nodes. Law `C` |
+| `G42.covariate_feature` | a feature that reads a time-varying covariate, with no regimen. Law `L` |
+| `G42.weighted` | two binary nodes with known weights. Law `S2W` |
+| `G42.clustered` | two binary nodes with 40 or more clusters. Law `S2C` |
 
-Each row also requires that the fit sets no `regression_learner`. A fit outside these rows reads
-`experimental`. Examples are an in-sample fit, a learner other than `GLM`, any
-`regression_learner`, estimated weights and fewer than 40 clusters.
-
-Law `N` of the study has no row. A row names a learner class and not its settings. The study
-measures one early-stopped booster. A booster of fixed size kept a bias of 1.8 standard errors at
-$n$ = 512,000. A row for the class would cover a configuration that the study refutes.
+A fit outside these rows reads `experimental`. Examples are an in-sample fit, estimated weights
+and fewer than 40 clusters. No row names a learner: the analyst brings the outcome, treatment and
+regression learners and checks them on their own data
+([nuisance learners](nuisance-learners.md)). The study fits `GLM` learners on laws where they
+are correct, and its law `N` one early-stopped booster, which passed. The row's limits say so,
+and that the interval needs nuisance fits that meet the rate condition. An earlier draft of the
+study found that a booster of fixed size kept a bias of 1.8 standard errors at $n$ = 512,000, so
+a fit with such a learner can read `supported` and still miss.
 
 The reason of the label names the nearest row and the axes that differ. The summary prints a
 `support` column, one `experimental:` note for each distinct reason, and the marker
@@ -375,11 +376,14 @@ estimator.
 `cleverly.validation.refute` runs the placebo, `random_common_cause`, `subset`,
 `bootstrap_stability`, and `negative_control_outcome` tests. The placebo and the negative control
 read every blip coefficient and every regimen contrast against 0. The [refutation operations](validation-methods.md#refutation-operations) page gives
-each draw, reference, and witness. The cell SN1 of the
+each draw, reference, and witness.
+
+The cell SN1 of the
 [longitudinal refutation study](method-evidence/refuter-calibration-longitudinal.md) calibrates
-the placebo, subset and negative-control rules on the regimen contrast. Its scope is
-intercept-only blips with GLM nuisances, five folds, two nodes, and $n \ge 1000$. Outside that
-scope, every test prints its numbers with `passed=None`.
+the placebo and negative-control rules on the regimen contrast; its subset row was withdrawn. Its scope is
+intercept-only blips, five folds, two nodes, no censoring, and $n \ge 1000$. The cell ran GLM
+nuisances; another learner is covered under the product-rate condition, which no cell measured.
+Outside that scope, every test prints its numbers with `passed=None`.
 
 The interval of this estimator has no linear-remainder exposure. Every nuisance regresses an
 observed variable on $H_t$, and the remainder $R_t$ of [the estimating

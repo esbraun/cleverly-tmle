@@ -78,12 +78,9 @@ behind it, so pass a flexible one, such as gradient boosting. A simple parametri
 the narrow outer intervals poorly. Both `ratio=` and `density_bins=` are settings of `ModelSpec`,
 which `estimate` also takes as keywords ([settings reference](settings.md)).
 
-Gradient boosting can also misfit a few rows in a thin tail. In
-the [design study](../technical-reference/method-evidence/mtp-density-tails.md#reported-readings),
-at 2,000 rows the default booster's ratio was far off on up to 3 of 20 samples for four of six
-dose shapes, most often for a dose capped at the top of its range. In each such sample a handful
-of rows carried most of the error. When the tail matters to the policy, compare the estimate with
-a second treatment learner.
+The treatment learner is yours to choose and check. When the thin tail of the dose matters to the
+policy, compare the estimate with a second treatment learner
+([choosing and checking learners](methods-learners.md#choosing-and-checking-learners)).
 
 ```python
 density_fit = dose_study.estimate(
@@ -121,8 +118,27 @@ A tuned cap needs `target=`, and the fit refuses one without it. `target="popula
 the mean under the cap that the whole population would give, and the interval includes the error
 of estimating that cap. It needs an outcome model that is accurate near the cap.
 `target="fold_average"` averages the means under each fold's own cap. The [tuned-cap study](../technical-reference/method-evidence/mtp-tuning.md) checks the
-population target over two decisions. A tuned cap at one decision rests on exact-law tests only
-(`tests/unit/test_point_tuned_caps.py`).
+population target over two decisions. The [point tuned-cap study](../technical-reference/method-evidence/point-mtp-tuning.md)
+checks a tuned cap at one decision, alone and with each of the settings below, and a fitted
+policy on the fold-average target. Over two decisions, the
+[extensions study](../technical-reference/method-evidence/mtp-tuning-extensions.md) checks a
+tuned cap at a dose with atoms, a fitted policy, a stopping rule and repeated splits.
+
+A tuned cap also works with `strata=`, a missing outcome, an intermediate and a dose with
+declared atoms. Under `strata=` each stratum gets its own cap, and the marginal row is labelled
+`stratum caps`, because it averages the stratum means under their own caps. With a missing
+outcome the cap reads every row, since each dose is observed. With an intermediate each level
+adds its own term to the interval. At a dose with atoms, a cap close to the edge of an atom's mass
+can make the interval too narrow. The fit then raises a `TuningEdgeWarning`, and
+`result.diagnostics.tuning()` reports how far the cap is from each atom.
+
+When the policy itself is chosen from the data, for example by picking the shift that looks best,
+pass the choice as a function instead of a policy. `FittedPolicy("chosen", fit=choose,
+target="fold_average")` calls `choose(frame)` on each fold's training rows and evaluates that fold's
+other rows under the policy it returns. The estimate is the average over folds of the means under
+each fold's chosen policy. `choose` may read the outcome. It must return a fixed policy, such as a
+`Shift` with a numeric cap, and must not read the rows it is not given. The fit refuses
+`target="population"`, which would need the derivative of the choice.
 
 Other maps of the dose use the same `policies=` axis.
 

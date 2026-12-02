@@ -314,8 +314,7 @@ def _check_refutation(namespace: dict[str, Any]) -> None:
         # The nearest registry row is a TMLE row this fit differs from.
         compared = report.summary(detail="full").section(vocabulary.SECTION_COMPARED).lines
         summary = " ".join(compared)
-        assert "no out-of-fold predictions, a learner outside those studied" in summary
-        assert "1,500 rows (fewer than" in summary
+        assert "no out-of-fold predictions and 1,500 rows (fewer than 2,000)" in summary
         differs_on_method = "another method (CTMLE[oat:per_arm])" in summary
         assert differs_on_method == (fit is namespace["collaborative"])
         # A nonzero witness: a placebo that kept the observed offers would return the original

@@ -36,7 +36,11 @@ The last column names the method that draws the same figure from the object itse
 | Do a simulation study's intervals cover the true value, and how do they miss? | `zipper` | a finished coverage study, which refits on simulated data with a known truth (`StudyResult`) | `study.plot()` |
 
 The [plotting reference](../api/plotting.md) lists which result types each shortcut belongs to, and
-how the plots draw fits over time, fits with outside data and fits with exact event times. The
+how the plots draw fits over time, fits with outside data and fits with exact event times. A
+[mediation fit](mediation.md) draws its six estimates with `forest`, its treatment model with
+`overlap`, which marks the lower limit applied to the three treatment and confounder models, and
+its models' calibration with `calibration`. `curve`, `balance` and `weights` refuse it, because its
+estimates lie along no axis and its rows are weighted by three models together. The
 [plot results](../examples/plots.ipynb) tutorial draws the main figures on simulated data.
 
 ## Read the notes before you publish

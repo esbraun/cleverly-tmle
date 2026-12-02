@@ -49,6 +49,10 @@ SATURATED = GLM(interactions=8, tol=1e-13)
 #: How far a mutated curve must sit from the EIF, far above the rounding of the identities.
 MUTATION_FLOOR = 1e-3
 
+#: One worker builds the module's fits, which hold about 1.2 GB: scattered, each worker that ran
+#: one of its tests built and held its own copy.
+pytestmark = pytest.mark.xdist_group("eliminated_competing_law")
+
 
 def _data(law: PointLaw) -> LongitudinalData:
     return LongitudinalData.from_frame(law.frame(), eliminate=["death"], **law.fit_columns())

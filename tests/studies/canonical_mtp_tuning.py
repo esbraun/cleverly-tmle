@@ -151,6 +151,8 @@ class OracleHazardQ(BaseEstimator):
         The bin edges of node 2.
     """
 
+    #: The exact law's hazards: the support key reads this learner as a known density.
+    cleverly_density = "known"
     bin_design = "index"
 
     def __init__(self, edges1: tuple[float, ...] = (), edges2: tuple[float, ...] = ()) -> None:
@@ -198,6 +200,9 @@ class SplineFirst(BaseEstimator):
 
     The design is ``[W, A1]``.
     """
+
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
 
     def _basis(self, X: Any, fit: bool) -> np.ndarray:
         x = np.asarray(X, dtype=float)
