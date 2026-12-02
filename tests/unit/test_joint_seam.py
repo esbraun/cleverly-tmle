@@ -560,3 +560,22 @@ def test_the_jackknife_names_the_joint_learner(monkeypatch: pytest.MonkeyPatch) 
     text = str(raised.value)
     assert "the Deep LTMLE joint learner's network" in text
     assert "pass GLM learners" not in text
+
+
+def test_a_negative_control_report_names_the_joint_network() -> None:
+    """The control refit of a joint fit keeps ``joint_learner``, so its report names the
+    network and not the default library that the unset ``outcome_learner`` would name."""
+    from types import SimpleNamespace
+
+    from cleverly.validation.refute import _control_learner_clause
+
+    network = TDTransformer(max_epochs=3, random_state=0)
+    joint = LTMLE(REGIMENS, joint_learner=network)
+    clause = _control_learner_clause(
+        joint, joint, SimpleNamespace(family="binomial"), structural=False
+    )
+    assert "TDTransformer" in clause, clause
+    plain = LTMLE(REGIMENS, outcome_learner=GLM())
+    assert "TDTransformer" not in _control_learner_clause(
+        plain, plain, SimpleNamespace(family="binomial"), structural=False
+    )

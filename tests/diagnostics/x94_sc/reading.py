@@ -126,6 +126,11 @@ def confirm_reading() -> pd.DataFrame:
     committed = pilot.load_rows()
     keys = ["replicate", "arm", "target"]
     refit = rows[rows["arm"] == "J"].merge(committed, on=keys, suffixes=("", "_pilot"))
+    expected = rows["replicate"].nunique() * len(study.TARGETS)
+    if len(refit) != expected:
+        raise RuntimeError(f"the J refit pairs {len(refit)} rows with the pilot, not {expected}")
+    if not refit["estimate"].notna().all():
+        raise RuntimeError("a J refit failed, so its gap to the pilot cannot be read")
     table = summarize(rows, shifts=False).drop(columns=["shift_z"])
     table["max_gap"] = float((refit["estimate"] - refit["estimate_pilot"]).abs().max())
     return table
