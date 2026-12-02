@@ -64,8 +64,9 @@ agreement catches.
     law) times ``sqrt(n / n_2)`` from ``txshift``'s ``var / n_2`` in ``eif()``; the smoke reads
     the ratio corrected for the second factor.
 ``reversed_ratio``
-    The densities at ``A - delta`` and ``A + delta`` swapped, so every clever-covariate ratio is
-    inverted: some draw must leave the agreement.
+    The densities at ``A - delta`` and ``A + delta`` swapped, so the clever covariate is the
+    ratio for the opposite shift, ``g(A + delta) / g(A)``, as a sign slip in the shift would
+    make it: some draw must leave the agreement (about half leave the SE band on the mirror).
 
 The runner brief (plans ``rows/X7/S3-txshift-brief.md``) runs each mutation as a
 ``--reference-prefix`` smoke and reads the paired rows.
@@ -168,8 +169,8 @@ def columns(frame: pd.DataFrame) -> pd.DataFrame:
     code = mutation()
     density = densities(frame)
     if code == REVERSED_RATIO:
-        # The density at A + delta where txshift reads A - delta, and the reverse: every
-        # clever-covariate ratio is inverted, as a sign slip in the shift would make it.
+        # The density at A + delta where txshift reads A - delta, and the reverse: the clever
+        # covariate becomes the opposite shift's ratio, as a sign slip in the shift would make it.
         density = density.rename(columns={"g__down": "g__up", "g__up": "g__down"})
     out = pd.concat([out, density, polynomial(frame)], axis=1)
     out["design__mutation"] = code
@@ -333,7 +334,8 @@ def mirror(frame: pd.DataFrame, route: str, mutation_code: int | None = None) ->
         tolerance = math.sqrt(variance) / max(10.0, math.log(n))
         if first is None:
             first = (psi, math.sqrt(variance))
-    assert first is not None
+    # txshift's convergence table has 10 rows: an eleventh pass errors there.
+    assert first is not None and passes <= 10, passes
     return MirrorFit(first[0], first[1], passes, psi)
 
 

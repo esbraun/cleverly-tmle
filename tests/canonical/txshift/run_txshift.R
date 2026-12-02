@@ -25,8 +25,8 @@
 # A declared mutation (design__mutation) changes what is fitted, for the smoke's controls only:
 #   1 complete_case    txshift on the phase-two rows alone, with no sampling correction
 #   2 no_augmentation  ipcw_efficiency = FALSE, the reweighted IPCW-TMLE
-#   3 reversed_ratio   the Python side swaps the densities at A - d and A + d, so every
-#                      clever-covariate ratio is inverted (nothing changes here)
+#   3 reversed_ratio   the Python side swaps the densities at A - d and A + d, so the clever
+#                      covariate is the opposite shift's ratio (nothing changes here)
 
 suppressPackageStartupMessages(library(txshift))
 source("/fixture/study_harness.R")

@@ -186,7 +186,12 @@ def test_only_the_shift_family_is_paired():
 
 
 def test_every_paired_draw_meets_the_declared_agreement():
-    """The pairing's failing verdict, on the committed rows once the comparator run lands."""
+    """The pairing's failing verdict, on the committed rows once the comparator run lands.
+
+    Strict on purpose: every one of the 1,200 draws must pair. The two sides fit GLMs on the same
+    rows, so a recorded txshift failure is a defect to diagnose, not a draw the record's failure
+    bound of 0.01 should absorb.
+    """
     rows = pd.read_parquet(ARTIFACTS / "replicates.parquet")
     if not (rows["implementation"] == "txshift").any():
         assert study.STUDY.pending_reference == "txshift"
