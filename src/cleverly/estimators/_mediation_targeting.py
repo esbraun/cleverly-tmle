@@ -123,6 +123,8 @@ class TiltSolve:
         ``(k,)`` the score of each original column at the solution, ``mean(w h (y - p))``.
     relative : float
         The largest score over its column's ``mean(|w h|)``, the package's relative rule.
+    iterations : int
+        The inner Newton steps taken, at most :data:`INNER_MAX_ITER`.
     """
 
     coefficients: FloatArray
@@ -131,6 +133,7 @@ class TiltSolve:
     kept: int
     score: FloatArray
     relative: float
+    iterations: int = 0
 
 
 def solve_tilt(
@@ -190,6 +193,7 @@ def solve_tilt(
         kept=int(basis.shape[1]),
         score=score,
         relative=relative_score(score, score_scale(columns, weights, mask)),
+        iterations=int(detail.iterations),
     )
 
 
@@ -627,6 +631,9 @@ class IncrementalTargeting:
     state : object or None
         The final logits of ``g`` and each slot's :math:`\bar u`, ``q`` and ``b``, kept for
         the tests of the submodel's form.
+    inner : dict
+        Each tilt's largest count of inner Newton steps over every pass; a count of
+        :data:`INNER_MAX_ITER` means a solve reached the inner cap.
     """
 
     psi: FloatArray
@@ -637,6 +644,7 @@ class IncrementalTargeting:
     codes: dict[str, dict[str, int]]
     bound: float
     state: object | None = field(default=None, repr=False, compare=False)
+    inner: dict[str, int] = field(default_factory=dict, compare=False)
 
 
 def incremental_blocks(deltas: Sequence[float]) -> tuple[tuple[float, int], ...]:
@@ -888,6 +896,7 @@ def target_incremental(
     )
     initial_u = _u_tilde(expit(state.q[0]), expit(state.b[0]))
     codes: dict[str, dict[str, int]] = {}
+    inner: dict[str, int] = {}
     tilts: dict[str, TiltSolve] = {}
 
     def q_level(q: FloatArray) -> FloatArray:
@@ -1056,6 +1065,7 @@ def target_incremental(
         solved = solve_tilt(offset, columns, y, w, tol=tol)
         tilts[name] = solved
         record_codes(codes, name, solved)
+        inner[name] = max(inner.get(name, 0), solved.iterations)
         if solved.failure == "nonfinite_step" or not np.all(np.isfinite(solved.coefficients)):
             raise DataError(
                 f"the incremental mediation {name} tilt took a non-finite step; a fitted "
@@ -1112,6 +1122,7 @@ def target_incremental(
         codes=codes,
         bound=bound,
         state=state,
+        inner=inner,
     )
 
 

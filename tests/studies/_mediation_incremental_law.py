@@ -16,7 +16,11 @@ needs on them:
   W-only target would estimate :math:`E[\cdot \mid A, W]`, a different function wherever ``M``
   depends on ``A``;
 - :func:`engine`, :func:`fit` and :func:`one_step`: the declared estimator of a cell and the
-  one-step estimator on the same folds and initial fits.
+  one-step estimator on the same folds and initial fits;
+- :func:`slow_g_cell` and :class:`SlowG`, the ``g_slow`` ladder's cells (plan 5.4): ``g`` at
+  :math:`\operatorname{expit}(\operatorname{logit} g - t \cdot 2 W_1 W_2)` with every other
+  nuisance correctly specified, fitted at the rung's n with the bound
+  :math:`5 / (\sqrt n \log n)` of that n (:func:`bound_at`).
 
 With :math:`u(m, a, w) = \sum_z b(a, z, m, w)\, q(z \mid a, w)`,
 :math:`\bar u(a, w) = E[u(M, a, W) \mid A = a, W = w]` and
@@ -64,8 +68,10 @@ __all__ = [
     "LAWS",
     "IncrementalPseudoRegression",
     "Initial",
+    "SlowG",
     "N",
     "block_names",
+    "bound_at",
     "contrasts",
     "effect_names",
     "effects",
@@ -75,6 +81,8 @@ __all__ = [
     "interventions",
     "learners",
     "one_step",
+    "slow_g_cell",
+    "slow_g_t",
     "truth",
     "w_features",
 ]
@@ -274,10 +282,58 @@ class IncrementalPseudoRegression(RegressorMixin, BaseEstimator):
 ORACLE_HR = static.WITNESS_CELL
 
 
+class SlowG(static.Oracle):
+    r"""The ``g_slow`` ladder's treatment model: :math:`\operatorname{logit} g - t \cdot 2 W_1 W_2`.
+
+    At ``t = 1`` this is the ``g1`` perturbation of plan 5.3.
+
+    Parameters
+    ----------
+    law : str
+        A key of :data:`LAWS`.
+    t : float
+        The scale of the declared direction.
+    """
+
+    def __init__(self, law: str = "S", t: float = 1.0) -> None:
+        super().__init__(law, "g", "")
+        self.t = t
+
+    def probability(self, X: Any) -> np.ndarray:
+        """``P(A = 1 | W)`` at each row of ``X``."""
+        x = np.asarray(X, dtype=float)
+        p = np.asarray(super().probability(X), dtype=float)
+        return 1.0 / (1.0 + np.exp(-(np.log(p / (1.0 - p)) - 2.0 * self.t * x[:, -3] * x[:, -2])))
+
+
+#: The prefix of a ``g_slow`` cell, followed by ``t`` to three decimals.
+SLOW_G_PREFIX = "gt"
+
+
+def slow_g_t(n: int, rate: float) -> float:
+    """The ladder's ``t_n = 0.84 (n / 500)^(-r)`` (plan 5.4), to three decimals."""
+    return round(0.84 * (n / 500.0) ** (-rate), 3)
+
+
+def slow_g_cell(n: int, rate: float) -> str:
+    """The cell name of the rung at ``n`` and rate ``r``, such as ``"gt0.529"``."""
+    return f"{SLOW_G_PREFIX}{slow_g_t(n, rate):.3f}"
+
+
+def bound_at(n: int) -> float:
+    """The static bound ``5 / (sqrt(n) log(n))`` on ``h`` and ``r`` at ``n`` (:data:`BOUND` at N)."""
+    return float(resolve_g_bounds("auto", n)[0])
+
+
 def learners(law: Law, cell: str, *, population: bool = False) -> dict[str, Any]:
     """The engine keywords of ``cell`` on ``law``: the static study's, with the incremental
     pseudo-regression class of :class:`IncrementalPseudoRegression` in place of the static one.
+    A ``g_slow`` cell (:func:`slow_g_cell`) is the truth cell with :class:`SlowG` for ``g``.
     """
+    if cell.startswith(SLOW_G_PREFIX):
+        out = learners(law, "truth", population=population)
+        out["treatment_learner"] = SlowG(law.name, float(cell.removeprefix(SLOW_G_PREFIX)))
+        return out
     out = static.learners(law, cell, population=population)
     if isinstance(out["pseudo_learner"], static.TruePseudoRegression):
         out["pseudo_learner"] = IncrementalPseudoRegression(law.name)
@@ -291,16 +347,18 @@ def engine(
     seed: int,
     population: bool = False,
     deltas: Sequence[float] = DELTAS,
+    bound: float = BOUND,
 ) -> MediationTMLE:
     """The declared incremental estimator of ``cell``: cross-fitted on a sample, in sample
-    on the grid.  It clears the feature cache, as the static :func:`~static.engine` does."""
+    on the grid.  It clears the feature cache, as the static :func:`~static.engine` does.
+    ``bound`` is :data:`BOUND`, the bound at N, except on a ``g_slow`` rung's sample."""
     static._PSEUDO_CACHE.clear()
     return MediationTMLE(
         functional="incremental",
         interventions=interventions(deltas),
         cross_fit=not population,
         n_folds=N_FOLDS,
-        g_bounds=BOUND,
+        g_bounds=bound,
         q_bounds=(0.0, 1.0) if law.continuous else None,
         random_state=seed,
         **learners(law, cell, population=population),
@@ -364,10 +422,15 @@ class Initial:
     pseudo: Any
 
     def target(
-        self, *, targeted: bool = True, mutation: str = "", submodel: str = "weighted"
+        self,
+        *,
+        targeted: bool = True,
+        mutation: str = "",
+        submodel: str = "weighted",
+        max_passes: int | None = None,
     ) -> Any:
         """:func:`~cleverly.estimators._mediation_targeting.target_incremental` on these fits,
-        with the engine's own settings."""
+        with the engine's own settings; ``max_passes`` replaces the engine's cap (a replay)."""
         estimator = self.estimator
         return _mediation_targeting.target_incremental(
             self.data,
@@ -378,7 +441,7 @@ class Initial:
             bound=resolve_g_bounds(estimator.g_bounds, self.data.n)[0],
             alpha=estimator.submodel_alpha,
             tol=estimator.tol,
-            max_passes=estimator.resolved_max_iter,
+            max_passes=estimator.resolved_max_iter if max_passes is None else max_passes,
             targeted=targeted,
             mutation=mutation,
             submodel=submodel,
@@ -395,8 +458,12 @@ class Initial:
 def initial(
     law: Law, frame: pd.DataFrame, cell: str, *, seed: int, population: bool = False
 ) -> Initial:
-    """The engine's initial fits of ``cell`` on ``frame``, as its ``fit`` makes them."""
-    estimator = engine(law, cell, seed=seed, population=population)
+    """The engine's initial fits of ``cell`` on ``frame``, as its ``fit`` makes them.
+
+    A sample fit takes the bound at the frame's size (:func:`bound_at`), :data:`BOUND` at N.
+    """
+    bound = BOUND if population else bound_at(len(frame))
+    estimator = engine(law, cell, seed=seed, population=population, bound=bound)
     data = static.mediation_data(law, frame)
     outcome = estimator._outcome(data)
     folds = draw_folds(data, estimator.n_folds, estimator.cross_fit, estimator.random_state)

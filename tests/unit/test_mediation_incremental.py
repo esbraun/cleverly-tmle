@@ -38,6 +38,7 @@ from cleverly.estimators._mediation_targeting import (
 )
 from cleverly.estimators.mediation import MediationResult, MediationTMLE
 from cleverly.exceptions import DataError
+from cleverly.fluctuation import iterative
 from cleverly.interventions import Incremental
 from tests import discrete_law_mediation as law_module
 from tests.unit._mediation_support import oracle_learners
@@ -274,6 +275,34 @@ class TestInnerCodes:
         np.testing.assert_allclose(
             _blocks(result), law_module.ipsi_truth(_law("with_z")), atol=1e-11
         )
+
+
+class TestInnerSteps:
+    """The inner Newton step count that the engine pilot reads (X5 PR 2, design review M3)."""
+
+    def test_the_newton_solve_counts_its_steps_and_its_cap(self) -> None:
+        rng = np.random.default_rng(5)
+        x = rng.normal(size=(400, 2))
+        y = rng.binomial(1, 0.5, size=400).astype(float)
+        offset, weights = np.zeros(400), np.ones(400)
+        _, converged, detail = iterative._newton_logistic(x, y, offset, weights, tol=1e-12)
+        assert converged and 1 <= detail.iterations < 50
+        _, converged, capped = iterative._newton_logistic(
+            x, y, offset, weights, max_iter=1, tol=1e-300
+        )
+        assert not converged
+        assert capped.failure == "max_iter_reached" and capped.iterations == 1
+
+    def test_the_replicate_37_solve_reports_its_steps(self) -> None:
+        solved = TestInnerCodes._rep37()
+        assert 1 <= solved.iterations <= _mediation_targeting.INNER_MAX_ITER
+
+    def test_the_fit_keeps_each_tilts_largest_step_count(self) -> None:
+        targeting = _targeting("with_z", "b", "weighted")
+        assert set(targeting.inner) == set(targeting.tilts)
+        for name, solved in targeting.tilts.items():
+            assert solved.iterations <= targeting.inner[name] <= _mediation_targeting.INNER_MAX_ITER
+        assert max(targeting.inner.values()) >= 1
 
 
 def test_the_basis_drops_the_zero_g_columns_of_an_intercept_only_pseudo_regression() -> None:
