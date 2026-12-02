@@ -650,6 +650,46 @@ def _scenario_aggregates(
     return out
 
 
+def _ladder_aggregates(
+    record: StudyRecord,
+) -> dict[str, Callable[[Mapping[str, pd.DataFrame]], float]]:
+    """The subsample ladder's rejections split by the side of ``rho``, per ladder cell.
+
+    ``properties.csv`` publishes a ladder cell's two-sided rejection rate, but a separation
+    rule of the ``learner-assessment-dose`` study counts only the rejections with ``rho > 1``
+    (the SE-too-short side), so a page quotes ``upward_rejections:<family>/<cell>`` and
+    ``downward_rejections:<family>/<cell>``, counts of data sets read from
+    ``property-replicates.parquet``. Only families whose name ends in ``_ladder`` and whose rows
+    hold ``rho`` as the estimate gain them.
+    """
+    out: dict[str, Callable[[Mapping[str, pd.DataFrame]], float]] = {}
+    for family, cells in record.property_cells.items():
+        if not family.endswith("_ladder"):
+            continue
+        for cell in cells:
+
+            def side(
+                data: Mapping[str, pd.DataFrame],
+                family: str = family,
+                cell: str = cell,
+                *,
+                upward: bool,
+            ) -> float:
+                rows = data["property_replicates"]
+                rows = rows.loc[(rows["property"] == family) & (rows["cell"] == cell)]
+                rejected = rows["rejected"].astype(bool)
+                beyond = rows["estimate"] > 1.0 if upward else rows["estimate"] < 1.0
+                return float((rejected & beyond).sum())
+
+            out[f"upward_rejections:{family}/{cell}"] = lambda data, side=side: side(
+                data, upward=True
+            )
+            out[f"downward_rejections:{family}/{cell}"] = lambda data, side=side: side(
+                data, upward=False
+            )
+    return out
+
+
 def targeting_displacement(record: StudyRecord) -> float:
     """The least untargeted displacement a study's targeting-necessity pairs must reach.
 
@@ -896,6 +936,7 @@ def quantities(record: StudyRecord) -> dict[str, Callable[[Mapping[str, pd.DataF
     return {
         **_aggregates(record),
         **_scenario_aggregates(record),
+        **_ladder_aggregates(record),
         **_convergence_aggregates(record),
         **_score_audit_aggregates(record),
         **_mechanism_aggregates(record),

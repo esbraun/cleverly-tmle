@@ -1426,6 +1426,35 @@ class TestPublishedVerdicts:
                     f"{row.cell} publishes passed={row.passed} against its own rule"
                 )
 
+        # ``learner-assessment-dose`` (X130 Part B): each gated row reads a rule across cells (a
+        # binomial count against a declared range, a pair of Clopper-Pearson intervals, an exact
+        # identity), so its verdict is recomputed from the committed rows by the study's own
+        # rule functions. The valid side of a separation rule is positive because the rule reads
+        # it, and carries no verdict of its own; every other row is a reading.
+        dose = published["property"].isin(
+            {"dose_coverage", "dose_balance", "dose_oracle", "dose_ladder"}
+        )
+        if dose.any():
+            module = study.properties()
+            rows = read_rows(study.artifact("property-replicates.parquet"))
+            verdicts = module.rule_verdicts(rows)
+            expected_dose = {cell: verdicts[rule] for rule, cell in module.RULE_CELLS.items()}
+            read_sides = {
+                ("dose_coverage", "Q-ok__coverage"),
+                ("dose_balance", "Q-ratio-ok__balance"),
+                ("dose_ladder", "Q-ok__top"),
+                ("dose_ladder", "Q-ok-C__top"),
+                ("dose_ladder", "Q-ok-M__top"),
+            }
+            for row in published.loc[dose].itertuples():
+                key = (row.property, row.cell)
+                assert row.role != "positive" or key in expected_dose or key in read_sides, (
+                    f"{row.cell} is gated by no rule this test recomputes"
+                )
+                assert bool(row.passed) is bool(expected_dose.get(key, True)), (
+                    f"{row.cell} publishes passed={row.passed} against its own rule"
+                )
+
         gain = published.loc[
             (published["property"] == "efficiency_gain")
             & published["role"].isin(["positive", "control"])
@@ -2607,6 +2636,12 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         # agreement with the study code.  Checked row by row below.
         "learner_ladder",
         "learner_drift_tuning",
+        # X130 Part B: the dose study's level, detection and separation rules and their
+        # gated-to-fail controls.  Checked row by row below.
+        "dose_oracle",
+        "dose_coverage",
+        "dose_balance",
+        "dose_ladder",
         "residual_necessity",
         # X76 (c), the patience study: a stop share or a share of models without W1 against
         # its floor, and the paired greedy difference against 0.25 whole-path SDs.
@@ -2861,6 +2896,9 @@ DIAGNOSTIC_PROPERTIES = frozenset(
         # X130 Part A: the drift readings and the slow pipeline's direct simulation.
         "learner_drift",
         "learner_slow_status",
+        # X130 Part B: the dose study's drift readings and direct simulations.
+        "dose_drift",
+        "dose_status",
         # X33's bounded fits on the parameters the bounds do not gate, and the unbounded fits on
         # the same draws, each reported with no verdict.
         "reported_calibration",
@@ -3225,6 +3263,11 @@ TRUTH_BOUND_ELSEWHERE: dict[str, str] = {
         "tests/unit/test_mediation_static_design.py::"
         "test_every_committed_property_truth_is_its_law_s_own binds every published row"
     ),
+    "learner-assessment-dose": (
+        "most of its rows read a learner check against its null (rho = 1, a zero moment or "
+        "move), which no law integrates; tests/unit/test_learner_assessment_dose_design.py::"
+        "test_every_committed_property_truth_is_its_law_s_own binds every committed row"
+    ),
 }
 TRUTH_BOUND = tuple(
     study
@@ -3378,6 +3421,18 @@ PLUG_IN_WAIVERS: dict[str, tuple[str, str]] = {
 }
 
 
+#: Studies whose ``declared_cells`` serve the property differential only and name no sampled
+#: law: each key draws from its own labelled stream (``stream_seed`` over the family, the
+#: pipeline and the index), so ``(law, seed)`` does not identify a stream. Each names the test
+#: that checks every key's seed is distinct instead.
+STREAM_SEEDED_STUDIES: dict[str, str] = {
+    "learner-assessment-dose": (
+        "tests/unit/test_learner_assessment_dose_design.py::"
+        "test_seeds_are_distinct_across_families_and_sets"
+    ),
+}
+
+
 class TestTheStudyStillMeasuresTheCode:
     """The study declarations remain reproducible inputs to selective regeneration."""
 
@@ -3418,6 +3473,14 @@ class TestTheStudyStillMeasuresTheCode:
                         f"results are one draw's luck reported twice"
                     )
 
+    def test_a_stream_seeded_study_names_a_seed_test_that_exists(self) -> None:
+        import importlib
+
+        for slug, where in STREAM_SEEDED_STUDIES.items():
+            path, name = where.split("::")
+            module = importlib.import_module(path.removesuffix(".py").replace("/", "."))
+            assert callable(getattr(module, name, None)), f"{slug} names {where}, which is gone"
+
     def test_property_families_do_not_reuse_a_law_and_seed(self, study: StudyRecord) -> None:
         """Different claims need independent sample streams within one property study.
 
@@ -3427,7 +3490,7 @@ class TestTheStudyStillMeasuresTheCode:
         ``SAME_DRAW_FAMILIES`` names.
         """
         declared_cells = getattr(study.properties(), "declared_cells", None)
-        if declared_cells is None:
+        if declared_cells is None or study.slug in STREAM_SEEDED_STUDIES:
             return
         by_stream: dict[tuple[str, int], set[str]] = {}
         diagnostic = _diagnostic_families(study.slug)
@@ -3981,6 +4044,9 @@ _FAMILY = {
     "max_se_ratio": "performance",
     "min_se_ratio": "performance",
     "max_standardized_bias": "performance",
+    # A ladder cell's rejections split by the side of ``rho``, counted from the row file.
+    "upward_rejections": "property_replicates",
+    "downward_rejections": "property_replicates",
     "paired_tests": "equivalence",
     "max_rmse_ratio": "equivalence",
     "min_coverage_difference": "equivalence",
@@ -5347,7 +5413,7 @@ NOT_ACCOUNTABLE_CLAUSES = frozenset(
             "learner_drift_tuning",
             "within-pipeline slope of the tool's Delta(1/2) on the study code's",
         ),
-        # learner-assessment-dose (declared, not run): each gated row reads a binomial count
+        # learner-assessment-dose: each gated row reads a binomial count
         # against a declared range or a pair of Clopper-Pearson intervals across cells, and a
         # lost data set has no candidate value the study can defend.
         ("dose_oracle", "G1 on D1__coverage"),
@@ -5371,7 +5437,6 @@ NOT_ACCOUNTABLE_CLAUSES = frozenset(
 
 #: The property modules with no committed rows, which declare their cells but publish none.
 UNCOMMITTED_MODULES: tuple[str, ...] = (
-    "tests.studies.learner_assessment_dose_properties",
     "tests.studies.mtp_density_tails_properties",
     "tests.studies.replicate_weight_tmle_properties",
     "tests.studies.variable_importance_properties",

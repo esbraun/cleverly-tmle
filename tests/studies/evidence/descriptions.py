@@ -15301,7 +15301,7 @@ STUDY_CELLS.update(
 
 #: ``learner-assessment-dose`` (X130 Part B): the coverage test of the dose density, the ratio
 #: balance check, and the subsample ladder and drift on a dose, read on pipelines of known
-#: status. Declared and not yet run: the record joins the registry with its artifacts. The laws,
+#: status. Registered with the artifacts of its declared run at ``b7003652``. The laws,
 #: pipelines and cells are those of ``tests/studies/learner_assessment_dose.py`` and
 #: ``tests/studies/_learner_assessment_dose_laws.py``, which this module does not import.
 _LAD_SLUG = "learner-assessment-dose"
@@ -15390,7 +15390,8 @@ STUDY_CELLS.update(
         ),
         **{
             (_LAD_SLUG, "dose_coverage", f"{pipeline}__balance"): (
-                f"{_LAD_PIPELINES[pipeline]}: the balance check's largest |z|",
+                f"{_LAD_PIPELINES[pipeline]}: whether the balance check flags its density-route "
+                "ratio",
                 _LAD_REPORTED,
             )
             for pipeline in ("Q-ok", "Q-drop")
@@ -15447,14 +15448,19 @@ STUDY_CELLS.update(
                 _LAD_REPORTED,
             )
             for pipeline, rung, fraction in (
-                ("Q-ok", "top", "0.7"),
                 ("Q-ok", "small", "0.2005"),
                 ("Q-ins", "small", "0.2005"),
-                ("Q-ok-C", "top", "0.7"),
-                ("Q-ok-M", "top", "0.7"),
                 ("Q-ok-M", "small", "0.2005"),
                 ("Q-ins-M", "small", "0.2005"),
             )
+        },
+        **{
+            (_LAD_SLUG, "dose_ladder", f"{valid}__top"): (
+                f"{_LAD_PIPELINES[valid]}: rho at the 0.7 rung (120 refits) and its two-sided 5% "
+                "test",
+                f"the valid side of {rule}'s separation rule",
+            )
+            for rule, valid in (("G5", "Q-ok"), ("G6", "Q-ok-C"), ("G9", "Q-ok-M"))
         },
         **{
             (_LAD_SLUG, "dose_ladder", f"{failing}__top"): (

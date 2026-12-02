@@ -7841,6 +7841,13 @@ LONGITUDINAL_ROWS: Final[tuple[SupportRow, ...]] = _with_shortfalls(
 #: estimate cannot license a configuration, so it is not the evidence of a row. A study of an
 #: engine that no support key reads is the other case: its reason names what a row would need.
 EXEMPT_STUDIES: Final[Mapping[str, str]] = {
+    "learner-assessment-dose": (
+        "It validates the readings of a user's own learners on a continuous dose, the coverage "
+        "test of the dose density, the ratio balance check, the subsample ladder and the "
+        "training-size drift, and checks that each holds its level and detects what it claims. "
+        "The readings give no verdict and no support row reads a learner (X129), so it licenses "
+        "no row."
+    ),
     "learner-assessment-point": (
         "It validates two readings of a user's own learners, the subsample ladder of refute and "
         "the training-size drift of diagnostics.learners(), and checks that each computes what "

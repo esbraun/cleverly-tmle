@@ -1,10 +1,11 @@
 """The declared design of the X130 Part B study (``learner-assessment-dose``), before any run.
 
-The study is declared and not run (X130 plan-B rev B3, section 5). This module pins its counts,
-cells and seeds, checks each rule of :mod:`tests.studies._learner_assessment_dose_rules` on
-synthetic numbers with a witness that it can fail, and recomputes from the declared pilots the
-pass probabilities of the family table, the tail-index warning's rates and the balance levels
-the docs quote.
+The design was declared before the run (X130 plan-B rev B4, section 5); the declared run used
+``b7003652`` and its artifacts are committed. This module pins its counts, cells and seeds,
+checks each rule of :mod:`tests.studies._learner_assessment_dose_rules` on synthetic numbers with
+a witness that it can fail, recomputes from the declared pilots the pass probabilities of the
+family table, the tail-index warning's rates and the balance levels the docs quote, and binds
+every committed property truth.
 """
 
 from __future__ import annotations
@@ -519,3 +520,43 @@ def test_each_unperturbed_control_is_bound_by_its_witness_rows(rule: str) -> Non
         # Mutation control: the passing frame alone binds nothing.
         alone = pf.decides_both_ways(properties, cheap, frames[:1], family, clause)
     assert any("not both" in problem for problem in alone), alone
+
+
+# ---- the committed truths ---------------------------------------------------------------------
+
+
+def _committed_truth(family: str, cell: str) -> float:
+    """The truth a committed row must carry: the law's ``psi`` where it is an estimate, else
+    the value the tool's reading sits at under its null (``rho = 1``, a zero moment or move)."""
+    pipeline, name = cell.split("__", 1)
+    if family == study.STATUS_FAMILY or (family == study.DRIFT_FAMILY and name == "base"):
+        return laws.truth(laws.PIPELINES[pipeline].law)
+    if family == study.LADDER_FAMILY and name != "drift":
+        return 1.0
+    return 0.0
+
+
+def test_every_committed_property_truth_is_its_law_s_own() -> None:
+    # The generic truth-binding test of ``test_method_evidence`` reads a law's ``truth()``
+    # integral, and most of this study's rows read a tool against its null rather than an
+    # estimand, so the binding is stated here, on every committed row.
+    from tests.studies.evidence.manifest import read_rows
+
+    rows = read_rows(study.STUDY.artifact("property-replicates.parquet"))
+    for (family, cell), group in rows.groupby(["property", "cell"]):
+        expected = _committed_truth(str(family), str(cell))
+        assert np.allclose(group["truth"].to_numpy(dtype=float), expected, rtol=1e-12), (
+            family,
+            cell,
+        )
+
+
+def test_a_displaced_truth_is_found() -> None:
+    # Deliberate mutation: D1's psi on a D1-C status row, or D1-C's on a D1 row, must differ.
+    assert not np.isclose(
+        _committed_truth(study.STATUS_FAMILY, "Q-ok-C__n1000"),
+        _committed_truth(study.STATUS_FAMILY, "Q-ok__n1000"),
+    )
+    assert _committed_truth(study.LADDER_FAMILY, "Q-ok__top") != _committed_truth(
+        study.LADDER_FAMILY, "Q-ok-M__drift"
+    )

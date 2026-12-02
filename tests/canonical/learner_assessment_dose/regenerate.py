@@ -1,17 +1,16 @@
 """Regenerate the X130 Part B learner-assessment evidence under the declared run form.
 
-The study is declared and not yet registered. A registered study's fast-suite checks read its
-committed manifest and rows, so the study is registered in ``tests/studies/evidence/registry.py``
-with its evidence page in the commit that adds the run's artifacts, as
-``learner-assessment-point`` was; the run itself reads only this module. A declared run passes
-``--output`` (an empty scratch directory outside the repository) and optionally ``--jobs`` and
-``--fresh``, and nothing else::
+The study is registered in ``tests/studies/evidence/registry.py`` with the artifacts of its
+declared run at ``b7003652`` and its evidence page; the run itself reads only this module. A
+declared run passes ``--output`` (an empty scratch directory outside the repository) and
+optionally ``--jobs`` and ``--fresh``, and nothing else::
 
     uv run --extra dev python -m tests.canonical.learner_assessment_dose.regenerate \
         --output /tmp/learner-assessment-dose --jobs 4
 
 Budget. About 33 CPU-hours (ladder 22.7, drift 4.6, direct simulation 4.8, the rest 0.7), from
-the property smoke's rates on a 4-core cloud container;
+the property smoke's rates on a 4-core cloud container (the declared run took 30,756 s of wall
+time on 4 cores, about 34 CPU-hours);
 ``tests/unit/test_learner_assessment_dose_design.py`` recomputes it.
 
 Failure bounds. The primary phase (the sanity row on D1) carries the record's
