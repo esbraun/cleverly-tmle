@@ -14,14 +14,19 @@
 #                  A and Y, so the V__ columns ride in W too (the outcome formula names W1-W3)
 # The outcome regression is txshift's glm route, Y ~ A + W1 + W2 + W3 at weights C / pi.
 #
-# max_iter = 0: one pass of txshift's loop.  From the second pass on, txshift rescales the
-# targeted Q by its own minimum and maximum rather than the outcome's (tmle_txshift.R, the
-# scale_to_unit calls in the loop; plans rows/X7/sources-txshift.md, defect 1), which moves an
-# estimate by up to a standard error on the draws that take a second pass.
+# The first pass of txshift's loop is the estimate: fit$.iter_res[1, ] (psi, var), at the
+# default max_iter = 10.  From the second pass on, txshift rescales the targeted Q by its own
+# minimum and maximum rather than the outcome's (tmle_txshift.R, the scale_to_unit calls in the
+# loop; plans rows/X7/sources-txshift.md, defect 1), which moves an estimate by up to a standard
+# error on the draws that take a second pass (about 2% here).  max_iter = 0 or 1 cannot stop it
+# earlier: the convergence table has max_iter rows and the loop allows pass max_iter + 1, so
+# either one errors (zero rows, or a draw that wants a second pass).
 #
 # A declared mutation (design__mutation) changes what is fitted, for the smoke's controls only:
 #   1 complete_case    txshift on the phase-two rows alone, with no sampling correction
 #   2 no_augmentation  ipcw_efficiency = FALSE, the reweighted IPCW-TMLE
+#   3 reversed_ratio   the Python side swaps the densities at A - d and A + d, so every
+#                      clever-covariate ratio is inverted (nothing changes here)
 
 suppressPackageStartupMessages(library(txshift))
 source("/fixture/study_harness.R")
@@ -90,7 +95,6 @@ fit_route <- function(frame, route, mutation) {
       Y = frame$Y[phase_two],
       delta = DELTA,
       estimator = "tmle",
-      max_iter = 0,
       g_exp_fit_args = list(fit_type = "external"),
       gn_exp_fit_ext = densities,
       Q_fit_args = outcome,
@@ -105,7 +109,7 @@ fit_route <- function(frame, route, mutation) {
     V = data.table::as.data.table(covariates[, basis, drop = FALSE]),
     delta = DELTA,
     estimator = "tmle",
-    max_iter = 0,
+    max_iter = 10,
     samp_fit_args = list(fit_type = "external"),
     samp_fit_ext = frame[[sprintf("pi__%s", route)]],
     g_exp_fit_args = list(fit_type = "external"),
@@ -126,12 +130,17 @@ fit_one <- function(frame) {
       sprintf("txshift %s r%d %s", scenario, replicate, route),
       fit_route(frame, route, mutation)
     )
-    if (!is.finite(fit$psi) || !is.finite(fit$var) || fit$var <= 0) {
-      stop(sprintf("txshift returned psi %s and var %s", fit$psi, fit$var))
+    first <- if (is.null(fit$.iter_res)) {
+      list(psi = fit$psi, var = fit$var) # the non-augmented paths run no loop
+    } else {
+      list(psi = fit$.iter_res$psi[[1]], var = fit$.iter_res$var[[1]])
+    }
+    if (!is.finite(first$psi) || !is.finite(first$var) || first$var <= 0) {
+      stop(sprintf("txshift returned psi %s and var %s", first$psi, first$var))
     }
     row_for(
       scenario, replicate, sprintf("%s: %s", ROUTES[[route]], TARGET),
-      fit$psi, sqrt(fit$var), nrow(frame)
+      first$psi, sqrt(first$var), nrow(frame)
     )
   })
   do.call(rbind, rows)

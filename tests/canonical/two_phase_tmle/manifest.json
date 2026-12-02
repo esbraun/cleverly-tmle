@@ -163,11 +163,11 @@
       "txshift_version": "0.4.0",
       "txshift_tarball_sha256": "b7d06e0dafcc0aecfececf70a794421d76968290d061453b43f25f737d15bc90",
       "r_base_image": "rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c",
-      "reference_construction": "txshift tmle, max_iter=0, eif_reg_type='glm', ipcw_efficiency=TRUE; external sampling probability (the arm's bounded pi), external law dose density (scaled past est_Hn's floor), glm outcome Y ~ A + W1 + W2 + W3, V = the distinct degree-2 columns of (W1, W2, W3, Y)"
+      "reference_construction": "txshift tmle, first loop pass (.iter_res[1, ], max_iter=10), eif_reg_type='glm', ipcw_efficiency=TRUE; external sampling probability (the arm's bounded pi), external law dose density (scaled past est_Hn's floor), glm outcome Y ~ A + W1 + W2 + W3, V = the distinct degree-2 columns of (W1, W2, W3, Y)"
     },
     "declared_sources_sha256": {
       "tests/canonical/txshift/Dockerfile": "19d87099c4df6d0a001666b72c858a448d0017107e379e1ca019f54863108468",
-      "tests/canonical/txshift/run_txshift.R": "8036166adade5c89f6909f062c1e14e235af0c8822279927782a75c2d464cb02",
+      "tests/canonical/txshift/run_txshift.R": "989a2edf90fbfd8eb78ebb47ffe716175e2db3ad8cd51778569367c7201a133a",
       "tests/canonical/study_harness.R": "ef78795459f0d41a7e112435bee900b1a982b39044a6d44b66be0fb599664b51"
     }
   }

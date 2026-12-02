@@ -68,7 +68,8 @@ because the comparator study has not run. `equivalence.csv` records no row.
 | --- | --- |
 | comparator | R `txshift` 0.4.0, on the declared image in `tests/canonical/txshift/` |
 | reason pending | the reference-only run (X7 study S3) runs on the local R queue and registers in a later change |
-| where it runs | the 1,200 shift draws of this study at n = 4,000, re-drawn from their seeds; `txshift` reads the arm's bounded sampling probability, the law's dose density, the same outcome model and the same phase-one basis ([inputs](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/two_phase_txshift_reference.py)), and stops after one pass of its loop, whose later passes rescale the outcome fit by its own range |
+| where it runs | the 1,200 shift draws of this study at n = 4,000, re-drawn from their seeds; `txshift` reads the arm's bounded sampling probability, the law's dose density and the same phase-one basis, and fits the outcome model the subject's first pass fits ([inputs](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/two_phase_txshift_reference.py)). The subject refits that model in its second pass and `txshift` does not. The row is the first pass of `txshift`'s loop, because its later passes rescale the outcome fit by its own range |
+| verdict | every paired draw within 0.5 subject standard errors, with a standard-error ratio in [0.9, 1.1], declared from a NumPy mirror of `txshift` swept over all 1,200 draws (largest 0.21 SE, ratios 0.957 to 1.040); the record's margins are also read |
 | subject cells | `augmented_declared` and `augmented_parametric` on the shift family; the case-cohort family has no `txshift` analogue |
 | paired cell of the grid | 0/0 external comparisons, with the pending label |
 

@@ -116,7 +116,7 @@ run re-draws each of the 1,200 shift draws from its seed and pairs txshift's aug
 the ``augmented_declared`` and ``augmented_parametric`` arms, on the same sampling probability,
 dose density, outcome model and phase-one basis
 (:mod:`tests.studies.two_phase_txshift_reference`). The record's matching-implementation margins
-carry the verdict; the per-draw agreement is reported. It runs locally and blocks nothing.
+are read; the per-draw agreement is the failing verdict. It runs locally and blocks nothing.
 """
 
 from __future__ import annotations
@@ -533,7 +533,8 @@ REFERENCE_METADATA = {
         "rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c"
     ),
     "reference_construction": (
-        "txshift tmle, max_iter=0, eif_reg_type='glm', ipcw_efficiency=TRUE; external sampling "
+        "txshift tmle, first loop pass (.iter_res[1, ], max_iter=10), eif_reg_type='glm', "
+        "ipcw_efficiency=TRUE; external sampling "
         "probability (the arm's bounded pi), external law dose density (scaled past est_Hn's "
         "floor), glm outcome Y ~ A + W1 + W2 + W3, V = the distinct degree-2 columns of "
         "(W1, W2, W3, Y)"

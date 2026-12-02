@@ -775,8 +775,8 @@ and the refits. `tests/unit/test_case_control.py` checks the weights of both des
 variance in expectation, the prevalence term against a Monte Carlo over the prevalence, and the
 cluster variance over matched sets. The gated [two-phase study](method-evidence/two-phase-tmle.md)
 passes its 8 primary rows and 28 gated property cells on a shift family and a case-cohort family
-at n = 4,000, with every control failing as designed; R `txshift` 0.3.8, its comparator on the
-shift family, is a pairing study not yet run. The gated
+at n = 4,000, with every control failing as designed; R `txshift` 0.4.0, its comparator on the
+shift family, pairs on the study's own draws and has not run. The gated
 [case-control study](method-evidence/case-control-known-prevalence.md) passes its 12 primary rows
 and 52 gated property cells in both designs at 2,000 cases. Reporting records publish the primary
 reading at [n = 1,000](method-evidence/two-phase-tmle-small.md) and at

@@ -1,20 +1,19 @@
-"""The R ``txshift`` comparator inputs of ``two-phase-tmle`` (X7 study S3), checked before any R run.
+"""The R ``txshift`` comparator of ``two-phase-tmle`` (X7 study S3): inputs, mirror and verdict.
 
-:func:`_txshift` is ``txshift`` 0.4.0's augmented TMLE (``tmle_txshift``, ``ipcw_eif_update``,
-``fit_fluctuation``, ``eif`` and ``est_Hn``, with the standard fluctuation and
-``eif_reg_type = "glm"``) in NumPy, reading only the columns R reads.  The tests hold it to the
-committed subject rows within the declared agreement, show why the runner stops after one loop
-pass, and check that each declared mutation reaches what its smoke reads.
+:func:`~tests.studies.two_phase_txshift_reference.mirror` is ``txshift`` 0.4.0's augmented TMLE in
+NumPy, reading only the columns R reads.  The tests hold it to the committed subject rows within
+the declared agreement before any R run, show why the runner reads the first loop pass, check
+that each declared mutation reaches its smoke reading, and, once the comparator rows are
+committed, hold every paired draw to the declared agreement (the pairing's failing verdict).
 """
 
 from __future__ import annotations
 
-import math
+import re
 
 import numpy as np
 import pandas as pd
 import pytest
-from scipy.special import expit, logit
 from sklearn.linear_model import LinearRegression
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import PolynomialFeatures
@@ -28,112 +27,12 @@ from tests.studies.evidence.seeds import replicate_seed
 pytestmark = pytest.mark.xdist_group("two_phase_txshift_reference")
 
 ARTIFACTS = ROOT / "tests" / "canonical" / "two_phase_tmle"
+RUNNER = ROOT / "tests" / "canonical" / "txshift" / "run_txshift.R"
 LABELS = tuple(study.label(arm, reference.FAMILY) for arm in reference.ARMS)
 #: Replicates the agreement tests read; 6 is a declared-route draw that takes a second loop pass.
 REPLICATES = (0, 2, 6, 9)
 SECOND_PASS = 6
-NEG_EPS = np.finfo(float).eps / 2  # R's .Machine$double.neg.eps
-
-
-def _logistic(
-    design: np.ndarray,
-    y: np.ndarray,
-    weights: np.ndarray | None = None,
-    offset: np.ndarray | None = None,
-) -> np.ndarray:
-    """Weighted logistic MLE by Newton's method, as ``glm(family = binomial)`` converges."""
-    weights = np.ones(len(y)) if weights is None else weights
-    offset = np.zeros(len(y)) if offset is None else offset
-    beta = np.zeros(design.shape[1])
-    for _ in range(100):
-        mean = expit(offset + design @ beta)
-        hessian = (design * (weights * mean * (1.0 - mean))[:, None]).T @ design
-        step = np.linalg.solve(hessian, design.T @ (weights * (y - mean)))
-        beta = beta + step
-        if np.max(np.abs(step)) < 1e-12:
-            break
-    return beta
-
-
-def _bounded(values: np.ndarray) -> np.ndarray:
-    """``bound_precision``: exact 0 and 1 moved in by ``.Machine$double.neg.eps``."""
-    return np.where(values == 0.0, NEG_EPS, np.where(values == 1.0, 1.0 - NEG_EPS, values))
-
-
-def _fluctuate(y, q_no, q_up, h_no, h_shift, weights):
-    offset = logit(_bounded(q_no))
-    epsilon = _logistic(h_no[:, None], y, weights, offset)[0]
-    return expit(offset + epsilon * h_no), expit(logit(_bounded(q_up)) + epsilon * h_shift)
-
-
-def _curve(y, q_no, q_shift, h_no, weights, selected, n):
-    psi = float(np.sum(weights / weights.sum() * q_shift))
-    core = h_no * (y - q_no) + (q_shift - psi)
-    weighted, unweighted = np.zeros(n), np.zeros(n)
-    weighted[selected] = weights * core
-    unweighted[selected] = core
-    return psi, weighted, unweighted
-
-
-def _txshift(
-    frame: pd.DataFrame,
-    route: str,
-    *,
-    max_iter: int = 0,
-    complete_case: bool = False,
-    augment: bool = True,
-) -> tuple[float, float, int]:
-    """``txshift``'s estimate, standard error and loop passes on one replicate's R columns."""
-    if complete_case:
-        frame = frame.loc[frame["C"] == 1.0].assign(C=1.0, **{f"pi__{route}": 1.0})
-    n = len(frame)
-    selected = frame["C"].to_numpy() == 1.0
-    indicator = frame["C"].to_numpy(dtype=float)
-    pi = frame[f"pi__{route}"].to_numpy(dtype=float)
-    rows = frame.loc[selected]
-    y = rows["Y"].to_numpy(dtype=float)
-    design = np.column_stack(
-        [np.ones(len(rows)), rows["A"].to_numpy(dtype=float), rows[["W1", "W2", "W3"]].to_numpy()]
-    )
-    weights = (indicator / pi)[selected]
-    beta = _logistic(design, y, weights)
-    shifted = design.copy()
-    shifted[:, 1] += law.DELTA
-    q = (expit(design @ beta), expit(shifted @ beta))
-    g_no = np.maximum(rows["g__no"].to_numpy(), max(1.0 / len(rows), 0.01))
-    h_no = rows["g__down"].to_numpy() / g_no + (rows["g__up"].to_numpy() == 0.0)
-    h_shift = g_no / rows["g__up"].to_numpy()
-    if complete_case or not augment:
-        q_no, q_shift = _fluctuate(y, *q, h_no, h_shift, weights)
-        psi, weighted, _ = _curve(y, q_no, q_shift, h_no, weights, selected, n)
-        # eif(): var(eif) / length(Y), with Y the phase-two rows only.
-        return psi, math.sqrt(np.var(weighted, ddof=1) / len(y)), 0
-    basis = np.column_stack([np.ones(n), frame.filter(regex="^V__").to_numpy(dtype=float)])
-    current, sampling = pi.copy(), indicator / pi
-    mean, tolerance, passes = math.inf, 1.0 / n, 0
-    while abs(mean) > tolerance and passes <= max_iter:
-        passes += 1
-        q_no, q_shift = _fluctuate(y, *q, h_no, h_shift, sampling[selected])
-        _, _, unweighted = _curve(y, q_no, q_shift, h_no, sampling[selected], selected, n)
-        coefficients, *_ = np.linalg.lstsq(basis[selected], unweighted[selected], rcond=None)
-        predicted = basis @ coefficients
-        offset = logit(_bounded(current))
-        covariate = predicted / _bounded(current)
-        updated = expit(
-            offset + _logistic(covariate[:, None], indicator, None, offset)[0] * covariate
-        )
-        component = (indicator - updated) / updated * predicted
-        sampling = indicator / updated
-        q_no, q_shift = _fluctuate(y, *q, h_no, h_shift, sampling[selected])
-        psi, weighted, _ = _curve(y, q_no, q_shift, h_no, sampling[selected], selected, n)
-        # The loop's defect: Q* rescaled by its own range, not the outcome's.
-        q = tuple((v - v.min()) / (v.max() - v.min()) for v in (q_no, q_shift))
-        current = updated
-        influence = weighted - component
-        mean = float(influence.mean())
-        variance = float(np.var(influence, ddof=1)) / n
-        tolerance = math.sqrt(variance) / max(10.0, math.log(n))
-    return psi, math.sqrt(variance), passes
+SWAP = {"g__down": "g__up", "g__up": "g__down"}
 
 
 @pytest.fixture(scope="module")
@@ -146,26 +45,50 @@ def _frame(replicate: int) -> pd.DataFrame:
     return study.reference_sample(reference.FAMILY, study.PRIMARY_N, replicate).frame
 
 
-@pytest.mark.parametrize("replicate", REPLICATES)
-def test_one_txshift_pass_agrees_with_the_committed_rows(committed, replicate):
+def _reading(committed: pd.DataFrame, replicate: int, mutation: str) -> list[tuple[float, float]]:
+    """``(|difference| / SE, SE ratio)`` of the mirror under ``mutation``, per arm."""
     frame = _frame(replicate)
+    if mutation == "reversed_ratio":
+        frame = frame.rename(columns=SWAP)
+    out = []
     for arm, label in zip(reference.ARMS, LABELS, strict=True):
-        psi, std_error, passes = _txshift(frame, arm.removeprefix("augmented_"))
+        fitted = reference.mirror(
+            frame, arm.removeprefix("augmented_"), reference.MUTATIONS[mutation]
+        )
         row = committed.loc[(replicate, label)]
-        assert passes == 1
-        assert abs(psi - row["estimate"]) / row["std_error"] <= reference.AGREEMENT_BOUND
-        low, high = reference.SE_RATIO_BAND
-        assert low <= std_error / row["std_error"] <= high
+        out.append(
+            (
+                abs(fitted.psi - row["estimate"]) / row["std_error"],
+                fitted.std_error / row["std_error"],
+            )
+        )
+    return out
+
+
+@pytest.mark.parametrize("replicate", REPLICATES)
+def test_the_first_txshift_pass_agrees_with_the_committed_rows(committed, replicate):
+    low, high = reference.SE_RATIO_BAND
+    for standardized, ratio in _reading(committed, replicate, "none"):
+        assert standardized <= reference.AGREEMENT_BOUND
+        assert low <= ratio <= high
 
 
 def test_a_second_loop_pass_moves_the_estimate_by_the_rescale_defect(committed):
-    """Why the runner passes ``max_iter = 0``: txshift's second pass rescales Q* by its range."""
-    frame = _frame(SECOND_PASS)
-    label = study.label("augmented_declared", reference.FAMILY)
-    row = committed.loc[(SECOND_PASS, label)]
-    psi, _, passes = _txshift(frame, "declared", max_iter=10)
-    assert passes == 2
-    assert abs(psi - row["estimate"]) / row["std_error"] > 0.3
+    """Why the runner reads ``.iter_res[1, ]``: txshift's second pass rescales Q* by its range."""
+    fitted = reference.mirror(_frame(SECOND_PASS), "declared")
+    row = committed.loc[(SECOND_PASS, study.label("augmented_declared", reference.FAMILY))]
+    assert fitted.passes == 2
+    assert abs(fitted.psi - row["estimate"]) / row["std_error"] <= reference.AGREEMENT_BOUND
+    assert abs(fitted.final_psi - row["estimate"]) / row["std_error"] > 0.3
+
+
+def test_the_runner_reads_the_first_pass_at_a_runnable_max_iter():
+    """``max_iter`` 0 or 1 errors in txshift 0.4.0 (a zero-row table, or pass ``max_iter + 1``)."""
+    source = RUNNER.read_text()
+    code = "\n".join(line.split("#", 1)[0] for line in source.splitlines())
+    calls = re.findall(r"max_iter\s*=\s*(\d+)", code)
+    assert calls and all(int(value) >= 2 for value in calls)
+    assert ".iter_res$psi[[1]]" in source and ".iter_res$var[[1]]" in source
 
 
 def test_the_parametric_sampling_fit_is_the_subjects_pi_n():
@@ -214,21 +137,36 @@ def test_the_basis_spans_the_subjects_phase_one_learner():
     basis = np.column_stack([np.ones(len(rows)), rows.filter(regex="^V__").to_numpy()])
     coefficients, *_ = np.linalg.lstsq(basis, target, rcond=None)
     np.testing.assert_allclose(
-        basis @ coefficients, subject.predict(rows[list(reference.PHASE_ONE)].to_numpy()), atol=1e-9
+        basis @ coefficients,
+        subject.predict(rows[list(reference.PHASE_ONE)].to_numpy()),
+        atol=1e-9,
     )
     assert np.linalg.matrix_rank(basis) == basis.shape[1]
 
 
 def test_each_mutation_reaches_its_smoke_reading(committed):
+    low, high = reference.SE_RATIO_BAND
     for replicate in REPLICATES[:2]:
-        frame = _frame(replicate)
-        for arm, label in zip(reference.ARMS, LABELS, strict=True):
-            route = arm.removeprefix("augmented_")
-            row = committed.loc[(replicate, label)]
-            psi, _, _ = _txshift(frame, route, complete_case=True)
-            assert abs(psi - row["estimate"]) / row["std_error"] >= 5.0
-            _, std_error, _ = _txshift(frame, route, augment=False)
-            assert std_error / row["std_error"] >= 1.3
+        share = float(_frame(replicate)["C"].mean())
+        for standardized, _ in _reading(committed, replicate, "complete_case"):
+            assert standardized >= 5.0
+        for _, ratio in _reading(committed, replicate, "no_augmentation"):
+            assert ratio * np.sqrt(share) >= 1.3
+    reversed_cells = [_reading(committed, replicate, "reversed_ratio") for replicate in range(20)]
+    for arm in range(len(reference.ARMS)):
+        assert any(
+            cell[arm][0] > reference.AGREEMENT_BOUND or not low <= cell[arm][1] <= high
+            for cell in reversed_cells
+        )
+
+
+def test_the_reversed_ratio_mutation_swaps_the_shifted_densities(monkeypatch):
+    plain = _frame(0)
+    monkeypatch.setenv(reference.MUTATION_ENV, "reversed_ratio")
+    swapped = _frame(0)
+    assert swapped["design__mutation"].eq(reference.REVERSED_RATIO).all()
+    np.testing.assert_array_equal(swapped["g__up"], plain["g__down"])
+    np.testing.assert_array_equal(swapped["g__down"], plain["g__up"])
 
 
 def test_the_mutation_code_comes_from_the_environment(monkeypatch):
@@ -245,3 +183,17 @@ def test_only_the_shift_family_is_paired():
     with pytest.raises(KeyError, match="pairs 'shift' only"):
         study.reference_sample("case_cohort", study.PRIMARY_N, 0)
     assert study.COMPARATOR_DECLARATION["reference_scenarios"] == {"shift": LABELS}
+
+
+def test_every_paired_draw_meets_the_declared_agreement():
+    """The pairing's failing verdict, on the committed rows once the comparator run lands."""
+    rows = pd.read_parquet(ARTIFACTS / "replicates.parquet")
+    if not (rows["implementation"] == "txshift").any():
+        assert study.STUDY.pending_reference == "txshift"
+        return
+    table = reference.agreement(rows, study.STUDY.implementation)
+    assert set(table["estimand"]) == set(LABELS)
+    low, high = reference.SE_RATIO_BAND
+    assert (table["paired"] == study.PRIMARY_REPLICATES).all()
+    assert (table["largest_standardized"] <= reference.AGREEMENT_BOUND).all()
+    assert ((table["ratio_min"] >= low) & (table["ratio_max"] <= high)).all()
