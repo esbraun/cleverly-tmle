@@ -626,6 +626,8 @@ the package's inputs and outputs and swaps the body. `train_step=` takes over ea
 to clip the gradients:
 
 ```python
+import torch
+
 from cleverly.learners.torch import TDTransformerModule
 
 
