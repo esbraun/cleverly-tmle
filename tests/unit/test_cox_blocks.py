@@ -396,3 +396,32 @@ def test_the_hazard_selection_is_unchanged(monkeypatch: pytest.MonkeyPatch) -> N
         patch.setattr(cox, "_loglik", lambda beta, Z, sets: _reference_parts(beta, Z, sets)[0])
         want = run()
     assert got == want
+
+
+def _rounding_floor_data(seed: int, n: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    rng = np.random.default_rng(seed)
+    X = rng.standard_normal((n, 4))
+    X[:, 0] = rng.integers(0, 2, n)
+    T = (rng.exponential(size=n) / np.exp(X @ np.array([-0.4, 0.5, 0.3, 0.3]))) ** (1 / 1.5)
+    C = (rng.exponential(size=n) / (0.8 * np.exp(X @ np.array([-0.2, 0.3, 0.4, 0.0])))) ** (1 / 1.5)
+    return X, np.minimum(T, C), (T <= C).astype(float)
+
+
+def test_a_large_fit_at_its_maximum_is_converged(monkeypatch: pytest.MonkeyPatch) -> None:
+    """At about 5,000 events the summed score floors near 1e-8 from rounding alone.
+
+    The halving loop takes zero-gain steps there until the iteration cap, and an absolute score
+    bound below the floor flagged the fit unconverged at its maximum. A fit that reaches the cap
+    with its score below the tolerance per event is converged. Mutation: no per-event bound;
+    the same data and coefficients are flagged unconverged again.
+    """
+    X, time, event = _rounding_floor_data(7, 5000)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", ConvergenceWarning)
+        fitted = CoxHazard("main").fit(X, time, event)
+    assert fitted.converged_
+    monkeypatch.setattr(cox, "_SCORE_TOL_PER_EVENT", 0.0)
+    with pytest.warns(ConvergenceWarning, match="did not reach a score"):
+        absolute = CoxHazard("main").fit(X, time, event)
+    assert not absolute.converged_
+    np.testing.assert_array_equal(absolute.coef_, fitted.coef_)
