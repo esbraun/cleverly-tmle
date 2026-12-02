@@ -110,7 +110,7 @@ def test_a_ladder_gives_no_verdict_and_names_itself() -> None:
     assert "gives no verdict" in test.scope_sentence
     assert "The ladder refits at each fraction" in test.scope_sentence
     # The ladder states its own rates, not the 20-refit scalar's.
-    assert "43% to 50%" in test.evidence
+    assert "12% to 50%" in test.evidence
     assert "1 data set in 7 or 8" not in test.evidence
     assert "0.025 to 0.07" not in test.scope_sentence
     # Control: the scalar default on the same point fit gives no verdict for its own reason

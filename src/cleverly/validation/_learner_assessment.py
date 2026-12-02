@@ -1861,7 +1861,7 @@ def _dose_checks_apply(result: Any) -> tuple[str, ...]:
 #: What a ladder rung's interval says when it lies wholly above or wholly below 1.
 _RHO_ABOVE: Final = (
     "Above 1, the refits scatter more than the reported SE predicts: the direction of a "
-    "standard error that is too short."
+    "standard error that is too short, when the estimate's variance shrinks as 1/m."
 )
 _RHO_BELOW: Final = (
     "Below 1, the refits scatter less than the reported SE predicts: the SE may be longer than "
