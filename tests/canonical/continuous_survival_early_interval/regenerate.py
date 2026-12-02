@@ -1,7 +1,12 @@
 """Regenerate the continuous-survival-early-interval evidence (X6 (a2)) under the declared run form.
 
 A declared run passes ``--output`` (an empty scratch directory outside the repository) and
-optionally ``--jobs`` and ``--fresh``, and nothing else (:mod:`tests.canonical.declared_run`).
+optionally ``--jobs``, ``--fresh``, ``--shard`` and ``--merge``, and nothing else
+(:mod:`tests.canonical.declared_run`).  ``--shard i/k`` fits every replicate ``r`` with
+``r % k == i - 1`` of every cell into its own ``--output``; ``--merge D1 ... Dk`` joins complete
+shards from one commit and resume key and publishes as an unsharded run does
+(:mod:`tests.canonical.primary_shards`).  The run is about 110 cloud CPU-h, so it runs as four
+shards, each under 24 hours on a 4-core machine.
 The record has no comparator, so the run starts no container.  The laws, cells, learners, sizes,
 rules and controls are those of :mod:`tests.studies.continuous_survival_early_interval` and its
 readings module, declared from X6 plan-a2 rev 5, section 4, and checked by
@@ -38,7 +43,7 @@ diagnosis finds no defect; any other red row is a defect suspect, diagnosed, fix
 a fresh declaration.  The ship rule's clauses are the benefit against the comparator, the benefit
 against the shipped normal reference at the first quartile, the t beating the placebo, no harm row
 and no excess harm at the later rows.  A control that fails voids the run: the coverage control
-(the t at 0.85 times the standard error) passing the calibration rule at either of its rows, or
+(the t at 0.70 times the standard error) passing the calibration rule at either of its rows, or
 the harm-row control (the t widened at ``HARM_ROW``) not firing the harm-row clause.  The placebo
 failing the benefit clause, the global 1.10 factor firing the later-row clause, the placebo within
 cell and time, and the per-quartile comparator are reported and decide nothing.  The share floor
@@ -71,12 +76,35 @@ Changes from plan-a2 rev 5, declared before any run (plan-a2 rev 6 records them)
   gated later row whose shipped pilot coverage is nearest 0.95 (not the highest);
 * the skew-widened t of plan-a2 4.1 is dropped: the curve's t on the shipped scale is the only
   candidate.
+
+Changes after the pilot, before any primary fit (plan-a2 4.6 records them; post-pilot design review
+``rows/X6/design-review-a2-3.md``):
+
+* the failure check reads the allowance at the count it checks (60 of 6,000 under the 0.01 bound),
+  not the record's pending count of 0, which refused every cell; at the declared count the two
+  agree;
+* the harm-row clause's pass in the sizing is read jointly on the rule's pseudo-runs at the pilot's
+  coverages, not as a union bound over the 72 rows each at its 90% upper coverage.  Three rows
+  (W2 control cause 2 at 0.12 and 0.36, W4 treated cause 1 at 0.63) have pilot t coverage 0.978 to
+  0.980, whose upper bounds lie in the harm region, so every reading that holds rows at their
+  upper bounds falls with the count (the union bound 0 at 6,000; one row at a time 0.29;
+  posterior predictive 0.71): they measure the chance of catching a real harm, which no count
+  lifts, not the power to ship a good t.  Each row at min(upper bound, 0.98) gives 0.985 and
+  ``ships`` 0.924 at 6,000, the plug-in 0.931; 5,600 fails either way, so the count is 6,000
+  (both the shared primary rule's floor and the joint power bind there).
+
+Outlook from the pilot, stated before the run: at the pilot's own first-quartile gain over the
+shipped interval (about 4e-5 in :math:`D`, against the declared 1.3e-4), ``benefit_shipped``
+passes with probability about 0.26 at 6,000, and a harm row fires with probability up to about
+0.29, so the t may well not ship.  The run's 99% half-width on that gain is about 5e-5, so it
+tells the selection fits' gain from the pilot's: a no-ship is an informative result.
 """
 
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
-from tests.canonical.declared_run import run
+from tests.canonical.primary_shards import PrimaryShards
 from tests.studies import (
     continuous_survival_early_interval,
     continuous_survival_early_interval_pilot,
@@ -116,19 +144,23 @@ def pilot_refusals() -> list[str]:
     return out
 
 
-def refuse_undeclared() -> None:
+def refuse_undeclared(argv: Sequence[str]) -> None:
     """Refuse a declared run until the committed pilot agrees with the declaration."""
-    if any(argument.startswith("--replicates") for argument in sys.argv[1:]):
+    if any(argument.startswith("--replicates") for argument in argv):
         return  # a smoke run
     reasons = pilot_refusals()
     if reasons:
         raise SystemExit("refused: " + "; ".join(reasons))
 
 
+#: The sharded declared run (:mod:`tests.canonical.primary_shards`).
+RUN = PrimaryShards(
+    continuous_survival_early_interval,
+    continuous_survival_early_interval_properties,
+    Path(__file__).resolve().parent,
+    refuse_undeclared,
+)
+
+
 if __name__ == "__main__":
-    refuse_undeclared()
-    run(
-        continuous_survival_early_interval,
-        continuous_survival_early_interval_properties,
-        here=Path(__file__).resolve().parent,
-    )
+    RUN.main(sys.argv[1:])

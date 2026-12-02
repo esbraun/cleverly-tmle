@@ -23,6 +23,7 @@ from tests.studies import continuous_survival_early_interval_readings as reading
 from tests.studies import continuous_survival_functionals_law as functionals_law
 from tests.studies import continuous_survival_law as base
 from tests.studies.evidence import registry
+from tests.studies.evidence.inference import clopper_pearson
 
 BOOT = 400
 
@@ -472,3 +473,51 @@ def test_a_declared_run_is_refused_until_the_pilot_is_committed() -> None:
         f"{pilot.OUTPUT.name} is not committed; run the pilot first"
     ]
     assert study.PRIMARY_REPLICATES == study.PENDING_REPLICATES
+
+
+# ------------------------------------------------------------- post-pilot witnesses
+
+
+@pytest.mark.parametrize(
+    ("t", "shipped", "fires"),
+    [(0.995, 0.95, True), (0.995, 0.995, False), (0.97, 0.95, False), (0.95, 0.995, False)],
+)
+def test_the_sizing_harm_row_reading_is_the_clause(t: float, shipped: float, fires: bool) -> None:
+    """The pseudo-run harm-row reading fires exactly where ``readings.harm_rows`` does: the t's
+    99% interval above 0.98 while the shipped one's is not."""
+    fits = 6_000
+    coverages = {
+        "t": np.array([[t, 0.95]]),
+        "shipped": np.array([[shipped, 0.95]]),
+        readings.FITS: np.full((1, 2), float(fits)),
+    }
+    assert bool(pilot._harm_row_fires(coverages)[0]) is fires
+    rows = []
+    for variant, value in (("t", t), ("shipped", shipped)):
+        interval = clopper_pearson(round(value * fits), fits, confidence_level=readings.LEVEL)
+        rows.append(
+            {
+                "scenario": "w1_rare_cause1",
+                "estimand": "row",
+                "kind": "risk",
+                "gated_cell": True,
+                "variant": variant,
+                "coverage_low": interval.low,
+            }
+        )
+    assert bool(readings.harm_rows(pd.DataFrame(rows), readings.RISKS)) is fires
+
+
+def test_the_failure_check_reads_the_allowance_at_its_count() -> None:
+    """A clean pilot at the declared count is not refused; the allowance is the bound times the
+    count checked (60 of 6,000), not the record's own count."""
+    frame = pd.DataFrame(
+        {
+            "scenario": np.repeat(list(study.GATED_CELLS), 1_000),
+            "replicate": np.tile(np.arange(1_000), len(study.GATED_CELLS)),
+            "refusal": "",
+        }
+    )
+    assert pilot.failure_refusals(frame, study.PRIMARY_REPLICATES) == []
+    lossy = frame.assign(refusal=np.where(frame["replicate"] < 30, "DataError", ""))
+    assert len(pilot.failure_refusals(lossy, study.PRIMARY_REPLICATES)) == len(study.GATED_CELLS)

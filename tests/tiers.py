@@ -80,6 +80,7 @@ ONCE: frozenset[str] = frozenset(
         "continuous_survival_concrete",
         "continuous_survival_design",
         "continuous_survival_early_interval_design",
+        "continuous_survival_early_interval_shards",
         "continuous_survival_functionals_design",
         "continuous_survival_variance_design",
         "crossfit_longitudinal_msm_design",

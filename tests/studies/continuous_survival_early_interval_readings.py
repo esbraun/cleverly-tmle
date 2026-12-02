@@ -331,13 +331,15 @@ def variant_readings(
             estimate = group["estimate"].to_numpy(dtype=float)
             se = group["std_error"].to_numpy(dtype=float)
             names = list(laws.all_truths(study.CELLS[str(scenario)][0]))
-            draws = bootstrap(
-                {"estimate": estimate, "se": se},
-                {"ratio": lambda d: d["se"].mean(axis=1) / d["estimate"].std(axis=1, ddof=1)},
-                replicates=replicates,
-                seed=_seed(cells.index(str(scenario)), names.index(str(estimand))),
-                batch_size=250,
-            )
+            # A resample of identical fits has no spread (only at smoke counts): its ratio is inf.
+            with np.errstate(divide="ignore", invalid="ignore"):
+                draws = bootstrap(
+                    {"estimate": estimate, "se": se},
+                    {"ratio": lambda d: d["se"].mean(axis=1) / d["estimate"].std(axis=1, ddof=1)},
+                    replicates=replicates,
+                    seed=_seed(cells.index(str(scenario)), names.index(str(estimand))),
+                    batch_size=250,
+                )
             interval = percentile_interval(draws["ratio"], confidence_level=LEVEL)
             spread = float(np.std(estimate, ddof=1))
             law, n = study.CELLS[str(scenario)]
@@ -600,7 +602,8 @@ def ship_rule(
     ``instrument_ok`` is False when a control misbehaves, which voids the run.  ``variants``
     is :func:`variant_readings` of ``long``.
     """
-    clauses = clause_readings(long, replicates=replicates).set_index("clause")["passed"]
+    table = clause_readings(long, replicates=replicates).set_index("clause")
+    clauses = table["passed"]
     harm = harm_rows(variants, RISKS)
     functional_harm = harm_rows(variants, FUNCTIONAL_KINDS)
     harm_cell, harm_name = _declared("HARM_ROW")
@@ -658,6 +661,16 @@ def ship_rule(
         ),
     ]
     frame = pd.DataFrame(rows, columns=["reading", "role", "passed", "where"])
+    # Each clause row carries its statistic, point and 99% bounds, so a verdict shows why.
+    source = frame["reading"].map(lambda name: _CLAUSE_OF.get(name, name))
+    for column in ("statistic", "value", "low", "high"):
+        frame[column] = source.map(
+            lambda name, column=column: (
+                table[column].get(name, np.nan)
+                if name in table.index
+                else (np.nan if column != "statistic" else "")
+            )
+        )
     rule = frame.loc[frame["role"] == "rule", "passed"].all()
     instruments = frame.loc[frame["role"] == "control", "passed"].all()
     functional = rule and frame.loc[frame["role"] == "functionals", "passed"].all()
@@ -667,9 +680,13 @@ def ship_rule(
             ("functionals", "verdict", bool(functional), ""),
             ("instrument_ok", "verdict", bool(instruments), ""),
         ],
-        columns=frame.columns,
+        columns=["reading", "role", "passed", "where"],
     )
     return pd.concat([frame, summary], ignore_index=True)
+
+
+#: The ship-rule readings whose clause has another name in :data:`CLAUSES`.
+_CLAUSE_OF = {"placebo_fails_benefit": "placebo_benefit", "global_110_fires": "global_110_later"}
 
 
 def verdict(rule: pd.DataFrame, reading: str) -> bool:
