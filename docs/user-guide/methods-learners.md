@@ -465,10 +465,22 @@ says so beside the method, as information. It is not a rule the label applies to
 
 ### Run the learner checks
 
-The learner checks are readings, not tests. A simulation study confirms that they compute what
-they claim, but the subsample ladder often rejects pipelines that work, so a rejection alone does
-not show that a learner fails
-([the study](../technical-reference/method-evidence/learner-assessment-point.md)).
+The learner checks are readings, not tests: each prints what it measured and what that would look
+like if your learners were not good enough, and none passes or fails a learner. A simulation study
+ran the subsample ladder and the drift check on data sets of 1,000 rows from one law, with
+pipelines whose behaviour was known
+([the study](../technical-reference/method-evidence/learner-assessment-point.md)). It confirms
+that both compute what they claim, and it measured how often each one fires on each pipeline.
+
+The subsample ladder at 70% rejected the standard error on 40% and 46% of the data sets of two
+pipelines that work. It rejected on every data set of a pipeline that fits and scores its outcome
+model (a random forest) on the same rows, where the refits spread about twice as widely as the
+standard error predicts. So a rejection alone does not show that a learner fails, while a
+rejection at both shares with a spread near twice the predicted one is a much stronger sign that
+the standard error is too small. The drift check found the move at half the training rows beyond 0.1 standard
+errors on 65% of the data sets of a nearest-neighbour learner that is still learning, and on 19%
+for a working pipeline. It found none for main-terms regressions that miss part of the true shape,
+because a learner that settles on the wrong answer does not drift.
 
 `result.diagnostics.learners()` reads your learners through their effect on the estimate. It
 runs on a point-treatment TMLE fit of a yes-or-no or categorical treatment, collaborative and
