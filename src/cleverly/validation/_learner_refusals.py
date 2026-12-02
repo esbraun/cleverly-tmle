@@ -19,6 +19,7 @@ from .._refusal import Refusal, RefusalReason
 
 __all__ = [
     "NON_TMLE_CONDITION",
+    "SAMPLING_DESIGN_CONDITION",
     "family_refusal",
     "learner_tools_refusal",
 ]
@@ -110,8 +111,9 @@ def learner_tools_refusal(result: Any, what: str = "the learner tools") -> Refus
     Returns
     -------
     Refusal or None
-        The record, or ``None`` on a point TMLE, CTMLE or DRTMLE fit of an arm-coded
-        treatment. A continuous dose, alone or as a component of a vector, is Part B.
+        The record, or ``None`` on a point TMLE, CTMLE or DRTMLE fit, of an arm-coded
+        treatment or of a continuous dose (alone or as a component of a vector). A point fit
+        with a sampling design (two-phase or case-control) is Part D's gap.
     """
     family = str(getattr(result, "assessment_family", "point"))
     method = _fitted_method(result)
@@ -126,8 +128,26 @@ def learner_tools_refusal(result: Any, what: str = "the learner tools") -> Refus
     if part is not None:
         return _gap(family, part, what)
     data = getattr(result, "data", None)
-    if family == "point" and data is not None and not bool(getattr(data, "has_arms", True)):
-        # A continuous dose, or a vector with a continuous component: its mechanism is a
-        # density or a ratio, whose checks (the PIT and the ratio balance) are Part B.
-        return _gap("a continuous dose", "B", what, subject="a fit with a continuous dose")
+    if family == "point" and data is not None and _sampling_design(data):
+        return Refusal(
+            RefusalReason.IMPLEMENTATION_GAP,
+            SAMPLING_DESIGN_CONDITION.format(what=what),
+            alternative="Read the out-of-fold nuisance fits with diagnostics.nuisance_models().",
+            roadmap="X130",
+        )
     return None
+
+
+#: The refusal of a point fit with a sampling design (X130 Part B plan, R-B2).
+SAMPLING_DESIGN_CONDITION: Final = (
+    "{what} refuses a fit with a sampling design (two-phase or case-control): the share "
+    "refits and the subsample reference treat the rows as draws from one law, and no "
+    "derivation in X130 covers a design that fixed which rows were measured or sampled. The "
+    "learner tools for sampling designs are Part D of X130."
+)
+
+
+def _sampling_design(data: Any) -> bool:
+    return getattr(data, "two_phase", None) is not None or (
+        getattr(data, "case_control", None) is not None
+    )

@@ -564,27 +564,6 @@ def test_a_refused_subsample_check_reads_refused_and_runs_nothing(
     assert "not read: subsample refused" in item.detail
 
 
-def test_a_continuous_dose_is_refused_until_part_b() -> None:
-    # A dose's mechanism is a density or a ratio, whose checks are Part B, so a point fit of a
-    # shift refuses learners() and the ladder with the X130 gap, and its capability row agrees.
-    from tests.unit._capability_sweep_support import KINDS
-
-    fit = KINDS["shift"].build()
-    estimand = next(iter(fit.estimates))
-    with pytest.raises(CapabilityError) as caught:
-        fit.diagnostics.learners()
-    assert caught.value.refusal.reason is RefusalReason.IMPLEMENTATION_GAP
-    assert caught.value.refusal.roadmap == "X130"
-    assert "Part B" in str(caught.value)
-    row = fit.diagnostics.capability("learners")
-    assert not row.available and row.refusal.roadmap == "X130"
-    with pytest.raises(CapabilityError) as ladder:
-        refute(
-            fit, estimand=estimand, tests=("subset",), subset_fraction=(0.7, 0.3), n_replicates=3
-        )
-    assert "Part B" in str(ladder.value)
-
-
 @pytest.mark.parametrize("kind", ["ltmle", "continuous_survival"])
 def test_the_ladder_is_refused_on_later_part_families(kind: str) -> None:
     # Part C (longitudinal) and Part D (here continuous survival) add the ladder with their own

@@ -513,6 +513,9 @@ def _arguments(
         "contrast": ((lambda v: v[1] - v[0], names[:2]), {}),
         "ratio": ((names[1], names[0]), {}),
         "save": ((tmp_path / "result.joblib",), {}),
+        # X130 Part B (T5): the learner checks that read the dose mechanism, with drift's draws
+        # fixed at 5 by the test, so both readings draw the same share subsamples.
+        "learners": ((), {"checks": ("drift", "density", "ratio_balance"), "random_state": 3}),
     }
 
 
@@ -720,6 +723,11 @@ _DECLARED_DIFFERENTLY = {
         "each call draws a new figure, and matplotlib numbers its windows in order; the "
         "drawn estimates are compared below"
     ),
+    "diagnostics.nuisance_models": (
+        "on the density route the vector reports its categorical factor's per-cell calibration "
+        "(X130 Part B), a model the scalar reading, with F a covariate, does not have; the "
+        "models both readings report are compared below"
+    ),
     "diagnostics.support": (
         "a cap holds the top dose of 'random' on the vector, a piece on D; the vector's "
         "min_density is the joint density of (D, F), the scalar's that of D given F"
@@ -735,7 +743,7 @@ def _observed_dose(result: Any) -> np.ndarray:
 @pytest.mark.usefixtures("exact_grid_law")
 @pytest.mark.parametrize("ratio", ["classifier", "density"])
 def test_h1_every_reader_of_a_vector_result_equals_its_scalar_reading(
-    ratio: str, tmp_path: Path
+    ratio: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Each public member of the vector result equals the member of its scalar reading.
 
@@ -746,6 +754,10 @@ def test_h1_every_reader_of_a_vector_result_equals_its_scalar_reading(
     scalar read of the vector, such as a digest of its ``NaN`` treatment slot or a cap
     record left empty, changes a number here.
     """
+    from cleverly.validation import _learner_assessment
+
+    monkeypatch.setattr(_learner_assessment, "DRIFT_START_DRAWS", 5)
+    monkeypatch.setattr(_learner_assessment, "DRIFT_MAX_DRAWS", 5)
     vector, scalar = _sample_fits(ratio)
     subjects = {
         "result": (vector, scalar),
@@ -773,6 +785,14 @@ def test_h1_every_reader_of_a_vector_result_equals_its_scalar_reading(
                 compared += 1
     assert compared >= 30
     # The members declared differently, on what the two readings share.
+    ours_models = {m.name: m for m in vector.diagnostics.nuisance_models().models}
+    their_models = {m.name: m for m in scalar.diagnostics.nuisance_models().models}
+    shared = sorted(set(ours_models) & set(their_models))
+    assert shared
+    for name in shared:
+        _same(ours_models[name].metrics, their_models[name].metrics, f"nuisance_models[{name}]")
+    extra = set(ours_models) - set(their_models)
+    assert all(name.startswith("treatment_cell[") for name in extra), extra
     for name, estimate in vector.estimates.items():
         reference = scalar.estimates[name]
         assert estimate.psi == pytest.approx(reference.psi, abs=1e-12)

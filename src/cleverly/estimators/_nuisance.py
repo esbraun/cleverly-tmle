@@ -1175,6 +1175,7 @@ def cross_fit_predictions(
     models: list[Any] | None = None,
     only: Sequence[int] | None = None,
     mean_one_weights: bool = False,
+    units: IntArray | None = None,
 ) -> tuple[dict[str, FloatArray], list[SuperLearnerDiagnostics]]:
     """Out-of-fold predictions of one nuisance regression.
 
@@ -1218,6 +1219,9 @@ def cross_fit_predictions(
     mean_one_weights:
         Rescale the weights of each fit's training rows to mean one, as
         :func:`cross_fit_companion` describes.
+    units:
+        The data unit of each row, for a learner whose ``fit`` names ``units``
+        (:func:`fit_on_rows`).
 
     Returns
     -------
@@ -1243,6 +1247,7 @@ def cross_fit_predictions(
         models=models,
         only=only,
         mean_one_weights=mean_one_weights,
+        units=units,
     )
     return predictions, diagnostics
 
@@ -1278,6 +1283,7 @@ def cross_fit_companion(
     mean_one_weights: bool = False,
     node_designs: Sequence[str] = (),
     node_out: list[tuple[IntArray, FloatArray]] | None = None,
+    units: IntArray | None = None,
 ) -> tuple[dict[str, FloatArray], dict[str, np.ndarray], list[SuperLearnerDiagnostics]]:
     """:func:`cross_fit_predictions`, and each fold's model evaluated at further rows.
 
@@ -1324,6 +1330,9 @@ def cross_fit_companion(
     prediction calls are unchanged.  ``node_out`` receives one ``(test, matrix)`` per fold, in
     fold order, and the returned predictions leave those names out.
 
+    ``units``, the data unit of each row, reaches only a learner whose ``fit`` names it
+    (:func:`fit_on_rows`); a dose mechanism passes it so a share refit thins whole units.
+
     Returns ``(predictions, companion, diagnostics)``.  With no companion designs the first
     and last are what :func:`cross_fit_predictions` returns and the middle is empty; that
     path is the production one and is bit for bit what it was.
@@ -1368,7 +1377,7 @@ def cross_fit_companion(
             row_weights[rows] = row_weights[rows] / float(np.mean(row_weights[rows]))
         # A screened treatment learner selects its covariates on these training rows.
         model = learner_for_rows(learner, rows, design.shape[1])
-        return fit_on_rows(model, design, target, row_weights, rows, task, groups)
+        return fit_on_rows(model, design, target, row_weights, rows, task, groups, units)
 
     def predict(model: Learner, matrix: FloatArray) -> FloatArray:
         if isinstance(model, ConstantFit):
@@ -1642,6 +1651,7 @@ def fit_on_rows(
     rows: IntArray,
     task: Task,
     groups: IntArray | None,
+    units: IntArray | None = None,
 ) -> Learner:
     """Fit a learner on ``rows``, passing cluster codes on to its inner folds.
 
@@ -1655,7 +1665,9 @@ def fit_on_rows(
     because ``screen_treatment=True`` wraps the learner in a pipeline: this used to test
     ``isinstance(learner, SuperLearner)`` and so dropped the cluster codes for exactly
     the configuration that asked for both.  The codes are subset to ``rows`` first, to
-    stay aligned with the design handed alongside them.
+    stay aligned with the design handed alongside them.  ``units``, the data unit of each
+    row, is subset the same way and reaches only a learner whose ``fit`` names it (the
+    training-share wrapper of the learner checks).
     """
     return fit_learner(
         learner,
@@ -1663,6 +1675,7 @@ def fit_on_rows(
         as_target(target[rows], task),
         weights[rows],
         groups=None if groups is None else np.asarray(groups)[rows],
+        units=None if units is None else np.asarray(units)[rows],
         warn_unweighted=False,
     )
 
@@ -2456,6 +2469,8 @@ def fit_mixed_density(
         clip=(0.0, 1.0),
         classes=classes,
         n_jobs=n_jobs,
+        # Each row is one unit: a share refit thins the atom fit and the hazard fit alike.
+        units=np.arange(a.size, dtype=np.int64),
     )
     probabilities = np.asarray(predictions["atoms"], dtype=float)
     atom_probabilities = probabilities[:, 1:] if none.any() else probabilities
