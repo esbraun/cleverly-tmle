@@ -361,7 +361,10 @@ all_cached = result.diagnostics.run_all()
 ```
 
 `support()` and `nuisance_models()` return the overlap and model reports behind the first two
-`Results` rows, and `battery.report("support")` returns the same overlap report from a combined run.
+`Results` rows, and `battery.report("support")` returns the same overlap report from a combined run. On an
+`LTMLE` fit with a joint network, the model report's `networks` also lists each fold's network
+training: its epochs, the epoch it kept and its loss curves
+([one network for every time point](methods-learners.md#one-network-for-every-time-point)).
 `corrections()` applies to a `DRTMLE` fit (a TMLE variant whose interval aims to stay valid
 when one of the two models is wrong) fitted with a guard, an extra term the fit subtracts to protect
 that interval, and to an adaptive TMLE fit of a [trial with external data](trial-with-external-data.md),
@@ -596,6 +599,12 @@ report = regimes.diagnostics.run_all(
 )
 ```
 
+A blip projection (`BlipProjection`) fits one model at each declared treatment time. Its
+support, model and score reports combine the reports of those fits, and its weight-cap curve
+refits every time on the fit's own split. It has no refutation test or sensitivity analysis yet;
+[blip projections](../technical-reference/blip-projections.md#assessment) gives the reason for
+each.
+
 Refutation tests and sensitivity analyses of a fit over time have sections on their own pages:
 [refutation of a fit over time](refutation.md#refutation-of-a-fit-over-time) and [sensitivity
 analysis of a fit over time](sensitivity.md#sensitivity-analysis-of-a-fit-over-time).
@@ -634,6 +643,15 @@ claims that read a treatment model the fit never estimated: that an AUC below 0.
 excellent, and the calibration-slope finding. The report keeps every other claim it makes about the
 propensity, and [nuisance model
 quality](../technical-reference/validation-methods.md#nuisance-model-quality) states the rule.
+
+A `method="riesz_tmle"` fit weights each residual by its Riesz representer, the weight the fit
+stored. `nuisance.representer_frame()` gives one row per arm or plan and stage, with the
+largest weight, the share of the effective sample size the weights leave and whether the tail
+check flagged them. When the fit learned the representer directly, with no treatment model, the
+report has no treatment or censoring rows, and the checks that read a predicted chance of
+treatment, such as
+the overlap table, stop with an error that says so. [Riesz TMLE
+fits](../technical-reference/validation-methods.md#riesz-tmle-fits) lists each check.
 
 ### Repeated cross-fitting
 

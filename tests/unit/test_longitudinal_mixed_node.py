@@ -507,6 +507,23 @@ def test_hazard_targeting_fits_a_policy_on_a_vector_with_a_dose() -> None:
 #: The functions allowed to read ``.treatment[...]`` or call ``is_continuous_node``, each
 #: because it dispatches on the node kind first or reads another object's ``treatment``.
 _DISPATCHING: dict[tuple[str, str], str] = {
+    ("learners/torch/transformer.py", "PanelTokens.subset"): (
+        "the joint learner's token block, not a node slot"
+    ),
+    ("learners/torch/transformer.py", "_at"): "a joint network's treatment head, not a node slot",
+    ("learners/torch/transformer.py", "TDTransformer.predict_panel"): (
+        "a joint network's treatment head, not a node slot"
+    ),
+    ("learners/torch/transformer.py", "TDTransformer.joint_loss.loss"): (
+        "a joint network's treatment head, not a node slot"
+    ),
+    ("longitudinal/joint.py", "panel_tokens"): (
+        "after its own refusal of every node that is not a binary categorical node"
+    ),
+    ("longitudinal/sequential.py", "fit_mechanism"): (
+        "the joint heads' supplied factors, keyed by node; refuse_joint_data admits only "
+        "binary categorical nodes"
+    ),
     ("data/causal_data.py", "CausalData.treated_fraction"): "point CausalData",
     ("data/causal_data.py", "CausalData.subset"): "point CausalData",
     ("data/causal_data.py", "RowDesign.rows"): "a counterfactual block, not a node slot",
@@ -577,6 +594,9 @@ _DISPATCHING: dict[tuple[str, str], str] = {
     ("longitudinal/regimen.py", "_resolve_mtp_node"): "mixed branch first",
     ("longitudinal/sdr.py", "node_factors"): "fitted factors",
     ("longitudinal/sequential.py", "Mechanism._cumulative_with_unbounded"): "fitted factors",
+    ("riesz/longitudinal.py", "analytic_regimen_representer"): (
+        "fitted factors, after the Riesz regimen row refuses a continuous or mixed node"
+    ),
     ("longitudinal/sequential.py", "_policy_block"): "mixed branch first",
     ("longitudinal/sequential.py", "node_ratios"): "fitted factors",
     ("study.py", "LongPanel._check_prepared"): (
@@ -623,6 +643,16 @@ _DISPATCHING: dict[tuple[str, str], str] = {
     ("survival/_longitudinal_data.py", "ContinuousLongitudinalData.baseline_view"): (
         "a continuous-time visit's treatment, one binary column with no node slots"
     ),
+    ("longitudinal/data.py", "LongitudinalData.from_node"): (
+        "slices every node's slot from the node on, whatever its kind; the earlier nodes "
+        "reach the baseline only through full_history_design, which dispatches"
+    ),
+    ("longitudinal/data.py", "LongitudinalData.full_history_names"): (
+        "mixed branch first, then the continuous branch, then levels"
+    ),
+    ("data/known_mechanism.py", "KnownNodeMechanisms.from_node"): (
+        "slices the per-node tuple of known probabilities from the node on, whatever its kind"
+    ),
 }
 
 
@@ -630,6 +660,23 @@ _DISPATCHING: dict[tuple[str, str], str] = {
 #: mixed node's entry.  The entry raises ``CapabilityError`` on any read, so a reader missed
 #: here fails closed; the list makes each one a reviewed decision (review LOW-6).
 _LEVEL_READERS: dict[tuple[str, str], str] = {
+    ("longitudinal/data.py", "LongitudinalData.full_history_names"): (
+        "reads a node's levels only after the mixed and continuous branches"
+    ),
+    ("longitudinal/blip.py", "BlipProjection._declare"): (
+        "reads levels from the first declared node on, after the loop above it refuses any "
+        "non-categorical node there"
+    ),
+    ("longitudinal/blip.py", "_resolve_references"): (
+        "called only from BlipProjection._declare after its non-categorical refusal, and reads "
+        "no level before the first declared node"
+    ),
+    ("longitudinal/joint.py", "panel_tokens"): (
+        "reads a node's levels only after node_kind(time) == 'categorical' short-circuits"
+    ),
+    ("longitudinal/joint.py", "refuse_joint_data"): (
+        "reads a node's levels only when its node_kind is categorical"
+    ),
     ("longitudinal/_estimand_kinds.py", "_code"): (
         "only on a measured categorical design: a mixed node has none, read first"
     ),

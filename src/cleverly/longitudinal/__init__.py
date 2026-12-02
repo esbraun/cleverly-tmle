@@ -30,6 +30,7 @@ the parameter under.
 from __future__ import annotations
 
 from ..exceptions import LongitudinalError
+from .blip import BlipProjection, BlipProjectionResult, blip_projection
 from .collaborative import SurvivalCTMLE, SurvivalSelection
 from .data import LongitudinalData, Repeated
 from .drift import DriftRecord, SurvivalDRTMLE
@@ -80,6 +81,8 @@ __all__ = [
     "IPSI",
     "LTMLE",
     "SDR",
+    "BlipProjection",
+    "BlipProjectionResult",
     "DriftRecord",
     "DynamicRegimen",
     "LearnedRegimen",
@@ -110,6 +113,7 @@ __all__ = [
     "SurvivalCTMLE",
     "SurvivalDRTMLE",
     "SurvivalSelection",
+    "blip_projection",
     "each_node",
     "fit_mechanism",
     "fit_regimen",

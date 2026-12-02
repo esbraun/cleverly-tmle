@@ -21,6 +21,7 @@ from sklearn.linear_model import LogisticRegression
 import cleverly
 from cleverly import ReplicateDesign
 from cleverly._inference_status import (
+    NO_REPLICATE_T_BANDS,
     PARAMETER_STATUSES,
     REPLICATE_DF_FLOOR,
     REPLICATE_REFIT_FLOOR_STATUS,
@@ -51,7 +52,6 @@ from cleverly.inference.multiplier import simultaneous_bands
 from cleverly.inference.replicate import (
     CROSS_FIT_REFIT_REFUSAL,
     FOLD_EVALUATION_REFUSAL,
-    INTERIM_LONGITUDINAL_REFUSAL,
     REFIT_LIMIT_REFUSAL,
     REFIT_WITHOUT_REPLICATES_REFUSAL,
     centring_bound,
@@ -1268,9 +1268,11 @@ def test_t13_the_summary_note_names_the_design_df_not_the_cluster_rule() -> None
     frame, design = _brr_frame(L=16, per=10)
     text = str(_fit(_tmle(), _data(frame, replicates=design)).summary())
     flat = " ".join(text.split())
-    assert "BRR replicate weights" in flat and "design degrees of freedom" in flat
+    assert "replicate weights of BRR" in flat and "design degrees of freedom" in flat
     assert "df column (16)" in flat
     assert "fewer than 40 clusters" not in flat
+    full = _fit(_tmle(), _data(frame, replicates=design)).summary(detail="full")
+    assert NO_REPLICATE_T_BANDS in " ".join(str(full).split())
     # The control: the same frame clustered on its PSUs keeps the few-cluster note.
     plain = str(_fit(_tmle(), _data(frame, id="psu")).summary())
     assert "fewer than 40 clusters" in " ".join(plain.split())
@@ -1347,27 +1349,6 @@ def test_t14_fit_refusals_beside_replicates(
 def test_t14_fold_evaluation_text_is_the_registered_one() -> None:
     assert FOLD_EVALUATION_REFUSAL.reason is RefusalReason.INFERENCE_GAP
     assert FOLD_EVALUATION_REFUSAL.roadmap is None
-
-
-@pytest.mark.parametrize(
-    "build",
-    [
-        lambda d: cleverly.LongitudinalTreatment(
-            outcome="y", treatment=["a"], baseline=["w1"], replicates=d
-        ),
-        lambda d: cleverly.TimeToEvent(
-            time="t", event="e", treatment="a", baseline=["w1"], grid=[1.0], replicates=d
-        ),
-        lambda d: cleverly.LongPanel(
-            unit="i", time="t", treatment="a", baseline=["w1"], outcome="y", replicates=d
-        ),
-    ],
-)
-def test_t14_the_interim_longitudinal_refusal(build: Any) -> None:
-    with pytest.raises(CapabilityError) as raised:
-        build(_design(4, "BRR"))
-    assert raised.value.refusal == INTERIM_LONGITUDINAL_REFUSAL
-    assert raised.value.refusal.roadmap == "X2"
 
 
 def test_t14_inherited_x6_and_f40_rows() -> None:
@@ -1967,3 +1948,21 @@ def test_a_sampling_design_beside_replicates_refuses_naming_the_replicates() -> 
         )
     assert raised.value.refusal == REPLICATES_REFUSAL
     assert raised.value.refusal != CLUSTER_REFUSAL
+
+
+def test_t11_ratio_of_two_means_reads_the_replicate_covariance() -> None:
+    """``ratio()`` of a replicate fit: the log-ratio delta method on the replicate covariance
+    (X2 PR 2 review, B2: it read the PSU cluster rule before)."""
+    frame, design = _brr_frame()
+    result = _fit(_tmle(), _data(frame, replicates=design))
+    rw = result.data.replicates
+    ratio = result.ratio("ey1", "ey0")
+    curves = np.column_stack([result["ey1"].influence_curve, result["ey0"].influence_curve])
+    sigma = replicate_covariance(curves, rw)
+    gradient = np.array([1.0 / result["ey1"].psi, -1.0 / result["ey0"].psi])
+    assert ratio.variance_source == "replicate"
+    assert ratio.reference_df == 16
+    assert ratio.std_error == pytest.approx(float(np.sqrt(gradient @ sigma @ gradient)), rel=1e-10)
+    # The mutation: the PSU cluster variance of the same curve is another number.
+    clustered = np.sqrt(influence_variance(ratio.influence_curve, frame["psu"].to_numpy()))
+    assert _relative(float(clustered), ratio.std_error) > MUTATION_FLOOR

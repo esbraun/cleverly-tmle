@@ -991,6 +991,32 @@ class KnownNodeMechanisms:
             censoring=tuple(None if values is None else values[idx] for values in self.censoring),
         )
 
+    def from_node(self, time: int) -> KnownNodeMechanisms:
+        """Return the declarations of nodes ``time`` on, renumbered from one.
+
+        The sub-panel of :meth:`~cleverly.longitudinal.LongitudinalData.from_node` reads them:
+        its node ``s`` is node ``time + s - 1`` of this panel, and a factor conditions on the
+        same observed past in both.
+
+        Parameters
+        ----------
+        time : int
+            The first node kept, counted from one.
+
+        Returns
+        -------
+        KnownNodeMechanisms
+            The same declarations, every per-node tuple sliced from node ``time``.
+        """
+        start = time - 1
+        return replace(
+            self,
+            treatment=self.treatment[start:],
+            censoring=self.censoring[start:],
+            treatment_columns=self.treatment_columns[start:],
+            censoring_columns=self.censoring_columns[start:],
+        )
+
 
 def known_node_mechanisms(
     *,

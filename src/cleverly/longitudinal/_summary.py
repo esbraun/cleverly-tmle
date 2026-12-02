@@ -22,6 +22,7 @@ from .._inference_status import (
     NO_CONSTANT_ARM_BANDS,
     NO_JACKKNIFE_BANDS,
     NO_LOGIT_RANGE_BANDS,
+    NO_REPLICATE_T_BANDS,
     NO_SIMULTANEOUS_BANDS,
     NO_T_REFERENCE_BANDS,
     T_REFERENCE_NOTE,
@@ -54,6 +55,7 @@ from ..estimators._point_summary import (
 from ..inference.cluster import fewest_clusters, positive_mass_clause
 from ..inference.cluster_jackknife import jackknife_summary_line
 from ..inference.multiplier import band_member, constant_arm_members, out_of_range
+from ..inference.replicate import replicate_reference_note, replicate_summary_line
 from .estimator import HORIZON_INFIX
 from .regimen import DynamicRegimen, Regimen, _is_mtp, _is_tilt
 from .separable import SeparablePlan, separable_words
@@ -80,6 +82,8 @@ _MODEL_BASED = {
 def method_key(result: LongitudinalResult) -> str:
     """The key of the fit's estimator in the vocabulary's method maps."""
     config = result.config
+    if result.fitted_method == "riesz_tmle":
+        return "riesz_tmle"
     if result.selection is not None:
         return "collaborative"
     if result.drift is not None:
@@ -98,7 +102,24 @@ def _method(result: LongitudinalResult) -> str:
     form = vocabulary.IPW_FORMS.get(normalization) if normalization is not None else None
     if key == "ipw" and form is not None:
         name += f", {form}"
+    if key == "riesz_tmle":
+        name += ", " + vocabulary.RIESZ_WEIGHT_SOURCES[_riesz_strategy(result)]
     return name
+
+
+def _riesz_strategy(result: LongitudinalResult) -> str:
+    """``"direct"`` when a Riesz fit learned its weights, else ``"analytic"``."""
+    strategies = {
+        getattr(fit, "strategy", "analytic")
+        for repeat in result.repeats
+        for fit in repeat.fits.values()
+    }
+    return "direct" if "direct" in strategies else "analytic"
+
+
+def _learns_weights(result: LongitudinalResult) -> bool:
+    """Whether a Riesz fit learned its weights directly: no mechanism, and so no limit on it."""
+    return result.fitted_method == "riesz_tmle" and _riesz_strategy(result) == "direct"
 
 
 def _short(result: LongitudinalResult) -> str:
@@ -127,7 +148,7 @@ def _learners(result: LongitudinalResult) -> dict[str, Any] | None:
         )
         if pseudo is not None and uses_pseudo and key != "parametric_gformula":
             roles["pseudo"] = pseudo
-    if key not in ("gcomp", "parametric_gformula"):
+    if key not in ("gcomp", "parametric_gformula") and not _learns_weights(result):
         if not set(data.treatment_names) <= known:
             roles["treatment"] = getattr(estimator, "treatment_learner", None)
         if _reports_censoring(data) and not set(data.censoring_names) <= known:
@@ -629,6 +650,9 @@ def population_facts(data: Any) -> list[tuple[str, str]]:
         clusters = count_text(int(np.unique(data.cluster).size)) + positive_mass_clause(
             data.cluster, data.weights if data.is_weighted else None
         )
+        if getattr(data, "replicates", None) is not None:
+            # The groups the replicate columns read, not clusters any variance counts (X2).
+            clusters += ", the replicate design's PSU groups"
         facts.append((vocabulary.CLUSTERS, clusters))
     if data.is_weighted:
         report = data.weight_report()
@@ -692,7 +716,7 @@ def _header(result: LongitudinalResult) -> tuple[list[tuple[str, str]], int]:
                     right.append((label, fact))
     if config.ratio_route is not None:
         right.append((vocabulary.POLICY_RATIO, config.ratio_route.describe()))
-    if config.estimator not in ("gcomp", "parametric_gformula"):
+    if config.estimator not in ("gcomp", "parametric_gformula") and not _learns_weights(result):
         low, high = config.g_bounds
         right.append((vocabulary.PROBABILITY_LIMITS, f"[{low:.4g}, {high:.4g}]"))
     return [*left, *right], len(left)
@@ -770,7 +794,7 @@ def max_truncated(result: LongitudinalResult) -> list[tuple[str, float, int]]:
 
 def _capped_note(result: LongitudinalResult) -> Note | None:
     estimator = result.config.estimator
-    if estimator not in _WEIGHTED:
+    if estimator not in _WEIGHTED or _learns_weights(result):
         return None
     low, high = result.config.g_bounds
     template = "weights_capped_paths" if estimator in _PATH_BOUNDED else "weights_capped_cumulative"
@@ -1045,7 +1069,7 @@ def _settings(result: LongitudinalResult) -> SummarySection:
     config = result.config
     data = result.data
     lines: list[str] = []
-    if config.estimator not in ("gcomp", "parametric_gformula"):
+    if config.estimator not in ("gcomp", "parametric_gformula") and not _learns_weights(result):
         low, high = config.g_bounds
         default = " (the default)" if config.g_bounds == DEFAULT_LTMLE_G_BOUNDS else ""
         lines.append(
@@ -1072,6 +1096,9 @@ def _settings(result: LongitudinalResult) -> SummarySection:
     jackknife = jackknife_summary_line(result.estimates)
     if jackknife is not None:
         lines.append(jackknife)
+    replicate = replicate_summary_line(result.estimates)
+    if replicate is not None:
+        lines.append(replicate)
     if config.variance == "policy_weighted":
         lifted = [
             name
@@ -1127,6 +1154,8 @@ def _settings(result: LongitudinalResult) -> SummarySection:
             lines.append(NO_ISOTONIC_REPEAT_BANDS)
         elif not supplies_inference(result.inference_status):
             lines.append(NO_SIMULTANEOUS_BANDS)
+        elif t_reference and any(value.replicate is not None for value in estimates.values()):
+            lines.append(NO_REPLICATE_T_BANDS)
         elif t_reference:
             lines.append(NO_T_REFERENCE_BANDS)
         elif any(value.jackknife is not None for value in estimates.values()):
@@ -1140,7 +1169,11 @@ def _settings(result: LongitudinalResult) -> SummarySection:
             str(getattr(result.estimator, "band_scale", "identity")),
         ):
             lines.append(NO_LOGIT_RANGE_BANDS.format(names=", ".join(outside)))
-    if t_reference and data.cluster is not None:
+    replicate_note = replicate_reference_note(dict(result.estimates)) if t_reference else None
+    if replicate_note is not None:
+        # A replicate fit's reference is its design df, which no cluster count sets (X2).
+        lines.append(replicate_note)
+    elif t_reference and data.cluster is not None:
         lines.append(
             T_REFERENCE_NOTE.format(
                 clusters=fewest_clusters(

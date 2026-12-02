@@ -1,0 +1,86 @@
+{
+  "commits": {
+    "hte3": "eac64673f6fdf75f130275646657f08d1cb198e9",
+    "sl3": "0e8f2365bcbe54010b8120c04a7a2dcfc8119227",
+    "tmle3": "ed72f8a20e64c914ab25ffe015d865f7a9963d27"
+  },
+  "comparison": "ep-hte3",
+  "image": "cleverly-hte3:eac64673",
+  "image_content": "content:fb516520cf1d3397add66623d4d7ac3e4c8b1996e52ad9c0915f7739e8e981ff",
+  "kind": "different estimator",
+  "lost_replicates": 0,
+  "module_sha256": {
+    "tests/canonical/hte3_ep/regenerate.py": "8562b78e74123fed28debe07bcc87ce91cd17b880724d34d20b222c223c7660e",
+    "tests/studies/conditional_projection.py": "1a144ff826cc69afb1b8ab92979a7de0ee6c06fb98df7baf0709f4d99688364f",
+    "tests/studies/ep_cate.py": "a423fd1bff8df251130313b0ad1587346fe7b087cf39bd49921d22fbca794271",
+    "tests/studies/ep_cate_properties.py": "ab1a07ab7d82284015fd99086499cf126f9c222a3557ebed861d03f487658b02",
+    "tests/studies/ep_crr.py": "bb29a709e82ef85fd6a0a4d4391bcf8557d9b7ee760911ca7628476f340be4b0",
+    "tests/studies/ep_crr_properties.py": "a736dc57e065faffb0bc71ca7d40760539cbc04171fd0285bea214b3e0654a4a",
+    "tests/studies/ep_hte3.py": "33f096d37ed6414768e3a8ffe08458359db4043f703b3aa417643b215fb7e56c",
+    "tests/studies/ep_hte3_pilot.py": "a9b9c3a751846532933b3ee79c957d9ab07bca2458c312f45ac9cc29f222890c"
+  },
+  "prediction_sha256": {
+    "C1": "92fe3c845b7c86376e05693364b1fdbc4cd16fbb5d79c6ccaaf784db451aeb60",
+    "C2": "c6fac7c89e910ff64f8b8c29a9652a9f89fda21e7eac73f169a52d14467b7ad0",
+    "C3": "b086b41f5d6b2cb419e62566003c4ce2f049c8abaacb2fed0cc606d4fb0cfd75",
+    "C4": "5613c177d060cdee47d9d69b202950d8b426e19c7f24c74966dc2fb044445559",
+    "C5": "9c8e906ec8f1bfd056dec6666a2101ef47e77c3d9465d18f1361a8ab811ed953",
+    "C6": "f600cd048c4edcbfc1bc2626c6ef094aa2e12dd21de83a886fda2af4b8aaf4e1",
+    "E1": "de6fa9f135618eb600782f6891fa571b8dbdc0044e05adb0804dba76608215a8",
+    "E2": "a387c6d0c45ab67c638fa758fb9553f061c4cca253c0631a5246eb3d27dd69d4",
+    "E3": "dce671e61934e4d596c29355658835fd041e823b475b4dc9d4788c8c8628e53b",
+    "E4": "8dbf7d307f32bc428db5906f18c6ec626344ecf9a4eb7cd80c30ecc4db9e156d",
+    "E5": "dc6dec8da3fa6f5667623a1ec30748ee24c0663c01eee88c00be91ffe9f9c728",
+    "E6": "ed8c541c15d4f612c10f2bcd7ba0f00da9fadb63e7340f16f61cd985195be477",
+    "E7": "56de1da016ea93f55b3457dc16a98f9886cca33bb874d85ffbd7a85784907bab",
+    "E8": "82cb6cbd68b25b9948c586e8b896abcbefa6e80c30c2612517115a004d307752",
+    "M1": "fed4f884bd83c3740e1f6a296ad9dc83732045881d23e4d93635633ed50a1178",
+    "M2": "eb0cefb85ad6f295e9c6ae4d896a2ab7c8e735e776c0a60605fdc8764dea1cf8"
+  },
+  "provenance": {
+    "cleverly_commit": "2d5b4b498f4b40493f4f8c0685af72edb8f5654c",
+    "cleverly_version": "0.2.8",
+    "cleverly_worktree_clean": true,
+    "dependency_lock_sha256": "83aef5d141eef81dab3f8d6ada2cd29b513f15373809fed8887810270d15ab60",
+    "joblib": "1.6.0",
+    "numpy": "2.5.4",
+    "pandas": "3.1.1",
+    "python": "3.13.18",
+    "scikit_learn": "1.9.1",
+    "scipy": "1.18.1"
+  },
+  "r_versions": [
+    "hte3 0.1.1",
+    "sl3 1.4.5",
+    "tmle3 0.2.0",
+    "Sieve 2.1",
+    "glmnet 4.1.10",
+    "data.table 1.18.2.1",
+    "R version 4.5.2 (2025-10-31)"
+  ],
+  "reference_sha256": {
+    "tests/canonical/hte3_ep/Dockerfile": "3d8709a824bcac2b500c7a00008b784f6c601c23cd23411754217f0a2a4d0482",
+    "tests/canonical/hte3_ep/hte3_ep_runner.R": "3d1f721738ab0067f0f53962da0e4d5727e41d27ac7d4782216592747119e870",
+    "tests/canonical/study_harness.R": "ef78795459f0d41a7e112435bee900b1a982b39044a6d44b66be0fb599664b51"
+  },
+  "replicates": {
+    "C1": 100,
+    "C2": 100,
+    "C3": 100,
+    "C4": 100,
+    "C5": 100,
+    "C6": 100,
+    "E1": 100,
+    "E2": 100,
+    "E3": 100,
+    "E4": 100,
+    "E5": 100,
+    "E6": 100,
+    "E7": 100,
+    "E8": 100,
+    "M1": 20,
+    "M2": 20
+  },
+  "reported": [],
+  "status": "run"
+}

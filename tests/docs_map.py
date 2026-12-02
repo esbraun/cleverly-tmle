@@ -107,6 +107,7 @@ PUBLISHED: tuple[str, ...] = (
             "learners",
             "longitudinal",
             "plotting",
+            "riesz",
             "sensitivity",
             "survival",
             "targets",
@@ -236,6 +237,26 @@ AREAS: tuple[Area, ...] = (
         guards=(
             "tests/unit/test_documentation_settings.py",
             "tests/unit/test_documentation_capability_map.py",
+        ),
+    ),
+    _area(
+        "Riesz-representer TMLE",
+        (S + "riesz/*",),
+        (TR + "riesz-tmle.md", TR + "scope-and-refusals.md", UG + "capabilities.md"),
+        see=(API + "methods.md", TR + "inference.md", TR + "validation-methods.md"),
+        guards=(
+            "tests/unit/test_riesz_refusals.py",
+            "tests/unit/test_riesz_support.py",
+            "tests/unit/test_riesz_parity.py",
+            "tests/unit/test_riesz_exact.py",
+            "tests/unit/test_riesz_targeting.py",
+            "tests/unit/test_riesz_direct.py",
+            "tests/unit/test_riesz_mar.py",
+            "tests/unit/test_riesz_nested.py",
+            "tests/unit/test_riesz_longitudinal.py",
+            "tests/unit/test_riesz_assessment.py",
+            "tests/unit/test_riesz_persistence.py",
+            "tests/unit/test_inference_status_registry.py",
         ),
     ),
     _area(
@@ -499,6 +520,9 @@ AREAS: tuple[Area, ...] = (
             S + "longitudinal/ipsi.py",
             S + "longitudinal/_summary.py",
             S + "longitudinal/_record_summary.py",
+            S + "longitudinal/joint.py",
+            S + "learners/torch/transformer.py",
+            S + "learners/torch/_transformer_module.py",
         ),
         (
             TR + "longitudinal-tmle.md",
@@ -551,10 +575,25 @@ AREAS: tuple[Area, ...] = (
         (
             S + "longitudinal/structural.py",
             S + "longitudinal/_structural_summary.py",
+            S + "longitudinal/_blip_features.py",
             S + "validation/_structural_refute.py",
         ),
         (TR + "structural-dynamic-effects.md", UG + "longitudinal-estimators.md"),
         see=(EX + "model-based-over-time.ipynb",),
+    ),
+    _area(
+        "blip projection",
+        (
+            S + "longitudinal/blip.py",
+            S + "longitudinal/_blip_summary.py",
+            S + "longitudinal/_prefix.py",
+        ),
+        (TR + "blip-projections.md", UG + "longitudinal-estimators.md"),
+        see=(
+            TR + "structural-dynamic-effects.md",
+            TR + "msm-projections.md",
+            TR + "natural-extension-verdicts.md",
+        ),
     ),
     _area(
         "continuous-time survival",

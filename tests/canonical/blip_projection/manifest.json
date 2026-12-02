@@ -1,0 +1,331 @@
+{
+  "schema_version": 2,
+  "study": "Blip projection",
+  "slug": "blip-projection",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly",
+      "cleverly_version": "0.2.9",
+      "cleverly_commit": "08459dcfd234cafbb32c5d46989041d6b8d9262b",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.5.4",
+      "scipy": "1.18.1",
+      "pandas": "3.1.1",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+    },
+    "reference": null,
+    "shards": [
+      {
+        "shard": "1/3",
+        "commit": "08459dcfd234cafbb32c5d46989041d6b8d9262b",
+        "seconds": 44189.2,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.80GHz"
+        }
+      },
+      {
+        "shard": "2/3",
+        "commit": "08459dcfd234cafbb32c5d46989041d6b8d9262b",
+        "seconds": 27498.6,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      },
+      {
+        "shard": "3/3",
+        "commit": "08459dcfd234cafbb32c5d46989041d6b8d9262b",
+        "seconds": 24830.2,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      }
+    ]
+  },
+  "configuration": {
+    "replicates": 4400,
+    "n": 4000,
+    "seed": 20269901,
+    "resampling_seed": 2026990101,
+    "publication_policy": "gated",
+    "failure_bound": {
+      "cleverly": 0.01
+    },
+    "scenarios": {
+      "p_crossfit": [
+        "blip_projection[A1:1.0:intercept]",
+        "blip_projection[A1:1.0:W]",
+        "blip_projection[A2:1.0:intercept]",
+        "blip_projection[A2:1.0:L2]",
+        "blip_projection[A2:1.0:A1]"
+      ]
+    },
+    "estimator": "BlipProjection",
+    "n_folds": 10,
+    "weight": "1 + 0.5 W at every node (law N: 1 + 0.5 W2), weights_kind='known'",
+    "simultaneous": false,
+    "learners": {
+      "saturated": "CellMeans outcome (the weighted mean in each cell of the design: the saturated fit); main-terms GLM(auto) treatment and censoring (the exact model class); pseudo_learner falls back to the outcome learner",
+      "wrong_q": "D-Q and C-untargeted: intercept-only outcome and sequential regressions",
+      "wrong_g": "D-g: intercept-only treatment mechanism at every node",
+      "wrong_pi": "D-pi: intercept-only node-1 retention on the (W, A1) design",
+      "stage_b": "D-R: intercept-only stage-B regressions",
+      "learned": "N_LEARNERS='study_super_learner', LEARNED_FOLDS=5, BOOSTER='catboost': classify SuperLearner(GLM binomial, SquaresOfContinuous + GLM binomial interactions=2, booster); regress SuperLearner(GLM gaussian, SquaresOfContinuous + GLM gaussian interactions=2, cubic spline knots (-1, -0.5, 0, 0.5, 1) + LinearRegression, booster). The catboost booster: depth 3, at most 300 trees at learning rate 0.08, early stopping after 30 rounds on a weighted 20% held-out split (stratified for a classifier), best iteration kept, thread_count=1; the hist booster: HistGradientBoosting(max_depth=2, learning_rate=0.05, max_iter=150, l2_regularization=1.0)"
+    },
+    "scenes": {
+      "p_cf": {
+        "law": "P",
+        "n": 4000,
+        "replicates": 4400,
+        "fits": [
+          "p_cf"
+        ]
+      },
+      "p_is": {
+        "law": "P",
+        "n": 4000,
+        "replicates": 4400,
+        "fits": [
+          "p_is"
+        ]
+      },
+      "q_cf": {
+        "law": "Q",
+        "n": 16000,
+        "replicates": 4400,
+        "fits": [
+          "q_cf"
+        ]
+      },
+      "k_cf": {
+        "law": "K",
+        "n": 4000,
+        "replicates": 4400,
+        "fits": [
+          "k_cf"
+        ]
+      },
+      "s_cf": {
+        "law": "S",
+        "n": 4000,
+        "replicates": 4400,
+        "fits": [
+          "s_cf"
+        ]
+      },
+      "snm_s": {
+        "law": "S",
+        "n": 4000,
+        "replicates": 4400,
+        "fits": [
+          "snm_s",
+          "s_cf"
+        ]
+      },
+      "v_cf": {
+        "law": "V",
+        "n": 16000,
+        "replicates": 4400,
+        "fits": [
+          "v_cf"
+        ]
+      },
+      "n_sl": {
+        "law": "N",
+        "n": 4000,
+        "replicates": 4400,
+        "fits": [
+          "n_sl"
+        ]
+      },
+      "d_q": {
+        "law": "P",
+        "n": 4000,
+        "replicates": 4400,
+        "fits": [
+          "d_q"
+        ]
+      },
+      "d_g": {
+        "law": "P",
+        "n": 4000,
+        "replicates": 4400,
+        "fits": [
+          "d_g"
+        ]
+      },
+      "d_pi": {
+        "law": "Q",
+        "n": 4000,
+        "replicates": 4400,
+        "fits": [
+          "d_pi"
+        ]
+      },
+      "d_r": {
+        "law": "Q",
+        "n": 4000,
+        "replicates": 4400,
+        "fits": [
+          "d_r"
+        ]
+      },
+      "c_later": {
+        "law": "P",
+        "n": 4000,
+        "replicates": 1000,
+        "fits": [
+          "c_later"
+        ]
+      },
+      "c_pre": {
+        "law": "Q",
+        "n": 4000,
+        "replicates": 1000,
+        "fits": [
+          "c_pre"
+        ]
+      },
+      "c_v": {
+        "law": "P",
+        "n": 4000,
+        "replicates": 1000,
+        "fits": [
+          "c_v"
+        ]
+      },
+      "c_untargeted": {
+        "law": "P",
+        "n": 4000,
+        "replicates": 2000,
+        "fits": [
+          "c_untargeted"
+        ]
+      },
+      "snm_p0": {
+        "law": "P0",
+        "n": 4000,
+        "replicates": 4400,
+        "fits": [
+          "snm_p0"
+        ]
+      },
+      "p0_paired": {
+        "law": "P0",
+        "n": 4000,
+        "replicates": 4400,
+        "fits": [
+          "p0_paired"
+        ]
+      },
+      "l_1000": {
+        "law": "N",
+        "n": 1000,
+        "replicates": 1000,
+        "fits": [
+          "n_sl"
+        ]
+      },
+      "l_2000": {
+        "law": "N",
+        "n": 2000,
+        "replicates": 1000,
+        "fits": [
+          "n_sl"
+        ]
+      }
+    },
+    "primary_replicates": 4400,
+    "red_reading": {
+      "calibration": "a red calibration row is a finite-sample red only when the 99% interval of its SE ratio contains 1, the upper end of its exact coverage interval is at or above 0.95, and the diagnosis finds no defect; it then goes to reporting with an owner. No conservative reading is declared unless the pilots place a departure on the conservative side with no defect found, and then for every calibration cell alike",
+      "in_sample": "P-is is a reporting cell (REPORTING_CALIBRATION): its in-sample SE is confirmed 3.0-3.5% below the cross-fitted SE of the same draw, so its rows publish their intervals with no verdict and G66.end_of_study's in-sample configuration reads experimental with that reason",
+      "joint_wald": "a red joint Wald row stays red and gating whatever the cell's SE-ratio rows read: it is the only test of the off-diagonal covariance. It is diagnosed with the cell's empirical and mean reported correlation matrices and the Wald size recomputed with the empirical SDs and the reported correlations; a uniform-scale reading is allowed only when the two matrices agree within Monte Carlo error and the recomputed size is nominal",
+      "robustness": "a red double-robustness row is a defect suspect: the 99% interval of its standardized bias must lie inside +-0.10 SD",
+      "control": "a must-fail control that passes is a design defect: the study does not register until it is diagnosed",
+      "related": "a red SNM-S row is a finding about StructuralNestedMean, routed to its owner and not a gate of this row; the SNM-P0 structural rows are descriptive",
+      "learned": "a red N-sl row is read as every calibration row; the study Super Learner certifies no learner, so a miss is read against the rate condition of plan 2.6 and diagnosed, and the adaptive claim reads experimental until it is resolved. Each replicate's nuisance RMSEs against law N's exact conditionals are read beside it, so a learner miss is told apart from an estimator defect. The ladder is reporting",
+      "bias": "a red positive bias row (a D-* row without a both-wrong witness, or SNM-P0's paired BlipProjection rows) is a defect suspect read as a red robustness row",
+      "stops": "the pilot path of plan 5.4 is fixed: a stop at step 3 or 4 exits by a code fix (pilots rerun on fresh streams) or a design change under a fresh declaration, never by raising R"
+    },
+    "reference": "none: no external implementation targets the blip projection",
+    "property_failure_bound": 0.01,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.1,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "tests/studies/blip_projection.py": "cf63a6695671e4fb144567f2d39fa47ed230bb60e6f00a49c217fe35d47eec5b",
+    "tests/studies/blip_projection_properties.py": "ab224c9fef066756b465152a8fef0a9f3966828b1314cc786329a28c1cc5c181",
+    "tests/studies/blip_projection_laws.py": "6709127c3fa0ffa7bc3a0e416a5507bc7495c4fdc637b26852a231dc982a17cb",
+    "tests/studies/blip_projection_sizing.py": "8cce87772854913aaa414638f4f87c4dbac4e091fd3fe93f481b5320165adf04",
+    "tests/studies/repeated_sizing.py": "1530cdae8779eeb2df585c501bf5ce0a925c74955ced6d6d533e92408df7d0a5",
+    "tests/studies/point_study_helpers.py": "f374431920b1cc358a99413d5738174e000a46ded1c1d8b183cb282fadeddbbd",
+    "tests/discrete_law_blip.py": "363759961590bf54b78760cb1ecd290e1f0c8b05b13e87d2dadaf5cc5f3723b3",
+    "src/cleverly/longitudinal/blip.py": "a1739924ad27910eda26c4158513a4e9b81ebb3ba856d6ac31973ed570e1e018",
+    "src/cleverly/longitudinal/_prefix.py": "cc65871a3c3ad34eea92648a82178844890f36a17c0366f4022bec6cda351780",
+    "src/cleverly/longitudinal/_blip_features.py": "5f18c27ba3faf22671c4b2632634f2d2f7111a2af990983140e007ca04a964e4",
+    "src/cleverly/longitudinal/msm.py": "36bd156089c695da90204f8a2ef4618a3a5fe94a0fe141809f1a9ced12e5002b",
+    "src/cleverly/longitudinal/sequential.py": "ae80be5952511fa116f3215c0506cb89c1d26cc979142f29ba44f0e9d7046272",
+    "src/cleverly/longitudinal/estimator.py": "fabb77a045bca69cd3d389bcb95d152ef215e0d0ac293a8aa9662f35d1824d05",
+    "src/cleverly/longitudinal/data.py": "f940f8f862e0cfd26fee693715234842593acb7220c419e20962fffe1879ee22",
+    "src/cleverly/longitudinal/structural.py": "40f8a22bb38d9ed6ecd8c32364ef27e71ba43d915892b1d873fd7cf4e98e119a",
+    "src/cleverly/learners/glm.py": "5e45e82d34cec54a2b66b754492ee2c4f39a356c5d87a803f52d171956cda01f",
+    "src/cleverly/learners/library.py": "aec7851cf878af93d4ceebcbd80a2145ba0f32dcfade9bd1e446d20014476461",
+    "src/cleverly/learners/super_learner.py": "43b68fd0c7d83bd8d46656f0319f1e3f42f012c01a3556343b8f1582cff72264",
+    "tests/studies/evidence/inference.py": "a7218e074c494502f360a31e68a0f64f0f447fd6f70967a559270b177b2df18d",
+    "tests/studies/evidence/performance.py": "b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b",
+    "tests/studies/evidence/properties.py": "6af4115fb5cc0ce093eb74778f96152f9b23382f220978eebfc93061be280da3",
+    "tests/studies/evidence/property_verdicts.py": "63b518d7ce679a9c11159b428eef036c277e6733ac341f1590ec76ba5cf2b376",
+    "tests/studies/evidence/simultaneous.py": "e127a51b6de3e6b502755d649f9b1047643bd7692a8f2b858b6c014f4ce03f85",
+    "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
+  },
+  "reference_sha256": {},
+  "sha256": {
+    "replicates.parquet": "2184eedfe1c2fc4850dadfcd033cf9686fe73810f064ec9b5ac0c771f85213eb",
+    "summary.csv": "ba8234bba7269ed95ae7dc1a54ebff5f8bf6f42647a483f98e8519cb5288f7de",
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
+    "performance-tests.csv": "c873a2504de88fb5081f249edd54acc6c02f23c7e40474ac54ae47ac2b6a047b",
+    "property-replicates.parquet": "fbfa778afe4db70581322b8ca80a63618ab32325eb1fa9c18b3bbc9c52de781f",
+    "properties.csv": "6c236d69cdd3ce8e17831bb15730c7e396fdc2175f67abc3b179dcbb2959772a"
+  }
+}

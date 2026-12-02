@@ -109,6 +109,18 @@ categorized API tables.
    cleverly.GComputationMethod
    cleverly.IPWMethod
    cleverly.ParametricGFormulaMethod
+   cleverly.RieszTMLEMethod
+   cleverly.RieszTargeting
+   cleverly.riesz.AnalyticRepresenter
+   cleverly.riesz.DirectRiesz
+   cleverly.riesz.ProvidedRepresenter
+   cleverly.riesz.NestedFunctional
+   cleverly.riesz.FunctionalStage
+   cleverly.riesz.Evaluation
+   cleverly.riesz.StageRows
+   cleverly.riesz.RieszResult
+   cleverly.riesz.RieszStageFit
+   cleverly.riesz.Component
    cleverly.ModelSpec
    cleverly.CrossFitting
    cleverly.SplitPlan
@@ -129,6 +141,9 @@ categorized API tables.
    cleverly.longitudinal.StructuralNestedMeanResult
    cleverly.longitudinal.StructuralModelCheck
    cleverly.longitudinal.snmm
+   cleverly.longitudinal.BlipProjection
+   cleverly.longitudinal.BlipProjectionResult
+   cleverly.longitudinal.blip_projection
    cleverly.survival.ContinuousSurvivalTMLE
    cleverly.survival.ContinuousSurvivalResult
    cleverly.survival.ContinuousSurvivalRecord
@@ -192,6 +207,12 @@ categorized API tables.
    cleverly.learners.thread_limit
    cleverly.learners.set_thread_limit
    cleverly.learners.get_thread_limit
+   cleverly.learners.torch.TDTransformer
+   cleverly.learners.torch.JointSpec
+   cleverly.learners.torch.TokenBatch
+   cleverly.learners.torch.JointHeads
+   cleverly.learners.torch.PanelTokens
+   cleverly.learners.torch.JointPredictions
    cleverly.learners.torch.ModuleSpec
    cleverly.learners.torch.TrainingData
    cleverly.learners.torch.TrainStep

@@ -24,7 +24,7 @@ The last column names the method that draws the same figure from the object itse
 | How does a result change over time, dose, policy or a modifier? | `curve` | a result over time, a dose-response curve, a conditional effect curve, a fit with exact event times, or a fit over a family of policies or treatment levels | `result.plot()` on a result over time, a fit with exact event times or a conditional effect curve |
 | Did every kind of unit have a chance of each treatment? | `overlap` | a fitted result with a treatment model | none |
 | Did weighting make treated and untreated units alike on each covariate? | `balance` | a balance table (`covariate_balance`), or a fitted result to compute it from | `.plot()` on the balance table |
-| At which time point do the weights grow too large? | `weights` | a result over time or a fit with exact event times | none |
+| At which time point do the weights grow too large? | `weights` | a result over time, a fit with exact event times, or a `riesz_tmle` fit | none |
 | Do predicted probabilities or effects match what was measured? | `calibration` | a fitted result, its model report (`NuisanceModelReport`), or a conditional effect curve's calibration check (`CurveCalibration`) | `.plot()` on the model report or the calibration check |
 | Which learners carry the fit, and how sharp was the choice? | `learners` | a fitted result, or the record of an ensemble's or a collaborative fit's choice (`SuperLearnerDiagnostics`, `CTMLESelection`) | `.plot()` on those records |
 | Does the estimate depend on how the rows were split to fit and check the models? | `repeats` | a fit that repeated the random splits at least twice (`repeats=`) | none |
@@ -42,6 +42,12 @@ how the plots draw fits over time, fits with outside data and fits with exact ev
 its models' calibration with `calibration`. `curve`, `balance` and `weights` refuse it, because its
 estimates lie along no axis and its rows are weighted by three models together. The
 [plot results](../examples/plots.ipynb) tutorial draws the main figures on simulated data.
+
+A blip projection (`BlipProjection`) fits one model at each treatment time, so the overlap,
+weight, learner and calibration plots refuse its result and name the call to make instead:
+pass `result.node_fit(t)`, the fit at time `t`.
+[Blip projections](../technical-reference/blip-projections.md#assessment) lists what each
+assessment reads.
 
 ## Read the notes before you publish
 

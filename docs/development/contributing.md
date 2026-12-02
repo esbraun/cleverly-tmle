@@ -256,6 +256,12 @@ the torch test modules instead of skipping them (`tests/unit/_torch_support.py`)
 that needs the extra with `pytest.mark.torch`, and keep it out of the shared sweeps, such as
 `KINDS` of `tests/unit/_capability_sweep_support.py`, which the fast suite builds without torch.
 
+The `study` extra takes the same route for study-only tooling, the CatBoost member of study
+blip-projection's Super Learner: `pytest.mark.study`, `CLEVERLY_REQUIRE_STUDY=1` and the
+`study-tests` job (`tests/unit/_study_support.py`). It stays out of `dev` because catboost caps
+numpy and pandas below their next major versions, which would hold back the `latest` jobs. A
+study runner installs it with `uv sync --extra dev --extra study`.
+
 ## AI-assisted contributions
 
 AI-assisted work is welcome, and this project uses it. You own the correctness of what you submit,

@@ -146,6 +146,7 @@ __all__ = [
     "Cell",
     "MSMRegimenFit",
     "RegimenMSM",
+    "cell_terms",
     "evaluate_regimen_msm",
     "fit_regimens_msm",
     "project_sdr_cells",
@@ -542,6 +543,10 @@ class MSMRegimenFit:
     #: The walk record of a ``survival_model="hazard"`` fit, which targets the coefficient
     #: scores on the hazards and has no node fluctuation; ``None`` on the recursion.
     hazard: HazardFit | None = None
+    #: With ``keep_first``, the ``(K, n, C)`` untargeted first-node value of each outer fold's
+    #: models on every row, on the outcome's own scale: fold ``k``'s entry is a function of
+    #: fold ``k``'s training rows alone.  ``None`` in sample and without ``keep_first``.
+    fold_first: FloatArray | None = None
 
     @property
     def converged(self) -> bool:
@@ -597,6 +602,7 @@ def fit_regimens_msm(
     step_bound: float | None = None,
     step_search: bool = True,
     iterate: str = "last",
+    keep_first: bool = False,
 ) -> MSMRegimenFit:
     r"""Target every declared cell against one working model, and project.
 
@@ -635,6 +641,9 @@ def fit_regimens_msm(
 
     **A best iterate** (``iterate="best"``) reports, at each node, the iterate of the stacked
     walk whose score vector over the working-model terms has the smallest 2-norm.
+
+    **``keep_first``** keeps, above one fold, each fold's untargeted first-node value of every
+    cell on every row (:attr:`MSMRegimenFit.fold_first`).  It changes no other output.
     """
     plan_of = {plan.label: plan for plan in plans}
     missing = sorted({cell.label for cell in model.cells} - set(plan_of))
@@ -794,7 +803,9 @@ def fit_regimens_msm(
         stitched = untargeted_fold_recursions(
             data,
             [
-                FoldRecursionCell(plan_of[cell.label], masks[cell.label], cell.horizon)
+                FoldRecursionCell(
+                    plan_of[cell.label], masks[cell.label], cell.horizon, keep_first=keep_first
+                )
                 for cell in model.cells
             ],
             folds=folds,
@@ -823,6 +834,11 @@ def fit_regimens_msm(
             pooled, lambda k, time: stitched[k].regression_target[time]
         )
 
+    fold_first = None
+    if keep_first and not folds.is_single:
+        fold_first = np.stack(
+            [scaler.unscale_levels(np.asarray(cell.fold_first)) for cell in stitched], axis=-1
+        )
     projection = _project(data, model, steps, scaler)
     tuned = _tuning_terms(data, model, plan_of, steps)
     influence = _influence(
@@ -851,6 +867,7 @@ def fit_regimens_msm(
         ),
         nodes=tuple(node_fits),
         fluctuation_design=model.fluctuation_design,
+        fold_first=fold_first,
     )
 
 
@@ -1007,6 +1024,54 @@ def _tuner_matrix(
     return np.column_stack([np.zeros(data.n) if term is None else term for term, _ in terms])
 
 
+def cell_terms(
+    data: LongitudinalData,
+    steps: Sequence[Sequence[SequentialStep]],
+    scaler: OutcomeScaler,
+) -> tuple[FloatArray, FloatArray]:
+    r"""Each cell's targeted first-node value and its summed residual terms, unscaled.
+
+    The two per-cell pieces of every curve built on the pooled pass: the ``(n, C)`` targeted
+    :math:`\bar Q^{*c}_1` on the outcome's own scale, and the ``(n, C)`` sums
+    :math:`\sum_s h^c_s (Z^c_s - \bar Q^{*c}_s)` of each cell's residuals, each weighted by
+    its node's clever covariate and carried to the outcome scale by ``scaler.range``.  Neither
+    holds the observation weights or the working model's weight: :func:`_influence` multiplies
+    them in, and so does a caller that assembles another curve from the same cells
+    (:class:`~cleverly.longitudinal.BlipProjection`).
+
+    Node :math:`s`'s residual is weighted by the indicators and the probabilities **through
+    node** :math:`s`: :math:`\bar Q^c_s` is the regression given the past through
+    :math:`A_s, C_s`, so the residual has mean zero given that past and the weight stops there.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The panel the pass ran on.
+    steps : sequence of sequence of SequentialStep
+        Per cell, the pass's steps, first node first.
+    scaler : OutcomeScaler
+        The fit's outcome transformation.
+
+    Returns
+    -------
+    tuple of FloatArray
+        The targeted first-node values and the residual sums, each ``(n, C)``.
+    """
+    raw = _raw_first(steps, scaler)
+    residual = np.column_stack(
+        [
+            scaler.unscale_influence(
+                sum(
+                    (step.clever * (step.pseudo_outcome - step.targeted) for step in cell),
+                    start=np.zeros(data.n),
+                )
+            )
+            for cell in steps
+        ]
+    )
+    return raw, residual
+
+
 def _influence(
     data: LongitudinalData,
     model: RegimenMSM,
@@ -1029,7 +1094,10 @@ def _influence(
     :math:`M = P_n \sum_c h\,(dm/d\eta)\,\varphi\varphi^\top` is the matrix
     :func:`~cleverly.msm.solve_projection` already returned, so it is read from there
     rather than recomputed.  This is Petersen et al. (2014), Appendix B, Corollary 1, with
-    :math:`c(Q) = M`.
+    :math:`c(Q) = M`.  The appendix prints each residual's weight one node late, as
+    :math:`I(\bar A(k))/g_{0:k}`; the code weights node :math:`t`'s residual by the indicators
+    and probabilities through node :math:`t` (:func:`cell_terms`), which is Section 3.5's
+    :math:`I(\bar A(k-1))/g_{0:k-1}` in that paper's indexing.
 
     The observation weights multiply the whole bracket row-wise, after :math:`m` has been
     subtracted, exactly as :func:`fit_regimen` multiplies after subtracting ``psi``.  The
@@ -1039,18 +1107,7 @@ def _influence(
     ``tuner_terms`` is each cell's already weighted tuner term (:func:`_tuning_terms`).  It
     enters beside the weighted bracket, on the outcome scale.
     """
-    raw = _raw_first(steps, scaler)
-    residual = np.column_stack(
-        [
-            scaler.unscale_influence(
-                sum(
-                    (step.clever * (step.pseudo_outcome - step.targeted) for step in cell),
-                    start=np.zeros(data.n),
-                )
-            )
-            for cell in steps
-        ]
-    )
+    raw, residual = cell_terms(data, steps, scaler)
     bracket = residual + raw - model.fitted(beta)
     covariate = model.weighted_design
     contribution = np.einsum(

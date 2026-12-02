@@ -614,6 +614,12 @@ class LongitudinalNuisanceDiagnostics:
         read off every draw.  Empty on a fit with one draw.
     repeat_spread_omission : str or None
         Machine-readable reason no split-spread row is available.
+    representers : tuple of RepresenterRow
+        On a ``riesz_tmle`` fit, one row per regimen, member and node of the first draw
+        (:mod:`cleverly.riesz.report`). Empty on another fit.
+    networks : tuple of NetworkDiagnostics
+        On a ``joint_learner=`` fit, what each outer fold's network training did in draw
+        ``reported_repeat``: its epochs, kept epoch and loss curves.  Empty otherwise.
     """
 
     rows: tuple[LongitudinalNuisanceRow, ...]
@@ -623,6 +629,27 @@ class LongitudinalNuisanceDiagnostics:
     reported_repeat: int = REPORTED_DRAW
     repeat_spread: tuple[RepeatSpreadRow, ...] = ()
     repeat_spread_omission: str | None = None
+    representers: tuple[Any, ...] = ()
+    networks: tuple[Any, ...] = ()
+
+    def representer_frame(self, data: Any = None) -> Any:
+        """Return one row per regimen, member and node of a ``riesz_tmle`` fit's representer.
+
+        Parameters
+        ----------
+        data : Any
+            A dataframe or fitted container whose backend to match. ``None`` uses the
+            backend recorded on this object.
+
+        Returns
+        -------
+        dataframe
+            The fields of :class:`~cleverly.riesz.report.RepresenterRow`; no rows on a fit
+            of another method.
+        """
+        from ..riesz.report import representer_frame
+
+        return representer_frame(self.representers, data, self.backend)
 
     def summary(self, detail: Detail = "short") -> Summary:
         """Return the printed summary of the check.
@@ -1428,12 +1455,22 @@ def _competing_row(
 
 
 def _longitudinal_nuisances(result: Any) -> LongitudinalNuisanceDiagnostics:
+    from ..riesz.assessment import strategy
+    from ..riesz.report import REPRESENTER_OMISSION, representer_rows
+
     rows: list[LongitudinalNuisanceRow] = []
     omissions: list[LongitudinalNuisanceOmission] = []
     evaluation: EvaluationBasis = "out_of_fold" if result.folds.n_folds > 1 else "in_sample"
     mechanism = result.mechanism
     fit_masks = result.data.regimen_masks(result.data.treatment)
-    for time in range(1, result.data.n_times + 1):
+    # A direct riesz_tmle fit learns each node's representer without a mechanism, so it
+    # has no treatment or censoring model to report (plan 6.2).
+    learned = strategy(result) == "direct"
+    if learned:
+        omissions.append(LongitudinalNuisanceOmission("treatment", None, REPRESENTER_OMISSION))
+        if result.data.censoring_names:
+            omissions.append(LongitudinalNuisanceOmission("censoring", None, REPRESENTER_OMISSION))
+    for time in range(1, result.data.n_times + 1 if not learned else 1):
         at_risk = fit_masks.uncensored[:, time - 1] & fit_masks.event_free[:, time - 1]
         held = result.data.is_held_node(time)
         declared = time in mechanism.known_treatment_nodes
@@ -1566,7 +1603,16 @@ def _longitudinal_nuisances(result: Any) -> LongitudinalNuisanceDiagnostics:
         n_repeats=int(result.n_repeats),
         repeat_spread=spread_rows,
         repeat_spread_omission=spread_omission,
+        representers=representer_rows(result),
+        networks=_networks(result),
     )
+
+
+def _networks(result: Any) -> tuple[Any, ...]:
+    """The reported draw's per-fold network training records on a joint fit."""
+    repeats = getattr(result, "repeats", ())
+    joint = getattr(repeats[REPORTED_DRAW - 1], "joint", None) if repeats else None
+    return () if joint is None else tuple(joint.networks)
 
 
 def _hazard_nuisances(

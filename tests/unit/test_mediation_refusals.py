@@ -161,7 +161,8 @@ def test_only_tmle_is_available() -> None:
     available = {record.name for record in methods if record.available}
     assert available == {"tmle"}
     riesz = next(record for record in methods if record.name == "riesz_tmle")
-    assert riesz.refusal.roadmap == "R1"
+    assert riesz.refusal.roadmap == "R2"
+    assert "the Riesz engine has no adapter for" in riesz.refusal.condition
     with pytest.raises(CapabilityError):
         _study().identify(InterventionalMediation()).estimate("gcomp")
 

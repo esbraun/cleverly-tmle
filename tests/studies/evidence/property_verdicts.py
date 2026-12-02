@@ -1248,6 +1248,13 @@ COVERAGE_CONTROLS: dict[str, str] = {
     "validation_rule_control": "validation-rule coverage below band",
     "pooled_tuner_truth_control": "pooled-tuner-truth coverage below band",
     "respondent_truth_control": "respondent-truth coverage below band",
+    # X94 S-c (deep-ltmle-crossfit): the joint path's seam broken on purpose, the observed
+    # pass stitched as the regimen pass's initial (X1) or node t + 1's head read at node t (X2),
+    # on the wrong-g arm M and on the declared arm K (XK1, XK2).
+    "observed_pass_control": "observed-pass coverage below band",
+    "shifted_read_control": "shifted-read coverage below band",
+    "observed_pass_k_control": "observed-pass coverage on K below band",
+    "shifted_read_k_control": "shifted-read coverage on K below band",
 }
 
 

@@ -79,6 +79,7 @@ as given. A categorical treatment's route is unchanged.
 | the pseudo-outcome regression of the earlier nodes | the outcome learner | `_SequentialEstimator._pseudo_learner` |
 | the `DRTMLE` reduced regressions | the outcome learner for the reduced outcome and the mechanism residual, the treatment learner for the reduced treatment | `src/cleverly/estimators/drtmle.py` |
 | the `SDR` and `IPSI` pseudo-outcome regression, with the outcome slot empty too | the default ensemble with no clip, because a transformed pseudo-outcome leaves $[0, 1]$ | `SDR._pseudo_learner`, `IPSI._pseudo_learner` |
+| the pre-node stage of `BlipProjection`: the retention before a declared node, and the regressions of the projection's terms | `censoring_learner` fits the full panel's retention, falling back to the treatment learner; `pseudo_learner` fits each term scaled into $[0, 1]$ by its fold's own range, falling back to the outcome learner, and to the default ensemble when both are empty. The package does not clip a stage-B prediction; the targeting clips it before the logit | `_prefix_stage` and `fit` in `src/cleverly/longitudinal/blip.py`; `src/cleverly/longitudinal/_prefix.py` |
 | a regression of `StructuralNestedMean` | the outcome learner, and when that slot is empty too, the default ensemble with no clip; its classifications keep the clip | `src/cleverly/longitudinal/structural.py` |
 | every learner of `SequentialGComputation`, `SequentialIPW` and `ParametricGFormula` | a main-terms `GLM`, as R `ltmle`'s `SL.library="glm"` | `_Baseline` in `src/cleverly/longitudinal/estimator.py`; `src/cleverly/longitudinal/gformula.py` |
 
@@ -200,8 +201,11 @@ The package ships no neural-network nuisance learner. A user who wants one bring
 scikit-learn-compatible estimator, including one that wraps a PyTorch model, fits any slot that
 takes a learner and serves as a `SuperLearner` candidate, under the contract of
 [what a learner must provide](#what-a-learner-must-provide). The optional extra `cleverly[torch]`
-holds the shared training core (`cleverly.learners.torch`, roadmap X94 part (a)) that the Deep
-LTMLE joint learner is to use once it ships; no estimator reads it yet.
+holds the shared training core (`cleverly.learners.torch`, roadmap X94 part (a)). The one
+estimator that trains on it is the
+[Deep LTMLE joint learner](longitudinal-tmle.md#the-deep-ltmle-joint-learner), which is estimator
+code rather than a nuisance learner: it replaces the whole untargeted recursion of `LTMLE` and
+takes no learner in its place.
 
 The interval of a fit with any adaptive learner, a network included, assumes each nuisance
 converges in $L_2$ fast enough that the products of the errors are $o(n^{-1/2})$. Farrell, Liang
@@ -245,7 +249,7 @@ maps a fold label to the fitted learner. A result that keeps nothing returns `No
 
 | key field | what it indexes |
 | --- | --- |
-| `nuisance` | the name the fit's diagnostics give the nuisance: `"propensity"`, `"outcome"`, `"missingness"`, `"treatment_observation"`, `"intermediate"`, `"density"`, `"ratio"`, `"tuner"`, `"rule"`, a reduced regression, A-TMLE's `"g"`, `"pi"`, `"pibar"`, `"theta"`, `"qt"`, `"q"` and `"delta"`, EP's `"final"`, or `"ratio"` on the log-ratio scale, and the structural nested mean's `"outcome"` and `"treatment"`. Over time: `"treatment"`, `"censoring"`, `"competing"`, `"density"` and `"ratio"` for the mechanisms, `"outcome"` for the regression at the horizon, `"pseudo_outcome"` for each earlier sequential regression, `"hazard"` and `"continuation"` for the hazard fits, `"tuner"`, and the parametric g-formula's `"covariate"`, `"outcome"`, `"treatment"` and `"hazard"` models |
+| `nuisance` | the name the fit's diagnostics give the nuisance: `"propensity"`, `"outcome"`, `"missingness"`, `"treatment_observation"`, `"intermediate"`, `"density"`, `"ratio"`, `"tuner"`, `"rule"`, a reduced regression, A-TMLE's `"g"`, `"pi"`, `"pibar"`, `"theta"`, `"qt"`, `"q"` and `"delta"`, EP's `"final"`, or `"ratio"` on the log-ratio scale, and the structural nested mean's `"outcome"` and `"treatment"`. Over time: `"treatment"`, `"censoring"`, `"competing"`, `"density"` and `"ratio"` for the mechanisms, `"outcome"` for the regression at the horizon, `"pseudo_outcome"` for each earlier sequential regression, `"hazard"` and `"continuation"` for the hazard fits, `"tuner"`, `"joint"` for the fold networks of the Deep LTMLE joint learner (role `"joint_learner"`, one network per fold for every node, regimen and horizon), and the parametric g-formula's `"covariate"`, `"outcome"`, `"treatment"` and `"hazard"` models |
 | `node`, `horizon` | the time node, and the horizon, of a longitudinal or structural nested mean's nuisance. A pooled mechanism or hazard over the nodes has no node |
 | `cause` | the cause label of a competing-risks regression or hazard |
 | `arm`, `level`, `regimen`, `stratum` | the arm, intermediate level, regimen or baseline stratum of a nuisance fit separately for each |
@@ -329,6 +333,7 @@ its own; the continuous-time survival engine; a mediation fit; and `rank_exposur
 | the density and classifier routes | interval calibration of a point modified treatment policy through the classifier ratio, and through the binned density with an oracle hazard learner, which isolates the grid and the reading from the learner | the gated [density tails](method-evidence/mtp-density-tails.md) study |
 | weights reaching the learners | with linear and logistic learners, the plug-in from weighted nuisance fits is on target for the weighted population and the unweighted plug-in is not; R `tmle` agrees on the same samples | the gated [learned weighted point-treatment TMLE](method-evidence/learned-weighted-point-treatment-tmle.md) study |
 | the PyTorch training core | one seed gives bitwise-equal fits and two seeds differ, with the caller's random state and thread count untouched; each access hook acts (a nonzero witness) and has a control; live objects, caching factories and batch-reading modules are refused; a held-out row leaves its fold's network unchanged; a hooked fit is a function of its seed, with a mutation that removes the generator fork failing; a load without PyTorch names the learner and its hooks. The tests drive the core through a test-only regressor | `tests/unit/test_torch_core.py`, run by the CI torch job |
+| the Deep LTMLE joint learner | the seam reproduces the shipped `LTMLE` when the network is replaced by the shipped fit's own initials; the loss with a position-dependent module, each overwrite of the regimen pass, the detached target, the causality probe, predictions from the stored weights and each hook have a witness and a control. No study measures its interval yet | `tests/unit/test_joint_seam.py`, and `tests/unit/test_torch_joint_learner.py` in the CI torch job |
 | rule learners | interval calibration of the learned-rule value with the blip and weighted-classification learners | the gated [rule learners](method-evidence/learned-rule-learners.md) study |
 
 [Nuisance model quality](validation-methods.md#nuisance-model-quality) reports the loss,
@@ -342,8 +347,8 @@ certified or failed learners, and a support label never reads the learner beyond
 below. `result.diagnostics.learners()` (`src/cleverly/validation/_learner_assessment.py`) is the
 tool for that validation on a point-treatment `TMLE`, `CTMLE` or `DRTMLE` fit of an arm-coded treatment; a continuous dose waits for Part B of X130. A fit of another method is refused with its TMLE
 counterpart named, and the families that X130's later parts cover (longitudinal, augmented
-trials, effect modification, continuous-time survival and longitudinal, dose response and
-mediation) are refused as an implementation gap. Each check reads the learners through
+trials, effect modification, continuous-time survival and longitudinal, dose response,
+mediation and blip projections) are refused as an implementation gap. Each check reads the learners through
 their effect on the estimate, in units of the fit's standard error, and states what it cannot
 show. None returns a verdict that a learner is adequate.
 

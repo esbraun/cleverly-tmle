@@ -1,0 +1,537 @@
+"""The direct representer of a one-stage point functional, fold by fold and member by member.
+
+For each outer fold ``l`` the stage dictionary is fitted on the training rows ``I_l^c`` (its
+empirical-CDF transform and categorical levels, :mod:`cleverly.riesz.dictionary`), the
+minimum-distance Lasso of each member is fitted there (:mod:`cleverly.riesz.min_distance`), and
+the member's representer is evaluated on the held-out rows ``I_l`` at the observed state and at
+every intervention state of the stage group. A held-out row's ``alpha`` and ``alpha_star`` come
+from one fold's coefficients and scales, so no fit that predicts a row saw it (plan 2.4, 3.5).
+
+The stage history of an arm mean is the adjustment covariates, and its cell is ``1(A = a)``: the
+representer is zero off the arm at the observed state and the arm's function at the state
+``A = a``. The history of a modified treatment policy is the covariates and the dose, read as a
+continuous column, with cell 1: the representer at policy ``s``'s state is the fitted function
+at the dose ``d_s(A, W)``. Neither reads a propensity: the moment is the functional's
+intervention map ``m(W, b) = b(X*)`` and no mechanism learner runs.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Literal
+
+import numpy as np
+
+from .._typing import BoolArray, FloatArray, IntArray
+from .._warnings import warn as _warn
+from ..data.causal_data import CausalData
+from ..exceptions import CapabilityError, ConvergenceWarning
+from ..learners.crossfit import Folds
+from ._refusals import dictionary_size_refusal
+from .dictionary import DictionaryKind, StageDictionary, fit_dictionary, history_kinds
+from .min_distance import MAX_SWEEPS, DirectFit, fit_direct, low_size
+from .representers import DirectRiesz
+from .targeting import StageName
+
+__all__ = [
+    "DirectRepresenter",
+    "MemberRepresenter",
+    "PointHistory",
+    "fit_point",
+    "history_columns",
+    "plan_dictionaries",
+    "point_history",
+]
+
+
+@dataclass(frozen=True)
+class PointHistory:
+    """The history of a one-stage point functional and the states its members read.
+
+    Parameters
+    ----------
+    names : tuple of str
+        The history column names.
+    observed : ndarray of shape (n, d)
+        The history at the observed state.
+    declared_continuous : tuple of bool
+        Columns continuous by declaration: the dose of a policy.
+    levels : tuple of float
+        The intervention state of each member: an arm code, or a policy component code.
+    labels : tuple of str
+        Each member's label.
+    states : dict of float to ndarray
+        The history at each member's intervention state, keyed by its level.
+    cells : dict of float to ndarray
+        Each member's cell indicator at the observed state, the observation indicator
+        included.
+    policy : bool
+        Whether the members are policies, whose cell is 1 at every intervention state.
+    """
+
+    names: tuple[str, ...]
+    observed: FloatArray
+    declared_continuous: tuple[bool, ...]
+    levels: tuple[float, ...]
+    labels: tuple[str, ...]
+    states: dict[float, FloatArray]
+    cells: dict[float, FloatArray]
+    policy: bool
+
+    def cell_at(self, member: float, state: float) -> float | None:
+        """The member's cell at another member's state: 1 or 0 for an arm, ``None`` for a policy.
+
+        Parameters
+        ----------
+        member : float
+            The member's level.
+        state : float
+            The level whose intervention state the representer is read at.
+
+        Returns
+        -------
+        float or None
+            ``None`` when the cell is 1 and the history moves with the state.
+        """
+        if self.policy:
+            return None
+        return 1.0 if member == state else 0.0
+
+
+def history_columns(
+    data: CausalData, *, policy: bool
+) -> tuple[tuple[str, ...], FloatArray, tuple[bool, ...]]:
+    """The stage history at the observed state: names, values and declared continuous columns.
+
+    Parameters
+    ----------
+    data : CausalData
+        The prepared data.
+    policy : bool
+        Whether the stage is a policy's, whose history adds the dose as a continuous column.
+
+    Returns
+    -------
+    tuple
+        The names, the ``(n, d)`` values and which columns are continuous by declaration.
+    """
+    covariates = np.asarray(data.covariates, dtype=float)
+    names = tuple(data.covariate_names)
+    if not policy:
+        return names, covariates, (False,) * len(names)
+    dose = np.asarray(data.treatment, dtype=float).reshape(data.n, 1)
+    return (
+        (*names, str(data.treatment_name)),
+        np.hstack([covariates, dose]),
+        (*(False,) * len(names), True),
+    )
+
+
+def point_history(
+    data: CausalData, shifted: FloatArray | None, labels: dict[float, str]
+) -> PointHistory:
+    """The history and the states of an arm mean, or of the policies of ``shifted``.
+
+    With an outcome missing at random the cell at the observed state carries the
+    observation indicator: ``1(C = 1) 1(A = a)`` for an arm and ``1(C = 1)`` for a policy,
+    and the intervention state sets ``C = 1`` (plan 2.4). The moment rows stay every row,
+    so the representer learned is ``1(C = 1) 1(A = a) / {g(a | W) pi(a, W)}`` and not the
+    representer of the observed rows' law.
+
+    Parameters
+    ----------
+    data : CausalData
+        The prepared data.
+    shifted : ndarray of shape (n, C) or None
+        The dose each policy component assigns, or ``None`` for the arms.
+    labels : dict of float to str
+        Each policy component's label; ignored for the arms.
+
+    Returns
+    -------
+    PointHistory
+        The history at the observed state and at each member's intervention state.
+    """
+    names, observed, declared = history_columns(data, policy=shifted is not None)
+    covariates = np.asarray(data.covariates, dtype=float)
+    n = data.n
+    seen = np.asarray(data.observed, dtype=float).reshape(-1)
+    if shifted is None:
+        codes = tuple(float(code) for code in data.arm_codes)
+        a = np.asarray(data.treatment, dtype=float).reshape(-1)
+        return PointHistory(
+            names=names,
+            observed=observed,
+            declared_continuous=declared,
+            levels=codes,
+            labels=tuple(str(data.arm_label(code)) for code in codes),
+            states=dict.fromkeys(codes, covariates),
+            cells={code: (a == code) * seen for code in codes},
+            policy=False,
+        )
+    doses = np.asarray(shifted, dtype=float)
+    levels = tuple(float(c) for c in range(doses.shape[1]))
+    return PointHistory(
+        names=names,
+        observed=observed,
+        declared_continuous=declared,
+        levels=levels,
+        labels=tuple(labels.get(level, f"policy {int(level)}") for level in levels),
+        states={level: np.hstack([covariates, doses[:, [c]]]) for c, level in enumerate(levels)},
+        cells=dict.fromkeys(levels, seen * np.ones(n)),
+        policy=True,
+    )
+
+
+def plan_dictionaries(
+    names: tuple[str, ...],
+    observed: FloatArray,
+    declared: tuple[bool, ...],
+    folds: Folds,
+    strategy: DirectRiesz,
+) -> tuple[StageDictionary, ...]:
+    """Each outer fold's stage dictionary, refusing an oversized default (R-D4).
+
+    Runs before any learner: it reads the history and the fold plan only.
+
+    Parameters
+    ----------
+    names : tuple of str
+        The history column names.
+    observed : ndarray of shape (n, d)
+        The history at the observed state.
+    declared : tuple of bool
+        Columns continuous by declaration.
+    folds : Folds
+        The outer folds.
+    strategy : DirectRiesz
+        The declared direct representer.
+
+    Returns
+    -------
+    tuple of StageDictionary
+        One per outer fold, in fold order.
+
+    Raises
+    ------
+    CapabilityError
+        R-D4, when the default dictionary of a fold exceeds the solver's column limit.
+    """
+    trains = [train for train, _ in folds]
+    n_max = max(int(train.size) for train in trains)
+    # Which columns are continuous, and so the dictionary's kind, is read once on the whole
+    # sample, as the support key reads it: a column with three values overall and two in a
+    # fold stays continuous in every fold, so every fold, the key and the status agree.
+    continuous = history_kinds(
+        observed, np.ones(observed.shape[0], dtype=bool), continuous=declared
+    )
+    dictionaries = []
+    for train in trains:
+        rows = np.zeros(observed.shape[0], dtype=bool)
+        rows[train] = True
+        fitted = fit_dictionary(
+            strategy.dictionary,
+            observed,
+            rows,
+            names=names,
+            declared_continuous=continuous,
+            n_max=n_max,
+        )
+        refusal = dictionary_size_refusal("0 (paper stage 1)", fitted.n_columns)
+        if fitted.default and refusal is not None:
+            raise CapabilityError.from_refusal(refusal)
+        dictionaries.append(fitted)
+    return tuple(dictionaries)
+
+
+@dataclass(frozen=True)
+class MemberRepresenter:
+    """One member's direct representer, out of fold, with what each fold fitted.
+
+    Parameters
+    ----------
+    level : float
+        The member's level: an arm code or a policy component code.
+    label : str
+        The member's label.
+    alpha : ndarray of float
+        The representer at the observed state; zero off the member's cell.
+    at : dict of float to ndarray
+        The representer at each member's intervention state of the stage group, keyed by that
+        member's level. ``at[level]`` is this member's ``alpha_star``.
+    fits : tuple of DirectFit
+        The minimum-distance fit of each outer fold.
+    """
+
+    level: float
+    label: str
+    alpha: FloatArray
+    at: dict[float, FloatArray]
+    fits: tuple[DirectFit, ...]
+
+    @property
+    def alpha_star(self) -> FloatArray:
+        """The representer at the member's own intervention state."""
+        return self.at[self.level]
+
+
+@dataclass(frozen=True)
+class DirectRepresenter:
+    """The direct representer of every member of a one-stage point functional.
+
+    Parameters
+    ----------
+    members : tuple of MemberRepresenter
+        In the order of :attr:`PointHistory.levels`.
+    dictionaries : tuple of StageDictionary
+        Each outer fold's stage dictionary, shared by the members.
+    folds : ndarray of int
+        The validation fold of each row.
+    train_rows : tuple of ndarray of int
+        Each outer fold's training rows, which its dictionary and fits read.
+    history : PointHistory
+        The stage history and the members' states.
+    tuning : {"theorem", "appendix"}
+        The penalty tuning.
+    """
+
+    members: tuple[MemberRepresenter, ...]
+    dictionaries: tuple[StageDictionary, ...]
+    folds: IntArray
+    train_rows: tuple[IntArray, ...]
+    history: PointHistory
+    tuning: Literal["theorem", "appendix"]
+
+    @property
+    def kind(self) -> DictionaryKind:
+        """The dictionary's kind, shared by every fold."""
+        return self.dictionaries[0].kind
+
+    def member(self, level: float) -> MemberRepresenter:
+        """The member whose level is ``level``.
+
+        Parameters
+        ----------
+        level : float
+            An arm code or a policy component code.
+
+        Returns
+        -------
+        MemberRepresenter
+            That member.
+        """
+        return next(member for member in self.members if member.level == level)
+
+    def evaluate(self, member: float, state: float | None = None) -> FloatArray:
+        """The member's representer recomputed from the stored folds, fits and dictionaries.
+
+        Each row reads the coefficients, scales and dictionary of the fold that held it out,
+        so the result is the stored ``alpha`` (``state=None``) or ``at[state]`` bit for bit.
+
+        Parameters
+        ----------
+        member : float
+            The member's level.
+        state : float or None
+            ``None`` for the observed state, else the level of the intervention state.
+
+        Returns
+        -------
+        ndarray of shape (n,)
+            The representer at every row.
+        """
+        fits = self.member(member).fits
+        return _evaluate(self.dictionaries, fits, self.folds, self.history, member, state)
+
+    def columns(self, fold: int, member: float, state: float | None) -> FloatArray:
+        """The dictionary of ``fold`` at every row, at the observed or an intervention state.
+
+        Parameters
+        ----------
+        fold : int
+            The outer fold whose dictionary is read.
+        member : float
+            The member whose cell multiplies the columns.
+        state : float or None
+            ``None`` for the observed state, else the level of the intervention state.
+
+        Returns
+        -------
+        ndarray of shape (n, p)
+            The columns, cell indicator included and unscaled.
+        """
+        return _columns(self.dictionaries[fold], self.history, member, state)
+
+
+def _columns(
+    dictionary: StageDictionary, history: PointHistory, member: float, state: float | None
+) -> FloatArray:
+    """One fold's dictionary at every row, cell included, at the observed or a member's state."""
+    if state is None:
+        return dictionary.evaluate(history.observed) * history.cells[member][:, None]
+    q = dictionary.evaluate(history.states[state])
+    cell = history.cell_at(member, state)
+    return q if cell is None else q * cell
+
+
+def _evaluate(
+    dictionaries: tuple[StageDictionary, ...],
+    fits: tuple[DirectFit, ...],
+    folds: IntArray,
+    history: PointHistory,
+    member: float,
+    state: float | None,
+) -> FloatArray:
+    """The out-of-fold representer: each row from the fold that held it out."""
+    out = np.zeros(history.observed.shape[0])
+    for fold, (dictionary, fit) in enumerate(zip(dictionaries, fits, strict=True)):
+        test = folds == fold
+        out[test] = fit.predict(_columns(dictionary, history, member, state)[test])
+    return out
+
+
+def _low(
+    dictionary: StageDictionary, history: PointHistory, member: float, rows: BoolArray
+) -> tuple[FloatArray, FloatArray]:
+    """The appendix start ``b^low`` of one member on the training rows."""
+    keep = low_size(dictionary.n_columns)
+    observed = dictionary.low_columns(history.observed[rows])[:, :keep]
+    observed = observed * history.cells[member][rows][:, None]
+    star = dictionary.low_columns(history.states[member][rows])[:, :keep]
+    cell = history.cell_at(member, member)
+    return observed, star if cell is None else star * cell
+
+
+def fit_point(
+    data: CausalData,
+    folds: Folds,
+    strategy: DirectRiesz,
+    history: PointHistory,
+    dictionaries: tuple[StageDictionary, ...],
+    *,
+    seed: int | None,
+) -> DirectRepresenter:
+    """Fit every member's direct representer on each outer training fold.
+
+    Parameters
+    ----------
+    data : CausalData
+        The prepared data: weights and clusters.
+    folds : Folds
+        The outer folds, shared with the regression.
+    strategy : DirectRiesz
+        The tuning settings.
+    history : PointHistory
+        The stage history.
+    dictionaries : tuple of StageDictionary
+        Each fold's dictionary, from :func:`plan_dictionaries`.
+    seed : int or None
+        The draw's seed, from which each fold's and member's inner folds are drawn.
+
+    Returns
+    -------
+    DirectRepresenter
+        Every member's out-of-fold representer at every state of the group.
+
+    Raises
+    ------
+    DataError
+        When a member's minimum-distance problem on an outer training fold has no minimizer
+        at its chosen penalty, or none at any penalty of the grid on an inner fold
+        (:func:`~cleverly.riesz.min_distance.bounded`).
+
+    Warns
+    -----
+    ConvergenceWarning
+        When a member's solve at the chosen penalty reaches
+        :data:`~cleverly.riesz.min_distance.MAX_SWEEPS`, and the engine then withholds the
+        interval (``riesz_score_unsolved``); or when only a penalty-search solve does, and the
+        interval stands.
+    """
+    n = data.n
+    weights = np.asarray(data.weights, dtype=float)
+    units = np.arange(n) if data.cluster is None else np.asarray(data.cluster, dtype=np.int64)
+    assignment = np.asarray(folds.assignment, dtype=int)
+    fits: dict[float, list[DirectFit]] = {level: [] for level in history.levels}
+    trains: list[IntArray] = []
+    stage = StageName(0, 1)
+    c3 = 0.1 if strategy.c3 is None else float(strategy.c3)
+    max_iter = 10 if strategy.max_iter is None else int(strategy.max_iter)
+    for fold, (train, _) in enumerate(folds):
+        rows = np.zeros(n, dtype=bool)
+        rows[train] = True
+        trains.append(np.asarray(train, dtype=np.int64))
+        dictionary = dictionaries[fold]
+        for index, level in enumerate(history.levels):
+            observed = _columns(dictionary, history, level, None)[rows]
+            star = _columns(dictionary, history, level, level)[rows]
+            fits[level].append(
+                fit_direct(
+                    observed,
+                    star,
+                    weights[rows],
+                    units[rows],
+                    penalty=strategy.penalty,
+                    tuning=strategy.tuning,
+                    c2=float(strategy.c2),
+                    c3=c3,
+                    max_iter=max_iter,
+                    inner_folds=int(strategy.inner_folds),
+                    rng=np.random.default_rng([0 if seed is None else int(seed), fold, index]),
+                    low=(
+                        _low(dictionary, history, level, rows)
+                        if strategy.tuning == "appendix"
+                        else None
+                    ),
+                    where=f"{stage.text(history.labels[index])}, outer fold {fold}",
+                )
+            )
+    for level, label in zip(history.levels, history.labels, strict=True):
+        unsolved = [fold for fold, fit in enumerate(fits[level]) if not fit.converged]
+        if unsolved:
+            _warn(
+                f"the direct representer of {stage.text(label)} reached {MAX_SWEEPS:,} "
+                "coordinate-descent sweeps without meeting its stopping rule at the chosen "
+                f"penalty of outer fold(s) {unsolved}. The point estimate stands; its "
+                "interval, p-value and band are withheld (riesz_score_unsolved).",
+                ConvergenceWarning,
+                stacklevel=2,
+            )
+        searching = [
+            fold
+            for fold, fit in enumerate(fits[level])
+            if fit.converged and not fit.selection_converged
+        ]
+        if searching:
+            _warn(
+                f"the penalty search of the direct representer of {stage.text(label)} reached "
+                f"{MAX_SWEEPS:,} coordinate-descent sweeps on an inner fold of outer fold(s) "
+                f"{searching}, so a held-out loss of the search reads an unfinished solve. "
+                "The chosen penalty's representer is solved on the whole fold, and the "
+                "interval stands.",
+                ConvergenceWarning,
+                stacklevel=2,
+            )
+    members = []
+    for level, label in zip(history.levels, history.labels, strict=True):
+        stored = tuple(fits[level])
+        members.append(
+            MemberRepresenter(
+                level,
+                label,
+                _evaluate(dictionaries, stored, assignment, history, level, None),
+                {
+                    state: _evaluate(dictionaries, stored, assignment, history, level, state)
+                    for state in history.levels
+                },
+                stored,
+            )
+        )
+    return DirectRepresenter(
+        members=tuple(members),
+        dictionaries=dictionaries,
+        folds=assignment.copy(),
+        train_rows=tuple(trains),
+        history=history,
+        tuning=strategy.tuning,
+    )

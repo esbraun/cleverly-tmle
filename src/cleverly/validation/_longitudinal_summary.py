@@ -677,6 +677,9 @@ def _models_notes(check: LongitudinalNuisanceDiagnostics) -> list[Note]:
                 texts["split_ratio"].format(label=vocabulary.LONGITUDINAL_SPREAD_LABEL),
             )
         )
+    from ._nuisance_summary import representer_notes
+
+    notes.extend(representer_notes(check.representers))
     return notes
 
 

@@ -1224,3 +1224,69 @@ recorded hash is rewritten: no fit, draw, seed, cell or verdict reads the edited
 | `tests/studies/mediation_incremental.py` | the record's `document` names the study's own page, `incremental-mediation-effects.md`, in place of the static study's page; the section anchor is unchanged |
 | `tests/studies/mediation_incremental_slow_g.py` | the record's `document` names `incremental-mediation-effects-slow-g.md`; the section anchor is unchanged |
 | `src/cleverly/estimators/mediation.py` | `MEDIATION_MEASURED` and `MEDIATION_MEASURED_SCALES` gain the incremental entries, so `mediation_support` reads `supported` for a cross-fitted, two-arm incremental fit of a binary outcome, and the support reason and in-sample note name Theorem 4.1 of Hejazi et al. (2023) for an incremental fit; the support label and its reason are metadata on each estimate, and the estimates, standard errors and influence curves do not read it |
+
+## The comparator declarations removed from `ep-cate` and `ep-crr` (P1, PR 4b)
+
+The hte3 comparison of the EP curve moved to `tests/studies/ep_hte3.py`, a comparison artifact
+that no study record names. Two modules that the `ep-cate`, `ep-crr` and `ep-assessment`
+manifests record were edited, and neither edit reaches a seed, a fit or a verdict:
+
+- `tests/studies/ep_cate.py` drops the `Comparator` dataclass and the pending `COMPARATOR`
+  declaration, and its docstring points to `tests/studies/ep_hte3.py`. No fit, draw, record or
+  reading read them; the record's `reference` was `None` before and after.
+- `tests/studies/ep_crr.py` drops its import of `Comparator` and its `COMPARATOR`, with the same
+  docstring change.
+
+The two unhashed runners `tests/canonical/ep_cate/hte3_ep_runner.R` and
+`tests/canonical/ep_crr/hte3_crr_runner.R` were deleted with them. No manifest recorded either
+file, and `tests/canonical/hte3_ep/hte3_ep_runner.R` replaces both.
+
+## The S2 law beside the S1 law in `replicate_weight_laws.py` (X2 PR 2)
+
+`replicate-weight-tmle` (S1) records `tests/studies/replicate_weight_laws.py` in its manifest.
+X2 PR 2 adds the law of study S2 (`replicate-weight-ltmle`) to the same module. The edit only
+adds: S1's constants, law class and draw are unchanged, and every S1 cell resolves to the same
+code. It is result-neutral, and no recorded hash is rewritten.
+
+| source | edit |
+| --- | --- |
+| `tests/studies/replicate_weight_laws.py` | adds `S2_C_V`, `S2_C_S`, `S2_STRATA`, `S2_PER_STRATUM`, `S2_SAMPLED`, `S2_BASELINE`, the `S2Law` dataclass and `S2_LAW` |
+
+## The paired interval after withheld draws in `replicate_weight_tmle_properties.py` (X2 PR 2)
+
+S2's pre-run review (round 3, B1) found that the paired SE-ratio summary raised once an arm had
+withheld draws: it kept the stamped requested and failed counts on rows from which those draws
+were already dropped. S1's committed run withheld no draws, so the summary took the same path it
+takes now, and its verdicts do not move. The edit is result-neutral, and no recorded hash is
+rewritten.
+
+| source | edit |
+| --- | --- |
+| `tests/studies/replicate_weight_tmle_properties.py` | `summarize_properties`'s `paired` drops `requested_replicates` and `failed_replicates` from the shared, shown draws before `paired_se_ratio_interval` |
+
+## Registration edits to the replicate-weight study modules (X2 PR 2)
+
+After the declared run of `replicate-weight-ltmle` (S2) at `5a7d6609`, three modules that the S1
+or S2 manifest records were edited, and no edit reaches a seed, a draw, a fit or a verdict:
+
+| source | edit |
+| --- | --- |
+| `tests/studies/replicate_weight_ltmle.py` | the module docstring's status line reads registered |
+| `tests/studies/replicate_weight_ltmle_properties.py` | adds `SE_RATIO_SHOWN_FAMILIES`, which only `tests/unit/test_method_evidence.py` reads |
+| `tests/studies/replicate_weight_tmle_properties.py` | adds the same `SE_RATIO_SHOWN_FAMILIES` |
+
+## Wald quantiles reused across summaries (CI time, 2026-12-02)
+
+The property differential summarizes every cell once per perturbation, and the two Wald studies
+spent about 40% of each summary in `scipy.stats.t.ppf` on degrees-of-freedom arrays that most
+perturbations leave unchanged. Three modules that study manifests record were edited, and no edit
+reaches a seed, a fit or a verdict:
+
+| source | edit |
+| --- | --- |
+| `tests/studies/evidence/inference.py` | adds `wald_quantiles`, which keeps the quantiles of each `(level, degrees-of-freedom array)` it computed and returns a copy of them for an equal array. The quantile is elementwise and the kept array is the same call's output on equal input, so every value is the direct computation's bit for bit (`tests/unit/test_evidence_property_helpers.py::test_a_reused_wald_quantile_is_the_direct_computation_bit_for_bit`) |
+| `tests/studies/asymmetric_wald_properties.py` | `_quantile` returns `wald_quantiles(df, alpha=alpha)`, the expression it evaluated before |
+| `tests/studies/small_sample_wald.py` | `vector_interval` reads its quantile from `wald_quantiles`, the same expression |
+
+The fast tier recomputed both studies' published verdicts from their committed rows after the
+edit and matched them.

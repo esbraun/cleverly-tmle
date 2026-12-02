@@ -88,7 +88,6 @@ from .inference.multiplier import (
     median_bands,
     simultaneous_bands,
 )
-from .inference.replicate import INTERIM_LONGITUDINAL_REFUSAL
 from .interventions import Incremental, IPSISet, Policy, PolicySet, RegimeSet, Stochastic
 from .interventions.base import (
     InterventionKind,
@@ -158,6 +157,7 @@ from .methods import (
     MethodAvailabilities,
     MethodAvailability,
     ParametricGFormulaMethod,
+    RieszTMLEMethod,
     Runtime,
     SDRMethod,
     TMLEMethod,
@@ -1759,8 +1759,10 @@ class LongitudinalTreatment:
         reads the baseline covariates and the last ``k + 1`` nodes only.  The estimand does
         not change.  ``None`` uses the full history.
     replicates : ReplicateDesign or None
-        The survey's replicate weight columns.  Refused until the sequential estimators
-        read them (roadmap X2); :class:`PointTreatment` takes them now.
+        The survey's replicate weight columns, one value per unit
+        (:mod:`cleverly.data.replicates`).  Their PSU groups become the clusters, and
+        ``LTMLE``, ``SDR`` and ``IPSI`` report the replicate variance of every estimate
+        (:mod:`cleverly.inference.replicate`).
 
     See Also
     --------
@@ -1813,8 +1815,6 @@ class LongitudinalTreatment:
 
     def __post_init__(self) -> None:
         _check_node_law(self)
-        if self.replicates is not None:
-            raise CapabilityError.from_refusal(INTERIM_LONGITUDINAL_REFUSAL)
         object.__setattr__(self, "eliminate", tuple(str(cause) for cause in self.eliminate))
         check_markov_order(self.markov_order)
         continuous = self.continuous_treatment
@@ -1906,6 +1906,7 @@ class LongitudinalTreatment:
             mechanism_law=self.mechanism_law,
             dose_atoms=None if self.dose_atoms is None else dict(self.dose_atoms),
             eliminate=self.eliminate,
+            replicates=self.replicates,
         )
         if self.markov_order is None:
             return prepared
@@ -1969,6 +1970,7 @@ class LongitudinalTreatment:
             ("weights", self.weights, data.weights_name),
             ("weights_type", self.weights_type, data.weight_spec.kind),
             ("weights_estimated", self.weights_estimated, data.weight_spec.estimated),
+            ("replicates", _replicate_facts(self.replicates), _replicate_facts(data.replicates)),
             ("outcome event nodes", events, tuple(data.event_names)),
             ("repeated outcome nodes", repeated, tuple(data.repeated_names)),
             ("outcome causes", causes, tuple(data.cause_labels)),
@@ -2099,9 +2101,10 @@ class TimeToEvent:
         :meth:`cleverly.longitudinal.LTMLE.fit` states the condition its interval then
         needs.  It needs ``treatment_probabilities`` or ``censoring_probabilities``.
     replicates : ReplicateDesign or None
-        The survey's replicate weight columns.  Refused until the binned survival
-        estimators read them (roadmap X2), and refused under ``grid="continuous"``
-        (roadmap X6); :class:`PointTreatment` takes them now.
+        The survey's replicate weight columns, one value per unit
+        (:mod:`cleverly.data.replicates`).  The binned survival estimators report the
+        replicate variance of every estimate.  Refused under ``grid="continuous"``
+        (roadmap X6).
 
     Attributes
     ----------
@@ -2216,8 +2219,6 @@ class TimeToEvent:
                     ),
                     roadmap="X6",
                 )
-        elif self.replicates is not None:
-            raise CapabilityError.from_refusal(INTERIM_LONGITUDINAL_REFUSAL)
         elif self.grid is not None:
             object.__setattr__(self, "grid", tuple(float(g) for g in self.grid))
         if self.causes is not None:
@@ -2286,6 +2287,7 @@ class TimeToEvent:
                 None if self.treatment_probabilities is None else dict(self.treatment_probabilities)
             ),
             eliminate=self.eliminate,
+            replicates=self.replicates,
             censoring_probabilities=self.censoring_probabilities,
             mechanism_law=self.mechanism_law,
         )
@@ -2307,6 +2309,7 @@ class TimeToEvent:
             ("weights", self.weights, data.weights_name),
             ("weights_type", self.weights_type, data.weight_spec.kind),
             ("weights_estimated", self.weights_estimated, data.weight_spec.estimated),
+            ("replicates", _replicate_facts(self.replicates), _replicate_facts(data.replicates)),
             ("continuous_treatment", self.continuous_treatment, data.is_continuous_node(1)),
             ("treatment_support", self.treatment_support, data.node_support(1)),
             ("dose_atoms", tuple(sorted(self.dose_atoms)), data.node_atoms(1)),
@@ -2416,8 +2419,10 @@ class LongPanel:
         are treated as censoring, and the fit models them beside the censoring.  Needs the
         mapping form of ``event=``.
     replicates : ReplicateDesign or None
-        The survey's replicate weight columns.  Refused until the sequential estimators
-        read them (roadmap X2); :class:`PointTreatment` takes them now.
+        The survey's replicate weight columns, one value per unit
+        (:mod:`cleverly.data.replicates`).  Their PSU groups become the clusters, and
+        ``LTMLE``, ``SDR`` and ``IPSI`` report the replicate variance of every estimate
+        (:mod:`cleverly.inference.replicate`).
 
     See Also
     --------
@@ -2466,8 +2471,6 @@ class LongPanel:
 
     def __post_init__(self) -> None:
         _check_node_law(self)
-        if self.replicates is not None:
-            raise CapabilityError.from_refusal(INTERIM_LONGITUDINAL_REFUSAL)
         object.__setattr__(self, "dose_atoms", tuple(float(atom) for atom in self.dose_atoms))
         object.__setattr__(self, "eliminate", tuple(str(cause) for cause in self.eliminate))
         if (self.outcome is None) == (self.event is None):
@@ -2539,6 +2542,7 @@ class LongPanel:
             censoring_probabilities=self.censoring_probabilities,
             mechanism_law=self.mechanism_law,
             eliminate=self.eliminate,
+            replicates=self.replicates,
         )
         return _declare_every_node(built, self.treatment_support, self.dose_atoms)
 
@@ -2584,6 +2588,7 @@ class LongPanel:
             ("mechanism_law", self.mechanism_law, _held_law(data)),
             ("weights_type", self.weights_type, data.weight_spec.kind),
             ("weights_estimated", self.weights_estimated, data.weight_spec.estimated),
+            ("replicates", _replicate_facts(self.replicates), _replicate_facts(data.replicates)),
             ("continuous_treatment", self.continuous_treatment, data.is_continuous_node(1)),
             ("treatment_support", self.treatment_support, data.node_support(1)),
             ("dose_atoms", tuple(sorted(self.dose_atoms)), data.node_atoms(1)),
@@ -7833,17 +7838,7 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
             MethodAvailability("gcomp", gcomp, gcomp_reason),
             MethodAvailability("ipw", ipw, ipw_reason),
             MethodAvailability("parametric_gformula", gformula, gformula_reason),
-            MethodAvailability(
-                "riesz_tmle",
-                False,
-                Refusal(
-                    RefusalReason.IMPLEMENTATION_GAP,
-                    "the direct-Riesz engine and intervention-state representer are not "
-                    "implemented.",
-                    alternative="Fit method='tmle'.",
-                    roadmap="R1",
-                ),
-            ),
+            self._riesz_availability(),
             MethodAvailability("ep", False, EP_OTHER_ESTIMAND_REFUSAL),
             MethodAvailability("atmle", False, ATMLE_POINT_REFUSAL),
         )
@@ -7852,6 +7847,17 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         from ._summary._setup import question_text
 
         return MethodAvailabilities(records, question=question_text(self))
+
+    def _riesz_availability(self) -> MethodAvailability:
+        """The ``riesz_tmle`` record: the first matching row of the Riesz catalog.
+
+        :data:`cleverly.riesz.adapters.CATALOG` is read in order, and a functional that no
+        row matches is refused by default (R-G0), so a new estimand or design is never
+        fitted by an adapter that was not written for it.
+        """
+        from .riesz.adapters import availability
+
+        return availability(self)
 
     def _continuous_methods(self) -> MethodAvailabilities:
         """The methods of ``TimeToEvent(grid="continuous")``: the one-step TMLE alone (X91 G).
@@ -7908,17 +7914,7 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
             MethodAvailability("gcomp", gcomp, gcomp_reason),
             MethodAvailability("ipw", ipw, ipw_reason),
             MethodAvailability("parametric_gformula", gformula, gformula_reason),
-            MethodAvailability(
-                "riesz_tmle",
-                False,
-                Refusal(
-                    RefusalReason.IMPLEMENTATION_GAP,
-                    "the direct-Riesz engine and intervention-state representer are not "
-                    "implemented.",
-                    alternative="Fit method='tmle'.",
-                    roadmap="R1",
-                ),
-            ),
+            self._riesz_availability(),
             MethodAvailability("ep", False, EP_OTHER_ESTIMAND_REFUSAL),
             MethodAvailability("atmle", False, ATMLE_POINT_REFUSAL),
         )
@@ -7967,15 +7963,9 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
             MethodAvailability("gcomp", False, plug_in),
             MethodAvailability("ipw", False, plug_in),
             MethodAvailability("parametric_gformula", False, plug_in),
-            MethodAvailability(
-                "riesz_tmle",
-                False,
-                gap(
-                    "the direct-Riesz engine refuses mediation: no representer of the "
-                    "building blocks' nested regression is derived.",
-                    roadmap="R1",
-                ),
-            ),
+            # The Riesz catalog has no mediation row, so its default deny (R-G0, R2) answers,
+            # as for every functional the catalog does not list.
+            self._riesz_availability(),
             MethodAvailability("ep", False, EP_OTHER_ESTIMAND_REFUSAL),
             MethodAvailability("atmle", False, ATMLE_POINT_REFUSAL),
         )
@@ -8649,6 +8639,10 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
             method = "atmle" if self.functional.axis == "trial" else "tmle"
         normalized = self._method(method, overrides)
         refusal = self._unused_ratio_refusal(normalized)
+        if refusal is None and isinstance(normalized, RieszTMLEMethod):
+            from .riesz.adapters import configuration_refusal
+
+            refusal = configuration_refusal(normalized, self)
         if refusal is not None:
             raise MethodConfigurationError.from_refusal(refusal)
         return normalized
@@ -8902,7 +8896,7 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
                 raise CapabilityError.from_refusal(
                     _method_refusal(method, type(self.estimand).__name__, record.refusal)
                 )
-            constructors: dict[str, type[TMLEMethod]] = {
+            constructors: dict[str, type[TMLEMethod] | type[RieszTMLEMethod]] = {
                 "tmle": TMLEMethod,
                 "collaborative_tmle": CollaborativeTMLEMethod,
                 "drtmle": DRTMLEMethod,
@@ -8912,6 +8906,7 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
                 "gcomp": GComputationMethod,
                 "ipw": IPWMethod,
                 "parametric_gformula": ParametricGFormulaMethod,
+                "riesz_tmle": RieszTMLEMethod,
                 "ep": EPMethod,
                 "atmle": AdaptiveTMLEMethod,
             }
@@ -8996,6 +8991,10 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
             kwargs["effect_modification"] = functional.effect_modification
             kwargs["reference"] = None
 
+        if isinstance(method, RieszTMLEMethod):
+            from .riesz.engine import RieszTMLE
+
+            return RieszTMLE(**kwargs)
         if isinstance(method, CollaborativeTMLEMethod):
             return CTMLE(**kwargs)
         if isinstance(method, DRTMLEMethod):
@@ -9185,6 +9184,14 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
     def _longitudinal_engine(self, method: EstimationMethod) -> Any:
         """The engine :meth:`_estimate_longitudinal` fits and :meth:`planned_fits` counts."""
         functional = self.functional
+        if isinstance(method, RieszTMLEMethod):
+            from .riesz.longitudinal import RieszLTMLE
+
+            return RieszLTMLE(
+                functional.interventions,
+                reference=functional.reference,
+                **method.estimator_kwargs(longitudinal=True),
+            )
         engine: type[Any] = (
             SDR
             if isinstance(method, SDRMethod)
@@ -9400,3 +9407,8 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
                 "structured parameter keys disagree with the longitudinal estimator output"
             )
         return keys
+
+
+def _replicate_facts(design: Any) -> tuple[tuple[str, ...], str] | None:
+    """The columns and type of a declared or resolved replicate design, or ``None``."""
+    return None if design is None else (tuple(design.columns), str(design.type))

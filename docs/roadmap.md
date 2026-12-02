@@ -67,26 +67,16 @@ tier is the one the legend lists.
 
 | tier | what it holds |
 | --- | --- |
-| docs | the documentation review of 2026-11-25: stale statements, shipped methods the guides and examples do not use, and missing pages and tutorials, in the order of the [Documentation](#documentation) table. The owner put it ahead of every item not already in progress on 2026-11-25 |
 | scale | the scaling and efficiency work of [X106](#x106-scaling-and-efficiency-of-the-shipped-tmle-paths). The owner put it ahead of every fix and feature not already in progress on 2026-11-14 |
 | fix | evidence for an option or an interval that already ships; see [Fixes](#fixes) |
 | 2 | survival targets, in this order: X91, X6. Most trial endpoints are times to an event |
 | 3 | gaps in shipped functionality, in this order: X54 parts (h) and (l), X11 |
-| 4 | one engine for the Riesz representer of later targets |
-| 5 | further estimands, designs and nuisance learners, in this order: X5, X2, X7, X99, X94 |
-| 6 | compositions of advanced options. An item here starts when a user or a higher item needs it |
+| 4 | Riesz catalog expansion |
+| 5 | further estimands, designs and nuisance learners, in this order: X5, X2, X94 |
+| 6 | compositions of advanced options, and the on-demand designs of X7. An item here starts when a user or a higher item needs it |
 
 The readiness labels are defined under
 [Classify the analysis and its inference](#classify-the-analysis-and-its-inference).
-
-### Documentation
-
-The order of the rows is the order in which they start when threads are scarce. Most rows touch
-different pages and run in parallel.
-
-| item | tier | readiness | depends on |
-| --- | --- | --- | --- |
-| [X116](#x116-technical-reference-method-pages) Technical reference: method pages | docs | no new theory | X6 part (d) for the continuous-time bootstrap sentences |
 
 ### Survival and time to event
 
@@ -100,7 +90,6 @@ different pages and run in parallel.
 
 | item | tier | readiness | depends on |
 | --- | --- | --- | --- |
-| [X99](#x99-history-dependent-treatment-effects-by-targeted-estimation) History-dependent treatment effects by targeted estimation | 5 | source audit: no targeted estimator of these effects has been read here | the shipped `LTMLE` sequential regression; the shipped `StructuralNestedMean` defines the target |
 | [X60](#x60-settings-of-the-stacked-and-natural-course-contracts) Settings of the stacked and natural-course contracts | 6 | no new theory for part (a); natural extension for parts (b) to (d) | the shipped stacked and natural-course contracts; the shipped controlled direct effect for part (d) |
 | [X78](#x78-bounded-node-fits-under-a-working-model) Bounded node fits under a working model | 6 | the bounded form of a pooled fluctuation is not written | the shipped `node_bounds=` and `msm=` of `LTMLE` |
 
@@ -151,23 +140,22 @@ different pages and run in parallel.
 | item | tier | readiness | depends on |
 | --- | --- | --- | --- |
 | [X5](#x5-natural-and-interventional-mediation-effects) Natural and interventional mediation effects | 5 | the static, natural and incremental effects are delivered; open: the compositions their refusals and labels name, the truncation curve and the pending R `medoutcon` and `medshift` comparator runs | the shipped `MediationTMLE` |
-| [X2](#x2-replicate-weight-designs) Replicate-weight designs | 5 | [natural extension](technical-reference/natural-extension-verdicts.md); point-treatment part delivered and its study registered (rows `T59`); open: longitudinal designs | the shipped observation weights and cluster variance |
-| [X7](#x7-two-phase-and-outcome-dependent-sampling) Two-phase and outcome-dependent sampling | 5 | published support for the shipped designs; each remaining part needs its own identity test or adapter | the shipped two-phase and case-control designs |
+| [X2](#x2-replicate-weight-designs) Replicate-weight designs | 5 | [natural extension](technical-reference/natural-extension-verdicts.md); point-treatment and longitudinal parts delivered and their studies registered (rows `T59` and `G67`); open: the R comparisons | the shipped observation weights and cluster variance |
+| [X7](#x7-two-phase-and-outcome-dependent-sampling) Two-phase and outcome-dependent sampling | 6 | published support for the shipped designs; each remaining part needs its own identity test or adapter | the shipped two-phase and case-control designs |
 | [X63](#x63-missing-data-intermediates-and-designs) Missing data, intermediates and designs | 6 | natural extension for parts (a), (b) and (e); no new theory for parts (c) and (d) | the shipped controlled direct effect and known treatment mechanism |
 
 ### Nuisance learners
 
 | item | tier | readiness | depends on |
 | --- | --- | --- | --- |
-| [X94](#x94-pytorch-training-core-and-deep-ltmle) PyTorch training core and Deep LTMLE | 5 | published support for targeting from a network's initial fit; no theorem that a network meets the rate conditions, so an interval rests on cross-fitting and the stated rate assumption. The package ships no network nuisance learner: part (a), the training core, is accepted on unit tests, part (b) is dropped, and only part (c) registers a study, for the joint-learner row | the shipped [learner library](technical-reference/nuisance-learners.md) and `LTMLE` per-node targeting |
+| [X94](#x94-pytorch-training-core-and-deep-ltmle) PyTorch training core and Deep LTMLE | 5 | published support for targeting from a network's initial fit; no theorem that a network meets the rate conditions, so an interval rests on cross-fitting and the stated rate assumption. The package ships no network nuisance learner: part (a), the training core, is accepted on unit tests, part (b) is dropped, and part (c)'s study measured the joint fit's interval as conservative, so its fits read experimental. `keep_learners` on the refusing compositions stays open | the shipped [learner library](technical-reference/nuisance-learners.md) and `LTMLE` per-node targeting |
 | [X130](#x130-learner-assessment-tools) Learner-assessment tools | 5 | Part A ships: a published source for subsampling; the drift bound is this item's derivation. The learned plasmode was withdrawn from Part A after a pilot and needs a redesign (A3). Parts B to D extend the tools to further families | the shipped `refute` tests and `nuisance_diagnostics` |
 
 ### Riesz representers
 
 | item | tier | readiness | depends on |
 | --- | --- | --- | --- |
-| [R1](#r1-nested-riesz-engine-and-initial-catalog) Nested Riesz engine and initial catalog | 4 | published support; source audit complete | typed study, identification, result, and assessment contracts; a concrete analysis need |
-| [R2](#r2-evidence-gated-riesz-catalog-expansion) Evidence-gated Riesz catalog expansion | 4, target by target | source audit for each target | R1 and a target-specific derivation |
+| [R2](#r2-evidence-gated-riesz-catalog-expansion) Evidence-gated Riesz catalog expansion | 4, target by target | source audit for each target | the delivered Riesz engine and a target-specific derivation |
 
 ### Scaling and efficiency
 
@@ -642,22 +630,6 @@ measured the replacements, which closed the former owners `F3-difference-near-bo
 The sections below give one contract for each open item. Their physical order does not override
 the tiers of the main roadmap.
 
-### X116. Technical reference: method pages
-
-The longitudinal page says DR-TMLE has no longitudinal derivation though the survival form ships;
-four pages say the baseline bootstraps give no percentile inference; several pages claim the
-`LTMLE` few-cluster floor for estimators that keep the default; the dose-response page says its
-comparison is pending after it ran with three red cells.
-
-- (a) Point-treatment pages: interval scales under a declared rule, study results, option rows.
-- (b) Longitudinal pages: the stale statements, the cluster jackknife, study links, settings
-  tables, and sources a public reader can open for the memory claims.
-- (c) Survival pages: settings by route, hazard learners and the separation warning, refutation
-  cost tools, and a home for the drift-corrected survival TMLE.
-- (d) Dose-response, projection and DR-TMLE pages: the comparison result, retired labels,
-  cross-links and an assessment table.
-
-
 ### X106. Scaling and efficiency of the shipped TMLE paths
 
 A benchmark of the public estimators, assessments and plots at 100,000 to 1,000,000 subjects found
@@ -731,8 +703,13 @@ linearized or by refit ([replicate weights](technical-reference/replicate-weight
 registered [replicate-weight study](technical-reference/method-evidence/replicate-weight-tmle.md)
 supports the point `TMLE` arm means and ATE in the configurations of rows `T59`
 ([validation](technical-reference/replicate-weights.md#validation)), and kept the df floor at 15.
-Open: replicate weights on the longitudinal designs, which refuse with `implementation_gap` (X2),
-a registered study for each, and the R `survey` comparison of the variance arithmetic.
+Delivered over time: the longitudinal designs take `replicates=`, `LTMLE`, `SDR` and `IPSI` read
+the linearized variance, and in-sample parametric-role `LTMLE` reads the refit
+([longitudinal and survival fits](technical-reference/replicate-weights.md#longitudinal-and-survival-fits)).
+The registered [LTMLE replicate-weight study](technical-reference/method-evidence/replicate-weight-ltmle.md)
+supports in-sample `LTMLE` regimen means and their difference on BRR and JKn by both routes, in
+the configurations of rows `G67`. Open: the R comparisons of the variance arithmetic, for the
+point and the longitudinal studies.
 
 ### X36. Projected variance for AdaptiveIPTW with a declared parametric mechanism
 
@@ -1518,27 +1495,6 @@ Acceptance: the replay at zero strength reproduces the estimate; a nonzero witne
 `LTMLE` refuses `node_bounds=` beside `msm=` (R-i3). A working model over regimens pools one
 fluctuation across the regimens, and that fluctuation has no bounded form yet.
 
-### X99. History-dependent treatment effects by targeted estimation
-
-`StructuralNestedMean` reports how the effect of the treatment at node $t$ varies with the history
-up to $t$, as the coefficients of a linear blip model, by g-estimation. No targeted estimator in
-the package reports that effect. A working model over regimens, `LTMLE(msm=...)`, describes
-contrasts between whole regimens, not the effect at one node given the history that led to it.
-The owner asked for a targeted form on 2026-11-14.
-
-| part | what to add | what it needs |
-| --- | --- | --- |
-| (a) | a targeted estimator of the blip at node $t$, the effect of the node-$t$ treatment given the history with later treatment held at the reference, as a projection on declared history features | a published targeted or efficient-influence-curve construction for this parameter, read first-hand, with its identification and remainder conditions |
-| (b) | its interval and its registered study, with `StructuralNestedMean` on the same law as a related comparison where the blip model holds | part (a) |
-
-The target is the projection of the blip on the declared features, so it stays defined when the
-linear blip model is wrong. A source that targets only the coefficients of a correct blip model
-covers a smaller claim, and the contract states which one ships.
-
-Acceptance: a source audit that names the base result, exact-law checks of the influence curve
-with a nonzero witness for each history feature, a mutation control that drops the later-node
-terms, and a registered study.
-
 ### X94. PyTorch training core and Deep LTMLE
 
 The package ships no neural-network nuisance learner: a user who wants one brings their own
@@ -1551,10 +1507,14 @@ initial fit, and the shipped targeting step makes the estimate.
 | --- | --- | --- |
 | (a) | the shared PyTorch training core (`cleverly.learners.torch`): one-seed fits that leave the caller's generator and thread count alone, early stopping on training rows only, and the access hooks with their refusals. It ships no learner | unit tests that drive the core through a test-only regressor (`tests/unit/test_torch_core.py`): fixed-seed reproducibility on CPU, weights, early stopping, out-of-fold fits, the access hooks and pickling. No study is registered |
 | (b) | dropped (owner decision, 2026-11-30): the package ships no hazard network for `survival_model="hazard"`, and a user brings their own hazard learner | none |
-| (c) | the Deep LTMLE joint learner: one decoder-only transformer whose heads give every node's treatment mechanism and sequential mean, trained with a temporal-difference loss on the core of part (a). Shirakawa, Li, Wu, Qiu, Li, Zhao, Iso and van der Laan (2024), PMLR 235, Algorithm 1 and equations (11) to (17) | targeting starts from the network's per-node fits with no re-regression, which solves the efficient influence function equation (Lemma 4.4, Algorithm 3), so the shipped per-node step needs no common fluctuation. The paper fits without cross-fitting and states no theorem that the transformer meets the remainder conditions (Theorems C.1 and C.2), and its coverage on the complex survival law falls to 0.78 at 30 periods (Table 1, 100 replications). An interval ships only for cross-fitted fits that pass the reduced registered study `deep-ltmle-crossfit` at T = 5, which registers the joint-learner row |
+| (c) | the Deep LTMLE joint learner: one decoder-only transformer whose heads give every node's treatment mechanism and sequential mean, trained with a temporal-difference loss on the core of part (a). Shirakawa, Li, Wu, Qiu, Li, Zhao, Iso and van der Laan (2024), PMLR 235, Algorithm 1 and equations (11) to (17) | targeting starts from the network's per-node fits with no re-regression, which solves the efficient influence function equation (Lemma 4.4, Algorithm 3), so the shipped per-node step needs no common fluctuation. The paper fits without cross-fitting and states no theorem that the transformer meets the remainder conditions (Theorems C.1 and C.2), and its coverage on the complex survival law falls to 0.78 at 30 periods (Table 1, 100 replications). The reduced study `deep-ltmle-crossfit` at T = 5 measured the cross-fitted joint fit's interval as conservative (SE ratio 1.08 to 1.16, coverage 0.954 to 0.964 over 1,600 draws), beyond the conservative reading a row accepts, so no row registers and joint fits read experimental |
 
 Part (a) ships the core ([neural-network learners](technical-reference/nuisance-learners.md#neural-network-learners)).
-Part (c) remains.
+Part (c)'s code ships, `LTMLE(joint_learner=TDTransformer(...))`, with every row of its fits
+marked experimental
+([the Deep LTMLE joint learner](technical-reference/longitudinal-tmle.md#the-deep-ltmle-joint-learner)).
+Its study measured the interval as conservative, so the fits stay experimental. What stays open
+under X94 is `keep_learners` on the compositions that refuse it, listed below.
 
 The source covers one cause, discrete time and binary treatment with static or precomputed rules
 (Section 6). Competing risks and a visit process under part (c) are outside it and stay refused. A
@@ -1565,9 +1525,9 @@ The estimator-wide option `keep_learners=True` keeps every fold's fitted learner
 It ships for the point-treatment estimators, adaptive TMLE, EP, `DoseResponseTMLE`,
 `StructuralNestedMean` and the longitudinal estimators (`LTMLE`, `SDR`, `IPSI`, the sequential
 baselines, the parametric g-formula, `SurvivalCTMLE` and `SurvivalDRTMLE`), whose keys name the
-node, regimen, horizon and cause. `CTMLE`, the continuous-time survival engine and
-`rank_exposures` refuse it. The joint learner of part (c) is filed with the same machinery when
-it ships.
+node, regimen, horizon and cause. `CTMLE`, the continuous-time survival engine,
+`MediationTMLE` and `rank_exposures` refuse it. The joint learner of part (c) files its fold networks with the same
+machinery, under `"joint"`.
 
 ### X130. Learner-assessment tools
 
@@ -1582,7 +1542,7 @@ its TMLE counterpart, because no tool here extends a non-TMLE estimator.
 | (A3) | a learned plasmode: refits of the stored pipeline on draws from a law learned from the data, read against that law's truth. The first design read a misspecified pipeline as adequate on a binary-outcome pilot law, so the generators need a redesign that keeps the pipeline's error on the learned law | a pilot that separates an adequate from a misspecified pipeline on each declared law, then a registered study of the verdict's agreement with the real law |
 | (B) | the tools for a continuous treatment, an observation process and a clustered fit (the learned plasmode there once A3 lands), and the density checks of a continuous treatment: the probability integral transform and the ratio balance | the same kind of evidence, on a dose law, a law with missing outcomes and a clustered law |
 | (C) | the longitudinal families: the per-node checks, and a learned plasmode over time once A3 lands | the same kind of evidence, on a longitudinal law |
-| (D) | the augmented-trial, effect-modification, continuous-time, dose-response and mediation families | the same kind of evidence, family by family |
+| (D) | the augmented-trial, effect-modification, continuous-time, dose-response, mediation and blip projection families | the same kind of evidence, family by family |
 
 Part A ships ([checks of one fit's learners](technical-reference/nuisance-learners.md#checks-of-one-fits-learners),
 [refutation operations](technical-reference/validation-methods.md#refutation-operations), "The subsample ladder"). Until the
@@ -1612,6 +1572,7 @@ and the default refit cap. Any check that needs more than 20 refits is opt-in.
 | I | every applicable instrument for `AdaptiveIPTW`, shipped: every point `refute` test, simulated confounding on the arm axis, and the derived risk ratio of the E-value. Each study-backed reading stays descriptive until the follow-up study SI registers its rows | an exact enumeration of the placebo law, a zero paired shift on a known mechanism, and a zero-strength reproduction |
 | K | refutation and omitted-variable and marginal bounds for a kernel-smoothed dose-response curve (`DoseResponseTMLE`). Each pair is a smoothed mean outcome at one dose, and the placebo, common-cause and subset references of `refute` are written for a contrast or an arm mean of a point treatment. The result keeps no estimator to refit | a reference value for each test at a pair, exact on a finite law, and the representer of a pair for the bounds |
 | L | refutation and sensitivity checks for mediation effects (`MediationTMLE`). The identification has three no-confounding conditions, and a cross-world one for the natural effects, so a bound for one missing confounder does not carry over, and the references of `refute` are written for a contrast of a point treatment. The result keeps no estimator to refit | a declared reference for each test of a block or an effect, exact on the finite mediation law, and a derived bound for each no-confounding condition |
+| M | refutation and sensitivity for `BlipProjection`: the node-t placebo, the linear program over the coefficients, the missingness tilt, and the sub-panel replay of simulated confounding. Each request refuses today as `implementation_gap`, and the E-value as `different_estimand` | an exact reference for each rule on the discrete laws of `tests/discrete_law_blip.py`, and a nonzero witness for each sign and mask |
 
 Each short-study follow-up adds the registry rows that its passing cells license. A failed cell
 keeps its rule descriptive. Parts C to G hold the requests that the tables below list. Each
@@ -1927,13 +1888,16 @@ numbers the object already holds and never draws an interval or band the fit did
 The figure carries no notes: `cleverly.plotting.notes(fig)` gives the reason for a withheld
 interval and says when a result is experimental.
 
-Three requests stay open, and each refusal names this item:
+Four requests stay open, and each refusal names this item:
 
 - the truncation curve of a longitudinal fit, whose limits bound a cumulative probability;
 - a targeting curve fitted with `target_weights=True` or a declared stopping rule. The curve's
   fluctuation carries one weight column under the relative stopping test only.
 - a targeting curve on an ATE fit with `targeting_scheme="fold"` or `cv_evaluation=True`. The
   curve fits one pooled fluctuation over every evaluation row.
+- a targeting curve on a replicate-weight design (`replicates=`). Its intervals and band come
+  from half-sample draws of the independent units, which would resample the PSU groups without
+  the design strata or the replicate columns.
 
 The `grf` comparator runs of the targeting-curve study are pending. The red cell of that study,
 the conservative paired TOC(0.1) row, is owned by `X92-paired-conservative`. The area estimates
@@ -1944,178 +1908,29 @@ that proof.
 Acceptance: structural tests that read the plot's artists, one honesty test with a mutation
 control per applicable rule, a docstring example and a render check.
 
-### R1. Nested Riesz engine and initial catalog
-
-#### Purpose and scientific boundary
-
-Add the general nested Riesz engine as one scientific review unit. Direct Riesz learning replaces
-the analytic construction of a representer from propensity or density components; it does not
-generally replace the outcome regression. The single-stage form remains a plug-in term plus
-`alpha * (Y - f)`. Engine expressibility is not permission to register a causal target.
-
-The governing nested-TMLE source is Balkus, Testa & Hejazi (2026), arXiv:2604.21721v1: Theorems
-1–2, Algorithm 1, and Sections 4 and 5. Chernozhukov, Newey & Singh (2022), Econometrica 90(3),
-governs the direct representer moment problem and product-bias identity. RieszCML is pinned only as
-secondary implementation evidence; paper/code discrepancies must be recorded and tested.
-
-Stages are stored **innermost first**, matching the order the backward recursion *executes* in.
-Two nearby orderings run the other way and neither is the storage convention. Theorem 2 indexes
-outermost first, so the paper's *prefix* product is a *suffix* product here:
-
-```text
-paper order:       outer 1, ..., inner T
-stored order:      inner 0, ..., outer J-1
-```
-
-And `longitudinal/sequential.py` reverses its steps before returning them, so the stored
-`SequentialStep` tuple is time-ascending. `steps[0]` is the outermost stage whose targeted
-prediction is averaged into the estimate. Do not mirror it. Every public description, serialized
-manifest, fixture, and diagnostic names the storage direction.
-
-#### Contracts and public surface
-
-Introduce immutable advanced contracts under a Riesz namespace.
-
-| contract | what it declares |
-| --- | --- |
-| `FunctionalStage` | the regression, plug-in map, representer problem, intervention evaluation, residual source, identification metadata, targeting map, stage name, and history |
-| `NestedFunctional` | ordered stages, evidence ID, output shape, parameter key, and causal metadata |
-| `AnalyticRepresenter`, `DirectRiesz`, `ProvidedRepresenter`, internal `ComposedRepresenter` | the mechanism-derived, directly learned, externally supplied, and cumulative stagewise representers |
-| fitted stage artifacts | observed and intervention regression predictions, `alpha`, `alpha_star`, component and cumulative products, residual sources, masks, folds, targeting coefficients, losses, balance diagnostics, row identity, and training provenance |
-| `RieszTMLEMethod` | a scalar `RieszResult` satisfying `CausalResult` and the shared inference, contrast, identification, assessment, persistence, and provenance protocols |
-
-A custom statistical functional may use `NestedFunctional`. Causal prose and intervals need a
-registered evidence ID and a complete influence construction. `RieszTMLEMethod` never fabricates a
-propensity object for a direct fit.
-
-A provided representer must establish row identity, folds, training provenance, and
-counterfactual evaluation. Missing `alpha_star` is refused rather than replaced by observed
-`alpha`. Built-in estimands construct stages internally; advanced custom builders validate roles,
-shapes, histories, intervention evaluation, and identification metadata before fitting.
-
-#### Folds, fitting, and targeting
-
-Use one validated outer fold plan for regression and representer fits. Each row is predicted only
-by models not trained on it; learner tuning remains inside the outer training fold; supplied folds
-must prove coverage, disjointness, grouping, cluster integrity, and row identity. Independent
-nuisance folds remain unavailable until their theory and diagnostic implications are specified.
-
-For stored stages `0..J-1`, innermost first, construct:
-
-```text
-omega_observed[j] = product(alpha[k], k=j..J-1)
-omega_plugin[j]   = alpha_star[j] * product(alpha[k], k=j+1..J-1)
-```
-
-The plug-in product changes only the current stage to its intervention state; it is not a product
-of every `alpha_star`. Store all components separately. Fit initial regressions from the observed
-outcome outward, fit or construct each stage's observed and intervention representers on the same
-training fold, and pass each plug-in output outward as the next target.
-
-A direct strategy solves an explicit empirical Riesz moment problem. A generic supervised
-regression of an estimated inverse propensity score is not a direct-Riesz implementation and is
-not labelled one. It is the nearest wrong construction, and it fits and predicts without
-complaint.
-
-Target innermost first. Solve the fluctuation with `omega_observed[j]`, update observed predictions
-with that product and plug-in predictions with `omega_plugin[j]`, and pass the targeted plug-in
-outward. Identity and logistic fluctuations are supported initially. Logistic targeting requires
-a validated scaler and preserved bounds; a degenerate direction raises `CleverlyError`.
-
-The targeted uncentered curve is:
-
-```text
-outermost_targeted_plugin
-+ sum_j omega_observed[j] * (
-      targeted_residual_source[j] - targeted_observed_regression[j]
-  )
-```
-
-Center it at the targeted plug-in estimate, then apply declared Hájek weights, outcome scaling,
-cluster aggregation, covariance, smooth contrasts, and simultaneous inference through existing
-infrastructure. Recompute stage scores and the complete influence-curve mean from stored arrays.
-Do not use an untargeted curve for a targeted estimate's standard error.
-
-Repeated splitting follows only after a single split is correct. Take marginal medians over
-repeats with the registered split-dispersion variance. Retain repeat IDs on artifacts. Refuse joint
-covariance where coordinatewise medians break identities. Reject equal-fold averaging with an
-unequal-fold-size test.
-
-#### Initial catalog and refusals
-
-The implementation PR must support each initial cell with full evidence or retain its named
-pre-fit refusal.
-
-| typed estimand or design | analytic Riesz | direct Riesz | decision |
-| --- | --- | --- | --- |
-| point `CounterfactualMean` | yes | yes | canonical single-stage functional |
-| point `ATE` | yes | yes | joint contrast of counterfactual means |
-| point `RiskRatio` and `OddsRatio` | yes | yes | existing joint delta method; binary outcome only |
-| point outcome missing at random | yes | yes | missingness stage composed with each treatment-specific mean |
-| longitudinal static and dynamic `RegimeMean` | yes | yes | evidenced sequential instances after history and arm mutations pass |
-| longitudinal `RegimeContrast` | yes | yes | joint contrast of evidenced regimen means |
-| point `ModifiedTreatmentPolicy` | yes | yes | evidenced invertible policies with target-specific moment map |
-| smooth contrasts of initial rows | yes | yes | existing delta-method infrastructure |
-| `ATT` and `ATC` | gated | gated | ratio or conditional-functional stage and variance audit required |
-| `NaturalCourseMean`, `PopulationAttributableRisk`, and `PopulationAttributableFraction` | gated | gated | composition and parameter-key audit required |
-| one-point stochastic `RegimeMean` | gated | gated | density-valued direct-loss audit required |
-| `IncrementalMean` and `IncrementalEffect` | refused | refused | intervention depends on the treatment mechanism |
-| point or longitudinal `MSMProjection` | gated | gated | target-specific projection and coefficient-EIF adapter required |
-| mediation and `ControlledDirectEffect` | refused | refused | outside the first catalog |
-| survival and competing-risk results | refused | refused | separate at-risk/event audit required |
-| arbitrary custom nonlinear functional | refused as causal | refused as causal | statistical label only after validation |
-
-Analytic Riesz is the existing evidenced mechanism-derived estimator expressed through the new
-contract. Its gate is identity with the normalized existing engine for targeted predictions,
-influence curve, standard error, and interval. Point estimate parity alone is insufficient.
-
-#### Diagnostics and persistence
-
-Default cheap validation covers stage scores, influence-curve mean, direct objective improvement,
-held-out moments, representer tails and leverage, regression loss, and fold/provenance integrity.
-Analytic fits may report mechanisms and truncation; direct fits report representer loss, balance,
-tails, leverage, regularization, and clipping; composed fits report components and products.
-Direct-only fits must not reconstruct a propensity model for diagnostics or sensitivity.
-
-Store ordered stage definitions and evidence IDs, every fitted array, reconstructible strategy
-configuration, fingerprints, settings, structured identification and parameter keys, cached reports,
-and replayability. Unknown types fail allowlist decoding. Custom callables are descriptive and
-non-reconstructible; cache-only operations remain possible only when stored predictions and
-provenance suffice. Losing `alpha_star`, stage order, or component products is a load error. Round
-trips compare every artifact, score, diagnostic, estimate, influence curve, metadata record, and
-cached assessment.
-
-#### Evidence and implementation sequence
-
-Every registered functional needs the full instrument set. That is exact finite-support laws,
-Gateaux derivatives, and product remainders with both nuisance errors nonzero. It is also score
-checks, union-model witnesses where derived, and nonzero targeting. The mutations are sign,
-`alpha_star`, stage and product order, mask, and counterfactual. Leakage spies, analytic
-regressions, and a pinned secondary fixture complete it.
-Direct fits additionally require loss improvement, held-out moments, same-fold observed and
-intervention predictions, provenance, and extreme-representer diagnostic response.
-
-Nested evidence uses nonconstant two- and three-stage laws and rejects reversed stages, reversed
-products, all-starred products, wrong signs, and masks. Missingness evidence makes observation
-depend on treatment/history and proves unobserved rows receive the correct plug-in update.
-Longitudinal evidence covers dynamic-history restriction, third-arm categorical mutations,
-treatment/censoring products, clusters, repeats, and persistence. Registered studies cover point
-means/ATE under both union-model halves, direct consistency and coverage, static/dynamic regimen
-means, and weak overlap with thresholds fixed before the final run.
-
-Implement in one review PR with gated commits: contracts and pre-fit refusals; analytic
-single-stage parity; direct single-stage learning; nested and missingness composition;
-longitudinal adapters; then persistence, assessment, documentation, and the secondary fixture. No
-commit merges independently. Handoff requires the enabled/refused catalog, source locators,
-implementation revision and discrepancies, evidence instruments, local commands/results, and
-path-based reasons for omitted validation studies.
-
 ### R2. Evidence-gated Riesz catalog expansion
 
-Expand target by target after the engine lands. Mediation, additional longitudinal targets,
-sampling designs, and other nested functionals each require a governing derivation, typed adapter,
-registry entry, evidence row, refusal boundary, documentation, and applicable statistical study.
-Do not expose a generic engine capability as a certified causal estimand.
+Expand target by target from the delivered engine of R1, described in the
+[Riesz TMLE reference](technical-reference/riesz-tmle.md). Mediation, additional longitudinal
+targets, sampling designs, and other nested functionals each require a governing derivation, typed
+adapter, registry entry, evidence row, refusal boundary, documentation, and applicable statistical
+study. Do not expose a generic engine capability as a certified causal estimand.
+
+Each refusal of a `riesz_tmle` fit that names R2 is one of these items, deferred from R1:
+
+- targets: the ATT and ATC; the natural course and the population attributable risk and fraction;
+  stochastic regimes; working-model (MSM) projections; point regimes; controlled direct effects;
+  survival and competing-risk targets, horizons and separable targets; dose-response curves;
+- policies outside the initial catalog: longitudinal policies, atom-valued policies, tuned caps
+  and vector doses, and learned and optimal rules;
+- fits: single-fold longitudinal fits and in-sample direct fits; direct cumulative
+  representers; a provided representer; sieves beyond 4,096 columns; the bootstrap; fold
+  evaluation and fold targeting; independent nuisance folds;
+- assessment: truncation curves and simulated confounding; the missingness tilt and the
+  marginal sensitivity bounds of an analytic fit; the balance over time of a direct regimen fit;
+- the default-deny adapter gap (R-G0), which every functional outside the catalog meets;
+- a restricted unpickler: a `RieszResult` loads through cloudpickle with a post-load validity
+  check, which runs after the stream has executed and so limits loading to trusted files.
 
 ## Future investigation contracts
 

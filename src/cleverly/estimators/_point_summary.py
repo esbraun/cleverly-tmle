@@ -25,6 +25,7 @@ from .._inference_status import (
     NO_JACKKNIFE_BANDS,
     NO_KNOWN_REGIME_BANDS,
     NO_LOGIT_RANGE_BANDS,
+    NO_REPLICATE_T_BANDS,
     NO_SIMULTANEOUS_BANDS,
     NO_T_REFERENCE_BANDS,
     T_REFERENCE_NOTE,
@@ -133,7 +134,10 @@ def base_summary_facts(result: TMLEResult) -> SummaryFacts:
     if config.ratio_route is not None:
         header.append((vocabulary.POLICY_RATIO, config.ratio_route.describe()))
     data = result.data
-    if specs is not None:
+    from ..riesz.assessment import propensity_refusal
+
+    # A direct Riesz fit learns its representer and fits no missingness or recording model.
+    if specs is not None and propensity_refusal(result) is None:
         if data.has_missing_outcome:
             header.append((vocabulary.MISSINGNESS_MODEL, learner_name(specs["missingness"])))
         if data.has_missing_treatment:
@@ -604,9 +608,12 @@ def _clipping(result: TMLEResult) -> _Clipping:
                 held = pairs.setdefault(clipping.bounds, [0, []])
                 held[0] = max(held[0], most)
                 held[1].append(group)
+    from ..riesz.assessment import propensity_refusal
+
     share = None
     config = result.config
-    if config.bounded_mechanisms:
+    # A direct Riesz fit learns its representer with no missingness model to bound.
+    if config.bounded_mechanisms and propensity_refusal(result) is None:
         share = _clipped_fraction(result, (float(config.missingness_bound), 1.0), True)
     return _Clipping(
         tuple((pair, count, tuple(groups)) for pair, (count, groups) in pairs.items()),
@@ -961,6 +968,8 @@ def _missing_data_assumptions(result: TMLEResult) -> list[str]:
 
 
 def _settings(result: TMLEResult, clipping: _Clipping) -> SummarySection:
+    from ..riesz.assessment import propensity_refusal
+
     config = result.config
     data = result.data
     lines: list[str] = []
@@ -1002,7 +1011,7 @@ def _settings(result: TMLEResult, clipping: _Clipping) -> SummarySection:
                 "The ATT and ATC weight every row's targeted contrast by the declared "
                 "probability of the conditioning arm (conditional_form='known_score')."
             )
-    if config.bounded_mechanisms:
+    if config.bounded_mechanisms and propensity_refusal(result) is None:
         lines.append(
             f"Estimated probabilities {_mechanism_words(config.bounded_mechanisms)} raised to "
             f"at least {config.missingness_bound:.4g}."
@@ -1139,6 +1148,10 @@ def _band_settings(result: TMLEResult) -> list[str]:
     t_reference = any(estimate.reference_df is not None for estimate in estimates.values())
     if not supplies_inference(result.inference_status):
         return [NO_SIMULTANEOUS_BANDS]
+    if t_reference and any(
+        getattr(estimate, "replicate", None) is not None for estimate in estimates.values()
+    ):
+        return [NO_REPLICATE_T_BANDS]
     if t_reference:
         return [NO_T_REFERENCE_BANDS]
     if any(getattr(estimate, "jackknife", None) is not None for estimate in estimates.values()):

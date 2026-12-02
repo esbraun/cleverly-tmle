@@ -829,6 +829,7 @@ _MARKS = {
     "inference/bootstrap.py",
     "targeting_curves.py",
     "inference/multiplier.py",
+    "learners/torch/transformer.py",
 }
 
 #: Sites whose argument is never ``None`` there, or whose state is replaced before use.
@@ -855,8 +856,15 @@ _SAFE = {
         "learners/torch/_core.py",
         "SeedSequence(seed).generate_state",
     ): "seed from resolve_seed, an int",
+    ("learners/torch/transformer.py", "default_rng(seed)"): "seed from _joint_seed, an int",
     ("learners/crossfit.py", "SeedSequence(self.random_state)"): "only when random_state is set",
     ("targeting_curves.py", "default_rng([0 if random_state"): "list seed",
+    ("riesz/direct.py", "default_rng([0 if seed is None"): (
+        "list seed: the draw's seed with the outer fold and member, so inner folds are fixed"
+    ),
+    ("riesz/longitudinal.py", "default_rng("): (
+        "list seed: the draw's seed with the outer fold and stage, so inner folds are fixed"
+    ),
     ("inference/bootstrap.py", "default_rng(draw.sequence)"): "spawned sequence",
     ("survival/engine.py", "default_rng(sequence)"): "a bootstrap draw's spawned sequence",
     ("validation/_seeds.py", "SeedSequence(root)"): "validated root",
@@ -1005,6 +1013,7 @@ _DIRECT_FITS = {
     "learners/library.py": (2, "inside a library learner's own fit: its inner model"),
     "learners/screeners.py": (1, "fit time and refit rows, the screen inside a nuisance fit"),
     "learners/super_learner.py": (1, "inside fit_learner's own learner"),
+    "longitudinal/blip.py": (3, "fit time, each node's inner fit and the refit truncation curve"),
     "longitudinal/drift.py": (8, "fit time"),
     "longitudinal/estimator.py": (10, "fit time and the refit truncation curve"),
     "longitudinal/gformula.py": (3, "fit time"),

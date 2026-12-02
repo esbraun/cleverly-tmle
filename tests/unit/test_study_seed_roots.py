@@ -425,6 +425,16 @@ SHARED_ROOTS: dict[int, SharedRoot] = {
         ),
         "auxiliary: truncation_share draws the covariates of a Monte Carlo truncation share",
     ),
+    20261202: SharedRoot(
+        _holders(
+            _study("learned-weighted-tmle", *RESAMPLING),
+            _study("replicate-weight-ltmle", *SEED),
+        ),
+        "auxiliary: learned-weighted-tmle's RESAMPLING_SEED seeds only its bootstrap streams "
+        "(stream_seed, a one-element spawn key from a label hash), not sample draws; "
+        "replicate-weight-ltmle draws its primary from the two-element spawn keys of "
+        "replicate_seed, so the two streams are disjoint",
+    ),
     20268821: SharedRoot(
         _holders(
             _study("canonical-stratified-drtmle", *SEED),

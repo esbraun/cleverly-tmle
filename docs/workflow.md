@@ -209,8 +209,8 @@ models ([fold and outcome-scale rules](technical-reference/cv-tmle.md#fold-and-o
 
 The methods summary also lists collaborative TMLE, which helps when one covariate almost decides
 who is treated. At its default settings it refuses clustered data like this page's, and its default
-search reports no interval. [Method
-presets](user-guide/methods-learners.md#method-presets) says when to switch.
+search reports no interval. [Collaborative
+TMLE](user-guide/methods-learners.md#collaborative-tmle) says when to switch.
 
 ## Check the fit and its sensitivity
 
@@ -311,7 +311,9 @@ result.save("analysis.joblib")
 The file holds the complete fitted result, including its settings and fitted models; load only
 files you trust, in a compatible Python environment. `cleverly.load()` warns with
 `VersionMismatchWarning` when another `cleverly` version saved the file, then loads it as saved.
-On the loaded result, `replayability.summary()` says what it can redo
+A `riesz_tmle` result is also checked as it loads: an error names the first stored array that
+no longer gives the stored products, scores or estimates. On the loaded result,
+`replayability.summary()` says what it can redo
 ([what a loaded result can redo](user-guide/results-assessment.md#what-a-loaded-result-can-redo)).
 
 ## Go deeper

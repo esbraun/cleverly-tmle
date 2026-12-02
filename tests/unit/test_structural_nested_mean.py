@@ -44,6 +44,7 @@ from cleverly.longitudinal import (
     StructuralNestedMeanResult,
     snmm,
 )
+from cleverly.longitudinal import _blip_features as features
 from cleverly.longitudinal import structural as module
 
 from .. import discrete_law_structural as laws
@@ -482,10 +483,12 @@ def test_m3_the_wrong_reference_moves_the_level_blips_and_the_reference_mean(
     law = laws.law_k()
     regimens = {"r12": [1.0, 2.0], "r00": [0.0, 0.0]}
     clean = _fit(law, None, regimens)
+    # The coding lives in the feature grammar both history-dependent estimators share; the
+    # structural module reads the same function for its regimen inputs.
     mutate(
         monkeypatch,
-        module,
-        module,
+        features,
+        features,
         "_encode",
         [
             (
@@ -494,6 +497,7 @@ def test_m3_the_wrong_reference_moves_the_level_blips_and_the_reference_mean(
             )
         ],
     )
+    monkeypatch.setattr(module, "_encode", features._encode)
     broken = _fit(law, None, regimens)
     assert abs(broken.psi("ey_regimen[r12]") - clean.psi("ey_regimen[r12]")) < EXACT
     assert abs(broken.psi("ey_regimen[r00]") - clean.psi("ey_regimen[r00]")) < EXACT

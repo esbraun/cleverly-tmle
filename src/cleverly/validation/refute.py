@@ -5211,6 +5211,10 @@ def _control_learner_clause(
     if isinstance(control, AdaptiveIPTW) or not hasattr(control, "outcome_learner"):
         return ""
     family = str(replacement.family)
+    joint = getattr(control, "joint_learner", None)
+    if joint is not None:
+        # A Deep LTMLE joint network fits every sequential mean of the control refit.
+        return _learner_clause(joint, family, swapped=False)
     if structural:
         learner = control.outcome_learner
         if family != "binomial" and getattr(control, "regression_learner", None) is not None:

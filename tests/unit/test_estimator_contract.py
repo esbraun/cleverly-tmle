@@ -64,6 +64,7 @@ from cleverly.estimators import TMLE
 from cleverly.longitudinal import LTMLE
 from cleverly.methods import CollaborativeTMLEMethod, DRTMLEMethod, TMLEMethod
 from tests.conftest import assert_estimate_coherent
+from tests.unit._torch_support import walkable
 
 # --------------------------------------------------------------------------- the roster
 
@@ -177,6 +178,8 @@ def test_the_beginner_facing_root_is_pinned() -> None:
         "Provenance",
         "RegimeContrast",
         "RegimeMean",
+        "RieszTMLEMethod",
+        "RieszTargeting",
         "RiskRatio",
         "Repeated",
         "ReplicateDesign",
@@ -468,7 +471,8 @@ def _package_classes() -> dict[str, type]:
     """Every class the package defines, from a walk rather than from a list."""
     modules = [cleverly]
     for found in pkgutil.walk_packages(cleverly.__path__, "cleverly."):
-        modules.append(importlib.import_module(found.name))
+        if walkable(found.name):
+            modules.append(importlib.import_module(found.name))
     classes: dict[str, type] = {}
     for module in modules:
         for obj in vars(module).values():
@@ -513,9 +517,12 @@ BACKEND_ROUTES: dict[str, str] = {
     "SupportReport": "field",
     "TMLEResult": "container",
     "TMLEResultSet": "container",
+    # The Riesz engine's result is a TMLEResult subclass and inherits its to_frame.
+    "RieszResult": "container",
     "ExposureRankingResult": "field",
     "LongitudinalResult": "container",
     "StructuralNestedMeanResult": "container",
+    "BlipProjectionResult": "container",
     "AdaptiveTMLEResult": "container",
     "CTMLESelection": "argument",
     "PlannedFits": "argument",

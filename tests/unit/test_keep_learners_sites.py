@@ -17,9 +17,10 @@ import cleverly
 
 ROOT = Path(cleverly.__file__).resolve().parent
 
-#: The fit methods of a learner. A learner protocol in ``learners/_fitting.py`` adds its own
-#: ``fit*`` methods (:func:`_protocol_methods`).
-FIT_METHODS = frozenset({"fit", "partial_fit", "fit_transform", "fit_predict"})
+#: The fit methods of a learner, and ``fit_panel``, the joint learner's
+#: (:class:`~cleverly.learners.torch.TDTransformer`). A learner protocol in
+#: ``learners/_fitting.py`` adds its own ``fit*`` methods (:func:`_protocol_methods`).
+FIT_METHODS = frozenset({"fit", "partial_fit", "fit_transform", "fit_predict", "fit_panel"})
 
 _ESTIMATOR = "an estimator's or a study's fit, not a learner fit"
 _INSIDE = "inside a learner's own fit, which its kept outer learner holds"
@@ -45,6 +46,9 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("cleverly.learners.screeners", "build"): _SCREEN,
     ("cleverly.learners.screeners", "_lasso_screen"): _SCREEN,
     ("cleverly.learners.super_learner", "_fit_one_vs_rest"): _INSIDE,
+    ("cleverly.longitudinal.blip", "_fit_node"): _ESTIMATOR,
+    ("cleverly.longitudinal.blip", "blip_projection"): _ESTIMATOR,
+    ("cleverly.longitudinal.blip", "refit"): _ESTIMATOR,
     ("cleverly.longitudinal.drift", "b"): _DRIFT,
     ("cleverly.longitudinal.drift", "d"): _DRIFT,
     ("cleverly.longitudinal.drift", "e_a"): _DRIFT,

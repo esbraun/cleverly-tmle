@@ -895,6 +895,54 @@ class TestRepeatStabilityReading:
 class TestPublishedVerdicts:
     """The deterministic half of the published verdicts, recomputed from the rows."""
 
+    def test_the_riesz_floor_and_separation_rows_read_their_own_endpoints(
+        self, study: StudyRecord
+    ) -> None:
+        """R1: each ``coverage_floor`` and ``paired_separation`` row's verdict is its own.
+
+        A floor row passes when its exact 99% coverage lower bound clears the declared floor.
+        A separation positive passes when its absolute-bias upper bound falls below the pair's
+        threshold ``tau``, and its control (the detection check) when its lower bound exceeds
+        half the exact limit.
+        """
+        families = {"coverage_floor", "paired_separation"}
+        if not families & set(study.property_cells):
+            pytest.skip("study declares no coverage-floor or paired-separation cell")
+        published = property_verdicts.read_property_table(study)
+        for row in published.loc[published["property"].isin(families)].itertuples():
+            if row.property == "coverage_floor":
+                expected = row.coverage_ci_lower >= study.margins.coverage_floor
+            elif row.role == "control":
+                expected = row.raw_bias_lower > row.limit / 2
+            else:
+                expected = row.raw_bias_upper < row.tau
+            assert bool(row.passed) is bool(expected), (
+                f"{row.property}/{row.cell} publishes passed={row.passed} against its own endpoints"
+            )
+
+    def test_the_riesz_representer_level_rows_read_their_own_endpoints(
+        self, study: StudyRecord
+    ) -> None:
+        """R1 ``riesz-direct``: each ``representer_level`` row's verdict is its own.
+
+        The statistic is the mean relative representer error plus ``2.576 sd / sqrt(R)``. A
+        positive passes when it falls below the declared threshold, and the additive-dictionary
+        control when it reaches the threshold.
+        """
+        published = property_verdicts.read_property_table(study)
+        level = published.loc[published["property"] == "representer_level"]
+        if level.empty:
+            pytest.skip("study publishes no representer-level row")
+        from tests.studies.riesz_direct import LEVEL_THRESHOLD
+
+        for row in level.itertuples():
+            below = row.upper < LEVEL_THRESHOLD
+            expected = below if row.role == "positive" else not below
+            assert bool(row.passed) is bool(expected), (
+                f"representer_level/{row.cell} publishes passed={row.passed} against its own "
+                "statistic"
+            )
+
     def test_the_bias_and_coverage_intervals_are_the_rows_own(
         self, study: StudyRecord, rows: pd.DataFrame
     ) -> None:
@@ -1592,7 +1640,26 @@ class TestPublishedVerdicts:
                 # declares the stratum curve without its fold share and the marginal curve
                 # without its share term. ``learned-rule-in-sample`` declares an interpolating
                 # learner fitted in sample, read with its own curve's SE.
-                if suffix in (
+                cv_lower = getattr(row, "cv_ci_lower", float("nan"))
+                if pd.notna(cv_lower):
+                    # R1 ``riesz_tmle`` studies read calibration on the control-variate leg:
+                    # its SE-ratio interval in band with the coverage interval for a positive,
+                    # wholly below the band for the plug-in-only control.
+                    low, high = study.margins.calibration_se_ratio
+                    if suffix == "plugin_only_control":
+                        expected = row.cv_ci_upper < low
+                    else:
+                        assert row.role == "positive", (
+                            f"{row.cell} is neither a declared control nor a positive arm"
+                        )
+                        expected = (
+                            low <= cv_lower <= row.cv_ci_upper <= high
+                            and study.margins.calibration_coverage[0]
+                            <= row.coverage_ci_lower
+                            <= row.coverage_ci_upper
+                            <= study.margins.calibration_coverage[1]
+                        )
+                elif suffix in (
                     "shrunken_se_control",
                     "term_dropped_control",
                     "population_truth_control",
@@ -1757,7 +1824,12 @@ class TestPublishedVerdicts:
                 assert bool(row.passed) is bool(expected), (
                     f"{row.cell} publishes passed={row.passed} against its legs and tails"
                 )
-        ssw = published.iloc[0:0] if study.slug == "asymmetric-wald" else published
+        # The R1 ``riesz_tmle`` studies' ``reported`` rows carry no legs and state no verdict.
+        ssw = (
+            published.iloc[0:0]
+            if study.slug == "asymmetric-wald" or study.slug.startswith("riesz-")
+            else published
+        )
         two_legs = ssw.loc[ssw["property"].isin(SMALL_SAMPLE_TWO_LEG_PROPERTIES)]
         for row in two_legs.itertuples():
             expected = row.lower_leg_ci_lower >= 0.92 and row.shown_ci_upper <= 0.98
@@ -2346,6 +2418,11 @@ def _alternatives_hold(frame: pd.DataFrame) -> bool:
 #: positive row's equivalence interval inside the margin, a control's outside it.
 BIAS_GATED_PROPERTIES = frozenset(
     {
+        # R1 ``riesz_tmle`` union-model bias: a positive inside the margin, a both-wrong control
+        # wholly outside it. ``riesz-direct``'s ``ladder_bias`` holds positives only.
+        "union_bias",
+        "regimen_bias",
+        "ladder_bias",
         "categorical_probability_necessity",
         "mechanism_requirement",
         "cap_necessity",
@@ -2450,6 +2527,12 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         # Checked row by row below.
         "policy_variance",
         "policy_calibration",
+        # R1 ``riesz_tmle`` studies: a ``coverage_floor`` row answers to its exact coverage lower
+        # bound, and a ``paired_separation`` positive to its absolute-bias upper bound below
+        # the pair's threshold, its control to the detection check. Checked row by row in
+        # ``test_the_riesz_floor_and_separation_rows_read_their_own_endpoints``.
+        "coverage_floor",
+        "paired_separation",
         # ``boundary-node-ltmle``: a supplemented row answers to its bias, its firing floor
         # where gated and the zero-cell floor where declared; the paired control to its two
         # clauses on the control's firing draws; the other arms carry the diagnostic role.
@@ -2648,6 +2731,11 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
 #: not test that premise.  ``survival-node-bounds``: the binding witness shows that the bounds
 #: bind on the draws of the calibration cells, so the calibration cells measure a bounded fit.
 SAME_DRAW_FAMILIES = {
+    # ``blip-projection`` (X99, plan 5.3): each D-* scene's fit is read once per coefficient,
+    # as a robustness row where the both-wrong limit misses the truth by at least 0.3 SD and as
+    # a bias row where it does not. The two families read different coefficients of one fit,
+    # and no claim reads two verdicts jointly.
+    "blip-projection": (frozenset({"bias", "double_robustness"}),),
     # ``hazard-multinode`` (design review a, F9): the power cell reads the rejection of zero on
     # the ``base`` calibration fits, and the necessity pair compares the targeted contrast with
     # the plug-in of the initial hazards of the ``base`` ``mechanism_correct`` robustness fits,
@@ -2796,6 +2884,9 @@ SAME_DRAW_FAMILIES = {
 #: refused, so no cell establishes that any of them is valid.
 DIAGNOSTIC_PROPERTIES = frozenset(
     {
+        # ``blip-projection`` (X99): StructuralNestedMean beside the projection, on law S and
+        # on law P0, reported with no verdict.
+        "structural_comparison",
         # X11 (n2) (``learned-rule-ovb-limits``): the one-sided coverage of the exact endpoint,
         # the fold-norm gap on two laws outside the gated cells, and the upper-scale control at
         # the reporting cell S9, each reported with no verdict.
@@ -2971,12 +3062,16 @@ class TestNegativeControls:
                 (scenario, name)
                 for scenario, names in study.scenarios.items()
                 for name in names
-                if (scenario, name) in valid and (scenario, name) in paired
+                if (scenario, name) in valid
+                and (scenario, name) in paired
+                and scenario not in study.reported_scenarios
             ),
             (None, None),
         )
         if estimand is None:
-            pytest.skip("study publishes no subject-valid primary cell for this mutation")
+            # A reported scenario publishes its numbers with no verdict
+            # (``StudyRecord.reported_scenarios``), so no corruption of it has a verdict to move.
+            pytest.skip("study publishes no subject-valid gated primary cell for this mutation")
         return rows.loc[(rows["scenario"] == scenario) & (rows["estimand"] == estimand)].copy()
 
     @staticmethod
@@ -3074,6 +3169,10 @@ class TestNegativeControls:
         positive_cells = set(
             calibration.loc[positive & ~conservative_red].index.get_level_values(1)
         )
+        if not positive_cells and not (calibration["role"] == "positive").any():
+            # ``blip-projection-ladder``: a reporting record whose calibration cells are all
+            # diagnostic. They publish no verdict, so a cut SE has none to move.
+            pytest.skip(f"{study.slug} gates no calibration cell")
         mutated = rows.copy()
         mask = (mutated["property"] == family) & mutated["cell"].isin(positive_cells)
         assert mask.any(), "the study declares no calibration cell to corrupt"
@@ -5308,6 +5407,7 @@ class TestPropertyFailures:
         summary = _complete_case_summary(study.slug)
         ctx = _context(study, rows, summary)
         varies = study.truth_varies_by_replicate
+        shown_families = getattr(study.properties(), "SE_RATIO_SHOWN_FAMILIES", frozenset())
         wrong = []
         for _, row in summary.iterrows():
             if not math.isfinite(float(row.get("se_ratio", math.nan))):
@@ -5315,6 +5415,10 @@ class TestPropertyFailures:
             group = ctx.cell(str(row["property"]), str(row["cell"]))
             if group.empty or len(group) != int(row["replicates"]):
                 continue
+            if str(row["property"]) in shown_families:
+                # The family's verdict reads the shown draws only: a withheld draw keeps its
+                # row, not its estimate's spread.
+                group = group.loc[property_failures.shown_mask(group)]
             ((_, frame), *_) = property_failures.se_ratio_sets(group, 0, truth_varies=varies)
             value = property_failures._se_ratio(frame, varies)
             if not math.isclose(value, float(row["se_ratio"]), rel_tol=1e-9):
@@ -5562,7 +5666,7 @@ class TestPropertyDifferential:
         workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
         job = workflow.split("\n  tests:", 1)[1].split("\n  # ", 1)[0]
         assert "CLEVERLY_TEST_TIER: ${{ matrix.tier }}" in job
-        assert 'python-version: "3.13", resolution: locked, tier: once' in job
+        assert '"python-version": "3.13", "resolution": "locked", "tier": "once"' in job
 
     def test_each_binding_witness_names_what_exists(self) -> None:
         job = self._job()

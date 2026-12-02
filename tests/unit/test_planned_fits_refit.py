@@ -179,12 +179,16 @@ def test_refit_plan_counts_the_fits_of_one_refit(kind: str) -> None:
     if plan.exact:
         assert realized == plan.total_candidate_fits, (dict(counts), plan.total_candidate_fits)
     else:
-        # A fitted policy's row counts calls of the user's ``fit``, which no base estimator
-        # makes (X75 part (e)), so the estimator rows alone hold one candidate per fit.
-        calls = sum(row.fits for row in plan.rows if row.role == "fitted policy")
-        assert plan.total_fits - calls == plan.total_candidate_fits
-        low, high = plan.min_fits - calls, plan.total_fits - calls
-        assert low <= realized <= high, (low, realized)
+        # Two kinds of row count fits no learner hook sees: a direct Riesz fit's representer
+        # row counts minimum-distance Lasso solves, and a fitted policy's row counts calls of
+        # the user's ``fit`` (X75 part (e)). The other rows hold one candidate per fit.
+        uncounted = [row for row in plan.rows if row.fits and not row.candidate_fits]
+        assert all(row.role in {"representer", "fitted policy"} for row in uncounted), uncounted
+        rows = [row for row in plan.rows if row not in uncounted]
+        most = sum(row.fits for row in rows)
+        fewest = sum(row.fits if row.min_fits is None else row.min_fits for row in rows)
+        assert most == sum(row.candidate_fits for row in rows)
+        assert fewest <= realized <= most, (fewest, realized)
 
 
 def test_an_unseeded_fit_refits_its_recorded_draws() -> None:
@@ -540,3 +544,73 @@ def test_the_trial_preview_and_fit_share_their_split() -> None:
         refit(result)
         refit_plan(result)
     assert counts["_outer_folds"] == 2
+
+
+# ------------------------------------------------------------------ the blip projection's rows
+
+
+def _blip_censored(**settings: Any) -> tuple[Any, Any]:
+    """The censored blip kind's estimator and prepared data, with ``settings`` replaced."""
+    from cleverly.longitudinal import BlipProjection
+
+    result = KINDS["blip_projection_censored"].build()
+    estimator = result.estimator
+    assert isinstance(estimator, BlipProjection)
+    for name, value in settings.items():
+        setattr(estimator, name, value)
+    return estimator, result.data
+
+
+def test_the_blip_retention_rows_are_exact_and_stage_b_bounds_its_fits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each block of the blip preview against the fits of that block alone.
+
+    The whole-refit comparison above cannot see a dropped retention row, since stage B's
+    upper bound absorbs it; here the retention rows must equal the retention fits exactly and
+    the stage-B row must bound the stage-B fits from both sides.
+    """
+    import cleverly.longitudinal.blip as blip
+
+    estimator, data = _blip_censored()
+    plan = estimator._planned_refit(data)
+    retention_rows = sum(row.fits for row in plan.rows if "retention" in row.scope)
+    (stage_b,) = (row for row in plan.rows if "pre-node regression" in row.scope)
+    counts: Counter[str] = Counter()
+    realized: Counter[str] = Counter()
+
+    def counting(block: str, original: Callable[..., Any]) -> Callable[..., Any]:
+        def call(*args: Any, **kwargs: Any) -> Any:
+            before = sum(counts.values())
+            try:
+                return original(*args, **kwargs)
+            finally:
+                realized[block] += sum(counts.values()) - before
+
+        return call
+
+    monkeypatch.setattr(
+        blip, "fit_prefix_retention", counting("retention", blip.fit_prefix_retention)
+    )
+    monkeypatch.setattr(blip, "target_prefix", counting("stage B", blip.target_prefix))
+    with warnings.catch_warnings(), _class_wide(counts):
+        warnings.simplefilter("ignore")
+        estimator.refit(data)
+    assert retention_rows > 0 and realized["retention"] == retention_rows
+    assert stage_b.bound == "upper"
+    assert stage_b.min_fits is not None
+    assert stage_b.min_fits <= realized["stage B"] <= stage_b.fits
+    assert realized["stage B"] > 0
+
+
+def test_a_super_learner_in_stage_b_is_counted_per_fit() -> None:
+    """A Super Learner pseudo learner counts ``C * (V + 1)`` candidates for each fit."""
+    from cleverly.learners import GLM, SuperLearner
+
+    library = [LinearRegression(), GLM(family="gaussian")]
+    estimator, data = _blip_censored(pseudo_learner=SuperLearner(library=library, n_folds=3))
+    for nominal in (False, True):
+        plan = estimator._planned_refit(data, nominal=nominal)
+        (stage_b,) = (row for row in plan.rows if "pre-node regression" in row.scope)
+        assert stage_b.fits > 0
+        assert stage_b.candidate_fits == stage_b.fits * (3 + 1) * len(library)

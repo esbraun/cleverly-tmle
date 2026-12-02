@@ -201,6 +201,10 @@ class FitCounts:
     learned_nodes : int
         The nodes of a learned regimen (:class:`~cleverly.interventions.LearnedRegimen`), whose
         ``plans`` count is its ``2^K`` branch plans; 0 for any other fit.
+    refits : int
+        Replicate-weight refits (``replicate_variance="refit"``), one per replicate column.
+        Each is a whole draw refitted with no learner kept, as a bootstrap replicate is, so
+        :func:`predict` gives them the bootstrap's parallel term; 0 for any other fit (X2).
     """
 
     estimator: str
@@ -228,6 +232,7 @@ class FitCounts:
     mixed: bool = False
     adaptive_density: bool = False
     learned_nodes: int = 0
+    refits: int = 0
 
     @property
     def steps(self) -> int:
@@ -1302,20 +1307,21 @@ def predict(counts: FitCounts) -> Prediction:
     if jobs > 1 and counts.folds > 1:
         w, m = share(counts.family, counts.folds)
         workers = (m - 1.0) * draw + min(jobs, counts.folds) * w * draw + started
+    # Bootstrap replicates and replicate-weight refits are both whole draws refitted in
+    # parallel, and a replicate design refuses the bootstrap, so at most one is nonzero.
+    replicates = max(counts.bootstrap, counts.refits)
     bootstrap = 0.0
-    if counts.bootstrap:
+    if replicates:
         bootstrap = (
-            draw
-            if jobs == 1
-            else min(jobs, counts.bootstrap) * (draw + counts.panel_bytes) + started
+            draw if jobs == 1 else min(jobs, replicates) * (draw + counts.panel_bytes) + started
         )
     band = band_bytes(counts)
     # The learner's memory: once in the parent, and once in each worker that fits.
     fitting = 0
     if jobs > 1 and counts.folds > 1:
         fitting = min(jobs, counts.folds)
-    if jobs > 1 and counts.bootstrap:
-        fitting = max(fitting, min(jobs, counts.bootstrap))
+    if jobs > 1 and replicates:
+        fitting = max(fitting, min(jobs, replicates))
     learner = (1 + fitting) * learner_bytes(counts)
     predicted = math.ceil(
         MARGIN * (counts.repeats * draw + max(workers, bootstrap) + band + learner)
@@ -1463,6 +1469,8 @@ def _described(counts: FitCounts) -> str:
         parts.append(_counted(counts.repeats, "repeat"))
     if counts.bootstrap:
         parts.append(_counted(counts.bootstrap, "bootstrap replicate"))
+    if counts.refits:
+        parts.append(_counted(counts.refits, "replicate-weight refit"))
     if counts.jobs > 1:
         parts.append(f"n_jobs {counts.jobs}")
     return ", ".join(parts)
@@ -1806,6 +1814,12 @@ def fit_counts(
             and default_library_learner(getattr(estimator, "treatment_learner", None))
         ),
         learned_nodes=int(learned_nodes),
+        refits=(
+            int(data.replicates.n_replicates)
+            if getattr(estimator, "replicate_variance", None) == "refit"
+            and getattr(data, "replicates", None) is not None
+            else 0
+        ),
     )
 
 

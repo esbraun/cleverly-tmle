@@ -347,12 +347,14 @@ def _check_keep(namespace: dict[str, Any]) -> None:
     # "This page ran all three deferred checks by hand".
     assert deferred == ["benchmark", "simulated_confounding", "marginal_bounds"]
     assert (checks.loc[checks["status"] == "deferred", "next_steps"] != "").all()
+    # "The identify summary's Methods table lists five methods for this question."
     methods = namespace["effect"].available_methods().to_frame()
     assert methods.loc[methods["available"], "method"].tolist() == [
         "tmle",
         "adaptive_iptw",
         "collaborative_tmle",
         "drtmle",
+        "riesz_tmle",
     ]
 
 

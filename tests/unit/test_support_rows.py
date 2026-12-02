@@ -863,6 +863,11 @@ class TestTheoryAndOptions:
         for row in LONGITUDINAL_ROWS:
             if row.key.engine == ("snmm",):
                 continue  # A structural key holds no fitting option (structural_key).
+            if row.key.engine == ("blip_tmle",):
+                # A blip key holds ``markov_order`` alone of these options (blip_key):
+                # BlipProjection exposes no trim, stopping, step bound or iterate.
+                assert dict(row.key.options)["markov_order"] is False, row.id
+                continue
             options = dict(row.key.options)
             expected = X76_LONGITUDINAL_DEFAULTS | row_options(X76_LONGITUDINAL_ROW_OPTIONS, row.id)
             assert {name: options.get(name) for name in expected} == expected, row.id
