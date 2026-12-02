@@ -216,6 +216,11 @@ def separation_verdicts(summary: pd.DataFrame, rows: pd.DataFrame) -> None:
                 name = study.cell(arm, e, n)
                 group = rows.loc[family & (rows["cell"] == name)]
                 errors = group["estimate"].to_numpy(float) - group["truth"].to_numpy(float)
+                if len(errors) < 2:
+                    # A perturbed draw can empty a cell; its bounds are then undefined and
+                    # both separation checks fail.
+                    bounds[arm] = (np.nan, np.nan)
+                    continue
                 lower, upper = sizing.raw_bias_bounds(
                     np.array([errors.mean()]), np.array([errors.std(ddof=1)]), len(errors)
                 )
