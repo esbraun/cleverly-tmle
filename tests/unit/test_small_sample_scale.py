@@ -925,9 +925,11 @@ STAMPED = {
 #: ``finish``); a sensitivity tilt is a sensitivity quantity; ``ratio_estimates`` has no caller;
 #: a continuous-time risk reads no outcome column, and its ``bounds`` alone put its interval on
 #: the logit scale, for the baseline engine and for the continuous-time longitudinal TMLE alike.
-#: A mediation block keeps the normal reference its ``mediation-static`` calibration validated.
+#: A mediation block keeps the normal reference its ``mediation-static`` and
+#: ``mediation-incremental`` calibrations validated.
 LEFT_NONE = {
-    ("src/cleverly/estimators/mediation.py", "_result"),
+    ("src/cleverly/estimators/mediation.py", "_static_estimates"),
+    ("src/cleverly/estimators/mediation.py", "_incremental_estimates"),
     ("src/cleverly/estimators/dose_response.py", "_target"),
     ("src/cleverly/targets/base.py", "finish"),
     ("src/cleverly/targets/base.py", "finish_unscaled"),
