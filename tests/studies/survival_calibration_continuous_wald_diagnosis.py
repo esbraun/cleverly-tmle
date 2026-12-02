@@ -6,7 +6,7 @@ covariance, pseudo-inverse, merged groups, :func:`~cleverly.survival._pit.pit_re
 construction) on oracle draws of ``C``, ``Cc``, ``Ch`` and ``C10`` at ``m = 10`` (and ``m = 20``
 on ``C``) under four calibrations:
 
-1. ``chi2``: ``chi^2_r``, as shipped;
+1. ``chi2``: ``chi^2_r``, as shipped at the time (the library now uses (2));
 2. ``f``: ``W (n - r) / (r (n - 1))`` against ``F(r, n - r)`` (Hotelling);
 3. ``boot``: a studentized nonparametric bootstrap, :data:`RESAMPLES` row resamples, ``W* = n
    (b* - b)' S*^+ (b* - b)`` with ``S*`` the resample's covariance centred at its own mean ``b*``,
@@ -136,7 +136,7 @@ def draw_records(law: str, index: int) -> list[dict[str, Any]]:
                 "groups": merged.shape[1],
                 "W": statistic,
                 "r": r,
-                "p_chi2": np.nan if p is None else p,
+                "p_chi2": np.nan if p is None else float(stats.chi2.sf(statistic, r)),
                 "p_f": np.nan
                 if r == 0
                 else float(stats.f.sf(statistic * (n - r) / (r * (n - 1)), r, n - r)),

@@ -245,7 +245,8 @@ class CensoredPIT:
     fitted curve at its own time (:mod:`cleverly.survival._pit`); under a calibrated curve
     each bin's expected mass is its width. The low bins are merged until each group holds
     :data:`~cleverly.survival._pit.MERGE_EVENTS` observed occurrences, and a Wald statistic
-    centred at the null compares the group masses with their widths.
+    centred at the null compares the group masses with their widths, read against Hotelling's
+    :math:`F` reference.
 
     Parameters
     ----------

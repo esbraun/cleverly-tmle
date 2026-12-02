@@ -258,7 +258,7 @@ def test_the_wald_statistic_matches_a_hand_computation() -> None:
     hand = n * (s22 * d[0] ** 2 - 2 * s12 * d[0] * d[1] + s11 * d[1] ** 2) / det
     assert df == 2
     assert statistic == pytest.approx(hand, rel=1e-12)
-    assert p == pytest.approx(stats.chi2.sf(hand, 2), rel=1e-12)
+    assert p == pytest.approx(stats.f.sf(hand * (n - 2) / (2 * (n - 1)), 2, n - 2), rel=1e-12)
 
 
 def test_two_identical_low_columns_lose_one_degree_of_freedom() -> None:
