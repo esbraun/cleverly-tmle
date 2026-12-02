@@ -1858,6 +1858,18 @@ def _dose_checks_apply(result: Any) -> tuple[str, ...]:
     return tuple(found)
 
 
+#: What a ladder rung's interval says when it lies wholly above or wholly below 1.
+_RHO_ABOVE: Final = (
+    "Above 1, the refits scatter more than the reported SE predicts: the direction of a "
+    "standard error that is too short."
+)
+_RHO_BELOW: Final = (
+    "Below 1, the refits scatter less than the reported SE predicts: the SE may be longer than "
+    "needed, or the estimate's variance may not shrink as 1/m. This is not the direction of a "
+    "short standard error."
+)
+
+
 def _opt_in_reading(test: Any) -> str:
     """The refutation test's numbers and its verdict, as the check's reading."""
     if test.passed is None:
@@ -1888,12 +1900,16 @@ def _opt_in_reading(test: Any) -> str:
                     else " (small step)"
                 )
             pvalue = extras.get(key + ", p-value")
+            lower, upper = extras[key + ", 95% lower"], extras[key + ", 95% upper"]
             parts.append(
-                f"{label}: {extras[key]:.3f} (95% interval {extras[key + ', 95% lower']:.3f} to "
-                f"{extras[key + ', 95% upper']:.3f}"
+                f"{label}: {extras[key]:.3f} (95% interval {lower:.3f} to {upper:.3f}"
                 + (f", p = {pvalue:.3g}" if pvalue is not None else "")
                 + ")."
             )
+            if lower > 1:
+                parts.append(_RHO_ABOVE)
+            elif upper < 1:
+                parts.append(_RHO_BELOW)
         if len(rungs) == 1:
             parts.append(
                 "These data hold too few units for a small step, so the ladder gives no "

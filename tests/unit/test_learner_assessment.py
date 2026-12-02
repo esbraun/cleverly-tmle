@@ -855,3 +855,32 @@ def test_a_fit_that_reports_no_estimate_is_refused_with_a_reason() -> None:
     assert not result.estimates
     with pytest.raises(ValueError, match="the fit reports no estimate"):
         result.diagnostics.learners(checks=("calibration",))
+
+
+def test_a_rung_s_interval_off_1_names_its_direction() -> None:
+    # Review B3 (S3): a rung below 1 is not the short-SE direction, and the reading says so.
+    from types import SimpleNamespace
+
+    from cleverly.validation import _learner_assessment as la
+
+    def reading(lower: float, upper: float) -> str:
+        key = "rho at fraction 0.7 (700 units)"
+        extras = {key: (lower + upper) / 2, key + ", 95% lower": lower, key + ", 95% upper": upper}
+        test = SimpleNamespace(
+            passed=None,
+            withheld="a subsample ladder is a reading and gives no verdict",
+            rung="L1",
+            detail="detail",
+            name="subset",
+            extras=extras,
+            scope_sentence="It cannot indicate bias.",
+        )
+        return la._opt_in_reading(test)
+
+    assert la._RHO_BELOW in reading(0.80, 0.95)
+    assert la._RHO_ABOVE not in reading(0.80, 0.95)
+    assert la._RHO_ABOVE in reading(1.05, 1.30)
+    assert la._RHO_BELOW not in reading(1.05, 1.30)
+    straddles = reading(0.90, 1.10)
+    assert la._RHO_ABOVE not in straddles and la._RHO_BELOW not in straddles
+    assert "not the direction of a short standard error" in la._RHO_BELOW
