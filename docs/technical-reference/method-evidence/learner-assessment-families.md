@@ -197,8 +197,9 @@ P-hdrop's $h$ on 0.6950 of data sets, so its detection on law S depends on $n$.
 
 The calibration slope does not see these reductions. It flagged P-hdrop's $h$ on 0 of 200 data
 sets, P-gdrop-CS's propensity on 0 and P-gdrop-L1's on 0.0100. A mechanism fitted on a subset of
-its inputs is calibrated on those inputs, which is what the slope reads. The controls behave as
-declared. The own-input basis flagged P-hdrop on 0.0050, P-gdrop-CS on 0 and P-gdrop-L1 on
+its inputs is calibrated on those inputs, which is what the slope reads.
+
+The controls behave as declared. The own-input basis flagged P-hdrop on 0.0050, P-gdrop-CS on 0 and P-gdrop-L1 on
 0.0050. The intercept-only basis flagged each on 0. K5', the own-input window on the reduced
 propensity's own design, flagged P-gdrop-L1 on 0.
 
