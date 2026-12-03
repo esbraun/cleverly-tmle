@@ -1,0 +1,15 @@
+=== learner-assessment-families shard 4/4
+command: /root/laf/.venv/bin/python /root/laf/tests/canonical/learner_assessment_families/regenerate.py --shard 4/4 --output /tmp/laf-shard-4 --jobs 4
+commit: f203d7a3c833a616cfea093f64c7b1408ff9e52c; upstream f203d7a3c833a616cfea093f64c7b1408ff9e52c
+clean tree: True
+cleverly 0.2.10 from /root/laf/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.5; scipy 1.18.1; pandas 3.1.2; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 117, sha256 2814b43aaf9cf339ecd6561d45dd447151bbd11d9ef20284e805573604e2ad5a
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-12-03T19:59:46+00:00
+finished: 2026-12-03T21:57:09+00:00
+wall seconds: 7042.8
+exit code: 0
+sha256 shard.json: a745ec201c4ee870cb5825f5b983c5b072ba05f987a1c0c90bbde9c291cd36cd
+
