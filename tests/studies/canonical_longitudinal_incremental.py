@@ -44,6 +44,20 @@ need about 90,000.  The fallback-read bound holds far below this size.
 
 **Properties.** :mod:`tests.studies.longitudinal_incremental_properties` declares every family.
 
+**The comparator run** (X135; TRACKER Study queue item 69).  The pre-declaration gates above ran
+R on three replicates of each scenario.  The paired run is a reference-only run of the shared
+driver on the committed subject rows: :func:`reference_sample` re-draws each replicate from its
+seed and refits the subject only to read its fold assignment (``npcausal`` reads the same
+folds), and R runs ``run_study.R`` unchanged.  Every replicate of both scenarios is paired
+(:data:`COMPARATOR_DECLARATION`) under the exact parity gate G1 (estimate and standard error
+within ``1e-6``, :data:`PARITY`); the pre-declaration gates read ``1e-12`` or less.  Two declared
+mutations (:data:`MUTATION_ENV`, smoke only) show the gate can see a wrong input:
+``moved_folds`` hands R the fold assignment moved down one row, so the two sides cross-fit on
+different partitions (a different partition moved the tilted estimates by ``4e-5`` to ``1e-4``
+in a probe on replicate 0; reading: some ``estimate`` row of each scenario moves by at least
+``1e-5``); ``swapped_history`` exchanges ``L2`` and ``L3`` (reading: every tilted
+``estimate`` row moves by at least ``1e-5``; the probe moved them by 0.08 to 0.09).
+
 **Red-cell route** (declared before any run).  A red primary truth row or a red paired row
 blocks the merge and gets a diagnosis.  A red property cell that reads as a finite-sample limit
 is re-registered ``reporting`` with an owner row before any re-run.  A replication that raises
@@ -54,6 +68,7 @@ moves after a verdict is seen.  Controls carry the verdict their family states.
 
 from __future__ import annotations
 
+import os
 from collections.abc import Mapping
 from typing import Any
 
@@ -65,6 +80,7 @@ from tests.parallel import STUDY_JOBS
 from tests.studies import longitudinal_incremental_common as common
 from tests.studies.canonical_incremental_interventions import NPCAUSAL_COMMIT, R_BASE_IMAGE
 from tests.studies.evidence import replication
+from tests.studies.evidence.parity import ParityCell, ParityDeclaration, ReferenceSample
 from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
 from tests.studies.evidence.schema import REPLICATE_COLUMNS
 from tests.studies.evidence.seeds import draw_replicate, replicate_seed
@@ -133,8 +149,9 @@ STUDY = StudyRecord(
     implementation="cleverly-ipsi",
     pending_reference="npcausal",
     pending_reason=(
-        "the npcausal R phase runs on the local study queue (TRACKER item 9a) and registers "
-        "in a later change; the owner's rule merges the method on its Python evidence"
+        "the npcausal R phase runs reference-only on the local study queue (TRACKER Study "
+        "queue item 69) and registers in a later change; the owner's rule merged the method on "
+        "its Python evidence"
     ),
     failure_bound={"cleverly-ipsi": FAILURE_BOUND, "npcausal": FAILURE_BOUND},
     comparison="matching implementation",
@@ -184,6 +201,22 @@ REFERENCE_METADATA = {
     ),
     "reference_adapter": "tests/canonical/npcausal_ipsi_adapter.R",
 }
+
+#: The record fields the comparator run declares (``regenerate.py --reference-only``); the
+#: registration commit moves them into :data:`STUDY`.
+COMPARATOR_DECLARATION: dict[str, Any] = {
+    "reference_replicates": dict.fromkeys(FOLDS, PRIMARY_REPLICATES),
+    "reference_scenarios": dict.fromkeys(FOLDS, ESTIMANDS),
+}
+#: The mutation environment variable and the declared mutations (``design__mutation`` codes).
+MUTATION_ENV = "CLEVERLY_X19_MUTATION"
+MUTATIONS = {"none": 0, "moved_folds": 1, "swapped_history": 2}
+#: The comparator's declared environment: no mutation (the smoke's controls set one).
+REFERENCE_ENVIRONMENT = {MUTATION_ENV: "none"}
+#: G1 on every paired estimand of both scenarios.
+PARITY = ParityDeclaration(
+    cells=tuple(ParityCell("G1", scenario, name) for scenario in FOLDS for name in ESTIMANDS)
+)
 
 CONFIGURATION = {
     "construction": "IPSI one-step, training-fold recursion, pooled mean (Kennedy 2019)",
@@ -258,6 +291,41 @@ def paired_sample(frame: pd.DataFrame, result: Any, scenario: str, replicate: in
     sample.insert(0, "replicate", np.full(len(sample), replicate, dtype=np.int32))
     sample.insert(0, "scenario", pd.Categorical([scenario] * len(sample), categories=list(FOLDS)))
     return sample
+
+
+def mutation() -> str:
+    """The declared mutation this process writes, from :data:`MUTATION_ENV`."""
+    name = os.environ.get(MUTATION_ENV, "none") or "none"
+    if name not in MUTATIONS:
+        raise ValueError(f"{MUTATION_ENV}={name!r} is not a declared mutation: {sorted(MUTATIONS)}")
+    return name
+
+
+def reference_columns(frame: pd.DataFrame, folds: np.ndarray, name: str) -> pd.DataFrame:
+    """The comparator's input of one replicate: the fold, the wide nodes and the mutation."""
+    sample = frame.loc[:, list(SAMPLE_COLUMNS)].copy()
+    folds = np.asarray(folds, dtype=np.int8)
+    if name == "moved_folds":
+        folds = np.roll(folds, 1)
+    elif name == "swapped_history":
+        sample[["L2", "L3"]] = sample[["L3", "L2"]].to_numpy()
+    sample.insert(0, "fold", folds)
+    sample["design__mutation"] = np.full(len(sample), MUTATIONS[name], dtype=np.int8)
+    return sample
+
+
+def reference_sample(scenario: str, n: int, replicate: int) -> ReferenceSample:
+    """The R ``npcausal`` input of one paired replicate, from this record's seed stream.
+
+    The subject is refitted only for its fold assignment, which ``npcausal`` reads; the refit is
+    the committed fit (``tests/unit/test_longitudinal_incremental_design.py``).
+    """
+    frame, truth = draw_scenario(scenario, n, replicate)
+    result = fit(frame, scenario)
+    sample = reference_columns(frame, np.asarray(result.folds.assignment), mutation())
+    return ReferenceSample(
+        sample.reset_index(drop=True), {name: float(truth[name]) for name in ESTIMANDS}
+    )
 
 
 def _draw(key: tuple[str, int, int]) -> tuple[pd.DataFrame, dict[str, float]]:

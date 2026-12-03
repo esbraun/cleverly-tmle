@@ -195,6 +195,7 @@ ONCE: frozenset[str] = frozenset(
         "long_horizon_studies",
         "long_horizon_support",
         "longitudinal_incremental_design",
+        "longitudinal_incremental_reference",
         "longitudinal_mtp_design",
         "longitudinal_mtp_reading",
         "longitudinal_repeated_crossfit_design",

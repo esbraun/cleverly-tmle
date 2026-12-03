@@ -1305,3 +1305,13 @@ joint ratios, reference-only (TRACKER Study queue item 68). The study module gai
 `comparator` block took the new reason, metadata and digests of the declared sources. No reference
 process ran, so the block describes no committed result; the subject rows, the property files and
 every recorded artifact hash are unchanged.
+
+## The reference-only `npcausal` run of `longitudinal-incremental` (X135)
+
+The record keeps `npcausal` 0.1.0 pending. Its paired run moves from a full regeneration (TRACKER
+item 9a) to a reference-only run on the committed subject rows (TRACKER Study queue item 69): the
+study module gained `COMPARATOR_DECLARATION`, `REFERENCE_ENVIRONMENT`, `PARITY`, two declared
+mutation controls and the `reference_sample` hook, and its pending reason names the new queue item.
+The manifest's pending `comparator` block took the new reason. The runner, the adapter and the
+image are unchanged, so the declared source digests are too. No reference process ran; the subject
+rows, the property files and every recorded artifact hash are unchanged.
