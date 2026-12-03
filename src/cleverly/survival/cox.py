@@ -186,9 +186,11 @@ def _tail_rows(weights: FloatArray, Z: FloatArray, rows: IntArray, start: IntArr
         product = weights[lo:hi, None] * Z[rows[lo:hi]]
         product[-1] += carry
         running = np.cumsum(product[::-1], axis=0)[::-1]
+        del product  # two blocks at most: the product, then its running sum and the rows taken
         picked = np.flatnonzero((start >= lo) & (start < hi))
         out[picked] = running[start[picked] - lo]
-        carry = running[0].copy()  # not a view: the block is freed before the next
+        carry = running[0].copy()  # not a view, so the block is freed here
+        del running
     return out
 
 
@@ -393,10 +395,26 @@ class CoxHazard:
         -------
         CoxHazard
             This learner, fitted.
+
+        Raises
+        ------
+        DataError
+            If a row's entry time is after its follow-up time.
         """
-        Z = _design(X, self.terms)
         time = np.asarray(time, dtype=float)
         event = np.asarray(event, dtype=float)
+        if entry is not None:
+            entry = np.asarray(entry, dtype=float)
+            late = entry > time
+            if late.any():
+                # Such a row would be taken out of risk sets it never entered.
+                raise DataError(
+                    f"{int(late.sum())} row(s) enter after their follow-up time (first at row "
+                    f"{int(np.flatnonzero(late)[0])}: entry {entry[late][0]:g} > time "
+                    f"{time[late][0]:g}). A row is at risk on (entry, time]: correct the "
+                    "entry or follow-up times."
+                )
+        Z = _design(X, self.terms)
         self.center_ = Z.mean(axis=0)
         scale = Z.std(axis=0)
         self.scale_ = np.where(scale > 0, scale, 1.0)
@@ -408,7 +426,7 @@ class CoxHazard:
             Zs -= self.center_
             Zs /= self.scale_
         del Z
-        sets = _risk_sets(time, event, None if entry is None else np.asarray(entry, dtype=float))
+        sets = _risk_sets(time, event, entry)
         beta = np.zeros(Zs.shape[1])
         converged = sets.times.size == 0
         # The last full Newton step left the resolved range (or read a non-finite value).

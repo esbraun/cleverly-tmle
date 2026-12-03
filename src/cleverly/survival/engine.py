@@ -18,6 +18,7 @@ Two departures are stated in the design (X91 part G, rev 2):
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import threading
 from collections.abc import Callable, Mapping, Sequence
@@ -49,7 +50,14 @@ from ..utils.memory import available_memory, check_max_memory_bytes
 from ..utils.parallel import available_cpus, map_parallel
 from ..utils.random import note_fresh_entropy
 from . import _chunked, _targeting
-from ._chunked import HazardSource, InitialHazards, blocks, chunk_size, for_blocks
+from ._chunked import (
+    _LEARNER_LOCK,
+    HazardSource,
+    InitialHazards,
+    blocks,
+    chunk_size,
+    for_blocks,
+)
 from ._memory import (
     BOOTSTRAP_HELD,
     bootstrap_held,
@@ -74,7 +82,13 @@ from ._targeting import (
     predictable_rows,
     restricted_weights,
 )
-from .cox import HazardSelection, StratifiedNelsonAalen, default_library, select_hazard
+from .cox import (
+    CoxHazard,
+    HazardSelection,
+    StratifiedNelsonAalen,
+    default_library,
+    select_hazard,
+)
 from .result import (
     BAND_SUPPORT,
     MEASURED_DEFAULTS,
@@ -519,11 +533,13 @@ class ContinuousSurvivalTMLE:
         hazard, the treatment model), each under the package's native thread limit
         (:func:`cleverly.learners.set_thread_limit`, one thread by default).  ``-1`` takes the
         CPUs the process may use (its affinity, capped by a control group quota) and ``None``
-        one.  The result is bit for bit the same at any value for the shipped learners and for
-        seeded scikit-learn learners; a learner that draws from NumPy's global generator or is
-        not thread-safe is not covered.  Each thread holds one fit's or one block's working
-        arrays, which the memory budget counts.  With ``n_bootstrap``, the bootstrap refits run
-        on this many worker processes, each walking on one thread.
+        one.  A learner the package does not ship (a user hazard learner or treatment learner)
+        is called by one thread at a time, in the nuisance fits and in the walk.  The result is
+        bit for bit the same at any value for the shipped learners and for seeded scikit-learn
+        learners; a learner that draws from NumPy's global generator is not covered.  Each
+        thread holds one fit's or one block's working arrays, which the memory budget counts.
+        With ``n_bootstrap``, the bootstrap refits run on this many worker processes, each
+        walking on one thread.
     n_bootstrap : int
         Full-refit bootstrap replicates, ``0`` for none and otherwise at least 2.  Each replicate
         resamples units with replacement and reruns the whole fit: the folds, every nuisance
@@ -936,7 +952,7 @@ class ContinuousSurvivalTMLE:
         return int(np.random.SeedSequence().generate_state(1)[0])
 
     def _threads(self) -> int:
-        """The walk's threads: ``n_jobs``, with ``-1`` read as the CPUs available now."""
+        """The threads of the nuisance fits and the walk: ``n_jobs``, ``-1`` the CPUs now."""
         return available_cpus() if self.n_jobs == -1 else self.n_jobs
 
     def _floor(self, n: int) -> float:
@@ -1557,12 +1573,23 @@ class ContinuousSurvivalTMLE:
             )
 
         threads = self._threads()
+        # A learner the package does not ship is never entered by two threads at once, as in
+        # the walk (``_chunked._LEARNER_LOCK``): its jobs hold the lock, and the shipped
+        # learners' jobs run beside them.
+        shipped = (CoxHazard, StratifiedNelsonAalen)
+        foreign = {
+            "cause": any(type(member) not in shipped for member in hazard_library),
+            "censoring": any(type(member) not in shipped for member in censoring_library),
+            "treatment": self.treatment_learner is not None,
+        }
 
         def limited(k: int) -> Any:
             # Threads across fits, and each fit under the package's native thread limit
             # (``learners._threads``: one thread by default), at every ``n_jobs``, so a fit's
             # BLAS reductions are the same whatever runs beside it.
-            with thread_limit():
+            kind = jobs[k][1]
+            lock = foreign[kind if isinstance(kind, str) else "cause"]
+            with thread_limit(), _LEARNER_LOCK if lock else contextlib.nullcontext():
                 return fit_job(k)
 
         fitted: list[Any] = [None] * len(jobs)

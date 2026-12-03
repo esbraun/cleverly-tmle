@@ -19,7 +19,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-from cleverly.exceptions import ConvergenceWarning
+from cleverly.exceptions import ConvergenceWarning, DataError
 from cleverly.survival import CoxHazard, cox
 from cleverly.survival.cox import _at_risk, _risk_sets, _RiskSets
 
@@ -64,7 +64,7 @@ def _sample(
     C = rng.exponential(1 / 0.05, n)
     time = np.minimum(T, C)
     if ties:
-        time = np.round(time, 1) + 0.1
+        time = np.round(time, 1)
     return X, time, (T <= C).astype(float)
 
 
@@ -75,6 +75,7 @@ def _fit(
     event: np.ndarray,
     monkeypatch: pytest.MonkeyPatch,
     parts: Callable[..., Parts] | None = None,
+    entry: np.ndarray | None = None,
 ) -> tuple[CoxHazard, list[tuple[str, str]]]:
     """Fit, with the reference construction in place of both likelihood functions if asked."""
     with monkeypatch.context() as patch:
@@ -83,8 +84,19 @@ def _fit(
             patch.setattr(cox, "_loglik", lambda beta, Z, sets: parts(beta, Z, sets)[0])
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
-            model.fit(X, time, event)
+            model.fit(X, time, event, entry)
     return model, [(item.category.__name__, str(item.message)) for item in caught]
+
+
+def _calendar_sample(
+    n: int, p: int, seed: int, span: float = 100.0
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """The design, times, events and calendar-time entries of ``_calendar_sets``."""
+    rng = np.random.default_rng(seed)
+    X = np.column_stack([rng.binomial(1, 0.5, n), rng.normal(size=(n, p - 1))])
+    entry = rng.uniform(0.0, span, n)
+    window = rng.exponential(1 / np.exp(0.3 * X[:, 1] - 0.4 * X[:, 0]))
+    return X, entry + window, (rng.uniform(size=n) < 0.8).astype(float), entry
 
 
 def _separated() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -123,7 +135,7 @@ def _with_nan_times() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     return X, time, event
 
 
-CASES: dict[str, Callable[[], tuple[CoxHazard, tuple[np.ndarray, np.ndarray, np.ndarray]]]] = {
+CASES: dict[str, Callable[[], tuple[CoxHazard, tuple[np.ndarray, ...]]]] = {
     "main": lambda: (CoxHazard("main"), _sample()),
     "interaction": lambda: (CoxHazard("interaction"), _sample(p=6)),
     "ties": lambda: (CoxHazard("main"), _sample(ties=True)),
@@ -133,6 +145,8 @@ CASES: dict[str, Callable[[], tuple[CoxHazard, tuple[np.ndarray, np.ndarray, np.
     "boundary": lambda: (CoxHazard("main"), _separated()),
     "halving": lambda: (CoxHazard("main"), _heavy_tailed()),
     "singular": lambda: (CoxHazard("main"), _singular()),
+    # Each late row's H is a small difference of two large running sums (plan 4.2).
+    "calendar entry": lambda: (CoxHazard("main"), _calendar_sample(2000, 6, 6)),
 }
 
 
@@ -153,11 +167,18 @@ def test_the_fit_matches_the_one_array_construction(
     # sum and product through as many blocks as the design has rows.
     if one_row_blocks:
         monkeypatch.setattr(cox, "_BLOCK_BYTES", 1)
-    model, (X, time, event) = CASES[case]()
+    model, (X, time, event, *rest) = CASES[case]()
+    entry = rest[0] if rest else None
     reference, reference_warnings = _fit(
-        CoxHazard(model.terms, model.penalty), X, time, event, monkeypatch, _reference_parts
+        CoxHazard(model.terms, model.penalty),
+        X,
+        time,
+        event,
+        monkeypatch,
+        _reference_parts,
+        entry,
     )
-    fitted, fitted_warnings = _fit(model, X, time, event, monkeypatch)
+    fitted, fitted_warnings = _fit(model, X, time, event, monkeypatch, entry=entry)
     assert fitted.converged_ == reference.converged_
     assert fitted.monotone_likelihood_ == reference.monotone_likelihood_
     np.testing.assert_array_equal(fitted.baseline_times_, reference.baseline_times_)
@@ -188,6 +209,9 @@ def _entry_sets(
 ) -> tuple[np.ndarray, _RiskSets]:
     """A design and risk sets with delayed entry that changes most risk sets."""
     X, time, event = _sample(n=n, p=p, seed=seed, ties=ties)
+    if ties:
+        # Rounding makes some event times 0, and an event at 0 with entry 0 has an empty risk set.
+        time = time + 0.1
     rng = np.random.default_rng(seed + 1)
     entry = np.where(rng.uniform(size=n) < 0.5, rng.uniform(0.0, 1.0, n) * time, 0.0)
     if ties:
@@ -208,11 +232,8 @@ def _calendar_sets(n: int, p: int, seed: int, span: float = 100.0) -> tuple[np.n
     A late row's risk window covers few event times while the running sums of ``d / S0`` before
     its entry and its exit are both large, so its ``H`` is a small difference of two large sums.
     """
-    rng = np.random.default_rng(seed)
-    X = np.column_stack([rng.binomial(1, 0.5, n), rng.normal(size=(n, p - 1))])
-    entry = rng.uniform(0.0, span, n)
-    window = rng.exponential(1 / np.exp(0.3 * X[:, 1] - 0.4 * X[:, 0]))
-    return X, _risk_sets(entry + window, (rng.uniform(size=n) < 0.8).astype(float), entry)
+    X, time, event, entry = _calendar_sample(n, p, seed, span)
+    return X, _risk_sets(time, event, entry)
 
 
 SETS: dict[str, Callable[[], tuple[np.ndarray, _RiskSets]]] = {
@@ -269,6 +290,22 @@ def test_the_entry_term_is_seen() -> None:
     namespace = dict(vars(cox))
     exec(source.replace(correction, "pass"), namespace)
     assert not _close(namespace["_loglik_parts"](beta, Z, sets)[2], want, 1e-6)
+
+
+def test_an_entry_after_the_follow_up_time_is_refused() -> None:
+    # Such a row would leave risk sets it never entered; the entry term of the information
+    # assumes every row's entry is at most its time, so the fit refuses rather than run on it.
+    rng = np.random.default_rng(3)
+    X = rng.normal(size=(50, 2))
+    time = rng.exponential(size=50) + 0.5
+    event = rng.binomial(1, 0.7, size=50).astype(float)
+    entry = np.full(50, 0.1)
+    CoxHazard("main").fit(X, time, event, entry)
+    entry[7] = time[7]
+    CoxHazard("main").fit(X, time, event, entry)  # entering at the time: never at risk, allowed
+    entry[7] = time[7] + 0.1
+    with pytest.raises(DataError, match="1 row"):
+        CoxHazard("main").fit(X, time, event, entry)
 
 
 def test_a_block_that_is_skipped_is_caught(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -60,6 +60,12 @@ and of estimates, not with the number of distinct follow-up times. With one kind
 people and two horizons, it needs about 0.7 GB. About 0.4 GB of that is working space for the
 default standard errors (`variance="switched"`), which does not grow
 with the number of people; `variance="influence_curve"` skips that step and needs about 0.3 GB.
+
+Fitting the rate models first takes memory that grows with the number of people times the number
+of covariates: about 0.2 GB at 20,000 people and 100 covariates. With
+[`Runtime(n_jobs=...)`](settings.md#seeds-run-labels-and-parallel-jobs-runtime) the
+models and the groups run on that many threads, and the result is the same.
+
 Before fitting anything, the fit checks that the machine has the memory it needs free and stops
 with an error when it does not; on macOS, which does not report free memory, it checks only a
 limit you set. Between passes it keeps as many groups as the free memory holds and recomputes the
