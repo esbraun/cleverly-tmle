@@ -44,9 +44,14 @@ __all__ = [
     "lc_static_truth",
 ]
 
-#: The declared outcome support of LC and LM.
-LC_Q_BOUNDS = (-12.0, 12.0)
-LM_Q_BOUNDS = (-15.0, 15.0)
+#: The declared outcome support of LC and LM.  Each bound sits far enough out that no draw of
+#: the study reaches it: LM's ``Y`` is Gaussian with mean 0.19 and SD 2.94, so ``|Y| > 25`` has
+#: probability about 1e-16 per row; LC's ``Y`` has mean 1.13 and SD 2.03, and 4e7 Monte Carlo
+#: rows put ``|Y| > 11`` at 5e-8 with the tail falling about twentyfold per unit, so ``|Y| > 20``
+#: is far below 1e-15.  The first declared run used 12 and 15, about 5 SD out, and LM's guard
+#: stopped it (a data set of 4,000 rows reached 15 with probability about 1 in 700).
+LC_Q_BOUNDS = (-20.0, 20.0)
+LM_Q_BOUNDS = (-25.0, 25.0)
 
 #: LC's static truths ``E[Y^always]`` and ``E[Y^never]`` (plan 5.1; review C1's Monte Carlo
 #: gave 2.1815 and 0.2008, and :func:`lc_static_truth` computes them exactly).
