@@ -215,6 +215,7 @@ ONCE: frozenset[str] = frozenset(
         "marginal_bound_limit_registry",
         "mediation_registry",
         "mediation_static_design",
+        "mediation_static_reference",
         "method_evidence",
         "missingness_tilt_inference_design",
         "missingness_tilt_interval_registry",

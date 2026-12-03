@@ -178,6 +178,7 @@ no longer imports. Remove the row when you regenerate the study.
 | `mtp-tuning-extensions` | `tests/discrete_law_longitudinal.py` | result-neutral: the study imports it only through `tests/studies/categorical_longitudinal_common.py`, and no fit, draw, truth or verdict of the study reads it: it holds a binary discrete law this study never draws. The module list omitted it, so the manifest records no hash for it |
 | `mtp-tuning-extensions` | `tests/discrete_law_longitudinal_multivalue.py` | result-neutral: the study imports it only through `tests/studies/categorical_longitudinal_common.py`, and no fit, draw, truth or verdict of the study reads it: it holds a categorical discrete law this study never draws. The module list omitted it, so the manifest records no hash for it |
 | `mtp-pricing-censored` | `tests/studies/mtp_pricing_censored_reference.py` | result-neutral: it builds the pending R `lmtp` comparator's inputs (X77, TRACKER Study queue item 68) and states the `lmtp` arithmetic in NumPy, and only `reference_sample` calls it. No subject fit, draw, truth or verdict of the committed run reads it: a declared run of the Python record and the property phase never call `reference_sample`. The module did not exist at the run, so the manifest records no hash for it. The reference-only run hashes only the study module and `record.modules` (`tests/canonical/regenerate.py`), so it records no hash for this one either, and this row stays the declaration until the study is next regenerated |
+| `mediation-static` | `tests/studies/mediation_static_reference.py` | result-neutral: it builds the pending R `medoutcon` comparator's inputs (X135, TRACKER Study queue item 70), holds the matched learners' features and states `medoutcon`'s TMLE in NumPy, and only `reference_sample` calls it. No subject fit, draw, truth or verdict of the committed run reads it: a declared run of the Python record and the property phase never call `reference_sample`. The module did not exist at the run, so the manifest records no hash for it. The reference-only run hashes only the study module and `record.modules` (`tests/canonical/regenerate.py`), so it records no hash for this one either, and this row stays the declaration until the study is next regenerated |
 
 ## Descriptive manifest text
 
@@ -1318,3 +1319,17 @@ two-scenario archive the full regeneration wrote); a chunk sets only how many re
 holds, never a fit. The manifest's pending `comparator` block took the new reason and the runner's
 new digest. The adapter and the image are unchanged. No reference process ran; the subject
 rows, the property files and every recorded artifact hash are unchanged.
+
+## The pending `medoutcon` comparator of `mediation-static` (X135)
+
+The record was registered with `medoutcon` (commit 307b5767) as a pending comparator whose runner
+and image were placeholders that refused to run. The comparator change replaced them:
+`medoutcon/medoutcon_runner.R` fits `medoutcon`'s TMLE once per contrast with the matched learners
+of the new `medoutcon/medoutcon_learners.R`, and the Dockerfile installs `sl3` 1.4.5 (commit
+4bb008e6) and `medoutcon` from their pinned commits, reference-only (TRACKER Study queue item 70).
+`regenerate.py` mounts `tests/canonical` with the learners and the shared harness and routes
+`--reference-only` to the shared driver. The study module gained `COMPARATOR_DECLARATION`,
+`REFERENCE_ENVIRONMENT`, `REFERENCE_METADATA` and the `reference_sample` hook, its docstring the
+comparator paragraph, and its pending reason names the queue item. The manifest's pending
+`comparator` block took the new reason, metadata and digests of the declared sources. No reference
+process ran; the subject rows, the property files and every recorded artifact hash are unchanged.
