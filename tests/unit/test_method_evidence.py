@@ -3544,6 +3544,21 @@ class TestPropertyTruthsAreTheDeclaredLawsOwn:
         assert str(clean["cell"].iloc[0]) in findings[0]
 
 
+#: Comparisons where neither side publishes a plug-in, but whose failing per-draw agreement
+#: verdict itself separates targeting from a plug-in: slug -> (the unit test that shows it, why).
+#: :func:`test_an_agreement_targeting_witness_stays_honest` requires the reference's plug-in to
+#: stay absent, no ``targeting_necessity`` family, and the named test to exist.
+AGREEMENT_TARGETING_WITNESSES: dict[str, tuple[str, str]] = {
+    "two-phase-tmle": (
+        "tests/unit/test_two_phase_txshift_reference.py::"
+        "test_a_subject_left_at_its_plug_in_would_fail_the_agreement",
+        "the committed txshift estimates (its first pass) move off its plug-in by more than the "
+        "0.5-SE per-draw agreement bound on pinned draws, so a subject that skipped "
+        "targeting would fail the strict agreement verdict on the committed rows",
+    ),
+}
+
+
 #: Comparisons whose reference publishes no plug-in and that declare no ``targeting_necessity``
 #: family, each with the registered sibling study that measures the same subject's targeting and
 #: the reason the gate below is waived.  The waiver is narrow on purpose:
@@ -3704,6 +3719,9 @@ class TestTheStudyStillMeasuresTheCode:
             pytest.skip("study declares no comparison implementation")
         reference = rows.loc[rows["implementation"] == study.reference]
         if reference["initial_estimate"].isna().all():
+            if study.slug in AGREEMENT_TARGETING_WITNESSES:
+                witness, reason = AGREEMENT_TARGETING_WITNESSES[study.slug]
+                pytest.skip(f"{study.reference} publishes no plug-in; {witness}: {reason}")
             if study.slug in PLUG_IN_WAIVERS:
                 sibling, reason = PLUG_IN_WAIVERS[study.slug]
                 pytest.skip(
@@ -3784,6 +3802,21 @@ class TestTheStudyStillMeasuresTheCode:
         assert len(clause) and clause.notna().all().all(), (
             f"{sibling_slug} publishes no targeting-gain clause, so nothing measures targeting"
         )
+
+    @pytest.mark.parametrize("slug", sorted(AGREEMENT_TARGETING_WITNESSES))
+    def test_an_agreement_targeting_witness_stays_honest(self, slug: str) -> None:
+        """Each :data:`AGREEMENT_TARGETING_WITNESSES` entry still names a live witness."""
+        study = STUDY_BY_SLUG[slug]
+        witness, reason = AGREEMENT_TARGETING_WITNESSES[slug]
+        assert reason and study.reference is not None
+        assert "targeting_necessity" not in study.property_cells
+        rows = _replication_rows(slug)
+        reference = rows.loc[rows["implementation"] == study.reference, "initial_estimate"]
+        assert len(reference) and reference.isna().all(), (
+            f"{study.reference} publishes a plug-in in {slug}, so the gate must read it"
+        )
+        path, name = witness.split("::")
+        assert f"def {name}(" in (ROOT / path).read_text(encoding="utf-8"), witness
 
     def test_native_interval_scales_are_recorded_instead_of_forced_to_match(
         self, study: StudyRecord, rows: pd.DataFrame

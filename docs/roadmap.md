@@ -831,9 +831,8 @@ Laan, Janes, Gilbert and Benkeser (2021), and a case-control sample with a known
 unmatched or matched, with the weights and influence curve of van der Laan (2008)
 ([two-phase and case-control samples](technical-reference/point-treatment-tmle.md#two-phase-and-case-control-samples)).
 The registered studies `two-phase-tmle` and `case-control-known-prevalence` back the support rows
-`T-two-phase-tmle` and `T-case-control`. R `txshift` 0.3.8 implements the two-phase correction of
-a shift; its comparator study waits on the local R queue and is not a precondition of either
-study.
+`T-two-phase-tmle` and `T-case-control`. R `txshift` 0.4.0 implements the two-phase correction of
+a shift, and its reference-only run pairs every shift draw of `two-phase-tmle`.
 
 This item holds the compositions the shipped designs refuse with an `implementation_gap` that
 names X7. Each starts on demand.
