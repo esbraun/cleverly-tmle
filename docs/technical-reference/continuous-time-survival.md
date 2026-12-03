@@ -63,15 +63,20 @@ columns. `select_hazard` chooses a member by the cross-validated partial likelih
 van Houwelingen (1993) and refits it, returning a `HazardSelection` with the losses and the choice.
 A library of more than one member holds `CoxHazard` models only, because the partial likelihoods
 compare only over the same risk sets; a one-member library may hold a `StratifiedNelsonAalen`.
+
 Each member is fitted on an unfitted copy of itself, rebuilt by the scikit-learn convention: its
 class is called with each `__init__` argument read from the attribute of the same name. So a
 subclass of either learner is fitted as that subclass, with its overrides and with any state its
 `__init__` derives. A subclass whose `__init__` takes `*args` or `**kwargs`, or does not store an
 argument under its own name, is refused with a `TypeError` (`tests/unit/test_cox_clone.py`).
+
 `CoxHazard` sets `converged_` when the largest score entry on the standardized scale falls below
-$10^{-10}$ or the Newton step falls below rounding. After the 100-step cap it also accepts a score
-below $10^{-10}$ per event, because the summed score's rounding floor grows with the events (about
-$10^{-8}$ at 5,000).
+$10^{-10}$ or the Newton step falls below rounding. Near the maximum a small Newton step whose
+predicted gain is below $10^{-13} |\ell|$, about ten times the likelihood's rounding, is taken
+whole rather than halved, since the likelihood cannot check it; halving there crawled to the
+iteration cap at about a thousand events with a spurious `ConvergenceWarning`. After the 100-step
+cap it also accepts a score below $10^{-10}$ per event, because the summed score's rounding
+floor grows with the events (about $10^{-8}$ at 5,000).
 
 On separated data, such as a cause with no events in one arm or a covariate that orders the event
 times, the partial likelihood rises toward a limit it never reaches. `CoxHazard` then stops along
@@ -673,15 +678,34 @@ keeps blocks up to the budget, or up to three quarters of the memory available u
 less a 15% margin for memory the C library's allocator keeps after freeing block arrays (the
 resident set read 7% to 9% above the predicted arrays at 8,000 to 32,000 units).
 The budget sets how many blocks are kept, so how long the walk runs, and never what it returns.
+
+The nuisance phase's prediction grows linearly in the training rows $n$ times the Cox design's
+width $q$ (`nuisance_bytes`). A Cox fit holds two arrays of the design's shape and two row blocks
+of fixed size while it forms the information as
+$Z^\top \operatorname{diag}(r H) Z - \bar Z^\top \operatorname{diag}(m) \bar Z$, with $r$ the
+rows' relative risks, $m_e$ the events tied at time $t_e$, $\bar Z_e$ the risk set's weighted
+mean there, and $H_i$ the sum of $m_e / S_0(t_e)$ over the event times whose risk set holds row
+$i$, so it never builds an $(n, q, q)$ array. The phase holds the largest job's arrays once per
+thread running, beside each unit's kept predictions. Each of the $V$ folds keeps its fitted
+cause and censoring models from then on, with their baselines' event times and jumps and the
+baseline on the grid, at most $8 V ((J + 1) M + 2 n)$ bytes (`fitted_hazards_bytes`), which every
+phase's prediction counts. With the default library at 20,000 units and
+100 covariates the phase predicts about 0.2 GiB and the whole fit about 0.7 GiB, where an earlier
+$3 \times 8 n q^2$ term predicted 16 GiB and refused the fit on a 13 GiB machine.
+
 Every refit of a result, and so every refutation, assessment replay and truncation curve, uses the
 fit's `max_memory_bytes`, and a truncation curve holds no more than its fit.
 
 With `n_jobs=` above one on `ContinuousSurvivalTMLE` (or `Runtime(n_jobs=...)` on the study
-route), each pass runs its blocks on that many threads. Each block writes only its own rows, and
-the off-grid sums and any floating-point signal are taken in row order, at most $2 \times$
-`n_jobs` blocks ahead, so every result is bit for bit the same at any `n_jobs`. A user learner is
-called by one thread at a time, and the threads leave the BLAS thread settings alone. Each thread
-holds one block's working arrays, which the prediction and the budget count. `-1` takes the CPUs
+route), the nuisance fits and each pass's blocks run on that many threads. The nuisance phase runs
+one job per fold and model (each cause's hazard, the censoring hazard, the treatment model), each
+under the package's native thread limit (`cleverly.learners.set_thread_limit`, one thread by
+default) at every `n_jobs`, with its warnings merged in job order. Each block writes only its own
+rows, and the off-grid sums and any floating-point signal are taken in row order, at most
+$2 \times$ `n_jobs` blocks ahead, so every result is bit for bit the same at any `n_jobs`. A user
+learner is called by one thread at a time, in the nuisance fits and in the walk, and the walk's
+threads leave the BLAS thread settings alone. Each thread holds one fit's or one block's working
+arrays, which the prediction and the budget count. `-1` takes the CPUs
 the process may use, capped by a control group's quota.
 
 With `n_bootstrap=` the replicates run on $W$ worker processes, the smaller of `n_jobs` and
@@ -726,9 +750,15 @@ not count a user learner's own allocations, which can only make the check miss a
 `tests/unit/test_continuous_survival_memory.py` checks that each phase's `tracemalloc` peak stays at
 or below its prediction in fits that keep every block, none or half, with one to three causes, a
 restricted mean or two, cross-fitting, the factual tilt and both variances. The walk's and the final
-pass's predictions stay within 10% of their peaks, and the nuisance phase's within 25% for an
-interaction Cox model on eight covariates. Dropping one term from a phase's prediction falls below
-its peak, and doubling $n$ with no block kept, under the default with a predictable-variation
+pass's predictions stay within 10% of their peaks. The nuisance phase's prediction bounds what
+the fits add to their inputs, with one to sixty covariates and at the default ten folds with
+three causes; its jobs' term is within 25% of that growth from twenty covariates. A fit at 20,000
+rows and 100 covariates, or 5,000 rows and 300, is not refused under 13 GiB. Dropping one term
+from the walk's or the final pass's prediction falls below its peak, and dropping the Cox design
+arrays, the per-row vectors (with one covariate) or the fitted models' baselines falls below the
+nuisance growth.
+
+Doubling $n$ with no block kept, under the default with a predictable-variation
 buffer smaller than a block, at most multiplies the peak by 2.5. Coarsening the time grid would
 lower $M$ but changes the analysis, so the engine never does it.
 
@@ -778,7 +808,7 @@ rebuilds the first four columns from the code.
 | `band_scale` | `"logit"` | the method | no | the band's scale for a bounded estimate |
 | `variance` | `"switched"` | the method | yes | `"switched"` or `"influence_curve"`; see [the switched variance](#the-switched-variance) |
 | `max_memory_bytes` | `None` | the method | no | the memory budget; see [Memory](#memory) |
-| `n_jobs` | `1` | the method | no | the walk's threads and the bootstrap's worker processes |
+| `n_jobs` | `1` | the method | no | the nuisance fits' and the walk's threads, and the bootstrap's worker processes |
 | `n_bootstrap` | `0` | the method | no | full-refit bootstrap replicates; see [the full-refit bootstrap](#the-full-refit-bootstrap) |
 | `bootstrap_interval` | `"percentile"` | the method | no | `"percentile"` or `"bca"` |
 

@@ -18,6 +18,7 @@ Two departures are stated in the design (X91 part G, rev 2):
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import threading
 from collections.abc import Callable, Mapping, Sequence
@@ -42,13 +43,21 @@ from ..exceptions import (
 )
 from ..inference.multiplier import DEFAULT_BAND_SCALE, DEFAULT_KIND, DEFAULT_N_REPLICATES
 from ..learners._fitting import seed_unset
+from ..learners._threads import thread_limit
 from ..provenance import build as provenance_build
 from ..provenance import fingerprint_array, fold_fingerprint
 from ..utils.memory import available_memory, check_max_memory_bytes
 from ..utils.parallel import available_cpus, map_parallel
 from ..utils.random import note_fresh_entropy
 from . import _chunked, _targeting
-from ._chunked import HazardSource, InitialHazards, blocks, chunk_size
+from ._chunked import (
+    _LEARNER_LOCK,
+    HazardSource,
+    InitialHazards,
+    blocks,
+    chunk_size,
+    for_blocks,
+)
 from ._memory import (
     BOOTSTRAP_HELD,
     bootstrap_held,
@@ -73,7 +82,13 @@ from ._targeting import (
     predictable_rows,
     restricted_weights,
 )
-from .cox import HazardSelection, StratifiedNelsonAalen, default_library, select_hazard
+from .cox import (
+    CoxHazard,
+    HazardSelection,
+    StratifiedNelsonAalen,
+    default_library,
+    select_hazard,
+)
 from .result import (
     BAND_SUPPORT,
     MEASURED_DEFAULTS,
@@ -513,11 +528,18 @@ class ContinuousSurvivalTMLE:
         not report it.  A value overrides the reading either way.  Every refit of a result, and
         so every refutation and truncation curve, uses the value of the fit.
     n_jobs : int or None
-        The threads the targeting walk runs its blocks of units on.  ``-1`` takes the CPUs the
-        process may use (its affinity, capped by a control group quota) and ``None`` one.  The
-        result is bit for bit the same at any value; each thread holds one block's working
-        arrays, which the memory budget counts.  With ``n_bootstrap``, the bootstrap refits run
-        on this many worker processes, each walking on one thread.
+        The threads the nuisance fits and the targeting walk's blocks of units run on.  The
+        nuisance phase runs one job per fold and model (each cause's hazard, the censoring
+        hazard, the treatment model), each under the package's native thread limit
+        (:func:`cleverly.learners.set_thread_limit`, one thread by default).  ``-1`` takes the
+        CPUs the process may use (its affinity, capped by a control group quota) and ``None``
+        one.  A learner the package does not ship (a user hazard learner or treatment learner)
+        is called by one thread at a time, in the nuisance fits and in the walk.  The result is
+        bit for bit the same at any value for the shipped learners and for seeded scikit-learn
+        learners; a learner that draws from NumPy's global generator is not covered.  Each
+        thread holds one fit's or one block's working arrays, which the memory budget counts.
+        With ``n_bootstrap``, the bootstrap refits run on this many worker processes, each
+        walking on one thread.
     n_bootstrap : int
         Full-refit bootstrap replicates, ``0`` for none and otherwise at least 2.  Each replicate
         resamples units with replacement and reruns the whole fit: the folds, every nuisance
@@ -930,7 +952,7 @@ class ContinuousSurvivalTMLE:
         return int(np.random.SeedSequence().generate_state(1)[0])
 
     def _threads(self) -> int:
-        """The walk's threads: ``n_jobs``, with ``-1`` read as the CPUs available now."""
+        """The threads of the nuisance fits and the walk: ``n_jobs``, ``-1`` the CPUs now."""
         return available_cpus() if self.n_jobs == -1 else self.n_jobs
 
     def _floor(self, n: int) -> float:
@@ -1507,9 +1529,12 @@ class ContinuousSurvivalTMLE:
         censoring_record: HazardSelection | None = None
         propensity_record: PropensitySelection | None = None
         inner_labels: list[IntArray] = []
-        for position, fold in enumerate(np.unique(folds)):
-            predict = folds == fold
-            train = ~predict if self.cross_fit else np.ones(n, dtype=bool)
+        # Every fold's inner labels are drawn first, in fold order, so the generator is read as
+        # it always was; the fits below read no generator, so their order and threads change
+        # nothing they return.
+        fold_values = np.unique(folds)
+        for position, fold in enumerate(fold_values):
+            train = folds != fold if self.cross_fit else np.ones(n, dtype=bool)
             if plan is None:
                 inner = _stratified_folds(D[train], self.learner_folds, rng)
             else:
@@ -1519,28 +1544,78 @@ class ContinuousSurvivalTMLE:
                         "a frozen fold plan's inner labels do not fit its outer labels"
                     )
             inner_labels.append(inner.copy())
-            for j, code in enumerate(codes):
-                selection = select_hazard(
-                    hazard_library, X[train], T[train], (D[train] == code).astype(float), inner
+        # One job per fold and model: each cause's hazard, the censoring hazard, the treatment.
+        jobs = [
+            (position, kind)
+            for position in range(fold_values.size)
+            for kind in (*range(J), "censoring", "treatment")
+        ]
+
+        def fit_job(k: int) -> Any:
+            position, kind = jobs[k]
+            fold = fold_values[position]
+            predict = folds == fold
+            train = ~predict if self.cross_fit else np.ones(n, dtype=bool)
+            inner = inner_labels[position]
+            if kind == "treatment":
+                return _fit_propensity(self.treatment_learner, L, A, train, predict, inner, seed)
+            Xt = X[train]
+            if kind == "censoring":
+                return select_hazard(
+                    censoring_library,
+                    Xt,
+                    censor_time[train],
+                    (D[train] == 0).astype(float),
+                    inner,
                 )
-                sources[j].add(fold, predict, selection.model)
-                if fold == folds.min():
-                    hazard_records.append(selection)
-            selection = select_hazard(
-                censoring_library,
-                X[train],
-                censor_time[train],
-                (D[train] == 0).astype(float),
-                inner,
+            return select_hazard(
+                hazard_library, Xt, T[train], (D[train] == codes[kind]).astype(float), inner
             )
-            censoring_source.add(fold, predict, selection.model)
-            if fold == folds.min():
-                censoring_record = selection
-            p1[predict], chosen = _fit_propensity(
-                self.treatment_learner, L, A, train, predict, inner, seed
-            )
-            if fold == folds.min():
-                propensity_record = chosen
+
+        threads = self._threads()
+        # A learner the package does not ship is never entered by two threads at once, as in
+        # the walk (``_chunked._LEARNER_LOCK``): its jobs hold the lock, and the shipped
+        # learners' jobs run beside them.
+        shipped = (CoxHazard, StratifiedNelsonAalen)
+        foreign = {
+            "cause": any(type(member) not in shipped for member in hazard_library),
+            "censoring": any(type(member) not in shipped for member in censoring_library),
+            "treatment": self.treatment_learner is not None,
+        }
+
+        def limited(k: int) -> Any:
+            # Threads across fits, and each fit under the package's native thread limit
+            # (``learners._threads``: one thread by default), at every ``n_jobs``, so a fit's
+            # BLAS reductions are the same whatever runs beside it.
+            kind = jobs[k][1]
+            lock = foreign[kind if isinstance(kind, str) else "cause"]
+            with thread_limit(), _LEARNER_LOCK if lock else contextlib.nullcontext():
+                return fit_job(k)
+
+        fitted: list[Any] = [None] * len(jobs)
+
+        def keep(k: int, value: Any) -> None:
+            fitted[k] = value
+
+        # One batch: every result is kept below anyway, and a batch boundary would make every
+        # thread wait for the slowest fit of its batch.
+        for_blocks(len(jobs), limited, keep, threads, batch=len(jobs))
+        for (position, kind), value in zip(jobs, fitted, strict=True):
+            fold = fold_values[position]
+            predict = folds == fold
+            first = fold == folds.min()
+            if kind == "treatment":
+                p1[predict], chosen = value
+                if first:
+                    propensity_record = chosen
+            elif kind == "censoring":
+                censoring_source.add(fold, predict, value.model)
+                if first:
+                    censoring_record = value
+            else:
+                sources[kind].add(fold, predict, value.model)
+                if first:
+                    hazard_records.append(value)
         assert censoring_record is not None
         hazards = InitialHazards(sources, censoring_source)
 
