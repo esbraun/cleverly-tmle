@@ -318,6 +318,8 @@ FIXTURES: dict[str, tuple[int, dict[str, Any], float | None]] = {
         {"cross_fit": True, "restricted_horizons": (2.0,)},
         0.0,
     ),
+    # The library's default ten folds: thirty fitted models' baselines stay through every phase.
+    "three causes, ten folds, no block kept": (3, {"cross_fit": True, "n_folds": 10}, 0.0),
 }
 
 
@@ -370,26 +372,29 @@ def test_each_phase_stays_below_its_prediction_on_threads(resident: float) -> No
 
 
 @pytest.mark.parametrize(
-    ("covariates", "terms", "cross_fit"),
+    ("covariates", "terms", "causes", "extra"),
     [
-        (1, "treatment", False),
-        (1, "main", False),
-        (8, "interaction", False),
-        (60, "interaction", False),
-        (20, "interaction", True),
+        (1, "treatment", 1, {"cross_fit": False}),
+        (1, "main", 1, {"cross_fit": False}),
+        (8, "interaction", 1, {"cross_fit": False}),
+        (60, "interaction", 1, {"cross_fit": False}),
+        (20, "interaction", 1, {"cross_fit": True}),
+        # The library's default folds with several causes: thirty fitted models' baselines.
+        (1, "treatment", 3, {"cross_fit": True, "n_folds": 10}),
     ],
 )
 def test_the_nuisance_phase_bounds_wide_cox_fits(
-    covariates: int, terms: str, cross_fit: bool
+    covariates: int, terms: str, causes: int, extra: dict[str, Any]
 ) -> None:
     """DR1, R7, X139: the Cox fits, the treatment selection and the hazards' scales.
 
     What the nuisance window allocates beyond the data the fit builds first is bounded by the
-    nuisance term, and within a quarter of it once the Cox design dominates.
+    nuisance term and the fitted models it keeps, and the term is within a quarter of it once the
+    Cox design dominates.
     """
-    data = _data(N, 1, covariates=covariates)
+    data = _data(N, causes, covariates=covariates)
     library = [CoxHazard(terms)]  # type: ignore[arg-type]
-    estimator = _estimator(hazard_library=library, censoring_library=library, cross_fit=cross_fit)
+    estimator = _estimator(hazard_library=library, censoring_library=library, **extra)
     measured = _measure(estimator, data, resident=0.0)
     shape = measured.shape
     assert measured.result.record.steps >= 1
@@ -403,19 +408,37 @@ def test_the_nuisance_phase_bounds_wide_cox_fits(
         units=shape["n"],
         causes=shape["causes"],
     )
+    fitted = _memory.fitted_hazards_bytes(
+        folds=shape["folds"],
+        causes=shape["causes"],
+        times=shape["times"],
+        train_size=shape["train_size"],
+    )
+    budget = term + fitted
     grown = peak - measured.inputs
     assert measured.inputs > 0
-    assert grown <= term
+    assert grown <= budget
+    # Mutation control: without the fitted models' baselines the ten-fold, three-cause fit
+    # outgrows the term.
+    if shape["folds"] * (shape["causes"] + 1) >= 30:
+        assert term < grown
     if covariates >= 20:
         # The Cox design dominates; at narrower designs the per-row vectors, counted at their
-        # largest, take the slack.
+        # largest, take the slack.  The fitted models' baselines are all held only at the
+        # phase's end, after its peak, so the tightness reads the jobs' term.
         assert term <= 1.25 * grown
         # Mutation controls: without the Cox fit's (n, d) design arrays the term misses what
         # the window grew by, and the (n, d, d) arrays the guard modelled before X139
         # overshoot it many times.
-        assert term - _terms(measured)["nuisance"] < grown
+        assert budget - _terms(measured)["nuisance"] < grown
         quadratic = 3 * 8 * shape["train_size"] * shape["design_width"] ** 2
         assert quadratic > 4 * grown
+    else:
+        # A narrow design, where the per-row vectors of the Cox fit dominate: the term stays
+        # within 2.25 times the growth, and with one covariate it misses the growth without them.
+        assert term <= 2.25 * grown
+        if covariates == 1:
+            assert budget - 24 * 8 * shape["train_size"] < grown
 
 
 @pytest.mark.parametrize(("n", "covariates"), [(20_000, 100), (5_000, 300)])
@@ -442,7 +465,9 @@ def test_wide_default_fits_are_not_refused_far_before_their_need(n: int, covaria
             train_size=shape["train_size"],
             covariates=covariates,
             design_width=d,
-            jobs=shape["n_jobs"],
+            jobs=min(shape["n_jobs"], shape["folds"] * 3),
+            units=n,
+            causes=1,
         )
         + 3 * 8 * shape["train_size"] * d**2
     )

@@ -20,7 +20,7 @@ import numpy as np
 import pytest
 
 from cleverly.exceptions import ConvergenceWarning, DataError
-from cleverly.survival import CoxHazard, cox
+from cleverly.survival import CoxHazard, StratifiedNelsonAalen, cox
 from cleverly.survival.cox import _at_risk, _risk_sets, _RiskSets
 
 Parts = tuple[float, np.ndarray, np.ndarray]
@@ -190,10 +190,14 @@ def test_the_fit_matches_the_one_array_construction(
         # a score root, so the path's rounding moves it further; the hazards stay at their limit.
         np.testing.assert_allclose(got[finite], want[finite], rtol=1e-7)
     else:
-        np.testing.assert_allclose(got[finite], want[finite], rtol=1e-10)
+        # 100x the largest pilot difference over these cases and both block settings
+        # (cleverly-beta-plans rows/X139/evidence/pilot.txt): 2.9e-14 for the hazards, 7.1e-14
+        # for the jumps and 3.1e-13 for the coefficients, all on calendar entry, where the
+        # reference's own sums lose precision.
+        np.testing.assert_allclose(got[finite], want[finite], rtol=3e-12)
         if case != "singular":  # a duplicated column's split between its copies is arbitrary
-            np.testing.assert_allclose(fitted.coef_, reference.coef_, rtol=1e-10, atol=1e-12)
-        np.testing.assert_allclose(fitted.baseline_jumps_, reference.baseline_jumps_, rtol=1e-10)
+            np.testing.assert_allclose(fitted.coef_, reference.coef_, rtol=3e-11, atol=1e-12)
+        np.testing.assert_allclose(fitted.baseline_jumps_, reference.baseline_jumps_, rtol=1e-11)
 
     # The package's own warnings are identical; NumPy's floating-point warnings draw from the
     # same messages.
@@ -246,14 +250,19 @@ SETS: dict[str, Callable[[], tuple[np.ndarray, _RiskSets]]] = {
 }
 
 
-@pytest.mark.parametrize("terms", ["treatment", "main", "interaction"])
+@pytest.mark.parametrize("terms", ["treatment", "continuous column", "main", "interaction"])
 @pytest.mark.parametrize("block_bytes", [1, 3 * 8 * 11, 10**9], ids=["1 row", "3 rows", "all"])
 @pytest.mark.parametrize("case", list(SETS))
 def test_the_information_is_the_breslow_sum(
     case: str, block_bytes: int, terms: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     X, sets = SETS[case]()
-    Z = cox._design(X, terms)  # type: ignore[arg-type]
+    if terms == "continuous column":
+        # One column whose sums round, unlike the 0/1 treatment's: NumPy sums a single column
+        # pairwise, so the score is bitwise only if the event sum is taken in one call.
+        Z = cox._design(X[:, 1:], "treatment")
+    else:
+        Z = cox._design(X, terms)  # type: ignore[arg-type]
     beta = np.asarray(np.random.default_rng(1).normal(scale=0.2, size=Z.shape[1]))
     monkeypatch.setattr(cox, "_BLOCK_BYTES", block_bytes)
     got = cox._loglik_parts(beta, Z, sets)
@@ -293,7 +302,7 @@ def test_the_entry_term_is_seen() -> None:
 
 
 def test_an_entry_after_the_follow_up_time_is_refused() -> None:
-    # Such a row would leave risk sets it never entered; the entry term of the information
+    # Both shipped learners refuse it. Such a row would leave risk sets it never entered; the entry term of the information
     # assumes every row's entry is at most its time, so the fit refuses rather than run on it.
     rng = np.random.default_rng(3)
     X = rng.normal(size=(50, 2))
@@ -306,6 +315,8 @@ def test_an_entry_after_the_follow_up_time_is_refused() -> None:
     entry[7] = time[7] + 0.1
     with pytest.raises(DataError, match="1 row"):
         CoxHazard("main").fit(X, time, event, entry)
+    with pytest.raises(DataError, match="1 row"):
+        StratifiedNelsonAalen().fit(X, time, event, entry)
 
 
 def test_a_block_that_is_skipped_is_caught(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -622,3 +633,25 @@ def test_calendar_entry_keeps_the_information_as_precise_as_the_per_event_sum() 
     plain["_prefix_rows"] = namespace["_prefix_rows"]
     exec(textwrap.dedent(inspect.getsource(cox._loglik_parts)), plain)
     assert error(plain["_loglik_parts"](beta, Z, sets)[2]) > 2 * base
+
+
+def test_the_running_sums_hold_two_blocks(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The guard counts two blocks of the running sums (``_memory.COX_BLOCKS``): a block's gather
+    # and its running sum. The traced peak grows with the block size at that slope; a block
+    # product kept beside them (mutation: drop a ``del``) makes it about three.
+    rng = np.random.default_rng(11)
+    n, q = 40_000, 40
+    Z = rng.normal(size=(n, q))
+    weights = rng.uniform(size=n)
+    rows = rng.permutation(n)
+    start = np.sort(rng.integers(0, n, size=2_000))
+    peaks = {}
+    for size in (2**20, 2**22):
+        monkeypatch.setattr(cox, "_BLOCK_BYTES", size)
+        tracemalloc.start()
+        try:
+            cox._tail_rows(weights, Z, rows, start)
+            peaks[size] = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+    assert peaks[2**22] - peaks[2**20] <= 2.2 * (2**22 - 2**20)

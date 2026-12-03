@@ -121,6 +121,23 @@ class _RiskSets:
     entry_start: IntArray | None = None
 
 
+def _entries(time: FloatArray, entry: Any) -> FloatArray | None:
+    """The entry times as floats, refusing a row that enters after its follow-up time."""
+    if entry is None:
+        return None
+    entry = np.asarray(entry, dtype=float)
+    late = entry > time
+    if late.any():
+        # Such a row would be taken out of risk sets it never entered.
+        raise DataError(
+            f"{int(late.sum())} row(s) enter after their follow-up time (first at row "
+            f"{int(np.flatnonzero(late)[0])}: entry {entry[late][0]:g} > time "
+            f"{time[late][0]:g}). A row is at risk on (entry, time]: correct the entry or "
+            "follow-up times."
+        )
+    return entry
+
+
 def _risk_sets(time: FloatArray, event: FloatArray, entry: FloatArray | None = None) -> _RiskSets:
     order = np.argsort(time, kind="stable")
     sorted_time = time[order]
@@ -262,12 +279,17 @@ def _loglik_parts(
     zbar = s1
     step = _block_rows(q)
     # The events' design sum, with the carry folded into each block's first row so the
-    # additions are those of one sum over every event row.
-    event_sum = np.zeros(q)
-    for lo in range(0, sets.event_sum_rows.size, step):
-        block = Z[sets.event_sum_rows[lo : lo + step]]
-        block[0] += event_sum
-        event_sum = block.sum(axis=0)
+    # additions are those of one sum over every event row.  NumPy adds the rows of a wider
+    # array one after another, but sums a single column pairwise, which no block split repeats;
+    # a single column is one ``(events,)`` vector, so it is summed in one call.
+    if q == 1:
+        event_sum = Z[sets.event_sum_rows].sum(axis=0)
+    else:
+        event_sum = np.zeros(q)
+        for lo in range(0, sets.event_sum_rows.size, step):
+            block = Z[sets.event_sum_rows[lo : lo + step]]
+            block[0] += event_sum
+            event_sum = block.sum(axis=0)
     grad = event_sum - (sets.deaths[:, None] * zbar).sum(axis=0)
     # H in row order: the event times whose risk set holds the row, less (with delayed entry)
     # those at or before its entry; a sum of positive terms, so a rounding-negative value is 0.
@@ -403,17 +425,7 @@ class CoxHazard:
         """
         time = np.asarray(time, dtype=float)
         event = np.asarray(event, dtype=float)
-        if entry is not None:
-            entry = np.asarray(entry, dtype=float)
-            late = entry > time
-            if late.any():
-                # Such a row would be taken out of risk sets it never entered.
-                raise DataError(
-                    f"{int(late.sum())} row(s) enter after their follow-up time (first at row "
-                    f"{int(np.flatnonzero(late)[0])}: entry {entry[late][0]:g} > time "
-                    f"{time[late][0]:g}). A row is at risk on (entry, time]: correct the "
-                    "entry or follow-up times."
-                )
+        entry = _entries(time, entry)
         Z = _design(X, self.terms)
         self.center_ = Z.mean(axis=0)
         scale = Z.std(axis=0)
@@ -711,10 +723,15 @@ class StratifiedNelsonAalen:
         -------
         StratifiedNelsonAalen
             This learner, fitted.
+
+        Raises
+        ------
+        DataError
+            If a row's entry time is after its follow-up time.
         """
         time = np.asarray(time, dtype=float)
         event = np.asarray(event, dtype=float)
-        start = None if entry is None else np.asarray(entry, dtype=float)
+        start = _entries(time, entry)
         columns = np.asarray(X, dtype=float)[:, list(self.by)]
         cells, inverse = np.unique(columns, axis=0, return_inverse=True)
         inverse = np.asarray(inverse).reshape(-1)

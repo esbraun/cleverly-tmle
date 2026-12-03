@@ -68,9 +68,11 @@ OVERFLOW_BOUND: Final = 700.0
 JUMP_BOUND: Final = 1e-8
 #: Whether the walk runs on the event-support grid (a private switch for the benchmark).
 REDUCE_GRID: Final = True
-#: Held while a hazard learner other than the shipped ones predicts, so that no learner is
+#: Held while a hazard learner other than the shipped ones predicts, and across each whole
+#: nuisance fit of a learner the package does not ship (``engine``), so that no such learner is
 #: entered by two threads at once; reentrant, so a learner that itself fits on one thread
-#: does not wait on itself.
+#: does not wait on itself.  A user learner that runs a threaded continuous-time fit of its own
+#: with another user learner inside would wait on itself.
 _LEARNER_LOCK: Final = threading.RLock()
 
 

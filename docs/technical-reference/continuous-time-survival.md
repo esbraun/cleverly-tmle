@@ -635,15 +635,19 @@ resident set read 7% to 9% above the predicted arrays at 8,000 to 32,000 units).
 The budget sets how many blocks are kept, so how long the walk runs, and never what it returns.
 
 The nuisance phase's prediction grows linearly in the training rows $n$ times the Cox design's
-width $q$ (`nuisance_bytes`). A Cox fit holds its standardized design and one row block of fixed
-size while it forms the information as
+width $q$ (`nuisance_bytes`). A Cox fit holds two arrays of the design's shape and two row blocks
+of fixed size while it forms the information as
 $Z^\top \operatorname{diag}(r H) Z - \bar Z^\top \operatorname{diag}(m) \bar Z$, with $r$ the
 rows' relative risks, $m_e$ the events tied at time $t_e$, $\bar Z_e$ the risk set's weighted
 mean there, and $H_i$ the sum of $m_e / S_0(t_e)$ over the event times whose risk set holds row
 $i$, so it never builds an $(n, q, q)$ array. The phase holds the largest job's arrays once per
-thread running, beside each unit's kept predictions. With the default library at 20,000 units and
+thread running, beside each unit's kept predictions. Each of the $V$ folds keeps its fitted
+cause and censoring models from then on, with their baselines' event times and jumps and the
+baseline on the grid, at most $8 V ((J + 1) M + 2 n)$ bytes (`fitted_hazards_bytes`), which every
+phase's prediction counts. With the default library at 20,000 units and
 100 covariates the phase predicts about 0.2 GiB and the whole fit about 0.7 GiB, where an earlier
 $3 \times 8 n q^2$ term predicted 16 GiB and refused the fit on a 13 GiB machine.
+
 Every refit of a result, and so every refutation, assessment replay and truncation curve, uses the
 fit's `max_memory_bytes`, and a truncation curve holds no more than its fit.
 
@@ -701,10 +705,15 @@ not count a user learner's own allocations, which can only make the check miss a
 `tests/unit/test_continuous_survival_memory.py` checks that each phase's `tracemalloc` peak stays at
 or below its prediction in fits that keep every block, none or half, with one to three causes, a
 restricted mean or two, cross-fitting, the factual tilt and both variances. The walk's and the final
-pass's predictions stay within 10% of their peaks. The nuisance phase's bounds what a fit adds to
-its inputs with one to sixty covariates and stays within 25% of it from twenty covariates, and a
-fit at 20,000 rows and 100 covariates, or 5,000 rows and 300, is not refused under 13 GiB. Dropping one term from a phase's prediction falls below
-its peak, and doubling $n$ with no block kept, under the default with a predictable-variation
+pass's predictions stay within 10% of their peaks. The nuisance phase's prediction bounds what
+the fits add to their inputs, with one to sixty covariates and at the default ten folds with
+three causes; its jobs' term is within 25% of that growth from twenty covariates. A fit at 20,000
+rows and 100 covariates, or 5,000 rows and 300, is not refused under 13 GiB. Dropping one term
+from the walk's or the final pass's prediction falls below its peak, and dropping the Cox design
+arrays, the per-row vectors (with one covariate) or the fitted models' baselines falls below the
+nuisance growth.
+
+Doubling $n$ with no block kept, under the default with a predictable-variation
 buffer smaller than a block, at most multiplies the peak by 2.5. Coarsening the time grid would
 lower $M$ but changes the analysis, so the engine never does it.
 

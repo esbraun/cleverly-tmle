@@ -686,6 +686,51 @@ def test_a_user_learner_s_nuisance_fits_never_overlap(
         assert _bitwise(_record_fields(three), _record_fields(one)) == []
 
 
+class ExclusiveClassifier(BaseEstimator):  # type: ignore[misc]
+    """A user treatment learner sharing ``ExclusiveFit``'s record of overlapping fits."""
+
+    def fit(self, X: Any, y: Any) -> ExclusiveClassifier:
+        from sklearn.linear_model import LogisticRegression
+
+        cls = ExclusiveFit
+        with cls._guard:
+            cls._inside += 1
+            if cls._inside > 1:
+                cls.overlapped = True
+        try:
+            # Long enough that a later fold's treatment job starts while this one is inside.
+            time.sleep(0.2)
+            self.model_ = LogisticRegression().fit(X, y)
+            self.classes_ = self.model_.classes_
+            return self
+        finally:
+            with cls._guard:
+                cls._inside -= 1
+
+    def predict_proba(self, X: Any) -> np.ndarray:
+        return np.asarray(self.model_.predict_proba(X))
+
+
+@pytest.mark.parametrize("locked", [True, False])
+def test_a_user_treatment_learner_s_fits_never_overlap(
+    locked: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """X139 A4: each fold's treatment job holds the learner lock for a user treatment learner.
+
+    The hazards are the shipped ones, so only the three folds' treatment jobs could overlap;
+    without the lock (mutation control) they do.
+    """
+    if not locked:
+        monkeypatch.setattr(engine, "_LEARNER_LOCK", contextlib.nullcontext())
+    ExclusiveFit.overlapped = False
+    extra = {"treatment_learner": ExclusiveClassifier(), "cross_fit": True}
+    three = _fit("two causes", rows=37, resident=0.0, n_jobs=3, **extra)
+    assert ExclusiveFit.overlapped is not locked
+    if locked:
+        one = _fit("two causes", rows=37, resident=0.0, **extra)
+        assert _bitwise(_record_fields(three), _record_fields(one)) == []
+
+
 def test_the_nuisance_jobs_warnings_reach_the_caller_in_job_order(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -722,9 +767,8 @@ def test_the_nuisance_jobs_warnings_reach_the_caller_in_job_order(
             for record in records
             if str(record.message).startswith(("hazard", "treatment"))
         ]
-    assert len(seen[1]) == 3 * 4, " | ".join(
-        seen[1]
-    )  # three folds, each with two causes, censoring, treatment
+    # Three folds, each with two causes, the censoring and the treatment.
+    assert len(seen[1]) == 3 * 4, " | ".join(seen[1])
     assert seen[3] == seen[1]
     assert _bitwise(_record_fields(fits[3]), _record_fields(fits[1])) == []
 

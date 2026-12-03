@@ -396,6 +396,33 @@ def nuisance_bytes(
     return max(max(1, int(jobs)) * max(cox, treatment), scales) + kept
 
 
+def fitted_hazards_bytes(*, folds: int, causes: int, times: int, train_size: int) -> int:
+    """The bytes the fitted hazard models keep from the nuisance phase to the end of the fit.
+
+    Each fold keeps its chosen model of each cause and of the censoring. A Cox model keeps its
+    baseline hazard's event times and jumps, and the walk's source keeps that baseline on the
+    grid (``HazardSource.add``). A training row is an event of at most one model, so a fold's
+    models hold at most ``train_size`` event times between them.
+
+    Parameters
+    ----------
+    folds : int
+        The prediction folds, each with its own models.
+    causes : int
+        Causes ``J``; the censoring adds one model.
+    times : int
+        The grid's times ``M``.
+    train_size : int
+        The most units a nuisance model is fitted on.
+
+    Returns
+    -------
+    int
+        Bytes.
+    """
+    return F8 * int(folds) * ((int(causes) + 1) * int(times) + 2 * int(train_size))
+
+
 def peak_bytes(
     n: int,
     causes: int,
@@ -472,10 +499,11 @@ def peak_bytes(
         pass adds the targeted jumps on the full grid to the predictable variation, one buffer
         of units at a time, in block order on the calling thread.
     n_jobs : int
-        The walk's threads.  Each holds one block's working arrays at once in the walk and the
-        final pass (the initial phase's check runs on one thread), and the off-grid
-        rows (and under ``switched`` the targeted jumps) of up to ``2 n_jobs - 1`` finished
-        blocks wait to be added in row order.
+        The threads of the nuisance jobs and the walk.  Each nuisance job holds one fit's
+        arrays; in the walk and the final pass each thread holds one block's working arrays
+        (the initial phase's check runs on one thread), and the off-grid rows (and under
+        ``switched`` the targeted jumps) of up to ``2 n_jobs - 1`` finished blocks wait to be
+        added in row order.
     n_bootstrap : int
         Bootstrap replicates; ``0`` adds no ``bootstrap`` phase.
     bootstrap_workers : int
@@ -519,6 +547,8 @@ def peak_bytes(
         # A stratified learner's cell tables: both arms, every source and fold, a block's
         # units at most.
         + (16 * (J + 1) * int(folds) * c * M if stratified_learner else 0)
+        # Every fold's fitted hazards, from the nuisance phase on.
+        + fitted_hazards_bytes(folds=int(folds), causes=J, times=M, train_size=int(train_size))
     )
     influence = F8 * n * P  # one (n, P) float array
     nuisance = nuisance_bytes(
@@ -734,9 +764,8 @@ def longitudinal_peak_bytes(
     temporaries, and before that, beside the next node's walked state, its continuation input:
     the design repeated at every visit-grid time and stacked once per live bin with the bin
     indicators (``_continuation_input``, ``ContinuationModel.stack``), which grows with the
-    covariates.
-    Every unit's plug-in and influence rows of each regime sit beside them (X6 part (e), plan
-    3.5.8; X139).
+    covariates.  Every unit's plug-in and influence rows of each regime sit beside them (X6 part
+    (e), plan 3.5.8; X139).
 
     Parameters
     ----------
@@ -928,6 +957,7 @@ __all__ = [
     "check_memory",
     "design_width",
     "estimate_count",
+    "fitted_hazards_bytes",
     "longitudinal_peak_bytes",
     "nuisance_bytes",
     "peak_bytes",
