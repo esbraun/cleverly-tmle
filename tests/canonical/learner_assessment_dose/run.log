@@ -1,0 +1,21 @@
+=== learner-assessment-dose declared run
+command: /root/lad/.venv/bin/python /root/lad/tests/canonical/learner_assessment_dose/regenerate.py --output /tmp/lad-run-1 --jobs 4
+commit: b70036526f636da9ad55ccceded7622e7641a22f; upstream b70036526f636da9ad55ccceded7622e7641a22f
+clean tree: True
+cleverly 0.2.10 from /root/lad/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.5; scipy 1.18.1; pandas 3.1.2; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 117, sha256 61d114819296efc14b843354d79c0b783f51006f8a2953e919e01817b81bf56d
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-12-02T08:44:51+00:00
+finished: 2026-12-02T17:17:27+00:00
+wall seconds: 30755.7
+exit code: 0
+sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
+sha256 manifest.json: 042d98886286e7b54ee2fb6c5352b84532e1eb9235a1be1522915820c104c2d8
+sha256 performance-tests.csv: 6512e9a03e077c5da34c19e3d071cbbe56893ff8e24616fb2e5996464e61301a
+sha256 properties.csv: 05760f0280e939cabda5abc406adf9dc350b4a47a0bd4129ce8eafc938b1346b
+sha256 property-replicates.parquet: 063f5b56403e2a87a9bd9c4c170520b655cba01291cbc026f187c6e09429b6fa
+sha256 replicates.parquet: 24bb812be7de5f48311f804643ae764f90727ad16476db95f5c83f90f8bd04cd
+sha256 summary.csv: 592f0ed82043bd72a1306b8a90991d63b1627e29af6bf5f5dce633c7f2f657dd
+
