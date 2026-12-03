@@ -422,7 +422,15 @@ def reference_sample(scenario: str, n: int, replicate: int) -> ReferenceSample:
 
 @cache
 def _committed_table() -> pd.DataFrame:
-    rows = pd.read_parquet(STUDY.artifacts / "replicates.parquet")
+    return subject_index(pd.read_parquet(STUDY.artifacts / "replicates.parquet"))
+
+
+def subject_index(rows: pd.DataFrame) -> pd.DataFrame:
+    """The subject's rows of a replicate table, indexed by scenario, replicate and estimand.
+
+    Once a comparator run is committed the table holds its rows under the same keys.
+    """
+    rows = rows.loc[rows["implementation"] == STUDY.implementation]
     return rows.set_index(["scenario", "replicate", "estimand"]).sort_index()
 
 

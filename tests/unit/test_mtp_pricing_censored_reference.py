@@ -37,8 +37,7 @@ RUNNER = ROOT / "tests" / "canonical" / "mtp_pricing_censored" / "run_study.R"
 
 @cache
 def _committed() -> pd.DataFrame:
-    rows = pd.read_parquet(study.STUDY.artifacts / "replicates.parquet")
-    return rows.set_index(["scenario", "replicate", "estimand"]).sort_index()
+    return study.subject_index(pd.read_parquet(study.STUDY.artifacts / "replicates.parquet"))
 
 
 @cache
@@ -153,6 +152,14 @@ def test_a_refit_that_drifts_from_the_committed_row_is_refused() -> None:
             estimands=study.ESTIMANDS["censored_ltmle_tau3"],
             committed=shifted,
         )
+
+
+def test_the_committed_rows_ignore_a_committed_comparator() -> None:
+    rows = pd.read_parquet(study.STUDY.artifacts / "replicates.parquet")
+    rows = rows.loc[rows["implementation"] == study.STUDY.implementation]
+    comparator = rows.assign(implementation="lmtp", estimate=rows["estimate"] + 1.0)
+    both = study.subject_index(pd.concat([rows, comparator], ignore_index=True))
+    pd.testing.assert_frame_equal(both, study.subject_index(rows))
 
 
 def test_an_undeclared_mutation_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
