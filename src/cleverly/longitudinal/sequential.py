@@ -2149,6 +2149,7 @@ def _retention_factor(
             predict_designs=prediction_designs,
             fit_mask=fit_at,
             groups=data.cluster,
+            units=np.arange(data.n, dtype=np.int64),
             clip=(0.0, 1.0),
             n_jobs=n_jobs,
             constant_folds=constant_folds,
@@ -2658,6 +2659,7 @@ def _categorical_node(
             predict_designs=prediction_designs,
             fit_mask=fit_at,
             groups=data.cluster,
+            units=np.arange(data.n, dtype=np.int64),
             clip=(0.0, 1.0),
             classes=classes,
             n_jobs=n_jobs,
@@ -3760,6 +3762,7 @@ def _fit_node_regression(
                 predict_designs=predict_designs,
                 fit_mask=fitted_on,
                 groups=data.cluster,
+                units=np.arange(data.n, dtype=np.int64),
                 clip=clip,
                 n_jobs=n_jobs,
                 # A training fold whose rows hold one class predicts that class.
