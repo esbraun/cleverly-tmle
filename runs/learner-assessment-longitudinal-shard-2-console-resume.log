@@ -1,0 +1,3 @@
+shard 2/4: 13560 keys into /tmp/lal2-shard-2
+cleverly-learner-assessment-longitudinal/properties: reusing 13547 checkpointed replicates
+shard 2/4 wrote /tmp/lal2-shard-2; complete: True

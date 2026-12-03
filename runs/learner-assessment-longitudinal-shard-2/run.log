@@ -1,0 +1,15 @@
+=== learner-assessment-longitudinal shard 2/4
+command: /root/lal2/.venv/bin/python /root/lal2/tests/canonical/learner_assessment_longitudinal/regenerate.py --shard 2/4 --output /tmp/lal2-shard-2 --jobs 4
+commit: b31ed81962b4768f24c2f6f9409c872517e3b11b; upstream b31ed81962b4768f24c2f6f9409c872517e3b11b
+clean tree: True
+cleverly 0.2.10 from /root/lal2/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.5; scipy 1.18.1; pandas 3.1.2; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 117, sha256 36ab497a828b3a3e68701b3eb483dadac9e2a7e118bb487869aa9ea259d1f0b5
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-12-03T15:28:45+00:00
+finished: 2026-12-03T16:11:47+00:00
+wall seconds: 2582.6
+exit code: 0
+sha256 shard.json: 8c54a9334a860ee20e1a5cd6dbecb426ce44d58c26c5721b81c63bd7ad1c61cd
+
