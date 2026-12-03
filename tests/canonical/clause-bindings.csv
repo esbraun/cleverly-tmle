@@ -984,6 +984,19 @@ learner-assessment-dose,dose_oracle,G1 on D1__coverage,se_low
 learner-assessment-dose,dose_oracle,G3 on D1__balance,rejection/0.1
 learner-assessment-dose,dose_oracle,G7 on D1-C__coverage,se_low
 learner-assessment-dose,dose_oracle,G8 on D1-C__balance,rejection/0.1
+learner-assessment-families,families_history,G10 on P-gdrop-L1__history,se_low
+learner-assessment-families,families_history,G11a on P-gSL-L1__family,rejection/0.5
+learner-assessment-families,families_history,G2 on P-hdrop__history,se_low
+learner-assessment-families,families_history,G3a on P-hSL__family,rejection/0.5
+learner-assessment-families,families_history,G6 on P-gdrop-CS__history,se_low
+learner-assessment-families,families_history,G7a on P-gSL-CS__family,rejection/0.5
+learner-assessment-families,families_history,K1 on P-hdrop__K1,positive_diffuse
+learner-assessment-families,families_history,K5 on P-gdrop-L1__K5,positive_diffuse
+learner-assessment-families,families_ladder,G4 on P-ins-M__upward,se_low
+learner-assessment-families,families_ladder,G4' on P-ins-M__scaled,rejection/0.01
+learner-assessment-families,families_oracle,G1 on oracle-M__target,se_low
+learner-assessment-families,families_oracle,G5 on oracle-CS__target,se_low
+learner-assessment-families,families_oracle,G8 on oracle-L1__target,se_low
 learner-assessment-point,learner_ladder,scaled-SE arithmetic,affine
 learner-assessment-point,learner_ladder,separation of P-ins from P-ok at the top rung,se_high
 long-horizon-categorical-ltmle,categorical_probability_necessity,bias discriminated,pair_collapse

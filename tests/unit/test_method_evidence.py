@@ -5741,6 +5741,27 @@ NOT_ACCOUNTABLE_CLAUSES = frozenset(
         ("dose_ladder", "G5 on Q-ins__top"),
         ("dose_ladder", "G6 on Q-ins-C__top"),
         ("dose_ladder", "G9 on Q-ins-M__top"),
+        # learner-assessment-families: as the dose study, each gated row reads a binomial count
+        # against a declared range or a pilot cap, a pair of Clopper-Pearson intervals or an
+        # exact identity across cells, and a lost data set has no candidate value to defend.
+        ("families_oracle", "G1 on oracle-M__target"),
+        ("families_oracle", "G5 on oracle-CS__target"),
+        ("families_oracle", "G8 on oracle-L1__target"),
+        ("families_history", "G2 on P-hdrop__history"),
+        ("families_history", "G6 on P-gdrop-CS__history"),
+        ("families_history", "G10 on P-gdrop-L1__history"),
+        ("families_history", "G3a on P-hSL__family"),
+        ("families_history", "G7a on P-gSL-CS__family"),
+        ("families_history", "G11a on P-gSL-L1__family"),
+        ("families_history", "K1 on P-hdrop__K1"),
+        ("families_history", "K2 on P-hdrop__K2"),
+        ("families_history", "K3 on P-gdrop-CS__K3"),
+        ("families_history", "K4 on P-gdrop-CS__K4"),
+        ("families_history", "K5 on P-gdrop-L1__K5"),
+        ("families_history", "K5' on P-gdrop-L1__K5'"),
+        ("families_history", "K6 on P-gdrop-L1__K6"),
+        ("families_ladder", "G4 on P-ins-M__upward"),
+        ("families_ladder", "G4' on P-ins-M__scaled"),
     }
 )
 

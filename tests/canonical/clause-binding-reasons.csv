@@ -55,3 +55,7 @@ learner-assessment-point,learner_drift_tuning,within-pipeline slope of the tool'
 learner-assessment-dose,dose_coverage,C1 on Q-drop__intercept,unperturbed input: tests.unit.test_learner_assessment_dose_design:control_witness_rows
 learner-assessment-dose,dose_coverage,C2 on Q-drop__restricted,unperturbed input: tests.unit.test_learner_assessment_dose_design:control_witness_rows
 learner-assessment-dose,dose_balance,C4 on Q-ratio-mis__narrow,unperturbed input: tests.unit.test_learner_assessment_dose_design:control_witness_rows
+learner-assessment-families,families_history,K2 on P-hdrop__K2,unperturbed input: tests.unit.test_learner_assessment_families_design:control_witness_rows
+learner-assessment-families,families_history,K3 on P-gdrop-CS__K3,unperturbed input: tests.unit.test_learner_assessment_families_design:control_witness_rows
+learner-assessment-families,families_history,K4 on P-gdrop-CS__K4,unperturbed input: tests.unit.test_learner_assessment_families_design:control_witness_rows
+learner-assessment-families,families_history,K6 on P-gdrop-L1__K6,unperturbed input: tests.unit.test_learner_assessment_families_design:control_witness_rows
