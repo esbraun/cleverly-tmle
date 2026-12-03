@@ -10,10 +10,11 @@ learners (X130 plan-C rev C4, section 5, plans repository).
 rules are fixed here, in :mod:`tests.studies.learner_assessment_longitudinal_properties` and in
 :mod:`tests.studies._learner_assessment_longitudinal_rules`, and
 :mod:`tests.unit.test_learner_assessment_longitudinal_design` pins them. The pilot (plan 5.4)
-runs first, on the declared run's driver and property loop, with its stop rules, and its record
-(:data:`PILOT_RECORD`) is filled before the declared run: the declared run refuses to start
-while the record is empty. The registry entry, the committed artifacts and the evidence page
-follow the run.
+ran at ``712deb24`` on the declared run's driver and property loop: 4,120 keys, none lost, no
+stop rule fired. Its record is committed in
+``tests/canonical/learner_assessment_longitudinal/pilot/`` and :data:`PILOT_RECORD` holds the
+figures it gave (pilot review C). The registry entry, the committed artifacts and the evidence
+page follow the declared run.
 
 **The laws** (:mod:`tests.studies._learner_assessment_longitudinal_laws`). LC, end of study,
 ``T = 3``, binary treatment, monotone censoring, linear-Gaussian, with ``E[Y^always] = 2.18``,
@@ -38,7 +39,8 @@ key is one property family (:data:`FAMILIES`).
   K5), 200 each; 1,000 coverage-oracle and 4,000 balance-oracle data sets, with K6. G6, G7, G8,
   G9 gated.
 - C4, the ladder at the 0.7 rung, 120 refits: P-ok-SL and P-ins, 200 each, P-ok-SDR on 100. G10
-  gated by the pilot; G10' exact.
+  gated by the pilot; G10' exact. P-ok's ladder on 200 data sets is printed, not gated: a valid
+  pipeline's ladder rate (pilot review C, P1).
 - C5, drift: P-ok and P-slow, 200 each. Printed.
 - The direct simulations, 2,000 draws per pipeline at ``n = 1000`` and P-slow's at 4,000, one
   key per draw: each pipeline's status. The primary phase: P-ok's ``always`` against ``never``
@@ -120,7 +122,7 @@ ORACLE = "oracle"
 DIRECT_DRAWS = 2_000
 PRIMARY_DRAWS = 1_000
 #: The ladder's pipelines (C4).
-LADDER: tuple[str, ...] = ("P-ok-SL", "P-ins", "P-ok-SDR")
+LADDER: tuple[str, ...] = ("P-ok-SL", "P-ins", "P-ok-SDR", "P-ok")
 #: P-slow's second size.
 SLOW_N = 4_000
 
@@ -145,6 +147,8 @@ DECLARED_COUNTS: Mapping[tuple[str, str], int] = {
     ("ladder", "P-ok-SL"): 200,
     ("ladder", "P-ins"): 200,
     ("ladder", "P-ok-SDR"): 100,
+    # Printed, not gated (pilot review C, P1): a valid pipeline's ladder rate.
+    ("ladder", "P-ok"): 200,
     ("drift", "P-ok"): 200,
     ("drift", "P-slow"): 200,
     # The unit witnesses at their declared seed counts (plan-C section 4), one seed per key.
@@ -213,9 +217,24 @@ class PilotRecord:
     separations: Mapping[str, tuple[tuple[int, int], tuple[int, int]]]
 
 
-#: The pilot's record; ``None`` until the pilot ran. The declared run refuses to start without
-#: it (:func:`require_pilot_record`).
-PILOT_RECORD: PilotRecord | None = None
+#: The pilot's record (pilot review C), as ``pilot-verdicts.json`` in
+#: ``tests/canonical/learner_assessment_longitudinal/pilot/`` gives it. The declared run refuses
+#: to start without one (:func:`require_pilot_record`).
+PILOT_RECORD: PilotRecord | None = PilotRecord(
+    c3=20,
+    c4=32,
+    g4s_pipeline="P-ok-SDR",
+    g4s_pilot=None,
+    g10=0.997635211871672,
+    separations={
+        "G2": ((40, 40), (0, 40)),
+        "G5": ((40, 40), (1, 40)),
+        "G7": ((40, 40), (14, 40)),
+        "G9": ((40, 40), (0, 40)),
+    },
+)
+#: Where the pilot's record is committed.
+PILOT_DIRECTORY = ROOT / "tests" / "canonical" / "learner_assessment_longitudinal" / "pilot"
 
 #: Why the declared run does not start while :data:`PILOT_RECORD` is empty.
 PILOT_FIRST = (

@@ -60,6 +60,7 @@ def test_the_counts_are_the_plans() -> None:
     assert declared[("balance_oracle", study.ORACLE)] == 4_000
     assert declared[("ladder", "P-ok-SL")] == declared[("ladder", "P-ins")] == 200
     assert declared[("ladder", "P-ok-SDR")] == 100
+    assert declared[("ladder", "P-ok")] == 200
     assert declared[("drift", "P-ok")] == declared[("drift", "P-slow")] == 200
     assert study.PRIMARY_REPLICATES == 1_000 and study.STUDY.replicates == 1_000
     assert set(study.DIRECT.values()) == {2_000}
@@ -145,7 +146,7 @@ def test_g4s_moves_to_4000_only_on_the_switch() -> None:
 def test_the_declared_run_waits_for_the_pilot(monkeypatch: pytest.MonkeyPatch) -> None:
     from tests.canonical.learner_assessment_longitudinal import regenerate
 
-    assert study.PILOT_RECORD is None
+    monkeypatch.setattr(study, "PILOT_RECORD", None)
     for call in (
         lambda: properties.generate_property_artifacts(n_jobs=1),
         lambda: properties.generate_shard_rows((1, 4), n_jobs=1),
@@ -155,7 +156,7 @@ def test_the_declared_run_waits_for_the_pilot(monkeypatch: pytest.MonkeyPatch) -
     ):
         with pytest.raises(SystemExit, match="follows the pilot"):
             call()
-    # Mutation: with a record the gate opens (the call then fails later, on purpose).
+    # Mutation: with a record the gate opens.
     monkeypatch.setattr(study, "PILOT_RECORD", RECORD)
     assert study.require_pilot_record() is RECORD
 
@@ -372,6 +373,43 @@ def test_the_family_product_is_the_plans() -> None:
     assert rules.family_probabilities(pilot)["G2"] > 0.99
 
 
+def test_the_family_table_reads_the_detection_floor() -> None:
+    """Pilot review C, P2: a detection gate enters with its 172-of-200 floor."""
+    record = study.PILOT_RECORD
+    assert record is not None
+    found = rules.family_probabilities(record.separations, g10=record.g10)
+    for rule in ("G2", "G5", "G7", "G9"):
+        assert found[rule] == pytest.approx(0.9992, abs=2e-4), rule
+    assert rules.family_product(found) == pytest.approx(0.968, abs=1e-3)
+    # Mutation: without the floor the same pilot counts read about 1 (the pilot's 0.9715).
+    loose = rules.jeffreys_pass_probability(*record.separations["G7"])
+    assert loose > 0.999999 > found["G7"]
+    # The floor binds: a failing rate near 0.86 passes the intervals but not the floor.
+    assert rules.detection_pass_probability((34, 40), (0, 40)) < 0.6
+    assert rules.jeffreys_pass_probability((34, 40), (0, 40)) > 0.99
+
+
+def test_the_pilot_record_is_the_committed_pilots() -> None:
+    """PILOT_RECORD is the record the committed pilot gives, and its counts are the CSV's."""
+    folder = study.PILOT_DIRECTORY
+    verdicts = json.loads((folder / "pilot-verdicts.json").read_text())
+    assert repr(study.PILOT_RECORD) == verdicts["record"]
+    assert verdicts["stops"] == [] and verdicts["lost_keys"] == 0
+    rows = pd.read_csv(folder / "pilot-replicates.csv")
+    counts = properties.counts(rows)
+    for name, value in verdicts["counts"].items():
+        assert list(counts[name]) == list(value), name
+    stamp = json.loads((folder / "pilot.json").read_text())
+    assert stamp["complete"] and stamp["head"].startswith("712deb24")
+    assert len(rows.drop_duplicates(["property", "cell", "replicate"])) == len(rows)
+    # The record's figures follow from the counts by the declared rules.
+    record = study.PILOT_RECORD
+    assert record is not None
+    assert record.c3 == rules.adaptive_cap(*counts["history P-gSL"])
+    assert record.c4 == rules.adaptive_cap(*counts["slope P-ok-SL"])
+    assert record.separations["G7"] == (counts["density P-ddrop"], counts["density P-dok"])
+
+
 def test_the_family_rate_is_exact() -> None:
     draws = dc.family_draws(6)
     assert draws + 1 == 2400
@@ -503,7 +541,12 @@ def _synthetic(rates: dict[str, float] | None = None, total: int = 200) -> Sampl
         ok(("coverage_oracle", study.ORACLE), i, node_rejected=bool(f), family_rejected=False)
     for i, f in enumerate(rng.random(4000) < 0.05):
         ok(("balance_oracle", study.ORACLE), i, flagged=bool(f), right_at_a_flagged=True)
-    for p, which in (("P-ok-SL", "valid"), ("P-ins", "failing"), ("P-ok-SDR", "valid")):
+    for p, which in (
+        ("P-ok-SL", "valid"),
+        ("P-ins", "failing"),
+        ("P-ok-SDR", "valid"),
+        ("P-ok", "valid"),
+    ):
         for i, f in enumerate(flags(which)):
             rho = 1.5 if f else 1.0
             ok(
@@ -609,7 +652,8 @@ def test_every_printed_item_has_a_written_column() -> None:
     for item, column in properties.PRINTED.items():
         assert printed[column] not in (None, {}, []), item
     frame = properties.printed_frame(_rows(samples), samples, RECORD)
-    assert {*properties.PRINTED.values(), "family", "rules", "ipsi_truth"} == set(frame["column"])
+    expected = {*properties.PRINTED.values(), "family", "pipelines", "rules", "ipsi_truth"}
+    assert expected == set(frame["column"])
     assert all(json.loads(value) is not None for value in frame["value"])
 
 
@@ -618,7 +662,7 @@ def test_the_printed_items_are_the_plans() -> None:
         "C1": 7,
         "C2": 5,
         "C3": 4,
-        "C4": 4,
+        "C4": 5,
         "C5": 5,
     }
     found: dict[str, int] = {}

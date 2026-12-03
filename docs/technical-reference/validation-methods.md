@@ -3850,8 +3850,8 @@ survival variants, `learners()` reads each node's models
 (`src/cleverly/validation/_learner_longitudinal.py`). No check prints that a learner is
 adequate. The study that measures these checks, `learner-assessment-longitudinal`, is declared
 and has not run (`tests/studies/learner_assessment_longitudinal.py`). Its pilot and its declared
-run share one driver, `tests/canonical/learner_assessment_longitudinal/regenerate.py`, and the
-declared run does not start before the pilot's record is filled. This section states what each
+run share one driver, `tests/canonical/learner_assessment_longitudinal/regenerate.py`. The pilot
+ran, and its record is committed in `tests/canonical/learner_assessment_longitudinal/pilot/`. This section states what each
 check computes and the conditions it needs, and quotes no rate.
 
 **Where each nuisance error enters.** Each estimator's remainder is a sum over nodes of products,

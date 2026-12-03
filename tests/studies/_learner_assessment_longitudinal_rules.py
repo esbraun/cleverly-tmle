@@ -15,7 +15,18 @@ and the properties module reads the same code.
 - The pilot's stop rules (:func:`pilot_stops`), the G4s switch (:func:`g4s_pipeline`, declined
   by :func:`g4s_decision` when it would leave the family below 0.95) and G10's gating
   (:func:`g10_gated`).
-- The family table: :func:`family_probabilities` and :func:`family_product`.
+- The family table: :func:`family_probabilities` and :func:`family_product`. A detection gate
+  (G2, G5, G7, G9) enters at :func:`detection_pass_probability`, which reads the 172-of-200
+  floor as :func:`separation` does (pilot review C, P2).
+
+**A P-ok-SL entry failure** (pilot review C, P1; declared before the declared run). P-ok-SL is
+the valid side of G4a, G5 and G10. If its direct simulation fails entry at ``R = 2000``, the
+three gates keep P-ok-SL and run unchanged: each is a separation or a reproducibility guard, and
+none needs a valid comparator to be well posed. The docs then describe P-ok-SL as an adaptive
+outcome regression whose reported SE falls short on most fits, with its measured coverage, and
+the ladder's rate on it as the ladder reading that shortfall, never as a false-reading rate on a
+valid pipeline. P-ok's ladder at the 0.7 rung (200 data sets, printed, not gated) gives the
+docs a valid pipeline's ladder rate.
 """
 
 from __future__ import annotations
@@ -27,6 +38,10 @@ import numpy as np
 from scipy import stats
 
 from tests.studies._learner_assessment_dose_rules import (
+    PASSPROB_DRAWS,
+    PASSPROB_SEED,
+    SEPARATION_MIN,
+    _separation_table,
     detection_probability,
     detects,
     jeffreys_pass_probability,
@@ -209,6 +224,32 @@ def cap_power(rate: float = DEFECT) -> float:
 NOMINAL_ITEMS = ("G1", "G6", "G8", "G4s", "G3a", "G4a", "G10")
 
 
+def detection_pass_probability(
+    failing: tuple[int, int],
+    valid: tuple[int, int],
+    *,
+    draws: int = PASSPROB_DRAWS,
+    seed: int = PASSPROB_SEED,
+) -> float:
+    """The predictive probability that a detection gate passes at :data:`SEPARATION_SETS`
+    data sets each: :func:`jeffreys_pass_probability` with the failing count held to at least
+    172 of 200, as :func:`separation` requires (pilot review C, P2).
+
+    Each rate is drawn from its Jeffreys posterior ``Beta(x + 1/2, n - x + 1/2)`` on the same
+    seed as :func:`jeffreys_pass_probability`, so the two differ by the floor alone.
+    """
+    total = SEPARATION_SETS
+    rng = np.random.default_rng(seed)
+    (fx, fn), (vx, vn) = failing, valid
+    p_failing = rng.beta(fx + 0.5, fn - fx + 0.5, draws)
+    p_valid = rng.beta(vx + 0.5, vn - vx + 0.5, draws)
+    counts = np.arange(total + 1)
+    table = _separation_table(total).astype(float) * (counts >= SEPARATION_MIN)[None, :]
+    failing_pmf = stats.binom.pmf(counts[None, :], total, p_failing[:, None])
+    valid_pmf = stats.binom.pmf(counts[None, :], total, p_valid[:, None])
+    return float(np.einsum("dv,vf,df->d", valid_pmf, table, failing_pmf).mean())
+
+
 def family_probabilities(
     pilot: Mapping[str, tuple[tuple[int, int], tuple[int, int]]] | None = None,
     *,
@@ -220,8 +261,9 @@ def family_probabilities(
     Parameters
     ----------
     pilot : mapping or None
-        Each separation gate's pilot counts, ``(failing count, total), (valid count, total)``;
-        ``None`` before the pilot (the separation gates are then left out, about 1).
+        Each detection gate's pilot counts, ``(failing count, total), (valid count, total)``;
+        ``None`` before the pilot (the detection gates are then left out, about 1). Each enters
+        at :func:`detection_pass_probability`, with the floor.
     g10 : float
         G10's predictive pass probability; below :data:`G10_GATE` it is printed and left out.
     g4s_switched : tuple or None
@@ -247,7 +289,7 @@ def family_probabilities(
     if g10_gated(g10):
         probabilities["G10"] = g10
     for rule, (failing, valid) in (pilot or {}).items():
-        probabilities[rule] = jeffreys_pass_probability(failing, valid)
+        probabilities[rule] = detection_pass_probability(failing, valid)
     return probabilities
 
 
@@ -263,6 +305,7 @@ __all__ = [
     "adaptive_cap_probability",
     "cap_power",
     "cap_probability",
+    "detection_pass_probability",
     "detection_probability",
     "exceeds_cap",
     "family_cap",
@@ -272,6 +315,7 @@ __all__ = [
     "g4s_decision",
     "g4s_pipeline",
     "g10_gated",
+    "jeffreys_pass_probability",
     "ladder_separation",
     "node_level",
     "pilot_node_range",

@@ -1548,9 +1548,9 @@ the ladder and drift draw the same units at every node, `learners()` reads each 
 adds the `history` test of each yes-or-no or categorical mechanism, and a continuous node reads the
 density coverage and the ratio balance. On an `IPSI` fit with every tilt at one and no censored
 unit, the estimate is the outcome's sample mean, so the refit checks do not run and the others say
-they have no bearing on it. The study `learner-assessment-longitudinal` is declared and has not
-run. The learned plasmode over time waits for A3, and replicate weights and the remaining families
-are Part D.
+they have no bearing on it. The study `learner-assessment-longitudinal` is declared. Its pilot ran
+and fixed the record the declared run reads, and the declared run has not run. The learned
+plasmode over time waits for A3, and replicate weights and the remaining families are Part D.
 
 ### X82. Refutation and sensitivity checks for every estimator
 

@@ -746,6 +746,10 @@ def printed(
                 p: direct_status(direct(p), truth(p)).get("se_ratio") for p in ("P-ok-SL", "P-ins")
             },
             "c4_sdr": _rate(c["ladder P-ok-SDR"]),
+            "c4_ok": {
+                "upward": _rate(c["ladder P-ok"]),
+                "log_rho": _quantiles([math.log(r["rho"]) for r in ladder["P-ok"] if r["rho"] > 0]),
+            },
         }
     )
     drift = {p: list(samples.get(("drift", p), [])) for p in ("P-ok", "P-slow")}
@@ -813,6 +817,7 @@ PRINTED: Mapping[str, str] = {
     "C4: log rho": "c4_log_rho",
     "C4: the direct-simulation SE ratio": "c4_se_ratio",
     "C4: P-ok-SDR on 100 data sets": "c4_sdr",
+    "C4: P-ok's ladder, a valid pipeline's rate (pilot review C, P1)": "c4_ok",
     "C5: Delta(1/2) and Delta(1/4)": "c5_delta",
     "C5: the share beyond DRIFT_TAU": "c5_beyond_tau",
     "C5: the padding counts": "c5_padding",
@@ -836,6 +841,7 @@ def printed_frame(rows: pd.DataFrame, samples: Samples, record: PilotRecord | No
         family = {"items": probabilities, "product": rules.family_product(probabilities)}
         entries.append(("The family table (plan 5.3)", "family", family))
     entries += [
+        ("Each pipeline's description (pilot review C)", "pipelines", dict(laws.LABELS)),
         ("Each rule's verdict and counts", "rules", verdicts(rows, record)),
         ("The IPSI truth (stream ipsi_truth)", "ipsi_truth", ipsi),
     ]

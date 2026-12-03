@@ -623,6 +623,32 @@ PIPELINES: Mapping[str, Pipeline] = {
 }
 
 
+#: How the docs describe each pipeline. P-dok follows Part B's Q-ok, and P-ok-SL follows the
+#: pilot's reading (pilot review C, P1 and P3): a coverage flag on P-dok is a correct detection of
+#: the binned hazard density's inexactness, and a ladder reading on P-ok-SL reads its short SE.
+LABELS: Mapping[str, str] = {
+    "P-ok": "correct GLM nuisances",
+    "P-ok-SDR": "SDR with correct GLM nuisances",
+    "P-ok-SDR-SL": "SDR with a Super Learner outcome and pseudo-outcome regression",
+    "P-ok-IPSI": "propensity correct, regressions misspecified",
+    "P-ok-SL": (
+        "an adaptive outcome regression whose reported SE falls short on most fits (its coverage "
+        "is read on the direct simulation)"
+    ),
+    "P-gSL": "Super Learner treatment and censoring mechanisms",
+    "P-gdrop": "a treatment mechanism without the current covariate",
+    "P-gdrop-IPSI": "IPSI with a treatment mechanism without the current covariate",
+    "P-overfit": "1-nearest-neighbour outcome and pseudo-outcome regressions",
+    "P-overfit-last": "a 1-nearest-neighbour outcome regression at the last node",
+    "P-ins": "in-sample random-forest regressions",
+    "P-slow": "nearest-neighbour regressions, consistent but slow",
+    "P-dok": "a valid estimate and an inexact hazard density",
+    "P-ddrop": "a hazard density without L2",
+    "P-rok": "a correct ratio classifier",
+    "P-rdrop": "a ratio classifier without L2",
+}
+
+
 def draw(law: str, n: int, seed: int) -> pd.DataFrame:
     """One data set of ``law``."""
     return draw_lc(n, seed) if law == "LC" else draw_lm(n, seed)
