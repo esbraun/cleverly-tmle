@@ -10,6 +10,12 @@
 # natural effects) needs it.
 FROM rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c
 
+# igraph (an sl3 import) comes as a binary from the image's package manager snapshot and links
+# GLPK, GMP and libxml2, which the rocker base does not ship.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libglpk40 libgmp10 libxml2 \
+    && rm -rf /var/lib/apt/lists/*
+
 RUN install2.r --error --skipinstalled \
       R6 data.table assertthat tibble dplyr zeallot scales stringr origami glm2 \
       uuid BBmisc delayed digest Rdpack ggplot2 caret ROCR speedglm \

@@ -338,9 +338,7 @@ def _bounded_logit(p: np.ndarray) -> np.ndarray:
     return logit(np.clip(p, PRECISION, 1.0 - PRECISION))
 
 
-def _tilt(
-    y: np.ndarray, offset: np.ndarray, covariate: np.ndarray, weights: np.ndarray
-) -> float:
+def _tilt(y: np.ndarray, offset: np.ndarray, covariate: np.ndarray, weights: np.ndarray) -> float:
     """``glm2(y ~ -1 + offset + covariate, binomial, weights)``'s coefficient, by Newton."""
     eps = 0.0
     for _ in range(100):
@@ -534,6 +532,9 @@ if __name__ == "__main__":
     # python -m tests.studies.mediation_static_reference CACHE [--expect-swaps]: the smoke's
     # fold-parity check; --expect-swaps (the natural_order arm) also needs a swapped fold.
     table = fold_parity(Path(sys.argv[1]))
+    if table.empty:
+        print(f"no reference-results__*.csv rows with fold_ids under {sys.argv[1]}")
+        sys.exit(1)
     print(table.to_string(index=False))
     worst = table[["std_error_difference", "estimate_difference"]].max()
     swapped = table.loc[table["swapped_folds"] > 0]

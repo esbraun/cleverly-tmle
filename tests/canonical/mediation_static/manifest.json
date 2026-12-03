@@ -374,7 +374,7 @@
       "reference_learners": "tests/canonical/medoutcon/medoutcon_learners.R"
     },
     "declared_sources_sha256": {
-      "tests/canonical/medoutcon/Dockerfile": "8a2b8e01fcd59a605a387a78921d7f4eb9d5578b03e67a734cde3d37f9b51297",
+      "tests/canonical/medoutcon/Dockerfile": "6f2d2eb6841312e0eb81476ac9ddce978485f5e55c64358f8fcc1b68d5f9c987",
       "tests/canonical/medoutcon/medoutcon_runner.R": "1ea7518a1854a23a98cbb8374af11f3fbcac05e465c3898afa407a0ca3cc3363",
       "tests/canonical/medoutcon/medoutcon_learners.R": "2571d8f7a9293f8760ec8a55cf0e46a307f7acace129fc945239837e441bf2c8",
       "tests/canonical/study_harness.R": "ef78795459f0d41a7e112435bee900b1a982b39044a6d44b66be0fb599664b51"
