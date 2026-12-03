@@ -1842,6 +1842,8 @@ stochastic-regimes,targeting_necessity,bias equivalent,bias
 stochastic-regimes,targeting_necessity,least displacement over labels,control_concentrated
 stochastic-regimes,type_i_error,coverage floor,coverage/0.5
 stochastic-regimes,type_i_error,rejection ceiling,rejection/0.1
+survival-calibration-continuous,censored_pit,power: Wilson lower at least its floor,extra|record_survival_p|censored_pit|D1__survival|scale
+survival-calibration-continuous,censored_pit,size: Wilson upper at most 0.075,extra|record_survival_p|censored_pit|F1__survival|floor
 survival-dr-tmle,double_robustness,bias discriminated,pair_collapse
 survival-dr-tmle,double_robustness,bias equivalent,bias
 survival-dr-tmle,double_robustness,se ratio in union band,se/0.05
