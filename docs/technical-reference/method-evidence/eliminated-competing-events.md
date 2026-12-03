@@ -131,8 +131,9 @@ R `lmtp` 1.5.4 at commit `f04a2b4`, on the digest-pinned R 4.5.2 image, refits e
 (`tests/canonical/eliminated_competing_events/run_study.R`, with
 `tests/canonical/lmtp_competing_adapter.R`). Death joins censoring in one composite censoring
 column, so `lmtp`'s censoring-adjusted recursion computes the same g-formula (23). Both sides
-fit saturated cell means at every slot, and `lmtp` reads `cleverly`'s density ratios through
-the shared supplied-ratio adapter. The study makes one exact claim, graded in `parity.csv`, with
+fit saturated cell means at every slot, and `lmtp` reads the saturated cell-frequency ratios built in
+`tests/studies/eliminated_competing_reference.py` through the shared supplied-ratio adapter, not
+`cleverly` output. The study makes one exact claim, graded in `parity.csv`, with
 each replication's differences in `parity-replicates.csv`.
 
 | gate | what it compares | cells | largest difference | tolerance |

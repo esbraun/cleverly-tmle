@@ -3694,6 +3694,13 @@ class TestTheStudyStillMeasuresTheCode:
         assert reason and study.reference is not None
         sibling = STUDY_BY_SLUG[sibling_slug]
         assert sibling.reference == study.reference, (sibling_slug, sibling.reference)
+        assert sibling_slug not in INERT_REFERENCE_WAIVERS | PLUG_IN_WAIVERS, sibling_slug
+        sibling_rows = _replication_rows(sibling_slug)
+        targeted = sibling_rows.loc[sibling_rows["implementation"] == sibling.reference]
+        targeted = targeted.loc[targeted["initial_estimate"].notna()]
+        assert (targeted["estimate"] - targeted["initial_estimate"]).abs().max() > 1e-3, (
+            f"{sibling_slug}'s {sibling.reference} rows do not move off their plug-in"
+        )
         rows = _replication_rows(slug)
         reference = rows.loc[rows["implementation"] == study.reference]
         assert len(reference) and reference["initial_estimate"].notna().all()
