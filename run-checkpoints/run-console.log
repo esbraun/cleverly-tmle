@@ -1,3 +1,6 @@
 run scratch: /root/.cache/cleverly/runs/learner-assessment-reassignment/d81ee06b770c
 regenerating reassignment plasmode readings: 1000 x n=1000
 scenario sizes: {'L2': 4000}
+wrote 6 artefacts and a manifest to /tmp/a3p-run-1
+kept the host scratch /root/.cache/cleverly/runs/learner-assessment-reassignment/d81ee06b770c for audit
+copied 8 files from /tmp/a3p-run-1 to /root/a3p/tests/canonical/learner_assessment_reassignment
