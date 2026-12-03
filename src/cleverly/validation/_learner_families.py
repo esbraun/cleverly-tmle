@@ -1003,13 +1003,23 @@ CS_REMAINDER: Final = (
     "so a flag here shows a problem in the propensity, not a biased estimate."
 )
 
-#: R-D6: the overfit gap of a cross-fitted fit with a user treatment learner.
-CS_GAP_REFUSAL: Final = (
-    "Refused before any refit: the in-sample refit is refused by the estimator: A user "
-    "treatment learner needs cross_fit=True: without cross-fitting every nuisance is fitted and "
-    "predicted on the same rows, and the interval assumes a finite parametric model there (a "
-    "Donsker class), which the default main-terms and L1 logistic selection is."
+#: The drift line of a continuous-survival fit (plan sec. 2.4).
+CS_DRIFT_SELECTION_LINE: Final = (
+    "Each share refit reruns the hazard library's selection and, without a user treatment "
+    "learner, the propensity selection on the thinned units, so the drift includes how those "
+    "selections respond to the smaller sample."
 )
+
+#: The lead of R-D6, before the estimator's own refusal of the in-sample refit.
+CS_GAP_LEAD: Final = "Refused before any refit: the in-sample refit is refused by the estimator: "
+
+
+def cs_treatment_refusal(estimator: Any, *, cross_fit: bool) -> str | None:
+    """The estimator's own refusal of its treatment learner at ``cross_fit``, or ``None``."""
+    from ..survival.engine import treatment_learner_refusal
+
+    found = treatment_learner_refusal(estimator.treatment_learner, cross_fit=cross_fit)
+    return None if found is None else str(found.refusal.condition)
 
 
 def is_continuous_survival(result: Any) -> bool:
@@ -1139,9 +1149,10 @@ def cs_frozen_options(result: Any) -> dict[str, Any]:
 
 def cs_gap_refusal(result: Any) -> str | None:
     """R-D6: a cross-fitted fit with a user treatment learner refuses the in-sample refit."""
-    if result.record.cross_fitted and result.estimator.treatment_learner is not None:
-        return CS_GAP_REFUSAL
-    return None
+    if not result.record.cross_fitted:
+        return None
+    text = cs_treatment_refusal(result.estimator, cross_fit=False)
+    return None if text is None else CS_GAP_LEAD + text
 
 
 def cs_ladder_check(result: Any, estimand: str, seed: int, plan_only: bool, *, planned: Any) -> Any:
@@ -1272,12 +1283,7 @@ def cs_swapped_estimator(result: Any, learner: Any) -> tuple[Any, str | None]:
             raise ValueError(
                 f"a continuous-survival swap names hazard, censoring or treatment; got {role!r}"
             )
-    if estimator.treatment_learner is not None and not estimator.cross_fit:
-        return estimator, (
-            "A user treatment learner needs cross_fit=True: without cross-fitting every "
-            "nuisance is fitted and predicted on the same rows."
-        )
-    return estimator, None
+    return estimator, cs_treatment_refusal(estimator, cross_fit=estimator.cross_fit)
 
 
 # ------------------------------------------------------------ continuous longitudinal (1.2.8)

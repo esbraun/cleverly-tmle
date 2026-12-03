@@ -650,8 +650,40 @@ def test_t1_continuous_survival_runs_with_the_first_risk_difference(cs_fit: Any)
     assert families.CS_REMAINDER in ran["history"].reading
     # R-D6: a cross-fitted fit with a user treatment learner refuses the in-sample refit.
     assert ran["overfit_gap"].status == "refused"
-    assert ran["overfit_gap"].reading == families.CS_GAP_REFUSAL
+    from cleverly.survival.engine import treatment_learner_refusal
+
+    refusal = treatment_learner_refusal(object(), cross_fit=False)
+    assert refusal is not None
+    assert ran["overfit_gap"].reading == families.CS_GAP_LEAD + refusal.refusal.condition
     assert ran["overfit_gap"].refits == 0
+
+
+@pytest.mark.filterwarnings("ignore::RuntimeWarning")
+def test_continuous_survival_drift_and_swaps_run_end_to_end(
+    cs_fit: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Drift names the selections rerun on thinned units; the default swaps run."""
+    from cleverly.validation import _learner_assessment as assessment
+
+    monkeypatch.setattr(assessment, "DRIFT_MAX_DRAWS", assessment.DRIFT_START_DRAWS)
+    ran = learner_assessment(cs_fit, checks=("drift", "swaps"), random_state=0)
+    assert ran["drift"].status == "ran", ran["drift"].reading
+    assert families.CS_DRIFT_SELECTION_LINE in ran["drift"].detail
+    assert ran["swaps"].status == "ran", ran["swaps"].reading
+    assert "main-terms: shift" in ran["swaps"].reading
+
+
+@pytest.mark.filterwarnings("ignore::RuntimeWarning")
+def test_t1_r_d11_default_propensity_selection_is_named() -> None:
+    """R-D11: with no treatment learner the default selection is read as the learner."""
+    result = _cs_fit(400, treatment=None, treatment_learner=None)
+    assert result.record.propensity is not None
+    ran = learner_assessment(result, checks=("calibration", "history", "overfit_gap"))
+    line = families.cs_selection_line(result)
+    assert line.startswith("The default propensity selection chose")
+    assert line in ran["history"].reading
+    # No user treatment learner: the in-sample refit is not refused.
+    assert ran["overfit_gap"].status == "ran", ran["overfit_gap"].reading
 
 
 def test_t2_continuous_survival_share_one_reproduces_the_fit(cs_fit: Any) -> None:

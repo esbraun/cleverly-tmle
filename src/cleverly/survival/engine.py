@@ -98,6 +98,22 @@ def _gap(text: str) -> CapabilityError:
     )
 
 
+def treatment_learner_refusal(treatment_learner: Any, *, cross_fit: bool) -> CapabilityError | None:
+    """The refusal of a user treatment learner without cross-fitting, or ``None``.
+
+    The constructor raises it; the learner tools quote it before an in-sample refit.
+    """
+    if treatment_learner is None or cross_fit:
+        return None
+    return _gap(
+        "A user treatment learner needs cross_fit=True: without cross-fitting every "
+        "nuisance is fitted and predicted on the same rows, and the interval assumes a "
+        "finite parametric model there (a Donsker class), which the default "
+        "main-terms and L1 logistic selection is. A flexible learner fitted in sample "
+        "pushes the propensities to 0 and 1."
+    )
+
+
 ROADMAP: Final = "roadmap X6"
 #: A survival at a unit's received arm below this by its own observed time is refused: the
 #: score divides a nonzero residual by it there (:data:`._targeting.SURVIVAL_UNDERFLOW`).
@@ -606,14 +622,9 @@ class ContinuousSurvivalTMLE:
             raise ValueError("norm is 'covariance', 'variance' or 'euclidean'")
         if variance not in ("switched", "influence_curve"):
             raise ValueError("variance is 'switched' or 'influence_curve'")
-        if treatment_learner is not None and not cross_fit:
-            raise _gap(
-                "A user treatment learner needs cross_fit=True: without cross-fitting every "
-                "nuisance is fitted and predicted on the same rows, and the interval assumes a "
-                "finite parametric model there (a Donsker class), which the default "
-                "main-terms and L1 logistic selection is. A flexible learner fitted in sample "
-                "pushes the propensities to 0 and 1."
-            )
+        refused = treatment_learner_refusal(treatment_learner, cross_fit=cross_fit)
+        if refused is not None:
+            raise refused
         self.horizons = times
         self.restricted_horizons = restricted
         self.arms = None if arms is None else dict(arms)

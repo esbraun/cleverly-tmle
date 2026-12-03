@@ -1509,8 +1509,11 @@ def _drift_check(result: Any, estimand: str, seed: int, plan_only: bool) -> Lear
             "DRTMLE: the share applies to the outcome and treatment learners; the secondary "
             "regressions rerun on all rows as part of the targeting."
         )
+    from . import _learner_families as families
     from . import _learner_longitudinal as longitudinal
 
+    if families.is_continuous_survival(result):
+        detail.append(families.CS_DRIFT_SELECTION_LINE)
     if longitudinal.is_longitudinal(result):
         detail.extend(longitudinal.drift_lines(result, thinned))
         values["padded_share_fits"] = float(sum(thinned))
