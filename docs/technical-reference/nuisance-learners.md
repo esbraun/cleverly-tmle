@@ -346,7 +346,7 @@ The user brings the nuisance learners and owns their validation. The package kee
 certified or failed learners, and a support label never reads the learner beyond the family rules
 below. `result.diagnostics.learners()` (`src/cleverly/validation/_learner_assessment.py`) is the
 tool for that validation on a point-treatment `TMLE`, `CTMLE` or `DRTMLE` fit of an arm-coded treatment, and on a point `TMLE` fit of a continuous dose, alone or as a component of a vector treatment. A fit of another method is refused with its TMLE
-counterpart named, and the sampling designs (two-phase and case-control) and the families that
+counterpart named, and the sampling designs (two-phase and case-control), the replicate-weight designs (which need design-unit thinning) and the families that
 X130's later parts cover (longitudinal, augmented trials, effect modification, continuous-time
 survival and longitudinal, dose response, mediation and blip projections) are refused as an implementation gap. Each check reads the learners through
 their effect on the estimate, in units of the fit's standard error, and states what it cannot
