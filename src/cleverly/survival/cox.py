@@ -15,7 +15,7 @@ library of Cox models by the cross-validated partial likelihood of Verweij and v
 
 from __future__ import annotations
 
-import copy
+import inspect
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Final, Literal
@@ -725,10 +725,10 @@ class HazardSelection:
 def _clone(learner: Any) -> Any:
     """An unfitted copy of ``learner`` of the same type.
 
-    A :class:`CoxHazard` or :class:`StratifiedNelsonAalen`, or a subclass of either, is copied
-    with its fitted state removed: every attribute whose name starts or ends with an underscore.
-    The copy keeps the constructor's settings, whatever a subclass's ``__init__`` takes, and the
-    class, so a subclass's overrides run.  Any other learner goes through
+    A :class:`CoxHazard` or :class:`StratifiedNelsonAalen`, or a subclass of either, is rebuilt
+    by the scikit-learn convention: its own class is called with each ``__init__`` argument read
+    from the attribute of the same name.  The class's ``__init__`` runs again, so state it derives
+    is recomputed and a subclass's overrides run.  Any other learner goes through
     :func:`sklearn.base.clone`.
 
     Parameters
@@ -740,12 +740,34 @@ def _clone(learner: Any) -> Any:
     -------
     object
         The unfitted copy.
+
+    Raises
+    ------
+    TypeError
+        If the class's ``__init__`` takes ``*args`` or ``**kwargs``, or does not store one of its
+        arguments under the argument's own name.
     """
     if isinstance(learner, (CoxHazard, StratifiedNelsonAalen)):
-        fresh = copy.copy(learner)
-        for name in [name for name in vars(fresh) if name.startswith("_") or name.endswith("_")]:
-            delattr(fresh, name)
-        return fresh
+        kind = type(learner)
+        positional: list[Any] = []
+        named: dict[str, Any] = {}
+        for name, parameter in list(inspect.signature(kind.__init__).parameters.items())[1:]:
+            if parameter.kind in (parameter.VAR_POSITIONAL, parameter.VAR_KEYWORD):
+                raise TypeError(
+                    f"{kind.__name__}.__init__ takes *args or **kwargs, so the hazard selection "
+                    "cannot rebuild it. Name each argument of a subclass's __init__."
+                )
+            if not hasattr(learner, name):
+                raise TypeError(
+                    f"{kind.__name__}.__init__ takes {name!r} but the learner has no attribute "
+                    f"{name!r}, so the hazard selection cannot rebuild it. Store each argument "
+                    "of a subclass's __init__ under its own name, as scikit-learn requires."
+                )
+            if parameter.kind is parameter.POSITIONAL_ONLY:
+                positional.append(getattr(learner, name))
+            else:
+                named[name] = getattr(learner, name)
+        return kind(*positional, **named)
     from sklearn.base import clone
 
     return clone(learner)
