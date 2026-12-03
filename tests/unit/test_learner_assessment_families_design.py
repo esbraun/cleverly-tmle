@@ -769,3 +769,17 @@ def test_the_screen_record_is_the_committed_screens() -> None:
     # The declared rule: the smallest SE ratio below 0.90, else none.
     below = {name: ratio for name, ratio in record.ratios.items() if ratio < 0.90}
     assert record.chosen == (min(below, key=below.__getitem__) if below else None)
+
+
+def test_the_pilot_record_is_the_committed_pilots() -> None:
+    """PILOT_RECORD is the record the committed, merged pilot gives, with no stop and no loss."""
+    folder = study.PILOT_DIRECTORY
+    verdicts = json.loads((folder / "pilot-verdicts.json").read_text())
+    assert repr(study.PILOT_RECORD) == verdicts["record"]
+    assert verdicts["stops"] == [] and verdicts["lost_keys"] == 0
+    assert verdicts["family"]["product"] >= 0.95
+    for shard in (1, 2):
+        stamp = json.loads((folder / f"shard-{shard}-pilot.json").read_text())
+        assert stamp["complete"] and stamp["head"].startswith("1f2cac59")
+    rows = pd.read_csv(folder / "pilot-replicates.csv")
+    assert len(rows.drop_duplicates(["property", "cell", "replicate"])) == len(rows)

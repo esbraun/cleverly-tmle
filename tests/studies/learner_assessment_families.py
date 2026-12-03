@@ -187,7 +187,19 @@ class PilotRecord:
 
 #: The pilot's record. The declared run refuses to start without one
 #: (:func:`require_pilot_record`).
-PILOT_RECORD: PilotRecord | None = None
+#: Filled from the two-shard pilot at 1f2cac59, merged into
+#: ``tests/canonical/learner_assessment_families/pilot/``: no stop rule fired, no key was lost,
+#: and the family product is 0.986.
+PILOT_RECORD: PilotRecord | None = PilotRecord(
+    c1=40,
+    c2=27,
+    c3=27,
+    g4=0.9999656606135983,
+    g9=None,
+    k5_replaced=False,
+    separations={"G2": ((40, 40), (0, 40)), "G6": ((40, 40), (0, 40)), "G10": ((40, 40), (0, 40))},
+    labels={"P-hSL": False, "P-bSL": True, "P-gSL-CS": True, "P-gSL-L1": True},
+)
 #: Where the screen's and the pilot's records are committed.
 PILOT_DIRECTORY = ROOT / "tests" / "canonical" / "learner_assessment_families" / "pilot"
 

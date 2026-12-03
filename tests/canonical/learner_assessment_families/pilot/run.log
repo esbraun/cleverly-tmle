@@ -1,0 +1,17 @@
+=== learner-assessment-families pilot merge
+command: /home/user/d-merge/.venv/bin/python /home/user/d-merge/tests/canonical/learner_assessment_families/regenerate.py --pilot-merge /tmp/dp1/runs/learner-assessment-families-pilot-1 /tmp/dp2/runs/learner-assessment-families-pilot-2 --output /tmp/dp-merged
+commit: 1f2cac598c2f6bd9176d71c8da1ff8e92be38c65; upstream 1f2cac598c2f6bd9176d71c8da1ff8e92be38c65
+clean tree: True
+cleverly 0.2.10 from /home/user/d-merge/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.5; scipy 1.18.1; pandas 3.1.2; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 117, sha256 2814b43aaf9cf339ecd6561d45dd447151bbd11d9ef20284e805573604e2ad5a
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-12-03T17:33:30+00:00
+finished: 2026-12-03T17:33:50+00:00
+wall seconds: 19.2
+exit code: 0
+sha256 pilot-replicates.csv: b4196bbdd17e9bcd57ed621d7c5ad82777e03f4cf9833ae0bff6033333e6d5f4
+sha256 pilot-verdicts.json: 70b4f3f44c96abb7708a0e6823a62370b29cb5a2242c06e18a1df6413ff92a96
+sha256 pilot.json: e88a8847ad2c71beb777d515588a0d1d3826c21a41e1a48c2627f85a1ca20db7
+
