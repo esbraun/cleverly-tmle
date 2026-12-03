@@ -229,6 +229,12 @@ The diagnostics read `record` and refit nothing:
 `cleverly.survival.longitudinal_diagnostics`, and `tests/unit/test_continuous_longitudinal.py`
 checks each against the record.
 
+`result.diagnostics.learners()` runs the calibration slope and a per-visit history test of the
+treatment mechanism on the units deciding at each visit, with no refit
+([learner checks on the remaining families](validation-methods.md#learner-checks-on-the-remaining-families)). Its refit checks wait for roadmap X105 (d),
+and no rate is measured. The treatment mechanism's place in this estimator's remainder is not
+read, so the readings name the nuisances and claim no product form.
+
 ## What is refused
 
 | request | refusal |

@@ -4026,15 +4026,19 @@ spans the whole window for that reason.
 of units, and every learner fit in every role and fold trains on that set intersected with its
 rows. Each unit carries a key from the check's seed stream; within each design stratum $s$ (one
 stratum when the fit has no design) the $\lfloor f n_s \rfloor$ units with the smallest keys are
-kept, so the shares are nested. A share at which a non-empty stratum would keep no unit, or too
+kept, so the shares are nested.
+
+A share at which a non-empty stratum would keep no unit, or too
 few for positivity, is omitted and named before any refit. The design strata are the phase-two
 sampling strata of a two-phase fit, the outcome strata of case-control design I (whose weights
 are recomputed from the kept counts), whole matched sets in design II, the PSUs within their
-survey strata on replicate weights, and the trial and external rows of an augmented trial. No
-published source studies subsampling of these designs: the rule rests on one line, that uniform
+survey strata on replicate weights, and the trial and external rows of an augmented trial.
+
+No published source studies subsampling of these designs: the rule rests on one line, that uniform
 thinning within each stratum keeps each stratum's conditional law of the training units, and the
-units keep their weights. The estimate and its variance are always computed on every row. On a
-continuous-time survival fit the hazard library's and the default propensity's selections rerun
+units keep their weights. The estimate and its variance are always computed on every row.
+
+On a continuous-time survival fit the hazard library's and the default propensity's selections rerun
 on the kept units, so drift includes their response; drift's 80 refits on a default-library fit
 take minutes, so run `plan_only=True` first. An augmented trial's refits hold the fit's working
 models fixed.
@@ -4045,7 +4049,9 @@ two-phase or case-control design I fit subsamples within the design's strata and
 the per-stratum reference $\sum_h W_h^2 S_h^2 (1/m_h - 1/n_h)$ at the counts actually kept, with
 $S_h^2$ the within-stratum variance of the influence contributions ($n_h - 1$ denominator). It is
 exact for design I, whose stratum weights are fixed, and exact to first order for two-phase, up
-to an $O(1/m)$ rounding shift. Case-control design II drops whole matched sets and reads the
+to an $O(1/m)$ rounding shift.
+
+Case-control design II drops whole matched sets and reads the
 clustered reference over sets. A replicate-weight fit refuses the ladder, because no predicted
 spread is derived for part of the survey's sampling units. Every rung is a reading with no
 verdict.

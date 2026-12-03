@@ -149,7 +149,7 @@ The readiness labels are defined under
 | item | tier | readiness | depends on |
 | --- | --- | --- | --- |
 | [X94](#x94-pytorch-training-core-and-deep-ltmle) PyTorch training core and Deep LTMLE | 5 | published support for targeting from a network's initial fit; no theorem that a network meets the rate conditions, so an interval rests on cross-fitting and the stated rate assumption. The package ships no network nuisance learner: part (a), the training core, is accepted on unit tests, part (b) is dropped, and part (c)'s study measured the joint fit's interval as conservative, so its fits read experimental. `keep_learners` on the refusing compositions stays open | the shipped [learner library](technical-reference/nuisance-learners.md) and `LTMLE` per-node targeting |
-| [X130](#x130-learner-assessment-tools) Learner-assessment tools | 5 | Parts A, B and C ship: a published source for subsampling; the drift bound is this item's derivation. The learned plasmode was withdrawn from Part A after a pilot and needs a redesign (A3). Part C's study is declared and not run. Part D extends the tools to further families | the shipped `refute` tests and `nuisance_diagnostics` |
+| [X130](#x130-learner-assessment-tools) Learner-assessment tools | 5 | Parts A, B, C and D ship: a published source for subsampling; the drift bound is this item's derivation. The learned plasmode was withdrawn from Part A after a pilot and needs a redesign (A3). Part C's study is declared and not run. Part D's study is registered; dose-response storage and checks remain (D2) | the shipped `refute` tests and `nuisance_diagnostics` |
 
 ### Riesz representers
 
@@ -1565,6 +1565,18 @@ unit, the estimate is the outcome's sample mean, so the refit checks do not run 
 they have no bearing on it. The study `learner-assessment-longitudinal` is declared. Its pilot ran
 and fixed the record the declared run reads, and the declared run has not run. The learned
 plasmode over time waits for A3, and replicate weights and the remaining families are Part D.
+
+Part D ships the tools on static and incremental mediation, continuous-time survival, blip
+projections, effect curves (through the fit that produced them), augmented trials (with the
+working models held) and point fits on two-phase, case-control and replicate-weight samples,
+with share refits drawn within the design's strata
+([learner checks on the remaining families](technical-reference/validation-methods.md#learner-checks-on-the-remaining-families)).
+A continuous-time longitudinal fit gets calibration and a per-visit history test of its treatment
+mechanism; its refit checks wait for X105 (d). On a point `TMLE`, `CTMLE` or `DRTMLE` fit the
+default checks add the history test of each estimated binary mechanism. The registered
+[families study](technical-reference/method-evidence/learner-assessment-families.md) passes every
+gated rule at its three laws; the continuous-time survival ladder gives no verdict, because no
+SE-short pipeline was found there. Dose-response storage and checks remain (D2).
 
 ### X82. Refutation and sensitivity checks for every estimator
 

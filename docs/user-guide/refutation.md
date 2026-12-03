@@ -76,15 +76,25 @@ long as one fit on a large one.
   in two measured cases it flagged a sound standard error in about 1 data set in 7 or 8, so a flag
   is a reason to look further
   ([refutation operations](../technical-reference/validation-methods.md#refutation-operations)).
+
   A tuple such as `subset_fraction=(0.7, 0.2)` refits at each share and prints the same reading at
   each one, with no pass or fail on any fit. On a fit over time each refit keeps whole people
   across every time point. On a two-phase or case-control sample, and on a mediation,
   continuous-time survival, blip or trial-with-external-data fit, the tuple is refused and
   `result.diagnostics.learners(checks=("subsample",))` runs the ladder instead, with each refit
-  drawn within the design's strata. A fit with survey replicate weights refuses both, because no
-  predicted spread is derived for a part of the survey's sampling units. The single share still
-  runs on a sampling design, but its predicted spread treats every row as a draw
-  from one population, which such a sample is not, so it does not account for the design.
+  drawn within the design's strata.
+
+  On a mediation law with 2,000 rows that ladder rejected, at 70%, a pipeline whose standard
+  error was about 11% too small on 50.5% of data sets, and a cross-fitted one on 5.5%, each with
+  $\rho > 1$. On a continuous-time survival law with 1,000 rows and five folds it rejected a
+  cross-fitted pipeline whose standard error matched its spread with $\rho > 1$ on 11% and with $\rho < 1$ on 9.5%, against 8.0% to 9.5% for the subset
+  rule with ten folds and the default learners
+  ([the families study](../technical-reference/method-evidence/learner-assessment-families.md)).
+
+  A fit with survey replicate weights refuses both, because no predicted spread is derived for a
+  part of the survey's sampling units. The single share still runs on a sampling design, but its
+  predicted spread treats every row as a draw from one population, which such a sample is not,
+  so it does not account for the design.
 
 ## Read the report
 

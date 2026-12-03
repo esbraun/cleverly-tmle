@@ -542,6 +542,18 @@ study's size rule tolerates more than the 17-of-200 rule does (no more than 68 r
 trials), and the subset rule's measured false-alarm rate is 0.080 to 0.095, against a nominal 0.05.
 Every other reading, and every reading on another fit, prints its numbers without a verdict.
 
+`result.diagnostics.learners()` reads the fit's learners: the calibration slopes, the history
+test of the propensity, drift, the overfit gap, the swaps and the subsample ladder
+([learner checks on the remaining families](validation-methods.md#learner-checks-on-the-remaining-families)). The propensity enters the remainder only
+multiplied by the hazards' errors (Rytgaard, Eriksson and van der Laan 2023, Lemma 1). Each share
+refit of drift reruns the hazard library's and the default propensity's selections on the kept
+units, so drift includes their response, and its 80 refits on a default-library fit take minutes.
+On the law of the [families study](method-evidence/learner-assessment-families.md) at $n = 1000$ with four baseline covariates, the
+history test flagged a propensity fitted on two of the four on all 200 data sets. Its ladder at
+the 0.7 rung gives no verdict: a cross-fitted pipeline with five folds and interaction Cox
+hazards rejected with $\rho > 1$ on 11% and with $\rho < 1$ on 9.5% of data sets, beside the
+subset rule's 0.080 to 0.095 above, which was measured with ten folds and the default learners.
+
 The test's witnesses are a failed walk that fails the score row, a binding floor that warns on the
 support row, and a censoring model that depends on the arm. Under that model each arm's stored
 censoring survival matches the model's prediction under that arm, recomputed as the product over the
