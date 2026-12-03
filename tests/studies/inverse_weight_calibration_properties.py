@@ -357,14 +357,19 @@ def _rules() -> tuple[pf.FamilyRule, ...]:
     def rule_is(*rules: str) -> pf.Applies:
         return lambda ctx, row: _cell(row).rule in rules
 
+    def gate(cell: study.Cell) -> float:
+        if cell.bound is None:
+            raise ValueError(f"{cell.name}: a bound clause needs the cell's bound")
+        return float(cell.bound)
+
     def ceiling(cell: study.Cell, k: int, r: int) -> pf.Judged:
         high = float(study.upper_bound(k, r))
-        return pf.Judged(float(cell.bound) - high, bool(high <= float(cell.bound)))
+        return pf.Judged(gate(cell) - high, bool(high <= gate(cell)))
 
     def floor(cell: study.Cell, k: int, r: int) -> pf.Judged:
         low = float(study.lower_bound(k, r))
-        ok = low > float(cell.bound) if cell.rule == study.ABOVE else low >= float(cell.bound)
-        return pf.Judged(low - float(cell.bound), bool(ok))
+        ok = low > gate(cell) if cell.rule == study.ABOVE else low >= gate(cell)
+        return pf.Judged(low - gate(cell), bool(ok))
 
     bounds = (
         _bound_clause(
