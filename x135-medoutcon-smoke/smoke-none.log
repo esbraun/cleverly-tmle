@@ -1,0 +1,473 @@
+reference-only run of medoutcon: 20 paired samples
+run scratch: C:\Users\erics\x135-med\cache-none
+regenerating static and natural mediation effects: 1200 x n=2000
+reusing the committed cleverly-mediation-static rows in C:\Users\erics\x135-70\tests\canonical\mediation_static
+wrote 20/20 paired samples
+reference run of S
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 1.81kB 0.0s done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c
+#2 DONE 0.0s
+
+#3 [internal] load .dockerignore
+#3 transferring context:
+#3 transferring context: 2B done
+#3 DONE 0.0s
+
+#4 [1/3] FROM docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c
+#4 resolve docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c 0.0s done
+#4 CACHED
+
+#5 [2/3] RUN install2.r --error --skipinstalled       R6 data.table assertthat tibble dplyr zeallot scales stringr origami glm2       uuid BBmisc delayed digest Rdpack ggplot2 caret ROCR speedglm     && Rscript -e "download.file('https://github.com/tlverse/sl3/archive/4bb008e655592123e11cc0135fa1c52d19d2e37a.tar.gz', '/tmp/sl3.tar.gz', mode = 'wb')"     && sha256sum /tmp/sl3.tar.gz     && R CMD INSTALL /tmp/sl3.tar.gz     && Rscript -e "download.file('https://github.com/nhejazi/medoutcon/archive/307b576790e52c70d05fef8af00e9a88a2147e06.tar.gz', '/tmp/medoutcon.tar.gz', mode = 'wb')"     && sha256sum /tmp/medoutcon.tar.gz     && R CMD INSTALL /tmp/medoutcon.tar.gz     && Rscript -e "stopifnot(as.character(packageVersion('sl3')) == '1.4.5', as.character(packageVersion('medoutcon')) == '0.2.5')"     && rm /tmp/sl3.tar.gz /tmp/medoutcon.tar.gz
+#5 2.523 also installing the dependencies ‘fs’, ‘rappdirs’, ‘cachem’, ‘memoise’, ‘mime’, ‘sass’, ‘shape’, ‘numDeriv’, ‘progressr’, ‘SQUAREM’, ‘evaluate’, ‘highr’, ‘xfun’, ‘bslib’, ‘fontawesome’, ‘jquerylib’, ‘tinytex’, ‘diagram’, ‘lava’, ‘knitr’, ‘rmarkdown’, ‘yaml’, ‘base64enc’, ‘fastmap’, ‘tzdb’, ‘prodlim’, ‘timechange’, ‘bitops’, ‘utf8’, ‘globals’, ‘parallelly’, ‘backports’, ‘cpp11’, ‘htmlwidgets’, ‘htmltools’, ‘jsonlite’, ‘crayon’, ‘hms’, ‘prettyunits’, ‘R.methodsS3’, ‘proxy’, ‘iterators’, ‘Rcpp’, ‘clock’, ‘gower’, ‘hardhat’, ‘ipred’, ‘lubridate’, ‘purrr’, ‘sparsevctrs’, ‘tidyr’, ‘timeDate’, ‘gtools’, ‘caTools’, ‘DBI’, ‘cli’, ‘lifecycle’, ‘magrittr’, ‘pillar’, ‘pkgconfig’, ‘rlang’, ‘vctrs’, ‘generics’, ‘glue’, ‘tidyselect’, ‘farver’, ‘labeling’, ‘RColorBrewer’, ‘viridisLite’, ‘stringi’, ‘abind’, ‘future’, ‘future.apply’, ‘listenv’, ‘checkmate’, ‘igraph’, ‘rstackdeque’, ‘visNetwork’, ‘progress’, ‘R.utils’, ‘R.oo’, ‘rbibutils’, ‘gtable’, ‘isoband’, ‘S7’, ‘withr’, ‘e1071’, ‘foreach’, ‘ModelMetrics’, ‘plyr’, ‘pROC’, ‘recipes’, ‘reshape2’, ‘gplots’, ‘biglm’
+#5 2.523 
+#5 2.637 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/fs_1.6.7.tar.gz'
+#5 2.637 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/rappdirs_0.3.4.tar.gz'
+#5 2.637 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/cachem_1.1.0.tar.gz'
+#5 2.637 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/memoise_2.0.1.tar.gz'
+#5 2.637 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/mime_0.13.tar.gz'
+#5 2.637 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/sass_0.4.10.tar.gz'
+#5 2.638 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/shape_1.4.6.1.tar.gz'
+#5 2.638 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/numDeriv_2016.8-1.1.tar.gz'
+#5 2.638 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/progressr_0.18.0.tar.gz'
+#5 2.638 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/SQUAREM_2021.1.tar.gz'
+#5 2.638 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/evaluate_1.0.5.tar.gz'
+#5 2.638 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/highr_0.12.tar.gz'
+#5 2.638 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/xfun_0.56.tar.gz'
+#5 2.638 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/bslib_0.10.0.tar.gz'
+#5 2.638 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/fontawesome_0.5.3.tar.gz'
+#5 3.376 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/jquerylib_0.1.4.tar.gz'
+#5 3.378 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/tinytex_0.58.tar.gz'
+#5 3.382 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/diagram_1.6.5.tar.gz'
+#5 3.393 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/lava_1.8.2.tar.gz'
+#5 3.394 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/knitr_1.51.tar.gz'
+#5 3.397 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/rmarkdown_2.30.tar.gz'
+#5 3.401 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/yaml_2.3.12.tar.gz'
+#5 3.496 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/base64enc_0.1-6.tar.gz'
+#5 3.498 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/fastmap_1.2.0.tar.gz'
+#5 3.525 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/tzdb_0.5.0.tar.gz'
+#5 3.555 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/prodlim_2025.04.28.tar.gz'
+#5 3.571 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/timechange_0.4.0.tar.gz'
+#5 3.609 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/bitops_1.0-9.tar.gz'
+#5 3.625 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/utf8_1.2.6.tar.gz'
+#5 3.662 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/globals_0.19.0.tar.gz'
+#5 3.668 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/parallelly_1.46.1.tar.gz'
+#5 3.752 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/backports_1.5.0.tar.gz'
+#5 3.755 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/cpp11_0.5.3.tar.gz'
+#5 3.932 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/htmlwidgets_1.6.4.tar.gz'
+#5 3.983 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/htmltools_0.5.9.tar.gz'
+#5 4.006 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/jsonlite_2.0.0.tar.gz'
+#5 4.008 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/crayon_1.5.3.tar.gz'
+#5 4.015 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/hms_1.1.4.tar.gz'
+#5 4.016 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/prettyunits_1.2.0.tar.gz'
+#5 4.022 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/R.methodsS3_1.8.2.tar.gz'
+#5 4.029 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/proxy_0.4-29.tar.gz'
+#5 4.042 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/iterators_1.0.14.tar.gz'
+#5 4.063 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/Rcpp_1.1.1.tar.gz'
+#5 4.072 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/clock_0.7.4.tar.gz'
+#5 4.074 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/gower_1.0.2.tar.gz'
+#5 4.091 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/hardhat_1.4.2.tar.gz'
+#5 4.120 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/ipred_0.9-15.tar.gz'
+#5 4.151 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/lubridate_1.9.5.tar.gz'
+#5 4.182 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/purrr_1.2.1.tar.gz'
+#5 4.204 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/sparsevctrs_0.3.6.tar.gz'
+#5 4.221 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/tidyr_1.3.2.tar.gz'
+#5 4.227 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/timeDate_4052.112.tar.gz'
+#5 4.235 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/gtools_3.9.5.tar.gz'
+#5 4.236 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/caTools_1.18.3.tar.gz'
+#5 4.262 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/DBI_1.3.0.tar.gz'
+#5 4.283 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/cli_3.6.5.tar.gz'
+#5 4.363 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/lifecycle_1.0.5.tar.gz'
+#5 4.368 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/magrittr_2.0.4.tar.gz'
+#5 4.474 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/pillar_1.11.1.tar.gz'
+#5 4.474 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/pkgconfig_2.0.3.tar.gz'
+#5 4.501 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/rlang_1.1.7.tar.gz'
+#5 4.508 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/vctrs_0.7.1.tar.gz'
+#5 4.642 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/generics_0.1.4.tar.gz'
+#5 4.664 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/glue_1.8.0.tar.gz'
+#5 4.676 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/tidyselect_1.2.1.tar.gz'
+#5 4.685 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/farver_2.1.2.tar.gz'
+#5 4.751 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/labeling_0.4.3.tar.gz'
+#5 4.836 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/RColorBrewer_1.1-3.tar.gz'
+#5 4.875 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/viridisLite_0.4.3.tar.gz'
+#5 4.878 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/stringi_1.8.7.tar.gz'
+#5 4.887 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/abind_1.4-8.tar.gz'
+#5 4.902 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/future_1.69.0.tar.gz'
+#5 4.902 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/future.apply_1.20.2.tar.gz'
+#5 4.934 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/listenv_0.10.0.tar.gz'
+#5 5.072 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/checkmate_2.3.4.tar.gz'
+#5 5.082 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/igraph_2.2.2.tar.gz'
+#5 5.089 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/rstackdeque_1.1.1.tar.gz'
+#5 5.117 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/visNetwork_2.1.4.tar.gz'
+#5 5.120 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/progress_1.2.3.tar.gz'
+#5 5.162 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/R.utils_2.13.0.tar.gz'
+#5 5.190 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/R.oo_1.27.1.tar.gz'
+#5 5.191 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/rbibutils_2.4.1.tar.gz'
+#5 5.193 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/gtable_0.3.6.tar.gz'
+#5 5.332 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/isoband_0.3.0.tar.gz'
+#5 5.419 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/S7_0.2.1.tar.gz'
+#5 5.431 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/withr_3.0.2.tar.gz'
+#5 5.434 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/e1071_1.7-17.tar.gz'
+#5 5.435 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/foreach_1.5.2.tar.gz'
+#5 5.456 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/ModelMetrics_1.2.2.2.tar.gz'
+#5 5.638 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/plyr_1.8.9.tar.gz'
+#5 5.672 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/pROC_1.19.0.1.tar.gz'
+#5 5.732 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/recipes_1.3.1.tar.gz'
+#5 5.764 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/reshape2_1.4.5.tar.gz'
+#5 5.769 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/gplots_3.3.0.tar.gz'
+#5 5.889 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/biglm_0.9-3.tar.gz'
+#5 5.889 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/R6_2.6.1.tar.gz'
+#5 5.891 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/data.table_1.18.2.1.tar.gz'
+#5 5.895 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/assertthat_0.2.1.tar.gz'
+#5 5.899 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/tibble_3.3.1.tar.gz'
+#5 5.912 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/dplyr_1.2.0.tar.gz'
+#5 5.923 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/zeallot_0.2.0.tar.gz'
+#5 5.970 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/scales_1.4.0.tar.gz'
+#5 6.166 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/stringr_1.6.0.tar.gz'
+#5 6.412 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/origami_1.0.7.tar.gz'
+#5 6.464 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/glm2_1.2.1.tar.gz'
+#5 6.503 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/uuid_1.2-2.tar.gz'
+#5 6.538 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/BBmisc_1.13.1.tar.gz'
+#5 6.558 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/delayed_0.5.0.tar.gz'
+#5 6.705 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/digest_0.6.39.tar.gz'
+#5 6.762 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/Rdpack_2.6.6.tar.gz'
+#5 6.797 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/ggplot2_4.0.2.tar.gz'
+#5 6.831 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/caret_7.0-1.tar.gz'
+#5 6.862 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/ROCR_1.0-12.tar.gz'
+#5 6.865 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/speedglm_0.3-5.tar.gz'
+#5 7.843 * installing *binary* package ‘fs’ ...
+#5 7.850 * DONE (fs)
+#5 8.024 * installing *binary* package ‘rappdirs’ ...
+#5 8.027 * DONE (rappdirs)
+#5 8.230 * installing *binary* package ‘mime’ ...
+#5 8.243 * DONE (mime)
+#5 8.464 * installing *binary* package ‘shape’ ...
+#5 8.472 * DONE (shape)
+#5 8.687 * installing *binary* package ‘numDeriv’ ...
+#5 8.691 * DONE (numDeriv)
+#5 8.981 * installing *binary* package ‘SQUAREM’ ...
+#5 8.999 * DONE (SQUAREM)
+#5 10.15 * installing *binary* package ‘evaluate’ ...
+#5 10.16 * DONE (evaluate)
+#5 11.81 * installing *binary* package ‘xfun’ ...
+#5 11.83 * DONE (xfun)
+#5 12.17 * installing *binary* package ‘yaml’ ...
+#5 12.18 * DONE (yaml)
+#5 12.51 * installing *binary* package ‘base64enc’ ...
+#5 12.52 * DONE (base64enc)
+#5 12.84 * installing *binary* package ‘fastmap’ ...
+#5 12.86 * DONE (fastmap)
+#5 13.13 * installing *binary* package ‘bitops’ ...
+#5 13.14 * DONE (bitops)
+#5 13.47 * installing *binary* package ‘utf8’ ...
+#5 13.48 * DONE (utf8)
+#5 13.77 * installing *binary* package ‘globals’ ...
+#5 13.78 * DONE (globals)
+#5 14.13 * installing *binary* package ‘parallelly’ ...
+#5 14.15 * DONE (parallelly)
+#5 14.41 * installing *binary* package ‘backports’ ...
+#5 14.43 * DONE (backports)
+#5 14.76 * installing *binary* package ‘cpp11’ ...
+#5 14.78 * DONE (cpp11)
+#5 15.14 * installing *binary* package ‘jsonlite’ ...
+#5 15.15 * DONE (jsonlite)
+#5 15.39 * installing *binary* package ‘crayon’ ...
+#5 15.41 * DONE (crayon)
+#5 15.68 * installing *binary* package ‘prettyunits’ ...
+#5 15.69 * DONE (prettyunits)
+#5 16.02 * installing *binary* package ‘R.methodsS3’ ...
+#5 16.03 * DONE (R.methodsS3)
+#5 16.34 * installing *binary* package ‘proxy’ ...
+#5 16.34 * DONE (proxy)
+#5 16.61 * installing *binary* package ‘iterators’ ...
+#5 16.62 * DONE (iterators)
+#5 17.50 * installing *binary* package ‘Rcpp’ ...
+#5 17.56 * DONE (Rcpp)
+#5 17.85 * installing *binary* package ‘gower’ ...
+#5 17.86 * DONE (gower)
+#5 18.19 * installing *binary* package ‘timeDate’ ...
+#5 18.20 * DONE (timeDate)
+#5 18.48 * installing *binary* package ‘gtools’ ...
+#5 18.49 * DONE (gtools)
+#5 18.78 * installing *binary* package ‘DBI’ ...
+#5 18.79 * DONE (DBI)
+#5 19.15 * installing *binary* package ‘cli’ ...
+#5 19.16 * DONE (cli)
+#5 19.48 * installing *binary* package ‘magrittr’ ...
+#5 19.49 * DONE (magrittr)
+#5 19.78 * installing *binary* package ‘pkgconfig’ ...
+#5 19.79 * DONE (pkgconfig)
+#5 20.12 * installing *binary* package ‘rlang’ ...
+#5 20.13 * DONE (rlang)
+#5 20.41 * installing *binary* package ‘generics’ ...
+#5 20.42 * DONE (generics)
+#5 20.72 * installing *binary* package ‘glue’ ...
+#5 20.73 * DONE (glue)
+#5 21.09 * installing *binary* package ‘farver’ ...
+#5 21.09 * DONE (farver)
+#5 21.32 * installing *binary* package ‘labeling’ ...
+#5 21.32 * DONE (labeling)
+#5 21.55 * installing *binary* package ‘RColorBrewer’ ...
+#5 21.57 * DONE (RColorBrewer)
+#5 21.88 * installing *binary* package ‘viridisLite’ ...
+#5 21.89 * DONE (viridisLite)
+#5 22.46 * installing *binary* package ‘stringi’ ...
+#5 22.47 * DONE (stringi)
+#5 22.72 * installing *binary* package ‘abind’ ...
+#5 22.73 * DONE (abind)
+#5 22.96 * installing *binary* package ‘listenv’ ...
+#5 22.96 * DONE (listenv)
+#5 23.22 * installing *binary* package ‘rstackdeque’ ...
+#5 23.23 * DONE (rstackdeque)
+#5 23.72 * installing *binary* package ‘rbibutils’ ...
+#5 23.74 * DONE (rbibutils)
+#5 24.03 * installing *binary* package ‘S7’ ...
+#5 24.04 * DONE (S7)
+#5 24.35 * installing *binary* package ‘withr’ ...
+#5 24.35 * DONE (withr)
+#5 24.66 * installing *binary* package ‘R6’ ...
+#5 24.66 * DONE (R6)
+#5 25.16 * installing *binary* package ‘data.table’ ...
+#5 25.18 * DONE (data.table)
+#5 25.40 * installing *binary* package ‘assertthat’ ...
+#5 25.40 * DONE (assertthat)
+#5 25.65 * installing *binary* package ‘zeallot’ ...
+#5 25.66 * DONE (zeallot)
+#5 25.88 * installing *binary* package ‘glm2’ ...
+#5 25.90 * DONE (glm2)
+#5 26.14 * installing *binary* package ‘uuid’ ...
+#5 26.15 * DONE (uuid)
+#5 26.44 * installing *binary* package ‘digest’ ...
+#5 26.45 * DONE (digest)
+#5 26.69 * installing *binary* package ‘cachem’ ...
+#5 26.70 * DONE (cachem)
+#5 27.01 * installing *binary* package ‘progressr’ ...
+#5 27.03 * DONE (progressr)
+#5 27.29 * installing *binary* package ‘highr’ ...
+#5 27.30 * DONE (highr)
+#5 27.53 * installing *binary* package ‘tinytex’ ...
+#5 27.53 * DONE (tinytex)
+#5 27.82 * installing *binary* package ‘diagram’ ...
+#5 27.83 * DONE (diagram)
+#5 28.21 * installing *binary* package ‘tzdb’ ...
+#5 28.22 * DONE (tzdb)
+#5 28.47 * installing *binary* package ‘timechange’ ...
+#5 28.48 * DONE (timechange)
+#5 28.74 * installing *binary* package ‘htmltools’ ...
+#5 28.75 * DONE (htmltools)
+#5 29.01 * installing *binary* package ‘caTools’ ...
+#5 29.02 * DONE (caTools)
+#5 29.32 * installing *binary* package ‘lifecycle’ ...
+#5 29.33 * DONE (lifecycle)
+#5 29.77 * installing *binary* package ‘future’ ...
+#5 29.80 * DONE (future)
+#5 30.08 * installing *binary* package ‘checkmate’ ...
+#5 30.09 * DONE (checkmate)
+#5 30.42 * installing *binary* package ‘R.oo’ ...
+#5 30.43 * DONE (R.oo)
+#5 30.88 * installing *binary* package ‘isoband’ ...
+#5 30.89 * DONE (isoband)
+#5 31.16 * installing *binary* package ‘e1071’ ...
+#5 31.17 * DONE (e1071)
+#5 31.45 * installing *binary* package ‘foreach’ ...
+#5 31.46 * DONE (foreach)
+#5 31.71 * installing *binary* package ‘ModelMetrics’ ...
+#5 31.72 * DONE (ModelMetrics)
+#5 32.05 * installing *binary* package ‘plyr’ ...
+#5 32.07 * DONE (plyr)
+#5 32.48 * installing *binary* package ‘pROC’ ...
+#5 32.48 * DONE (pROC)
+#5 32.71 * installing *binary* package ‘biglm’ ...
+#5 32.72 * DONE (biglm)
+#5 32.99 * installing *binary* package ‘Rdpack’ ...
+#5 33.01 * DONE (Rdpack)
+#5 33.26 * installing *binary* package ‘memoise’ ...
+#5 33.27 * DONE (memoise)
+#5 33.72 * installing *binary* package ‘sass’ ...
+#5 33.74 * DONE (sass)
+#5 34.08 * installing *binary* package ‘fontawesome’ ...
+#5 34.10 * DONE (fontawesome)
+#5 34.42 * installing *binary* package ‘jquerylib’ ...
+#5 34.43 * DONE (jquerylib)
+#5 34.75 * installing *binary* package ‘knitr’ ...
+#5 34.77 * DONE (knitr)
+#5 35.07 * installing *binary* package ‘lubridate’ ...
+#5 35.08 * DONE (lubridate)
+#5 35.41 * installing *binary* package ‘vctrs’ ...
+#5 35.42 * DONE (vctrs)
+#5 35.72 * installing *binary* package ‘future.apply’ ...
+#5 35.73 * DONE (future.apply)
+#5 36.04 * installing *binary* package ‘R.utils’ ...
+#5 36.05 * DONE (R.utils)
+#5 36.30 * installing *binary* package ‘gtable’ ...
+#5 36.31 * DONE (gtable)
+#5 36.88 * installing *binary* package ‘gplots’ ...
+#5 36.89 * DONE (gplots)
+#5 37.23 * installing *binary* package ‘scales’ ...
+#5 37.24 * DONE (scales)
+#5 37.52 * installing *binary* package ‘BBmisc’ ...
+#5 37.53 * DONE (BBmisc)
+#5 37.81 * installing *binary* package ‘speedglm’ ...
+#5 37.82 * DONE (speedglm)
+#5 39.24 * installing *binary* package ‘bslib’ ...
+#5 39.39 * DONE (bslib)
+#5 39.83 * installing *binary* package ‘lava’ ...
+#5 39.84 * DONE (lava)
+#5 40.12 * installing *binary* package ‘hms’ ...
+#5 40.12 * DONE (hms)
+#5 40.52 * installing *binary* package ‘clock’ ...
+#5 40.54 * DONE (clock)
+#5 40.82 * installing *binary* package ‘purrr’ ...
+#5 40.82 * DONE (purrr)
+#5 41.07 * installing *binary* package ‘sparsevctrs’ ...
+#5 41.09 * DONE (sparsevctrs)
+#5 41.42 * installing *binary* package ‘pillar’ ...
+#5 41.43 * DONE (pillar)
+#5 43.91 * installing *binary* package ‘tidyselect’ ...
+#5 43.93 * DONE (tidyselect)
+#5 44.55 * installing *binary* package ‘igraph’ ...
+#5 44.56 * DONE (igraph)
+#5 44.88 * installing *binary* package ‘stringr’ ...
+#5 44.89 * DONE (stringr)
+#5 45.14 * installing *binary* package ‘origami’ ...
+#5 45.15 * DONE (origami)
+#5 45.91 * installing *binary* package ‘ggplot2’ ...
+#5 45.93 * DONE (ggplot2)
+#5 46.20 * installing *binary* package ‘ROCR’ ...
+#5 46.21 * DONE (ROCR)
+#5 46.87 * installing *binary* package ‘rmarkdown’ ...
+#5 46.92 * DONE (rmarkdown)
+#5 47.22 * installing *binary* package ‘prodlim’ ...
+#5 47.23 * DONE (prodlim)
+#5 47.48 * installing *binary* package ‘progress’ ...
+#5 47.49 * DONE (progress)
+#5 47.75 * installing *binary* package ‘reshape2’ ...
+#5 47.76 * DONE (reshape2)
+#5 48.07 * installing *binary* package ‘tibble’ ...
+#5 48.09 * DONE (tibble)
+#5 48.37 * installing *binary* package ‘htmlwidgets’ ...
+#5 48.38 * DONE (htmlwidgets)
+#5 48.71 * installing *binary* package ‘hardhat’ ...
+#5 48.72 * DONE (hardhat)
+#5 48.99 * installing *binary* package ‘ipred’ ...
+#5 49.00 * DONE (ipred)
+#5 49.36 * installing *binary* package ‘dplyr’ ...
+#5 49.37 * DONE (dplyr)
+#5 49.69 * installing *binary* package ‘tidyr’ ...
+#5 49.70 * DONE (tidyr)
+#5 50.44 * installing *binary* package ‘visNetwork’ ...
+#5 50.48 * DONE (visNetwork)
+#5 50.81 * installing *binary* package ‘recipes’ ...
+#5 50.81 * DONE (recipes)
+#5 51.07 * installing *binary* package ‘delayed’ ...
+#5 51.07 * DONE (delayed)
+#5 51.53 * installing *binary* package ‘caret’ ...
+#5 51.54 * DONE (caret)
+#5 51.55 
+#5 51.55 The downloaded source packages are in
+#5 51.55 	‘/tmp/downloaded_packages’
+#5 51.81 trying URL 'https://github.com/tlverse/sl3/archive/4bb008e655592123e11cc0135fa1c52d19d2e37a.tar.gz'
+#5 52.81 downloaded 1.1 MB
+#5 52.81 
+#5 52.82 53ee9e074648bfee6c33d7c33f1184ebfbd790841a6f4027b0f440ac84b3355d  /tmp/sl3.tar.gz
+#5 53.52 Warning in untar2(tarfile, files, list, exdir, restore_times) :
+#5 53.52   skipping pax global extended headers
+#5 53.52 * installing to library ‘/usr/local/lib/R/site-library’
+#5 53.54 * installing *source* package ‘sl3’ ...
+#5 53.54 ** this is package ‘sl3’ version ‘1.4.5’
+#5 53.54 ** using staged installation
+#5 53.58 ** R
+#5 53.62 ** data
+#5 53.63 *** moving datasets to lazyload DB
+#5 53.71 ** inst
+#5 53.73 ** byte-compile and prepare package for lazy loading
+#5 54.31 Error in dyn.load(file, DLLpath = DLLpath, ...) : 
+#5 54.31   unable to load shared object '/usr/local/lib/R/site-library/igraph/libs/igraph.so':
+#5 54.31   libglpk.so.40: cannot open shared object file: No such file or directory
+#5 54.31 Calls: <Anonymous> ... asNamespace -> loadNamespace -> library.dynam -> dyn.load
+#5 54.31 Execution halted
+#5 54.31 ERROR: lazy loading failed for package ‘sl3’
+#5 54.31 * removing ‘/usr/local/lib/R/site-library/sl3’
+#5 ERROR: process "/bin/sh -c install2.r --error --skipinstalled       R6 data.table assertthat tibble dplyr zeallot scales stringr origami glm2       uuid BBmisc delayed digest Rdpack ggplot2 caret ROCR speedglm     && Rscript -e \"download.file('https://github.com/tlverse/sl3/archive/4bb008e655592123e11cc0135fa1c52d19d2e37a.tar.gz', '/tmp/sl3.tar.gz', mode = 'wb')\"     && sha256sum /tmp/sl3.tar.gz     && R CMD INSTALL /tmp/sl3.tar.gz     && Rscript -e \"download.file('https://github.com/nhejazi/medoutcon/archive/307b576790e52c70d05fef8af00e9a88a2147e06.tar.gz', '/tmp/medoutcon.tar.gz', mode = 'wb')\"     && sha256sum /tmp/medoutcon.tar.gz     && R CMD INSTALL /tmp/medoutcon.tar.gz     && Rscript -e \"stopifnot(as.character(packageVersion('sl3')) == '1.4.5', as.character(packageVersion('medoutcon')) == '0.2.5')\"     && rm /tmp/sl3.tar.gz /tmp/medoutcon.tar.gz" did not complete successfully: exit code: 1
+------
+ > [2/3] RUN install2.r --error --skipinstalled       R6 data.table assertthat tibble dplyr zeallot scales stringr origami glm2       uuid BBmisc delayed digest Rdpack ggplot2 caret ROCR speedglm     && Rscript -e "download.file('https://github.com/tlverse/sl3/archive/4bb008e655592123e11cc0135fa1c52d19d2e37a.tar.gz', '/tmp/sl3.tar.gz', mode = 'wb')"     && sha256sum /tmp/sl3.tar.gz     && R CMD INSTALL /tmp/sl3.tar.gz     && Rscript -e "download.file('https://github.com/nhejazi/medoutcon/archive/307b576790e52c70d05fef8af00e9a88a2147e06.tar.gz', '/tmp/medoutcon.tar.gz', mode = 'wb')"     && sha256sum /tmp/medoutcon.tar.gz     && R CMD INSTALL /tmp/medoutcon.tar.gz     && Rscript -e "stopifnot(as.character(packageVersion('sl3')) == '1.4.5', as.character(packageVersion('medoutcon')) == '0.2.5')"     && rm /tmp/sl3.tar.gz /tmp/medoutcon.tar.gz:
+53.63 *** moving datasets to lazyload DB
+53.71 ** inst
+53.73 ** byte-compile and prepare package for lazy loading
+54.31 Error in dyn.load(file, DLLpath = DLLpath, ...) : 
+54.31   unable to load shared object '/usr/local/lib/R/site-library/igraph/libs/igraph.so':
+54.31   libglpk.so.40: cannot open shared object file: No such file or directory
+54.31 Calls: <Anonymous> ... asNamespace -> loadNamespace -> library.dynam -> dyn.load
+54.31 Execution halted
+54.31 ERROR: lazy loading failed for package ‘sl3’
+54.31 * removing ‘/usr/local/lib/R/site-library/sl3’
+------
+Dockerfile:13
+--------------------
+  12 |     
+  13 | >>> RUN install2.r --error --skipinstalled \
+  14 | >>>       R6 data.table assertthat tibble dplyr zeallot scales stringr origami glm2 \
+  15 | >>>       uuid BBmisc delayed digest Rdpack ggplot2 caret ROCR speedglm \
+  16 | >>>     && Rscript -e "download.file('https://github.com/tlverse/sl3/archive/4bb008e655592123e11cc0135fa1c52d19d2e37a.tar.gz', '/tmp/sl3.tar.gz', mode = 'wb')" \
+  17 | >>>     && sha256sum /tmp/sl3.tar.gz \
+  18 | >>>     && R CMD INSTALL /tmp/sl3.tar.gz \
+  19 | >>>     && Rscript -e "download.file('https://github.com/nhejazi/medoutcon/archive/307b576790e52c70d05fef8af00e9a88a2147e06.tar.gz', '/tmp/medoutcon.tar.gz', mode = 'wb')" \
+  20 | >>>     && sha256sum /tmp/medoutcon.tar.gz \
+  21 | >>>     && R CMD INSTALL /tmp/medoutcon.tar.gz \
+  22 | >>>     && Rscript -e "stopifnot(as.character(packageVersion('sl3')) == '1.4.5', as.character(packageVersion('medoutcon')) == '0.2.5')" \
+  23 | >>>     && rm /tmp/sl3.tar.gz /tmp/medoutcon.tar.gz
+  24 |     
+--------------------
+ERROR: failed to build: failed to solve: process "/bin/sh -c install2.r --error --skipinstalled       R6 data.table assertthat tibble dplyr zeallot scales stringr origami glm2       uuid BBmisc delayed digest Rdpack ggplot2 caret ROCR speedglm     && Rscript -e \"download.file('https://github.com/tlverse/sl3/archive/4bb008e655592123e11cc0135fa1c52d19d2e37a.tar.gz', '/tmp/sl3.tar.gz', mode = 'wb')\"     && sha256sum /tmp/sl3.tar.gz     && R CMD INSTALL /tmp/sl3.tar.gz     && Rscript -e \"download.file('https://github.com/nhejazi/medoutcon/archive/307b576790e52c70d05fef8af00e9a88a2147e06.tar.gz', '/tmp/medoutcon.tar.gz', mode = 'wb')\"     && sha256sum /tmp/medoutcon.tar.gz     && R CMD INSTALL /tmp/medoutcon.tar.gz     && Rscript -e \"stopifnot(as.character(packageVersion('sl3')) == '1.4.5', as.character(packageVersion('medoutcon')) == '0.2.5')\"     && rm /tmp/sl3.tar.gz /tmp/medoutcon.tar.gz" did not complete successfully: exit code: 1
+
+View build details: docker-desktop://dashboard/build/desktop-linux/desktop-linux/p4qyr0z8pe4rtfxidq38n1sg7
+Traceback (most recent call last):
+  File "C:\Users\erics\x135-70\tests\canonical\mediation_static\regenerate.py", line 39, in <module>
+    entry(
+    ~~~~~^
+        mediation_static,
+        ^^^^^^^^^^^^^^^^^
+    ...<2 lines>...
+        reference=REFERENCE,
+        ^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "C:\Users\erics\x135-70\tests\canonical\regenerate.py", line 2395, in main
+    _regenerate(
+    ~~~~~~~~~~~^
+        study,
+        ^^^^^^
+    ...<6 lines>...
+        base_record=base,
+        ^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "C:\Users\erics\x135-70\tests\canonical\regenerate.py", line 2479, in _regenerate
+    [phase.rows, _reference_rows(study, reference, arguments, here, phase, record)],
+                 ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\erics\x135-70\tests\canonical\regenerate.py", line 1769, in _reference_rows
+    return _reference_rows_by_scenario(study, reference, arguments, here, phase, record)
+  File "C:\Users\erics\x135-70\tests\canonical\regenerate.py", line 2002, in _reference_rows_by_scenario
+    reference.run(
+    ~~~~~~~~~~~~~^
+        here,
+        ^^^^^
+    ...<8 lines>...
+        },
+        ^^
+    )
+    ^
+  File "C:\Users\erics\x135-70\tests\canonical\regenerate.py", line 216, in run
+    build_image(self.image, context)
+    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\erics\x135-70\tests\canonical\regenerate.py", line 593, in build_image
+    subprocess.run(["docker", "build", "-t", image, str(context)], check=True, env=env)
+    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\erics\AppData\Roaming\uv\python\cpython-3.13-windows-x86_64-none\Lib\subprocess.py", line 578, in run
+    raise CalledProcessError(retcode, process.args,
+                             output=stdout, stderr=stderr)
+subprocess.CalledProcessError: Command '['docker', 'build', '-t', 'cleverly-medoutcon:307b576', 'C:\\Users\\erics\\x135-70\\tests\\canonical\\medoutcon']' returned non-zero exit status 1.
