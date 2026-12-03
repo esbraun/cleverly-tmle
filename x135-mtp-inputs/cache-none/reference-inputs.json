@@ -1,0 +1,67 @@
+{
+ "environment": {
+  "CLEVERLY_X77_MUTATION": "none"
+ },
+ "keys": [
+  [
+   "censored_ltmle_tau3",
+   0,
+   2400
+  ],
+  [
+   "censored_sdr_tau3",
+   0,
+   2400
+  ],
+  [
+   "censored_ltmle_tau3",
+   1,
+   2400
+  ],
+  [
+   "censored_sdr_tau3",
+   1,
+   2400
+  ],
+  [
+   "censored_ltmle_tau3",
+   2,
+   2400
+  ],
+  [
+   "censored_sdr_tau3",
+   2,
+   2400
+  ],
+  [
+   "censored_ltmle_tau3",
+   3,
+   2400
+  ],
+  [
+   "censored_sdr_tau3",
+   3,
+   2400
+  ]
+ ],
+ "lines": {
+  "censored_ltmle_tau3": 2400,
+  "censored_sdr_tau3": 2400
+ },
+ "offsets": {
+  "censored_ltmle_tau3": [
+   146,
+   283769,
+   568323,
+   853223,
+   1138349
+  ],
+  "censored_sdr_tau3": [
+   146,
+   283577,
+   567927,
+   852619,
+   1137541
+  ]
+ }
+}

@@ -1,0 +1,13 @@
+scenario,replicate,estimand,truth
+censored_sdr_tau3,0,ey_regimen[natural_prices],0.7300633578965745
+censored_sdr_tau3,0,ey_regimen[price_up],0.6297434945405513
+censored_sdr_tau3,0,ate_regimen[price_up vs natural_prices],-0.10031986335602316
+censored_sdr_tau3,1,ey_regimen[natural_prices],0.7300633578965745
+censored_sdr_tau3,1,ey_regimen[price_up],0.6297434945405513
+censored_sdr_tau3,1,ate_regimen[price_up vs natural_prices],-0.10031986335602316
+censored_sdr_tau3,2,ey_regimen[natural_prices],0.7300633578965745
+censored_sdr_tau3,2,ey_regimen[price_up],0.6297434945405513
+censored_sdr_tau3,2,ate_regimen[price_up vs natural_prices],-0.10031986335602316
+censored_sdr_tau3,3,ey_regimen[natural_prices],0.7300633578965745
+censored_sdr_tau3,3,ey_regimen[price_up],0.6297434945405513
+censored_sdr_tau3,3,ate_regimen[price_up vs natural_prices],-0.10031986335602316
