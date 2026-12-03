@@ -595,14 +595,49 @@ def node_rows(problem: NodeProblem, state: NodeState) -> tuple[FloatArray, Float
     return node_scores(problem, state, parts), parts.start
 
 
-def _blocks(problem: NodeProblem, state: NodeState) -> list[tuple[int, int]]:
-    E, c, M = state.exits.shape
-    width = problem.n_targets * M * max(E, 1)
-    if state.continuation is not None:
-        J, _, U, B = state.continuation.shape
-        width = max(width, problem.n_targets * U * B * J)
+def node_bounds(
+    c: int, targets: int, exits: int, times: int, continuation: tuple[int, int, int] | None
+) -> list[tuple[int, int]]:
+    """The row blocks of a node: they depend on the node's sizes only.
+
+    A block holds ``NODE_CELLS // width`` rows, ``width`` the larger of a row's (target, exit,
+    time) cells and its (target, cause, visit time, bin) cells.  The engine builds, walks and
+    commits a node's rows on these blocks whether it keeps them or rebuilds them, so a row's
+    numbers never depend on the memory budget, the kept blocks or ``n_jobs`` (X139 B2).
+
+    Parameters
+    ----------
+    c : int
+        Rows.
+    targets : int
+        Targets ``P``.
+    exits : int
+        Exits ``E``.
+    times : int
+        Grid times ``M``.
+    continuation : tuple of int or None
+        ``(J, U, B)`` at a node with a visit exit.
+
+    Returns
+    -------
+    list of tuple of int
+        The ``[lo, hi)`` ranges in row order.
+    """
+    width = targets * times * max(exits, 1)
+    if continuation is not None:
+        J, U, B = continuation
+        width = max(width, targets * U * B * J)
     size = max(1, NODE_CELLS // max(width, 1))
     return [(lo, min(lo + size, c)) for lo in range(0, c, size)]
+
+
+def _blocks(problem: NodeProblem, state: NodeState) -> list[tuple[int, int]]:
+    E, c, M = state.exits.shape
+    shape = None
+    if state.continuation is not None:
+        J, _, U, B = state.continuation.shape
+        shape = (J, U, B)
+    return node_bounds(c, problem.n_targets, E, M, shape)
 
 
 def _block_state(state: NodeState, lo: int, hi: int) -> NodeState:
@@ -616,8 +651,9 @@ class NodeWalk:
 
     Parameters
     ----------
-    state : NodeState
-        The final fit.
+    state : NodeState or None
+        The final fit; ``None`` once the engine has read it (its arrays are the size of the
+        node's grid, and nothing after the node's soft outcome reads them).
     parts : ndarray
         ``(c, P)`` each row's score part at the final fit.
     start : ndarray
@@ -632,9 +668,12 @@ class NodeWalk:
         ``(P,)`` each target's final :math:`|P_n D^p_k| / \\hat\\sigma_p`.
     history : list of float
         The largest standardized node score after each accepted step.
+    nan_input : bool
+        Whether the initial fit's exits or continuation held a NaN (a NaN hazard jump is
+        walked, not refused; ``longitudinal._check_finite`` reads this).
     """
 
-    state: NodeState
+    state: NodeState | None
     parts: FloatArray
     start: FloatArray
     steps: int = 0
@@ -642,6 +681,7 @@ class NodeWalk:
     converged: bool = True
     standardized: FloatArray = field(default_factory=lambda: np.zeros(0))
     history: list[float] = field(default_factory=list)
+    nan_input: bool = False
 
 
 def _evaluate(problem: NodeProblem, state: NodeState, n_jobs: int) -> tuple[FloatArray, FloatArray]:
@@ -704,7 +744,7 @@ def score_of(problem: NodeProblem, parts: FloatArray) -> FloatArray:
 
 def walk_node(
     problem: NodeProblem,
-    initial: NodeState,
+    initial: NodeState | list[NodeState],
     *,
     sigma: FloatArray,
     covariance: FloatArray,
@@ -727,8 +767,9 @@ def walk_node(
     ----------
     problem : NodeProblem
         The node.
-    initial : NodeState
-        The initial fit.
+    initial : NodeState or list of NodeState
+        The initial fit.  A one-element list hands it over: the walk empties the list and can
+        free the fit after its first accepted step even when a wrapper holds its arguments.
     sigma : ndarray
         ``(P,)`` the initial whole-curve standard deviations.
     covariance : ndarray
@@ -753,7 +794,13 @@ def walk_node(
     """
     sigma = np.where(sigma > 0, sigma, 1.0)
     metric = _metric(covariance, norm)  # type: ignore[arg-type]
-    state = initial
+    # Hold no more node-sized arrays than the walk needs (X139 B6): the caller hands over the
+    # initial fit (in a list, so a wrapper that holds its arguments does not keep it), a
+    # rejected candidate goes before the next is tilted, and the last direction
+    # before the next is found, so at most four are alive (the fit, the direction, the tilt's
+    # increment and the candidate).
+    state = initial.pop() if isinstance(initial, list) else initial
+    del initial
     parts, start = _evaluate(problem, state, n_jobs)
     score = score_of(problem, parts)
     statistic = float(np.max(np.abs(score) / sigma)) if score.size else 0.0
@@ -770,6 +817,7 @@ def walk_node(
             converged = True
             break
         v = weighted / length
+        exits_dir = lam_dir = candidate = None
         exits_dir, lam_dir = _direction(problem, state, v, n_jobs)
         while step >= MIN_STEP and halvings < 2 * max_steps:
             with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
@@ -782,6 +830,7 @@ def walk_node(
                 steps += 1
                 step = min(2.0 * step, initial_step)
                 break
+            del candidate, trial_parts, trial_start
             step /= 2.0
             halvings += 1
         else:

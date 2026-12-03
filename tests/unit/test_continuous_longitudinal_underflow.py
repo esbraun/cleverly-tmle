@@ -28,7 +28,7 @@ from cleverly.exceptions import DataError
 from cleverly.survival import ContinuousLongitudinalTMLE, CoxHazard
 from cleverly.survival import _longitudinal_targeting as T
 from cleverly.survival._targeting import tail_ratio
-from tests.unit._continuous_longitudinal_support import CT_COLUMNS, simulate_ct
+from tests.unit._continuous_longitudinal_support import CT_COLUMNS, handed, simulate_ct
 
 pytestmark = pytest.mark.xdist_group("continuous_longitudinal_underflow")
 
@@ -442,8 +442,9 @@ def test_w3_an_engine_fit_with_deep_cells_at_followed_rows_reads_the_exact_value
     original = T.walk_node
 
     def walk(problem: Any, initial: Any, **kwargs: Any) -> Any:
+        state = handed(initial)  # read before the walk empties the list
         if not kwargs.get("walk", True):
-            seen.append((problem, initial))
+            seen.append((problem, state))
         return original(problem, initial, **kwargs)
 
     monkeypatch.setattr(T, "walk_node", walk)
@@ -512,3 +513,31 @@ def test_an_infinite_censoring_hazard_is_refused() -> None:
 def test_a_nan_cause_hazard_is_walked_not_refused() -> None:
     result = _fit(hazard_library=[_Wrapped("nan")])
     assert not all(np.isfinite(e.psi) for e in result.estimates.values())
+
+
+def test_the_refusals_and_the_nan_walk_hold_on_every_walk_path(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """X139: the checks merged into the blocked walk hold whole, streamed and partly kept.
+
+    A fit picks its kept blocks from free memory, so the tests above walk whole; small blocks and a
+    forced count send the infinite-jump refusal, the regime-wide NaN exemption and the per-block
+    underflow sum through the streamed paths too, with the same values on each.
+    """
+    from cleverly.survival._memory import LongitudinalMemory
+
+    monkeypatch.setattr(T, "NODE_CELLS", 2**16)
+    records = []
+    for resident in (None, 0, 2):
+        monkeypatch.setattr(
+            LongitudinalMemory, "resident", lambda self, budget, r=resident: (r, self.whole)
+        )
+        with pytest.raises(DataError, match="infinite hazard jump"):
+            _fit(hazard_library=[_Wrapped("infinite")])
+        with pytest.raises(DataError, match="infinite hazard jump"):
+            _fit(visit_library=[_Wrapped("infinite")])
+        result = _fit(hazard_library=[_Wrapped("nan")])
+        psi = np.array([e.psi for e in result.estimates.values()])
+        assert not np.isfinite(psi).all()
+        records.append((result.record.survival_underflow_share, psi.tobytes()))
+    assert records[1] == records[0] and records[2] == records[0]
