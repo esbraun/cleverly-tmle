@@ -946,6 +946,11 @@ def key_label(key: tuple[str, str, int]) -> str:
     return f"{name}__{option}__j{clusters}"
 
 
+#: Replicates whose arm rows :func:`key_rows` holds as dicts before it turns them into a frame
+#: (a key at 8,000 draws holds up to about 3.6 million arm rows).
+ROW_CHUNK: Final[int] = 200
+
+
 def key_rows(
     key: tuple[str, str, int], *, stream: str, replicates: int, every_fit: bool = False
 ) -> pd.DataFrame:
@@ -964,7 +969,11 @@ def key_rows(
     if step:  # a clause-1 step law: only its declared cells (CLAUSE_ONE_STEP_CELLS)
         fits = [f for f in fits if step_estimands(f, name)]
     replaced: list[dict[str, Any]] = []
+    frames: list[pd.DataFrame] = []
     for replicate in range(replicates):
+        if replicate and replicate % ROW_CHUNK == 0:  # bounded memory: dicts into frames
+            frames.append(pd.DataFrame(rows))
+            rows = []
         frame = draw(name, clusters, option, draw_seed(name, option, clusters, replicate, stream))
         known: pd.DataFrame | None = None
         for fit in fits:
@@ -1028,7 +1037,8 @@ def key_rows(
                         "estimand": estimand,
                     }
                 )
-    out = pd.DataFrame(rows)
+    frames.append(pd.DataFrame(rows))
+    out = pd.concat([f for f in frames if not f.empty] or frames, ignore_index=True)
     out.attrs["lost"] = lost
     out.attrs["replaced"] = replaced
     return out
