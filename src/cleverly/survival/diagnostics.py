@@ -768,8 +768,12 @@ def censored_pit(result: Any, *, bins: int = _pit.DEFAULT_BINS) -> tuple[Censore
     are those the fit used: out of fold on a cross-fitted fit. No model is refitted.
 
     ``result.diagnostics.nuisance_models().calibration`` holds the readings at the default
-    bin count. A verdict is printed only at that count and only where a registered study
-    licenses the rule; until then each reading prints its p-value with ``passed=None``.
+    bin count. A verdict is printed only at that count and only where the registered study
+    ``survival-calibration-continuous`` covers the fit: a ten-fold cross-fitted fit of at least
+    2,000 rows inside its measured covariate count and observed share. Elsewhere each reading
+    prints its p-value with ``passed=None`` and :attr:`CensoredPIT.reason` names the difference;
+    an in-sample fit withholds the test. ``passed=False`` is a rejection at the 5% level;
+    ``passed=True`` only means the test did not reject, and does not certify the curve.
 
     Parameters
     ----------

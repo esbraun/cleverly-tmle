@@ -532,8 +532,10 @@ def test_a_cross_fitted_fit_reports_both_readings(crossfit: Any) -> None:
         assert sum(reading.masses) == pytest.approx(1.0)
         assert reading.last == 2.0 and reading.grid_end == crossfit.record.grid_end
         assert reading.p_value is not None and reading.df is not None
-        assert reading.passed is None  # no row licenses the rule yet
-        assert reading.reason == interpretation.DESCRIPTIVE_SENTENCE
+        # Five folds at n = 600 lie outside the registered rows, which name what they cover.
+        assert reading.passed is None
+        assert str(reading.reason).startswith(interpretation.DESCRIPTIVE_SENTENCE)
+        assert "cross-fitting 'folds=5'" in str(reading.reason) and "n = 600" in str(reading.reason)
         assert reading.caveats == PIT_CAVEATS
         frame = reading.to_frame()
         assert list(frame["mass"]) == pytest.approx(list(reading.masses))

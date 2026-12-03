@@ -634,8 +634,8 @@ def continuous_survival_configuration(result: Any, estimand: str) -> FitConfigur
 
 #: The instrument of the censored PIT readings of a continuous-time survival fit's survival
 #: and censoring curves (X131), with one rule per curve: ``"survival"`` and ``"censoring"``.
-#: Its rows join :data:`VERDICT_EVIDENCE` when the registered study licenses them; until then
-#: every reading is descriptive.
+#: Its rows in :data:`VERDICT_EVIDENCE` come from the registered study
+#: ``survival-calibration-continuous``; a reading outside their scope is descriptive.
 CENSORED_PIT_INSTRUMENT: Final[str] = "censored_pit"
 #: The estimand kind a censored PIT reading records: it reads a curve, not an estimand.
 CENSORED_PIT_KIND: Final[str] = "continuous:censored_pit"
@@ -733,8 +733,9 @@ class CalibrationScope:
         The covered values of the known-mechanism declaration.
     arms : frozenset of int or None
         The covered treatment level counts.
-    replicates : frozenset of int or None
-        The covered replicate counts R. A row calibrated at one R covers no other.
+    replicates : frozenset of int or None, or None
+        The covered replicate counts R. A row calibrated at one R covers no other. ``None``
+        inside the set stands for a reading that is not about a replicate count.
     nodes : frozenset of int or None, or None
         The covered treatment node counts ``T``. ``None`` inside the set stands for a
         point-treatment fit, which has no node count, so a point row holds
@@ -758,9 +759,10 @@ class CalibrationScope:
     event_share_range : tuple of float or None
         The covered range ``(low, high)`` of :attr:`FitConfiguration.event_share`, both ends
         included. A fit that records no event share lies outside a restricted range.
-    variances : frozenset of str or None
+    variances : frozenset of str or None, or None
         The covered variance rules of a continuous-time survival fit
-        (:attr:`FitConfiguration.variance`).
+        (:attr:`FitConfiguration.variance`). ``None`` inside the set stands for a reading
+        with no variance rule, such as a censored PIT reading.
     rule_learners : frozenset of str or None
         The covered rule learners (:attr:`FitConfiguration.rule_learner`).
     weighted : frozenset of bool or None
@@ -785,7 +787,7 @@ class CalibrationScope:
     inference: frozenset[str] | None = None
     known_mechanism: frozenset[bool] | None = None
     arms: frozenset[int] | None = None
-    replicates: frozenset[int] | None = None
+    replicates: frozenset[int | None] | None = None
     nodes: frozenset[int | None] | None = None
     n_min: int = 0
     n_max: int | None = None
@@ -795,7 +797,7 @@ class CalibrationScope:
     placebo_draws: frozenset[str] | None = None
     causes: frozenset[int] | None = None
     event_share_range: tuple[float, float] | None = None
-    variances: frozenset[str] | None = None
+    variances: frozenset[str | None] | None = None
     rule_learners: frozenset[str] | None = None
     weighted: frozenset[bool] | None = None
     targeting_schemes: frozenset[str] | None = None
@@ -1608,6 +1610,93 @@ def _continuous_survival_rows() -> tuple[VerdictEvidence, ...]:
     return tuple(rows)
 
 
+#: The registered study of the censored PIT of a continuous-time survival fit's curves (X131).
+_CENSORED_PIT_STUDY = "survival-calibration-continuous"
+
+#: Its declared gates (X131 plan rev 8, section 5), shared by both rules.
+_CENSORED_PIT_THEORY = (
+    "X131 plan rev 8, sections 2 and 5. The interval form of the PIT is exact for any law; the "
+    "Wald reference is asymptotic, so its size is measured, not proved. Size: 3,000 fits per "
+    "law, the 95% Wilson upper limit of the rejection rate at most 0.075, on fitted curves "
+    "and, as study-level gates, on the true curves. Power: 1,000 fits per law, the Wilson "
+    "lower limit at least 0.75. A mutation control that drops the censored rows' spreading "
+    "rejects on all 500 fits of each run. Python property evidence only: no maintained "
+    "package computes a censored PIT Wald test, so the study has no comparator."
+)
+
+#: Each rule: its passing size and power cells, the observed-share range of the size cells'
+#: fits (each run's occurrences at or before the grid's end over ``n``, rounded outward to
+#: :data:`EVENT_SHARE_STEP`), and the sentence. The cells and ranges are those of the
+#: committed run (``tests/canonical/survival_calibration_continuous``);
+#: ``tests/unit/test_survival_calibration_continuous_registry.py`` recomputes them.
+_CENSORED_PIT_READINGS: Final[dict[str, tuple[tuple[str, ...], tuple[float, float], str]]] = {
+    "survival": (
+        ("F1", "F2", "F3", "D1", "D4"),
+        (0.1725, 0.5705),
+        "Calibrated at n = 2,000 on registered Weibull-type laws with one cause and two: "
+        "ten-fold cross-fitted ContinuousSurvivalTMLE with main-terms Cox hazard and censoring "
+        "models, 10 bins, events of any cause before the grid's end in 17% to 57% of the rows. "
+        "The study measured a false-alarm rate of 0.007 to 0.015 on the fitted curves and 0.048 "
+        "to 0.063 on the true curves, and detected a covariate effect that changes sign over "
+        "time in 88% to 94% of fits. It rejected an event model that omits an interaction "
+        "between covariates in only 1% to 3% of fits: this global test does not see that "
+        "error.",
+    ),
+    "censoring": (
+        ("F1", "F2", "F3", "D3", "D6"),
+        (0.236, 0.6375),
+        "Calibrated at n = 2,000 on registered Weibull-type laws with one cause and two: "
+        "ten-fold cross-fitted ContinuousSurvivalTMLE with main-terms Cox hazard and censoring "
+        "models, 10 bins, censorings before the grid's end in 24% to 64% of the rows. The "
+        "study measured a false-alarm rate of 0.008 to 0.013 on the fitted curves and 0.056 to "
+        "0.064 on the true curves, and detected a censoring covariate effect that changes sign "
+        "over time in 93% to 97% of fits. An omitted interaction between covariates can leave "
+        "the curve close to the law given fewer covariates, which this global test passes.",
+    ),
+}
+
+
+def _censored_pit_rows() -> tuple[VerdictEvidence, ...]:
+    """The rows that the X131 study's passing size and power cells license.
+
+    Each rule covers ten-fold cross-fitted fits at ``n >= 2000`` with the study's covariate
+    count per row and observed share. An in-sample fit is outside the scope, and its reading
+    withholds the test before the registry is asked (:mod:`cleverly.survival.diagnostics`).
+    """
+    rows: list[VerdictEvidence] = []
+    for curve, (cells, shares, sentence) in _CENSORED_PIT_READINGS.items():
+        rows.append(
+            VerdictEvidence(
+                instrument=CENSORED_PIT_INSTRUMENT,
+                rule=curve,
+                rung="L2",
+                theory=_CENSORED_PIT_THEORY,
+                scope=CalibrationScope(
+                    methods=frozenset({"ContinuousSurvivalTMLE"}),
+                    estimand_kinds=frozenset({CENSORED_PIT_KIND}),
+                    outcome_families=frozenset({"survival", "competing_risks"}),
+                    treatment_kinds=frozenset({"discrete"}),
+                    in_sample_adaptive=False,
+                    coarsened=False,
+                    cross_fitting=frozenset({"folds=10"}),
+                    inference=frozenset({CENSORED_PIT_INSTRUMENT}),
+                    known_mechanism=frozenset({False}),
+                    arms=frozenset({2}),
+                    replicates=frozenset({None}),
+                    nodes=frozenset({None}),
+                    n_min=2000,
+                    covariates_per_row_max=0.0015,
+                    causes=frozenset({1, 2}),
+                    observed_share_range=shares,
+                    variances=frozenset({None}),
+                ),
+                sentence=sentence,
+                study=(_CENSORED_PIT_STUDY, *(f"{cell}/{curve}" for cell in cells)),
+            )
+        )
+    return tuple(rows)
+
+
 #: The saturated logistic learner of the X82 SG omitted-variable cells: a logistic regression on
 #: every pairwise product of its inputs, practically unpenalized.
 _SG_SATURATED = (
@@ -2273,6 +2362,7 @@ VERDICT_EVIDENCE: tuple[VerdictEvidence, ...] = (
     *_point_rows(),
     *_band_rows(),
     *_continuous_survival_rows(),
+    *_censored_pit_rows(),
     *_sg_rows(),
     *_lr_rows(),
     *_sh_rows(),
