@@ -15,6 +15,7 @@ library of Cox models by the cross-validated partial likelihood of Verweij and v
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Final, Literal
@@ -722,10 +723,29 @@ class HazardSelection:
 
 
 def _clone(learner: Any) -> Any:
-    if isinstance(learner, CoxHazard):
-        return CoxHazard(learner.terms, learner.penalty)
-    if isinstance(learner, StratifiedNelsonAalen):
-        return StratifiedNelsonAalen(learner.by)
+    """An unfitted copy of ``learner`` of the same type.
+
+    A :class:`CoxHazard` or :class:`StratifiedNelsonAalen`, or a subclass of either, is copied
+    with its fitted state removed: every attribute whose name starts or ends with an underscore.
+    The copy keeps the constructor's settings, whatever a subclass's ``__init__`` takes, and the
+    class, so a subclass's overrides run.  Any other learner goes through
+    :func:`sklearn.base.clone`.
+
+    Parameters
+    ----------
+    learner : object
+        A hazard learner.
+
+    Returns
+    -------
+    object
+        The unfitted copy.
+    """
+    if isinstance(learner, (CoxHazard, StratifiedNelsonAalen)):
+        fresh = copy.copy(learner)
+        for name in [name for name in vars(fresh) if name.startswith("_") or name.endswith("_")]:
+            delattr(fresh, name)
+        return fresh
     from sklearn.base import clone
 
     return clone(learner)
