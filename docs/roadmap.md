@@ -82,7 +82,7 @@ The readiness labels are defined under
 
 | item | tier | readiness | depends on |
 | --- | --- | --- | --- |
-| [X91](#x91-survival-targets-across-the-estimators) Survival targets across the estimators | 2 | the survival targets are delivered; open: the compositions its refusals name (separable effects with other options, generated outcomes for eliminated and separable fits, the separable replay) and the pending R `lmtp` comparator runs; part (e) refused | the delivered survival paths of `LTMLE` |
+| [X91](#x91-survival-targets-across-the-estimators) Survival targets across the estimators | 2 | the survival targets are delivered; open: the compositions its refusals name (separable effects with other options, generated outcomes for eliminated and separable fits, the separable replay); part (e) refused | the delivered survival paths of `LTMLE` |
 | [X6](#x6-continuous-time-survival-and-competing-risks) Continuous-time survival and competing risks | 2 | published support; the one-step TMLE of a baseline treatment shipped as X91 part (g); the early-time standard error is open | the shipped `ContinuousSurvivalTMLE` |
 | [X105](#x105-negative-controls-generated-outcomes-and-resampling-for-continuous-time-fits) Negative controls, generated outcomes and resampling for continuous-time fits | 6 | no new theory for the controls and generated outcomes; the resampling part needs the fold rule of X6 (d) | the shipped continuous-time refutation; X6 (d) for resampling |
 
@@ -1780,9 +1780,9 @@ The survival targets of this item are delivered ([delivered items](roadmap-deliv
 risk under eliminated competing events, collaborative TMLE of a risk curve (`SurvivalCTMLE`, part
 (b)), the simulated common-cause replay of held survival fits (part (c)), separable effects with
 baseline covariates (part (d)), the drift-corrected survival TMLE (`SurvivalDRTMLE`, part (f)) and
-the continuous-time TMLE of competing risks (`ContinuousSurvivalTMLE`, part (g)). The R `lmtp`
-comparator runs of the [eliminated competing events](technical-reference/method-evidence/eliminated-competing-events.md)
-study are pending; they never block. [X6](#x6-continuous-time-survival-and-competing-risks) holds
+the continuous-time TMLE of competing risks (`ContinuousSurvivalTMLE`, part (g)). The
+[eliminated competing events](technical-reference/method-evidence/eliminated-competing-events.md)
+study is paired with R `lmtp`. [X6](#x6-continuous-time-survival-and-competing-risks) holds
 what the continuous-time TMLE leaves open.
 
 This item holds the compositions of the delivered parts that a fit still refuses or labels

@@ -3519,6 +3519,24 @@ PLUG_IN_WAIVERS: dict[str, tuple[str, str]] = {
     ),
 }
 
+#: Studies whose reference publishes a plug-in that its fluctuation cannot move, by
+#: construction: slug -> (the registered study that pairs the same reference's targeting step,
+#: why).  The paired estimate equals its plug-in to rounding, so the floor below would fail a
+#: comparison that is exact by design; the waiver stays only while that holds
+#: (``test_an_inert_reference_waiver_stays_honest``).
+INERT_REFERENCE_WAIVERS: dict[str, tuple[str, str]] = {
+    "eliminated-competing-events": (
+        "canonical-ltmle-competing",
+        "the lmtp comparator (X91) reads saturated cell-mean regressions and saturated supplied "
+        "ratios, so both fluctuations solve their score at zero and the G1 gate reads the "
+        "eliminated recursion and its influence curve, not targeting; canonical-ltmle-competing "
+        "pairs lmtp's targeting step on the same law, and this study's double_robustness "
+        "family gates the subject's",
+    ),
+}
+#: The largest estimate-minus-plug-in move an inert reference may show.
+INERT_REFERENCE_MOVE = 1e-6
+
 
 #: Studies whose ``declared_cells`` serve the property differential only and name no sampled
 #: law: each key draws from its own labelled stream (``stream_seed`` over the family, the
@@ -3663,7 +3681,33 @@ class TestTheStudyStillMeasuresTheCode:
         )
         published = reference.loc[reference["initial_estimate"].notna()]
         moved = (published["estimate"] - published["initial_estimate"]).abs()
+        if study.slug in INERT_REFERENCE_WAIVERS:
+            sibling, reason = INERT_REFERENCE_WAIVERS[study.slug]
+            pytest.skip(f"{study.reference}'s fluctuation is zero by design; {sibling}: {reason}")
         assert moved.max() > 1e-3, moved.describe()
+
+    @pytest.mark.parametrize("slug", sorted(INERT_REFERENCE_WAIVERS))
+    def test_an_inert_reference_waiver_stays_honest(self, slug: str) -> None:
+        """Each :data:`INERT_REFERENCE_WAIVERS` entry still describes an inert reference."""
+        study = STUDY_BY_SLUG[slug]
+        sibling_slug, reason = INERT_REFERENCE_WAIVERS[slug]
+        assert reason and study.reference is not None
+        sibling = STUDY_BY_SLUG[sibling_slug]
+        assert sibling.reference == study.reference, (sibling_slug, sibling.reference)
+        assert sibling_slug not in INERT_REFERENCE_WAIVERS | PLUG_IN_WAIVERS, sibling_slug
+        sibling_rows = _replication_rows(sibling_slug)
+        targeted = sibling_rows.loc[sibling_rows["implementation"] == sibling.reference]
+        targeted = targeted.loc[targeted["initial_estimate"].notna()]
+        assert (targeted["estimate"] - targeted["initial_estimate"]).abs().max() > 1e-3, (
+            f"{sibling_slug}'s {sibling.reference} rows do not move off their plug-in"
+        )
+        rows = _replication_rows(slug)
+        reference = rows.loc[rows["implementation"] == study.reference]
+        assert len(reference) and reference["initial_estimate"].notna().all()
+        moved = (reference["estimate"] - reference["initial_estimate"]).abs()
+        assert moved.max() <= INERT_REFERENCE_MOVE, (
+            f"{study.reference} moves off its plug-in in {slug}, so the floor must read it"
+        )
 
     @pytest.mark.parametrize("slug", sorted(PLUG_IN_WAIVERS))
     def test_a_plug_in_waiver_stays_honest(self, slug: str) -> None:

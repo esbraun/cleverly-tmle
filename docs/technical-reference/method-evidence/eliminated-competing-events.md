@@ -8,9 +8,10 @@ product of a censoring factor and a prevented-cause factor, each fitted as its o
 [eliminated competing events](../longitudinal-tmle.md#eliminated-competing-events) section
 states the estimator, its conditions and its exact-law checks.
 
-No canonical implementation is compared. R `lmtp` with a composite censoring column (censoring
-or death) is the matching implementation of the time-varying scenarios, and its runs are
-pending. The study rests on exact truths and on repeated-sampling properties.
+R `lmtp` 1.5.4 with a composite censoring column (censoring or death) is the matching
+implementation of the one-fold time-varying scenario. It refits all 2,800 replications from the
+same draws and agrees with `cleverly` to $10^{-8}$ on every estimate and standard error. The
+other two scenarios rest on exact truths and on repeated-sampling properties.
 
 ## What was fitted
 
@@ -54,13 +55,21 @@ rows would repeat these. The other engines rest on the exact-law checks of
 | three-node law with a three-level baseline treatment held over time, censoring, death and relapse, hazard LTMLE with saturated cell means, one fold, n = 16,000 | `risk_regimen[a2 @ t=2]` | risk of relapse by t = 2 under arm 2, had death been prevented | `cleverly` LTMLE with eliminate=['death']: the relapse risk had death been prevented, with retention fitted as a censoring factor and a prevented-cause factor | -0.000898 to 0.000335 | 0.9521 | 0.9812 | pass |
 | three-node law with a three-level baseline treatment held over time, censoring, death and relapse, hazard LTMLE with saturated cell means, one fold, n = 16,000 | `risk_regimen[a2 @ t=3]` | risk of relapse by t = 3 under arm 2, had death been prevented | `cleverly` LTMLE with eliminate=['death']: the relapse risk had death been prevented, with retention fitted as a censoring factor and a prevented-cause factor | -0.000960 to 0.000427 | 0.9482 | 0.9735 | pass |
 | two-node law with a time-varying covariate, censoring, death and relapse, iterated-mean LTMLE with saturated cell means, one fold, n = 16,000 | `ate_regimen[always vs never @ t=1]` | difference in the risk of relapse by t = 1, had death been prevented, between treat at both times and treat at neither time | `cleverly` LTMLE with eliminate=['death']: the relapse risk had death been prevented, with retention fitted as a censoring factor and a prevented-cause factor | -0.000553 to 0.000633 | 0.9461 | 1.0046 | pass |
+| two-node law with a time-varying covariate, censoring, death and relapse, iterated-mean LTMLE with saturated cell means, one fold, n = 16,000 | `ate_regimen[always vs never @ t=1]` | difference in the risk of relapse by t = 1, had death been prevented, between treat at both times and treat at neither time | R `lmtp` | -0.000553 to 0.000633 | 0.9461 | 1.0046 | pass |
 | two-node law with a time-varying covariate, censoring, death and relapse, iterated-mean LTMLE with saturated cell means, one fold, n = 16,000 | `ate_regimen[always vs never @ t=2]` | difference in the risk of relapse by t = 2, had death been prevented, between treat at both times and treat at neither time | `cleverly` LTMLE with eliminate=['death']: the relapse risk had death been prevented, with retention fitted as a censoring factor and a prevented-cause factor | -0.0014 to 0.0011 | 0.9461 | 0.9994 | pass |
+| two-node law with a time-varying covariate, censoring, death and relapse, iterated-mean LTMLE with saturated cell means, one fold, n = 16,000 | `ate_regimen[always vs never @ t=2]` | difference in the risk of relapse by t = 2, had death been prevented, between treat at both times and treat at neither time | R `lmtp` | -0.0014 to 0.0011 | 0.9461 | 0.9994 | pass |
 | two-node law with a time-varying covariate, censoring, death and relapse, iterated-mean LTMLE with saturated cell means, one fold, n = 16,000 | `ate_regimen[continue_if_l2 vs never @ t=2]` | difference in the risk of relapse by t = 2, had death been prevented, between treat first, then continue if L2 equals one and treat at neither time | `cleverly` LTMLE with eliminate=['death']: the relapse risk had death been prevented, with retention fitted as a censoring factor and a prevented-cause factor | -0.0017 to 0.000635 | 0.9454 | 1.0124 | pass |
+| two-node law with a time-varying covariate, censoring, death and relapse, iterated-mean LTMLE with saturated cell means, one fold, n = 16,000 | `ate_regimen[continue_if_l2 vs never @ t=2]` | difference in the risk of relapse by t = 2, had death been prevented, between treat first, then continue if L2 equals one and treat at neither time | R `lmtp` | -0.0017 to 0.000635 | 0.9454 | 1.0124 | pass |
 | two-node law with a time-varying covariate, censoring, death and relapse, iterated-mean LTMLE with saturated cell means, one fold, n = 16,000 | `risk_regimen[always @ t=1]` | risk of relapse by t = 1 under treat at both times, had death been prevented | `cleverly` LTMLE with eliminate=['death']: the relapse risk had death been prevented, with retention fitted as a censoring factor and a prevented-cause factor | -0.000510 to 0.000438 | 0.9457 | 0.9953 | pass |
+| two-node law with a time-varying covariate, censoring, death and relapse, iterated-mean LTMLE with saturated cell means, one fold, n = 16,000 | `risk_regimen[always @ t=1]` | risk of relapse by t = 1 under treat at both times, had death been prevented | R `lmtp` | -0.000510 to 0.000438 | 0.9457 | 0.9953 | pass |
 | two-node law with a time-varying covariate, censoring, death and relapse, iterated-mean LTMLE with saturated cell means, one fold, n = 16,000 | `risk_regimen[always @ t=2]` | risk of relapse by t = 2 under treat at both times, had death been prevented | `cleverly` LTMLE with eliminate=['death']: the relapse risk had death been prevented, with retention fitted as a censoring factor and a prevented-cause factor | -0.0014 to 0.000716 | 0.9514 | 0.9904 | pass |
+| two-node law with a time-varying covariate, censoring, death and relapse, iterated-mean LTMLE with saturated cell means, one fold, n = 16,000 | `risk_regimen[always @ t=2]` | risk of relapse by t = 2 under treat at both times, had death been prevented | R `lmtp` | -0.0014 to 0.000716 | 0.9514 | 0.9904 | pass |
 | two-node law with a time-varying covariate, censoring, death and relapse, iterated-mean LTMLE with saturated cell means, one fold, n = 16,000 | `risk_regimen[continue_if_l2 @ t=2]` | risk of relapse by t = 2 under treat first, then continue if L2 equals one, had death been prevented | `cleverly` LTMLE with eliminate=['death']: the relapse risk had death been prevented, with retention fitted as a censoring factor and a prevented-cause factor | -0.0016 to 0.000269 | 0.9454 | 1.0028 | pass |
+| two-node law with a time-varying covariate, censoring, death and relapse, iterated-mean LTMLE with saturated cell means, one fold, n = 16,000 | `risk_regimen[continue_if_l2 @ t=2]` | risk of relapse by t = 2 under treat first, then continue if L2 equals one, had death been prevented | R `lmtp` | -0.0016 to 0.000269 | 0.9454 | 1.0028 | pass |
 | two-node law with a time-varying covariate, censoring, death and relapse, iterated-mean LTMLE with saturated cell means, one fold, n = 16,000 | `risk_regimen[never @ t=1]` | risk of relapse by t = 1 under treat at neither time, had death been prevented | `cleverly` LTMLE with eliminate=['death']: the relapse risk had death been prevented, with retention fitted as a censoring factor and a prevented-cause factor | -0.000429 to 0.000277 | 0.9511 | 1.0170 | pass |
+| two-node law with a time-varying covariate, censoring, death and relapse, iterated-mean LTMLE with saturated cell means, one fold, n = 16,000 | `risk_regimen[never @ t=1]` | risk of relapse by t = 1 under treat at neither time, had death been prevented | R `lmtp` | -0.000429 to 0.000277 | 0.9511 | 1.0170 | pass |
 | two-node law with a time-varying covariate, censoring, death and relapse, iterated-mean LTMLE with saturated cell means, one fold, n = 16,000 | `risk_regimen[never @ t=2]` | risk of relapse by t = 2 under treat at neither time, had death been prevented | `cleverly` LTMLE with eliminate=['death']: the relapse risk had death been prevented, with retention fitted as a censoring factor and a prevented-cause factor | -0.000855 to 0.000564 | 0.9486 | 0.9855 | pass |
+| two-node law with a time-varying covariate, censoring, death and relapse, iterated-mean LTMLE with saturated cell means, one fold, n = 16,000 | `risk_regimen[never @ t=2]` | risk of relapse by t = 2 under treat at neither time, had death been prevented | R `lmtp` | -0.000855 to 0.000564 | 0.9486 | 0.9855 | pass |
 | the same two-node law, two outer folds, the death factor fitted by a clone of the censoring learner, n = 16,000 | `ate_regimen[always vs never @ t=1]` | difference in the risk of relapse by t = 1, had death been prevented, between treat at both times and treat at neither time | `cleverly` LTMLE with eliminate=['death']: the relapse risk had death been prevented, with retention fitted as a censoring factor and a prevented-cause factor | -0.000259 to 0.000898 | 0.9564 | 1.0317 | pass |
 | the same two-node law, two outer folds, the death factor fitted by a clone of the censoring learner, n = 16,000 | `ate_regimen[always vs never @ t=2]` | difference in the risk of relapse by t = 2, had death been prevented, between treat at both times and treat at neither time | `cleverly` LTMLE with eliminate=['death']: the relapse risk had death been prevented, with retention fitted as a censoring factor and a prevented-cause factor | 0.000691 to 0.0038 | 0.9446 | 0.9649 | pass |
 | the same two-node law, two outer folds, the death factor fitted by a clone of the censoring learner, n = 16,000 | `ate_regimen[continue_if_l2 vs never @ t=2]` | difference in the risk of relapse by t = 2, had death been prevented, between treat first, then continue if L2 equals one and treat at neither time | `cleverly` LTMLE with eliminate=['death']: the relapse risk had death been prevented, with retention fitted as a censoring factor and a prevented-cause factor | -0.0012 to 0.0013 | 0.9454 | 0.9914 | pass |
@@ -115,6 +124,43 @@ both.
 The study is gated, and no cell is red. The declared readings are in
 `tests/canonical/eliminated_competing_events/regenerate.py`.
 
+## Agreement with the canonical implementation
+
+R `lmtp` 1.5.4 at commit `f04a2b4`, on the digest-pinned R 4.5.2 image, refits every one of the
+2,800 primary replications of `ltmle_time_varying` from the same draws
+(`tests/canonical/eliminated_competing_events/run_study.R`, with
+`tests/canonical/lmtp_competing_adapter.R`). Death joins censoring in one composite censoring
+column, so `lmtp`'s censoring-adjusted recursion computes the same g-formula (23). Both sides
+fit saturated cell means at every slot, and `lmtp` reads the saturated cell-frequency ratios built in
+`tests/studies/eliminated_competing_reference.py` through the shared supplied-ratio adapter, not
+`cleverly` output. The study makes one exact claim, graded in `parity.csv`, with
+each replication's differences in `parity-replicates.csv`.
+
+| gate | what it compares | cells | largest difference | tolerance |
+| --- | --- | --- | --- | --- |
+| G1 | the targeted estimate and its standard error, for the six risks and two contrasts | 16 | estimate $1.28 \times 10^{-9}$, standard error $3.41 \times 10^{-9}$ | $10^{-6}$ |
+
+With saturated regressions and saturated ratios, both fluctuations solve their score at zero, so
+G1 checks the eliminated recursion and its influence curve rather than a targeting step. The
+targeting step is checked elsewhere: `canonical-ltmle-competing` pairs `lmtp`'s targeting on the
+same law, and this study's double-robustness cells witness the subject's own. No `lmtp` fit was
+lost; the declared bound let a cell lose 1% of its fits.
+
+<!-- generated: agreement -->
+Comparator-backed: a paired comparison with `lmtp` on the same samples. Each row reports estimate equivalence within the declared margin, the RMSE ratio and the coverage difference, and names its comparison kind.
+
+| law | estimand | what was compared | paired difference | share of margin used | RMSE ratio bound | coverage difference | comparison kind | calibration resolution | result |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| two-node law with a time-varying covariate, censoring, death and relapse, iterated-mean LTMLE with saturated cell means, one fold, n = 16,000 | `ate_regimen[always vs never @ t=1]` | difference in the risk of relapse by t = 1, had death been prevented, between treat at both times and treat at neither time | 2.680e-11 | 1.468e-08 | 1.0000 | 0 | matching implementation | 3.210e-10 vs 0.0500 | equivalent |
+| two-node law with a time-varying covariate, censoring, death and relapse, iterated-mean LTMLE with saturated cell means, one fold, n = 16,000 | `ate_regimen[always vs never @ t=2]` | difference in the risk of relapse by t = 2, had death been prevented, between treat at both times and treat at neither time | -2.078e-12 | 5.392e-10 | 1.0000 | 0 | matching implementation | 5.617e-09 vs 0.0500 | equivalent |
+| two-node law with a time-varying covariate, censoring, death and relapse, iterated-mean LTMLE with saturated cell means, one fold, n = 16,000 | `ate_regimen[continue_if_l2 vs never @ t=2]` | difference in the risk of relapse by t = 2, had death been prevented, between treat first, then continue if L2 equals one and treat at neither time | 1.842e-12 | 5.158e-10 | 1.0000 | 0 | matching implementation | 1.342e-09 vs 0.0500 | equivalent |
+| two-node law with a time-varying covariate, censoring, death and relapse, iterated-mean LTMLE with saturated cell means, one fold, n = 16,000 | `risk_regimen[always @ t=1]` | risk of relapse by t = 1 under treat at both times, had death been prevented | -1.181e-12 | 8.088e-10 | 1.0000 | 0 | matching implementation | 2.386e-11 vs 0.0500 | equivalent |
+| two-node law with a time-varying covariate, censoring, death and relapse, iterated-mean LTMLE with saturated cell means, one fold, n = 16,000 | `risk_regimen[always @ t=2]` | risk of relapse by t = 2 under treat at both times, had death been prevented | -5.099e-11 | 1.584e-08 | 1.0000 | 0 | matching implementation | 6.751e-09 vs 0.0500 | equivalent |
+| two-node law with a time-varying covariate, censoring, death and relapse, iterated-mean LTMLE with saturated cell means, one fold, n = 16,000 | `risk_regimen[continue_if_l2 @ t=2]` | risk of relapse by t = 2 under treat first, then continue if L2 equals one, had death been prevented | -4.707e-11 | 1.627e-08 | 1.0000 | 0 | matching implementation | 4.387e-09 vs 0.0500 | equivalent |
+| two-node law with a time-varying covariate, censoring, death and relapse, iterated-mean LTMLE with saturated cell means, one fold, n = 16,000 | `risk_regimen[never @ t=1]` | risk of relapse by t = 1 under treat at neither time, had death been prevented | -2.798e-11 | 2.574e-08 | 1.0000 | 0 | matching implementation | 6.716e-10 vs 0.0500 | equivalent |
+| two-node law with a time-varying covariate, censoring, death and relapse, iterated-mean LTMLE with saturated cell means, one fold, n = 16,000 | `risk_regimen[never @ t=2]` | risk of relapse by t = 2 under treat at neither time, had death been prevented | -4.891e-11 | 2.238e-08 | 1.0000 | 0 | matching implementation | 4.589e-09 vs 0.0500 | equivalent |
+<!-- /generated -->
+
 ## Measured values and declared margins
 
 Names beginning `margin:` are thresholds declared before the run. Names beginning `bound:` are
@@ -125,8 +171,10 @@ from the committed results and checked at the precision printed.
 | --- | --- | --- |
 | `replicates` | 2800 | primary replications |
 | `n` | 16000 | observations per primary replication |
-| `independent_tests_passed` | 31 | truth tests passing |
-| `independent_tests_total` | 31 | truth tests reported |
+| `independent_tests_passed` | 39 | truth tests passing |
+| `independent_tests_total` | 39 | truth tests reported |
+| `paired_tests_passed` | 8 | paired comparisons passing |
+| `paired_tests_total` | 8 | paired comparisons reported |
 | `property_cells_passed` | 10 | property cells passing |
 | `property_cells_total` | 10 | property cells reported |
 | `max_standardized_bias` | 0.0733 | largest primary standardized bias |
@@ -159,6 +207,8 @@ from the committed results and checked at the precision printed.
 | `margin:shrunken_se_factor` | 0.7000 | negative-control SE multiplier |
 | `margin:subject_failure_bound` | 0.0100 | declared share of replications a cell may lose to a recordable fitting failure |
 | `margin:subject_failures_allowed` | 28 | the same bound, in primary replications |
+| `margin:reference_failure_bound` | 0.0100 | declared share of replications a cell of R `lmtp` may lose to a recordable fitting failure |
+| `margin:reference_failures_allowed` | 28 | the same bound, in primary replications |
 | `margin:efficiency_ratio_lower` | 0.9000 | exact-EIF ratio lower bound |
 | `margin:efficiency_ratio_upper` | 1.1000 | exact-EIF ratio upper bound |
 | `bound:ate_regimen[a1 vs a0 @ t=1]_standard_error` | 0.0161 | exact influence-curve standard error of this estimand at the primary n = 16,000 |
@@ -195,10 +245,11 @@ from the committed results and checked at the precision printed.
 | two treatment nodes, or three held nodes | longer panels and later horizons are not claimed |
 | sparse influence at $t = 3$ on the hazard path | the fits warn `SparseInfluenceWarning` there; the rows pass, and the warning stays the reader's cue |
 | the cross-fitted scenario has no property cell | its rows pass, and its spread sits above the efficient one at $t = 2$ while the reported SE tracks it |
-| no comparator | R `lmtp` runs with a composite censoring column are pending, so the study has no paired verdict |
+| one paired scenario, with inert fluctuations | R `lmtp` pairs only the one-fold time-varying scenario. With saturated nuisances its fluctuation is zero, so the pairing checks the recursion and influence curve, not the targeting step |
 | no weights, clusters or missing outcomes | each is a separate composition and reads experimental |
 
 ## Reproduction
 
-`tests/canonical/eliminated_competing_events/regenerate.py` regenerates the study. It runs no
-reference process, because the study has no comparator.
+`tests/canonical/eliminated_competing_events/regenerate.py` regenerates the study, R `lmtp`
+included. `--reference-only` keeps the committed `cleverly` rows and refits R `lmtp` alone on the
+re-drawn samples of the one-fold time-varying scenario.

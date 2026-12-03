@@ -177,6 +177,8 @@ no longer imports. Remove the row when you regenerate the study.
 | `mtp-tuning-extensions` | `tests/studies/canonical_ltmle.py` | result-neutral: the study imports it only through `tests/studies/categorical_longitudinal_common.py`, and no fit, draw, truth or verdict of the study reads it: it re-exports `QuasiBinomialGLM` from `tests/studies/fractional_glm.py`, which the manifest hashes, and its own law is not drawn here. The module list omitted it, so the manifest records no hash for it |
 | `mtp-tuning-extensions` | `tests/discrete_law_longitudinal.py` | result-neutral: the study imports it only through `tests/studies/categorical_longitudinal_common.py`, and no fit, draw, truth or verdict of the study reads it: it holds a binary discrete law this study never draws. The module list omitted it, so the manifest records no hash for it |
 | `mtp-tuning-extensions` | `tests/discrete_law_longitudinal_multivalue.py` | result-neutral: the study imports it only through `tests/studies/categorical_longitudinal_common.py`, and no fit, draw, truth or verdict of the study reads it: it holds a categorical discrete law this study never draws. The module list omitted it, so the manifest records no hash for it |
+| `eliminated-competing-events` | `tests/studies/eliminated_competing_reference.py` | result-neutral: for the subject run. It builds the R `lmtp` comparator's inputs (X91), and only `reference_sample` calls it. No subject fit, draw, truth or verdict reads it: a declared run of the Python record and the property phase never call `reference_sample`. The module did not exist at the subject run, so the manifest records no hash for it. It does decide the `lmtp` rows, and the reference-only run's `generated_with.reference.input_module_sha256` omits it; the X91 section below states the bytes that drew those inputs |
+| `eliminated-competing-events` | `tests/studies/canonical_ltmle_crossfit.py` | result-neutral: the study imports only the four `lmtp` pin constants (`LMTP_VERSION`, `LMTP_SOURCE_COMMIT`, `LMTP_TARBALL_SHA256`, `R_BASE_IMAGE`) for the comparator's `REFERENCE_METADATA`. No subject fit, draw, truth or verdict reads them. The module list omitted it at the run, so the manifest records no hash for it |
 
 ## Descriptive manifest text
 
@@ -1277,6 +1279,28 @@ reaches a seed, a fit or a verdict:
 
 The fast tier recomputed both studies' published verdicts from their committed rows after the
 edit and matched them.
+
+## The pending `lmtp` comparator of `eliminated-competing-events` (X91)
+
+The record was registered with no comparator. X91 then declared R `lmtp` 1.5.4 as a pending
+comparator that runs reference-only on the committed subject rows (TRACKER Study queue item 66).
+The manifest gained the `comparator` block a pending record carries (status, implementation,
+reason, metadata, and the digests of the declared sources: `lmtp_crossfit/Dockerfile`,
+`lmtp_crossfit_adapter.R`, `lmtp_competing_adapter.R`, `lmtp_saturated_learner.R`,
+`study_harness.R` and `eliminated_competing_events/run_study.R`). No reference process ran, so the
+block describes no committed result; the subject rows, the property files and every recorded
+artifact hash are unchanged. The reference-only run writes the manifest's reference provenance
+from the bytes it runs.
+
+The reference-only run then ran at `259ef1f6` on the local queue: all 2,800 replications of
+`ltmle_time_varying` paired, no reference failure, every G1 row within $10^{-6}$. It wrote the
+manifest's reference provenance and the reference rows, and the registration change moved the
+declaration into the record (`reference="lmtp"`). The reference inputs were drawn by
+`tests/studies/eliminated_competing_reference.py` at sha256
+`e5a655126290723ecbb9be294df51ecac4c1715d59f62764e26fe85cf271c5e5`, the bytes at `259ef1f6`, which
+the run's input hashes do not list. The subject rows of `replicates.parquet` and the property
+files are unchanged; the subject rows of `performance-tests.csv` differ only in the last digit
+of float rounding.
 
 ## The sidecar word in the `learner-assessment-dose` supplement (X130 Part B)
 
