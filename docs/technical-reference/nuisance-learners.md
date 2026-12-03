@@ -406,6 +406,7 @@ The `reassignment` check is opt-in (`checks="all"` or by name) and runs on a fit
 treatment with a continuous or binary outcome. It refits the pipeline on the fit's own rows and
 outcomes with a new treatment and an imputed other arm, so its truth is exact, and it reports a
 confident fail or nothing ([refutation operations](validation-methods.md#refutation-operations), "The reassignment plasmode").
+
 An earlier learned plasmode, which drew the outcome from a fitted law too, was withdrawn after a
 pilot read a misspecified pipeline as adequate on a binary-outcome law. The reassignment design
 keeps the real outcomes so that a misspecified outcome model keeps its error where the generated

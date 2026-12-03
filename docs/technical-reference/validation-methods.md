@@ -3733,7 +3733,9 @@ every refit's own nuisance fits with `b` far from zero.
 The verdict is fail-only (`RefutationTest.fail_only`), and only a fit inside the registered
 study's scope gets one. A reading carries a verdict (`BandReading.carries_verdict`) when a `reassignment` row of the
 verdict registry covers the fit, every refit succeeded, the bands are `EquivalenceBands()`'s, `R >=
-400`, and, for the standard-error ratio and coverage, the fit reports an interval. The six rows
+400`, and, for the standard-error ratio and coverage, the fit reports an interval.
+
+The six rows
 (`bias_band`, `se_ratio_band` and `coverage_band`, for gaussian and binomial outcomes) are not exact.
 Each cites the arms of the registered study committed in
 `tests/canonical/learner_assessment_reassignment/run`, and
@@ -3747,7 +3749,9 @@ samples.
 
 Each family's scope stops at the sizes its arms ran (`n_min` and `n_max`). A valid pipeline's
 product of nuisance errors grows with `n` in units of its SD, and `U_n` is first order, so the
-false-fail rate at a larger `n` is unmeasured. Binary detection ran at `n = 4000` only, so a binary
+false-fail rate at a larger `n` is unmeasured.
+
+Binary detection ran at `n = 4000` only, so a binary
 fit at `n = 1000` gets readings, although none of its 120 valid samples there gave a false fail. Any other fit, DRTMLE,
 C-TMLE, the ATT, ATC, levels, risk ratio and odds ratio among them, gets readings only, each noted
 "no calibration covers this fit", because no cell measured a false-fail rate there. `passed` is `False` when a carrying reading lies wholly outside its band and
@@ -3774,7 +3778,9 @@ valid witness pipeline and 120 of each quadratic-propensity pipeline at its gate
 false-alarm gates hold a family-wise level of 0.95 at a 2% per-sample rate. None of the nine arms
 gave a user-visible fail. P-mis was detected in 27 of 30 samples on the continuous law at
 `n = 1000`, 30 of 30 at `n = 4000`, and 27 of 30 on the binary law at `n = 4000`. The in-sample
-P-ins read a standard-error ratio below its band in 30 of 30. The two controls failed as declared.
+P-ins read a standard-error ratio below its band in 30 of 30.
+
+The two controls failed as declared.
 Forcing P-mis's propensity to main terms removed its detection, and the plain readings, without
 `U_n` and the jitter, failed 22 and 17 of 120 quadratic-propensity samples. The framework artifacts
 beside the run, whose primary phase is declared and has not run, are described in the directory's
