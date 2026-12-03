@@ -124,15 +124,20 @@
   "comparator": {
     "status": "pending",
     "implementation": "lmtp",
-    "reason": "the lmtp 1.5.4 runs read the joint ratio this package computed and the censoring columns; they run on the local study queue after the merge (X77 plan section 5), and the method merges on its Python evidence",
-    "metadata": {},
+    "reason": "the lmtp 1.5.4 runs read the joint ratio this package computed and the censoring columns; they run reference-only on the local study queue (TRACKER Study queue item 68): R packages cannot be installed in the cloud sessions, and the method merged on its Python evidence",
+    "metadata": {
+      "lmtp_version": "1.5.4",
+      "lmtp_source_commit": "f04a2b47f46debc515ce4ae778e05ebfde922c44",
+      "lmtp_tarball_sha256": "fd49d9f291d4ddabb78c36d152b25aaa234a7204b645b9921f998c152e3d2ba5",
+      "r_base_image": "rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c",
+      "reference_construction": "lmtp cf_tmle and theta_dr (LTMLE scenario) and cf_sdr and theta_dr (SDR scenario), one fold, on an LmtpTask with the censoring columns C1 to C3, the shifted values and the per-node joint ratio (price ratio times inverse learned retention) this package computed; SL.glm outcome regressions; no lmtp density ratio is fitted",
+      "reference_adapter": "tests/canonical/lmtp_mtp_censored_adapter.R"
+    },
     "declared_sources_sha256": {
       "tests/canonical/lmtp_crossfit/Dockerfile": "a083e24a15a8a80bd28b491edfb425d791be3f39f10ffd6b1430c6f4ff1db9b1",
-      "tests/canonical/mtp_pricing_runner.R": "bf9a74c295d03771069e79fb87d6a03893cee3bee2f038065547d94b149e7257",
-      "tests/canonical/lmtp_mtp_adapter.R": "65638b0db4fca5fa709720faf25da839350a6e32f11aa20723f9aadca534d583",
-      "tests/canonical/lmtp_policy_adapter.R": "d98ec147eacf700a84c399aa2bcb0a16248d8b7141bc827879488c0b5c0f9d45",
-      "tests/canonical/lmtp_sdr_adapter.R": "bc3e42a2762f4e8a6eb4f1e29eb60e211da7d7675975f82511e454f316d7e608",
+      "tests/canonical/mtp_pricing_censored/run_study.R": "5bf266039293141c2c219b527a443ad62e08fc4f0ab452637aff5f3467c7eb6f",
       "tests/canonical/lmtp_crossfit_adapter.R": "2298699d254e09b342ce071213d9fb020d4776a30ccc5b1cbc29ffa778de289d",
+      "tests/canonical/lmtp_mtp_censored_adapter.R": "8a4caa49a2902c3804c65b567b3fa4a7513e44068441eaf35ca45fc13475eae4",
       "tests/canonical/study_harness.R": "ef78795459f0d41a7e112435bee900b1a982b39044a6d44b66be0fb599664b51"
     }
   }

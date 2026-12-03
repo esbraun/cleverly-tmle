@@ -223,6 +223,7 @@ ONCE: frozenset[str] = frozenset(
         "mtp_policy_variance_design",
         "mtp_policy_variance_registration",
         "mtp_pricing_censored_design",
+        "mtp_pricing_censored_reference",
         "mtp_pricing_design",
         "mtp_tuning_extensions_design",
         "multi_arm_studies",

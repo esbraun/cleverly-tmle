@@ -177,6 +177,7 @@ no longer imports. Remove the row when you regenerate the study.
 | `mtp-tuning-extensions` | `tests/studies/canonical_ltmle.py` | result-neutral: the study imports it only through `tests/studies/categorical_longitudinal_common.py`, and no fit, draw, truth or verdict of the study reads it: it re-exports `QuasiBinomialGLM` from `tests/studies/fractional_glm.py`, which the manifest hashes, and its own law is not drawn here. The module list omitted it, so the manifest records no hash for it |
 | `mtp-tuning-extensions` | `tests/discrete_law_longitudinal.py` | result-neutral: the study imports it only through `tests/studies/categorical_longitudinal_common.py`, and no fit, draw, truth or verdict of the study reads it: it holds a binary discrete law this study never draws. The module list omitted it, so the manifest records no hash for it |
 | `mtp-tuning-extensions` | `tests/discrete_law_longitudinal_multivalue.py` | result-neutral: the study imports it only through `tests/studies/categorical_longitudinal_common.py`, and no fit, draw, truth or verdict of the study reads it: it holds a categorical discrete law this study never draws. The module list omitted it, so the manifest records no hash for it |
+| `mtp-pricing-censored` | `tests/studies/mtp_pricing_censored_reference.py` | result-neutral: it builds the pending R `lmtp` comparator's inputs (X77, TRACKER Study queue item 68) and states the `lmtp` arithmetic in NumPy, and only `reference_sample` calls it. No subject fit, draw, truth or verdict of the committed run reads it: a declared run of the Python record and the property phase never call `reference_sample`. The module did not exist at the run, so the manifest records no hash for it; the reference-only run records it under `generated_with.reference.input_module_sha256` |
 
 ## Descriptive manifest text
 
@@ -1291,3 +1292,16 @@ hashes to `0336ec62cbf1478c8cabc3a6bf64e09740f72608b5e4d7edc19e8cf60748674a`.
 | source | edit |
 | --- | --- |
 | `tests/studies/learner_assessment_dose_supplement.py` | comment-only: the module docstring and the comment on `REPLAY_TOLERANCE` describe the band study's targeted rerun in words instead of naming its module. Python ignores both. |
+
+## The pending `lmtp` comparator of `mtp-pricing-censored` (X77)
+
+The record was registered with `lmtp` 1.5.4 as a pending comparator whose runner was a
+placeholder (`mtp_pricing_runner.R`, which knows no censoring column). The comparator change
+replaced it: `mtp_pricing_censored/run_study.R` and the new `lmtp_mtp_censored_adapter.R` run
+`lmtp`'s own `cf_tmle`, `cf_sdr` and `theta_dr` with the censoring columns on the subject's
+joint ratios, reference-only (TRACKER Study queue item 68). The study module gained
+`COMPARATOR_DECLARATION`, `REFERENCE_ENVIRONMENT`, `REFERENCE_METADATA`, `PARITY` and the
+`reference_sample` hook, and its pending reason names the queue item. The manifest's pending
+`comparator` block took the new reason, metadata and digests of the declared sources. No reference
+process ran, so the block describes no committed result; the subject rows, the property files and
+every recorded artifact hash are unchanged.
