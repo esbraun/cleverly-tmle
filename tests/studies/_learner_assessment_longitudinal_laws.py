@@ -54,6 +54,8 @@ LC_ALWAYS, LC_NEVER = 2.18, 0.20
 
 #: LM's ``psi`` under ``Shift(0.5)`` at both nodes (plan 5.1; :func:`lm_truth` is exact).
 LM_PSI = 1.54
+#: LM's shift at both nodes.
+LM_SHIFT = 0.5
 
 LC_NODES = 3
 LM_NODES = 2
@@ -148,6 +150,10 @@ IPSI_TRUTH_DRAWS = 10_000_000
 IPSI_TRUTH_CHUNK = 500_000
 
 
+def _tilt(p: np.ndarray) -> np.ndarray:
+    return np.asarray(IPSI_DELTA * p / (IPSI_DELTA * p + 1.0 - p))
+
+
 def ipsi_truth(seed: int, draws: int = IPSI_TRUTH_DRAWS) -> dict[str, float]:
     """The declared Monte Carlo IPSI truth of LC: ``E[Y^q]`` at odds ×2, ``E[Y]``, the
     contrast, and each one's Monte Carlo SE, from ``draws`` uncensored trajectories.
@@ -160,10 +166,11 @@ def ipsi_truth(seed: int, draws: int = IPSI_TRUTH_DRAWS) -> dict[str, float]:
     done = 0
     while done < draws:
         size = min(IPSI_TRUTH_CHUNK, draws - done)
-        child = np.random.default_rng(rng.integers(0, 2**63 - 1))
-        tilted = _lc_paths(size, child, lambda p: IPSI_DELTA * p / (IPSI_DELTA * p + 1.0 - p))["Y"]
-        child = np.random.default_rng(rng.integers(0, 2**63 - 1))
-        natural = _lc_paths(size, child)["Y"]
+        # Common random numbers: both paths read one stream, so each uniform decides A_t under
+        # both policies and the contrast's Monte Carlo SE is the coupled difference's.
+        state = int(rng.integers(0, 2**63 - 1))
+        tilted = _lc_paths(size, np.random.default_rng(state), _tilt)["Y"]
+        natural = _lc_paths(size, np.random.default_rng(state))["Y"]
         tilted_sum += float(tilted.sum())
         tilted_sq += float((tilted**2).sum())
         natural_sum += float(natural.sum())
@@ -645,7 +652,7 @@ def fit(pipeline: str, frame: pd.DataFrame, seed: int) -> Any:
     study = CausalStudy(frame, design=LongitudinalTreatment(**lm_columns()))
     options["q_bounds"] = LM_Q_BOUNDS
     options["ratio"] = spec.ratio
-    effect = study.identify(RegimeMean({"shift": Shift(0.5, cap=None)}))
+    effect = study.identify(RegimeMean({"shift": Shift(LM_SHIFT, cap=None)}))
     return effect.estimate(None, **options)
 
 

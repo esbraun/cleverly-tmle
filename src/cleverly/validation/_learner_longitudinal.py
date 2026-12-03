@@ -254,9 +254,19 @@ def slope_measured(result: Any) -> str:
 def _ipsi_deltas(result: Any, estimand: str) -> tuple[float, ...]:
     regimens = getattr(result.estimator, "regimens", None) or {}
     key = (getattr(result, "parameter_keys", None) or {}).get(estimand)
-    if key is None:
-        return ()
-    names = [name for name in (key.regimen, key.reference) if name is not None]
+    if key is not None:
+        names = [name for name in (key.regimen, key.reference) if name is not None]
+    else:
+        # An estimator's own fit carries no study keys: its parameter index records the
+        # regimen label, or the composed "<label> vs <reference>" of a contrast.
+        indexed = (getattr(result, "parameter_index", None) or {}).get(estimand)
+        if indexed is None:
+            return ()
+        label = str(indexed[0])
+        reference = getattr(result.config, "reference", None)
+        names = [label]
+        if reference is not None and label.endswith(f" vs {reference}"):
+            names = [label[: -len(f" vs {reference}")], str(reference)]
     found = []
     for name in names:
         entry = regimens.get(name) if isinstance(regimens, Mapping) else None
@@ -280,11 +290,12 @@ def _anyone_leaves(result: Any) -> bool:
 def ipsi_delta_one(result: Any, estimand: str) -> Literal["uncensored", "censored"] | None:
     """Where the estimand sits at ``delta = 1`` on an IPSI fit, or ``None``.
 
-    ``"uncensored"`` is R-C11's case: an end-of-study fit whose every tilt of the estimand is
-    1 and on which no unit is censored or removed by a competing event, so the estimate is the
-    sample mean of the outcome. ``"censored"`` is every other fit at ``delta = 1``: a censored
-    unit, a known censoring node (units are still censored there), or a survival fit, on which
-    the telescoping of the incremental transform to the outcome is not derived.
+    ``"uncensored"`` is R-C11's case: a fit whose every tilt of the estimand is 1 and on which
+    no unit is censored or removed by a competing event, so the estimate is the sample mean of
+    the outcome (on a survival fit, of the event indicator at the horizon: units that leave
+    the risk set through the event keep their indicator, and the transform telescopes to it,
+    which the unit tests check row by row). ``"censored"`` is every other fit at
+    ``delta = 1``: a censored unit, or a known censoring node (units are still censored there).
 
     Parameters
     ----------
@@ -303,7 +314,7 @@ def ipsi_delta_one(result: Any, estimand: str) -> Literal["uncensored", "censore
     deltas = _ipsi_deltas(result, estimand)
     if not deltas or any(delta != 1.0 for delta in deltas):
         return None
-    if result.data.is_survival or _anyone_leaves(result):
+    if _anyone_leaves(result):
         return "censored"
     return "uncensored"
 
@@ -1191,6 +1202,7 @@ def density_check(
 
             return refused(COVERAGE_FEW_CLUSTERS.format(clusters=clusters), picture)
     values: dict[str, float] = dict(picture)
+    values["max_draws"] = float(draws)
     lines: list[str] = []
     detail: list[str] = []
     pvalues: list[float] = []
