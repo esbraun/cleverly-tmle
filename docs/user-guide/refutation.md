@@ -78,8 +78,12 @@ long as one fit on a large one.
   ([refutation operations](../technical-reference/validation-methods.md#refutation-operations)).
   A tuple such as `subset_fraction=(0.7, 0.2)` refits at each share and prints the same reading at
   each one, with no pass or fail on any fit. On a fit over time each refit keeps whole people
-  across every time point. On a two-phase or case-control sample, or a panel with replicate
-  weights, the tuple is refused, and the single share still runs, but its predicted spread treats every row as a draw
+  across every time point. On a two-phase or case-control sample, and on a mediation,
+  continuous-time survival, blip or trial-with-external-data fit, the tuple is refused and
+  `result.diagnostics.learners(checks=("subsample",))` runs the ladder instead, with each refit
+  drawn within the design's strata. A fit with survey replicate weights refuses both, because no
+  predicted spread is derived for a part of the survey's sampling units. The single share still
+  runs on a sampling design, but its predicted spread treats every row as a draw
   from one population, which such a sample is not, so it does not account for the design.
 
 ## Read the report

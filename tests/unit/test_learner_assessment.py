@@ -589,6 +589,93 @@ def test_refute_redirects_the_ladder_of_a_part_d_family(kind: str) -> None:
         assert scalar.refusal.roadmap != "X130"
 
 
+def _replicate_fit(route: str) -> Any:
+    """A point TMLE fit with JK1 replicate weights over 16 PSUs, read by ``route``.
+
+    Sixteen PSUs give the 15 degrees of freedom the refit route needs in sample.
+    """
+    from cleverly import ReplicateDesign
+    from cleverly.data import CausalData
+    from cleverly.estimators import TMLE
+    from cleverly.learners import GLM
+
+    psus, per = 16, 12
+    rng = np.random.default_rng(5)
+    psu = np.repeat(np.arange(psus), per)
+    w1 = rng.normal(size=psu.size) + rng.normal(size=psus)[psu]
+    a = rng.binomial(1, 1.0 / (1.0 + np.exp(-0.4 * w1)))
+    y = rng.binomial(1, 1.0 / (1.0 + np.exp(-(-0.2 + 0.6 * a + 0.5 * w1))))
+    wt = rng.uniform(1.0, 3.0, psu.size)
+    frame = pd.DataFrame({"y": y, "a": a, "w1": w1, "wt": wt})
+    for g in range(psus):
+        frame[f"jk{g}"] = wt * np.where(psu == g, 0.0, psus / (psus - 1))
+    data = CausalData.from_frame(
+        frame,
+        outcome="y",
+        treatment="a",
+        covariates=["w1"],
+        weights="wt",
+        replicates=ReplicateDesign(columns=tuple(f"jk{g}" for g in range(psus)), type="JK1"),
+    )
+    estimator = TMLE(
+        outcome_learner=GLM(family="binomial"),
+        treatment_learner=GLM(family="binomial"),
+        cross_fit=False,
+        random_state=0,
+        replicate_variance=route,
+        estimands=["ate"],
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return estimator.fit(data).single()
+
+
+@pytest.fixture(scope="module", params=["linearized", "refit"])
+def replicate_fit(request: pytest.FixtureRequest) -> Any:
+    return _replicate_fit(request.param)
+
+
+def test_a_replicate_weight_fit_runs_the_learner_tools_on_whole_psus(
+    replicate_fit: Any,
+) -> None:
+    # X130 Part D: the share refits thin whole PSUs, the replicate columns of a kept PSU still
+    # describe it, and a refit-route fit's refits read the linearized variance. The ladder
+    # refuses as a check status (R-D9), and refute redirects nothing: it refuses with R-D9 too.
+    from cleverly.validation import _learner_families as families
+    from cleverly.validation._learner_refusals import learner_tools_refusal
+
+    assert replicate_fit.data.replicates is not None
+    assert learner_tools_refusal(replicate_fit, "learners()") is None
+    assert replicate_fit.diagnostics.capability("learners").available
+    report = replicate_fit.diagnostics.learners(
+        checks=("calibration", "subsample"), random_state=0
+    )
+    by = {check.name: check for check in report.checks}
+    assert by["calibration"].status == "ran"
+    assert by["subsample"].status == "refused"
+    assert by["subsample"].reading == families.REPLICATE_LADDER_REFUSAL
+    request = {"estimand": "ate", "tests": ("subset",), "subset_fraction": (0.7, 0.3)}
+    for call in (refute, planned_refits):
+        with pytest.raises(CapabilityError) as other:
+            call(replicate_fit, n_replicates=3, **request)
+        assert other.value.refusal.roadmap == "X130"
+    design = families.design_thinning(replicate_fit.data)
+    assert design is not None and design.kind == "replicate"
+    # Sixteen PSUs of twelve rows: the design unit is the PSU, not the row.
+    assert int(design.groups.max()) + 1 == 16
+
+
+def test_a_replicate_weight_fit_plans_its_refits_on_the_linearized_route(
+    replicate_fit: Any,
+) -> None:
+    from cleverly.validation._learner_assessment import _base_estimator
+
+    planned = learner_assessment(replicate_fit, checks=("drift", "swaps"), plan_only=True)
+    assert planned.planned_refits > 0
+    # A refit-route fit would refit every replicate column inside each refit.
+    assert _base_estimator(replicate_fit).replicate_variance == "linearized"
+
+
 def test_learners_run_on_a_blip_projection() -> None:
     # X130 Part D reaches the blip family: the row is available and calibration reads every
     # node fit (tests/unit/test_learner_assessment_families.py covers the checks).

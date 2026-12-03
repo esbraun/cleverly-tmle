@@ -533,10 +533,11 @@ because a learner that settles on the wrong answer does not drift.
 runs on a point-treatment TMLE fit of a yes-or-no or categorical treatment, collaborative and
 DR-TMLE included, on a TMLE fit of a continuous dose, alone or as one component of a treatment
 with several columns, and on a longitudinal TMLE, sequentially doubly robust or incremental fit
-([checks on treatments over time](#checks-on-treatments-over-time)). Other methods refuse it and
-name the TMLE fit to use instead. A fit of a two-phase or case-control sample, or a panel with
-replicate weights, refuses it too, because the refits treat every row as a draw from one
-population, which such a sample is not
+([checks on treatments over time](#checks-on-treatments-over-time)). It also runs on mediation,
+continuous-time survival and longitudinal fits, blip projections, trials with external data and
+effect curves, and on two-phase, case-control and survey replicate-weight samples, where each
+refit keeps the same part of every stratum of the design (whole survey sampling units or matched
+sets where the design samples them). Other methods refuse it and name the TMLE fit to use instead
 ([refusals](../technical-reference/scope-and-refusals.md)).
 
 ```python
