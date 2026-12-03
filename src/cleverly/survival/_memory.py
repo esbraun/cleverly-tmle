@@ -83,6 +83,13 @@ COX_BLOCKS: Final = 2
 TREATMENT_FIT: Final = 6 * F8
 
 
+#: The trial steps a streamed node's pass evaluates (``_chunked.LADDER``).
+LADDER_RUNGS: Final = 4
+
+#: Grid-sized arrays one block of a blocked reduction holds at once
+#: (``_longitudinal_stream.retained``): the jumps, one working copy (NumPy reuses the
+#: temporaries of the clip, complement and mask in place) and the factors, with the mask.
+REDUCE_COPIES: Final = 3
 #: The cells of one block of the continuation's grid hazards: the linear path's ``(c_blk, U,
 #: B)`` arrays, or the generic path's stacked features (X139 B1).
 CONTINUATION_CELLS: Final = 2**20
@@ -753,7 +760,65 @@ def check_memory(estimate: PeakEstimate, max_memory_bytes: int | None) -> None:
     raise error
 
 
-def longitudinal_peak_bytes(
+@dataclass(frozen=True)
+class LongitudinalMemory:
+    """The predicted peaks of a continuous-time longitudinal fit (X139 B6).
+
+    Parameters
+    ----------
+    streamed : int
+        The peak with no block kept between a node's passes: the least the fit can run in.
+    whole : int
+        The peak when every node is walked whole (every block kept).
+    kept_block : int
+        What one kept block of the largest node adds to ``streamed``.
+    blocks : int
+        Blocks of the largest node.
+    """
+
+    streamed: int
+    whole: int
+    kept_block: int
+    blocks: int
+
+    def resident(self, max_memory_bytes: int | None) -> tuple[int | None, int]:
+        """The blocks to keep (``None``: walk every node whole) and the predicted peak.
+
+        Under an explicit budget, or :data:`~._chunked.RESIDENT_SHARE` of the memory available
+        now, divided by :data:`ALLOCATOR_MARGIN`: the whole walk when it fits, otherwise as many
+        kept blocks as fit beside the streamed peak.  Where the platform reports no memory every
+        node is walked whole.  The choice changes how often a block is rebuilt, never a result.
+
+        Parameters
+        ----------
+        max_memory_bytes : int or None
+            The fit's budget.
+
+        Returns
+        -------
+        tuple
+            The kept blocks and the prediction that goes with them.
+        """
+        from ._chunked import RESIDENT_SHARE
+
+        if max_memory_bytes is None:
+            available = available_memory()
+            if available is None:
+                return None, self.whole
+            budget = RESIDENT_SHARE * available
+        else:
+            budget = float(max_memory_bytes)
+        budget /= ALLOCATOR_MARGIN
+        if self.whole <= budget:
+            return None, self.whole
+        free = max(budget - self.streamed, 0.0)
+        count = min(int(free // max(self.kept_block, 1)), self.blocks)
+        if count >= self.blocks:
+            return None, self.whole
+        return count, self.streamed + count * self.kept_block
+
+
+def longitudinal_memory(
     *,
     node_rows: Sequence[int],
     times: int,
@@ -764,17 +829,27 @@ def longitudinal_peak_bytes(
     units: int,
     covariates: int,
     block_cells: int,
+    jobs: int = 1,
+    segment_rows: int = 0,
+    visits: int = 0,
+    design_width: int = 0,
     generic_continuation: bool = False,
-) -> int:
-    """The predicted peak of a continuous-time longitudinal fit, during its largest node.
+    stratified: bool = False,
+) -> LongitudinalMemory:
+    """The predicted peaks of a continuous-time longitudinal fit, before any learner.
 
-    A pass builds every node's base before walking any (``longitudinal._pass``): its exit cells,
-    at-risk and event masks and slot weights on the full grid.  Beside all of them, the node
-    being walked holds its state, a candidate and a direction of each family and one block of
-    temporaries, and before that, beside the next node's walked state, its continuation input:
-    its ``(J, c, U, B)`` output and one block's work (``ContinuationModel.grid_hazards``), which
-    no longer grows with the covariates.  Every unit's plug-in and influence rows of each regime
-    sit beside them (X6 part (e), plan 3.5.8; X139).
+    The fit is the largest of its phases.  The nuisance phase holds the segment design, the
+    treatment design and its baseline interactions, and one hazard or treatment fit at a time
+    (:func:`nuisance_bytes`; the loop is serial).  A node's walk holds every node's per-row
+    inputs (``_NodeSource``: the slot design, its observed copy for the factual visit jumps,
+    the kept Cox scales, and with a stratified learner up to a block of cell curves per
+    hazard), the continuation fit's stacked design, and either the whole node (its masks, slot
+    weight and four states: the fit, a direction, the tilt's increment and the candidate, with
+    each thread's block evaluation) or, per thread, one block being built or walked (the
+    builder's temporaries, or the same four states of the block and its evaluation) with the
+    ladder's parts.  The observed-history censoring products reduce every visit's grid row in
+    blocks (``_longitudinal_stream.retained``).  Every unit's plug-in and influence rows of each
+    regime sit beside them (X6 part (e), plan 3.5.8; X139 B6).
 
     Parameters
     ----------
@@ -791,47 +866,96 @@ def longitudinal_peak_bytes(
     bins : int
         Bins ``B``, one per target time.
     units : int
-        Units ``n``.
+        Units ``n`` times the regimes.
     covariates : int
-        Design columns.
+        Design columns ``d``.
     block_cells : int
-        The cells of one block's temporaries.
+        The cells of one block (``_longitudinal_targeting.NODE_CELLS``).
+    jobs : int
+        Threads.
+    segment_rows : int
+        Segment rows the nuisance models are fitted on.
+    visits : int
+        Visit rows.
+    design_width : int
+        The widest Cox design of the hazard libraries, ``0`` with none.
     generic_continuation : bool
-        Whether the continuation learner is a user's, evaluated on its stacked features rather
-        than on the shipped models' separated logit.
+        Whether the continuation learner is a user's, evaluated on its stacked features.
+    stratified : bool
+        Whether a hazard library holds a stratified Nelson-Aalen learner.
 
     Returns
     -------
-    int
-        Bytes.
+    LongitudinalMemory
+        The streamed and whole peaks and what a kept block adds.
     """
+    from ._longitudinal_targeting import node_bounds
+
     J, M, U, B, d = int(causes), int(times), int(visit_times), int(bins), int(covariates)
-    E = J + 1
+    P, E, threads = int(targets), J + 1, max(1, int(jobs))
+    rows = [int(r) for r in node_rows]
+    c = max(rows, default=0)
+    width = P * max(M * E, U * B * J)
+    bounds = node_bounds(c, P, E, M, (J, U, B)) if c else []
+    block = max((hi - lo for lo, hi in bounds), default=0)
+    cells = block * width  # one block's (target, ...) cells, at most ``block_cells``
+    # Per row of a node: two copies of the design, the factor, entry, stop, codes, flags and
+    # the kept scales of every hazard; per node with a stratified learner, a block of curves.
+    light = sum(F8 * r * (2 * d + 2 * P + 16 + (J + 2)) for r in rows)
+    if stratified:
+        light += len(rows) * (J + 2) * F8 * min(c, block) * M
+    unit_rows = F8 * 4 * int(units) * P
+    standing = light + unit_rows + FIXED
+    nuisance = (
+        nuisance_bytes(
+            train_size=int(segment_rows),
+            covariates=d,
+            design_width=int(design_width),
+            jobs=1,
+            units=int(segment_rows),
+            causes=J,
+        )
+        + F8 * (int(segment_rows) * d + 3 * int(visits) * d)
+        + unit_rows
+    )
+    following = max(rows[1:], default=0)
+    continuation_fit = F8 * 3 * 2 * following * B * (d + 1 + B)
+    # A block's state: the exits and the continuation; its fixed inputs: the masks and weight.
+    state_row = F8 * (E * M + J * U * B)
+    fixed_row = (1 + E) * M + F8 * M
+    block_state = block * state_row
+    block_fixed = block * fixed_row
+    cont_block = (
+        F8
+        * CONTINUATION_COPIES
+        * min(block * U * B * ((d + 1 + B) if generic_continuation else 1), CONTINUATION_CELLS)
+    )
+    builder = F8 * 14 * block * M + F8 * block * J * U * B + cont_block
+    # A block's evaluation holds about two and a half of its (target, ...) grids at once: the
+    # values and visit values of every target, the continuation's curves and the score's
+    # working arrays (traced at n 300; X139 B6).
+    evaluation = F8 * 5 * cells // 2
+    walker = 4 * block_state + block_fixed + evaluation
+    per_thread = max(builder, walker)
+    rungs = F8 * 2 * (LADDER_RUNGS + 1) * c * P + F8 * c * (B * J + 2 * P)
+    streamed_walk = standing + threads * per_thread + rungs
+    whole_walk = (
+        standing
+        + c * fixed_row
+        + 4 * c * state_row
+        + threads * evaluation
+        + F8 * c * (B * J + 4 * P)
+    )
+    # The observed-history censoring products (``_prefix``) reduce every visit's grid row by
+    # blocks of at most ``REDUCE_CELLS`` cells, each holding about three grid-sized copies.
+    from ._longitudinal_stream import reduce_rows
 
-    def base(rows: int) -> int:
-        cM = rows * M
-        # The exits (E float arrays), the slot weight and its product, the hazard predictions
-        # being formed (cause, visit, censoring and the retention), and the at-risk and event
-        # masks, on the full grid; per row, the slot design and the targets' rows.
-        return F8 * (E + 2 + (J + 2)) * cM + (E + 1) * cM + F8 * rows * (2 * int(targets) + d)
-
-    c = max((int(r) for r in node_rows), default=0)
-    cM = c * M
-    exits = E * cM
-    continuation = J * c * U * B
-    # The state, a candidate and a direction of each family.
-    states = F8 * 3 * (exits + continuation)
-    # A block's per-target temporaries: about six arrays of its cells.  A block holds
-    # ``block_cells // width`` rows (``_longitudinal_targeting._blocks``), at most the node's.
-    width = max(int(targets) * max(M * E, U * B * J), 1)
-    working = F8 * 6 * min(c, max(1, int(block_cells) // width)) * width
-    # The continuation input: the (J, c, U, B) output and one block's work
-    # (``ContinuationModel.grid_hazards``).
-    block = c * U * B * ((d + 1 + B) if generic_continuation else 1)
-    stacked = F8 * continuation + F8 * CONTINUATION_COPIES * min(block, CONTINUATION_CELLS)
-    unit_rows = F8 * 4 * int(units) * int(targets)
-    # The continuation input is built while the next node's walked state is still held.
-    return int(sum(base(int(r)) for r in node_rows) + states + max(working, stacked) + unit_rows)
+    V = max(int(visits), sum(rows))
+    prefix = standing + F8 * (V * (d + 6) + REDUCE_COPIES * reduce_rows(V, M) * M)
+    streamed = max(nuisance, standing + continuation_fit, prefix, streamed_walk)
+    whole = max(nuisance, standing + continuation_fit, prefix, whole_walk)
+    kept_block = block_state + block_fixed
+    return LongitudinalMemory(int(streamed), int(whole), int(kept_block), len(bounds))
 
 
 def check_longitudinal_memory(predicted: int, max_memory_bytes: int | None) -> None:
@@ -840,7 +964,7 @@ def check_longitudinal_memory(predicted: int, max_memory_bytes: int | None) -> N
     Parameters
     ----------
     predicted : int
-        :func:`longitudinal_peak_bytes`.
+        The least peak the fit can run in (:attr:`LongitudinalMemory.streamed`).
     max_memory_bytes : int or None
         The budget; ``None`` reads the memory available now and checks nothing where the
         platform does not report it.
@@ -857,7 +981,8 @@ def check_longitudinal_memory(predicted: int, max_memory_bytes: int | None) -> N
     source = f"max_memory_bytes={budget}" if explicit else "the memory available now"
     error = ContinuousSurvivalMemoryError(
         f"The continuous-time longitudinal fit is predicted to hold at least "
-        f"{_gib(predicted)} at once, in its largest node's walk, and the budget is "
+        f"{_gib(predicted)} at once, with its nodes walked a block of rows at a time, and the "
+        f"budget is "
         f"{_gib(budget)}, {source}. Nothing was fitted.",
         alternative=(
             "Pass max_memory_bytes= to ContinuousLongitudinalTMLE to set the budget yourself, "
@@ -966,6 +1091,7 @@ def design_width(library: Any, covariates: int) -> int:
 __all__ = [
     "BOOTSTRAP_HELD",
     "ContinuousSurvivalMemoryError",
+    "LongitudinalMemory",
     "PeakEstimate",
     "bootstrap_held",
     "check_longitudinal_memory",
@@ -973,7 +1099,7 @@ __all__ = [
     "design_width",
     "estimate_count",
     "fitted_hazards_bytes",
-    "longitudinal_peak_bytes",
+    "longitudinal_memory",
     "nuisance_bytes",
     "peak_bytes",
     "resident_count",

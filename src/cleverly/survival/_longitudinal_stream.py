@@ -367,8 +367,10 @@ def walk_blocks(
     blocks : NodeBlocks
         The node.
     resident : int or None
-        The blocks kept between passes; ``None`` or at least the block count keeps the whole
-        node and runs the dense walk.
+        The blocks kept between passes; ``None`` keeps the whole node and runs the dense walk.
+        A count streams the node even when every block fits in it: the dense walk holds four
+        node states, a kept block one, so a node with fewer blocks than the count would cost
+        more than the budget priced (X139 B6).
     sigma : ndarray
         ``(P,)`` the initial whole-curve standard deviations.
     covariance : ndarray
@@ -391,12 +393,13 @@ def walk_blocks(
     BlockWalk
         The record, the soft outcomes and the pass counts.
     """
-    count = len(blocks.bounds)
-    if resident is None or resident >= count:
-        problem, state = _assemble(blocks, n_jobs)
+    if resident is None:
+        assembled = [_assemble(blocks, n_jobs)]
+        problem = assembled[0][0]
+        # The walk owns the initial fit, so it can free it after the first accepted step.
         record = T.walk_node(
             problem,
-            state,
+            assembled.pop()[1],
             sigma=sigma,
             covariance=covariance,
             cutoff=cutoff,
@@ -408,7 +411,6 @@ def walk_blocks(
         )
         final = record.state
         assert final is not None
-        del state
 
         def kept(b: int) -> tuple[T.NodeProblem, T.NodeState]:
             lo, hi = blocks.bounds[b]

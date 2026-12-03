@@ -59,7 +59,7 @@ from ._longitudinal_nuisance import (
     Segments,
 )
 from ._longitudinal_targeting import NodeProblem, NodeState, NodeWalk
-from ._memory import check_longitudinal_memory, longitudinal_peak_bytes
+from ._memory import check_longitudinal_memory, design_width, longitudinal_memory
 from ._targeting import default_cutoff
 from .cox import CoxHazard, HazardSelection, StratifiedNelsonAalen, default_library
 from .engine import PropensitySelection
@@ -1070,7 +1070,10 @@ class _Fit:
         self.seed = estimator._resolved_seed()
         self.rng = np.random.default_rng(self.seed)
         # Blocks kept between a node's passes (None: all) and the walk's pass counts (X139 B2).
+        # ``forced`` (a test seam) fixes the kept blocks; otherwise the memory check picks them.
         self.resident: int | None = None
+        self.forced: tuple[int | None] | None = None
+        self.predicted = 0
         self.passes = 0
         self.replayed = 0
 
@@ -1744,7 +1747,9 @@ class _Fit:
         node_rows = [
             int(np.count_nonzero(data.visit_index == k)) for k in range(max(self.caps) + 1)
         ]
-        predicted = longitudinal_peak_bytes(
+        covariates = nuisance.design(data, self.coded, np.arange(1)).shape[1]
+        libraries = (*est.hazard_library, *est.visit_library, *est.censoring_library)
+        memory = longitudinal_memory(
             node_rows=node_rows,
             times=self.grid.size,
             causes=len(self.codes),
@@ -1752,11 +1757,19 @@ class _Fit:
             targets=len(self.targets),
             bins=len(est.horizons),
             units=n * len(est._regimes),
-            covariates=nuisance.design(data, self.coded, np.arange(1)).shape[1],
+            covariates=covariates,
             block_cells=targeting.NODE_CELLS,
+            jobs=est.n_jobs,
+            segment_rows=int(sum(node_rows)),
+            visits=int(data.visit_time.size),
+            design_width=design_width(libraries, covariates),
             generic_continuation=est.continuation_learner is not None,
+            stratified=any(isinstance(m, StratifiedNelsonAalen) for m in libraries),
         )
-        check_longitudinal_memory(predicted, est.max_memory_bytes)
+        check_longitudinal_memory(memory.streamed, est.max_memory_bytes)
+        self.resident, self.predicted = memory.resident(est.max_memory_bytes)
+        if self.forced is not None:
+            self.resident = self.forced[0]
         fits = {cap: self._fit_cap(cap) for cap in sorted(set(self.caps))}
         # The continuation's selection folds, by unit, drawn after the nuisance fits so the
         # draws before them follow the baseline engine's order.

@@ -965,17 +965,16 @@ def test_a_baseline_covariate_changing_within_a_unit_is_named() -> None:
         ContinuousLongitudinalData.from_frame(changed, **CT_COLUMNS)
 
 
-@pytest.mark.parametrize("covariates", [2, 50])
-def test_the_memory_guard_bounds_the_measured_peak(
-    covariates: int, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """X139 A7: the prediction bounds the traced peak within 1.5x, at two widths.
+def _traced_guard_fit(
+    covariates: int, resident: int | None, monkeypatch: pytest.MonkeyPatch
+) -> tuple[int, Any]:
+    """Fit at ``n = 300`` with ``covariates`` columns and ``resident`` kept blocks.
 
-    The guard modelled the largest node alone, without the other nodes' bases (a pass builds
-    them all first) or the continuation input, whose stacked design grows with the covariates;
-    it predicted about 0.4x of the peak at 50 columns (mutation control below).
+    Returns the traced peak and the guard's :class:`LongitudinalMemory`.
     """
     import tracemalloc
+
+    from cleverly.survival import longitudinal as L
 
     frame = simulate_ct(300, 1)
     rng = np.random.default_rng(0)
@@ -986,39 +985,99 @@ def test_the_memory_guard_bounds_the_measured_peak(
         frame[name] = values[ids, k]
     columns = {**CT_COLUMNS, "baseline": ["W1", "W2", *extra]}
     seen: dict[str, Any] = {}
-    shape = longitudinal.longitudinal_peak_bytes
+    shape = L.longitudinal_memory
+    run = L._Fit.run
 
-    def recorded(**kwargs: Any) -> int:
-        seen["shape"] = kwargs
-        seen["predicted"] = shape(**kwargs)
-        return int(seen["predicted"])
+    def recorded(**kwargs: Any) -> Any:
+        seen["memory"] = shape(**kwargs)
+        return seen["memory"]
 
-    monkeypatch.setattr(longitudinal, "longitudinal_peak_bytes", recorded)
-    settings: dict[str, Any] = {
-        "regimes": REGIMES,
-        "reference": "never",
-        "cross_fit": False,
-        "random_state": 0,
-        **COX,
-    }
-    tracemalloc.start()
-    try:
-        start = tracemalloc.get_traced_memory()[0]
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            ContinuousLongitudinalTMLE([10.0, 20.0], **settings).fit(frame, **columns)
-        peak = tracemalloc.get_traced_memory()[1] - start
-    finally:
-        tracemalloc.stop()
-    predicted = seen["predicted"]
-    assert peak <= predicted <= 1.5 * peak
-    # Mutation control: the continuation input's stacked design, which the prediction counts
-    # beside the next node's state, is what makes the bound hold.
-    s = seen["shape"]
-    c, B, d = max(s["node_rows"]), s["bins"], s["covariates"]
-    stacked = 8 * c * s["visit_times"] * ((1 + 2 * B) * d + 2 * B * (B + 2))
-    if covariates == 50:
-        assert predicted - stacked < peak
+    def forced(self: Any) -> Any:
+        self.forced = (resident,)
+        return run(self)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(L, "longitudinal_memory", recorded)
+        patch.setattr(L._Fit, "run", forced)
+        settings: dict[str, Any] = {
+            "regimes": REGIMES,
+            "reference": "never",
+            "cross_fit": False,
+            "random_state": 0,
+            **COX,
+        }
+        tracemalloc.start()
+        try:
+            start = tracemalloc.get_traced_memory()[0]
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                ContinuousLongitudinalTMLE([10.0, 20.0], **settings).fit(frame, **columns)
+            peak = tracemalloc.get_traced_memory()[1] - start
+        finally:
+            tracemalloc.stop()
+    return peak, seen["memory"]
+
+
+@pytest.mark.parametrize("covariates", [2, 50])
+def test_the_memory_guard_bounds_the_measured_peak(
+    covariates: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """X139 A7, B6: the prediction bounds the traced peak within 1.5x, whole and streamed.
+
+    Every node walked whole is priced at five node states; streamed (no block kept, small
+    blocks so each node has several) at one state per block in flight.  Mutation control
+    (review N1): pricing the whole walk at one state per block, as the streamed walk is
+    priced, falls below the whole walk's peak.
+    """
+    from cleverly.survival import _longitudinal_targeting as T
+
+    if covariates == 2:  # one block of about the node's size
+        peak, memory = _traced_guard_fit(covariates, None, monkeypatch)
+        assert peak <= memory.whole <= 1.5 * peak, (peak, memory)
+    # Small blocks, so each node has many: whole, then streamed.
+    monkeypatch.setattr(T, "NODE_CELLS", 2**14)
+    peak, memory = _traced_guard_fit(covariates, None, monkeypatch)
+    assert memory.blocks > 4
+    assert peak <= memory.whole <= 1.5 * peak, (peak, memory)
+    assert memory.streamed + memory.kept_block < peak  # the N1 mutation fails the bound
+    peak, memory = _traced_guard_fit(covariates, 0, monkeypatch)
+    assert peak <= memory.streamed <= 1.5 * peak, (peak, memory)
+
+
+def test_each_kept_block_costs_what_the_guard_prices(monkeypatch: pytest.MonkeyPatch) -> None:
+    """X139 B6: keeping blocks between passes adds about ``kept_block`` each to the walk.
+
+    The traced peak of the node walks with 100 of the largest node's blocks kept, less the
+    peak with none, against 100 times the priced block (the walks' peaks: at ``n = 300`` the
+    censoring products outweigh a streamed walk).  Mutation control: a kept block that also
+    held its rebuilt copy would add about twice as much and fail the upper bound.
+    """
+    import tracemalloc
+
+    from cleverly.survival import _longitudinal_stream as stream
+    from cleverly.survival import _longitudinal_targeting as T
+
+    monkeypatch.setattr(T, "NODE_CELLS", 2**14)
+    walk_blocks = stream.walk_blocks
+    peaks: list[int] = []
+
+    def traced(*args: Any, **kwargs: Any) -> Any:
+        tracemalloc.reset_peak()
+        before = tracemalloc.get_traced_memory()[0]
+        out = walk_blocks(*args, **kwargs)
+        peaks.append(tracemalloc.get_traced_memory()[1] - before)
+        return out
+
+    monkeypatch.setattr(stream, "walk_blocks", traced)
+    walks = {}
+    for resident in (0, 100):
+        peaks.clear()
+        _, memory = _traced_guard_fit(2, resident, monkeypatch)
+        walks[resident] = max(peaks)
+    assert memory.blocks > 100
+    priced = 100 * memory.kept_block
+    added = walks[100] - walks[0]
+    assert 0.75 * priced <= added <= 1.5 * priced, (added, priced)
 
 
 def test_a_walked_node_frees_its_grid_sized_state(
@@ -1071,7 +1130,7 @@ def test_kept_blocks_and_threads_do_not_change_a_bit(
     run = L._Fit.run
 
     def counted(self: Any) -> Any:
-        self.resident = seen["resident"]
+        self.forced = (seen["resident"],)
         out = run(self)
         seen["replayed"], seen["passes"] = self.replayed, self.passes
         seen["floor"] = list(self.floor_cells)

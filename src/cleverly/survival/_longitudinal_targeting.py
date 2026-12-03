@@ -652,7 +652,12 @@ def walk_node(
     """
     sigma = np.where(sigma > 0, sigma, 1.0)
     metric = _metric(covariance, norm)  # type: ignore[arg-type]
+    # Hold no more node-sized arrays than the walk needs (X139 B6): the caller hands over the
+    # initial fit, a rejected candidate goes before the next is tilted, and the last direction
+    # before the next is found, so at most four are alive (the fit, the direction, the tilt's
+    # increment and the candidate).
     state = initial
+    del initial
     parts, start = _evaluate(problem, state, n_jobs)
     score = score_of(problem, parts)
     statistic = float(np.max(np.abs(score) / sigma)) if score.size else 0.0
@@ -669,6 +674,7 @@ def walk_node(
             converged = True
             break
         v = weighted / length
+        exits_dir = lam_dir = candidate = None
         exits_dir, lam_dir = _direction(problem, state, v, n_jobs)
         while step >= MIN_STEP and halvings < 2 * max_steps:
             with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
@@ -681,6 +687,7 @@ def walk_node(
                 steps += 1
                 step = min(2.0 * step, initial_step)
                 break
+            del candidate, trial_parts, trial_start
             step /= 2.0
             halvings += 1
         else:
