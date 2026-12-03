@@ -1639,6 +1639,13 @@ ATMLE_HISTORY_LINE: Final = (
     "even for a correct mechanism."
 )
 
+#: How an ATMLE share thins its rows (plan 2.4).
+ATMLE_SHARE_LINE: Final = (
+    "Every nuisance fit of a share refit trains on one global set of rows: the trial and "
+    "external rows are its strata, each keeping floor(f n_s) of its rows, so neither sample "
+    "vanishes."
+)
+
 #: The overfit gap on the cross-validated form.
 ATMLE_CV_GAP: Final = (
     "Refused: form='cv' selects one working model per outer fold, and an in-sample refit has "
@@ -1721,11 +1728,17 @@ class ATMLERefitter:
 
 
 def atmle_shared_estimator(result: Any, share: float, seed: int) -> Any:
-    """The adapter with every role learner wrapped in one global row share."""
+    """The adapter with every role learner wrapped in one global row share.
+
+    The trial and external rows are the strata of the share (plan 2.4): each keeps
+    ``floor(share * n_s)`` of its rows, the smallest keys of one global draw, so neither
+    sample can vanish or drift far from the share as a Bernoulli draw over rows could.
+    """
     from ..learners._training_share import _TrainingShare
 
     adapter = ATMLERefitter(result)
     binomial = result.data.family == "binomial"
+    strata = np.asarray(result.data.source, dtype=np.int64)
     for attr, _ in ATMLE_ROLES:
         learner = getattr(adapter, attr)
         if learner is None:
@@ -1734,7 +1747,13 @@ def atmle_shared_estimator(result: Any, share: float, seed: int) -> Any:
         setattr(
             adapter,
             attr,
-            _TrainingShare(learner, share=share, seed=seed, classification=classification),
+            _TrainingShare(
+                learner,
+                share=share,
+                seed=seed,
+                classification=classification,
+                unit_strata=strata,
+            ),
         )
     return adapter
 
@@ -1757,6 +1776,14 @@ def _atmle_parts(result: Any) -> dict[str, Any]:
         "controls_only": bool(fit.diagnostics.controls_only),
         "folds": np.asarray(fit.folds.assignment, dtype=np.int64),
     }
+
+
+def _raw_missingness(result: Any) -> np.ndarray:
+    """The cross-fitted ``P(Delta = 1 | S, W, A)`` before its lower bound (plan 2.2)."""
+    raw = result.fit.missingness_raw
+    if raw is None:
+        raise ValueError("this ATMLE fit stores no unbounded missingness probability")
+    return np.asarray(raw, dtype=float)
 
 
 def atmle_nuisance_report(result: Any) -> Any:
@@ -1863,7 +1890,7 @@ def atmle_nuisance_report(result: Any) -> Any:
             models.append(
                 _binary_report(
                     "missingness g_delta",
-                    np.asarray(oof.g_delta, dtype=float),
+                    _raw_missingness(result),
                     observed.astype(float),
                     ones,
                     (),
@@ -1913,7 +1940,7 @@ def atmle_mechanisms(result: Any) -> list[NodeModel]:
                 "missingness g_delta",
                 every,
                 observed.astype(np.int64),
-                np.asarray(fit.out_of_fold.g_delta, dtype=float),
+                _raw_missingness(result),
                 np.column_stack([s, w, a]),
             )
         )
@@ -1972,8 +1999,8 @@ def atmle_predictions(result: Any) -> dict[str, np.ndarray]:
     if oof is not None:
         found["theta"] = np.asarray(oof.theta, dtype=float)
         found["Qt"] = np.asarray(oof.qt, dtype=float)
-        if oof.g_delta is not None:
-            found["g_delta"] = np.asarray(oof.g_delta, dtype=float)
+    if fit.missingness_raw is not None:
+        found["g_delta"] = np.asarray(fit.missingness_raw, dtype=float)
     return found
 
 

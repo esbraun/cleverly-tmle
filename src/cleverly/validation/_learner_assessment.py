@@ -1534,6 +1534,18 @@ def _drift_check(result: Any, estimand: str, seed: int, plan_only: bool) -> Lear
             for share in shares
         )
         thinned = []
+    if thinned and families.is_augmented_trial(result):
+        detail.append(
+            families.ATMLE_SHARE_LINE
+            + (
+                f" {sum(thinned)} of {len(thinned)} share fits were padded to keep a class."
+                if any(thinned)
+                else ""
+            )
+        )
+        values["padded_share_fits"] = float(sum(thinned))
+        values["unit_thinned_share_fits"] = float(len(thinned))
+        thinned = []
     if thinned:
         detail.append(
             "The dose mechanism's fits drew whole units (whole clusters on a clustered fit), "

@@ -1278,7 +1278,14 @@ def test_t1_blip_ladder_on_a_clustered_panel_draws_whole_clusters(
 # --------------------------------------------------------------- augmented trial (1.2.5)
 
 
-def _atmle(form: str = "cv", *, controls_only: bool = False, n: int = 600, seed: int = 0) -> Any:
+def _atmle(
+    form: str = "cv",
+    *,
+    controls_only: bool = False,
+    n: int = 600,
+    seed: int = 0,
+    missing: bool = False,
+) -> Any:
     from cleverly import (
         AdaptiveTMLEMethod,
         CrossFitting,
@@ -1294,14 +1301,28 @@ def _atmle(form: str = "cv", *, controls_only: bool = False, n: int = 600, seed:
     a = np.where(s == 1, rng.binomial(1, 0.5, n), rng.binomial(1, external_p, n))
     y = 1.0 + a + w + 0.5 * (1 - s) + rng.normal(size=n)
     frame = pd.DataFrame({"Y": y, "A": a, "W": w, "S": s})
+    roles: dict[str, Any] = {}
+    if missing:
+        # Observation falls steeply in W, so some rows' observation probability lies below
+        # the lower probability bound: the bounded and the raw values then differ.
+        observed = rng.random(n) < expit(1.5 + 2.5 * w)
+        frame["R"] = observed.astype(int)
+        frame.loc[~observed, "Y"] = np.nan
+        roles["missingness_learner"] = LogisticRegression()
     method = AdaptiveTMLEMethod(
         form=form,
         models=ModelSpec(
-            outcome_learner=LinearRegression(), treatment_learner=LogisticRegression()
+            outcome_learner=LinearRegression(), treatment_learner=LogisticRegression(), **roles
         ),
         cross_fitting=CrossFitting(n_folds=3),
     ).with_overrides(random_state=0)
-    design = TrialWithExternalData(outcome="Y", treatment="A", adjustment=("W",), source="S")
+    design = TrialWithExternalData(
+        outcome="Y",
+        treatment="A",
+        adjustment=("W",),
+        source="S",
+        missingness="R" if missing else None,
+    )
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return (
@@ -1328,7 +1349,7 @@ def test_t2_t7_atmle_frozen_refit_reproduces_the_fit(form: str) -> None:
     assert refit["ate"].plugin_std_error == result["ate"].plugin_std_error
     columns = [(model.effect_columns, model.bias_columns) for model in result.fit.working_models]
     # A witness share seed per form, at which the selection on the half share differs.
-    half = families.atmle_shared_estimator(result, 0.5, {"cv": 3, "pooled": 0}[form])
+    half = families.atmle_shared_estimator(result, 0.5, {"cv": 3, "pooled": 1}[form])
     learners = {
         key: getattr(half, attr) for attr, key in families.ATMLE_ROLES if key in result.learners
     }
@@ -1384,6 +1405,75 @@ def test_atmle_history_reads_the_raw_out_of_fold_pi(atmle_fit: Any) -> None:
     other = np.where(a == 1.0, fit.source_raw[:, 0], fit.source_raw[:, 1])
     assert not np.allclose(model.probabilities[:, 1], other)
     np.testing.assert_array_equal(model.x[:, -1], a)  # type: ignore[index]
+
+
+@pytest.mark.filterwarnings("ignore::RuntimeWarning")
+def test_t1_t4a_atmle_missing_outcomes_read_raw_g_delta_and_calibrate_q() -> None:
+    """Missing outcomes: Q(S, W, A) calibrates; history reads g_delta before its bound.
+
+    The observation law dips below the lower probability bound, so the bounded column differs
+    from the raw one on some rows (a nonzero witness); a mutation reading it fails.
+    """
+    result = _atmle(missing=True)
+    fit = result.fit
+    raw = np.asarray(fit.missingness_raw, dtype=float)
+    bounded = np.asarray(fit.out_of_fold.g_delta, dtype=float)
+    assert np.isfinite(raw).all()
+    assert np.any(raw < bounded), "the witness needs rows below the lower bound"
+    np.testing.assert_array_equal(np.maximum(raw, bounded.min()), bounded)
+    model = {m.name: m for m in families.atmle_mechanisms(result)}["missingness g_delta"]
+    assert model.probabilities is not None
+    np.testing.assert_array_equal(model.probabilities[:, 1], raw)
+    # Mutation: the bounded column is not what the test reads.
+    assert not np.array_equal(model.probabilities[:, 1], bounded)
+    observed = np.asarray(result.data.observed, dtype=bool)
+    np.testing.assert_array_equal(model.labels, observed.astype(np.int64))
+    np.testing.assert_array_equal(model.x[:, 0], np.asarray(result.data.source, dtype=float))  # type: ignore[index]
+    report = learner_assessment(result, checks=("calibration", "history"), random_state=0)
+    by = {check.name: check for check in report.checks}
+    assert by["calibration"].status == "ran", by["calibration"].reading
+    for name in ("outcome Q(S, W, A)", "missingness g_delta"):
+        assert name in by["calibration"].reading
+    assert by["history"].status == "ran", by["history"].reading
+    assert "missingness g_delta" in by["history"].reading
+
+
+def test_t3_atmle_share_thins_within_the_trial_and_external_samples(
+    atmle_fit: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """2.4: the trial and external rows are strata of one global floor(f n_s) row set.
+
+    Mutation: Part C's Bernoulli rule on the same keys keeps a different count in some
+    sample, so a share that ignored the strata would fail the count assertion.
+    """
+    from cleverly.learners import _training_share
+    from cleverly.learners._training_share import stratified_kept
+
+    calls: list[tuple[np.ndarray, np.ndarray]] = []
+    original = _training_share._TrainingShare._rows
+
+    def rows(self: Any, y: Any, groups: Any, units: Any = None) -> Any:
+        kept = original(self, y, groups, units)
+        assert units is not None and self.unit_strata is not None
+        codes = np.asarray(units)
+        calls.append((codes, codes if kept is None else codes[kept]))
+        return kept
+
+    monkeypatch.setattr(_training_share._TrainingShare, "_rows", rows)
+    seed = 11
+    shared = families.atmle_shared_estimator(atmle_fit, 0.5, seed)
+    shared.refit(atmle_fit.data)
+    source = np.asarray(atmle_fit.data.source, dtype=np.int64)
+    keys = np.random.default_rng(seed).random(source.size)
+    expected = stratified_kept(keys, source, 0.5)
+    np.testing.assert_array_equal(
+        np.bincount(source[expected]), np.floor(0.5 * np.bincount(source))
+    )
+    bernoulli = keys < 0.5
+    assert not np.array_equal(np.bincount(source[bernoulli]), np.floor(0.5 * np.bincount(source)))
+    assert calls
+    for units, kept in calls:
+        np.testing.assert_array_equal(np.sort(kept), np.sort(units[expected[units]]))
 
 
 def test_r_d7_atmle_without_working_models_refuses_refits(atmle_fit: Any) -> None:

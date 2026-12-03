@@ -1641,6 +1641,10 @@ class AdaptiveTMLEFit:
         ``(n, 2)``: the cross-fitted ``Pi(W, 0)`` and ``Pi(W, 1)`` before
         ``probability_bounds``; the second column is 1 when the external data are controls
         only.
+    missingness_raw : ndarray of float or None, default=None
+        The cross-fitted ``P(Delta = 1 | S, W, A)`` at each row's own ``(S, A)`` before the
+        lower bound, when outcomes can be missing; ``out_of_fold.g_delta`` is the bounded value
+        the targeting reads.
     """
 
     estimate: float
@@ -1664,6 +1668,7 @@ class AdaptiveTMLEFit:
     fitted_learners: FittedLearners | None = None
     out_of_fold: Nuisances | None = None
     source_raw: FloatArray | None = None
+    missingness_raw: FloatArray | None = None
 
 
 @dataclass(frozen=True)
@@ -1679,11 +1684,14 @@ class Raw:
     source : ndarray of float
         ``(n, 2)``: ``Pi(W, 0)`` and ``Pi(W, 1)``; the second column is 1 when the external
         data are controls only.
+    g_delta : ndarray of float or None, default=None
+        ``P(Delta = 1 | S, W, A)`` at the row's own ``(S, A)``, when outcomes can be missing.
     """
 
     pibar: FloatArray
     g: FloatArray
     source: FloatArray
+    g_delta: FloatArray | None = None
 
 
 @dataclass(frozen=True)
@@ -1856,8 +1864,9 @@ def _nuisances_on(
     theta = g * qt1 + (1.0 - g) * qt0
     qt = np.where(own == 1.0, qt1, qt0)
     q_own = _predict(q_model, design(at, s[rows], own), outcome_task)
-    g_delta = np.clip(_predict(delta_model, design(at, s[rows], own), "classification"), low, 1.0)
-    raw = Raw(raw_pibar, raw_g, np.column_stack([raw_source0, raw_source1]))
+    raw_g_delta = _predict(delta_model, design(at, s[rows], own), "classification")
+    g_delta = np.clip(raw_g_delta, low, 1.0)
+    raw = Raw(raw_pibar, raw_g, np.column_stack([raw_source0, raw_source1]), raw_g_delta)
     return Nuisances(g, theta, source0, source1, qt, pibar, q_own, g_delta), raw
 
 
@@ -2257,6 +2266,7 @@ def _fit_kept(
     raw_pibar = np.full(n, np.nan)
     raw_g = np.full(n, np.nan)
     raw_source = np.full((n, 2), np.nan)
+    raw_missingness = None if data.observed is None else np.full(n, np.nan)
     for v in range(split.n_folds):
         held = np.flatnonzero(assignment == v)
         train = every if split.n_folds == 1 else np.flatnonzero(assignment != v)
@@ -2274,6 +2284,8 @@ def _fit_kept(
         raw_pibar[held] = raw.pibar
         raw_g[held] = raw.g
         raw_source[held] = raw.source
+        if raw_missingness is not None and raw.g_delta is not None:
+            raw_missingness[held] = raw.g_delta
     cross_fitted = _stack(out_of_fold, n)
     seeds = np.random.default_rng(random_state).integers(0, 2**32 - 1, size=split.n_folds + 1)
     selections: list[tuple[int | None, IntArray, Nuisances, IntArray]] = []
@@ -2364,7 +2376,12 @@ def _fit_kept(
         raw_g=raw_g,
         bounds=g_bounds,
     )
-    return replace(assembled, out_of_fold=cross_fitted, source_raw=raw_source)
+    return replace(
+        assembled,
+        out_of_fold=cross_fitted,
+        source_raw=raw_source,
+        missingness_raw=raw_missingness,
+    )
 
 
 def stratified_partition(
