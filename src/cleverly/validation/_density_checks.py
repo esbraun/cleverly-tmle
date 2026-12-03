@@ -77,17 +77,17 @@ __all__ = [
     "CoverageTest",
     "HistoryTest",
     "SequentialPvalue",
-    "family_draws",
-    "history_test",
-    "sequential_pvalue",
     "balance_columns",
     "balance_test",
     "coverage_basis",
     "coverage_test",
+    "family_draws",
     "hill_tail_index",
+    "history_test",
     "mixed_pit",
     "one_row_per_cluster",
     "pit",
+    "sequential_pvalue",
     "tie_broken_pvalue",
 ]
 
@@ -831,7 +831,7 @@ def balance_test(
 
 
 def family_draws(models: int, level: float = HISTORY_LEVEL) -> int:
-    """The redraws ``M`` of a family of ``models`` node models: ``M + 1 = max(200, ceil(20 k / a))``.
+    """The redraws ``M`` of ``models`` node models, ``M + 1 = max(200, ceil(20 k / a))``.
 
     Parameters
     ----------
