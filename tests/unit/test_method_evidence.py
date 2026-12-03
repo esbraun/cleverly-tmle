@@ -491,6 +491,9 @@ class TestArtifacts:
         if manifest["generation_mode"] == band_rerun.MODE:
             band_plan = band_rerun.PLAN_PATH.read_bytes()
             band_rerun.validate_composite_manifest(manifest, band_plan)
+            assert (
+                band_rerun.overlay_subject_findings(study.slug, study.artifacts, manifest) == []
+            ), "a reference overlay changed the subject's rows"
             rows = read_rows(study.artifact("property-replicates.parquet"))
             assert digest(csv_text(rows)) == manifest["composite"]["composite_property_csv_sha256"]
             moved = json.loads(band_plan)["studies"][study.slug]["moved_cells"]

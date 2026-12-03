@@ -39,13 +39,16 @@ only the weights can correct) and by the exact-law witnesses with their mutation
 (``tests/unit/test_longitudinal_mtp_censored.py``).  The calibration cells carry the interval
 under a learned classifier and a learned censoring factor.
 
-**Comparator.**  R ``lmtp`` 1.5.4 is pending (:attr:`StudyRecord.pending_reference`): its runs
-take the per-node joint ratio this package computed (``ratio__<plan>__<node>``, written beside
-each sample by :func:`pairing_columns`) and the censoring columns, an exactness witness, on the
-local study queue after the merge.  Because ``lmtp`` would read
-this package's own joint ratio, the paired rows check the recursion given the ratio and cannot
-catch a wrong retention model; the necessity pairs and the exact-law witnesses do.  A missing comparator blocks nothing
-(``docs/architecture-invariants.md``, "Theory and comparators").
+**Comparator.**  R ``lmtp`` 1.5.4, run reference-only on the committed subject rows (X135, on
+the local study queue, 2026-12-03).  Each run takes the per-node joint ratio this package
+computed and the censoring columns, an exactness witness: both scenarios pair every one of the
+1,000 replicates under the exact parity gate G1 (estimate and standard error within ``1e-6``),
+and every G1 row passed (largest estimate difference 2.3e-9, standard error 1.4e-11).  The
+inputs, why the two sides compute one number, the declared mutation controls and a NumPy
+statement of the ``lmtp`` arithmetic are in :mod:`tests.studies.mtp_pricing_censored_reference`.
+Because ``lmtp`` reads this package's own joint ratio, the paired rows check the recursion given
+the ratio and cannot catch a wrong retention model; the necessity pairs and the exact-law
+witnesses do.
 
 **Red-cell reading, declared before any run.**  Publication policy ``reporting``, with the
 gated verdicts read by code (:data:`~tests.studies.mtp_pricing_censored_properties.GATING_CELLS`
@@ -70,6 +73,7 @@ nuisances (:data:`TAIL_SIZES`).  n = 2,400 puts every primary row in the gated r
 from __future__ import annotations
 
 from collections.abc import Mapping
+from functools import cache
 from typing import Any, Literal
 
 import numpy as np
@@ -81,8 +85,16 @@ from cleverly.longitudinal import LTMLE, SDR
 from tests.parallel import STUDY_JOBS
 from tests.studies import canonical_mtp_pricing as pricing
 from tests.studies import mtp_pricing_censored_common as law
+from tests.studies import mtp_pricing_censored_reference as reference_
 from tests.studies import mtp_pricing_common as common
+from tests.studies.canonical_categorical_ltmle import (
+    LMTP_SOURCE_COMMIT,
+    LMTP_TARBALL_SHA256,
+    LMTP_VERSION,
+    R_BASE_IMAGE,
+)
 from tests.studies.evidence import replication
+from tests.studies.evidence.parity import ParityCell, ParityDeclaration, ReferenceSample
 from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
 from tests.studies.evidence.schema import REPLICATE_COLUMNS
 from tests.studies.evidence.seeds import draw_replicate, replicate_seed
@@ -155,12 +167,9 @@ STUDY = StudyRecord(
     scenario_seed_owners={f"censored_sdr_tau{TAU}": f"censored_ltmle_tau{TAU}"},
     margins=Margins(),
     implementation="cleverly-mtp-pricing-censored",
-    pending_reference="lmtp",
-    pending_reason=(
-        "the lmtp 1.5.4 runs read the joint ratio this package computed and the censoring "
-        "columns; they run on the local study queue after the merge (X77 plan section 5), and "
-        "the method merges on its Python evidence"
-    ),
+    reference="lmtp",
+    reference_replicates=dict.fromkeys(SCENARIOS, PRIMARY_REPLICATES),
+    reference_scenarios=dict(ESTIMANDS),
     comparison="matching implementation",
     modules=(
         "tests/studies/canonical_mtp_pricing_censored.py",
@@ -193,6 +202,32 @@ STUDY = StudyRecord(
     calibration_efficiency_ratio=False,
     publication_policy="reporting",
     failure_bound={"cleverly-mtp-pricing-censored": FAILURE_BOUND, "lmtp": FAILURE_BOUND},
+)
+
+#: The comparator's declared environment: no mutation (the smoke's controls set one).
+REFERENCE_ENVIRONMENT = reference_.ENVIRONMENT
+#: The comparator's pins, for the manifest's ``generated_with.reference`` block.
+REFERENCE_METADATA = {
+    "lmtp_version": LMTP_VERSION,
+    "lmtp_source_commit": LMTP_SOURCE_COMMIT,
+    "lmtp_tarball_sha256": LMTP_TARBALL_SHA256,
+    "r_base_image": R_BASE_IMAGE,
+    "reference_construction": (
+        "lmtp cf_tmle and theta_dr (LTMLE scenario) and cf_sdr and theta_dr (SDR scenario), one "
+        "fold, on an LmtpTask with the censoring columns C1 to C3, the shifted values and the "
+        "per-node joint ratio (price ratio times inverse learned retention) this package "
+        "computed; SL.glm outcome regressions; no lmtp density ratio is fitted"
+    ),
+    "reference_adapter": "tests/canonical/lmtp_mtp_censored_adapter.R",
+}
+#: G1 on every paired estimand: with the same supplied ratio and the same GLM regressions both
+#: sides compute one number (see :mod:`tests.studies.mtp_pricing_censored_reference`).
+PARITY = ParityDeclaration(
+    cells=tuple(
+        ParityCell("G1", scenario, name)
+        for scenario, names_of in ESTIMANDS.items()
+        for name in names_of
+    )
 )
 
 CONFIGURATION = {
@@ -328,7 +363,7 @@ def result_rows(
 
 
 def pairing_columns(result: Any) -> dict[str, np.ndarray]:
-    """The per-node joint ratio this fit used, for the pending comparator to read.
+    """The per-node joint ratio this fit used, for the comparator to read.
 
     ``ratio__<plan>__<t>`` is the policy's price ratio at the observed dose (the fit's
     ``node_ratio``) times ``1{C_t = 1}`` over the learned retention at the observed history and
@@ -350,6 +385,53 @@ def pairing_columns(result: Any) -> dict[str, np.ndarray]:
             out[f"ratio__{pricing.slug(label)}__{time}"] = np.where(stayed, policy / retention, 0.0)
             previous = current
     return out
+
+
+def _subject_fit(frame: pd.DataFrame, scenario: str) -> Any:
+    estimator = SCENARIOS[scenario]
+    return fit(frame, estimator=estimator, alpha=PRIMARY_ALPHA if estimator == "ltmle" else None)
+
+
+def reference_sample(scenario: str, n: int, replicate: int) -> ReferenceSample:
+    """The R ``lmtp`` input of one paired replicate: the record's draw and its subject's ratios."""
+    if scenario not in SCENARIOS:
+        raise KeyError(scenario)
+    return reference_.sample(
+        scenario,
+        n,
+        replicate,
+        draw=draw_scenario,
+        fit=_subject_fit,
+        labels=LABELS,
+        estimands=ESTIMANDS[scenario],
+        committed=_committed_rows,
+    )
+
+
+@cache
+def _committed_table() -> pd.DataFrame:
+    return subject_index(pd.read_parquet(STUDY.artifacts / "replicates.parquet"))
+
+
+def subject_index(rows: pd.DataFrame) -> pd.DataFrame:
+    """The subject's rows of a replicate table, indexed by scenario, replicate and estimand.
+
+    Once a comparator run is committed the table holds its rows under the same keys.
+    """
+    rows = rows.loc[rows["implementation"] == STUDY.implementation]
+    return rows.set_index(["scenario", "replicate", "estimand"]).sort_index()
+
+
+def _committed_rows(scenario: str, replicate: int) -> dict[str, tuple[float, float]]:
+    """Each estimand's committed ``(estimate, std_error)`` of one subject replicate."""
+    table = _committed_table()
+    return {
+        name: (
+            float(table.loc[(scenario, replicate, name), "estimate"]),
+            float(table.loc[(scenario, replicate, name), "std_error"]),
+        )
+        for name in ESTIMANDS[scenario]
+    }
 
 
 def _draw(key: tuple[str, int, int]) -> tuple[pd.DataFrame, dict[str, float]]:
@@ -380,7 +462,7 @@ def _replicate(
 
 def draw_and_fit(*, replicates: int, n: int, n_jobs: int = STUDY_JOBS) -> replication.PhaseResult:
     # Replicate-major, so both scenarios of one replicate are contiguous in the sample archive
-    # and the pending comparator's runner reads them as one group.
+    # and the comparator's runner reads them as one group.
     outcomes = replication.fit_primary(
         [(scenario, replicate, n) for replicate in range(replicates) for scenario in SCENARIOS],
         _replicate,

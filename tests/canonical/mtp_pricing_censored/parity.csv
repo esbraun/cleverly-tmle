@@ -1,0 +1,13 @@
+gate,scenario,estimand,quantity,paired_replicates,max_abs_difference,max_replicate,rms,tolerance,passed,graded
+G1,censored_ltmle_tau3,ey_regimen[natural_prices],estimate,1000,2.2759576445707808e-09,760,6.075227483209047e-10,1e-06,True,True
+G1,censored_ltmle_tau3,ey_regimen[natural_prices],std_error,1000,5.571740985255147e-13,458,5.2128209039582915e-14,1e-06,True,True
+G1,censored_ltmle_tau3,ey_regimen[price_up],estimate,1000,1.4733877451433841e-09,705,2.1371149492171898e-10,1e-06,True,True
+G1,censored_ltmle_tau3,ey_regimen[price_up],std_error,1000,1.0694174712444493e-11,116,7.715466605719532e-13,1e-06,True,True
+G1,censored_ltmle_tau3,ate_regimen[price_up vs natural_prices],estimate,1000,2.275937036055886e-09,760,5.984676283193723e-10,1e-06,True,True
+G1,censored_ltmle_tau3,ate_regimen[price_up vs natural_prices],std_error,1000,1.4239533163706852e-11,116,1.0326795074586213e-12,1e-06,True,True
+G1,censored_sdr_tau3,ey_regimen[natural_prices],estimate,1000,3.0264679651281767e-13,586,2.324830315407197e-14,1e-06,True,True
+G1,censored_sdr_tau3,ey_regimen[natural_prices],std_error,1000,1.988513520512214e-14,493,1.1039903476463954e-15,1e-06,True,True
+G1,censored_sdr_tau3,ey_regimen[price_up],estimate,1000,6.176392730594671e-12,99,3.665508142313794e-13,1e-06,True,True
+G1,censored_sdr_tau3,ey_regimen[price_up],std_error,1000,2.6734725544486082e-12,99,1.030047826389603e-13,1e-06,True,True
+G1,censored_sdr_tau3,ate_regimen[price_up vs natural_prices],estimate,1000,6.4280247791259626e-12,99,3.6451483297004185e-13,1e-06,True,True
+G1,censored_sdr_tau3,ate_regimen[price_up vs natural_prices],std_error,1000,2.7423410764448874e-12,99,1.0780761904530297e-13,1e-06,True,True

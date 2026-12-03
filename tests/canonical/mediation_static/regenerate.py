@@ -3,34 +3,39 @@
 A declared run passes ``--output`` (an empty scratch directory outside the repository) and
 optionally ``--jobs`` and ``--fresh``, and nothing else. :mod:`tests.canonical.declared_run`
 describes the guard, the run log, the checkpoints and the copy into this directory. The
-comparator, ``medoutcon``, is pending and runs locally later, so the run starts no container.
-:data:`REFERENCE` names the image at the pinned medoutcon commit and its runner, which the
-manifest records as declared sources: a placeholder until the comparator change (plan X5 5.5)
-builds the image and replaces the runner, as ``mtp_pricing_censored/regenerate.py`` does for
-``lmtp``.
+comparator, ``medoutcon``, ran as a separate ``--reference-only`` run of the shared driver
+(:mod:`tests.canonical.regenerate`) on the committed subject rows, which this script routes
+there unchanged; a declared run of the whole record runs both sides. :mod:`tests.studies.mediation_static_reference` states what it pairs.
+:data:`REFERENCE` names the image at the pinned medoutcon commit, the runner and the matched
+learners.
 The laws, cells, counts and reading declared before the run are those of
 :mod:`tests.studies.mediation_static` and :mod:`tests.studies.mediation_static_properties`.
 Run the engine pilot (:mod:`tests.studies.mediation_static_pilot`) and set the consistent
 family's count from it first; until then the property phase refuses.
 """
 
+import sys
 from pathlib import Path
 
 from tests.canonical.declared_run import run
-from tests.canonical.regenerate import Reference
+from tests.canonical.regenerate import Reference, main
 from tests.studies import mediation_static, mediation_static_properties
 from tests.studies.evidence.registry import ROOT
 
 REFERENCE = Reference(
     image="cleverly-medoutcon:307b576",
-    runner="medoutcon_runner.R",
+    runner="medoutcon/medoutcon_runner.R",
     mount_runner=True,
+    extra_files=("medoutcon/medoutcon_learners.R", "study_harness.R"),
     build_context=ROOT / "tests" / "canonical" / "medoutcon",
-    runner_root=ROOT / "tests" / "canonical" / "medoutcon",
+    runner_root=ROOT / "tests" / "canonical",
 )
 
 if __name__ == "__main__":
-    run(
+    # --reference-only (with --reference-prefix for a smoke) goes to the shared driver; every
+    # other run is the declared run form.
+    entry = main if "--reference-only" in sys.argv[1:] else run
+    entry(
         mediation_static,
         mediation_static_properties,
         here=Path(__file__).resolve().parent,

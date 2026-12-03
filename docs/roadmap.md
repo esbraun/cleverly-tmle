@@ -752,9 +752,10 @@ Díaz (2023) for a binary treatment, validated by the gated
 [`mediation-incremental`](technical-reference/method-evidence/incremental-mediation-effects.md)
 study, with the reporting
 [slow-g study](technical-reference/method-evidence/incremental-mediation-effects-slow-g.md) beside
-it. The R comparators, `medoutcon` for the static study and `medshift` for the incremental one,
-are declared at pinned commits and their runs are pending; they run locally in a later change and
-never block. The [contract page](technical-reference/mediation.md) states the shipped effects.
+it. The static study's comparator, R `medoutcon` at a pinned commit, ran reference-only and every
+paired row passes. The incremental study's comparator, `medshift`, is declared at a pinned commit
+and its runs are pending; they run locally in a later change and never block. The
+[contract page](technical-reference/mediation.md) states the shipped effects.
 
 This item holds the compositions of the shipped effects that a fit still refuses or labels
 experimental, and the mediation truncation curve. Each refusal or label that names X5 for missing
