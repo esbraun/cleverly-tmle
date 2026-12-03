@@ -63,13 +63,20 @@ columns. `select_hazard` chooses a member by the cross-validated partial likelih
 van Houwelingen (1993) and refits it, returning a `HazardSelection` with the losses and the choice.
 A library of more than one member holds `CoxHazard` models only, because the partial likelihoods
 compare only over the same risk sets; a one-member library may hold a `StratifiedNelsonAalen`.
+
+Each member is fitted on an unfitted copy of itself, rebuilt by the scikit-learn convention: its
+class is called with each `__init__` argument read from the attribute of the same name. So a
+subclass of either learner is fitted as that subclass, with its overrides and with any state its
+`__init__` derives. A subclass whose `__init__` takes `*args` or `**kwargs`, or does not store an
+argument under its own name, is refused with a `TypeError` (`tests/unit/test_cox_clone.py`).
+
 `CoxHazard` sets `converged_` when the largest score entry on the standardized scale falls below
 $10^{-10}$ or the Newton step falls below rounding. Near the maximum a small Newton step whose
 predicted gain is below $10^{-13} |\ell|$, about ten times the likelihood's rounding, is taken
 whole rather than halved, since the likelihood cannot check it; halving there crawled to the
 iteration cap at about a thousand events with a spurious `ConvergenceWarning`. After the 100-step
-cap it also accepts a score below $10^{-10}$ per event, because the summed score's rounding floor grows with
-the events (about $10^{-8}$ at 5,000).
+cap it also accepts a score below $10^{-10}$ per event, because the summed score's rounding
+floor grows with the events (about $10^{-8}$ at 5,000).
 
 On separated data, such as a cause with no events in one arm or a covariate that orders the event
 times, the partial likelihood rises toward a limit it never reaches. `CoxHazard` then stops along
@@ -246,7 +253,9 @@ still for that step and tries the step again; the pair moves on the next step. T
 Each interval is a Wald interval. A risk is a mean bounded by 0 and 1, so its interval is formed
 on the logit scale and mapped back, as for every unclustered bounded mean ([small-sample
 scale](inference.md#small-sample-scale)). A risk difference uses the difference of the two curves
-on its own scale, and a risk ratio is built on the log scale. The study's committed rows were
+on its own scale, and a risk ratio is built on the log scale. Each reads the normal reference; a
+Student $t$ at the curve's degrees of freedom was measured and did not ship ([a Student $t$
+reference](#a-student-t-reference-measured-not-shipped)). The study's committed rows were
 written under the identity interval of a risk. On the same estimates and standard errors the logit
 interval moves no group's coverage by more than 0.008 and changes no verdict
 (`tests/canonical/interval-audit-screen.csv`).
@@ -347,6 +356,39 @@ The weights bound the product $\hat\pi(a \mid L) \hat S_c(u^- \mid a, L)$ for bo
 never $\hat\pi$ alone, and `weight_floor` records that bound as resolved. `arm` holds each row's
 received arm, `0` for the reference arm and `1` for the treated arm. No estimate reads these
 arrays.
+
+### A Student t reference (measured, not shipped)
+
+The study [continuous-time survival early interval](method-evidence/continuous-survival-early-interval.md)
+measured whether every risk and risk difference should take its critical value from a Student
+$t$ with
+
+$$
+\nu = \max\!\left(\frac{2\,(\sum_i u_i^2)^2}{\sum_i (u_i^2 - \overline{u^2})^2},\; 5\right)
+$$
+
+degrees of freedom, where $u_i$ are the centred non-zero terms of the estimate's own influence
+curve (`satterthwaite_df`). The candidate keeps the interval's scale and its standard error and
+widens most where few rows carry the curve, mostly the treated arm's rarer cause at the first
+quartile. It is an empirical widening indexed by sparsity, not derived from the law of the
+studentized estimate.
+
+On 6,000 fits in each of four gated cells, the declared ship rule failed, so the default interval
+keeps the normal reference (`ship-rule.csv`). Over the 24 first-quartile risks and differences,
+the shipped interval's mean $\lvert \hat c - 0.95\rvert$ was 0.0099 (coverage 0.930 to 0.965)
+and the $t$'s 0.0091 (0.941 to 0.977). The rule's debiased mean squared deviation of coverage from
+0.95 read no gain over the shipped interval (shipped minus $t$, $-1.8 \times 10^{-5}$, 99% interval
+$-6.3 \times 10^{-5}$ to $2.8 \times 10^{-5}$, declared gain $1.3 \times 10^{-4}$). The $t$ did
+beat a constant widening of the same average size and a within-cell permutation of its df, so the
+df carries information about where an interval runs short, but not enough to improve on the
+switched default at the first quartile. Its later rows and the ratios and restricted means caused
+no harm, and both controls fired.
+
+`cleverly.survival.result.CURVE_T_RISKS` and `CURVE_T_FUNCTIONALS` hold the two verdicts (both
+false), and `tests/unit/test_continuous_survival_early_interval_design.py` ties them to the
+committed record. With a flag on, the estimate carries `curve_t_reference`, `effective_df` and a
+df column in `summary()`; `tests/unit/test_continuous_survival_early_interval.py` checks that
+candidate against the formula by hand, so a later study can read it again.
 
 ### The full-refit bootstrap
 

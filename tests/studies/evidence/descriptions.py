@@ -12031,6 +12031,57 @@ for _time in ("1.12", "2.32", "1.29", "2.69"):
             "treatment"
         )
 
+#: ``continuous-survival-early-interval`` (X6 part (a2)): the continuous-time TMLE whose risks
+#: and differences read a t at the curve's df, on four fresh laws and a held-out heavy-weight one.
+#: The names are those of ``tests/studies/continuous_survival_early_interval.py`` and its law
+#: module.
+_EARLY_SLUG = "continuous-survival-early-interval"
+IMPLEMENTATIONS["cleverly-continuous-survival-curve-t"] = (
+    "`cleverly` ContinuousSurvivalTMLE with the default switched standard error and the "
+    "candidate Student t reference (CURVE_T_RISKS on; measured and not shipped): each risk and "
+    "risk difference read from a t at max(small_sample_df, 5) of its own influence curve, on the "
+    "logit scale for a risk and the identity for a difference"
+)
+_EARLY_FIT = "the default Cox libraries and treatment learner, ten outer folds"
+STUDY_SCENARIOS.update(
+    {
+        (_EARLY_SLUG, "w1_rare_cause1"): (
+            "the base continuous-time competing-risks law with a rarer first cause (cause-1 "
+            f"log-hazard intercept 1.8 lower); {_EARLY_FIT}, n = 1,000"
+        ),
+        (_EARLY_SLUG, "w2_weibull_admin"): (
+            "the base continuous-time competing-risks law with Weibull cause hazards of shape "
+            "0.7 and uniform administrative censoring on (0.4, 2.5); "
+            f"{_EARLY_FIT}, n = 1,000"
+        ),
+        (_EARLY_SLUG, "w3_base_4k"): (
+            f"the base continuous-time competing-risks law; {_EARLY_FIT}, n = 4,000"
+        ),
+        (_EARLY_SLUG, "w4_rare_half_n"): (
+            "the base continuous-time competing-risks law with a rarer first cause (cause-1 "
+            f"log-hazard intercept 1.0 lower); {_EARLY_FIT}, n = 500"
+        ),
+        (_EARLY_SLUG, "w5_heavier_weights"): (
+            "reported cell, passing by declaration: the base continuous-time competing-risks "
+            "law with heavier weights (treatment model coefficients 2.2, -1.2, 1.75); "
+            f"{_EARLY_FIT}, n = 1,000"
+        ),
+    }
+)
+for _time in ("1.77", "3.75", "0.36", "0.77", "1.57", "3.25", "1.12", "2.32"):
+    for _arm, _words in _CONTINUOUS_ARMS.items():
+        for _cause in (1, 2):
+            STUDY_ESTIMANDS[(_EARLY_SLUG, f"cif_regimen[{_arm}, cause{_cause} @ t={_time}]")] = (
+                f"risk of cause {_cause} by t = {_time} under {_words}"
+            )
+    for _cause in (1, 2):
+        STUDY_ESTIMANDS[
+            (_EARLY_SLUG, f"ate_regimen[treated vs control, cause{_cause} @ t={_time}]")
+        ] = (
+            f"difference in the risk of cause {_cause} by t = {_time} between treatment and no "
+            "treatment"
+        )
+
 #: ``continuous-survival-bootstrap`` (X6 part (d)): the full-refit bootstrap of the in-sample
 #: continuous-time TMLE, its percentile interval gated on the base law.  The names are those of
 #: ``tests/studies/continuous_survival_bootstrap.py``.
@@ -16403,3 +16454,171 @@ STUDY_CELLS.update(
         },
     }
 )
+
+
+#: ``learner-assessment-reassignment`` (X130 A3): the fail-only readings of the ``reassignment``
+#: refutation, read on pipelines of known status. Its property rows map the committed rows of the
+#: declared run at ``59462249``. The arms, rules and entries are those of
+#: ``tests/studies/learner_assessment_reassignment.py``, which this module does not import, so
+#: they are restated here; ``tests/unit/test_method_evidence.py`` checks that every published
+#: cell has a description.
+_LAR_SLUG = "learner-assessment-reassignment"
+IMPLEMENTATIONS["cleverly-learner-assessment-reassignment"] = (
+    "`cleverly` cross-fitted `TMLE` of the reassignment study's centre pipeline (P-ok2 on L1: a "
+    "Super Learner outcome of a degree-2 GLM and extremely randomized trees, a depth-2 gradient "
+    "boosting propensity; P-ok3 on L2: the same library with L1's outcome basis added), the "
+    "primary phase of the reassignment study: a sanity row on the law"
+)
+STUDY_SCENARIOS[(_LAR_SLUG, "L1")] = (
+    "law L1: four normal covariates and two fair coins, a propensity with a W3 B2 interaction, "
+    "a nonlinear heteroscedastic continuous outcome, n = 1,000"
+)
+STUDY_SCENARIOS[(_LAR_SLUG, "L2")] = (
+    "law L2: L1's covariates and propensity with a binary outcome whose logit is 0.5 times L1's "
+    "outcome mean plus the intercept that sets P(Y = 1) = 0.4, n = 4,000"
+)
+STUDY_ESTIMANDS[(_LAR_SLUG, "ate")] = (
+    "the average treatment effect, exactly 1.25 under L1 and a Gauss-Hermite sum under L2"
+)
+PROPERTIES.update(
+    {
+        "reassignment_rules": (
+            "the `reassignment` refutation gives no more than its cap of confident fails on valid "
+            "pipelines, detects a misspecified outcome model, reads an understated SE, and its "
+            "two controls fail as declared"
+        ),
+        "reassignment_readings": (
+            "the per-sample bias, SE-ratio and coverage readings of the `reassignment` "
+            "refutation, reported with no verdict"
+        ),
+        "reassignment_entries": (
+            "the direct simulation of a pipeline on the real law, reported with no verdict; the "
+            "false-alarm rules read its status"
+        ),
+    }
+)
+_LAR_REPORTED = "reported with no verdict"
+_LAR_PIPELINES = {
+    "P-ok2": "P-ok2, a cross-fitted Super Learner outcome with a gradient-boosting propensity",
+    "P-ok3": "P-ok3, P-ok2 with the law's outcome basis in the Super Learner",
+    "P-ok4": "P-ok4, P-ok2 with an early-stopped gradient-boosting propensity",
+    "P-qg": "P-qg, the law's outcome basis with a main-terms logistic propensity",
+    "P-mis": "P-mis, a main-terms outcome and propensity, whose estimate is biased",
+    "P-ins": "P-ins, an in-sample random-forest outcome, whose SE falls short",
+}
+#: Each arm as ``(law, n, pipeline, samples, mode)``.
+_LAR_ARMS = (
+    ("L1", 1000, "P-mis", 30, ""),
+    ("L1", 1000, "P-qg", 120, ""),
+    ("L1", 1000, "P-ok2", 80, ""),
+    ("L1", 4000, "P-mis", 30, ""),
+    ("L1", 4000, "P-qg", 120, ""),
+    ("L1", 4000, "P-ok2", 80, ""),
+    ("L1", 4000, "P-ok4", 80, ""),
+    ("L2", 4000, "P-mis", 30, ""),
+    ("L2", 4000, "P-qg", 120, ""),
+    ("L2", 4000, "P-ok3", 80, ""),
+    ("L2", 4000, "P-ok4", 80, ""),
+    ("L2", 1000, "P-mis", 30, ""),
+    ("L2", 1000, "P-qg", 120, ""),
+    ("L2", 2000, "P-mis", 30, ""),
+    ("L2", 2000, "P-qg", 30, ""),
+    ("L1", 1000, "P-ins", 30, ""),
+    ("L1", 1000, "P-mis", 30, "main"),
+    ("L1", 4000, "P-mis", 30, "main"),
+    ("L2", 4000, "P-mis", 30, "main"),
+)
+#: Each rule's arm, the suffix of its cell and its declared rule in words.
+_LAR_RULES = {
+    "L1-1000-P-mis__detect": "G1: at least 21 of 30 samples a confident fail in P-mis's direction",
+    "L1-1000-P-ok2__false_alarm": "G2: at most 5 of 80 samples a user-visible fail",
+    "L1-1000-P-qg__false_alarm": "G3: at most 7 of 120 samples a user-visible fail",
+    "L1-1000-P-mis__keep": "G4: the mean bias's lower 95% limit at least a third of P-mis's true bias",
+    "L1-1000-P-mis-main__c1": (
+        "c1: with the propensity forced to main terms, fails both G1's and G4's rules "
+        "(a control that must fail)"
+    ),
+    "L1-1000-P-qg__plain_fail": (
+        "c2: without the withheld variance and the jitter, more than 7 of 120 confident fails "
+        "(a control that must fail)"
+    ),
+    "L1-4000-P-mis__detect": "G1: at least 21 of 30 samples a confident fail in P-mis's direction",
+    "L1-4000-P-ok2__false_alarm": "G2: at most 5 of 80 samples a user-visible fail",
+    "L1-4000-P-ok4__false_alarm": "G2: at most 5 of 80 samples a user-visible fail",
+    "L1-4000-P-qg__false_alarm": "G3: at most 7 of 120 samples a user-visible fail",
+    "L1-4000-P-mis__keep": "G4: the mean bias's lower 95% limit at least a third of P-mis's true bias",
+    "L1-4000-P-mis-main__c1": (
+        "c1: with the propensity forced to main terms, fails both G1's and G4's rules "
+        "(a control that must fail)"
+    ),
+    "L1-4000-P-qg__plain_fail": (
+        "c2: without the withheld variance and the jitter, more than 7 of 120 confident fails "
+        "(a control that must fail)"
+    ),
+    "L2-4000-P-mis__detect": "B1: at least 21 of 30 samples a confident fail in P-mis's direction",
+    "L2-4000-P-ok3__false_alarm": "B2: at most 5 of 80 samples a user-visible fail",
+    "L2-4000-P-ok4__false_alarm": "B2: at most 5 of 80 samples a user-visible fail",
+    "L2-4000-P-qg__false_alarm": "B3: at most 7 of 120 samples a user-visible fail",
+    "L2-4000-P-mis__keep": "B4: the mean bias's lower 95% limit at least a third of P-mis's true bias",
+    "L2-1000-P-qg__false_alarm": "B5: at most 7 of 120 samples a user-visible fail",
+    "L2-4000-P-mis-main__c1": (
+        "c1: with the propensity forced to main terms, fails both B1's and B4's rules "
+        "(a control that must fail)"
+    ),
+    "L1-1000-P-ins__below": "S6: at least 21 of 30 samples an SE ratio wholly below its band",
+}
+_LAR_WHAT = {
+    "false_alarm": "whether the sample is a user-visible fail: a reading wholly outside its band",
+    "detect": "whether the sample is a confident fail in P-mis's direction, and its bias",
+    "keep": "the sample's bias reading in SD units",
+    "c1": "whether the sample is a confident fail in P-mis's direction or withheld",
+    "plain_fail": "whether the plain readings give a confident fail",
+    "below": "whether the sample's SE ratio lies wholly below its band, and the ratio",
+}
+_LAR_READINGS = {
+    "bias": "the bias reading in SD units and whether its interval lies wholly outside its band",
+    "se_ratio": "the SE-ratio reading and whether its interval lies wholly outside its band",
+    "coverage": "the coverage reading and whether its interval lies wholly outside its band",
+    "failed_refits": "the refits that failed, and whether the tool withheld its verdict",
+    "plain_bias": "the plain bias reading, without the withheld variance",
+    "plain_coverage": "the plain coverage reading, without the jitter",
+}
+
+
+def _lar_arm(law: str, n: int, pipeline: str, mode: str) -> tuple[str, str]:
+    name = f"{law}-{n}-{pipeline}" + (f"-{mode}" if mode else "")
+    forced = ", its propensity forced to main terms" if mode else ""
+    return name, f"{_LAR_PIPELINES[pipeline]}{forced}, on {law} at n = {n:,}"
+
+
+for _lar_law, _lar_n, _lar_pipeline, _lar_count, _lar_mode in _LAR_ARMS:
+    _lar_name, _lar_words = _lar_arm(_lar_law, _lar_n, _lar_pipeline, _lar_mode)
+    for _lar_cell, _lar_rule in _LAR_RULES.items():
+        if _lar_cell.rsplit("__", 1)[0] == _lar_name:
+            STUDY_CELLS[_LAR_SLUG, "reassignment_rules", _lar_cell] = (
+                f"{_lar_words}, {_lar_count} samples: {_LAR_WHAT[_lar_cell.rsplit('__', 1)[1]]}",
+                _lar_rule,
+            )
+    for _lar_reading, _lar_meaning in _LAR_READINGS.items():
+        if _lar_reading.startswith("plain_") and not (
+            _lar_pipeline == "P-qg" and _lar_law == "L1" and _lar_n in (1000, 4000)
+        ):
+            continue
+        STUDY_CELLS[_LAR_SLUG, "reassignment_readings", f"{_lar_name}__{_lar_reading}"] = (
+            f"{_lar_words}: {_lar_meaning}",
+            _LAR_REPORTED,
+        )
+for _lar_law, _lar_n, _lar_pipeline in (
+    ("L1", 4000, "P-ok2"),
+    ("L1", 4000, "P-ok4"),
+    ("L1", 4000, "P-qg"),
+    ("L1", 4000, "P-mis"),
+    ("L2", 2000, "P-mis"),
+):
+    STUDY_CELLS[
+        _LAR_SLUG, "reassignment_entries", f"{_lar_law}-{_lar_n}-{_lar_pipeline}__direct"
+    ] = (
+        f"{_LAR_PIPELINES[_lar_pipeline]}: its estimate and SE on 2,000 direct draws of {_lar_law} "
+        f"at n = {_lar_n:,}",
+        _LAR_REPORTED,
+    )

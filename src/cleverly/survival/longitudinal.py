@@ -189,6 +189,10 @@ class ContinuousLongitudinalRecord:
     visit_bound_share : float
         The share of node rows with a visit jump of one or more that the engine bounded at
         ``1 - JUMP_BOUND``, at a time where some unit at risk did not visit.
+    survival_underflow_share : float
+        The share of node rows whose initial segment survival falls below ``1e-250`` with no
+        certain exit before it, where the node's value comes from the recurrence that holds no
+        survival. The continuation's bins are not counted.
     history_restriction : str
         The model restriction of the history window.
     cross_fitted : bool
@@ -219,6 +223,7 @@ class ContinuousLongitudinalRecord:
     weight_floor: float
     jump_bound_share: float
     visit_bound_share: float
+    survival_underflow_share: float
     history_restriction: str
     cross_fitted: bool
     n_folds: int
@@ -353,6 +358,45 @@ def floored_weight(product: FloatArray, floor: float) -> FloatArray:
         The weight, which is :math:`1 / \\delta` wherever the floor binds.
     """
     return np.asarray(1.0 / np.maximum(product, floor))
+
+
+def _check_finite(initial: _PassResult, regime: str) -> None:
+    """Refuse an initial pass whose score is not finite while every jump it read is a number.
+
+    A NaN hazard jump or continuation hazard is walked, not refused, as the baseline engine
+    walks it.  The exemption is regime-wide, as the baseline engine's is: one NaN in any node's
+    initial exits or continuation turns the check off for every node of the regime.  Otherwise a
+    non-finite score part or value at the initial fit comes from a learner's non-finite
+    prediction (a treatment probability or a censoring hazard, which reach the slot weight, or a
+    continuation hazard), and the walk would end on it with every standard error NaN.
+
+    Parameters
+    ----------
+    initial : _PassResult
+        The initial pass.
+    regime : str
+        The regime's label, for the message.
+
+    Raises
+    ------
+    DataError
+        When some node row's score part or value is not finite and no input is NaN.
+    """
+    if any(record.nan_input for record in initial.walks):
+        return
+    rows = sum(
+        int(
+            np.count_nonzero(~(np.isfinite(r.parts).all(axis=1) & np.isfinite(r.start).all(axis=1)))
+        )
+        for r in initial.walks
+    )
+    if rows:
+        raise DataError(
+            f"The initial fit of regime {regime!r} gives a non-finite score at {rows} node "
+            "row(s) while no hazard jump or continuation hazard is NaN. A learner returned a "
+            "non-finite prediction: check the predictions of the censoring hazard learner, the "
+            "treatment learner and the continuation learner."
+        )
 
 
 def node_cutoff(cutoff: float, nodes: int) -> float:
@@ -903,7 +947,7 @@ class _NodeSource:
             factual[others] = stream.jumps(cum, grid, entry[others], closed=False)
         return factual
 
-    def sweep(self, n_jobs: int) -> tuple[np.ndarray, np.ndarray, int, int]:
+    def sweep(self, n_jobs: int) -> tuple[np.ndarray, np.ndarray, int, int, int]:
         """The node's cross-row terms, over every block: the scheduled visit times first.
 
         Parameters
@@ -914,8 +958,9 @@ class _NodeSource:
         Returns
         -------
         tuple
-            The death-bounded and visit-bounded flags per row and the two floor counts, which
-            the caller adds to the fit's once (never on a rebuild).
+            The death-bounded and visit-bounded flags per row, the two floor counts, which the
+            caller adds to the fit's once (never on a rebuild), and the rows whose initial
+            survival has a deep cell (``_longitudinal_targeting.underflow_rows``).
         """
         M = self.fit.grid.size
         J = len(self.fit.codes)
@@ -937,21 +982,22 @@ class _NodeSource:
             self.scheduled = reach_any & ~miss_any
         death = np.zeros(self.size, dtype=bool)
         visit = np.zeros(self.size, dtype=bool)
-        counts = [0, 0]
+        counts = [0, 0, 0]
 
-        def flags(b: int) -> tuple[np.ndarray, np.ndarray, int, int]:
+        def flags(b: int) -> tuple[np.ndarray, np.ndarray, int, int, int]:
             lo, hi = self.bounds[b]
             built = self._grid_block(lo, hi)
-            return built[3], built[4], built[5], built[6]
+            return built[3], built[4], built[5], built[6], targeting.underflow_rows(built[0])
 
-        def commit(b: int, found: tuple[np.ndarray, np.ndarray, int, int]) -> None:
+        def commit(b: int, found: tuple[np.ndarray, np.ndarray, int, int, int]) -> None:
             lo, hi = self.bounds[b]
             death[lo:hi], visit[lo:hi] = found[0], found[1]
             counts[0] += found[2]
             counts[1] += found[3]
+            counts[2] += found[4]
 
         _chunked.for_blocks(len(self.bounds), flags, commit, n_jobs)
-        return death, visit, counts[0], counts[1]
+        return death, visit, counts[0], counts[1], counts[2]
 
     def _grid_block(
         self, lo: int, hi: int
@@ -967,6 +1013,11 @@ class _NodeSource:
             deaths[j] = stream.jumps(self.deaths[j].cumulative(lo, hi), grid, entry, closed=False)
         bounded = _chunked.bound_jumps(deaths[None])
         death_bounded = np.zeros(c, dtype=bool) if bounded is None else bounded[0].any(axis=-1)
+        # The bound has scaled every finite combined jump of one or more below one, so only an
+        # infinite one reaches one here.  Its later jumps read inf - inf = NaN, which the walk
+        # would follow to a NaN fit, so it is refused (the sizing sweep reads every block first).
+        with np.errstate(invalid="ignore"):
+            infinite = bool(np.any(deaths.sum(axis=0) >= 1.0))
         exits = np.empty((E, c, M))
         exits[:J] = deaths
         at_risk, events, seen = self._events(lo, hi)
@@ -974,6 +1025,8 @@ class _NodeSource:
         if self.has_visit:
             assert self.visit is not None and self.scheduled is not None
             dV = stream.jumps(self.visit.cumulative(lo, hi), grid, entry, closed=False)
+            # Read before the visit bound clips an infinite jump to one.
+            infinite = infinite or bool(np.isinf(dV).any())
             # A visit jump of one is kept only where every row at risk whose factual jump
             # reaches one exits there (a scheduled visit); elsewhere it is bounded.
             over = dV >= 1.0
@@ -983,6 +1036,13 @@ class _NodeSource:
             visit_bounded = clip.any(axis=1)
             exits[J] = visit_exit(deaths, dV)
             events[J] = seen
+        if infinite:
+            raise DataError(
+                "An initial hazard fit puts an infinite hazard jump at some time, so the "
+                "product-limit survival is not defined there and no bound can keep a share of "
+                "each exit. Check the cause and visit hazard learners' cumulative_hazard for "
+                "overflow, or choose earlier target times."
+            )
         del deaths
         # The slot weight: prod_{m<k} pi_m S_{c,m}, times pi(d | s_k), times S_c(u-) at the slot.
         dC = stream.jumps(self.censoring.cumulative(lo, hi), grid, entry, closed=True)
@@ -1071,6 +1131,7 @@ class _NodeBase:
     source: _NodeSource
     death_bounded: np.ndarray
     visit_bounded: np.ndarray
+    underflow: int
 
     @property
     def unit_weight(self) -> FloatArray:
@@ -1449,10 +1510,12 @@ class _Fit:
             censoring=censoring,
             bounds=targeting.node_bounds(c, P, E, M, shape),
         )
-        death_bounded, visit_bounded, relevant, floored = source.sweep(est.n_jobs)
+        death_bounded, visit_bounded, relevant, floored, underflow = source.sweep(est.n_jobs)
         self.floor_cells[0] += relevant
         self.floor_cells[1] += floored
-        return _NodeBase(k, at_k, units, rows, slot, source, death_bounded, visit_bounded)
+        return _NodeBase(
+            k, at_k, units, rows, slot, source, death_bounded, visit_bounded, underflow
+        )
 
     def _continuation_block(
         self, fits: _CapFits, base: _NodeBase, model: Any, lo: int, hi: int
@@ -1824,7 +1887,7 @@ class _Fit:
         psis, curves, initial_psi, node_scores, steps = [], [], [], [], []
         converged = True
         totals: list[FloatArray] = []
-        death_rows = visit_rows = total_rows = 0
+        death_rows = visit_rows = total_rows = underflow_rows = 0
         for r, _regime in enumerate(est._regimes):
             fit = fits[self.caps[r]]
             if est.cross_fit:
@@ -1843,6 +1906,7 @@ class _Fit:
             bases = [self._node_base(fit, r, k, everyone, None, prefix) for k in range(fit.cap + 1)]
             initial = self._pass(fit, r, everyone, None, source, walk=False, bases=bases)
             psi0, curve0, _ = self._influence(initial)
+            _check_finite(initial, _regime.label)
             N = len(initial.walks)
             del initial  # its node records are read above; the targeted pass builds its own
             weight = self.unit_weights / self.total_weight
@@ -1872,6 +1936,7 @@ class _Fit:
             for base in targeted.bases:
                 death_rows += int(base.death_bounded.sum())
                 visit_rows += int(base.visit_bounded.sum())
+                underflow_rows += base.underflow
                 total_rows += base.visits.size
             totals.append(total)
             # Release this regime's node arrays before the next regime builds its own.
@@ -1913,6 +1978,7 @@ class _Fit:
             weight_floor=self.floor,
             jump_bound_share=death_rows / total_rows if total_rows else 0.0,
             visit_bound_share=visit_rows / total_rows if total_rows else 0.0,
+            survival_underflow_share=underflow_rows / total_rows if total_rows else 0.0,
             history_restriction=HISTORY_RESTRICTION,
             cross_fitted=est.cross_fit,
             n_folds=int(np.unique(self.folds).size) if est.cross_fit else 1,

@@ -780,6 +780,9 @@ def registered() -> tuple[StudyRecord, ...]:
         STUDY as CONTINUOUS_SURVIVAL_BOOTSTRAP_CROSS_FITTED,
     )
     from tests.studies.continuous_survival_causes import STUDY as CONTINUOUS_SURVIVAL_CAUSES
+    from tests.studies.continuous_survival_early_interval import (
+        STUDY as CONTINUOUS_SURVIVAL_EARLY_INTERVAL,
+    )
     from tests.studies.continuous_survival_functionals import (
         STUDY as CONTINUOUS_SURVIVAL_FUNCTIONALS,
     )
@@ -838,6 +841,9 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.learned_rule_strata import STUDY as LEARNED_RULE_STRATA
     from tests.studies.learner_assessment_dose import STUDY as LEARNER_ASSESSMENT_DOSE
     from tests.studies.learner_assessment_point import STUDY as LEARNER_ASSESSMENT_POINT
+    from tests.studies.learner_assessment_reassignment_record import (
+        STUDY as LEARNER_ASSESSMENT_REASSIGNMENT,
+    )
     from tests.studies.longitudinal_repeated_crossfit import STUDY as LONGITUDINAL_REPEATED_CROSSFIT
     from tests.studies.marginal_bound_coverage import STUDY as MARGINAL_BOUND_LIMIT_COVERAGE
     from tests.studies.mediation_incremental import STUDY as MEDIATION_INCREMENTAL
@@ -952,6 +958,7 @@ def registered() -> tuple[StudyRecord, ...]:
         EP_ASSESSMENT,
         LEARNER_ASSESSMENT_POINT,
         LEARNER_ASSESSMENT_DOSE,
+        LEARNER_ASSESSMENT_REASSIGNMENT,
         LEARNED_RULE_EP,
         LEARNED_RULE_EP_DECLARED,
         ELIMINATED_COMPETING_EVENTS,
@@ -966,6 +973,7 @@ def registered() -> tuple[StudyRecord, ...]:
         CONTINUOUS_SURVIVAL,
         CONTINUOUS_SURVIVAL_FUNCTIONALS,
         CONTINUOUS_SURVIVAL_VARIANCE,
+        CONTINUOUS_SURVIVAL_EARLY_INTERVAL,
         CONTINUOUS_SURVIVAL_CAUSES,
         CONTINUOUS_SURVIVAL_BOOTSTRAP,
         CONTINUOUS_SURVIVAL_BOOTSTRAP_CROSS_FITTED,

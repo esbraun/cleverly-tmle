@@ -1,0 +1,270 @@
+{
+  "schema_version": 2,
+  "study": "continuous-time survival early interval",
+  "slug": "continuous-survival-early-interval",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly-continuous-survival-curve-t",
+      "cleverly_version": "0.2.10",
+      "cleverly_commit": "646e7bc4385d4c4b877702f20e3c7feb8472665a",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.18",
+      "numpy": "2.5.5",
+      "scipy": "1.18.1",
+      "pandas": "3.1.2",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+    },
+    "reference": null,
+    "shards": [
+      {
+        "shard": "1/4",
+        "commit": "646e7bc4385d4c4b877702f20e3c7feb8472665a",
+        "seconds": 6577.6,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.237.2 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      },
+      {
+        "shard": "2/4",
+        "commit": "646e7bc4385d4c4b877702f20e3c7feb8472665a",
+        "seconds": 17013.5,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.237.2 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      },
+      {
+        "shard": "3/4",
+        "commit": "646e7bc4385d4c4b877702f20e3c7feb8472665a",
+        "seconds": 4586.9,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.237.2 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+        }
+      },
+      {
+        "shard": "4/4",
+        "commit": "646e7bc4385d4c4b877702f20e3c7feb8472665a",
+        "seconds": 16859.2,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.237.2 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+        }
+      }
+    ]
+  },
+  "configuration": {
+    "replicates": 6000,
+    "n": 1000,
+    "scenario_n": {
+      "w3_base_4k": 4000,
+      "w4_rare_half_n": 500
+    },
+    "seed": 2026612051,
+    "resampling_seed": 2026612052,
+    "publication_policy": "gated",
+    "failure_bound": {
+      "cleverly-continuous-survival-curve-t": 0.01
+    },
+    "scenarios": {
+      "w1_rare_cause1": [
+        "cif_regimen[treated, cause1 @ t=1.77]",
+        "cif_regimen[treated, cause1 @ t=3.75]",
+        "cif_regimen[treated, cause2 @ t=1.77]",
+        "cif_regimen[treated, cause2 @ t=3.75]",
+        "cif_regimen[control, cause1 @ t=1.77]",
+        "cif_regimen[control, cause1 @ t=3.75]",
+        "cif_regimen[control, cause2 @ t=1.77]",
+        "cif_regimen[control, cause2 @ t=3.75]",
+        "ate_regimen[treated vs control, cause1 @ t=1.77]",
+        "ate_regimen[treated vs control, cause1 @ t=3.75]",
+        "ate_regimen[treated vs control, cause2 @ t=1.77]",
+        "ate_regimen[treated vs control, cause2 @ t=3.75]"
+      ],
+      "w2_weibull_admin": [
+        "cif_regimen[treated, cause1 @ t=0.36]",
+        "cif_regimen[treated, cause1 @ t=0.77]",
+        "cif_regimen[treated, cause2 @ t=0.36]",
+        "cif_regimen[treated, cause2 @ t=0.77]",
+        "cif_regimen[control, cause1 @ t=0.36]",
+        "cif_regimen[control, cause1 @ t=0.77]",
+        "cif_regimen[control, cause2 @ t=0.36]",
+        "cif_regimen[control, cause2 @ t=0.77]",
+        "ate_regimen[treated vs control, cause1 @ t=0.36]",
+        "ate_regimen[treated vs control, cause1 @ t=0.77]",
+        "ate_regimen[treated vs control, cause2 @ t=0.36]",
+        "ate_regimen[treated vs control, cause2 @ t=0.77]"
+      ],
+      "w3_base_4k": [
+        "cif_regimen[treated, cause1 @ t=1.12]",
+        "cif_regimen[treated, cause1 @ t=2.32]",
+        "cif_regimen[treated, cause2 @ t=1.12]",
+        "cif_regimen[treated, cause2 @ t=2.32]",
+        "cif_regimen[control, cause1 @ t=1.12]",
+        "cif_regimen[control, cause1 @ t=2.32]",
+        "cif_regimen[control, cause2 @ t=1.12]",
+        "cif_regimen[control, cause2 @ t=2.32]",
+        "ate_regimen[treated vs control, cause1 @ t=1.12]",
+        "ate_regimen[treated vs control, cause1 @ t=2.32]",
+        "ate_regimen[treated vs control, cause2 @ t=1.12]",
+        "ate_regimen[treated vs control, cause2 @ t=2.32]"
+      ],
+      "w4_rare_half_n": [
+        "cif_regimen[treated, cause1 @ t=1.57]",
+        "cif_regimen[treated, cause1 @ t=3.25]",
+        "cif_regimen[treated, cause2 @ t=1.57]",
+        "cif_regimen[treated, cause2 @ t=3.25]",
+        "cif_regimen[control, cause1 @ t=1.57]",
+        "cif_regimen[control, cause1 @ t=3.25]",
+        "cif_regimen[control, cause2 @ t=1.57]",
+        "cif_regimen[control, cause2 @ t=3.25]",
+        "ate_regimen[treated vs control, cause1 @ t=1.57]",
+        "ate_regimen[treated vs control, cause1 @ t=3.25]",
+        "ate_regimen[treated vs control, cause2 @ t=1.57]",
+        "ate_regimen[treated vs control, cause2 @ t=3.25]"
+      ],
+      "w5_heavier_weights": [
+        "cif_regimen[treated, cause1 @ t=1.12]",
+        "cif_regimen[treated, cause1 @ t=2.32]",
+        "cif_regimen[treated, cause2 @ t=1.12]",
+        "cif_regimen[treated, cause2 @ t=2.32]",
+        "cif_regimen[control, cause1 @ t=1.12]",
+        "cif_regimen[control, cause1 @ t=2.32]",
+        "cif_regimen[control, cause2 @ t=1.12]",
+        "cif_regimen[control, cause2 @ t=2.32]",
+        "ate_regimen[treated vs control, cause1 @ t=1.12]",
+        "ate_regimen[treated vs control, cause1 @ t=2.32]",
+        "ate_regimen[treated vs control, cause2 @ t=1.12]",
+        "ate_regimen[treated vs control, cause2 @ t=2.32]"
+      ]
+    },
+    "construction": "Rytgaard and van der Laan (2024) one-step TMLE, both arms tilted; variance='switched'; risks and differences read a t at max(small_sample_df, 5)",
+    "laws": {
+      "w1_rare_cause1": "rare_cause1",
+      "w2_weibull_admin": "weibull_admin",
+      "w3_base_4k": "base",
+      "w4_rare_half_n": "mid_rare_cause1",
+      "w5_heavier_weights": "heavier_weights"
+    },
+    "times": {
+      "w1_rare_cause1": [
+        0.7,
+        1.77,
+        3.75
+      ],
+      "w2_weibull_admin": [
+        0.12,
+        0.36,
+        0.77
+      ],
+      "w3_base_4k": [
+        0.46,
+        1.12,
+        2.32
+      ],
+      "w4_rare_half_n": [
+        0.63,
+        1.57,
+        3.25
+      ],
+      "w5_heavier_weights": [
+        0.46,
+        1.12,
+        2.32
+      ]
+    },
+    "restricted_horizons": "the three target times",
+    "n_folds": 10,
+    "learner_folds": 5,
+    "learners": "cox.default_library() for each hazard; logistic + lasso C in (1, 0.1, 0.03)",
+    "sizes": {
+      "w1_rare_cause1": 1000,
+      "w2_weibull_admin": 1000,
+      "w3_base_4k": 4000,
+      "w4_rare_half_n": 500,
+      "w5_heavier_weights": 1000
+    },
+    "interval": "t at max(small_sample_df, 5) for risks and differences; normal otherwise",
+    "property_failure_bound": 0.01,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.2,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "tests/studies/continuous_survival_early_interval.py": "0f72c78530119939250d0ca8cd1000c1d1c85b72423aff5f604e06b3b6caf640",
+    "tests/studies/continuous_survival_early_interval_law.py": "9473526edc829273728077ce52a844aac89a24c07d6ec7af17c5ad8f2eb2ea3b",
+    "tests/studies/continuous_survival_early_interval_properties.py": "8b7172540e6b20c39a30f80b628a26ac8a592b83272d89140bc040caa882638a",
+    "tests/studies/continuous_survival_early_interval_readings.py": "9f026061eea82ddc931276bea3a4edff6d59d2fb9d0c86446e6d927f3337b415",
+    "tests/studies/continuous_survival.py": "39f6796abfa5eff11dc4604ffebe74c82b6b6f9770d6f8f677879fe2fe299a6e",
+    "tests/studies/continuous_survival_law.py": "7d62d21e1e9dad2106e87ea08889df501d922ed65e1a2885b2973cadb71f4418",
+    "tests/studies/evidence/properties.py": "00f607611544bd299570d65373bc557831548e57dc7841a141f4aabe3292245b",
+    "tests/studies/evidence/property_verdicts.py": "1f09b47342c974a67a9c4415660590c55625b1f884f73acd78fa3a23ad5a1297",
+    "tests/studies/evidence/inference.py": "d41bee2f4b470485fc48e9ce8fe206053fc30da376d463fbee76bc7e2b01ecc4",
+    "tests/studies/evidence/performance.py": "b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b",
+    "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5",
+    "tests/studies/stratified_incremental_msm_properties.py": "1e3890eea046c2f2013ef8706e5893c76a5af9c6bce177dff3c15570faeffaea",
+    "tests/studies/canonical_stratified_incremental_msm.py": "b6ec6c2745bd75be81c0058a3741c85a5d9f8b286a5e3a0a89a4168f750c0d33",
+    "tests/studies/stratified_alternating_law.py": "06dd359ac9b20bbbedad07080baeca51b5d35f4940a9e3bb750e54c86620f276",
+    "tests/studies/stratified_law.py": "0a2d419c24c5011d1e42ebce01dd65da5e405faac088a8ad02bbd5c8c18db828",
+    "tests/studies/point_study_helpers.py": "f374431920b1cc358a99413d5738174e000a46ded1c1d8b183cb282fadeddbbd",
+    "tests/discrete_law.py": "60f51afac1ae331d4243795d81360440232bcd11c9502403f320e09097c5e48e"
+  },
+  "reference_sha256": {},
+  "sha256": {
+    "replicates.parquet": "565f8f9568c91496d7d219b6ceaa0ac705e989a7844b4d8a3a3181a2da6c1a15",
+    "summary.csv": "d23754665b720f80ed98d24bb9fa00a3566dd592a91d51ac4b1cc88a1bd84d18",
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
+    "performance-tests.csv": "ae64802830bedaa0150eb213c8f9197cc67ad7030811a33a0c57f0705b7b97a9",
+    "property-replicates.parquet": "dd8a47681fd2920201f8b0d2016db74dbd4c45f019231350e31532ea17bde3d8",
+    "properties.csv": "f9941c012c9d4382c92fe56bb4f353058b90d77dd321c10ee9db895b180b293a",
+    "targeting-readings.csv": "39f12c900e456e6dc1d3ef77c04473ed0d6f5ff02d66ea1545d52d2aa162574c",
+    "interval-rows.csv.gz": "6880cce68df2c26096fde2e53f832503c30621af54197c41fb03c08b8504dc9e",
+    "variant-readings.csv": "93b78981da373fed50d20eed4d576dc92497bed0d4a21a1a808113aae668755e",
+    "ship-rule.csv": "a381c9fe10619573050e41d05c3afade2d553e07428be8fd01d1228680e88eaa",
+    "share-floor.csv": "79929d5ffc4b48d2b061621a959fb9f566d4e6ecbdf849dc9f9028a6a1ca19a1",
+    "failures.csv": "9879f600d42ad4fd732d1615a127846c367463abcb7a3ed3dd13961b0df6a3de",
+    "failure-accounting.csv": "338f4f0fe32ca5ee76995d654e8aa8a62538ffae8ec67d285d6576993226c61a"
+  }
+}

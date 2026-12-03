@@ -863,7 +863,9 @@ def test_x70_agreement_needs_the_guard(monkeypatch: Any) -> None:
     """T-e3's mutation: ``Z_k`` left as 0/0 where the segment's survival is zero.
 
     Every unit at risk visits at each integer time, so a segment's survival reaches zero at
-    its visit and the unguarded quotient is NaN there.
+    its visit and the unguarded quotient is NaN there.  The NaN ``Z`` is now refused at the
+    initial pass by the non-finite score check (a ``DataError``, which is a ``ValueError``),
+    no longer read as NaN outputs.
     """
     original = T.node_curves
 

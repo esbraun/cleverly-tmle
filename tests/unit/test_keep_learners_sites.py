@@ -99,6 +99,7 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("cleverly.validation._longitudinal_plasmode", "fit"): _CHECK,
     ("cleverly.validation._planned_refits", "_planned"): _CHECK,
     ("cleverly.validation._point_generated", "_frozen_logistic"): _CHECK,
+    ("cleverly.validation._reassignment_test", "reassignment_test"): _CHECK,
     ("cleverly.validation._point_generated", "fit"): _CHECK,
     ("cleverly.validation.refute", "_longitudinal_plasmode_target"): _CHECK,
     ("cleverly.validation.refute", "_generated_outcome_test"): _CHECK,

@@ -332,6 +332,11 @@ def _assemble(blocks: NodeBlocks, n_jobs: int) -> tuple[T.NodeProblem, T.NodeSta
     return problem, T.NodeState(whole["exits"], whole["lam"])
 
 
+def _has_nan(state: T.NodeState) -> bool:
+    lam = state.continuation
+    return bool(np.isnan(state.exits).any() or (lam is not None and np.isnan(lam).any()))
+
+
 def _soft(
     blocks: NodeBlocks, current: Callable[[int], tuple[T.NodeProblem, T.NodeState]], n_jobs: int
 ) -> FloatArray:
@@ -398,6 +403,7 @@ def walk_blocks(
     if resident is None:
         assembled = [_assemble(blocks, n_jobs)]
         problem = assembled[0][0]
+        nan_input = _has_nan(assembled[0][1])
         # The walk owns the initial fit, so it can free it after the first accepted step.
         record = T.walk_node(
             problem,
@@ -429,6 +435,7 @@ def walk_blocks(
             record.converged,
             record.standardized,
             record.history,
+            nan_input,
         )
         return BlockWalk(out, soft, passes, 0)
     return _streamed(
@@ -481,15 +488,19 @@ def _streamed(
             slots[b] = (problem, state)
         return problem, state
 
+    nan_input = [False]
+
     def evaluate() -> tuple[FloatArray, FloatArray]:
         parts, start = np.empty((c, P)), np.empty((c, P))
 
-        def work(b: int) -> tuple[FloatArray, FloatArray]:
-            return T.node_rows(*current(b))
+        def work(b: int) -> tuple[FloatArray, FloatArray, bool]:
+            problem, state = current(b)
+            return (*T.node_rows(problem, state), _has_nan(state))
 
-        def commit(b: int, found: tuple[FloatArray, FloatArray]) -> None:
+        def commit(b: int, found: tuple[FloatArray, FloatArray, bool]) -> None:
             lo, hi = blocks.bounds[b]
-            parts[lo:hi], start[lo:hi] = found
+            parts[lo:hi], start[lo:hi] = found[:2]
+            nan_input[0] |= found[2]
 
         for_blocks(count, work, commit, n_jobs)
         counter["passes"] += 1
@@ -536,20 +547,31 @@ def _streamed(
         parts, start = np.empty((c, P)), np.empty((c, P))
         soft = np.empty((c, blocks.n_bins, blocks.causes))
 
-        def once(b: int) -> tuple[FloatArray, FloatArray, FloatArray]:
-            problem, state = current(b)
-            return (*T.node_rows(problem, state), T.soft_outcome(problem, state))
+        nan = [False]
 
-        def keep(b: int, found: tuple[FloatArray, FloatArray, FloatArray]) -> None:
+        def once(b: int) -> tuple[FloatArray, FloatArray, FloatArray, bool]:
+            problem, state = current(b)
+            return (*T.node_rows(problem, state), T.soft_outcome(problem, state), _has_nan(state))
+
+        def keep(b: int, found: tuple[FloatArray, FloatArray, FloatArray, bool]) -> None:
             lo, hi = blocks.bounds[b]
-            parts[lo:hi], start[lo:hi], soft[lo:hi] = found
+            parts[lo:hi], start[lo:hi], soft[lo:hi] = found[:3]
+            nan[0] |= found[3]
 
         for_blocks(count, once, keep, n_jobs)
         counter["passes"] += 1
         score = blocks.score(parts)
         statistic = float(np.max(np.abs(score) / sigma)) if score.size else 0.0
         record = T.NodeWalk(
-            None, parts, start, 0, 0, statistic <= cutoff, np.abs(score) / sigma, [statistic]
+            None,
+            parts,
+            start,
+            0,
+            0,
+            statistic <= cutoff,
+            np.abs(score) / sigma,
+            [statistic],
+            nan[0],
         )
         return BlockWalk(record, soft, counter["passes"], counter["replayed"])
     parts, start = evaluate()
@@ -609,6 +631,14 @@ def _streamed(
         converged = statistic <= cutoff
     soft = _soft(blocks, current, n_jobs)
     record = T.NodeWalk(
-        None, parts, start, steps, halvings, converged, np.abs(score) / sigma, history
+        None,
+        parts,
+        start,
+        steps,
+        halvings,
+        converged,
+        np.abs(score) / sigma,
+        history,
+        nan_input[0],
     )
     return BlockWalk(record, soft, counter["passes"], counter["replayed"])
