@@ -49,6 +49,7 @@ from ..utils.memory import check_max_memory_bytes
 from ..utils.random import note_fresh_entropy
 from . import _chunked
 from . import _longitudinal_nuisance as nuisance
+from . import _longitudinal_stream as stream
 from . import _longitudinal_targeting as targeting
 from ._longitudinal_data import ContinuousLongitudinalData
 from ._longitudinal_nuisance import (
@@ -1105,11 +1106,8 @@ class _Fit:
         units = seg.unit[rows]
         index = self._model_index(fits, units, fixed)
         X = nuisance.design(data, self.coded, seg.visit[rows])
-        cum = self._cumulative(fits.censoring, index, X)
-        dC = self._jumps(cum, seg.entry[rows], closed=True)
         end = np.where(seg.next_visit[rows] >= 0, seg.stop[rows], np.inf)
-        inside = self.grid[None, :] < end[:, None]
-        retained = np.prod(np.where(inside, 1.0 - np.clip(dC, 0.0, 1.0), 1.0), axis=1)
+        retained = stream.retained(fits.censoring, index, X, self.grid, seg.entry[rows], end)
         visits = seg.visit[rows]
         decision = np.asarray(data.decision, dtype=bool)[visits]
         p1 = np.array([fits.p1[i][v] for i, v in zip(index, visits, strict=True)])
@@ -1731,11 +1729,14 @@ class _Fit:
                 slot = self.values[r][previous]
                 pi = np.where(decision, np.where(slot == 1, p1, 1.0 - p1), 1.0)
                 X = nuisance.design(data, self.coded, previous, slot=slot)
-                cum = self._cumulative(fit.censoring, index, X)
-                dC = self._jumps(cum, data.visit_time[previous], closed=True)
-                u = data.visit_time[chosen]
-                inside = self.grid[None, :] < u[:, None]
-                retained = np.prod(np.where(inside, 1.0 - np.clip(dC, 0.0, 1.0), 1.0), axis=1)
+                retained = stream.retained(
+                    fit.censoring,
+                    index,
+                    X,
+                    self.grid,
+                    data.visit_time[previous],
+                    data.visit_time[chosen],
+                )
                 product = prefix[previous] * pi * retained
                 weight = self.unit_weights[data.unit[chosen]]
                 share = float(np.sum(weight / np.maximum(product, self.floor)) / self.total_weight)
