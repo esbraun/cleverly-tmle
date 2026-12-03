@@ -501,6 +501,15 @@ class TestArtifacts:
                 underflow_rerun.carried_digest(entry["kind"], rows, entry["keys"])
                 == entry["carried_rows_sha256"]
             ), "the underflow rerun changed a row outside its replaced keys"
+            if entry["kind"] == "property":
+                # The stamped counts are the records' own: none left, every count zero.
+                records = property_failures.read(
+                    study.artifact(property_failures.PROPERTY_FAILURES)
+                )
+                stamped = property_failures.stamp(rows, records)
+                if records is None:
+                    stamped = stamped.assign(failed_replicates=0)
+                assert stamped["failed_replicates"].tolist() == rows["failed_replicates"].tolist()
             record = json.loads(underflow_rerun.RECORD_PATH.read_bytes())
             assert (
                 digest(underflow_rerun.RECORD_PATH.read_bytes())

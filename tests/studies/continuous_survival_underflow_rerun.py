@@ -523,12 +523,20 @@ def key_mask(kind: str, rows: pd.DataFrame, keys: Sequence[Sequence[Any]]) -> pd
     return mask
 
 
+#: Columns a kind's rows take from the failure records rather than from their fits: a
+#: replaced trial that was a cell's one recorded failure moves every row of the cell.
+STAMPED = {"property": ("failed_replicates",)}
+
+
 def carried_digest(kind: str, rows: pd.DataFrame, keys: Sequence[Sequence[Any]]) -> str:
-    """The digest of the CSV text of every row outside the replaced keys, every column."""
+    """The digest of the CSV text of every row outside the replaced keys.
+
+    Every column counts but the ones the failure records stamp (:data:`STAMPED`).
+    """
     from tests.studies.evidence.manifest import csv_text
 
-    kept = rows.loc[~key_mask(kind, rows, keys)].reset_index(drop=True)
-    return digest(csv_text(kept))
+    kept = rows.loc[~key_mask(kind, rows, keys)].drop(columns=list(STAMPED.get(kind, ())))
+    return digest(csv_text(kept.reset_index(drop=True)))
 
 
 def build_install_plan() -> dict[str, Any]:
@@ -752,7 +760,11 @@ def _rebuild_property(
             [rows.iloc[:cut], refit.loc[:, list(PROPERTY_COLUMNS)], rows.iloc[cut:]],
             ignore_index=True,
         )
+    # The stamp is the one writer of ``failed_replicates``.  With no record left it writes
+    # nothing, and the rows read as a run that lost no trial reads: every count zero.
     rows = property_failures.stamp(rows, records)
+    if records is None:
+        rows = rows.assign(failed_replicates=0)
     exhausted = property_failures.exhausted(rows, records)
     kept, kept_records, aside, aside_accounting = property_failures.set_aside(
         rows, records, {family for family, _ in exhausted},
