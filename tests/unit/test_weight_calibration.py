@@ -1452,8 +1452,12 @@ def test_32e_the_work_cap_reduces_b_then_falls_back(monkeypatch: pytest.MonkeyPa
     assert large.reference == "chi_square_large" and large.seed is None and large.draws is None
     assert iw.iw_large_note(iw.forced_seconds(4, work)) in large.cannot_show
     assert iw.IW_REDRAW not in large.cannot_show
-    assert all(not t.finding for t in large.tests), "the fallback ships descriptive"
+    assert iw._LARGE_CALL_FORM == "gated", "P0 admitted the gated form"
+    assert all(t.finding == (t.p_value < 0.05 / 4) for t in large.tests)
     assert all(np.isfinite(t.p_value) for t in large.tests)
+    monkeypatch.setattr(iw, "_LARGE_CALL_FORM", "descriptive")
+    described = iw.members(result, treatment_role="estimated_treatment_law", slopes=2)
+    assert all(not t.finding and np.isfinite(t.p_value) for t in described.tests)
     monkeypatch.setattr(iw, "_LARGE_CALL_FORM", "no_p_value")
     blank = iw.members(result, treatment_role="estimated_treatment_law", slopes=2)
     assert all(np.isnan(t.p_value) and not t.finding for t in blank.tests)

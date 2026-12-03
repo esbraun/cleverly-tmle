@@ -1,12 +1,13 @@
 """The design of the X132 study (``inverse-weight-calibration``), before any run.
 
-Checks the fit groups, cells, counts and gates against X132 plan rev 8, section 5; recomputes the
+Checks the fit groups, cells, counts and gates against X132 plan rev 13, section 5; recomputes the
 plan's exact Clopper-Pearson pass probabilities at its reference rates; checks the laws, the
 oracle learner, the deliberate mutation and the large-call threshold; holds the seeds, streams,
-shards and chunks of the run and of the pilot P0 disjoint; and, once P0's summary is committed
+shards and chunks of the run and of the pilot P0 disjoint; and, from P0's committed summary
 (:data:`tests.studies.inverse_weight_calibration_pilot.SUMMARY`), recomputes every gated cell's
-pass probability at P0's measured rates and holds the declared constants to P0's decisions.
-Until then it holds the declared run refused.
+pass probability at P0's measured rates, holds each at 0.95 or more with each group's count the
+plan's or the smallest multiple of 400 that meets it, and holds the declared constants, S1N's
+form and the library's large-call form to P0's decisions.
 """
 
 from __future__ import annotations
@@ -35,7 +36,7 @@ from tests.studies.evidence.seeds import replicate_seed
 def test_the_groups_are_the_plans() -> None:
     expected = {
         "L0_oracle": ("L0", "oracle", 3_200),
-        "LC_oracle": ("LC", "oracle", 3_200),
+        "LC_oracle": ("LC", "oracle", 4_800),
         "LW_oracle": ("LW", "oracle", 3_200),
         "L0_logit": ("L0", "logistic", 2_000),
         "L1_logit": ("L1", "logistic", 1_000),
@@ -50,9 +51,9 @@ def test_the_groups_are_the_plans() -> None:
     assert study.GROUPS["L1_large"].alone and not study.GROUPS["L1_large"].inverse_weight
     big = ("large", "L1_large")
     assert all(g.n == 2_000 for n, g in study.GROUPS.items() if n not in big)
-    # 14,600 fits at n = 2000 besides C5, plus C5's 300 and B2N's 15,000 (plan 5.3, budget);
-    # S1N's keys are the statistic alone, no fit.
-    assert study.fits() == 14_600 + 300 + 15_000
+    # 14,600 fits at n = 2000 besides C5 (plan 5.3, budget), plus LC_oracle's 1,600 raised at the
+    # declaration, C5's 300 and B2N's 15,000; S1N's keys are the statistic alone, no fit.
+    assert study.fits() == 14_600 + 1_600 + 300 + 15_000
     assert (study.N_FOLDS, study.LEVEL, study.FAMILY_SIZE) == (10, 0.05, 4)
 
 
@@ -114,32 +115,33 @@ def test_each_cell_reads_a_column_its_group_records() -> None:
 
 
 @pytest.mark.parametrize(
-    ("cell", "rate", "plan", "places"),
+    ("cell", "rate", "plan", "places", "replicates"),
     [
-        ("S1", 0.05, 0.9998, 4),
-        ("S1", 0.055, 0.9875, 4),
-        ("S2", 0.025, 1.000, 3),
-        ("S2", 0.03, 0.9998, 4),
-        ("F1", 0.01, 1.000, 3),
-        ("F1", 0.03, 0.987, 3),
-        ("D1", 0.88, 1.000, 3),
-        ("D1", 0.85, 0.964, 3),
-        ("B2N__m4", 0.054, 0.9999, 4),
-        ("B2N__m4", 0.057, 0.997, 3),
-        ("B2N__m4", 0.040, 1.000, 3),
-        ("B2N__control", 0.99, 1.000, 3),
-        ("B2L", 0.05, 0.9877, 4),
-        ("B2C__m2", 0.05, 0.9998, 4),
-        ("M1", 1.0, 1.000, 3),
-        ("S3c", 0.15, 1.000, 3),
-        ("S1N", 0.014, 1.000, 3),
-        ("S1N", 0.016, 0.97, 2),
+        ("S1", 0.05, 0.9998, 4, None),
+        ("S1", 0.055, 0.9875, 4, None),
+        ("S2", 0.025, 1.000, 3, None),
+        ("S2", 0.03, 0.9998, 4, None),
+        ("F1", 0.01, 1.000, 3, None),
+        ("F1", 0.03, 0.987, 3, None),
+        ("D1", 0.88, 1.000, 3, None),
+        ("D1", 0.85, 0.964, 3, None),
+        ("B2N__m4", 0.054, 0.9999, 4, None),
+        ("B2N__m4", 0.057, 0.997, 3, None),
+        ("B2N__m4", 0.040, 1.000, 3, None),
+        ("B2N__control", 0.99, 1.000, 3, None),
+        ("B2L", 0.05, 0.9877, 4, None),
+        ("B2C__m2", 0.05, 0.9998, 4, 3_200),
+        ("M1", 1.0, 1.000, 3, None),
+        ("S3c", 0.15, 1.000, 3, None),
+        ("S1N", 0.014, 1.000, 3, None),
+        ("S1N", 0.016, 0.97, 2, None),
     ],
 )
 def test_the_pass_probabilities_are_the_plans(
-    cell: str, rate: float, plan: float, places: int
+    cell: str, rate: float, plan: float, places: int, replicates: int | None
 ) -> None:
-    assert round(study.pass_probability(study.CELLS[cell], rate), places) == plan
+    """At the plan's reference rates and its R (B2C at the plan's 3,200, before the raise)."""
+    assert round(study.pass_probability(study.CELLS[cell], rate, replicates), places) == plan
 
 
 def test_s1n_takes_the_form_p0_ds_bound_admits() -> None:
@@ -159,18 +161,14 @@ def test_s1n_takes_the_form_p0_ds_bound_admits() -> None:
 
 
 def test_the_library_s_large_call_form_is_the_one_p0_d_admits() -> None:
-    """Plan 2.3: the study's admission and the library's fallback move together. Before P0-d
-    the library ships the descriptive form with no measured rate; after it, the form the bound
-    admits, with the measured rate."""
+    """Plan 2.3: the study's admission and the library's fallback move together: the library
+    ships the form P0-d's bound admits, with the measured rate."""
     assert study.large_call_form(None) is None
     assert study.large_call_form(0.0187) == "gated"
     assert study.large_call_form(0.04) == "descriptive"
     assert study.large_call_form(0.0401) == "no_p_value"
-    expected = study.large_call_form(study.S1N_ADMISSION)
-    if expected is None:
-        assert iw._LARGE_CALL_FORM == "descriptive" and iw._LARGE_CALL_RATE is None
-    else:
-        assert expected == iw._LARGE_CALL_FORM and iw._LARGE_CALL_RATE is not None
+    assert study.large_call_form(study.S1N_ADMISSION) == iw._LARGE_CALL_FORM
+    assert iw._LARGE_CALL_RATE is not None
     # The pilot names the form by the same rule.
     assert pilot.study.large_call_form is study.large_call_form
 
@@ -504,63 +502,122 @@ def test_the_summary_is_json_clean() -> None:
     }
 
 
-# ---- the declaration waits for P0 ---------------------------------------------------------------
+# ---- the declaration, from P0's summary --------------------------------------------------------
+
+#: The plan's R of each group (5.3), before the declaration's sizing.
+PLAN_REPLICATES = {
+    "L0_oracle": 3_200,
+    "LC_oracle": 3_200,
+    "LW_oracle": 3_200,
+    "L0_logit": 2_000,
+    "L1_logit": 1_000,
+    "L2_logit": 1_000,
+    "LH_logit": 1_000,
+    "L0_flex": 300,
+    "large": 5_000,
+    "L1_large": 40_000,
+}
+#: Each gated cell's pass probability at P0's measured rate must reach this.
+CELL_PASS = 0.95
+#: Counts are raised in steps of 400.
+STEP = 400
 
 
-def _summary() -> dict | None:
-    return json.loads(pilot.SUMMARY.read_text()) if pilot.SUMMARY.exists() else None
+def _summary() -> dict:
+    return json.loads(pilot.SUMMARY.read_text())
 
 
-def test_the_declaration_waits_for_p0() -> None:
-    """Without P0's committed summary the declared run stays refused, on the plan's starts."""
-    if _summary() is not None:
-        pytest.skip("P0's summary is committed; the recomputation below governs")
-    assert study.DECLARATION_PENDING
-    assert dict(study.DECLARED) == dict(laws.PROVISIONAL)
+def _cell_pass_probability(summary: dict, name: str, replicates: int) -> float:
+    cell = study.CELLS[name]
+    if cell.rule == study.RATIO:
+        ratio = summary["P0-g"]
+        return study.ratio_pass_probability(
+            float(ratio["ratio"]), float(ratio["bootstrap_sd"]), int(ratio["fits"]), replicates
+        )
+    rate = summary["measured_rates"].get(name)
+    assert rate is not None, f"P0 recorded no rate for {name}"
+    return study.pass_probability(cell, float(rate), replicates)
 
 
 def _measured_pass_probabilities(summary: dict) -> dict[str, float]:
-    rates = summary["measured_rates"]
-    out = {}
-    for name, cell in study.CELLS.items():
-        if not cell.gated or cell.rule == study.RATIO:
-            continue
-        rate = rates.get(name)
-        assert rate is not None, f"P0 recorded no rate for {name}"
-        out[name] = study.pass_probability(cell, float(rate))
-    ratio = summary["P0-g"]
-    out["B1"] = study.ratio_pass_probability(
-        float(ratio["ratio"]),
-        float(ratio["bootstrap_sd"]),
-        int(ratio["fits"]),
-        study.CELLS["B1"].replicates,
-    )
-    return out
+    return {
+        name: _cell_pass_probability(summary, name, cell.replicates)
+        for name, cell in study.CELLS.items()
+        if cell.gated
+    }
 
 
-def test_every_gated_cell_passes_with_probability_090_at_p0s_rates() -> None:
-    """Plan 5.3: each gated cell's pass probability at P0's measured rate, from the declared R,
-    ceilings and floors; any cell below 0.90 has its R raised or its design diagnosed before
-    the declaration. The product is printed for the declaration."""
+def test_p0_did_not_stop_and_the_declaration_is_made() -> None:
     summary = _summary()
-    if summary is None:
-        pytest.skip("P0 has not run")
-    probabilities = _measured_pass_probabilities(summary)
-    low = {name: p for name, p in probabilities.items() if p < 0.90}
+    assert not summary["stop"], summary["stop"]
+    assert not summary["P0-d"]["stop"] and summary["P0-d"]["passes"]
+    assert summary["P0-h"]["oracle_passes"] and summary["P0-h"]["clustered_gated"]
+    assert study.DECLARATION_PENDING == ""
+
+
+def test_every_gated_cell_passes_with_probability_095_at_p0s_rates() -> None:
+    """Plan 5.3 at the declaration: each gated cell's pass probability at P0's measured rate,
+    from the declared R, ceilings and floors, is at least 0.95. The product over the gated
+    cells is held above 0.90."""
+    probabilities = _measured_pass_probabilities(_summary())
+    low = {name: round(p, 4) for name, p in probabilities.items() if p < CELL_PASS}
     assert not low, low
-    assert math.prod(probabilities.values()) > 0.0
+    assert math.prod(probabilities.values()) > 0.90
+
+
+def test_each_group_s_count_is_the_plans_or_the_least_that_meets_095() -> None:
+    """A group keeps the plan's R when every gated cell on it reaches 0.95 at P0's rates;
+    otherwise its R is the smallest multiple of 400 above the plan's at which every one does.
+    Mutation control: LC_oracle at the plan's 3,200 leaves B2C at m = 4 below 0.95 (0.84)."""
+    summary = _summary()
+    assert set(PLAN_REPLICATES) == set(study.GROUPS)
+
+    def meets(group: str, replicates: int) -> bool:
+        return all(
+            _cell_pass_probability(summary, cell.name, replicates) >= CELL_PASS
+            for cell in study.cells_of(group)
+            if cell.gated
+        )
+
+    for name, group in study.GROUPS.items():
+        planned = PLAN_REPLICATES[name]
+        if meets(name, planned):
+            assert group.replicates == planned, name
+            continue
+        least = planned + STEP
+        while not meets(name, least):
+            least += STEP
+        assert group.replicates == least, (name, group.replicates, least)
+    assert study.GROUPS["LC_oracle"].replicates == 4_800
+    assert _cell_pass_probability(summary, "B2C__m4", 3_200) < 0.85
+    assert _cell_pass_probability(summary, "B2C__m4", 4_400) < CELL_PASS
 
 
 def test_the_declared_constants_are_p0s_decisions() -> None:
     summary = _summary()
-    if summary is None:
-        pytest.skip("P0 has not run")
     decisions = summary["decisions"]
-    assert not summary["stop"], summary["stop"]
     assert decisions["floor"] == iw.IW_FLOOR
     assert study.DECLARED["L1_interaction"] == decisions["L1_interaction"]
     assert study.DECLARED["LC_sigma_b"] == decisions["LC_sigma_b"]
     assert study.DECLARED["L2_interaction"] == decisions["L2_interaction"]
+
+
+def test_s1n_and_the_library_take_p0_ds_fallback_reading() -> None:
+    """S1N's admission is P0-d's upper bound, its form and R are the ones the summary names, and
+    the library ships that form with P0-d's measured rate."""
+    reference = _summary()["P0-d"]
+    assert study.S1N_ADMISSION == reference["fallback"]["high"] == reference["S1N"]["admission"]
+    rule, bound, replicates = study.s1n_form()
+    assert (rule, bound, replicates) == (
+        reference["S1N"]["rule"],
+        reference["S1N"]["bound"],
+        reference["S1N"]["replicates"],
+    )
+    assert study.GROUPS["L1_large"].replicates == replicates == 40_000
+    assert reference["S1N"]["form"] == study.large_call_form() == iw._LARGE_CALL_FORM == "gated"
+    assert iw._LARGE_CALL_RATE == reference["fallback"]["rate"] == 0.0128
+    assert "0.0128 in the pilot" in iw.iw_large_note(None)
+    assert "S1N" in study.GRID_ROWS["point inverse-weight calibration"]
 
 
 def test_the_slope_study_reads_the_skip_form_with_the_full_family(

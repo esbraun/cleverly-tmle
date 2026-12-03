@@ -9,12 +9,10 @@ group's cost; the last shard also fits the primary phase. The design is that of
 ``tests/unit/test_inverse_weight_calibration_design.py``. The study has no comparator (no
 maintained implementation computes either reading), so no container starts.
 
-Pending. While ``DECLARATION_PENDING`` is set the declared run is refused (a smoke run, which
-passes ``--replicates``, is not). It is set until P0
-(:mod:`tests.studies.inverse_weight_calibration_pilot`, committed as
-``tests/studies/inverse_weight_calibration_p0.json``) has fixed the floor, the L1 interaction,
-``sigma_b`` and the L2 interaction, and the design test has recomputed every gated cell's pass
-probability at P0's rates.
+Declared from P0's committed summary (``tests/studies/inverse_weight_calibration_p0.json``):
+``DECLARATION_PENDING`` is empty, so the declared run is admitted. The guard stays so that a
+reopened declaration refuses again. Four shards: ``--shard 1/4`` to ``--shard 4/4``, then
+``--merge`` of the four outputs.
 """
 
 import sys

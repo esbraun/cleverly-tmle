@@ -33,7 +33,7 @@ reads.
 group      law    treatment learner              R       cells
 =========  =====  =============================  ======  =========================================
 L0_oracle  L0     oracle                         3,200   S1, S2, C4, B1, B2
-LC_oracle  LC     oracle, fitted with clusters   3,200   S3, S3c, B2C (m = 2 and m = 4)
+LC_oracle  LC     oracle, fitted with clusters   4,800   S3, S3c, B2C (m = 2 and m = 4)
 LW_oracle  LW     oracle, fitted with weights    3,200   S4
 L0_logit   L0     main-terms logistic            2,000   F1, M1, B2L
 L1_logit   L1     main-terms logistic            1,000   D1, C1, C2
@@ -41,7 +41,7 @@ L2_logit   L2     main-terms logistic            1,000   B3
 LH_logit   LH     main-terms logistic on all 18  1,000   C3, C3b
 L0_flex    L0     the package default library    300     C5
 large      L0H    oracle, n = 10^5, three fits   5,000   B2N (m = 4, m = 20, bound 0.05, control)
-L1_large   L1     oracle score alone, n = 10^5   40,000  S1N (10,000 in its descriptive form)
+L1_large   L1     oracle score alone, n = 10^5   40,000  S1N (gated: P0-d admitted the gated form)
 =========  =====  =============================  ======  =========================================
 
 **Gates** (plan 5.3): one-sided 99% Clopper-Pearson bounds, ``beta.ppf(0.99, k + 1, R - k)`` for
@@ -50,12 +50,23 @@ interval of the ratio of the mean null-form SE of ``W1`` to the SD of its SMD, i
 [0.93, 1.07]. A reading the fit cannot make (an untested member, a table without bands) counts
 on the unfavourable side of its gate: a rejection under a ceiling, none under a floor.
 
-**Declared state.** Not declared. :data:`DECLARATION_PENDING` is set until P0
-(:mod:`tests.studies.inverse_weight_calibration_pilot`) has fixed the L1 interaction, ``sigma_b``
-and the L2 interaction (:data:`DECLARED`), measured the redraw reference's size and the
-large-call fallback's member rate (:data:`S1N_ADMISSION`, which sets S1N's form), and the design
-test has recomputed every gated cell's pass probability at P0's rates. The declared run
-(``tests/canonical/inverse_weight_calibration/regenerate.py``) refuses while it is set.
+**Declared state.** Declared from P0's rerun summary
+(``tests/studies/inverse_weight_calibration_p0.json``, at ``a391964d``): floor 10, L1
+interaction 0.8, ``sigma_b`` 2, L2 interaction 0.18 (:data:`DECLARED`); the redraw reference's
+oracle size at ``0.0125`` was 0.0127 on L0 and 0.0144 on L1 (10,000 draws each, both within
+P0-d's 0.01875); the large-call fallback's member rate was 0.0128 (upper bound 0.0157,
+:data:`S1N_ADMISSION`), so S1N takes the gated form at R = 40,000. LC_oracle is raised from the
+plan's 3,200 to 4,800, the smallest multiple of 400 at which B2C at ``m = 4`` passes with
+probability at least 0.95 at P0-h's LC rate 0.060 (0.84 at 3,200). The design test
+(``tests/unit/test_inverse_weight_calibration_design.py``) recomputes every gated cell's pass
+probability at P0's rates and holds each at 0.95 or more.
+
+**The run** (``tests/canonical/inverse_weight_calibration/regenerate.py``, a
+:class:`~tests.canonical.sharded_run.ShardedRun`): ``python -m
+tests.canonical.inverse_weight_calibration.regenerate --output <empty dir> --jobs <n> --shard
+i/4`` on four machines, then ``--merge D1 D2 D3 D4``. A shard holds the ``i``-th contiguous
+block of every group; the last also fits the primary phase. Seeds are a function of the key
+alone, so the split changes no row.
 
 **The primary phase** is a sanity row, not a reading of either test: :data:`PRIMARY_REPLICATES`
 fits of L0 with the oracle treatment learner, each reporting the ATE against its exact value
@@ -105,23 +116,21 @@ KNOWN_TOLERANCE: Final[float] = 1e-12
 #: The fixed bound of B2N's third fit.
 FIXED_BOUND: Final[float] = 0.05
 
-#: The tuned constants the declared run reads. P0 fixes them; until then they are the plan's
-#: starting values and :data:`DECLARATION_PENDING` refuses a declared run.
-DECLARED: Final[Mapping[str, float]] = dict(laws.PROVISIONAL)
+#: The tuned constants the declared run reads: P0's decisions (P0-a to P0-c, P0-e, P0-f).
+DECLARED: Final[Mapping[str, float]] = {
+    "L1_interaction": 0.8,
+    "LC_sigma_b": 2.0,
+    "L2_interaction": 0.18,
+}
 
 #: Why a declared run is refused, or ``""`` once the pre-run decisions are made.
-DECLARATION_PENDING: Final[str] = (
-    "P0 has not run: the redraw reference's size and the large-call fallback's rate (P0-d), "
-    "the L1 interaction (P0-a to P0-c), sigma_b (P0-e) and the L2 interaction (P0-f) are the "
-    "plan's starting values, and the design test has not recomputed the pass probabilities at "
-    "P0's rates"
-)
+DECLARATION_PENDING: Final[str] = ""
 
 #: P0-d's 99% upper bound on the large-call fallback's member-level rejection at ``0.0125``
-#: (10,000 L1 oracle draws at ``n = 10^5``), which sets S1N's form (plan 2.3), or ``None``
-#: before P0 has run. At most 0.01875: gated at that ceiling, R = 40,000. At most 0.04: the
-#: descriptive form, gated at a ceiling of 0.05, R = 10,000. Above: recorded, no gate.
-S1N_ADMISSION: Final[float | None] = None
+#: (128 of 10,000 L1 oracle draws at ``n = 10^5``), which sets S1N's form (plan 2.3). At most
+#: 0.01875: gated at that ceiling, R = 40,000. At most 0.04: the descriptive form, gated at a
+#: ceiling of 0.05, R = 10,000. Above: recorded, no gate.
+S1N_ADMISSION: Final[float | None] = 0.015665577098133366
 #: The admission edges and ceilings of S1N's forms.
 S1N_GATED_CEILING: Final[float] = 0.01875
 S1N_DESCRIPTIVE_EDGE: Final[float] = 0.04
@@ -214,7 +223,7 @@ GROUPS: Final[Mapping[str, Group]] = {
     group.name: group
     for group in (
         Group("L0_oracle", "L0", "oracle", 3_200, balance=("bal2",)),
-        Group("LC_oracle", "LC", "oracle", 3_200, balance=("balc2", "balc4")),
+        Group("LC_oracle", "LC", "oracle", 4_800, balance=("balc2", "balc4")),
         Group("LW_oracle", "LW", "oracle", 3_200),
         Group("L0_logit", "L0", "logistic", 2_000, balance=("bal4",)),
         Group("L1_logit", "L1", "logistic", 1_000),

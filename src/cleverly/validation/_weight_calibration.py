@@ -36,7 +36,9 @@ from the score, :math:`D^*_i \sim \text{Bernoulli}(s_i)`, in the same groups wit
 variance, which read scores and weights only: ``p = (1 + k)/(B + 1)``, exact for a fixed
 score such as a declared mechanism. The chi-square reference serves a clustered fit, whose
 within-cluster dependence independent redraws would ignore, and a reading whose drawn
-indicators exceed :data:`_IW_DRAW_CAP`. Each member redraws from its own stream,
+indicators exceed :data:`_IW_DRAW_CAP`; there its member-level rate at ``0.0125`` was 0.0128
+on a heavy-tailed law at ``n = 10^5`` in the pilot (:data:`_LARGE_CALL_RATE`), and its
+p-values give findings. Each member redraws from its own stream,
 ``SeedSequence([seed, IW_TAG, crc32(name)])``. The binned chi-square
 calibration error (eq. (1) of the source, coarsened to the groups) is printed beside its
 expectation under calibration as a descriptive size; neither is tested.
@@ -140,13 +142,14 @@ _TIE_TOLERANCE: Final = 1e-9
 #: How a reading above the work cap uses the chi-square reference (X132 plan sec. 2.3, cell
 #: S1N). ``"gated"``: its p-values give findings. ``"descriptive"``: the statistic and its
 #: chi-square p-value are printed with no finding. ``"no_p_value"``: the statistic is printed
-#: with no p-value. The pilot's fallback measurement and cell S1N set it, with
-#: :data:`_LARGE_CALL_RATE`; until then the fallback is descriptive.
-_LARGE_CALL_FORM: Literal["gated", "descriptive", "no_p_value"] = "descriptive"
+#: with no p-value. The pilot P0 set it to ``"gated"``: the fallback's 99% upper bound over
+#: 10,000 draws, 0.0157, is within S1N's ceiling 0.01875, so cell S1N gates it at R = 40,000.
+_LARGE_CALL_FORM: Literal["gated", "descriptive", "no_p_value"] = "gated"
 
 #: The chi-square reference's member-level rejection rate at ``0.0125`` on the heavy-tailed
-#: law at ``n = 10^5`` (cell S1N), or ``None`` before it is measured.
-_LARGE_CALL_RATE: float | None = None
+#: law L1 at ``n = 10^5``, measured by the pilot P0 (128 of 10,000 oracle draws), or ``None``
+#: before it is measured.
+_LARGE_CALL_RATE: float | None = 0.0128
 
 #: Clusters below which a clustered member is omitted: the within-cluster term of the
 #: variance has at most ``C - 1`` effective degrees of freedom.
@@ -234,14 +237,14 @@ def iw_large_note(seconds: float | None) -> str:
     Returns
     -------
     str
-        The sentence, with the measured rate of cell S1N when it is recorded and the
-        ``draws=`` hint.
+        The sentence, with the pilot's measured member-level rate when it is recorded and
+        the ``draws=`` hint.
     """
     rate = (
         "whose member-level rate on a heavy-tailed law at n = 10^5 is not yet measured"
         if _LARGE_CALL_RATE is None
         else f"whose member-level rate at 0.0125 on a heavy-tailed law at n = 10^5 was "
-        f"{_LARGE_CALL_RATE:.4f} (S1N)"
+        f"{_LARGE_CALL_RATE:.4f} in the pilot"
     )
     form = {
         "gated": "so the p-values use the chi-square reference, " + rate,

@@ -385,6 +385,9 @@ for the model of whether the outcome was recorded, and for the model of a target
 Its p-value comes from redrawing every row's treatment from its predicted chance 2,000 times and
 counting how often the redrawn statistic is as large as the observed one. That count is exact
 when you declared the chances yourself; with a learned model it treats the predictions as fixed.
+On a fit with clusters, or where 2,000 redraws would take too long, the p-value comes from a
+chi-square distribution instead, and the report says so. In a pilot at 100,000 rows with some very
+small chances, that version flagged the true chances of one arm 1.28% of the time (intended: 1.25%).
 
 The same doubled learner gives these findings, one per arm:
 
