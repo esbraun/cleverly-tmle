@@ -807,7 +807,7 @@ def cl_fit() -> Any:
             random_state=0,
             treatment_learner=LogisticRegression(),
             **libraries,
-        ).fit(simulate_ct(300, 1), **CT_COLUMNS)
+        ).fit(simulate_ct(200, 1), **CT_COLUMNS)
 
 
 def _with_rows(result: Any, **changes: Any) -> Any:
@@ -821,6 +821,7 @@ def _with_rows(result: Any, **changes: Any) -> Any:
     return out
 
 
+@pytest.mark.xdist_group("learner_families_cl")
 def test_cl_storage_keeps_every_decision_row_out_of_fold(cl_fit: Any) -> None:
     """3.6: one row per decision visit, its coded treatment, its outer fold and ``TX``."""
     rows = cl_fit.record.treatment_rows
@@ -833,12 +834,13 @@ def test_cl_storage_keeps_every_decision_row_out_of_fold(cl_fit: Any) -> None:
     assert np.all(rows.window[rows.visit == 0, 3] == 0.0)
     # Every unit decides at visit 0; a unit's rows come from one model, never its own fold's
     # training fit: two units in the same fold share the index, and the five folds all occur.
-    assert np.unique(rows.unit[rows.visit == 0]).size == 300
+    assert np.unique(rows.unit[rows.visit == 0]).size == 200
     per_unit = {u: set(rows.fold[rows.unit == u]) for u in np.unique(rows.unit)}
     assert all(len(f) == 1 for f in per_unit.values())
     assert np.unique(rows.fold).size == cl_fit.record.n_folds
 
 
+@pytest.mark.xdist_group("learner_families_cl")
 def test_cl_learners_reads_calibration_and_history_and_refuses_refits(cl_fit: Any) -> None:
     """T1 (1.2.8, R-D2): the facade runs; refit checks refuse with X105 (d)."""
     report = cl_fit.diagnostics.learners(checks="all", random_state=3)
@@ -854,6 +856,7 @@ def test_cl_learners_reads_calibration_and_history_and_refuses_refits(cl_fit: An
     assert "passed" not in str(report.summary()).lower()
 
 
+@pytest.mark.xdist_group("learner_families_cl")
 def test_cl_mutated_probabilities_are_flagged(cl_fit: Any) -> None:
     """Mutation controls: sharpened probabilities flag calibration, detached ones history."""
     from scipy.special import logit
@@ -874,6 +877,7 @@ def test_cl_mutated_probabilities_are_flagged(cl_fit: Any) -> None:
     assert history.flagged is True
 
 
+@pytest.mark.xdist_group("learner_families_cl")
 def test_cl_small_visits_are_omitted(cl_fit: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     """A visit with fewer rows than the floor is skipped with an omission."""
     counts = np.bincount(cl_fit.record.treatment_rows.visit)
@@ -885,6 +889,7 @@ def test_cl_small_visits_are_omitted(cl_fit: Any, monkeypatch: pytest.MonkeyPatc
     assert len(models) == counts.size
 
 
+@pytest.mark.xdist_group("learner_families_cl")
 def test_cl_in_sample_record_omits_history(cl_fit: Any) -> None:
     """R-D12: without cross-fitting the history test has no null."""
     import copy
@@ -897,6 +902,7 @@ def test_cl_in_sample_record_omits_history(cl_fit: Any) -> None:
     assert check.reading == families.IN_SAMPLE_HISTORY
 
 
+@pytest.mark.xdist_group("learner_families_cl")
 def test_t10_cl_rows_survive_save_and_load(cl_fit: Any, tmp_path: Any) -> None:
     """T10: the stored rows round-trip through ``save`` and ``load``."""
     import cleverly
@@ -1025,7 +1031,15 @@ def test_r_d3_mediation_without_estimator_refuses_refits(mediation_fit: Any) -> 
 _PASS_WORDS = ("passed", "passes", "adequate", "is valid", "verified", "certif")
 
 
-@pytest.mark.parametrize("fixture", ["mediation_fit", "cs_fit", "cl_fit", "blip_fit"])
+@pytest.mark.parametrize(
+    "fixture",
+    [
+        "mediation_fit",
+        "cs_fit",
+        pytest.param("cl_fit", marks=pytest.mark.xdist_group("learner_families_cl")),
+        "blip_fit",
+    ],
+)
 def test_t8_readings_carry_no_pass_vocabulary(fixture: str, request: pytest.FixtureRequest) -> None:
     """T8: single-fit readings name what they cannot show and never pass a learner."""
     result = request.getfixturevalue(fixture)
