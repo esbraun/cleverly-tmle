@@ -1588,6 +1588,9 @@ T3_MODEL_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "representer": "note",
         "representer_flag": "warning",
         "representer_only": "note",
+        "inverse_weight_finding": "warning",
+        "inverse_weight": "note",
+        "inverse_weight_cannot_show": "note",
     }
 )
 NOTE_CODES = MappingProxyType({**NOTE_CODES, **T3_MODEL_NOTE_CODES})
@@ -1651,9 +1654,73 @@ T3_MODEL_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "A direct Riesz representer is learned without a treatment, censoring or "
             "missingness model, so none is listed; representer_frame() describes the weights."
         ),
+        "inverse_weight_finding": "{sentences}",
+        "inverse_weight": "{sentences}",
+        "inverse_weight_cannot_show": "{sentences}",
     }
 )
 NOTE_TEXTS = MappingProxyType({**NOTE_TEXTS, **T3_MODEL_NOTE_TEXTS})
+
+#: Sentences of the ``inverse_weight_finding`` warning, one per member that is a finding.
+WEIGHT_FINDING: Final = (
+    "The {model}'s inverse weights are not calibrated within groups of its score (chi-square "
+    "{statistic} on {df} df, p-value {p}, below the family level {level}){where}. Review the "
+    "learner before you change the model."
+)
+WEIGHT_FINDING_WHERE: Final = "; the largest departure, z {z}, is at scores {lower} to {upper}"
+WEIGHT_CONTRADICTION: Final = (
+    "The {model}'s score is 0 or 1 at {count} rows whose observed level it rules out, so it "
+    "cannot be the probability of that level. Review the learner before you change the model."
+)
+
+#: Sentences of the ``inverse_weight`` note.
+WEIGHT_METHOD: Final = (
+    "The inverse-weight rows test whether one over each score is calibrated within groups of "
+    "that score: in each group the weighted mean of the level's indicator over the score, "
+    "minus {one}, is {zero} when it is. The error column is the binned chi-square calibration "
+    "error and null is its expected value when the score is calibrated; neither is tested."
+)
+WEIGHT_FAMILY: Final = (
+    "A finding needs a p-value below {level}, a Bonferroni level over {family} tested "
+    "{models}, the calibration slopes and the inverse-weight rows together."
+)
+WEIGHT_UNTESTED: Final = "The {model}'s inverse weights are not in the family: {reason}."
+WEIGHT_NOT_PSD: Final = (
+    "The {model}'s inverse weights stay in the family with no finding: {reason}."
+)
+WEIGHT_DECLARED: Final = (
+    "The declared treatment probabilities are tested against the treatment each row received, "
+    "on every fit, because nothing was fitted."
+)
+WEIGHT_CLIPPED: Final = (
+    "The bound [{low}, {high}] moved {share} of the {model}'s rows; the clipped column gives "
+    "the share."
+)
+WEIGHT_ABSENT: Final = "The {model} has no inverse-weight row: {reason}."
+
+#: Table title and columns of the inverse-weight rows.
+WEIGHT_TABLE: Final = "Inverse-weight calibration"
+WEIGHT_COLUMNS: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "statistic": "chi-square",
+        "df": "df",
+        "p_value": "p-value",
+        "largest_z": "largest z",
+        "chi_square_error": "error",
+        "chi_square_error_null": "null",
+        "clipped_share": "clipped",
+    }
+)
+
+#: The standalone reading's title, header labels and group lines.
+WEIGHT_TITLE: Final = "Inverse-weight calibration"
+FAMILY_LEVEL: Final = "Family level"
+HEADER_LABELS = HEADER_LABELS | {FAMILY_LEVEL}
+WEIGHT_GROUPS: Final = "Groups of the score"
+WEIGHT_GROUP_LINE: Final = (
+    "{model}: scores {lower} to {upper}, {n} rows, expected {expected}, observed {observed}, z {z}"
+)
+WEIGHT_NO_GROUPS: Final = "No member formed a group."
 
 #: Sentences of the ``calibration`` note.
 CALIBRATION_IN_SAMPLE: Final = (
@@ -1768,6 +1835,7 @@ MODEL_OMISSIONS: Final[Mapping[str, str]] = MappingProxyType(
             "those predictions clipped at 1e-12, so each held-out row of the other class "
             "adds log(1e12), about 27.6, to the row's sum."
         ),
+        "weights": "The inverse weights are not tested: {reason}",
     }
 )
 MODEL_NOTHING_OMITTED: Final = "The fit reported every model this check reads."

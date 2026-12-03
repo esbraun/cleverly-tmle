@@ -675,16 +675,19 @@ def _calibration_check(result: Any) -> LearnerCheck:
 
     report = nuisance_diagnostics(result)
     tested = report._calibration_tested
+    family = report._family_size
+    reading_ = report.weight_calibration
+    members = () if reading_ is None else reading_.tests
     values: dict[str, float] = {}
     lines: list[str] = []
     found = False
     for model in tested:
         slope = float(model.metrics["calibration_slope"])
         se = float(model.metrics["calibration_slope_se"])
-        half = _critical_value(len(tested)) * se
+        half = _critical_value(family) * se
         values[f"{model.name}_slope"] = slope
         values[f"{model.name}_slope_se"] = se
-        parts = _calibration_parts(model, len(tested))
+        parts = _calibration_parts(model, family)
         # The shared rule gates at 0 for the propensity's low-AUC note; here an interval
         # wholly below 0, predictions that move against what they predict, is a finding too.
         reversed_ = slope + half < 0.0
@@ -699,34 +702,55 @@ def _calibration_check(result: Any) -> LearnerCheck:
                 else ""
             )
         )
-    if not tested:
+    for member in members:
+        if not member.tested:
+            continue
+        values[f"{member.name}_iw_chi2"] = member.statistic
+        values[f"{member.name}_iw_df"] = float(member.df)
+        values[f"{member.name}_iw_p"] = member.p_value
+        found = found or member.finding
+        lines.append(
+            f"{member.name} inverse weights: "
+            + (
+                f"chi-square {member.statistic:.1f} on {member.df} df, p {member.p_value:.2g}"
+                if member.omission is None
+                else f"no statistic ({member.omission})"
+            )
+            + (" - a finding" if member.finding else "")
+        )
+    if not family:
         reading = (
             "No model was tested: the predictions are in sample, or no model carries a slope."
             if report.evaluation == "in_sample"
             else "No model carries a tested slope."
         )
     else:
-        reading = f"{len(tested)} tested model(s), Bonferroni family: " + "; ".join(lines) + "."
+        reading = f"{family} tested model(s), Bonferroni family: " + "; ".join(lines) + "."
     return LearnerCheck(
         name="calibration",
         status="ran",
         measured=(
-            "The calibration slope of each out-of-fold model: a recalibration of the "
-            "label or outcome on the prediction with one intercept per fold."
+            "The calibration slope of each out-of-fold model, a recalibration of the label or "
+            "outcome on the prediction with one intercept per fold, and the inverse-weight "
+            "calibration of each score the estimator divides by, a chi-square test of the "
+            "binned moments of the level's indicator over the score, all in one Bonferroni "
+            "family."
         ),
         reading=reading,
         would_show=(
             "A slope whose interval excludes 1 and lies above 0 says the predictions are more "
             "extreme or more moderate than the outcomes they predict; one wholly below 0 says "
             "they move against them. An interval that reaches 0 shows no detectable signal and "
-            "is no finding."
+            "is no finding. An inverse-weight finding says one over the score is not "
+            "calibrated within groups of the score, weighted where the weights are largest."
         ),
         cannot_show=(
-            "A slope of 1 is necessary, not sufficient: a learner can be calibrated and still "
-            "be the wrong function of the covariates, or too slow for the estimator's rate."
+            "A slope of 1 and calibrated inverse weights are necessary, not sufficient: a "
+            "learner can be calibrated and still be the wrong function of the covariates, or "
+            "too slow for the estimator's rate."
         ),
         values=values,
-        flagged=found if tested else None,
+        flagged=found if family else None,
     )
 
 

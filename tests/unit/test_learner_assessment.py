@@ -507,13 +507,23 @@ def test_calibration_sums_over_clusters_and_widens_with_the_family() -> None:
     # The clustered fit folds by cluster, so the slopes differ a little; ten rows sharing
     # their score make the cluster sandwich well over the row one.
     assert clusters["outcome_slope_se"] > 1.5 * rows["outcome_slope_se"]
-    # The interval is the slope plus or minus the Bonferroni value for the tested family.
+    # The interval is the slope plus or minus the Bonferroni value for the tested family,
+    # which counts the two slopes and the two arms' inverse-weight members (X132): 120
+    # clusters clear the 40-cluster floor, so both members are in the family.
     tested = [key[: -len("_slope")] for key in clusters if key.endswith("_slope")]
-    assert len(tested) == 2
+    members = [key[: -len("_iw_chi2")] for key in clusters if key.endswith("_iw_chi2")]
+    assert len(tested) == 2 and members == ["propensity[0]", "propensity[1]"]
+    family = len(tested) + len(members)
+    assert checks["clusters"].reading.startswith(f"{family} tested model(s)")
     for name in tested:
         slope, se = clusters[f"{name}_slope"], clusters[f"{name}_slope_se"]
-        half = stats.norm.ppf(1.0 - 0.05 / (2 * len(tested))) * se
+        half = stats.norm.ppf(1.0 - 0.05 / (2 * family)) * se
         assert f"interval {slope - half:.3f} to {slope + half:.3f}" in checks["clusters"].reading
+        # Mutation control: the slopes' count alone gives a narrower interval, not printed.
+        narrow = stats.norm.ppf(1.0 - 0.05 / (2 * len(tested))) * se
+        assert f"interval {slope - narrow:.3f} " not in checks["clusters"].reading
+    for name in members:
+        assert f"{name} inverse weights: chi-square" in checks["clusters"].reading
     assert _critical_value(2) > _critical_value(1) == pytest.approx(stats.norm.ppf(0.975))
 
 

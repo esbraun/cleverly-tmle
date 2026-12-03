@@ -26,6 +26,7 @@ __all__ = [
     "read_models",
     "read_overlap",
     "read_refutation",
+    "read_weight_calibration",
     "read_weights",
     "sci_close",
     "text_tables",
@@ -639,6 +640,9 @@ def read_models(check: Any, text: str) -> None:
             assert row[0] == _model_words(str(record["model"])), (row, record)
             for shown, key in zip(row[1:], keys.values(), strict=True):
                 assert close(shown, float(record.get(key, math.nan))), (key, shown, record)
+    if check.weight_calibration is not None and check.weight_calibration.tests:
+        expected_titles.append(vocabulary.WEIGHT_TABLE)
+        _read_weight_table(check.weight_calibration, tables[vocabulary.WEIGHT_TABLE])
     weights = [
         (model.name, learner, weight)
         for model in check.models
@@ -670,6 +674,50 @@ def read_models(check: Any, text: str) -> None:
             for shown, value in zip(row[2:], values[2:], strict=True):
                 assert close(shown, float(value)), (shown, record)
     assert list(tables) == expected_titles, (list(tables), expected_titles)
+
+
+def _read_weight_table(reading: Any, table: tuple[list[str], list[list[str]]]) -> None:
+    """Assert that the inverse-weight table prints each member's ``to_frame()`` values."""
+    frame = reading.to_frame()
+    records = [
+        dict(zip(frame.columns, values, strict=True)) for values in frame.itertuples(index=False)
+    ]
+    labels, rows = table
+    keys = vocabulary.WEIGHT_COLUMNS
+    assert labels == ["model", *keys.values()], labels
+    assert len(rows) == len(records), rows
+    for row, record in zip(rows, records, strict=True):
+        assert row[0] == _model_words(str(record["name"])), (row, record)
+        for shown, key in zip(row[1:], keys, strict=True):
+            if key == "df":
+                assert (shown == vocabulary.MISSING) == (record["df"] == 0), (row, record)
+                assert shown == vocabulary.MISSING or int(shown) == record["df"], (row, record)
+                continue
+            assert close(shown, float(record[key])), (key, shown, record)
+
+
+def read_weight_calibration(reading: Any, text: str) -> None:
+    """Assert that every number an inverse-weight summary prints equals the reading's.
+
+    Parameters
+    ----------
+    reading : InverseWeightCalibration
+        The reading.
+    text : str
+        Its short summary.
+    """
+    facts = header_values(text)
+    assert int(facts[vocabulary.MODELS]) == len(reading.tests)
+    assert facts[vocabulary.PREDICTIONS] == reading.evaluation.replace("_", " ")
+    assert close(facts[vocabulary.FAMILY_LEVEL], reading.level), facts
+    result = "warning" if reading.passed is False else "descriptive"
+    assert facts[vocabulary.RESULT] == vocabulary.CHECK_RESULTS[result]
+    tables = {title: (labels, rows) for title, labels, rows in text_tables(text)}
+    if not reading.tests:
+        assert list(tables.values()) == [(["models"], [["none reported"]])], tables
+        return
+    assert list(tables) == [vocabulary.WEIGHT_TABLE], list(tables)
+    _read_weight_table(reading, tables[vocabulary.WEIGHT_TABLE])
 
 
 #: The ``Result`` of the overlap check on the treatment branch, written out here so a tier

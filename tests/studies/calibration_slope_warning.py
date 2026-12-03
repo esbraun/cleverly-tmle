@@ -359,9 +359,10 @@ def read(result: Any) -> Reading:
     """The propensity slope, its rule, and the fixed band, from one fit."""
     report = nuisance_diagnostics(result)
     propensity = report["propensity"].metrics
-    # The package's own count of tested models, so the coverage below reads the level the
-    # rule used rather than a second statement of it.
-    tested = len(report._calibration_tested)
+    # The package's own family size, the tested slopes and the tested inverse-weight members
+    # (X132), so the coverage below reads the level the rule used rather than a second
+    # statement of it.
+    tested = report._family_size
     finding = any("calibration slope" in note for note in report.findings)
     data = result.data
     slopes = (
