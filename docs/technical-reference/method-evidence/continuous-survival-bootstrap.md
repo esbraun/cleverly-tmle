@@ -121,10 +121,14 @@ committed failure counts. The engine has since narrowed that refusal to a unit w
 the arm it received underflows by its own observed time ([Survivals that
 underflow](../continuous-time-survival.md#survivals-that-underflow)).
 
-Refitted under the narrowed refusal, replicate 2,894 loses no refit of 500, and a targeted rerun put its rows in the record; no verdict moved
-(`tests/studies/continuous_survival_underflow_rerun.py`, `manifest.json`). The calibration,
-early-time and paired tables read per-fit intervals that the committed rows do not hold, so they
-keep the declared run's 3,198 fits.
+Refitted under the narrowed refusal, replicate 2,894 loses no refit of 500, and a targeted rerun put
+its rows in the record; no verdict moved (`tests/studies/continuous_survival_underflow_rerun.py`,
+`manifest.json`). The calibration, early-time and paired tables read per-fit intervals that the
+committed rows do not hold, so they keep the declared run's 3,198 fits. The rerun replaced only the
+withheld fit. A fit the record kept may have lost up to 5 of its 500 refits to the same refusal, and
+its committed rows do not say which. Those refits stay unidentified until the screen of every
+bootstrap fit (`tests/studies/continuous_survival_bootstrap_screen.py`) runs, so the record's
+accounting of the narrowed refusal is complete for withheld fits only.
 
 The run's driver exited on a red accounting row, which named no reading. Its gate on the
 calibration rule was removed before the run (#744), and the study's failure-accounting hook went

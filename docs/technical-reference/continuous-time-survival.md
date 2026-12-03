@@ -169,19 +169,23 @@ A deep pair takes its own walk floor on the log scale, $\sum_m \log\{1 - d\Lambd
 grid's end, so it lowers no other pair's floor. `result.record.survival_underflow_share` is the
 share of (unit, arm) pairs that are deep; it is a reading, and no label depends on it.
 
-The score still divides a nonzero residual by the survival at the arm a unit received while the
-unit is followed, up to its own observed time. When that survival is below $10^{-250}$ the
-quotient cannot be held, and the fit raises a `DataError` that names the units. A step that
-would take such a survival, on a pair deep at its received arm, below the lower of $10^{-8}$ and
-its initial value holds the pair for that step. A fit that returns a non-finite initial
-influence curve with no NaN jump raises a `DataError` too, rather than walking NaN.
+The score still divides a nonzero residual by the survival at the arm a unit received while the unit
+is followed, up to its own observed time. When that survival is below $10^{-250}$ the quotient
+cannot be held, and the fit raises a `DataError` that gives the number of such units. A step that
+would take such a survival, on a pair deep at its received arm, below the lower of $10^{-8}$ and its
+initial value holds the pair for that step. A fit that returns a non-finite initial influence curve
+with no NaN jump raises a `DataError` too, rather than walking NaN.
 
 Before this, the engine refused any fit with a deep pair, at either arm, though a counterfactual
 deep pair divides no nonzero residual. The witnesses, which compare each quotient with arithmetic
 in an unbounded exponent range, are in `tests/unit/test_continuous_survival_underflow.py`. Under
-the narrowed refusal every fit and refit the registered studies had lost to it fits; a targeted
-rerun (`tests/studies/continuous_survival_underflow_rerun.py`) put their rows in the six records,
-and no verdict moved.
+the narrowed refusal every fit the registered studies had recorded as lost to it fits, the two
+withheld bootstrap fits included; a targeted rerun
+(`tests/studies/continuous_survival_underflow_rerun.py`) put their rows in the six records, and no
+verdict moved. A bootstrap fit the records kept may still have lost up to 1% of its refits to the
+old refusal. Its committed rows do not show which, so those refits stay unidentified until the
+screen of every bootstrap fit (`tests/studies/continuous_survival_bootstrap_screen.py`) runs, and
+the bootstrap records' accounting is complete for withheld fits only.
 
 ## The one-step walk
 

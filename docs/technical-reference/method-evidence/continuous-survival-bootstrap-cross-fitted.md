@@ -108,6 +108,12 @@ a targeted rerun put its rows in the record (`tests/studies/continuous_survival_
 `manifest.json`). One fit is lost now, inside the declared bound of 1%, 10 fits
 (`failure-accounting.csv`). The bound is published and gates nothing.
 
+The rerun replaced only the withheld fit. A fit the record kept may have lost up to 5 of its
+500 refits to the same refusal, and its committed rows do not say which. Those refits stay
+unidentified until the screen of every bootstrap fit
+(`tests/studies/continuous_survival_bootstrap_screen.py`) runs, so the record's accounting of the
+narrowed refusal is complete for withheld fits only.
+
 ## What the result does not set
 
 No bootstrap interval of `ContinuousSurvivalTMLE` reads `supported`

@@ -1,7 +1,7 @@
 {
   "composite": {
     "analysis": {
-      "cleverly_commit": "19541d2cd6cfef7f8a79a2686841e8b21bd9b640",
+      "cleverly_commit": "be3c409510297d8b2de161de92329284e7041251",
       "cleverly_worktree_clean": true
     },
     "artifact_attribution": {
@@ -26,7 +26,7 @@
     "carried_rows_sha256": "f4b2db45d6fe211f54281da0a16d85788ed06f393e0eab6c7eb92f3215b05949",
     "operation_plan": {
       "path": "tests/canonical/underflow-rerun-plan.json",
-      "sha256": "de97a803330cfcc409db397c2037b87ef64ce8cc55c46981c90e4cf8d8c60d5c"
+      "sha256": "f10f168f7bdb7b01885b7c98428ab93bdf773f53f6eef8c8599ffaed80c1b64c"
     },
     "replacement": {
       "keys": [
@@ -36,17 +36,19 @@
         ]
       ],
       "producer": {
+        "cleverly_worktree_clean": false,
         "commit": "04f068f2eba4a8195ee28eb7c59569c59240f4ae",
         "numpy": "2.5.5",
         "pandas": "3.1.2",
         "python": "3.13.14",
         "scikit-learn": "1.9.1",
-        "scipy": "1.18.1"
+        "scipy": "1.18.1",
+        "worktree_note": "the fits ran at 04f068f2e with this rerun module uncommitted: tests/studies/continuous_survival_underflow_rerun.py did not exist at that commit; its fit path calls each study's own draw and fit, and the library source at 04f068f2e equals the head's"
       },
-      "reason": "the underflow refusal narrowed to the received arm by the unit's own time (X131); the replaced keys were recorded failures of that refusal",
+      "reason": "the underflow refusal narrowed to the received arm by the unit's own time (X131); the replaced keys were recorded failures of that refusal. The selection is the fit the record withheld; a kept fit may have lost up to 1% of its refits to the same refusal, which its committed rows do not show and the bootstrap screen (tests/studies/continuous_survival_bootstrap_screen.py) has not yet identified, so this record's accounting is complete for withheld fits only",
       "record": {
         "path": "tests/studies/continuous_survival_underflow_rerun.json",
-        "sha256": "4f750723f43a274c1e427fe9cd83aeb155ae66522f97d727d8c92a9bb4e6f695"
+        "sha256": "0db9efc534c516b3511a76d1fc3cf8708bb2047e0b45421c925e27bc2e106103"
       },
       "replay_tolerance": 1e-09,
       "witness_misses": []
