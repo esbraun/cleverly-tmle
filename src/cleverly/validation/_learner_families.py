@@ -549,6 +549,11 @@ FAMILY_REMAINDERS: Final = {
 }
 
 
+def check_remainders() -> tuple[str, ...]:
+    """The check-specific remainder sentences that stand in for the family's on that check."""
+    return (MEDIATION_HISTORY_REMAINDER, CS_REMAINDER)
+
+
 def family_remainder(result: Any) -> str | None:
     """The remainder sentence of ``result``'s family, or ``None`` for a point or panel fit."""
     if is_mediation(result):

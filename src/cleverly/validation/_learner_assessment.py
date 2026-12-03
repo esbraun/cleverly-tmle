@@ -2942,11 +2942,12 @@ def learner_assessment(
         ]
     remainder = families.family_remainder(result)
     if remainder is not None:
-        # Every reading of a family names its remainder (plan sec. 2.1); a refused check
-        # read nothing, so it carries none.
+        # Every reading of a family names its remainder (plan sec. 2.1), unless the check
+        # states its own; a refused check read nothing, so it carries none.
+        stated = families.check_remainders()
         found = [
             replace(check, reading=f"{check.reading} {remainder}")
-            if check.status != "refused"
+            if check.status != "refused" and not any(text in check.reading for text in stated)
             else check
             for check in found
         ]

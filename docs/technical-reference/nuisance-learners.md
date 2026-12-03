@@ -346,14 +346,16 @@ The user brings the nuisance learners and owns their validation. The package kee
 certified or failed learners, and a support label never reads the learner beyond the family rules
 below. `result.diagnostics.learners()` (`src/cleverly/validation/_learner_assessment.py`) is the
 tool for that validation on a point-treatment `TMLE`, `CTMLE` or `DRTMLE` fit of an arm-coded treatment, on a point `TMLE` fit of a continuous dose, alone or as a component of a vector treatment, and on a longitudinal `LTMLE`, `SDR` or `IPSI` fit ([refutation operations](validation-methods.md#refutation-operations), "Longitudinal learner checks"). A fit of another method is refused with its TMLE
-counterpart named, and the sampling designs (two-phase, case-control and a panel with replicate
-weights) and the families that X130's later parts cover (augmented trials and dose response) are
-refused as an implementation gap. X130 Part D reaches a mediation fit (static or incremental), a continuous-time
+counterpart named, and dose response, which a later part of X130 covers, is refused as an
+implementation gap. X130 Part D reaches a mediation fit (static or incremental), a continuous-time
 survival fit, a continuous-time longitudinal fit (calibration and a per-visit history test of the
 treatment mechanism only; its refit checks wait for roadmap X105 (d)), a blip projection, and a
 projection effect curve, whose checks read `curve.fit` (a controlled direct effect curve too,
 whose other diagnostics refuse); an EP curve's checks read its
-`nuisance_fit`. On a point fit, `checks=None` adds the history test of each estimated binary
+`nuisance_fit`. It also reaches an augmented trial, whose refits hold the fit's working models, and
+two-phase, case-control and replicate-weight samples, whose shares are drawn within the design's
+strata (whole PSUs or matched sets where the design samples them); the replicate-weight ladder
+refuses (R-D9). On a point fit, `checks=None` adds the history test of each estimated binary
 mechanism (`src/cleverly/validation/_learner_families.py`, pinned by
 `tests/unit/test_learner_assessment_families.py`). Each check reads the learners through
 their effect on the estimate, in units of the fit's standard error, and states what it cannot

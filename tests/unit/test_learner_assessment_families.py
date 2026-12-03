@@ -620,7 +620,8 @@ def test_t1_incremental_mediation_reads_de_ipsi_and_refits_its_pseudo_regression
     assert families.INCREMENTAL_PSEUDO_OMISSION in by["calibration"].reading
     for check in by.values():
         assert check.status == "ran", (check.name, check.reading)
-        assert check.reading.endswith(families.FAMILY_REMAINDERS["incremental mediation"])
+        if check.name != "history":  # the history test states its own remainder
+            assert check.reading.endswith(families.FAMILY_REMAINDERS["incremental mediation"])
     shared = assessment._refit(
         fit,
         assessment._shared_estimator(fit, 1.0, 5),
@@ -1215,7 +1216,9 @@ def test_t8_every_reading_names_its_limits_and_its_remainder(
             assert bool(check.cannot_show) == single_fit, (check.name, check.reading)
         else:
             assert check.cannot_show, check.name
-            assert check.reading.endswith(remainder), (check.name, check.reading)
+            own = [text for text in families.check_remainders() if text in check.reading]
+            assert check.reading.endswith(remainder) or own, (check.name, check.reading)
+            assert not (own and remainder in check.reading), check.name
     if fixture == "cs_fit":
         assert families.CS_LADDER_LINE in {c.name: c for c in report.checks}["subsample"].reading
 
