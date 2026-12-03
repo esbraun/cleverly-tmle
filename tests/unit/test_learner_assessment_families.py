@@ -571,6 +571,77 @@ def test_t4c_mediation_witness_h_without_m1_is_flagged() -> None:
     assert own <= 7
 
 
+def _incremental_mediation(n: int = 2000) -> Any:
+    from cleverly.data.mediation_data import MediationData
+    from cleverly.estimators.mediation import MediationTMLE
+    from cleverly.interventions import Incremental
+    from cleverly.learners import GLM
+    from tests import discrete_law_mediation as law_module
+
+    frame = law_module.draw().frame().sample(n, random_state=0).reset_index(drop=True)
+    data = MediationData.from_design(
+        frame,
+        outcome="Y",
+        treatment="A",
+        covariates=["W"],
+        mediators=["M1", "M2"],
+        confounder="Z",
+    )
+    roles = {attr: GLM() for attr, _ in families.MEDIATION_ROLES}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return MediationTMLE(
+            functional="incremental",
+            interventions=(Incremental(2.0),),
+            cross_fit=True,
+            n_folds=3,
+            random_state=0,
+            **roles,
+        ).fit(data)
+
+
+@pytest.mark.filterwarnings("ignore::RuntimeWarning")
+def test_t1_incremental_mediation_reads_de_ipsi_and_refits_its_pseudo_regressions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An incremental fit: the default ``de_ipsi``, the pseudo omission, its own remainder,
+    and a share-1 refit through the incremental pseudo-regressions that repeats the fit."""
+    from cleverly.validation import _learner_assessment as assessment
+    from cleverly.validation import _subsample_ladder
+
+    monkeypatch.setattr(_subsample_ladder, "LADDER_DRAWS", 2)
+    monkeypatch.setattr(assessment, "DRIFT_MAX_DRAWS", assessment.DRIFT_START_DRAWS)
+    fit = _incremental_mediation()
+    report = learner_assessment(
+        fit, checks=("calibration", "history", "overfit_gap", "drift"), random_state=0
+    )
+    assert report.estimand.startswith("de_ipsi[")
+    by = {check.name: check for check in report.checks}
+    assert families.INCREMENTAL_PSEUDO_OMISSION in by["calibration"].reading
+    for check in by.values():
+        assert check.status == "ran", (check.name, check.reading)
+        assert check.reading.endswith(families.FAMILY_REMAINDERS["incremental mediation"])
+    shared = assessment._refit(
+        fit,
+        assessment._shared_estimator(fit, 1.0, 5),
+        seed=0,
+        options=assessment._frozen_options(fit),
+        replicate=0,
+    )
+    for name in fit.estimates:
+        assert abs(shared[name].psi - fit[name].psi) <= 1e-12, name
+        assert abs(shared[name].plugin_std_error - fit[name].plugin_std_error) <= 1e-12, name
+    # Mutation control: half the units moves the estimate.
+    half = assessment._refit(
+        fit,
+        assessment._shared_estimator(fit, 0.5, 5),
+        seed=0,
+        options=assessment._frozen_options(fit),
+        replicate=0,
+    )
+    assert abs(half[report.estimand].psi - fit[report.estimand].psi) > 1e-6
+
+
 def test_t5_pseudo_slopes_read_the_stored_target_and_join_the_family(mediation_fit: Any) -> None:
     fit = mediation_fit
     reports, lines = families.mediation_pseudo_reports(fit)
@@ -962,7 +1033,14 @@ def test_t10_cl_rows_survive_save_and_load(cl_fit: Any, tmp_path: Any) -> None:
 # ------------------------------------------------------------------------- blip (1.2.3)
 
 
-def _blip(n: int = 300, n_folds: int = 2, *, clusters: int = 0, censored: bool = False) -> Any:
+def _blip(
+    n: int = 300,
+    n_folds: int = 2,
+    *,
+    clusters: int = 0,
+    censored: bool = False,
+    treatment_learner: Any = None,
+) -> Any:
     from cleverly.datasets import make_longitudinal
     from cleverly.learners import GLM
     from cleverly.longitudinal import BlipProjection
@@ -979,7 +1057,9 @@ def _blip(n: int = 300, n_folds: int = 2, *, clusters: int = 0, censored: bool =
         return BlipProjection(
             features={2: ["L2"]},
             outcome_learner=GLM(family="binomial"),
-            treatment_learner=GLM(family="binomial"),
+            treatment_learner=(
+                GLM(family="binomial") if treatment_learner is None else treatment_learner
+            ),
             censoring_learner=GLM(family="binomial"),
             n_folds=n_folds,
             random_state=0,
@@ -1047,6 +1127,20 @@ def test_t2_blip_share_one_refit_reproduces_the_fit(blip_fit: Any) -> None:
         blip_fit.data, **families.blip_frozen_options(blip_fit)
     )
     assert any(half[name].psi != pytest.approx(blip_fit[name].psi) for name in blip_fit)
+
+
+@pytest.mark.filterwarnings("ignore::RuntimeWarning")
+def test_t2_blip_share_one_with_a_task_free_super_learner_repeats_the_fit() -> None:
+    """A ``SuperLearner(task=None)`` treatment learner, wrapped unresolved, still repeats the
+    fit at share 1: the binary treatment resolves the same task inside the wrapper."""
+    from cleverly.learners import GLM, SuperLearner
+
+    learner = SuperLearner([GLM(family="binomial"), GLM(family="binomial", interactions=2)])
+    result = _blip(1000, treatment_learner=learner)
+    estimator = families.blip_shared_estimator(result, 1.0, 11)
+    refit = estimator.refit(result.data, **families.blip_frozen_options(result))
+    for name in result:
+        assert refit[name].psi == pytest.approx(result[name].psi, rel=0, abs=1e-12)
 
 
 @pytest.mark.filterwarnings("ignore::RuntimeWarning")

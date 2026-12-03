@@ -1548,7 +1548,9 @@ class ContinuousSurvivalTMLE:
                     )
                 if kept_units is not None:
                     # The plan's inner labels restricted to the kept units: the selections'
-                    # inner folds on the kept units, and the plan itself at share 1.
+                    # inner folds on the kept units, and the plan itself at share 1. The
+                    # restriction is nested across shares; at a small share an inner fold can
+                    # lose every event, and that refit fails and is counted as failed.
                     inner = inner[kept_units[train]]
                     train = train & kept_units
             inner_labels.append(inner.copy())
