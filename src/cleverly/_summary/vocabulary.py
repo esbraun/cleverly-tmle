@@ -409,6 +409,7 @@ NOTE_CODES: Mapping[str, NoteKind] = MappingProxyType(
         "spread_scale": "note",
         "interval_scale": "note",
         "skew_widened": "note",
+        "curve_t": "note",
         "mover": "note",
         "repeated_splits": "note",
         "simultaneous_bands": "note",
@@ -668,6 +669,11 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
             "more likely, so it need not be centred on the estimate. Its t distribution has "
             "{df_floor} or more degrees of freedom, so it is close to the normal one. The "
             "p-value is the level at which the interval would just reach the null value."
+        ),
+        "curve_t": (
+            "The interval of {names} is built from a t distribution whose degrees of freedom "
+            "fall as fewer rows carry the estimate's uncertainty (the df column shows them below "
+            "{df_floor}), so it is wider than a normal interval where events are few."
         ),
         "mover": (
             "The interval of {names}, a difference of two proportions, is built from the two "

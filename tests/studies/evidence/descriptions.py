@@ -12031,6 +12031,57 @@ for _time in ("1.12", "2.32", "1.29", "2.69"):
             "treatment"
         )
 
+#: ``continuous-survival-early-interval`` (X6 part (a2)): the continuous-time TMLE whose risks
+#: and differences read a t at the curve's df, on four fresh laws and a held-out heavy-weight one.
+#: The names are those of ``tests/studies/continuous_survival_early_interval.py`` and its law
+#: module.
+_EARLY_SLUG = "continuous-survival-early-interval"
+IMPLEMENTATIONS["cleverly-continuous-survival-curve-t"] = (
+    "`cleverly` ContinuousSurvivalTMLE with the default switched standard error and the "
+    "candidate Student t reference (CURVE_T_RISKS on; measured and not shipped): each risk and "
+    "risk difference read from a t at max(small_sample_df, 5) of its own influence curve, on the "
+    "logit scale for a risk and the identity for a difference"
+)
+_EARLY_FIT = "the default Cox libraries and treatment learner, ten outer folds"
+STUDY_SCENARIOS.update(
+    {
+        (_EARLY_SLUG, "w1_rare_cause1"): (
+            "the base continuous-time competing-risks law with a rarer first cause (cause-1 "
+            f"log-hazard intercept 1.8 lower); {_EARLY_FIT}, n = 1,000"
+        ),
+        (_EARLY_SLUG, "w2_weibull_admin"): (
+            "the base continuous-time competing-risks law with Weibull cause hazards of shape "
+            "0.7 and uniform administrative censoring on (0.4, 2.5); "
+            f"{_EARLY_FIT}, n = 1,000"
+        ),
+        (_EARLY_SLUG, "w3_base_4k"): (
+            f"the base continuous-time competing-risks law; {_EARLY_FIT}, n = 4,000"
+        ),
+        (_EARLY_SLUG, "w4_rare_half_n"): (
+            "the base continuous-time competing-risks law with a rarer first cause (cause-1 "
+            f"log-hazard intercept 1.0 lower); {_EARLY_FIT}, n = 500"
+        ),
+        (_EARLY_SLUG, "w5_heavier_weights"): (
+            "reported cell, passing by declaration: the base continuous-time competing-risks "
+            "law with heavier weights (treatment model coefficients 2.2, -1.2, 1.75); "
+            f"{_EARLY_FIT}, n = 1,000"
+        ),
+    }
+)
+for _time in ("1.77", "3.75", "0.36", "0.77", "1.57", "3.25", "1.12", "2.32"):
+    for _arm, _words in _CONTINUOUS_ARMS.items():
+        for _cause in (1, 2):
+            STUDY_ESTIMANDS[(_EARLY_SLUG, f"cif_regimen[{_arm}, cause{_cause} @ t={_time}]")] = (
+                f"risk of cause {_cause} by t = {_time} under {_words}"
+            )
+    for _cause in (1, 2):
+        STUDY_ESTIMANDS[
+            (_EARLY_SLUG, f"ate_regimen[treated vs control, cause{_cause} @ t={_time}]")
+        ] = (
+            f"difference in the risk of cause {_cause} by t = {_time} between treatment and no "
+            "treatment"
+        )
+
 #: ``continuous-survival-bootstrap`` (X6 part (d)): the full-refit bootstrap of the in-sample
 #: continuous-time TMLE, its percentile interval gated on the base law.  The names are those of
 #: ``tests/studies/continuous_survival_bootstrap.py``.
