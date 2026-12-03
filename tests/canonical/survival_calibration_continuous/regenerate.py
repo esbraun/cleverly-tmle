@@ -48,11 +48,12 @@ Red-cell readings (declared before any run, plan rev 7, section 5).
 
 Rerun (declared 2026-12-03). The first declared run, at ``703e410d``, lost 36 of D4's fits to the
 engine's survival-underflow refusal, a library defect fixed in esbraun/cleverly-tmle#986. The run
-reruns in full at the fixed commit with the design unchanged. Every key but D4's 36 lost fits
-must reproduce the void run's per-fit record (recorded at ``412be1d2d``) in every column but
-``seconds``, and every gate row but D4's must equal the void run's; a difference is a defect
-suspect in the fix and blocks registration until diagnosed. Every shard runs under the same
-library versions, which the merge checks.
+reruns in full at the fixed commit with the design unchanged; it refits the same draws, and it
+is the only rerun, so what D4 reads here stands. Every key but D4's 36 lost fits must reproduce
+the void run's per-fit record (recorded at ``412be1d2d``; the comparison the driver's docstring
+names), and every gate row but D4's must equal the void run's; a difference is a defect suspect
+in the fix and blocks registration until diagnosed. Every shard runs under the same library
+versions, which the merge checks.
 """
 
 import sys

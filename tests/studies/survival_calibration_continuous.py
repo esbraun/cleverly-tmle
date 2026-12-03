@@ -93,10 +93,16 @@ count, law, switch size or seed moves after a verdict is seen.
 fits to the engine's survival-underflow refusal, over the failure bound of 0.01. That refusal
 was a library defect, fixed in esbraun/cleverly-tmle#986, so the run is void and reruns in full
 at the fixed commit. Nothing in the design moves: cells, laws, switch sizes, seeds, streams,
-counts and gates are those above. The fix changes no fit that the old engine completed, so every
-key other than D4's 36 lost fits must reproduce the void run's per-fit record exactly (every
-column but ``seconds``), and every gate row other than D4's must equal the void run's. A
-difference is a defect suspect in the fix, diagnosed before anything registers.
+counts and gates are those above; the property module's ``PROPERTY_RULES``, added after the
+void run (``412be1d2d``), restate these Wilson gates and read nothing else. The fix changes no fit
+that the old engine completed, so every key other than D4's 36 lost fits must reproduce the void
+run's per-fit record exactly: the ``record_*`` columns of ``property-replicates.parquet`` but
+``record_seconds``, joined on cell and ``record_replicate``, and the primary's
+``replicates.parquet``, a NaN equal to a NaN. Every gate row other than D4's must equal the void
+run's. D4's ``failed_replicates``, ``properties.csv``, the failure files and the manifest are
+expected to move. A difference elsewhere is a defect suspect in the fix, diagnosed before
+anything registers. This is the only rerun: what D4 reads at this commit stands, even if it
+exceeds the failure bound again.
 """
 
 from __future__ import annotations
