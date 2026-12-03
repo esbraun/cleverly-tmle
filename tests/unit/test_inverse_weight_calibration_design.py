@@ -610,3 +610,16 @@ def test_only_m1s_group_runs_the_mutated_reading(monkeypatch: pytest.MonkeyPatch
     for name in ("L0_logit", "L0_oracle"):
         study.key_record(study.GROUPS[name], 0, study.STREAMS[name])
     assert seen == [True, False]
+
+
+@pytest.mark.parametrize("group", ["bal-L0", "bal-LC-2"])
+def test_the_pilot_balance_key_reads_findings_from_the_bands(group: str) -> None:
+    """One pilot balance key runs end to end and records a finding flag for each family size.
+
+    The key reads a row as a finding when its SMD lies strictly outside its band, the rule
+    ``covariate_balance`` applies; a stale field name on the bands stops the pilot, so one key
+    of each reference runs here.
+    """
+    record = pilot.balance_alone(pilot._groups()[group], 0, study.SMOKE_STREAM)
+    for m in (2, 4):
+        assert record[f"bal{m}_any"] in (0.0, 1.0)

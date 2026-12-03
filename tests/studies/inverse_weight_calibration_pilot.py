@@ -351,7 +351,11 @@ def balance_alone(spec: PilotGroup, index: int, stream: str) -> dict[str, Any]:
         expected = "normal_clustered" if law.clustered else "randomization"
         if found.reference != expected or found.family != m:
             raise RuntimeError(f"{spec.name}: {found.reference} on {found.family} rows")
-        record[f"bal{m}_any"] = float(found.finding.any())
+        # A row is a finding when its SMD lies strictly outside its band, as
+        # ``covariate_balance`` reads it; NaN bounds or a non-finite SMD are none.
+        finite = np.isfinite(observed)
+        outside = finite & ((observed < found.low) | (observed > found.high))
+        record[f"bal{m}_any"] = float(outside.any())
         if not law.clustered:
             arm = treatment.astype(np.int8)
             form = bands.null_form(lay, arm)
