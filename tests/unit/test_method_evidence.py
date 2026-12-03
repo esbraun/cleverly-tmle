@@ -1503,6 +1503,23 @@ class TestPublishedVerdicts:
                     f"{row.cell} publishes passed={row.passed} against its own rule"
                 )
 
+        # ``learner-assessment-reassignment`` (X130 A3): each rule reads a count over an arm's
+        # samples, or their mean bias, and its rule cell is checked against the readings and the
+        # entries it summarizes, so its verdict is recomputed from the committed rows by the
+        # study's own rule functions; the readings and entries are diagnostic.
+        reassignment = published["property"] == "reassignment_rules"
+        if reassignment.any():
+            module = study.properties()
+            rows = read_rows(study.artifact("property-replicates.parquet"))
+            verdicts = module.rule_verdicts(rows)
+            expected_rules = {cell: verdicts[rule] for rule, cell in module.RULE_CELLS.items()}
+            for row in published.loc[reassignment].itertuples():
+                key = (row.property, row.cell)
+                assert key in expected_rules, f"{row.cell} is gated by no rule this test recomputes"
+                assert bool(row.passed) is bool(expected_rules[key]), (
+                    f"{row.cell} publishes passed={row.passed} against its own rule"
+                )
+
         gain = published.loc[
             (published["property"] == "efficiency_gain")
             & published["role"].isin(["positive", "control"])
@@ -2743,6 +2760,9 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         "dose_coverage",
         "dose_balance",
         "dose_ladder",
+        # X130 A3: the reassignment study's false-alarm, detection, keep and SE-ratio rules and
+        # its gated-to-fail controls.  Checked row by row below.
+        "reassignment_rules",
         "residual_necessity",
         # X76 (c), the patience study: a stop share or a share of models without W1 against
         # its floor, and the paired greedy difference against 0.25 whole-path SDs.
@@ -3021,6 +3041,10 @@ DIAGNOSTIC_PROPERTIES = frozenset(
         # X130 Part B: the dose study's drift readings and direct simulations.
         "dose_drift",
         "dose_status",
+        # X130 A3: the reassignment study's per-sample readings and entry simulations, which
+        # its rules read through ``reassignment_rules``.
+        "reassignment_readings",
+        "reassignment_entries",
         # X33's bounded fits on the parameters the bounds do not gate, and the unbounded fits on
         # the same draws, each reported with no verdict.
         "reported_calibration",
@@ -3405,6 +3429,12 @@ TRUTH_BOUND_ELSEWHERE: dict[str, str] = {
         "tests/unit/test_mediation_incremental_design.py::"
         "test_every_committed_property_truth_is_its_law_s_own binds every published row"
     ),
+    "learner-assessment-reassignment": (
+        "its rows map a committed run's per-sample readings, whose truths are a reading's "
+        "band centre or a count, and no draw of a law; tests/unit/"
+        "test_learner_assessment_reassignment_run.py::test_every_property_truth_is_declared binds "
+        "every committed row"
+    ),
     "learner-assessment-dose": (
         "most of its rows read a learner check against its null (rho = 1, a zero moment or "
         "move), which no law integrates; tests/unit/test_learner_assessment_dose_design.py::"
@@ -3586,6 +3616,10 @@ INERT_REFERENCE_MOVE = 1e-6
 #: pipeline and the index), so ``(law, seed)`` does not identify a stream. Each names the test
 #: that checks every key's seed is distinct instead.
 STREAM_SEEDED_STUDIES: dict[str, str] = {
+    "learner-assessment-reassignment": (
+        "tests/unit/test_learner_assessment_reassignment_run.py::"
+        "test_the_run_seeds_are_distinct_across_blocks_and_entries"
+    ),
     "learner-assessment-dose": (
         "tests/unit/test_learner_assessment_dose_design.py::"
         "test_seeds_are_distinct_across_families_and_sets"
@@ -5625,6 +5659,29 @@ NOT_ACCOUNTABLE_CLAUSES = frozenset(
         ("dose_ladder", "G5 on Q-ins__top"),
         ("dose_ladder", "G6 on Q-ins-C__top"),
         ("dose_ladder", "G9 on Q-ins-M__top"),
+        # learner-assessment-reassignment: each rule reads a count over an arm's samples or
+        # their mean bias, and a lost sample has no candidate value the study can defend.
+        ("reassignment_rules", "G1 L1-1000 on L1-1000-P-mis__detect"),
+        ("reassignment_rules", "G2 L1-1000 on L1-1000-P-ok2__false_alarm"),
+        ("reassignment_rules", "G3 L1-1000 on L1-1000-P-qg__false_alarm"),
+        ("reassignment_rules", "G4 L1-1000 on L1-1000-P-mis__keep"),
+        ("reassignment_rules", "c1 L1-1000 on L1-1000-P-mis-main__c1"),
+        ("reassignment_rules", "c2 L1-1000 on L1-1000-P-qg__plain_fail"),
+        ("reassignment_rules", "G1 L1-4000 on L1-4000-P-mis__detect"),
+        ("reassignment_rules", "G2 L1-4000 on L1-4000-P-ok2__false_alarm"),
+        ("reassignment_rules", "G2 L1-4000 P-ok4 on L1-4000-P-ok4__false_alarm"),
+        ("reassignment_rules", "G3 L1-4000 on L1-4000-P-qg__false_alarm"),
+        ("reassignment_rules", "G4 L1-4000 on L1-4000-P-mis__keep"),
+        ("reassignment_rules", "c1 L1-4000 on L1-4000-P-mis-main__c1"),
+        ("reassignment_rules", "c2 L1-4000 on L1-4000-P-qg__plain_fail"),
+        ("reassignment_rules", "B1 L2-4000 on L2-4000-P-mis__detect"),
+        ("reassignment_rules", "B2 L2-4000 P-ok3 on L2-4000-P-ok3__false_alarm"),
+        ("reassignment_rules", "B2 L2-4000 P-ok4 on L2-4000-P-ok4__false_alarm"),
+        ("reassignment_rules", "B3 L2-4000 on L2-4000-P-qg__false_alarm"),
+        ("reassignment_rules", "B4 L2-4000 on L2-4000-P-mis__keep"),
+        ("reassignment_rules", "B5 L2-1000 on L2-1000-P-qg__false_alarm"),
+        ("reassignment_rules", "c1 L2-4000 on L2-4000-P-mis-main__c1"),
+        ("reassignment_rules", "S6 on L1-1000-P-ins__below"),
     }
 )
 

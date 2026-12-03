@@ -385,3 +385,44 @@ def test_each_row_stops_at_the_sizes_its_family_ran(row: VerdictEvidence) -> Non
         if cells[cell].configuration.outcome_family == family
     ]
     assert (row.scope.n_min, row.scope.n_max) == (min(sizes), max(sizes))
+
+
+def test_every_property_truth_is_declared(property_rows: pd.DataFrame) -> None:
+    # A rule cell's truth is 0, or 1 for the SE-ratio count; a reading's is its band's centre
+    # of no bias, a ratio of one or nominal coverage; an entry's is its law's exact ATE.
+    expected = {}
+    for rule in study.RULES:
+        expected[record.RULE_FAMILY, record.rule_cell(rule)] = float(rule.kind == "se_ratio")
+    centres = {"bias": 0.0, "se_ratio": 1.0, "coverage": 0.95, "failed_refits": 0.0}
+    for arm in study.ARMS:
+        for cell in record.reading_cells(arm.name):
+            name = cell.split("__", 1)[1].removeprefix("plain_")
+            expected[record.READING_FAMILY, cell] = centres[name]
+    for entry in study.ENTRIES:
+        truth = study.laws.truth(entry.law, slope=study.SLOPE)
+        expected[record.ENTRY_FAMILY, record.entry_cell(entry)] = float(truth)
+    found = property_rows.groupby(["property", "cell"])["truth"].agg(["min", "max"])
+    assert set(found.index) == set(expected)
+    for key, (low, high) in found.iterrows():
+        assert low == high == expected[key], key
+
+
+def test_the_run_seeds_are_distinct_across_blocks_and_entries() -> None:
+    # The c1 arms reread P-mis's own samples by design, so seeds are distinct per block.
+    samples = [
+        study.sample_seed(block, index)
+        for block, count in {arm.block: arm.count for arm in study.ARMS}.items()
+        for index in range(count)
+    ]
+    fits = [
+        study.fit_seed(block, index)
+        for block, count in {arm.block: arm.count for arm in study.ARMS}.items()
+        for index in range(count)
+    ]
+    entries = [
+        study.entry_seed(entry, draw)
+        for entry in study.ENTRIES
+        for draw in range(study.ENTRY_DRAWS)
+    ]
+    every = samples + fits + entries
+    assert len(set(every)) == len(every)
