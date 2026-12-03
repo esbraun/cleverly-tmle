@@ -80,7 +80,10 @@ which `estimate` also takes as keywords ([settings reference](settings.md)).
 
 The treatment learner is yours to choose and check. When the thin tail of the dose matters to the
 policy, compare the estimate with a second treatment learner
-([choosing and checking learners](methods-learners.md#choosing-and-checking-learners)).
+([choosing and checking learners](methods-learners.md#choosing-and-checking-learners)). On a
+fitted policy, `result.diagnostics.learners()` also tests whether the dose density is calibrated
+given the covariates and whether the policy's ratio balances functions of the dose and the
+covariates ([run the learner checks](methods-learners.md#run-the-learner-checks)).
 
 ```python
 density_fit = dose_study.estimate(

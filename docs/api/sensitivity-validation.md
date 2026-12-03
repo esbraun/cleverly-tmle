@@ -62,7 +62,9 @@ A `progress=` callback receives a `RefutationProgress` after each draw.
 `ReassignmentLaw` configures the `reassignment` test, whose fitted law is a
 `FrozenReassignment` with its `PropensitySelection`; that test reports a confident fail or
 nothing, never a pass.
-`result.diagnostics.learners()` returns a `LearnerAssessment` of `LearnerCheck`s. `CoverageStudy`
+`result.diagnostics.learners()` returns a `LearnerAssessment` of `LearnerCheck`s; on a dose fit
+its `density_points=`, `coverage_basis=` and `balance_functions=` set the coverage tests' local
+points and basis and add balance functions. `CoverageStudy`
 measures bias and coverage over repeated draws from a law you declare.
 
 ```{eval-rst}

@@ -695,21 +695,21 @@ class TestRefusals:
     @pytest.mark.parametrize(
         ("kind", "structure", "part"),
         [
-            ("missing", "a missing outcome", "B"),
-            ("missing_treatment", "a missing treatment", "B"),
-            ("cde", "an intermediate", "B"),
-            ("clustered", "a clustered fit", "B"),
-            ("shift", "a continuous treatment", "B"),
+            ("missing", "a missing outcome", None),
+            ("missing_treatment", "a missing treatment", None),
+            ("cde", "an intermediate", None),
+            ("clustered", "a clustered fit", None),
+            ("shift", "a continuous treatment", None),
             ("ltmle", "a longitudinal fit", "C"),
         ],
     )
-    def test_a_later_part_names_its_part(self, kind: str, structure: str, part: str) -> None:
+    def test_a_later_part_names_its_part(self, kind: str, structure: str, part: str | None) -> None:
         refusal = _refused(_kind(kind))
         assert refusal.reason is RefusalReason.IMPLEMENTATION_GAP and refusal.roadmap == "X130"
+        owner = f"is X130 Part {part}" if part else "is not built (Part B shipped without it)"
         assert refusal.condition == (
-            f"the reassignment law for {structure} is X130 Part {part}; A3 covers point binary "
-            'treatments. Until it ships, the declared-process plasmode (tests=("plasmode",)) '
-            "runs on this fit."
+            f"the reassignment law for {structure} {owner}; A3 covers point binary treatments. "
+            'Until it ships, the declared-process plasmode (tests=("plasmode",)) runs on this fit.'
         )
 
     def test_a_count_family_is_refused(self, continuous: Any) -> None:

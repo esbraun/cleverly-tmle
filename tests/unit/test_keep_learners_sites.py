@@ -92,6 +92,10 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("cleverly.survival.engine", "_fit_propensity"): _CONTINUOUS,
     ("cleverly.survival.longitudinal", "_fit_continuation"): _CONTINUOUS,
     ("cleverly.validation._band_placebo", "prepare"): _CHECK,
+    ("cleverly.validation._density_checks", "coverage_basis"): (
+        "the density coverage test's spline basis, a transformer that a post-fit check fits on "
+        "the covariates and keeps nothing"
+    ),
     ("cleverly.validation._longitudinal_plasmode", "fit"): _CHECK,
     ("cleverly.validation._planned_refits", "_planned"): _CHECK,
     ("cleverly.validation._point_generated", "_frozen_logistic"): _CHECK,

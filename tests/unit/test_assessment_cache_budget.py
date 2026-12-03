@@ -1037,6 +1037,11 @@ _DIRECT_FITS = {
         "learned_regimen_truth, the tutorial's truth of a fitted rule, not an assessment",
     ),
     "validation/_band_placebo.py": (1, "refute, a refit"),
+    "validation/_density_checks.py": (
+        1,
+        "learners(), the density check's spline basis: a cheap transform of the covariates, "
+        "not a learner refit",
+    ),
     "validation/_longitudinal_plasmode.py": (6, "refute, a refit"),
     "validation/_planned_refits.py": (
         1,

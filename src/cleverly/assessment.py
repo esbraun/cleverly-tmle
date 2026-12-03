@@ -4641,21 +4641,25 @@ class DiagnosticsFacade(_CapabilityFacade):
 
         You bring the nuisance learners and own their validation; this runs the checks that
         read them. The default checks are the outcome calibration, the overfit gap, the
-        training-size drift and the learner swaps. ``checks=("subsample",)`` adds the
-        subsample ladder, and ``checks=("reassignment",)`` adds the reassignment plasmode,
-        which reports a confident fail or nothing (its ``flagged`` is ``True`` or ``None``).
+        training-size drift and the learner swaps. On a continuous dose the defaults add the
+        density coverage tests where the fit stores a dose density and the ratio balance check
+        where it declares a policy. ``checks=("subsample",)`` adds the subsample ladder,
+        ``checks=("reassignment",)`` adds the reassignment plasmode, which reports a confident
+        fail or nothing (its ``flagged`` is ``True`` or ``None``), and
         ``plan_only=True`` counts the refits without running them. No check certifies a
         learner.
 
         Parameters
         ----------
         **kwargs
-            ``checks`` (a sequence of check names, ``"all"``, or ``None`` for the four
-            defaults), ``estimand`` (the reported alias to read; the first by default),
+            ``checks`` (a sequence of check names, ``"all"``, or ``None`` for the defaults),
+            ``estimand`` (the reported alias to read; the first by default),
             ``alternatives`` (name to learner for the swaps), ``n_replicates`` (the draws of
             the reassignment plasmode, 400 by default), ``reassignment`` (a
-            :class:`~cleverly.validation.ReassignmentLaw`), ``random_state`` and
-            ``plan_only`` (count the refits without fitting).
+            :class:`~cleverly.validation.ReassignmentLaw`), ``random_state``,
+            ``plan_only`` (count the refits without fitting), ``density_points`` and
+            ``coverage_basis`` (the coverage tests' local points and basis), and
+            ``balance_functions`` (bounded functions added to the balance check's).
 
         Returns
         -------
@@ -4667,8 +4671,8 @@ class DiagnosticsFacade(_CapabilityFacade):
         TypeError
             If an argument is not one the assessment takes.
         CapabilityError
-            If the fit is not a TMLE fit (redirected to its TMLE counterpart), or its family
-            is a later part of X130.
+            If the fit is not a TMLE fit (redirected to its TMLE counterpart), its family is a
+            later part of X130, or it has a sampling design (two-phase or case-control).
         """
         _, kwargs = _single_pass((), kwargs)
         self._bind_arguments("learners", kwargs, partial=False)

@@ -3,6 +3,8 @@
 One small GLM fit runs every check, so each check's note fires: calibration, the overfit gap,
 the training-size drift, the swaps, the subsample ladder, and the reassignment plasmode at the
 fewest draws it accepts. A second fixture plans the default checks without running them.
+A third runs Part B's dose checks, the density coverage test and the ratio balance check, on a
+density-route shift fit of a continuous dose, so their notes fire too.
 """
 
 from __future__ import annotations
@@ -17,6 +19,9 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly import ATE, CausalStudy, PointTreatment
 from cleverly._summary import vocabulary
+from cleverly.data import CausalData
+from cleverly.estimators import TMLE
+from cleverly.interventions import Shift
 from cleverly.learners import GLM
 from cleverly.validation import ReassignmentLaw
 
@@ -72,6 +77,40 @@ def every_check() -> Any:
 
 
 @functools.cache
+def dose_checks() -> Any:
+    """The density coverage test and the ratio balance check on a density-route dose fit."""
+    rng = np.random.default_rng(3)
+    w = rng.normal(size=(600, 2))
+    a = 0.6 * w[:, 0] + rng.normal(size=600)
+    y = a + w[:, 0] + 0.5 * w[:, 1] + rng.normal(size=600)
+    frame = pd.DataFrame({"W1": w[:, 0], "W2": w[:, 1], "A": a, "Y": y})
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        data = CausalData.from_frame(
+            frame,
+            outcome="Y",
+            treatment="A",
+            covariates=list(_COVARIATES),
+            treatment_kind="continuous",
+        )
+        fit = (
+            TMLE(
+                outcome_learner=LinearRegression(),
+                treatment_learner=LogisticRegression(max_iter=2000),
+                ratio="density",
+                cross_fit=True,
+                n_folds=3,
+                random_state=2,
+                q_bounds=(-60.0, 60.0),
+                policies=[Shift(0.5, cap=None)],
+            )
+            .fit(data)
+            .single()
+        )
+        return fit.diagnostics.learners(checks=("density", "ratio_balance"), random_state=0)
+
+
+@functools.cache
 def planned() -> Any:
     """The default checks counted, not run."""
     return _fit().diagnostics.learners(plan_only=True)
@@ -114,4 +153,5 @@ FIXTURES = {
     "learners_every_check": _case(every_check),
     # Planned checks carry no detail, so the full summary adds no section.
     "learners_planned": Case(planned, names=_COVARIATES, fidelity=read_learners, sectioned=False),
+    "learners_dose_checks": _case(dose_checks),
 }

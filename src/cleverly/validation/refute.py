@@ -5049,8 +5049,8 @@ _LADDER_SENTENCE = (
 #: What a ladder's record says, in plain words for a printed summary.
 _LADDER_PLAIN = (
     "This check is a reading, not a pass or fail: at 120 refits per share a sound standard "
-    "error was flagged in 43% to 50% of data sets in a pre-study measurement, so a flag is a "
-    "reason to look further."
+    "error was flagged at the 0.7 share in 12% to 50% of data sets across the package's "
+    "studies, depending on the law and the learners, so a flag is a reason to look further."
 )
 
 #: Why a ladder's record states no verdict.

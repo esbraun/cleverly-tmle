@@ -937,6 +937,90 @@ def _at_realised_treatment(data: CausalData, mechanism: FloatArray) -> FloatArra
     return np.asarray(np.where(data.treatment == 1.0, values[:, 1], values[:, 0]), dtype=float)
 
 
+def observed_cells(data: Any, cells: Any) -> np.ndarray:
+    """``(n,)`` the index in ``cells`` of each row's categorical components, ``-1`` off them.
+
+    Parameters
+    ----------
+    data : CausalData
+        A vector treatment's data.
+    cells : tuple of tuple of int
+        The observed cells of the categorical components, as
+        :class:`~cleverly.interventions.joint_density.JointDensityParts` holds them.
+
+    Returns
+    -------
+    ndarray
+        The cell index per row.
+    """
+    components = np.asarray(data.treatment_components, dtype=float)
+    categorical = [k for k, levels in enumerate(data.component_levels) if levels]
+    codes = components[:, categorical]
+    out = np.full(codes.shape[0], -1, dtype=np.int64)
+    for index, cell in enumerate(cells):
+        out[np.all(codes == np.asarray(cell, dtype=float)[None, :], axis=1)] = index
+    return out
+
+
+def cell_label(data: Any, cell: Any) -> str:
+    """A report label of one categorical cell, such as ``F=1``.
+
+    Parameters
+    ----------
+    data : CausalData
+        A vector treatment's data.
+    cell : tuple of int
+        The level codes of the categorical components.
+
+    Returns
+    -------
+    str
+        The label.
+    """
+    categorical = [k for k, levels in enumerate(data.component_levels) if levels]
+    return ", ".join(
+        f"{data.component_names[k]}={data.component_levels[k][int(code)]}"
+        for k, code in zip(categorical, cell, strict=True)
+    )
+
+
+def _cell_reports(data: Any, nuisance: Any, folds: IntArray) -> list[NuisanceModelReport]:
+    """One one-vs-rest probability report per cell of a vector's categorical factor.
+
+    The categorical factor of a vector treatment on the density route is a multinomial over
+    the observed cells of its categorical components. Each cell's out-of-fold probability is
+    reported against the indicator of that cell, as a K-armed propensity is (X130 Part B). Each
+    report is named ``density[cells: <cell>]``, after the nuisance that fits the factor: the
+    joint density files the cell model under ``density`` (component ``cells``), so a kept
+    learner and its report share one name.
+    With two cells the first is left out: its probability and indicator are the second's
+    complements, so its calibration slope is the second's and would count twice in the
+    Bonferroni family.
+    """
+    policies = getattr(nuisance, "policies", None)
+    joint = None if policies is None else getattr(policies, "joint", None)
+    if joint is None or data.treatment_components is None:
+        return []
+    probabilities = np.asarray(joint.cell_probabilities, dtype=float)
+    if probabilities.ndim != 2 or probabilities.shape[1] < 2:
+        return []
+    observed = observed_cells(data, joint.cells)
+    return [
+        _binary_report(
+            f"density[cells: {cell_label(data, cell)}]",
+            probabilities[:, index],
+            (observed == index).astype(float),
+            data.weights,
+            None,
+            inverse_weight_rows="label_one",
+            folds=folds,
+            cluster=data.cluster,
+        )
+        for index, cell in enumerate(joint.cells)
+        if not (len(joint.cells) == 2 and index == 0)
+    ]
+
+
 def nuisance_diagnostics(result: TMLEResult) -> NuisanceDiagnostics:
     """Fit diagnostics for every nuisance model in the fit.
 
@@ -1050,6 +1134,8 @@ def nuisance_diagnostics(result: TMLEResult) -> NuisanceDiagnostics:
                     mask=recorded,
                 )
             )
+
+    models.extend(_cell_reports(data, nuisance, folds))
 
     if nuisance.missingness is not None:
         models.append(

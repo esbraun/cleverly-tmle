@@ -163,6 +163,8 @@ class NewtonDetail:
     hessian_condition: float = float("nan")
     epsilon_std_error: FloatArray | None = None
     loglik: float = float("nan")
+    #: The Newton steps taken, counted by :func:`_newton_logistic` only.
+    iterations: int = 0
 
     def observe(self, hessian: FloatArray) -> None:
         """Record the conditioning and the coefficient standard errors."""
@@ -1427,6 +1429,7 @@ def _newton_logistic(
         if np.max(np.abs(gradient)) / total_weight <= tol:
             return epsilon, True, detail
 
+        detail.iterations += 1
         variance = weights * p * (1.0 - p)
         hessian = x.T @ (x * variance[:, None])
         detail.observe(hessian)

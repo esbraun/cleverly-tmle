@@ -14,13 +14,20 @@ import re
 
 import pytest
 
-from cleverly.estimators.mediation import block_name, effect_names
+from cleverly.estimators.mediation import (
+    block_name,
+    effect_names,
+    incremental_block_names,
+    incremental_effect_names,
+)
 from tests import discrete_law_mediation as law_module
 from tests.studies.evidence.registry import ROOT
 
 HEADING = "## Mediation estimands outside the target registry"
 #: The functional branches of the finite law the section names, by the functional they state.
-BRANCHES = {"interventional": "theta", "natural": "no_z_formula"}
+BRANCHES = {"interventional": "theta", "natural": "no_z_formula", "incremental": "ipsi_truth"}
+#: The placeholder the section writes for an incremental intervention's label.
+LABEL = "<L>"
 
 
 def _section() -> str:
@@ -33,7 +40,9 @@ def _first_column_names(section: str) -> set[str]:
     rows = [line for line in section.splitlines() if line.startswith("| ") and "---" not in line]
     names: set[str] = set()
     for row in rows[1:]:
-        names.update(re.findall(r"`([^`]+)`", row.split(" | ")[0]))
+        # A pipe inside a table cell is escaped, ``\|``, and the name carries a bare one.
+        cell = row.split(" | ")[0]
+        names.update(name.replace("\\|", "|") for name in re.findall(r"`([^`]+)`", cell))
     return names
 
 
@@ -41,11 +50,12 @@ def _reported() -> set[str]:
     blocks = {block_name(a, b) for a, b in ((1, 1), (1, 0), (0, 0))}
     effects = {
         name
-        for functional in BRANCHES
+        for functional in ("interventional", "natural")
         for scale in ("difference", "ratio")
         for name in effect_names(functional, scale)
     }
-    return blocks | effects
+    incremental = {*incremental_block_names((LABEL,)), *incremental_effect_names(LABEL)}
+    return blocks | effects | incremental
 
 
 def test_every_reported_name_has_a_row_and_every_row_names_a_reported_name() -> None:

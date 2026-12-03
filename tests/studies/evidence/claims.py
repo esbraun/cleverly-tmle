@@ -85,6 +85,14 @@ CONTROLS_FILE = "controls.csv"
 CONTROLS = "controls"
 REPORTED_FILE = "reported.csv"
 REPORTED = "reported"
+#: The record of a declared supplement that reads more of a registered run's own fits, in a
+#: ``supplement/`` directory beside its artefacts (``learner-assessment-dose``, review B3).
+#: Read when the file exists, so the study module, whose bytes the run's manifest hashes, need
+#: not list it; a page quotes ``supplement[<pipeline>/<n>/<reading>/<label>]:value`` or
+#: ``:count``.
+SUPPLEMENT = "supplement"
+SUPPLEMENT_FILE = "supplement/summary.csv"
+SUPPLEMENT_KEYS = ("pipeline", "n", "reading", "label")
 OPTIONAL_ARTIFACTS: dict[str, tuple[str, tuple[str, ...]]] = {
     DESIGN_GAP: (DESIGN_GAP_FILE, ("scenario", "estimand")),
     CONTROLS: (CONTROLS_FILE, ("control", "scenario")),
@@ -185,6 +193,8 @@ def load(record: StudyRecord) -> Artifacts:
         path = record.artifact(filename)
         if path.exists():
             frames[name] = pd.read_csv(path, keep_default_na=False, na_values=[""])
+    if record.artifact(SUPPLEMENT_FILE).exists():
+        frames[SUPPLEMENT] = pd.read_csv(record.artifact(SUPPLEMENT_FILE))
     return Artifacts(frames, pending)
 
 
@@ -650,6 +660,69 @@ def _scenario_aggregates(
     return out
 
 
+def _ladder_aggregates(
+    record: StudyRecord,
+) -> dict[str, Callable[[Mapping[str, pd.DataFrame]], float]]:
+    """The subsample ladder's rejections split by the side of ``rho``, per ladder cell.
+
+    ``properties.csv`` publishes a ladder cell's two-sided rejection rate, but a separation
+    rule of the ``learner-assessment-dose`` study counts only the rejections with ``rho > 1``
+    (the SE-too-short side), so a page quotes ``upward_rejections:<family>/<cell>`` and
+    ``downward_rejections:<family>/<cell>``, counts of data sets read from
+    ``property-replicates.parquet``. A rung cell (``__top`` or ``__small``) also gains
+    ``mean_log_rho:<family>/<cell>`` and ``sd_log_rho:<family>/<cell>``, the mean and the SD
+    (``ddof=1``) of ``log rho`` over its data sets. Only families whose name ends in ``_ladder`` and whose rows
+    hold ``rho`` as the estimate gain them.
+    """
+    out: dict[str, Callable[[Mapping[str, pd.DataFrame]], float]] = {}
+    for family, cells in record.property_cells.items():
+        if not family.endswith("_ladder"):
+            continue
+        for cell in cells:
+
+            def side(
+                data: Mapping[str, pd.DataFrame],
+                family: str = family,
+                cell: str = cell,
+                *,
+                upward: bool,
+            ) -> float:
+                rows = data["property_replicates"]
+                rows = rows.loc[(rows["property"] == family) & (rows["cell"] == cell)]
+                rejected = rows["rejected"].astype(bool)
+                beyond = rows["estimate"] > 1.0 if upward else rows["estimate"] < 1.0
+                return float((rejected & beyond).sum())
+
+            out[f"upward_rejections:{family}/{cell}"] = lambda data, side=side: side(
+                data, upward=True
+            )
+            out[f"downward_rejections:{family}/{cell}"] = lambda data, side=side: side(
+                data, upward=False
+            )
+            if not cell.endswith(("__top", "__small")):
+                continue
+
+            def log_rho(
+                data: Mapping[str, pd.DataFrame],
+                family: str = family,
+                cell: str = cell,
+                *,
+                spread: bool,
+            ) -> float:
+                rows = data["property_replicates"]
+                rows = rows.loc[(rows["property"] == family) & (rows["cell"] == cell)]
+                values = np.log(rows["estimate"].to_numpy(dtype=float))
+                return float(np.std(values, ddof=1) if spread else np.mean(values))
+
+            out[f"mean_log_rho:{family}/{cell}"] = lambda data, log_rho=log_rho: log_rho(
+                data, spread=False
+            )
+            out[f"sd_log_rho:{family}/{cell}"] = lambda data, log_rho=log_rho: log_rho(
+                data, spread=True
+            )
+    return out
+
+
 def targeting_displacement(record: StudyRecord) -> float:
     """The least untargeted displacement a study's targeting-necessity pairs must reach.
 
@@ -896,6 +969,7 @@ def quantities(record: StudyRecord) -> dict[str, Callable[[Mapping[str, pd.DataF
     return {
         **_aggregates(record),
         **_scenario_aggregates(record),
+        **_ladder_aggregates(record),
         **_convergence_aggregates(record),
         **_score_audit_aggregates(record),
         **_mechanism_aggregates(record),
@@ -929,6 +1003,7 @@ def value(record: StudyRecord, name: str, data: Mapping[str, pd.DataFrame] | Non
         **ARTIFACTS,
         **OPTIONAL_ARTIFACTS,
         ACCOUNTING: (failures.ACCOUNTING, ACCOUNTING_KEYS),
+        SUPPLEMENT: (SUPPLEMENT_FILE, SUPPLEMENT_KEYS),
     }
     if artifact not in known or artifact not in data:
         raise KeyError(

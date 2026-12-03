@@ -3770,6 +3770,158 @@ a bias, coverage or standard-error-ratio fail. The repeated-sampling study that 
 and may widen the scope, is declared in `tests/studies/learner_assessment_reassignment.py` and has
 not run ([roadmap](../roadmap.md)).
 
+#### The dose checks
+
+On a point `TMLE` fit of a continuous dose, `learners()` adds two checks of the treatment
+mechanism, `density` and `ratio_balance` (`src/cleverly/validation/_density_checks.py`). Neither
+refits. Each keeps its own 5% family, apart from the other's, and neither prints that a density or
+a ratio is adequate. The share refits of `drift` draw whole units on a dose fit, and whole
+clusters on a clustered one: each unit is kept with probability $f$, so the density's expanded
+hazard records, an atom classifier, a vector's cell model and the classifier route's stacked
+copies keep or drop a unit alike, and a fit that would lose an atom class keeps its smallest-key
+carrier unit (`_training_share.py`). The swaps refit on all rows, and the ladder subsamples units
+through `refute`.
+
+**Coverage tests.** For each row the check reads the probability integral transform
+$u_i = \hat F(A_i \mid x_i)$ of the out-of-fold density, with $x$ the full conditioning set: every
+adjustment covariate and, for a factor of a vector dose, the categorical components one-hot and
+the earlier doses. At a declared atom it is randomized, $u = \hat F(a^-) + V \hat p(a)$ with
+$V \sim U(0, 1)$. When $\hat F$ is the true conditional law and was fitted without the row,
+$u \sim U(0, 1)$ independently of $x$. Off the atoms this is the probability integral transform
+of a continuous law. At an atom $a$, $u$ is uniform on $[F(a^-), F(a)]$, an interval of length
+$p(a)$, so $P(u \le t \mid x)$ gains exactly the share of that interval below $t$, and the
+pieces add up to $t$.
+
+The global test (Zhao et al. 2021, Alg. 3) regresses
+$1\{u < \alpha\}$ on a fixed basis $B(x)$ for $\alpha = 0.1, \dots, 0.9$ and reads
+$S = \operatorname{mean}_{\alpha} \operatorname{mean}_i (\hat r_\alpha(x_i) - \alpha)^2$ against
+199 draws of the same statistic on i.i.d. uniforms at the same $x$. The p-value
+$(1 + \#\{S^* > S\} + V \#\{S^* = S\}) / 200$ has level exactly 0.05, since $0.05 \times 200$
+is an integer, and the tie term keeps it exact on a discrete basis.
+
+$B$ is an intercept, a cubic
+B-spline of each continuous column with 4 degrees of freedom, and each indicator; above $n/20$
+columns it falls back to the standardized linear terms, and above $n/20$ again to the leading
+$\lfloor n/20 \rfloor - 1$ principal components. A user `coverage_basis` must read $x$ alone. The
+local tests (Alg. 1) read $T(x_0)$ at the rows nearest the 10th, 50th and 90th percentiles of the
+first principal component, Bonferroni over the points; they say where to look and never flag.
+
+A density fitted on a reduction $W_g$ of the covariates can be exactly calibrated given $W_g$
+(Zhao et al. 2021, Thm. 1), so a test regressed on $W_g$ alone does not reject it, and nor does a
+uniformity test of the PIT histogram, the intercept-only basis. The default basis spans the full conditioning set for
+that reason. The null is exact calibration of the fitted density, which a learned density never
+meets: at a large $n$ almost any learned density is rejected. A rejection says the miscalibration
+exceeds what $n$ can hide; whether it moves the estimate is what drift and the swaps read.
+
+On a law that the hazard learner represents, the test read conservatively. The bin edges are
+quantiles of the whole sample's dose, so the share of rows below each edge is fixed by construction, and the marginal
+part of $S$ varies less than it does on i.i.d. uniforms. On a uniform dose that the default hazard
+learner represents, the cumulative PIT counts at $\alpha = k/10$ deviated from $1000\alpha$ with an
+SD of about 4.6, against 13.3 for i.i.d. uniforms, and the p-values of 30 data sets averaged 0.69:
+on this law and learner the test read conservatively. The logistic hazard's per-bin intercepts
+pin the marginal bin masses too. The power against a density that is wrong along $x$ comes from
+the covariate part of $S$, which the edges do not fix.
+
+On the dose study's law the conservative reading did not carry over. There a cross-fitted
+logistic hazard with pairwise terms, whose free bin intercepts and shared covariate effects
+cannot represent the Gaussian dose exactly, was flagged on 0.1600 of data sets at $n = 1000$.
+Its pipeline's interval still covered 0.9725, and the same density went unflagged on 0.84 of
+data sets. At $n = 4000$ the study's supplement flagged it on all 200 data sets: the misfit is
+fixed, and the test resolves it as $n$ grows. A flag reads the density, not the estimate, and no
+flag is not a finding that the density is right.
+
+On a clustered fit the test reads one row per cluster, drawn uniformly, so the null stays exact;
+the 100-cluster floor is a declared power floor, not a theorem. The check is a status, not a
+raise, in these cases:
+
+| case | status | why |
+| --- | --- | --- |
+| an in-sample density | refused; the PIT histogram is drawn | the density saw the rows it is tested on, so the PIT is not uniform even when the density is right |
+| the classifier route | refused | no dose density was fitted; the balance check reads the ratio |
+| a clustered fit with fewer than 100 clusters | refused; the histogram of every row is drawn | the one-row-per-cluster test sees only gross miscalibration |
+| a weighted fit | refused; the weighted histogram is drawn | the null treats each row as one draw from the law the density describes |
+| a vector factor with declared atoms | refused for that factor | the fit stores only the factor's continuous part, not the atom probabilities the transform needs |
+| an arm-coded fit, requested by name | refused | the calibration check reads a probability per arm |
+
+**Ratio balance.** For a policy component $d$ with pushforward density $g^d$ and ratio
+$r = g^d / g$, $E[r(A, W) h(A, W)] = \int h(a, w) g^d(a \mid w)\, da\, dP(w) = E[h(d(A, W), W)]$
+for every bounded $h$. The identity needs $g^d$ absolutely continuous with respect to $g$, so
+that $r$ exists: a policy must not move mass to doses the law never takes given $w$, which is the
+support condition the fit needs too. A ratio estimated on a reduction $W_g$ of the covariates,
+$r_g = g^d(a \mid w_g) / g(a \mid w_g)$, satisfies the same identity for every bounded $h$ of
+$(A, W_g)$, so moments in $W_g$ alone cannot see it; the default set holds every adjustment
+covariate for that reason. The check reads $\bar\phi_h$, the mean of
+$\hat r(A, W) h(A, W) - h(d(A, W), W)$ over the rows the component reads (its `component_rows` on
+a fold-average fit), for $h \in \{1, t(A), t(A)^2, X_j, t(A) X_j\}$, with $t = \tanh$ of the
+standardized value, indicators centred, and $X_j$ over the leading principal components when $X$
+has more than 10 columns. On a vector the other components enter $X$, read on the right side at
+the value the policy assigns. The SE is the sandwich over rows or clusters with the $k/(k-1)$
+factor, weighted by `data.weights`, and a moment flags beyond $t_{k-1}(1 - 0.025/m)$ over the $m$
+moments.
+
+On the oracle ratio the rejection rate was 0.0415 at $n = 1000$ and 0.041 at $n = 250$
+on D1 (4,000 data sets each), and 0.045 with the cluster sandwich on D1-C; the row sandwich there
+rejected 0.091. In the registered study a correctly specified logistic ratio was flagged on 11
+of 200 data sets (0.0550). A ratio that omits the $W_3 B_1$ interaction was flagged on 0.0100:
+the default set holds no product of covariates, and a `balance_functions` entry holding the
+product would read it.
+
+Balance on finitely many functions is necessary only. The vector density route's estimate bounds the
+categorical factor by `g_bounds`; the check balances the unbounded estimated ratio. A dose MSM
+declares no policy, so the check is refused there.
+
+The sandwich needs $E[r^2] < \infty$, a finite chi-square divergence of $g^d$ from $g$, which the
+fit's influence curve needs too. It can fail for a well-posed policy: `Scale(1.5)` on a Gaussian
+dose has tail index $s^2/(s^2-1) = 1.8$. No test can confirm a moment from one sample, so the
+reading prints the Hill estimate of the tail index of $\hat r$ over the $k$ units it reads,
+$q = \lceil \sqrt{k} \rceil$, and warns below 2.5.
+
+On true ratios the warning fired in 0.88 of
+`Scale(1.5)` data sets at $n = 1000$ (0.76 at 250), 0.34 of `Scale(1.3)` (tail index 2.45), and in
+none of 4,000 on D1's shift ratio. On `Scale(1.5)` the balance test rejected the true ratio in
+about 0.09 of data sets at $n = 1000$ (0.094 in the pilot; the design test's recomputation with
+the dose's one covariate reads 0.12): that is the measured cost of the violated condition. Among
+the data sets it flagged the warning had fired in 0.61, against 0.88 overall, because a sample
+that misses the extreme ratios understates the SE and flags with no warning. A flag without the
+warning is therefore not evidence that the tail is harmless.
+
+On a binned density's learned ratio the warning can fire although the true ratio has every
+moment, because the estimated ratio's tail follows the fitted bins. The dose study's supplement
+measured it on 0.72 of a valid density-route pipeline's ratios at $n = 1000$ and on 0.925 at
+$n = 4000$, while that pipeline's interval covered 0.9725 at $n = 1000$. It fired on none of 600
+correctly or incorrectly specified classifier-route ratios. On the density route the reading
+therefore says the warning reads the fitted bins' tail and not the fit's interval; on other
+routes it keeps the interval clause. The threshold of 2.5 is unchanged.
+
+**Evidence.** The registered [learner-assessment study on a dose](method-evidence/learner-assessment-dose.md)
+(`learner-assessment-dose`, reporting) passes every gated rule at $n = 1000$. On the true density
+the coverage test rejected 0.0500 of 1,000 data sets on D1 and 0.0490 on D1-C with one row per
+cluster, and on the true ratio the balance test rejected 0.0440 and, with the cluster sandwich,
+0.0580. A density fitted without $W_2$ was flagged on all 200 data sets, against 0.0050 for the
+intercept-only basis and 0.1100 for the basis on the declared covariates; a classifier ratio
+without $W_2$ was flagged on all 200, against 0.0250 for moments in the declared covariates.
+
+On the pipelines whose estimates are valid, the coverage test flagged the cross-fitted Super Learner
+pipeline's binned density on 0.1600 of data sets, the balance check flagged its density-route
+ratio on 0.1700, and a correctly specified logistic classifier ratio on 0.0550. At the ladder's
+0.7 rung an in-sample random forest rejected with `rho > 1` on 106 of 200 data sets, 107 on the
+clustered law and 169 with missing outcomes, against 3, 0 and 8 for the cross-fitted or correct
+pipelines.
+
+The cross-fitted pipeline was rejected on 41 of 200, 38 of them with `rho < 1`,
+where its direct-simulation SE ratio was 1.0980. A rung whose interval lies below 1 says the
+refits scatter less than the SE predicts: the SE may be longer than needed, or the variance may
+not shrink as $1/m$. It is not the short-SE direction, which is `rho > 1`. A valid adaptive
+pipeline can thus read a ladder rejection, which is a reading about the SE, not a finding that
+the pipeline is wrong.
+
+A declared supplement replayed the 1,000 coverage and balance data sets on their committed seeds,
+reproduced every committed row, and recorded what the run's rows had dropped. The local tests
+rejected on 0.565 to 0.605 of the density fitted without $W_2$ and on 0.01 to 0.025 of the
+cross-fitted pipeline's at $n = 1000$. That density's pooled PIT histogram held between 0.0895
+and 0.1099 of the PITs in each tenth, which is why the PIT uniformity test cannot see it.
+`tests/unit/test_learner_assessment_dose.py` holds the exact checks (T1 to T10).
+
 #### Refuting a sample of the units
 
 `refute(result, sample_limit=m, sampling=None)` draws a simple random sample `S` of `m` of the

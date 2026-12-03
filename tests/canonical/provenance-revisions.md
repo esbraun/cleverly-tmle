@@ -177,6 +177,8 @@ no longer imports. Remove the row when you regenerate the study.
 | `mtp-tuning-extensions` | `tests/studies/canonical_ltmle.py` | result-neutral: the study imports it only through `tests/studies/categorical_longitudinal_common.py`, and no fit, draw, truth or verdict of the study reads it: it re-exports `QuasiBinomialGLM` from `tests/studies/fractional_glm.py`, which the manifest hashes, and its own law is not drawn here. The module list omitted it, so the manifest records no hash for it |
 | `mtp-tuning-extensions` | `tests/discrete_law_longitudinal.py` | result-neutral: the study imports it only through `tests/studies/categorical_longitudinal_common.py`, and no fit, draw, truth or verdict of the study reads it: it holds a binary discrete law this study never draws. The module list omitted it, so the manifest records no hash for it |
 | `mtp-tuning-extensions` | `tests/discrete_law_longitudinal_multivalue.py` | result-neutral: the study imports it only through `tests/studies/categorical_longitudinal_common.py`, and no fit, draw, truth or verdict of the study reads it: it holds a categorical discrete law this study never draws. The module list omitted it, so the manifest records no hash for it |
+| `eliminated-competing-events` | `tests/studies/eliminated_competing_reference.py` | result-neutral: for the subject run. It builds the R `lmtp` comparator's inputs (X91), and only `reference_sample` calls it. No subject fit, draw, truth or verdict reads it: a declared run of the Python record and the property phase never call `reference_sample`. The module did not exist at the subject run, so the manifest records no hash for it. It does decide the `lmtp` rows, and the reference-only run's `generated_with.reference.input_module_sha256` omits it; the X91 section below states the bytes that drew those inputs |
+| `eliminated-competing-events` | `tests/studies/canonical_ltmle_crossfit.py` | result-neutral: the study imports only the four `lmtp` pin constants (`LMTP_VERSION`, `LMTP_SOURCE_COMMIT`, `LMTP_TARBALL_SHA256`, `R_BASE_IMAGE`) for the comparator's `REFERENCE_METADATA`. No subject fit, draw, truth or verdict reads them. The module list omitted it at the run, so the manifest records no hash for it |
 
 ## Descriptive manifest text
 
@@ -1212,6 +1214,19 @@ result-neutral, and no recorded hash is rewritten.
 | --- | --- |
 | `tests/studies/_learned_regimen_k3_law.py` | adds `SieveLogistic`, `SieveRegression`, `ADAPTIVE`, `outcome_factory`, `nuisance_factory`, `true_follow_probability`, `weight_errors` and `WEIGHT_ERROR_COLUMNS`; `estimator` and `q_learning` read the node-3, treatment and censoring learners through the two factories, which return the committed learners for every cell outside `ADAPTIVE` |
 
+## The registration of the incremental mediation studies (X5)
+
+Registering `mediation-incremental` and `mediation-incremental-slow-g` changed three Python
+modules that the manifests record in `study_module_sha256` (the slow-g manifest all three, the
+`mediation-incremental` manifest two of them). Each edit is result-neutral, and no
+recorded hash is rewritten: no fit, draw, seed, cell or verdict reads the edited lines.
+
+| source | edit |
+| --- | --- |
+| `tests/studies/mediation_incremental.py` | the record's `document` names the study's own page, `incremental-mediation-effects.md`, in place of the static study's page; the section anchor is unchanged |
+| `tests/studies/mediation_incremental_slow_g.py` | the record's `document` names `incremental-mediation-effects-slow-g.md`; the section anchor is unchanged |
+| `src/cleverly/estimators/mediation.py` | `MEDIATION_MEASURED` and `MEDIATION_MEASURED_SCALES` gain the incremental entries, so `mediation_support` reads `supported` for a cross-fitted, two-arm incremental fit of a binary outcome, and the support reason and in-sample note name Theorem 4.1 of Hejazi et al. (2023) for an incremental fit; the support label and its reason are metadata on each estimate, and the estimates, standard errors and influence curves do not read it |
+
 ## The comparator declarations removed from `ep-cate` and `ep-crr` (P1, PR 4b)
 
 The hte3 comparison of the EP curve moved to `tests/studies/ep_hte3.py`, a comparison artifact
@@ -1277,3 +1292,39 @@ reaches a seed, a fit or a verdict:
 
 The fast tier recomputed both studies' published verdicts from their committed rows after the
 edit and matched them.
+
+## The pending `lmtp` comparator of `eliminated-competing-events` (X91)
+
+The record was registered with no comparator. X91 then declared R `lmtp` 1.5.4 as a pending
+comparator that runs reference-only on the committed subject rows (TRACKER Study queue item 66).
+The manifest gained the `comparator` block a pending record carries (status, implementation,
+reason, metadata, and the digests of the declared sources: `lmtp_crossfit/Dockerfile`,
+`lmtp_crossfit_adapter.R`, `lmtp_competing_adapter.R`, `lmtp_saturated_learner.R`,
+`study_harness.R` and `eliminated_competing_events/run_study.R`). No reference process ran, so the
+block describes no committed result; the subject rows, the property files and every recorded
+artifact hash are unchanged. The reference-only run writes the manifest's reference provenance
+from the bytes it runs.
+
+The reference-only run then ran at `259ef1f6` on the local queue: all 2,800 replications of
+`ltmle_time_varying` paired, no reference failure, every G1 row within $10^{-6}$. It wrote the
+manifest's reference provenance and the reference rows, and the registration change moved the
+declaration into the record (`reference="lmtp"`). The reference inputs were drawn by
+`tests/studies/eliminated_competing_reference.py` at sha256
+`e5a655126290723ecbb9be294df51ecac4c1715d59f62764e26fe85cf271c5e5`, the bytes at `259ef1f6`, which
+the run's input hashes do not list. The subject rows of `replicates.parquet` and the property
+files are unchanged; the subject rows of `performance-tests.csv` differ only in the last digit
+of float rounding.
+
+## The sidecar word in the `learner-assessment-dose` supplement (X130 Part B)
+
+After the declared supplement run at `33fac4910`, one module that
+`tests/canonical/learner_assessment_dose/supplement/manifest.json` records was edited. The edit
+reaches no seed, no fit, no replay and no row. `tests/unit/test_band_rerun.py` fails any study
+source whose text holds the band rerun module's identifier. The module named that identifier in
+its docstring and in one comment, and it reads no sidecar. The manifest keeps the hash of the
+bytes that ran, `69c0245f793401682172619e019809d88e8caecfdbed8aa17fcbb5cce63007d3`. The file now
+hashes to `0336ec62cbf1478c8cabc3a6bf64e09740f72608b5e4d7edc19e8cf60748674a`.
+
+| source | edit |
+| --- | --- |
+| `tests/studies/learner_assessment_dose_supplement.py` | comment-only: the module docstring and the comment on `REPLAY_TOLERANCE` describe the band study's targeted rerun in words instead of naming its module. Python ignores both. |

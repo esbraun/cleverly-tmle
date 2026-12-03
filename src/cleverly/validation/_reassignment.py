@@ -966,11 +966,13 @@ def _gap(text: str, roadmap: str = "X130", alternative: str | None = None) -> Re
     )
 
 
-def _later_part(structure: str, part: str) -> Refusal:
+def _later_part(structure: str, part: str | None = None) -> Refusal:
+    owner = (
+        f"is X130 Part {part}" if part is not None else "is not built (Part B shipped without it)"
+    )
     return _gap(
-        f"the reassignment law for {structure} is X130 Part {part}; A3 covers point binary "
-        'treatments. Until it ships, the declared-process plasmode (tests=("plasmode",)) runs '
-        "on this fit.",
+        f"the reassignment law for {structure} {owner}; A3 covers point binary treatments. "
+        'Until it ships, the declared-process plasmode (tests=("plasmode",)) runs on this fit.',
         alternative="Run refute(tests=('plasmode',)) with a declared outcome process.",
     )
 
@@ -1080,17 +1082,18 @@ def reassignment_refusal(
         return _later_part("a longitudinal fit", "C")
     data = result.data
     if family == "point" and not bool(getattr(data, "has_arms", True)):
-        return _later_part("a continuous treatment", "B")
-    if refusal is not None:
-        return refusal
+        return _later_part("a continuous treatment")
     # A sampling design weights rows by the outcome or a phase; its own record names why
-    # an imputed outcome breaks it, ahead of the generic weighted-fit text (X7).
+    # an imputed outcome breaks it, ahead of the learner tools' sampling-design text, which
+    # names the share refits this test does not make, and the generic weighted-fit text (X7).
     if getattr(data, "two_phase", None) is not None or getattr(data, "case_control", None):
         from ..estimators import two_phase as design
 
         if getattr(data, "two_phase", None) is not None:
             return design.TWO_PHASE_GENERATED_REFUSAL
         return design.CASE_CONTROL_GENERATED_REFUSAL
+    if refusal is not None:
+        return refusal
     if data.is_weighted:
         return _gap(
             "reassignment keeps each row once, and a weighted fit's rows describe a "
@@ -1105,7 +1108,7 @@ def reassignment_refusal(
         (data.cluster is not None, "a clustered fit"),
     ):
         if present:
-            return _later_part(structure, "B")
+            return _later_part(structure)
     if len(tuple(data.arm_codes)) != 2:
         return _gap(
             "the reassignment law imputes one other arm per row with one reference effect; "

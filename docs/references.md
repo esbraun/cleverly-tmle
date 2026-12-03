@@ -2513,6 +2513,13 @@ sizes only the cluster sum is the delta-method variance of the row mean
   surfaces are parallel), which is why the test reports only confident fails. Sections 1 and 6
   conclude that no simulation design selects estimators reliably on its own.
 
+- Zhao, Dalmasso, Izbicki & Lee (2021), [*Diagnostics for conditional density models and Bayesian
+  inference algorithms*](https://arxiv.org/abs/2102.10473), Proceedings of the 37th Conference on
+  Uncertainty in Artificial Intelligence. Algorithm 3 is the global coverage test and Algorithm 1
+  the local one that the `density` learner check implements; Theorem 1 is the case of a density
+  fitted on a reduction of the covariates that a PIT uniformity test cannot see. The check was
+  written against arXiv 2102.10473v6, read first-hand.
+
 ## Neural-network learners
 
 - Farrell, Liang & Misra (2021), [*Deep neural networks for estimation and inference*](https://doi.org/10.3982/ECTA16901),

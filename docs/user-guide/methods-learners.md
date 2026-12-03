@@ -453,8 +453,9 @@ treatment learners of a sampling design must accept them
 
 A [mediation fit](mediation.md) reads six slots: `outcome_learner`, `treatment_learner`,
 `intermediate_learner`, `mediated_treatment_learner`, `mediated_intermediate_learner` and
-`pseudo_learner`, which must accept a real-valued target. You pick and validate each of them,
-`pseudo_learner` included; that page says which checks the package runs on them.
+`pseudo_learner`, which must accept a real-valued target. An incremental mediation fit uses
+`pseudo_learner` for four such regressions. You pick and validate each of them, `pseudo_learner`
+included; that page says which checks the package runs on them.
 
 ## Choosing and checking learners
 
@@ -499,7 +500,7 @@ Before you report, check your learners on your data with these tools:
   ([which fits](refutation.md#which-fits-take-a-generated-outcome)), simulates data that resample
   your covariates, with a known effect, reruns your analysis on each draw and reports bias, the
   standard-error ratio and coverage. Its simulated outcome follows a simple declared shape, so a
-  learner that fails on your real outcome can still pass it; a failure is the stronger signal
+  learner that fails on your real outcome can still do well on it; a failure is the stronger signal
   ([refutation](refutation.md#check-against-a-known-answer)).
 - `CoverageStudy` runs your analysis on a simulation you write, so you can make it as hard as your
   data ([run a coverage study of your own setup](inference.md#run-a-coverage-study-of-your-own-setup)).
@@ -530,8 +531,11 @@ because a learner that settles on the wrong answer does not drift.
 
 `result.diagnostics.learners()` reads your learners through their effect on the estimate. It
 runs on a point-treatment TMLE fit of a yes-or-no or categorical treatment, collaborative and
-DR-TMLE included. Other methods refuse it and name the TMLE fit to use instead, and a continuous
-dose refuses it until a later release.
+DR-TMLE included, and on a TMLE fit of a continuous dose, alone or as one component of a
+treatment with several columns. Other methods refuse it and name the TMLE fit to use instead. A
+fit of a two-phase or case-control sample refuses it too, because the refits treat every row as
+a draw from one population, which such a sample is not
+([refusals](../technical-reference/scope-and-refusals.md)).
 
 ```python
 from cleverly import ModelSpec, TMLEMethod
@@ -550,6 +554,70 @@ gap = report["overfit_gap"].values
 plan = tmle.diagnostics.learners(plan_only=True)  # counts the refits of the default checks
 ```
 
+On a dose fit two more checks read the treatment model, and they run by default. The density
+check asks whether the fitted dose density is calibrated given the covariates: for each row it
+computes where the observed dose falls in its fitted distribution (a value between 0 and 1, the
+probability integral transform), and a regression of those values on the covariates should find
+nothing. It runs on a cross-fitted fit of the density route (`ratio="density"`). The balance
+check asks whether the policy's estimated density ratio reweights the observed doses into the
+policy's doses: weighted by the ratio, the mean of a function of the dose and the covariates
+should equal its mean at the policy dose. It runs on either route.
+
+```python
+from cleverly import ModifiedTreatmentPolicy
+from cleverly.interventions import Shift
+
+shifted = dose_study.estimate(
+    ModifiedTreatmentPolicy([Shift(0.5, cap=None)]),
+    outcome_learner=LogisticRegression(max_iter=1000),
+    treatment_learner=LogisticRegression(max_iter=1000),
+    ratio="density",
+    random_state=3,
+)
+dose_report = shifted.diagnostics.learners(checks=("density", "ratio_balance"), random_state=0)
+largest_z = dose_report["ratio_balance"].values["max_abs_z"]
+```
+
+Each check keeps its own 5% error rate, and neither says the density or the ratio is right. The
+density check's null is a perfectly calibrated density, which a learned one never is, so at a
+large sample almost every learned density is flagged; a flag says the miscalibration is larger
+than the sample can hide. The balance check reads a finite set of functions, so a ratio can go
+unflagged and still be wrong. Neither refits, so both are free. The package fits no recalibrated
+density or ratio for you: to see whether calibrating your treatment model would move the
+estimate, wrap a calibrated learner yourself and pass it to the swaps.
+
+A second simulation study ran these checks on data sets of 1,000 rows
+([the dose study](../technical-reference/method-evidence/learner-assessment-dose.md)). Given the
+true density and ratio, the checks rejected 4.4% to 5.8% of data sets. When the treatment model
+left out a covariate that drives the dose, the density check flagged that density on every data
+set, and the balance check flagged a classifier ratio fitted without it on every data set (and
+the density-route ratio on 197 of 200).
+
+A flag is about the treatment model, not the estimate. The study's density-route pipeline uses a
+hazard density that cannot represent the true dose exactly. The density check flagged that
+density on 16% of the data sets and the balance check flagged its ratio on 17%, while the
+pipeline's interval covered the truth 97% of the time. So a flag alone is not a reason to change
+the learner; drift and the swaps show whether the estimate moves.
+
+No flag is not a finding that the model is right either: the same inexact density went
+unflagged on 84% of the data sets. At 4,000 rows it was flagged on every data set, because a
+fixed misfit is easier to see in a larger sample. A correctly specified classifier ratio was
+flagged on 5.5%.
+
+The balance check warns when the ratio's estimated tail is heavy. On the density route that
+warning fired on 72% of the same pipeline's fits at 1,000 rows, whose interval still covered the
+truth 97% of the time: there the ratio's tail follows the fitted bins, so the warning says the
+balance test's reference is less reliable, not that your interval is. It fired on none of 600
+classifier-route fits.
+
+The subsample ladder at 70% rejected a pipeline whose standard error was about 11% too small, in
+the direction that shows it ($\rho > 1$), on 106 of 200 data sets, so it can miss a short standard
+error. It also rejected the valid dose pipeline on 41 of 200 data sets, 38 of them with
+$\rho < 1$, where that pipeline's standard error was about 10% longer than its estimates' spread.
+Read the direction. Above 1, the refits scatter more than the reported SE predicts, which is the
+sign of a standard error that is too short. Below 1, they scatter less: the SE may be longer than
+needed, or the estimate's variance may not shrink as $1/m$. That is not the short-SE direction.
+
 `report.summary()` prints each check with what it measured, what it would show if the learners
 were not good enough, and what it cannot show. No check says that a learner is adequate. The
 checks refit the model, so their cost is counted in refits; `plan_only=True` returns that count
@@ -561,10 +629,13 @@ without fitting.
 | `"overfit_gap"` | the estimate and each model's error with in-sample instead of cross-fitted predictions, or the reverse | 1 | a small gap does not show the cross-fitted estimate is unbiased |
 | `"drift"` | how far the estimate moves when every model trains on a half or a quarter of its rows; a large move means the models are still learning at this sample size | 10 to 80, stopping once the move is measured to 0.05 standard errors, plus 1 when the fit set no `random_state` | a model that settles on the wrong answer does not drift |
 | `"swaps"` | how far the estimate moves when you swap in other learners, against its own spread across seeds | 3 per learner set, plus 3 | which learner is right |
+| `"density"` | on a dose fit, whether the out-of-fold dose density is calibrated given the covariates (a global test, and local tests that say where to look) | none | a miscalibration along a direction the regression does not read, such as an interaction |
+| `"ratio_balance"` | on a dose fit, whether the estimated policy ratio balances bounded functions of the dose and the covariates | none | a ratio wrong only along functions it does not read |
 | `"subsample"` | whether the reported standard error matches the scatter of refits on random subsets of the rows, at 70% and at a small share | 120 per subset size | bias |
 | `"reassignment"` | whether your whole analysis recovers a known effect on your own rows and outcomes, with the treatment redrawn ([below](#check-your-pipeline-on-your-own-outcomes)) | 400, plus 70 model fits to build the simulation | a pass: it reports a confident fail or nothing |
 
-The first four run by default. `checks="all"` adds the two expensive ones, the subset ladder of the
+The first four run by default, and on a dose fit the density and balance checks too, where
+they apply. `checks="all"` adds the two expensive ones, the subset ladder of the
 [refutation tests](refutation.md#run-the-default-checks) and the reassignment check. `alternatives=` chooses the swaps. A single learner replaces both nuisance learners, so it must
 suit both tasks (`GLM()` does); a mapping by role swaps each one, as in
 `alternatives={"forest": {"outcome": RandomForestRegressor(), "treatment": RandomForestClassifier()}}`.
