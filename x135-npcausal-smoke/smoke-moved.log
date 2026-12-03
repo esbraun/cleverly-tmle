@@ -1,0 +1,425 @@
+reference-only run of npcausal: 4 paired samples
+run scratch: C:\Users\erics\AppData\Local\cleverly\runs\longitudinal-incremental\b4793494526e
+regenerating longitudinal incremental propensity-score interventions: 1000 x n=96000
+reusing the committed cleverly-ipsi rows in C:\Users\erics\x135-queue\tests\canonical\npcausal_longitudinal_incremental
+wrote 4/4 paired samples
+reference run of ipsi_folds_2
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 714B done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c
+#2 DONE 0.0s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 2B done
+#3 DONE 0.0s
+
+#4 [1/3] FROM docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c
+#4 resolve docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c 0.0s done
+#4 DONE 0.0s
+
+#5 [2/3] RUN install2.r --error --skipinstalled       nnls SuperLearner earth gam ranger rpart     && Rscript -e "download.file('https://github.com/ehkennedy/npcausal/archive/56a5ac117a29258b67b94874be662a171b5131f7.tar.gz', '/tmp/npcausal.tar.gz', mode = 'wb')"     && echo "9b0f72d057224365953a65e2247b996c01ff1e02ebbbeeb13a244c7ea49f1795  /tmp/npcausal.tar.gz" | sha256sum -c -     && R CMD INSTALL /tmp/npcausal.tar.gz     && Rscript -e "stopifnot(as.character(packageVersion('npcausal')) == '0.1.0')"     && rm /tmp/npcausal.tar.gz
+#5 CACHED
+
+#6 [3/3] WORKDIR /work
+#6 CACHED
+
+#7 exporting to image
+#7 exporting layers done
+#7 exporting manifest sha256:e72e1354a84882910d1b0e7608202005cb3eddbe347834211140b632bb12f44e done
+#7 exporting config sha256:6b55663e8866597dc55fae08337ef58bfbd292d800d0f89f4c772b40e631c629 done
+#7 naming to docker.io/library/cleverly-npcausal:0.1.0-56a5ac1 done
+#7 unpacking to docker.io/library/cleverly-npcausal:0.1.0-56a5ac1 done
+#7 DONE 0.0s
+
+View build details: docker-desktop://dashboard/build/desktop-linux/desktop-linux/3hh8l5devle2e9hy0ykr1r94w
+Loading required package: SuperLearner
+Loading required package: nnls
+Loading required package: gam
+Loading required package: splines
+Loading required package: foreach
+Loaded gam 1.22-7
+
+Super Learner
+Version: 2.0-40
+Package created on 2025-12-14
+
+
+Attaching package: ‘SuperLearner’
+
+The following object is masked from ‘package:npcausal’:
+
+    SL.ranger
+
+Loading required package: earth
+Loading required package: Formula
+Loading required package: plotmo
+Loading required package: plotrix
+Loading required package: ranger
+Loading required package: rpart
+calibration r000000000: peak_growth 481 MB, private_after_gc 525 MB, per_worker 1006 MB
+calibration: parent private 135 MB; MemTotal 24032 MB, MemAvailable 22445 MB, cgroup limit none
+cleared 0 stale start markers without counting them as kills
+resumed: reused 0 groups, fitting the rest
+MemTotal 24032 MB, MemAvailable 22512 MB, cgroup limit none
+calibration: group r000000000: peak_growth 481 MB, private_after_gc 525 MB, per_worker 1006 MB; planned 1546 MB per worker for a read of 9 replicates
+declared per-worker MB: none
+parent private MB: 78
+worker plan: granted 14, worker cap none, per-worker 1546 MB, factor 1.25, share 0.84999999999999998, available 22512 MB, workers 9, binding memory
+fitting 2 samples on 9 cores
+retry loop: 1 groups, workers 9, chunk 1
+pass: 1 pending, 0 killed, MemAvailable 22444 MB, workers 9, chunk 1
+Loading required package: SuperLearner
+Loading required package: nnls
+Loading required package: gam
+Loading required package: splines
+Loading required package: foreach
+Loaded gam 1.22-7
+
+Super Learner
+Version: 2.0-40
+Package created on 2025-12-14
+
+
+Attaching package: ‘SuperLearner’
+
+The following object is masked from ‘package:npcausal’:
+
+    SL.ranger
+
+Loading required package: earth
+Loading required package: Formula
+Loading required package: plotmo
+Loading required package: plotrix
+Loading required package: ranger
+Loading required package: rpart
+completed 1/2 samples
+retry loop: 1 groups, workers 9, chunk 1
+pass: 1 pending, 0 killed, MemAvailable 22499 MB, workers 9, chunk 1
+Loading required package: SuperLearner
+Loading required package: nnls
+Loading required package: gam
+Loading required package: splines
+Loading required package: foreach
+Loaded gam 1.22-7
+
+Super Learner
+Version: 2.0-40
+Package created on 2025-12-14
+
+
+Attaching package: ‘SuperLearner’
+
+The following object is masked from ‘package:npcausal’:
+
+    SL.ranger
+
+Loading required package: earth
+Loading required package: Formula
+Loading required package: plotmo
+Loading required package: plotrix
+Loading required package: ranger
+Loading required package: rpart
+completed 2/2 samples
+npcausal 0.1.0
+R R version 4.5.2 (2025-10-31)
+reference run of ipsi_folds_5
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 714B 0.0s done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c
+#2 DONE 0.0s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 2B done
+#3 DONE 0.0s
+
+#4 [1/3] FROM docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c
+#4 resolve docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c 0.0s done
+#4 DONE 0.0s
+
+#5 [2/3] RUN install2.r --error --skipinstalled       nnls SuperLearner earth gam ranger rpart     && Rscript -e "download.file('https://github.com/ehkennedy/npcausal/archive/56a5ac117a29258b67b94874be662a171b5131f7.tar.gz', '/tmp/npcausal.tar.gz', mode = 'wb')"     && echo "9b0f72d057224365953a65e2247b996c01ff1e02ebbbeeb13a244c7ea49f1795  /tmp/npcausal.tar.gz" | sha256sum -c -     && R CMD INSTALL /tmp/npcausal.tar.gz     && Rscript -e "stopifnot(as.character(packageVersion('npcausal')) == '0.1.0')"     && rm /tmp/npcausal.tar.gz
+#5 CACHED
+
+#6 [3/3] WORKDIR /work
+#6 CACHED
+
+#7 exporting to image
+#7 exporting layers done
+#7 exporting manifest sha256:e72e1354a84882910d1b0e7608202005cb3eddbe347834211140b632bb12f44e done
+#7 exporting config sha256:6b55663e8866597dc55fae08337ef58bfbd292d800d0f89f4c772b40e631c629 done
+#7 naming to docker.io/library/cleverly-npcausal:0.1.0-56a5ac1 done
+#7 unpacking to docker.io/library/cleverly-npcausal:0.1.0-56a5ac1 done
+#7 DONE 0.0s
+
+View build details: docker-desktop://dashboard/build/desktop-linux/desktop-linux/uz4iiwuf3f1s25wi7l8t0e57x
+Loading required package: SuperLearner
+Loading required package: nnls
+Loading required package: gam
+Loading required package: splines
+Loading required package: foreach
+Loaded gam 1.22-7
+
+Super Learner
+Version: 2.0-40
+Package created on 2025-12-14
+
+
+Attaching package: ‘SuperLearner’
+
+The following object is masked from ‘package:npcausal’:
+
+    SL.ranger
+
+Loading required package: earth
+Loading required package: Formula
+Loading required package: plotmo
+Loading required package: plotrix
+Loading required package: ranger
+Loading required package: rpart
+calibration r000000000: peak_growth 563 MB, private_after_gc 596 MB, per_worker 1159 MB
+calibration: parent private 135 MB; MemTotal 24032 MB, MemAvailable 22435 MB, cgroup limit none
+cleared 0 stale start markers without counting them as kills
+resumed: reused 0 groups, fitting the rest
+MemTotal 24032 MB, MemAvailable 22431 MB, cgroup limit none
+calibration: group r000000000: peak_growth 563 MB, private_after_gc 596 MB, per_worker 1159 MB; planned 1632 MB per worker for a read of 8 replicates
+declared per-worker MB: none
+parent private MB: 78
+worker plan: granted 14, worker cap none, per-worker 1632 MB, factor 1.25, share 0.84999999999999998, available 22431 MB, workers 9, binding memory
+fitting 2 samples on 9 cores
+retry loop: 1 groups, workers 9, chunk 1
+pass: 1 pending, 0 killed, MemAvailable 22370 MB, workers 9, chunk 1
+Loading required package: SuperLearner
+Loading required package: nnls
+Loading required package: gam
+Loading required package: splines
+Loading required package: foreach
+Loaded gam 1.22-7
+
+Super Learner
+Version: 2.0-40
+Package created on 2025-12-14
+
+
+Attaching package: ‘SuperLearner’
+
+The following object is masked from ‘package:npcausal’:
+
+    SL.ranger
+
+Loading required package: earth
+Loading required package: Formula
+Loading required package: plotmo
+Loading required package: plotrix
+Loading required package: ranger
+Loading required package: rpart
+completed 1/2 samples
+retry loop: 1 groups, workers 9, chunk 1
+pass: 1 pending, 0 killed, MemAvailable 22394 MB, workers 9, chunk 1
+Loading required package: SuperLearner
+Loading required package: nnls
+Loading required package: gam
+Loading required package: splines
+Loading required package: foreach
+Loaded gam 1.22-7
+
+Super Learner
+Version: 2.0-40
+Package created on 2025-12-14
+
+
+Attaching package: ‘SuperLearner’
+
+The following object is masked from ‘package:npcausal’:
+
+    SL.ranger
+
+Loading required package: earth
+Loading required package: Formula
+Loading required package: plotmo
+Loading required package: plotrix
+Loading required package: ranger
+Loading required package: rpart
+completed 2/2 samples
+npcausal 0.1.0
+R R version 4.5.2 (2025-10-31)
+C:\Users\erics\x135-queue\tests\studies\evidence\performance.py:162: RuntimeWarning: divide by zero encountered in divide
+  draw["std_error"].mean(axis=1) / draw["inference"].std(axis=1, ddof=1)
+C:\Users\erics\x135-queue\.venv\Lib\site-packages\numpy\lib\_function_base_impl.py:4609: RuntimeWarning: invalid value encountered in subtract
+  diff_b_a = b - a
+C:\Users\erics\x135-queue\tests\studies\evidence\performance.py:162: RuntimeWarning: divide by zero encountered in divide
+  draw["std_error"].mean(axis=1) / draw["inference"].std(axis=1, ddof=1)
+C:\Users\erics\x135-queue\.venv\Lib\site-packages\numpy\lib\_function_base_impl.py:4609: RuntimeWarning: invalid value encountered in subtract
+  diff_b_a = b - a
+C:\Users\erics\x135-queue\tests\studies\evidence\performance.py:162: RuntimeWarning: divide by zero encountered in divide
+  draw["std_error"].mean(axis=1) / draw["inference"].std(axis=1, ddof=1)
+C:\Users\erics\x135-queue\.venv\Lib\site-packages\numpy\lib\_function_base_impl.py:4609: RuntimeWarning: invalid value encountered in subtract
+  diff_b_a = b - a
+C:\Users\erics\x135-queue\tests\studies\evidence\performance.py:162: RuntimeWarning: divide by zero encountered in divide
+  draw["std_error"].mean(axis=1) / draw["inference"].std(axis=1, ddof=1)
+C:\Users\erics\x135-queue\.venv\Lib\site-packages\numpy\lib\_function_base_impl.py:4609: RuntimeWarning: invalid value encountered in subtract
+  diff_b_a = b - a
+C:\Users\erics\x135-queue\tests\studies\evidence\performance.py:162: RuntimeWarning: divide by zero encountered in divide
+  draw["std_error"].mean(axis=1) / draw["inference"].std(axis=1, ddof=1)
+C:\Users\erics\x135-queue\.venv\Lib\site-packages\numpy\lib\_function_base_impl.py:4609: RuntimeWarning: invalid value encountered in subtract
+  diff_b_a = b - a
+C:\Users\erics\x135-queue\tests\studies\evidence\performance.py:162: RuntimeWarning: divide by zero encountered in divide
+  draw["std_error"].mean(axis=1) / draw["inference"].std(axis=1, ddof=1)
+C:\Users\erics\x135-queue\.venv\Lib\site-packages\numpy\lib\_function_base_impl.py:4609: RuntimeWarning: invalid value encountered in subtract
+  diff_b_a = b - a
+C:\Users\erics\x135-queue\tests\studies\evidence\performance.py:162: RuntimeWarning: divide by zero encountered in divide
+  draw["std_error"].mean(axis=1) / draw["inference"].std(axis=1, ddof=1)
+C:\Users\erics\x135-queue\.venv\Lib\site-packages\numpy\lib\_function_base_impl.py:4609: RuntimeWarning: invalid value encountered in subtract
+  diff_b_a = b - a
+C:\Users\erics\x135-queue\tests\studies\evidence\performance.py:162: RuntimeWarning: divide by zero encountered in divide
+  draw["std_error"].mean(axis=1) / draw["inference"].std(axis=1, ddof=1)
+C:\Users\erics\x135-queue\.venv\Lib\site-packages\numpy\lib\_function_base_impl.py:4609: RuntimeWarning: invalid value encountered in subtract
+  diff_b_a = b - a
+C:\Users\erics\x135-queue\tests\studies\evidence\performance.py:162: RuntimeWarning: divide by zero encountered in divide
+  draw["std_error"].mean(axis=1) / draw["inference"].std(axis=1, ddof=1)
+C:\Users\erics\x135-queue\.venv\Lib\site-packages\numpy\lib\_function_base_impl.py:4609: RuntimeWarning: invalid value encountered in subtract
+  diff_b_a = b - a
+C:\Users\erics\x135-queue\tests\studies\evidence\performance.py:162: RuntimeWarning: divide by zero encountered in divide
+  draw["std_error"].mean(axis=1) / draw["inference"].std(axis=1, ddof=1)
+C:\Users\erics\x135-queue\.venv\Lib\site-packages\numpy\lib\_function_base_impl.py:4609: RuntimeWarning: invalid value encountered in subtract
+  diff_b_a = b - a
+C:\Users\erics\x135-queue\tests\studies\evidence\comparison.py:267: RuntimeWarning: divide by zero encountered in divide
+  subject_ratio = draw[f"std_error_{subject}"].mean(axis=1) / draw[
+C:\Users\erics\x135-queue\tests\studies\evidence\comparison.py:270: RuntimeWarning: divide by zero encountered in divide
+  reference_ratio = draw[f"std_error_{reference}"].mean(axis=1) / draw[
+C:\Users\erics\x135-queue\tests\studies\evidence\comparison.py:273: RuntimeWarning: invalid value encountered in subtract
+  return np.abs(subject_ratio - 1.0) - np.abs(reference_ratio - 1.0)
+C:\Users\erics\x135-queue\tests\studies\evidence\comparison.py:267: RuntimeWarning: divide by zero encountered in divide
+  subject_ratio = draw[f"std_error_{subject}"].mean(axis=1) / draw[
+C:\Users\erics\x135-queue\tests\studies\evidence\comparison.py:270: RuntimeWarning: divide by zero encountered in divide
+  reference_ratio = draw[f"std_error_{reference}"].mean(axis=1) / draw[
+C:\Users\erics\x135-queue\tests\studies\evidence\comparison.py:273: RuntimeWarning: invalid value encountered in subtract
+  return np.abs(subject_ratio - 1.0) - np.abs(reference_ratio - 1.0)
+C:\Users\erics\x135-queue\tests\studies\evidence\comparison.py:267: RuntimeWarning: divide by zero encountered in divide
+  subject_ratio = draw[f"std_error_{subject}"].mean(axis=1) / draw[
+C:\Users\erics\x135-queue\tests\studies\evidence\comparison.py:267: RuntimeWarning: divide by zero encountered in divide
+  subject_ratio = draw[f"std_error_{subject}"].mean(axis=1) / draw[
+C:\Users\erics\x135-queue\tests\studies\evidence\comparison.py:270: RuntimeWarning: divide by zero encountered in divide
+  reference_ratio = draw[f"std_error_{reference}"].mean(axis=1) / draw[
+C:\Users\erics\x135-queue\tests\studies\evidence\comparison.py:273: RuntimeWarning: invalid value encountered in subtract
+  return np.abs(subject_ratio - 1.0) - np.abs(reference_ratio - 1.0)
+C:\Users\erics\x135-queue\tests\studies\evidence\comparison.py:270: RuntimeWarning: divide by zero encountered in divide
+  reference_ratio = draw[f"std_error_{reference}"].mean(axis=1) / draw[
+C:\Users\erics\x135-queue\tests\studies\evidence\comparison.py:273: RuntimeWarning: invalid value encountered in subtract
+  return np.abs(subject_ratio - 1.0) - np.abs(reference_ratio - 1.0)
+C:\Users\erics\x135-queue\tests\studies\evidence\comparison.py:267: RuntimeWarning: divide by zero encountered in divide
+  subject_ratio = draw[f"std_error_{subject}"].mean(axis=1) / draw[
+C:\Users\erics\x135-queue\tests\studies\evidence\comparison.py:270: RuntimeWarning: divide by zero encountered in divide
+  reference_ratio = draw[f"std_error_{reference}"].mean(axis=1) / draw[
+C:\Users\erics\x135-queue\tests\studies\evidence\comparison.py:273: RuntimeWarning: invalid value encountered in subtract
+  return np.abs(subject_ratio - 1.0) - np.abs(reference_ratio - 1.0)
+C:\Users\erics\x135-queue\tests\studies\evidence\comparison.py:267: RuntimeWarning: divide by zero encountered in divide
+  subject_ratio = draw[f"std_error_{subject}"].mean(axis=1) / draw[
+C:\Users\erics\x135-queue\tests\studies\evidence\comparison.py:270: RuntimeWarning: divide by zero encountered in divide
+  reference_ratio = draw[f"std_error_{reference}"].mean(axis=1) / draw[
+C:\Users\erics\x135-queue\tests\studies\evidence\comparison.py:273: RuntimeWarning: invalid value encountered in subtract
+  return np.abs(subject_ratio - 1.0) - np.abs(reference_ratio - 1.0)
+C:\Users\erics\x135-queue\tests\studies\evidence\comparison.py:267: RuntimeWarning: divide by zero encountered in divide
+  subject_ratio = draw[f"std_error_{subject}"].mean(axis=1) / draw[
+C:\Users\erics\x135-queue\tests\studies\evidence\comparison.py:270: RuntimeWarning: divide by zero encountered in divide
+  reference_ratio = draw[f"std_error_{reference}"].mean(axis=1) / draw[
+C:\Users\erics\x135-queue\tests\studies\evidence\comparison.py:273: RuntimeWarning: invalid value encountered in subtract
+  return np.abs(subject_ratio - 1.0) - np.abs(reference_ratio - 1.0)
+C:\Users\erics\x135-queue\tests\studies\evidence\comparison.py:267: RuntimeWarning: divide by zero encountered in divide
+  subject_ratio = draw[f"std_error_{subject}"].mean(axis=1) / draw[
+C:\Users\erics\x135-queue\tests\studies\evidence\comparison.py:270: RuntimeWarning: divide by zero encountered in divide
+  reference_ratio = draw[f"std_error_{reference}"].mean(axis=1) / draw[
+C:\Users\erics\x135-queue\tests\studies\evidence\comparison.py:273: RuntimeWarning: invalid value encountered in subtract
+  return np.abs(subject_ratio - 1.0) - np.abs(reference_ratio - 1.0)
+C:\Users\erics\x135-queue\tests\studies\evidence\comparison.py:267: RuntimeWarning: divide by zero encountered in divide
+  subject_ratio = draw[f"std_error_{subject}"].mean(axis=1) / draw[
+C:\Users\erics\x135-queue\tests\studies\evidence\comparison.py:270: RuntimeWarning: divide by zero encountered in divide
+  reference_ratio = draw[f"std_error_{reference}"].mean(axis=1) / draw[
+C:\Users\erics\x135-queue\tests\studies\evidence\comparison.py:273: RuntimeWarning: invalid value encountered in subtract
+  return np.abs(subject_ratio - 1.0) - np.abs(reference_ratio - 1.0)
+C:\Users\erics\x135-queue\tests\studies\evidence\comparison.py:267: RuntimeWarning: divide by zero encountered in divide
+  subject_ratio = draw[f"std_error_{subject}"].mean(axis=1) / draw[
+C:\Users\erics\x135-queue\tests\studies\evidence\comparison.py:270: RuntimeWarning: divide by zero encountered in divide
+  reference_ratio = draw[f"std_error_{reference}"].mean(axis=1) / draw[
+C:\Users\erics\x135-queue\tests\studies\evidence\comparison.py:273: RuntimeWarning: invalid value encountered in subtract
+  return np.abs(subject_ratio - 1.0) - np.abs(reference_ratio - 1.0)
+Traceback (most recent call last):
+  File "C:\Users\erics\x135-queue\tests\canonical\npcausal_longitudinal_incremental\regenerate.py", line 19, in <module>
+    main(
+    ~~~~^
+        canonical_longitudinal_incremental,
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<2 lines>...
+        reference=REFERENCE,
+        ^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "C:\Users\erics\x135-queue\tests\canonical\regenerate.py", line 2395, in main
+    _regenerate(
+    ~~~~~~~~~~~^
+        study,
+        ^^^^^^
+    ...<6 lines>...
+        base_record=base,
+        ^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "C:\Users\erics\x135-queue\tests\canonical\regenerate.py", line 2730, in _regenerate
+    raise RuntimeError(
+    ...<4 lines>...
+    )
+RuntimeError: independent performance gates failed:
+implementation     scenario                                 estimand  replicates  confidence_level inference_scale      bias  bias_ci_lower  bias_ci_upper  bias_margin  standardized_bias  bias_equivalent  coverage  coverage_ci_lower  coverage_ci_upper  coverage_floor  coverage_valid  over_covered  se_ratio  se_ratio_ci_lower  se_ratio_ci_upper  se_ratio_resolution  se_ratio_margin_lower  se_ratio_margin_upper  se_calibrated  passed
+      npcausal ipsi_folds_2 ate_regimen[odds x0.5 vs natural course]           2              0.99        identity -0.003819      -0.191433       0.183795     0.001042          -0.916187            False       0.5           0.002503           0.997497             0.9           False         False  0.687011           0.687011                NaN             0.312989                    0.8                    1.2          False   False
+      npcausal ipsi_folds_2   ate_regimen[odds x2 vs natural course]           2              0.99        identity  0.002332      -0.251565       0.256230     0.001410           0.413499            False       0.5           0.002503           0.997497             0.9           False         False  0.534877           0.534877                NaN             0.465123                    0.8                    1.2          False   False
+      npcausal ipsi_folds_2               ey_regimen[natural course]           2              0.99        identity  0.003682      -0.214544       0.221908     0.001212           0.759408            False       1.0           0.070711           1.000000             0.9           False         False  1.583905           1.583905                NaN             0.583905                    0.8                    1.2          False   False
+      npcausal ipsi_folds_2                    ey_regimen[odds x0.5]           2              0.99        identity -0.000137      -0.405977       0.405703     0.002254          -0.015195            False       1.0           0.070711           1.000000             0.9           False         False  0.833118           0.833118                NaN             0.166882                    0.8                    1.2          False   False
+      npcausal ipsi_folds_2                      ey_regimen[odds x2]           2              0.99        identity  0.006014      -0.029657       0.041686     0.000198           7.588938            False       1.0           0.070711           1.000000             0.9           False         False  9.594740           9.594740                NaN             8.594740                    0.8                    1.2          False   False
+      npcausal ipsi_folds_5 ate_regimen[odds x0.5 vs natural course]           2              0.99        identity -0.003204      -0.033417       0.027009     0.000168          -4.774023            False       1.0           0.070711           1.000000             0.9           False         False  4.257632           4.257632                NaN             3.257632                    0.8                    1.2          False   False
+      npcausal ipsi_folds_5   ate_regimen[odds x2 vs natural course]           2              0.99        identity  0.001515      -0.117907       0.120937     0.000663           0.571033            False       1.0           0.070711           1.000000             0.9           False         False  1.137495           1.137495                NaN             0.137495                    0.8                    1.2          False   False
+      npcausal ipsi_folds_5               ey_regimen[natural course]           2              0.99        identity  0.005041      -0.474962       0.485044     0.002666           0.472741            False       1.0           0.070711           1.000000             0.9           False         False  0.720358           0.720358                NaN             0.279642                    0.8                    1.2          False   False
+      npcausal ipsi_folds_5                    ey_regimen[odds x0.5]           2              0.99        identity  0.001837      -0.447953       0.451627     0.002498           0.183818            False       1.0           0.070711           1.000000             0.9           False         False  0.751992           0.751992                NaN             0.248008                    0.8                    1.2          False   False
+      npcausal ipsi_folds_5                      ey_regimen[odds x2]           2              0.99        identity  0.006556      -0.354025       0.367138     0.002003           0.818431            False       1.0           0.070711           1.000000             0.9           False         False  0.948921           0.948921                NaN             0.051079                    0.8                    1.2          False   False
+
+paired similarity and non-inferiority gates failed:
+    scenario                                 estimand       subject reference  paired_replicates  dropped_replications  confidence_level  mean_difference    paired_se  paired_ci_lower  paired_ci_upper  mean_margin  margin_utilization  paired_similarity  rmse_ratio  rmse_ratio_upper  rmse_noninferiority_margin  coverage_difference  subject_coverage_shortfall  coverage_difference_lower  coverage_noninferiority_margin  se_comparable  se_ratio_difference  subject_calibration_excess  calibration_excess_upper  calibration_excess_resolution  calibration_resolved  calibration_noninferiority_margin  rmse_screen  coverage_shortfall_screen  subject_valid  reference_valid  coverage_superior  subject_not_inferior comparison_conclusion  passed
+ipsi_folds_2 ate_regimen[odds x0.5 vs natural course] cleverly-ipsi  npcausal                  2                     0              0.99    -6.415641e-07 3.187611e-05    -2.029771e-03     2.028488e-03     0.000629        1.020622e-03              False    1.004156          1.004806                         1.1                  0.0                         0.0                        0.0                          -0.025           True         7.351023e-03                7.351023e-03                       NaN                            NaN                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+ipsi_folds_2   ate_regimen[odds x2 vs natural course] cleverly-ipsi  npcausal                  2                     0              0.99     4.563538e-05 8.623278e-05    -5.443662e-03     5.534933e-03     0.000855        5.335648e-02              False    1.021097          1.024513                         1.1                  0.0                         0.0                        0.0                          -0.025           True         1.123438e-02                1.123438e-02                       NaN                            NaN                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+ipsi_folds_2               ey_regimen[natural course] cleverly-ipsi  npcausal                  2                     0              0.99     2.664535e-15 2.664535e-15    -1.669511e-13     1.722802e-13     0.000727        3.663982e-12               True    1.000000          1.000000                         1.1                  0.0                         0.0                        0.0                          -0.025           True         1.231903e-12                1.231903e-12                       NaN                            NaN                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+ipsi_folds_2                    ey_regimen[odds x0.5] cleverly-ipsi  npcausal                  2                     0              0.99    -6.415641e-07 3.187611e-05    -2.029771e-03     2.028488e-03     0.001356        4.731926e-04              False    1.005000          1.005007                         1.1                  0.0                         0.0                        0.0                          -0.025           True         4.132927e-03                4.132927e-03                       NaN                            NaN                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+ipsi_folds_2                      ey_regimen[odds x2] cleverly-ipsi  npcausal                  2                     0              0.99     4.563538e-05 8.623278e-05    -5.443662e-03     5.534933e-03     0.000128        3.555661e-01              False    1.008938          1.020058                         1.1                  0.0                         0.0                        0.0                          -0.025           True         1.279540e+00                0.000000e+00                       NaN                            NaN                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+ipsi_folds_5 ate_regimen[odds x0.5 vs natural course] cleverly-ipsi  npcausal                  2                     0              0.99    -4.010296e-05 1.233500e-05    -8.253089e-04     7.451030e-04     0.000099        4.035190e-01              False    1.011704          1.019210                         1.1                  0.0                         0.0                        0.0                          -0.025           True         1.143032e-01                1.143032e-01                       NaN                            NaN                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+ipsi_folds_5   ate_regimen[odds x2 vs natural course] cleverly-ipsi  npcausal                  2                     0              0.99     4.945891e-05 3.129040e-05    -1.942386e-03     2.041304e-03     0.000401        1.232472e-01              False    1.023011          1.023813                         1.1                  0.0                         0.0                        0.0                          -0.025           True         1.854116e-02                0.000000e+00                       NaN                            NaN                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+ipsi_folds_5               ey_regimen[natural course] cleverly-ipsi  npcausal                  2                     0              0.99    -1.332268e-15 3.108624e-15    -1.992172e-13     1.965526e-13     0.001600        8.328858e-13               True    1.000000          1.000000                         1.1                  0.0                         0.0                        0.0                          -0.025           True         2.969847e-13                0.000000e+00                       NaN                            NaN                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+ipsi_folds_5                    ey_regimen[odds x0.5] cleverly-ipsi  npcausal                  2                     0              0.99    -4.010296e-05 1.233500e-05    -8.253089e-04     7.451030e-04     0.001500        2.673163e-02               True    1.000270          1.010028                         1.1                  0.0                         0.0                        0.0                          -0.025           True         1.261939e-03                1.261939e-03                       NaN                            NaN                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+ipsi_folds_5                      ey_regimen[odds x2] cleverly-ipsi  npcausal                  2                     0              0.99     4.945891e-05 3.129040e-05    -1.942386e-03     2.041304e-03     0.001198        4.127423e-02              False    1.001979          1.090547                         1.1                  0.0                         0.0                        0.0                          -0.025           True         5.276756e-03                0.000000e+00                       NaN                            NaN                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+
+reference validity gates failed:
+    scenario                                 estimand       subject reference  paired_replicates  dropped_replications  confidence_level  mean_difference    paired_se  paired_ci_lower  paired_ci_upper  mean_margin  margin_utilization  paired_similarity  rmse_ratio  rmse_ratio_upper  rmse_noninferiority_margin  coverage_difference  subject_coverage_shortfall  coverage_difference_lower  coverage_noninferiority_margin  se_comparable  se_ratio_difference  subject_calibration_excess  calibration_excess_upper  calibration_excess_resolution  calibration_resolved  calibration_noninferiority_margin  rmse_screen  coverage_shortfall_screen  subject_valid  reference_valid  coverage_superior  subject_not_inferior comparison_conclusion  passed
+ipsi_folds_2 ate_regimen[odds x0.5 vs natural course] cleverly-ipsi  npcausal                  2                     0              0.99    -6.415641e-07 3.187611e-05    -2.029771e-03     2.028488e-03     0.000629        1.020622e-03              False    1.004156          1.004806                         1.1                  0.0                         0.0                        0.0                          -0.025           True         7.351023e-03                7.351023e-03                       NaN                            NaN                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+ipsi_folds_2   ate_regimen[odds x2 vs natural course] cleverly-ipsi  npcausal                  2                     0              0.99     4.563538e-05 8.623278e-05    -5.443662e-03     5.534933e-03     0.000855        5.335648e-02              False    1.021097          1.024513                         1.1                  0.0                         0.0                        0.0                          -0.025           True         1.123438e-02                1.123438e-02                       NaN                            NaN                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+ipsi_folds_2               ey_regimen[natural course] cleverly-ipsi  npcausal                  2                     0              0.99     2.664535e-15 2.664535e-15    -1.669511e-13     1.722802e-13     0.000727        3.663982e-12               True    1.000000          1.000000                         1.1                  0.0                         0.0                        0.0                          -0.025           True         1.231903e-12                1.231903e-12                       NaN                            NaN                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+ipsi_folds_2                    ey_regimen[odds x0.5] cleverly-ipsi  npcausal                  2                     0              0.99    -6.415641e-07 3.187611e-05    -2.029771e-03     2.028488e-03     0.001356        4.731926e-04              False    1.005000          1.005007                         1.1                  0.0                         0.0                        0.0                          -0.025           True         4.132927e-03                4.132927e-03                       NaN                            NaN                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+ipsi_folds_2                      ey_regimen[odds x2] cleverly-ipsi  npcausal                  2                     0              0.99     4.563538e-05 8.623278e-05    -5.443662e-03     5.534933e-03     0.000128        3.555661e-01              False    1.008938          1.020058                         1.1                  0.0                         0.0                        0.0                          -0.025           True         1.279540e+00                0.000000e+00                       NaN                            NaN                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+ipsi_folds_5 ate_regimen[odds x0.5 vs natural course] cleverly-ipsi  npcausal                  2                     0              0.99    -4.010296e-05 1.233500e-05    -8.253089e-04     7.451030e-04     0.000099        4.035190e-01              False    1.011704          1.019210                         1.1                  0.0                         0.0                        0.0                          -0.025           True         1.143032e-01                1.143032e-01                       NaN                            NaN                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+ipsi_folds_5   ate_regimen[odds x2 vs natural course] cleverly-ipsi  npcausal                  2                     0              0.99     4.945891e-05 3.129040e-05    -1.942386e-03     2.041304e-03     0.000401        1.232472e-01              False    1.023011          1.023813                         1.1                  0.0                         0.0                        0.0                          -0.025           True         1.854116e-02                0.000000e+00                       NaN                            NaN                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+ipsi_folds_5               ey_regimen[natural course] cleverly-ipsi  npcausal                  2                     0              0.99    -1.332268e-15 3.108624e-15    -1.992172e-13     1.965526e-13     0.001600        8.328858e-13               True    1.000000          1.000000                         1.1                  0.0                         0.0                        0.0                          -0.025           True         2.969847e-13                0.000000e+00                       NaN                            NaN                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+ipsi_folds_5                    ey_regimen[odds x0.5] cleverly-ipsi  npcausal                  2                     0              0.99    -4.010296e-05 1.233500e-05    -8.253089e-04     7.451030e-04     0.001500        2.673163e-02               True    1.000270          1.010028                         1.1                  0.0                         0.0                        0.0                          -0.025           True         1.261939e-03                1.261939e-03                       NaN                            NaN                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+ipsi_folds_5                      ey_regimen[odds x2] cleverly-ipsi  npcausal                  2                     0              0.99     4.945891e-05 3.129040e-05    -1.942386e-03     2.041304e-03     0.001198        4.127423e-02              False    1.001979          1.090547                         1.1                  0.0                         0.0                        0.0                          -0.025           True         5.276756e-03                0.000000e+00                       NaN                            NaN                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+
+exact parity gates failed:
+gate     scenario                                 estimand quantity  paired_replicates  max_abs_difference  max_replicate      rms  tolerance  passed  graded
+  G1 ipsi_folds_2                    ey_regimen[odds x0.5] estimate                  2            0.000033              1 0.000032   0.000001   False    True
+  G1 ipsi_folds_2                      ey_regimen[odds x2] estimate                  2            0.000132              1 0.000098   0.000001   False    True
+  G1 ipsi_folds_2 ate_regimen[odds x0.5 vs natural course] estimate                  2            0.000033              1 0.000032   0.000001   False    True
+  G1 ipsi_folds_2   ate_regimen[odds x2 vs natural course] estimate                  2            0.000132              1 0.000098   0.000001   False    True
+  G1 ipsi_folds_5                    ey_regimen[odds x0.5] estimate                  2            0.000052              1 0.000042   0.000001   False    True
+  G1 ipsi_folds_5                      ey_regimen[odds x2] estimate                  2            0.000081              1 0.000059   0.000001   False    True
+  G1 ipsi_folds_5 ate_regimen[odds x0.5 vs natural course] estimate                  2            0.000052              1 0.000042   0.000001   False    True
+  G1 ipsi_folds_5   ate_regimen[odds x2 vs natural course] estimate                  2            0.000081              1 0.000059   0.000001   False    True
