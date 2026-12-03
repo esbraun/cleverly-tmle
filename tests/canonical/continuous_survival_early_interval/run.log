@@ -1,0 +1,28 @@
+=== continuous-survival-early-interval declared run
+command: /home/user/cleverly-tmle/.venv/bin/python /home/user/cleverly-tmle/tests/canonical/continuous_survival_early_interval/regenerate.py --output /tmp/a2-merged --jobs 4
+commit: 646e7bc4385d4c4b877702f20e3c7feb8472665a; upstream 646e7bc4385d4c4b877702f20e3c7feb8472665a
+clean tree: True
+cleverly 0.2.10 from /home/user/cleverly-tmle/src/cleverly/__init__.py
+python 3.13.18; numpy 2.5.5; scipy 1.18.1; pandas 3.1.2; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 118, sha256 ce87afb412708710b44ab6b5903fc7d55bfa54f784a7c064cdda8be9723e1926
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-12-03T06:14:55+00:00
+finished: 2026-12-03T06:26:14+00:00
+wall seconds: 678.8
+exit code: 0
+sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
+sha256 failure-accounting.csv: 338f4f0fe32ca5ee76995d654e8aa8a62538ffae8ec67d285d6576993226c61a
+sha256 failures.csv: 9879f600d42ad4fd732d1615a127846c367463abcb7a3ed3dd13961b0df6a3de
+sha256 interval-rows.csv.gz: 6880cce68df2c26096fde2e53f832503c30621af54197c41fb03c08b8504dc9e
+sha256 manifest.json: 61f2f02e9b5250bb951086e0c390ca99408f2c8f4ea14e45a4cb582d56e022ef
+sha256 performance-tests.csv: ae64802830bedaa0150eb213c8f9197cc67ad7030811a33a0c57f0705b7b97a9
+sha256 properties.csv: f9941c012c9d4382c92fe56bb4f353058b90d77dd321c10ee9db895b180b293a
+sha256 property-replicates.parquet: dd8a47681fd2920201f8b0d2016db74dbd4c45f019231350e31532ea17bde3d8
+sha256 replicates.parquet: 565f8f9568c91496d7d219b6ceaa0ac705e989a7844b4d8a3a3181a2da6c1a15
+sha256 share-floor.csv: 79929d5ffc4b48d2b061621a959fb9f566d4e6ecbdf849dc9f9028a6a1ca19a1
+sha256 ship-rule.csv: a381c9fe10619573050e41d05c3afade2d553e07428be8fd01d1228680e88eaa
+sha256 summary.csv: d23754665b720f80ed98d24bb9fa00a3566dd592a91d51ac4b1cc88a1bd84d18
+sha256 targeting-readings.csv: 39f12c900e456e6dc1d3ef77c04473ed0d6f5ff02d66ea1545d52d2aa162574c
+sha256 variant-readings.csv: 93b78981da373fed50d20eed4d576dc92497bed0d4a21a1a808113aae668755e
+
