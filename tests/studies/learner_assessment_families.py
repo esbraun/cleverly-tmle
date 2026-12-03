@@ -7,12 +7,14 @@ a point fit's propensity (Part A's law L1). It validates the tools, not the lear
 plan-D rev D3, section 5, plans repository). Every other Part D row runs with exact wiring tests
 and no rate claimed.
 
-**Status.** Declared, not run and not registered. The laws, pipelines, cells, counts, seeds and
-rules are fixed here, in :mod:`tests.studies.learner_assessment_families_properties` and in
+**Status.** Registered with the artifacts of its declared run at ``f203d7a3`` (four shards,
+merged), under ``reporting``. The laws, pipelines, cells, counts, seeds and rules are fixed here,
+in :mod:`tests.studies.learner_assessment_families_properties` and in
 :mod:`tests.studies._learner_assessment_families_rules`, and
-:mod:`tests.unit.test_learner_assessment_families_design` pins them. Nothing has run: the
-screen, then the pilot, come first (plan 5.4), and :data:`SCREEN_RECORD` and
-:data:`PILOT_RECORD` stay empty until their verdicts are read.
+:mod:`tests.unit.test_learner_assessment_families_design` pins them. The screen and then the
+pilot ran first (plan 5.4) and filled :data:`SCREEN_RECORD` and :data:`PILOT_RECORD` before the
+declared run; every gated rule passed, and the evidence page is
+``docs/technical-reference/method-evidence/learner-assessment-families.md``.
 
 **The laws** (:mod:`tests.studies._learner_assessment_families_laws`): law S at ``n = 2000``
 (ten folds), law CS at ``n = 1000`` (five folds), law L1 at ``n = 1000``. Rates are quoted at
