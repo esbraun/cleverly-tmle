@@ -2716,6 +2716,9 @@ def fit_nuisances(
     diagnostics: dict[str, Any] = {}
     treatment_fits: tuple[MechanismFit, ...] | None = None
     groups = data.cluster
+    # A sampling design passes each row as the unit a design share thins (X130 Part D, 1.2.7);
+    # any other fit passes none, so its share keeps its own rule.
+    design_units = design_row_units(data)
     recorded = data.treatment_recorded if data.has_missing_treatment else None
     fill = data.arm_codes[0] if recorded is not None else None
     # A two-phase cohort (roadmap X7): every learner trains on the positive-weight rows of
@@ -2883,6 +2886,7 @@ def fit_nuisances(
                 predict_designs={"g": data.mechanism_covariates},
                 companion_designs={},
                 groups=groups,
+                units=design_units,
                 clip=(0.0, 1.0),
                 classes=arms,
                 n_jobs=n_jobs,
@@ -2949,6 +2953,7 @@ def fit_nuisances(
                 else {"g": companion.mechanism_covariates},
                 fit_mask=train,
                 groups=groups,
+                units=design_units,
                 clip=(0.0, 1.0),
                 classes=arms,
                 n_jobs=n_jobs,
@@ -3016,6 +3021,7 @@ def fit_nuisances(
                 task="classification",
                 predict_designs={"pi_a": data.covariates},
                 groups=groups,
+                units=design_units,
                 clip=(0.0, 1.0),
                 n_jobs=n_jobs,
             )
@@ -3044,6 +3050,7 @@ def fit_nuisances(
                 predict_designs=_mechanism_designs(data, arms, policy_set, missingness_design),
                 fit_mask=recorded,
                 groups=groups,
+                units=design_units,
                 clip=(0.0, 1.0),
                 n_jobs=n_jobs,
             )
@@ -3075,6 +3082,7 @@ def fit_nuisances(
                 task="classification",
                 predict_designs=_mechanism_designs(data, arms, policy_set, intermediate_design),
                 groups=groups,
+                units=design_units,
                 clip=(0.0, 1.0),
                 n_jobs=n_jobs,
             )
@@ -3232,6 +3240,7 @@ def fit_nuisances(
                     companion_designs=companion_designs,
                     fit_mask=outcome_fit_mask,
                     groups=groups,
+                    units=design_units,
                     clip=(0.0, 1.0),
                     n_jobs=n_jobs,
                     constant_folds=outcome_constant,
@@ -4295,3 +4304,28 @@ def plan_vector_treatment(
         nominal_folds=nominal_folds,
         n_jobs=n_jobs,
     )
+
+
+def design_row_units(data: Any) -> IntArray | None:
+    """Each row's index on a sampling-design fit, else ``None`` (X130 Part D plan, 1.2.7).
+
+    A two-phase, case-control or replicate-weight fit passes it as ``units`` to its role
+    fits, so a learner whose ``fit`` names ``units`` (the design share of the learner tools)
+    can thin whole design units. Only such a learner reads it.
+
+    Parameters
+    ----------
+    data : CausalData
+        The prepared data.
+
+    Returns
+    -------
+    ndarray of int or None
+        ``arange(n)``, or ``None`` without a design.
+    """
+    designed = (
+        getattr(data, "two_phase", None) is not None
+        or getattr(data, "case_control", None) is not None
+        or getattr(data, "replicates", None) is not None
+    )
+    return np.arange(int(data.n), dtype=np.int64) if designed else None

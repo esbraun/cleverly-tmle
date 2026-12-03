@@ -111,6 +111,12 @@ class _TrainingShare(BaseEstimator):
         :func:`stratified_kept` keeps from ``default_rng(seed).random(U)``: one global set of
         ``floor(share * n_s)`` units per stratum, in place of the Bernoulli rule. One value for
         every unit is the fixed-size rule of a fit with no design strata.
+    unit_groups : array_like or None, default=None
+        The design unit of every unit ``0, ..., U - 1`` the fit passes (a PSU, a matched set),
+        coded ``0, ..., G - 1``. Given, the share keeps whole groups: ``unit_strata`` then
+        holds each group's stratum (``None``: one stratum), :func:`stratified_kept` keeps
+        groups by ``default_rng(seed).random(G)``, and a class the kept units miss is not
+        padded in, since a padded unit would split its group (X130 Part D plan, 1.2.7).
     """
 
     def __init__(
@@ -120,12 +126,14 @@ class _TrainingShare(BaseEstimator):
         seed: int = 0,
         classification: bool | None = None,
         unit_strata: Any = None,
+        unit_groups: Any = None,
     ) -> None:
         self.learner = learner
         self.share = share
         self.seed = seed
         self.classification = classification
         self.unit_strata = unit_strata
+        self.unit_groups = unit_groups
 
     def __getattr__(self, name: str) -> Any:
         """Forward a learner declaration of :data:`FORWARDED_DECLARATIONS` to the wrapped learner.
@@ -164,6 +172,22 @@ class _TrainingShare(BaseEstimator):
         """Bernoulli unit thinning: the kept records and the units padded in."""
         codes = np.asarray(units, dtype=np.int64).reshape(-1)
         share = float(self.share)
+        if self.unit_groups is not None:
+            groups = np.asarray(self.unit_groups, dtype=np.int64).reshape(-1)
+            if int(codes.max()) >= groups.size:
+                raise ValueError(
+                    f"unit {int(codes.max())} lies outside the {groups.size} units the design "
+                    "share was built for"
+                )
+            count = int(groups.max()) + 1
+            strata = (
+                np.zeros(count, dtype=np.int64)
+                if self.unit_strata is None
+                else np.asarray(self.unit_strata).reshape(-1)
+            )
+            keys = np.random.default_rng(int(self.seed)).random(count)
+            kept_groups = stratified_kept(keys, strata, share)
+            return np.flatnonzero(kept_groups[groups[codes]]), ()
         if self.unit_strata is not None:
             strata = np.asarray(self.unit_strata).reshape(-1)
             if int(codes.max()) >= strata.size:
@@ -208,6 +232,10 @@ class _TrainingShare(BaseEstimator):
             return None
         rng = np.random.default_rng(int(self.seed))
         n = int(np.asarray(y).shape[0])
+        if self.unit_groups is not None and units is not None and n:
+            # A design share maps each row to its design unit, whatever the cluster codes.
+            rows, self.padded_units_ = self._unit_rows(y, units)
+            return rows
         if groups is not None and units is not None and n:
             # The records of a dose fit on a clustered fit: thin whole clusters by their keys.
             rows, self.padded_units_ = self._unit_rows(y, groups)

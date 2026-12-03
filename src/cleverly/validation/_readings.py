@@ -198,7 +198,14 @@ def subset_reference_sd(std_error: float, n: int, m: int) -> float:
     return float(std_error) * float(np.sqrt((n / m - 1.0) * n / (n - 1.0)))
 
 
-def subset_reading(values: Sequence[float], *, std_error: float, n: int, m: int) -> SubsetReading:
+def subset_reading(
+    values: Sequence[float],
+    *,
+    std_error: float,
+    n: int,
+    m: int,
+    reference_sd: float | None = None,
+) -> SubsetReading:
     """Compute the scatter ratio and its two-sided chi-squared probability.
 
     Parameters
@@ -211,6 +218,10 @@ def subset_reading(values: Sequence[float], *, std_error: float, n: int, m: int)
         Number of sampling units (clusters on a clustered fit).
     m : int
         Number of units each subset drew.
+    reference_sd : float or None
+        The reference SD of ``psi_subset - psi_full`` in place of Part A's
+        ``SE sqrt((n/m - 1) n/(n - 1))``: the per-stratum reference of a stratified draw
+        (X130 Part D plan, sec. 2.5).
 
     Returns
     -------
@@ -226,7 +237,10 @@ def subset_reading(values: Sequence[float], *, std_error: float, n: int, m: int)
     if m >= n or not np.isfinite(std_error) or std_error <= 0:
         nan = float("nan")
         return SubsetReading(nan, nan, nan, nan, spread)
-    reference = subset_reference_sd(std_error, n, m)
+    reference = subset_reference_sd(std_error, n, m) if reference_sd is None else reference_sd
+    if not reference > 0:
+        nan = float("nan")
+        return SubsetReading(nan, nan, nan, nan, spread)
     rho = spread / reference
     statistic = (r - 1) * rho**2
     low = stats.chi2.cdf(statistic, r - 1)

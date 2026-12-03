@@ -21,9 +21,10 @@ mechanism, and its residuals are not the mechanism's. No check says that a learn
 from __future__ import annotations
 
 import copy
+import math
 import warnings
 from collections.abc import Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import Any, Final
 
 import numpy as np
@@ -1853,3 +1854,305 @@ def atmle_predictions(result: Any) -> dict[str, np.ndarray]:
         if oof.g_delta is not None:
             found["g_delta"] = np.asarray(oof.g_delta, dtype=float)
     return found
+
+
+# --------------------------------------------------------------- sampling designs (1.2.7)
+
+#: R-D9: the ladder on a replicate-weight design.
+REPLICATE_LADDER_REFUSAL: Final = (
+    "Refused: the subsample ladder refuses a fit with replicate weights: its reference would "
+    "treat PSUs within design strata as independent draws, which X130 has not shown for "
+    "replicate designs."
+)
+
+#: The derivation every design reading names (plan 2.7).
+DESIGN_DERIVED_LINE: Final = (
+    "The design thinning is derived from the design's sampling model, not taken from a source "
+    "that studies subsampling of the design."
+)
+
+
+@dataclass(frozen=True)
+class DesignThinning:
+    """How a share refit and the ladder thin a sampling design (X130 Part D plan, 1.2.7).
+
+    Parameters
+    ----------
+    kind : {"replicate", "two_phase", "case_control_unmatched", "case_control_matched"}
+        The design.
+    groups : ndarray of int
+        ``(n,)`` each row's design unit, coded ``0, ..., G - 1``.
+    strata : ndarray of int
+        ``(G,)`` each design unit's thinning stratum.
+    unit : str
+        The design unit's name in the readings.
+    lines : tuple of str
+        What the readings say about the thinning.
+    """
+
+    kind: str
+    groups: np.ndarray
+    strata: np.ndarray
+    unit: str
+    lines: tuple[str, ...]
+
+
+def _first_per_group(groups: np.ndarray, values: np.ndarray) -> np.ndarray:
+    count = int(groups.max()) + 1
+    out = np.zeros(count, dtype=values.dtype)
+    out[groups[::-1]] = values[::-1]
+    return out
+
+
+def _codes(values: np.ndarray) -> np.ndarray:
+    return np.unique(values, axis=0, return_inverse=True)[1].reshape(-1).astype(np.int64)
+
+
+def _discrete_columns(matrix: np.ndarray, max_levels: int = 20) -> list[int]:
+    found = []
+    for j in range(matrix.shape[1]):
+        column = matrix[:, j]
+        levels = np.unique(column[np.isfinite(column)])
+        if levels.size <= max_levels and np.allclose(levels, np.round(levels)):
+            found.append(j)
+    return found
+
+
+def design_thinning(data: Any) -> DesignThinning | None:
+    """The design units and strata of ``data``'s sampling design, or ``None`` without one."""
+    n = int(data.n)
+    replicates = getattr(data, "replicates", None)
+    if replicates is not None:
+        groups = _codes(np.asarray(replicates.groups))
+        if replicates.strata is not None:
+            strata = _codes(_first_per_group(groups, np.asarray(replicates.strata)))
+            lines: tuple[str, ...] = ("The PSUs are thinned within the declared survey strata.",)
+        else:
+            strata = np.zeros(int(groups.max()) + 1, dtype=np.int64)
+            lines = (
+                "No survey strata are declared, so the PSUs are thinned unstratified; "
+                "half-sample pairs are not derived from the replicate columns.",
+            )
+        return DesignThinning("replicate", groups, strata, "PSU", (*lines, DESIGN_DERIVED_LINE))
+    record = getattr(data, "two_phase", None)
+    if record is not None:
+        groups = np.arange(n, dtype=np.int64)
+        if record.sampling_probability is not None:
+            # A declared pi(V) is constant within its sampling strata.
+            strata = _codes(np.round(np.asarray(record.sampling_probability, dtype=float), 12))
+            source = "the declared sampling probability's levels"
+        else:
+            columns = _discrete_columns(np.asarray(record.phase_one, dtype=float))
+            strata = (
+                _codes(np.asarray(record.phase_one, dtype=float)[:, columns])
+                if columns
+                else np.zeros(n, dtype=np.int64)
+            )
+            names = [record.phase_one_names[j] for j in columns]
+            source = (
+                "the discrete phase-one columns " + ", ".join(names)
+                if names
+                else "no discrete phase-one column, so one stratum"
+            )
+        lines = (
+            "Cohort members, phase-two status kept, are thinned within the phase-two sampling "
+            f"strata ({source}).",
+            "The read models Bernoulli phase-two sampling; a second phase of fixed size drawn "
+            "without replacement is outside it.",
+        )
+        return DesignThinning(
+            "two_phase", groups, strata, "cohort member", (*lines, DESIGN_DERIVED_LINE)
+        )
+    record = getattr(data, "case_control", None)
+    if record is not None:
+        if record.design == "unmatched":
+            groups = np.arange(n, dtype=np.int64)
+            strata = (np.asarray(data.outcome, dtype=float) == 1.0).astype(np.int64)
+            lines = (
+                "Rows are thinned within the outcome strata, and J is recomputed from the kept "
+                "counts.",
+            )
+            return DesignThinning(
+                "case_control_unmatched", groups, strata, "row", (*lines, DESIGN_DERIVED_LINE)
+            )
+        groups = _codes(np.asarray(data.cluster))
+        strata = np.zeros(int(groups.max()) + 1, dtype=np.int64)
+        lines = ("Whole matched sets are kept or dropped, so J and q0(1 | m) are unchanged.",)
+        return DesignThinning(
+            "case_control_matched", groups, strata, "matched set", (*lines, DESIGN_DERIVED_LINE)
+        )
+    return None
+
+
+def design_preflight(design: DesignThinning, shares: Sequence[float]) -> dict[float, str]:
+    """The shares that keep no design unit of some non-empty stratum, with the omission text.
+
+    The kept counts ``floor(share * n_s)`` depend on the share and the stratum sizes only, so
+    the omission is known before any refit (plan 1.2.7, preflight).
+    """
+    from fractions import Fraction
+
+    sizes = np.bincount(design.strata)
+    omitted: dict[float, str] = {}
+    for share in shares:
+        empty = [
+            int(s) for s, size in enumerate(sizes) if size > 0 and math.floor(share * size) == 0
+        ]
+        if not empty:
+            continue
+        label = str(Fraction(share).limit_denominator(64))
+        smallest = int(min(sizes[s] for s in empty))
+        listed = (
+            f"strata {empty[0] + 1}-{empty[-1] + 1}"
+            if len(empty) > 1
+            else f"stratum {empty[0] + 1}"
+        )
+        omitted[share] = (
+            f"share {label} keeps no {design.unit} of a {smallest}-{design.unit} stratum ({listed})"
+        )
+    return omitted
+
+
+def realized_share_line(design: DesignThinning, share: float) -> str:
+    """The largest ``|m_s / n_s - share|`` over the strata, as the reading reports it."""
+    sizes = np.bincount(design.strata)
+    sizes = sizes[sizes > 0]
+    deviation = float(np.max(np.abs(np.floor(share * sizes) / sizes - share)))
+    return f"at f = {share:g} the largest |m_s / n_s - f| over the strata is {deviation:.3f}"
+
+
+def stratified_reference_sd(influence: np.ndarray, strata: np.ndarray, kept: np.ndarray) -> float:
+    """The per-stratum reference SD of ``psi_subsample - psi_full`` (plan 2.5).
+
+    ``sqrt(sum_h W_h^2 S_h^2 (1/m_h - 1/n_h))`` with ``W_h = n_h / n``, ``S_h^2`` the
+    ``n_h - 1``-denominator variance of the influence contributions in stratum ``h`` and
+    ``m_h`` the realized kept count. ``influence``, ``strata`` and ``kept`` are per design
+    unit; on a design whose unit is a row, the row's influence contribution.
+    """
+    values = np.asarray(influence, dtype=float)
+    labels = np.asarray(strata)
+    n = values.size
+    total = 0.0
+    for h in np.unique(labels):
+        members = labels == h
+        n_h = int(members.sum())
+        m_h = int(np.count_nonzero(kept[members]))
+        if n_h < 2 or m_h == 0 or m_h >= n_h:
+            continue
+        s2 = float(np.var(values[members], ddof=1))
+        total += (n_h / n) ** 2 * s2 * (1.0 / m_h - 1.0 / n_h)
+    return float(np.sqrt(total))
+
+
+def design_ladder_check(
+    result: Any, estimand: str, seed: int, plan_only: bool, *, planned: Any
+) -> Any:
+    """The ladder of a two-phase or case-control fit (plan 2.5), ``flagged=None``.
+
+    Each rung keeps ``floor(f n_h)`` design units of each stratum, drawn at random, with
+    their fold labels, and reads the spread of the refits against the per-stratum reference
+    at the realized counts (two-phase and design I), or against Part A's reference with the
+    matched sets as units (design II). A fitted ``pi(V)`` refits on the subsample; a declared
+    one is kept.
+    """
+    from ._learner_assessment import LearnerCheck, _fit_seed, _point
+    from ._readings import subset_reading
+    from ._subsample_ladder import LADDER_DRAWS, ladder_fractions
+    from .refute import _bandless, _intermediate_option, _sliced_folds
+
+    design = design_thinning(result.data)
+    assert design is not None
+    if design.kind == "replicate":
+        base = planned(0, "")
+        return LearnerCheck(
+            name="subsample",
+            status="refused",
+            measured=base.measured,
+            reading=REPLICATE_LADDER_REFUSAL,
+            would_show=base.would_show,
+            cannot_show=base.cannot_show,
+        )
+    count = int(design.groups.max()) + 1
+    fractions = ladder_fractions(count)
+    total = LADDER_DRAWS * len(fractions)
+    base = planned(total, "")
+    if plan_only:
+        return planned(total, f"Plans {total} refits (fractions {fractions}).")
+    estimator = _bandless(result)
+    fit_seed = _fit_seed(result)
+    rng = np.random.default_rng(seed)
+    refit_seed = fit_seed if fit_seed is not None else int(rng.integers(0, 2**31 - 1))
+    original = result[estimand]
+    se = float(original.plugin_std_error)
+    influence = np.asarray(original.influence_curve, dtype=float)
+    # The estimate is the mean of its influence contributions; on the inference scale its
+    # SE is sqrt(mean(D^2) / n), so D scaled to that SE gives the reference's contributions.
+    n = influence.size
+    scale = se / max(float(np.sqrt(np.mean(influence**2) / n)), 1e-300)
+    unit_influence = np.bincount(design.groups, weights=influence * scale) / np.bincount(
+        design.groups
+    )
+    parts: list[str] = []
+    values_out: dict[str, float] = {}
+    failed = 0
+    for fraction in fractions:
+        values: list[float] = []
+        failures = 0
+        kept = np.zeros(count, dtype=bool)
+        for _ in range(LADDER_DRAWS):
+            from ..learners._training_share import stratified_kept
+
+            kept = stratified_kept(rng.random(count), design.strata, fraction)
+            index = np.flatnonzero(kept[design.groups])
+            try:
+                refitted = estimator.refit(
+                    result.data.subset(index),
+                    **_intermediate_option(result),
+                    random_state=refit_seed,
+                    frozen_folds=_sliced_folds(result, index),
+                )
+                value = _point(refitted[estimand])
+            except Exception:  # a failed refit is counted, as Part A's ladder counts it
+                failures += 1
+                continue
+            if np.isfinite(value):
+                values.append(value)
+            else:
+                failures += 1
+        failed += failures
+        if len(values) < 2:
+            parts.append(f"fraction {fraction:.3g}: too few refits succeeded ({failures} failed).")
+            continue
+        m = int(kept.sum())
+        if design.kind == "case_control_matched":
+            reading = subset_reading(values, std_error=se, n=count, m=m)
+        else:
+            reference = stratified_reference_sd(unit_influence, design.strata, kept)
+            reading = subset_reading(values, std_error=se, n=count, m=m, reference_sd=reference)
+        values_out[f"rho at {fraction:.3g}"] = reading.rho
+        values_out[f"rho at {fraction:.3g}, 95% lower"] = reading.lower
+        values_out[f"rho at {fraction:.3g}, 95% upper"] = reading.upper
+        parts.append(
+            f"rho at {fraction:.3g} (m = {m} {design.unit}s): {reading.rho:.3f} (95% interval "
+            f"{reading.lower:.3f} to {reading.upper:.3f}"
+            + (f"; {failures} refits failed" if failures else "")
+            + ")."
+        )
+    parts.append(
+        "The reference is Part A's with the matched sets as units."
+        if design.kind == "case_control_matched"
+        else "The reference is the per-stratum variance at the realized kept counts."
+    )
+    parts.extend(design.lines)
+    parts.append(LADDER_NOT_MEASURED)
+    return LearnerCheck(
+        name="subsample",
+        status="ran" if values_out else "failed",
+        measured=base.measured,
+        reading=" ".join(parts),
+        would_show=base.would_show,
+        cannot_show=base.cannot_show,
+        refits=total,
+        values=values_out,
+        flagged=None,
+    )

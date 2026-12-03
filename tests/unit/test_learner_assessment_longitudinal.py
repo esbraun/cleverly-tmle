@@ -26,7 +26,7 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 from sklearn.neighbors import KNeighborsRegressor
 
 from cleverly import CausalStudy, LongitudinalTreatment, RegimeMean
-from cleverly.exceptions import CapabilityError, RefusalReason
+from cleverly.exceptions import CapabilityError
 from cleverly.interventions import Incremental
 from cleverly.learners._training_share import _TrainingShare
 from cleverly.longitudinal import IPSI
@@ -41,7 +41,6 @@ from cleverly.validation._learner_assessment import (
     _shared_estimator,
     learner_assessment,
 )
-from cleverly.validation._learner_refusals import REPLICATE_DESIGN_CONDITION
 from tests.studies import _learner_assessment_longitudinal_laws as laws
 from tests.studies import _learner_assessment_longitudinal_witnesses as witnesses
 from tests.unit._capability_sweep_support import KINDS
@@ -270,14 +269,14 @@ def test_t1_learners_run_on_each_supported_real_fit(name: str) -> None:
     assert _predictions(fit)
 
 
-def test_t1_rc2_replicate_weights_refuse_every_learner_tool() -> None:
+def test_t1_rc2_replicate_weights_run_and_refuse_the_ladder() -> None:
+    # X130 Part D (1.2.7) lifts R-C2: the share refits thin whole PSUs within the declared
+    # strata, and the ladder refuses (R-D9).
     fit = kind("replicate_ltmle_jk1")
-    with pytest.raises(CapabilityError) as caught:
-        fit.diagnostics.learners()
-    refusal = caught.value.refusal
-    assert refusal.reason is RefusalReason.IMPLEMENTATION_GAP and refusal.roadmap == "X130"
-    assert REPLICATE_DESIGN_CONDITION.format(what="learners()") in str(caught.value)
-    assert not fit.diagnostics.capability("learners").available
+    assert fit.diagnostics.capability("learners").available
+    report = fit.diagnostics.learners(checks=("calibration", "subsample"))
+    assert _check(report, "calibration").status == "ran"
+    assert "replicate weights" in _check(report, "subsample").reading
     request = {
         "estimand": next(iter(fit.estimates)),
         "tests": ("subset",),

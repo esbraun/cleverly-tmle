@@ -20,8 +20,6 @@ from .._refusal import Refusal, RefusalReason
 __all__ = [
     "CURVE_NO_FIT_CONDITION",
     "NON_TMLE_CONDITION",
-    "REPLICATE_DESIGN_CONDITION",
-    "SAMPLING_DESIGN_CONDITION",
     "family_ladder_refusal",
     "family_refusal",
     "learner_tools_refusal",
@@ -111,8 +109,8 @@ def learner_tools_refusal(result: Any, what: str = "the learner tools") -> Refus
         The record, or ``None`` on a point TMLE, CTMLE or DRTMLE fit, of an arm-coded
         treatment or of a continuous dose (alone or as a component of a vector), and on a
         longitudinal ``LTMLE``, ``SDR``, ``IPSI`` or ``RieszLTMLE`` fit and the collaborative
-        and drift-corrected survival variants. A point fit with a sampling design (two-phase or
-        case-control) and a longitudinal fit with replicate weights are Part D's gap.
+        and drift-corrected survival variants, with or without a sampling design (two-phase,
+        case-control or replicate weights; X130 Part D plan, 1.2.7).
     """
     family = str(getattr(result, "assessment_family", "point"))
     method = _fitted_method(result)
@@ -128,40 +126,7 @@ def learner_tools_refusal(result: Any, what: str = "the learner tools") -> Refus
         return _gap(family, part, what)
     if family == "effect_modification":
         return _curve_refusal(result, what)
-    data = getattr(result, "data", None)
-    if family == "longitudinal" and getattr(data, "replicates", None) is not None:
-        return Refusal(
-            RefusalReason.IMPLEMENTATION_GAP,
-            REPLICATE_DESIGN_CONDITION.format(what=what),
-            alternative="Read the out-of-fold nuisance fits with diagnostics.nuisance_models().",
-            roadmap="X130",
-        )
-    if family == "point" and data is not None and _sampling_design(data):
-        return Refusal(
-            RefusalReason.IMPLEMENTATION_GAP,
-            SAMPLING_DESIGN_CONDITION.format(what=what),
-            alternative="Read the out-of-fold nuisance fits with diagnostics.nuisance_models().",
-            roadmap="X130",
-        )
     return None
-
-
-#: The refusal of a point fit with a sampling design (X130 Part B plan, R-B2).
-SAMPLING_DESIGN_CONDITION: Final = (
-    "{what} refuses a fit with a sampling design (two-phase or case-control): the share "
-    "refits and the subsample reference treat the rows as draws from one law, and no "
-    "derivation in X130 covers a design that fixed which rows were measured or sampled. The "
-    "learner tools for sampling designs are Part D of X130."
-)
-
-
-#: The refusal of a longitudinal fit with replicate weights (X130 Part C plan, R-C2).
-REPLICATE_DESIGN_CONDITION: Final = (
-    "{what} refuses a fit with a sampling design (replicate weights): the share refits and "
-    "the subsample reference treat the units as draws from one law, and no derivation in X130 "
-    "covers a design that fixed which units were sampled. The learner tools for sampling "
-    "designs are Part D of X130."
-)
 
 
 #: R-D5: a curve that keeps no producing fit (X130 Part D plan, sec. 1.3).
@@ -186,12 +151,6 @@ def _curve_refusal(curve: Any, what: str) -> Refusal | None:
     return learner_tools_refusal(routed[0], what)
 
 
-def _sampling_design(data: Any) -> bool:
-    return getattr(data, "two_phase", None) is not None or (
-        getattr(data, "case_control", None) is not None
-    )
-
-
 #: The families whose subsample ladder X130 Part D reads in ``learners()``, not ``refute``.
 _LADDER_IN_LEARNERS: Final = ("mediation", "continuous_survival", "blip", "augmented_trial")
 
@@ -214,6 +173,27 @@ def family_ladder_refusal(result: Any) -> Refusal | None:
         adapter refits; ``None`` on any other.
     """
     family = str(getattr(result, "assessment_family", "point"))
+    data = getattr(result, "data", None)
+    if getattr(data, "replicates", None) is not None:
+        return Refusal(
+            RefusalReason.IMPLEMENTATION_GAP,
+            "the subsample ladder refuses a fit with replicate weights: its reference would "
+            "treat PSUs within design strata as independent draws, which X130 has not shown "
+            "for replicate designs.",
+            alternative="Read drift and the swaps with diagnostics.learners().",
+            roadmap="X130",
+        )
+    if (
+        getattr(data, "two_phase", None) is not None
+        or getattr(data, "case_control", None) is not None
+    ):
+        return Refusal(
+            RefusalReason.API_REDIRECTION,
+            "the subset ladder (a tuple subset_fraction) on a sampling design is read by "
+            "diagnostics.learners(checks=('subsample',)), which thins within the design's "
+            "strata and reads the per-stratum reference.",
+            alternative="Call result.diagnostics.learners(checks=('subsample',)).",
+        )
     if family == "continuous_longitudinal":
         return Refusal(
             RefusalReason.IMPLEMENTATION_GAP,

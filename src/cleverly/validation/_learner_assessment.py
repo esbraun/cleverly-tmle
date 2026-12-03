@@ -40,6 +40,7 @@ import copy
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from fractions import Fraction
 from typing import Any, Final, Literal
 
 import numpy as np
@@ -470,17 +471,28 @@ def _base_estimator(result: Any) -> Any:
         return estimator
     if families.is_augmented_trial(result):
         return families.ATMLERefitter(result)
-    return _bandless(result)
+    estimator = _bandless(result)
+    if getattr(estimator, "replicate_variance", None) == "refit":
+        # Every refit reads only its point estimate against the fit's linearized design SE,
+        # which the linearized route computes without the replicate refits (plan 1.2.7, m3).
+        estimator = copy.copy(estimator)
+        estimator.replicate_variance = "linearized"
+    return estimator
 
 
 def _shared_estimator(result: Any, share: float, seed: int) -> Any:
     """A copy of the fit's estimator whose role learners train on ``share`` of their rows."""
     from ..learners.super_learner import resolve_learner
+    from . import _learner_families as families
     from . import _learner_longitudinal as longitudinal
 
     if longitudinal.is_longitudinal(result):
-        return longitudinal.shared_estimator(result, share, seed)
-    from . import _learner_families as families
+        shared = longitudinal.shared_estimator(result, share, seed)
+        panel_design = families.design_thinning(result.data)
+        if panel_design is not None:
+            # A replicate panel: each panel unit maps to its PSU (plan 1.2.7).
+            _design_share(shared, panel_design, share, seed, 5)
+        return shared
 
     if families.is_mediation(result):
         return families.mediation_shared_estimator(result, share, seed)
@@ -536,7 +548,56 @@ def _shared_estimator(result: Any, share: float, seed: int) -> Any:
             )
             for entry in candidates
         )
+    from . import _learner_families as families
+
+    design = families.design_thinning(result.data)
+    if design is not None:
+        _design_share(estimator, design, share, seed, folds)
     return estimator
+
+
+#: The two-phase design roles a share wraps beside the fit's roles (plan 1.2.7, m4).
+_DESIGN_ROLES: Final[tuple[tuple[str, _Task], ...]] = (
+    ("sampling_learner", "classification"),
+    ("phase_one_learner", "regression"),
+)
+
+
+def _design_share(estimator: Any, design: Any, share: float, seed: int, folds: int) -> None:
+    """Make every share of ``estimator`` keep whole design units within the design strata.
+
+    Each role fit of a design passes its rows as ``units``; the share maps them to the design
+    unit (``unit_groups``) and keeps ``floor(share n_s)`` units of each stratum (plan 1.2.7).
+    A two-phase fit's sampling and phase-one learners are wrapped too, and a replicate fit's
+    refits read the linearized design SE (plan 3.3).
+    """
+    from ..learners.super_learner import resolve_learner
+
+    if design.kind == "two_phase":
+        for attr, task in _DESIGN_ROLES:
+            if not hasattr(estimator, attr):
+                continue
+            setattr(
+                estimator,
+                attr,
+                _TrainingShare(
+                    resolve_learner(getattr(estimator, attr), task=task, n_folds=folds),
+                    share=share,
+                    seed=seed,
+                    classification=task == "classification",
+                ),
+            )
+    for wrapped in vars(estimator).values():
+        if isinstance(wrapped, _TrainingShare):
+            wrapped.unit_groups = design.groups
+            wrapped.unit_strata = design.strata
+    candidates = getattr(estimator, "treatment_candidates", None) or ()
+    for entry in candidates:
+        if isinstance(entry, _TrainingShare):
+            entry.unit_groups = design.groups
+            entry.unit_strata = design.strata
+    if getattr(estimator, "replicate_variance", None) == "refit":
+        estimator.replicate_variance = "linearized"
 
 
 def _precomputed_refusal(result: Any) -> str | None:
@@ -1230,6 +1291,33 @@ def _drift_check(result: Any, estimand: str, seed: int, plan_only: bool) -> Lear
         "this data set's drift, whose sign can differ from the trend across data sets, and a "
         "short SE moves the interval beyond 0.1 SE more readily."
     )
+    from . import _learner_families as families
+
+    design = families.design_thinning(result.data)
+    # A share at which some design stratum keeps no unit runs no refit (plan 1.2.7).
+    omitted = {} if design is None else families.design_preflight(design, DRIFT_SHARES)
+    shares = tuple(share for share in DRIFT_SHARES if share not in omitted)
+    omission = (
+        "; ".join(omitted.values())
+        + (
+            "; drift reads share "
+            + ", ".join(str(Fraction(x).limit_denominator(64)) for x in shares)
+            + " only."
+            if shares
+            else "."
+        )
+        if omitted
+        else ""
+    )
+    if not shares:
+        return LearnerCheck(
+            name="drift",
+            status="refused",
+            measured=measured,
+            reading=f"Refused before any refit: {omission}",
+            would_show=would_show,
+            cannot_show=DRIFT_BLIND_SPOT,
+        )
     if plan_only:
         unseeded = _fit_seed(result) is None
         return LearnerCheck(
@@ -1237,18 +1325,20 @@ def _drift_check(result: Any, estimand: str, seed: int, plan_only: bool) -> Lear
             status="planned",
             measured=measured,
             reading=(
-                f"Plans {2 * DRIFT_START_DRAWS} to {2 * DRIFT_MAX_DRAWS} refits, stopping when "
-                f"the Delta(1/2) interval is {DRIFT_TARGET_WIDTH} SE wide or less"
+                f"Plans {len(shares) * DRIFT_START_DRAWS} to {len(shares) * DRIFT_MAX_DRAWS} "
+                f"refits, stopping when the Delta({shares[0]:g}) interval is "
+                f"{DRIFT_TARGET_WIDTH} SE wide or less"
                 + (
                     ", plus 1 reference refit, since the fit set no random_state."
                     if unseeded
                     else "."
                 )
+                + (f" {omission}" if omission else "")
             ),
             would_show=would_show,
             cannot_show=DRIFT_BLIND_SPOT,
             # An unseeded fit adds one full-share reference refit.
-            refits=2 * DRIFT_MAX_DRAWS + unseeded,
+            refits=len(shares) * DRIFT_MAX_DRAWS + unseeded,
         )
     original = result[estimand]
     psi1, se = _point(original), float(original.plugin_std_error)
@@ -1318,22 +1408,22 @@ def _drift_check(result: Any, estimand: str, seed: int, plan_only: bool) -> Lear
                             float(np.sqrt(np.mean((predicted[both] - base[both]) ** 2)))
                         )
 
-    for share in DRIFT_SHARES:
+    for share in shares:
         run(share, DRIFT_START_DRAWS)
     while True:
-        half_draws = draws[0.5]
+        half_draws = draws[shares[0]]
         if len(half_draws) >= 2:
             _, half, _ = _interval(half_draws, psi1 / se)
             if half <= DRIFT_TARGET_WIDTH:
                 break
         if (
-            all(len(draws[share]) + 0 >= DRIFT_MAX_DRAWS for share in DRIFT_SHARES)
-            or refits >= 2 * DRIFT_MAX_DRAWS
+            all(len(draws[share]) + 0 >= DRIFT_MAX_DRAWS for share in shares)
+            or refits >= len(shares) * DRIFT_MAX_DRAWS
         ):
             break
-        for share in DRIFT_SHARES:
+        for share in shares:
             run(share, min(DRIFT_START_DRAWS, DRIFT_MAX_DRAWS - len(draws[share])))
-    if any(len(draws[share]) < 2 for share in DRIFT_SHARES):
+    if any(len(draws[share]) < 2 for share in shares):
         return LearnerCheck(
             name="drift",
             status="failed",
@@ -1348,20 +1438,39 @@ def _drift_check(result: Any, estimand: str, seed: int, plan_only: bool) -> Lear
             refits=refits + reference_refits,
         )
     values: dict[str, float] = {}
-    for share in DRIFT_SHARES:
+    for share in shares:
         delta, half, sd = _interval(draws[share], psi1 / se)
         values[f"delta_{share:g}"] = delta
         values[f"halfwidth_{share:g}"] = half
         values[f"draws_{share:g}"] = float(len(draws[share]))
         values[f"draw_sd_{share:g}"] = sd
+    if "delta_0.5" not in values:
+        # Only a smaller share ran; the preflight omitted 1/2, which floor rounding never does
+        # while it keeps 1/4, so this branch is unreachable and kept as hardening.
+        return LearnerCheck(
+            name="drift",
+            status="refused",
+            measured=measured,
+            reading=f"Refused before any refit: {omission}",
+            would_show=would_show,
+            cannot_show=DRIFT_BLIND_SPOT,
+            refits=refits,
+        )
     delta_half, hw = values["delta_0.5"], values["halfwidth_0.5"]
-    delta_quarter, hw_quarter = values["delta_0.25"], values["halfwidth_0.25"]
+    quarter = "delta_0.25" in values
+    delta_quarter = values.get("delta_0.25", float("nan"))
+    hw_quarter = values.get("halfwidth_0.25", float("nan"))
     values["extrapolated_remainder_b_half"] = delta_half / (math.sqrt(2.0) - 1.0)
     reading = (
         f"Delta(1/2) = {delta_half:+.3f} SE (95% half-width {hw:.3f}, "
-        f"{len(draws[0.5])} draws), Delta(1/4) = {delta_quarter:+.3f} SE (half-width "
-        f"{hw_quarter:.3f}, {len(draws[0.25])} draws). "
-        f"At a rate n^-1/2 the remainder at this n would be about "
+        f"{len(draws[0.5])} draws)"
+        + (
+            f", Delta(1/4) = {delta_quarter:+.3f} SE (half-width "
+            f"{hw_quarter:.3f}, {len(draws[0.25])} draws). "
+            if quarter
+            else f". {omission} "
+        )
+        + f"At a rate n^-1/2 the remainder at this n would be about "
         f"{values['extrapolated_remainder_b_half']:+.2f} SE; this extrapolation overstates it "
         "for a faster rate and understates it for a slower one. "
         "The interval is conditional on the data and folds: it reads this data set's drift, "
@@ -1381,12 +1490,12 @@ def _drift_check(result: Any, estimand: str, seed: int, plan_only: bool) -> Lear
     )
     # A drift differs from zero when its interval excludes 0; a zero-width interval (the share
     # draws did not vary) excludes it whenever the drift is nonzero.
-    if abs(delta_half) > hw and abs(delta_quarter) > hw_quarter:
+    if quarter and abs(delta_half) > hw and abs(delta_quarter) > hw_quarter:
         rate, sentence = implied_rate(delta_quarter / delta_half)
         if rate is not None:
             values["implied_rate_b"] = rate
         detail.append(sentence)
-    for share in DRIFT_SHARES:
+    for share in shares:
         moved = ", ".join(
             f"{name} {np.mean(values_):.3g}" for name, values_ in movement[share].items()
         )
@@ -1415,6 +1524,13 @@ def _drift_check(result: Any, estimand: str, seed: int, plan_only: bool) -> Lear
         )
     if failures:
         detail.append(f"{len(failures)} of {refits} share refits failed.")
+    if design is not None:
+        detail.extend(design.lines)
+        detail.extend(
+            f"The realized share: {families.realized_share_line(design, share)}."
+            for share in shares
+        )
+        thinned = []
     if thinned:
         detail.append(
             "The dose mechanism's fits drew whole units (whole clusters on a clustered fit), "
@@ -2698,6 +2814,12 @@ def learner_assessment(
         elif name == "subsample" and is_survival:
             found.append(
                 families.cs_ladder_check(
+                    result, estimand, seed_of[name], plan_only, planned=_subsample_planned
+                )
+            )
+        elif name == "subsample" and families.design_thinning(result.data) is not None:
+            found.append(
+                families.design_ladder_check(
                     result, estimand, seed_of[name], plan_only, planned=_subsample_planned
                 )
             )

@@ -7,6 +7,7 @@ section 4). The library never reports that a learner passed: a check is flagged,
 
 from __future__ import annotations
 
+import math
 import warnings
 from typing import Any
 
@@ -1061,3 +1062,232 @@ def test_r_d7_atmle_without_working_models_refuses_refits(atmle_fit: Any) -> Non
     assert by["calibration"].status == "ran"
     assert by["drift"].reading == families.NO_STORED_ESTIMATOR
     assert by["subsample"].reading == families.NO_STORED_ESTIMATOR
+
+
+# --------------------------------------------------------------- sampling designs (1.2.7)
+
+
+def _brr(strata: str | None = "st") -> Any:
+    from cleverly.estimators import TMLE
+    from tests.unit._capability_sweep_support import _linear_frame, _replicate_fit, linear_in_sample
+
+    return _replicate_fit(
+        TMLE(**linear_in_sample(estimands=("ate",))), _linear_frame(), "BRR", strata=strata
+    )
+
+
+def _matched() -> Any:
+    from cleverly import CaseControl
+    from cleverly.estimators import TMLE
+    from tests.unit import _two_phase_support as law
+
+    declaration = CaseControl(
+        matched_set="set", matched_on="W1", prevalence_given_match=law.prevalence_given_w1()
+    )
+    estimator = TMLE(
+        outcome_learner=LogisticRegression(max_iter=1000),
+        treatment_learner=LogisticRegression(max_iter=1000),
+        cross_fit=False,
+        random_state=0,
+    )
+    return estimator.fit(
+        law.matched_sample(150, 2, 4),
+        outcome="Y",
+        treatment="A",
+        covariates=["W1", "W2"],
+        case_control=declaration,
+    ).single()
+
+
+@pytest.fixture
+def quick_drift(monkeypatch: pytest.MonkeyPatch) -> None:
+    from cleverly.validation import _learner_assessment, _subsample_ladder
+
+    monkeypatch.setattr(_learner_assessment, "DRIFT_START_DRAWS", 3)
+    monkeypatch.setattr(_learner_assessment, "DRIFT_MAX_DRAWS", 3)
+    monkeypatch.setattr(_subsample_ladder, "LADDER_DRAWS", 3)
+
+
+def _recording_shares(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Any, np.ndarray, np.ndarray]]:
+    """Record each share fit's design, its units and the units it kept."""
+    from cleverly.learners import _training_share
+
+    calls: list[tuple[Any, np.ndarray, np.ndarray]] = []
+    original = _training_share._TrainingShare._rows
+
+    def rows(self: Any, y: Any, groups: Any, units: Any = None) -> Any:
+        kept = original(self, y, groups, units)
+        if units is not None and self.unit_groups is not None and kept is not None:
+            calls.append((self, np.asarray(units), np.asarray(units)[kept]))
+        return kept
+
+    monkeypatch.setattr(_training_share._TrainingShare, "_rows", rows)
+    return calls
+
+
+def test_t3_two_psu_brr_witness_omits_share_quarter(
+    quick_drift: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """T3 (M4): share 1/4 keeps floor(0.5) = 0 PSUs, so it runs no refit; 1/2 keeps one each."""
+    from cleverly.learners._training_share import stratified_kept
+
+    fit = _brr()
+    design = families.design_thinning(fit.data)
+    assert design is not None and design.unit == "PSU"
+    sizes = np.bincount(design.strata)
+    assert set(sizes) == {2}
+    omitted = families.design_preflight(design, (0.5, 0.25))
+    assert set(omitted) == {0.25}
+    assert "share 1/4 keeps no PSU of a 2-PSU stratum (strata 1-16)" in omitted[0.25]
+    kept = stratified_kept(np.random.default_rng(3).random(sizes.size * 2), design.strata, 0.5)
+    np.testing.assert_array_equal(np.bincount(design.strata[kept]), np.ones(sizes.size))
+    # Mutations: global Bernoulli keys at 1/2 empty some stratum; half-up rounding keeps one
+    # PSU of two at 1/4, an effective share of 1/2.
+    bernoulli = np.random.default_rng(3).random(sizes.size * 2) < 0.5
+    assert np.any(np.bincount(design.strata[bernoulli], minlength=sizes.size) == 0)
+    assert math.floor(0.25 * 2 + 0.5) == 1
+    calls = _recording_shares(monkeypatch)
+    check = learner_assessment(fit, checks=("drift",), random_state=0).checks[0]
+    assert check.status == "ran", check.reading
+    assert "drift reads share 1/2 only" in check.reading
+    assert check.values["draws_0.5"] == 3 and "draws_0.25" not in check.values
+    assert check.refits == 3
+    # Every recorded fit keeps whole PSUs, one of the two in each stratum it sees.
+    groups = design.groups
+    for _, units, kept_units in calls:
+        kept_psus = set(groups[kept_units])
+        assert all(np.all(np.isin(units[groups[units] == g], kept_units)) for g in kept_psus)
+        assert np.all(np.bincount(design.strata[list(kept_psus)]) <= 1)
+
+
+def test_t3_unstratified_replicates_say_so_and_ladder_refuses(quick_drift: None) -> None:
+    """R-D9 and the unstratified reading; refits read the linearized design SE."""
+    fit = _brr(strata=None)
+    design = families.design_thinning(fit.data)
+    assert design is not None and "unstratified" in design.lines[0]
+    report = learner_assessment(fit, checks=("drift", "subsample"), random_state=0)
+    by = {check.name: check for check in report.checks}
+    assert by["subsample"].reading == families.REPLICATE_LADDER_REFUSAL
+    assert any("unstratified" in line for line in by["drift"].detail)
+
+
+def test_t2_replicate_refit_route_runs_linearized() -> None:
+    """3.3: a replicate_variance='refit' fit refits linearized; estimate and SE exact."""
+    from cleverly.validation._learner_assessment import _base_estimator, _refit
+    from tests.unit._capability_sweep_support import KINDS
+
+    fit = KINDS["replicate_brr_refit"].build()
+    estimator = _base_estimator(fit)
+    assert estimator.replicate_variance == "linearized"
+    shared = families.design_thinning(fit.data)
+    assert shared is not None
+    refit = _refit(fit, estimator, seed=0, options={}, replicate=0)
+    name = next(iter(fit.estimates))
+    assert refit[name].psi == pytest.approx(fit[name].psi, abs=1e-12)
+
+
+def test_t3_two_phase_thins_cohort_members_with_both_phase_two_states(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two-phase: the sampling learner's share keeps C = 0 and C = 1 cohort members alike."""
+    from cleverly.validation._learner_assessment import _refit, _shared_estimator
+    from tests.unit._capability_sweep_support import KINDS
+
+    fit = KINDS["tmle_two_phase"].build()
+    design = families.design_thinning(fit.data)
+    assert design is not None and design.unit == "cohort member"
+    calls = _recording_shares(monkeypatch)
+    estimator = _shared_estimator(fit, 0.5, 7)
+    _refit(fit, estimator, seed=0, options={}, replicate=0)
+    phase_two = np.asarray(fit.data.two_phase.phase_two)
+    kept_states = {bool(state) for _, _, kept in calls for state in phase_two[kept]}
+    assert kept_states == {True, False}
+    # Every fit of one refit keeps the same cohort members where its rows overlap.
+    kept_sets = [set(kept) for _, _, kept in calls]
+    unit_sets = [set(units) for _, units, _ in calls]
+    for i in range(len(calls)):
+        for j in range(i):
+            both = unit_sets[i] & unit_sets[j]
+            assert kept_sets[i] & both == kept_sets[j] & both
+
+
+def test_t9_design_one_ladder_reads_the_per_stratum_reference(quick_drift: None) -> None:
+    """2.5: design I subsamples within the outcome strata; the reading is not a verdict."""
+    from tests.unit._capability_sweep_support import KINDS
+
+    fit = KINDS["tmle_case_control"].build()
+    design = families.design_thinning(fit.data)
+    assert design is not None
+    np.testing.assert_array_equal(design.strata, np.asarray(fit.data.outcome) == 1.0)
+    check = learner_assessment(fit, checks=("subsample",), random_state=0).checks[0]
+    assert check.status == "ran" and check.flagged is None
+    assert "per-stratum variance" in check.reading
+    assert families.LADDER_NOT_MEASURED in check.reading
+
+
+def test_t9_stratified_reference_is_exact_and_differs_from_pooled() -> None:
+    """2.5 witness: the reference equals sum_h W_h^2 S_h^2 (1/m_h - 1/n_h); pooled differs.
+
+    Two strata with means -1 and +1: the between-stratum variance enters the pooled
+    reference only, so a mutation to the pooled form changes the value.
+    """
+    rng = np.random.default_rng(0)
+    strata = np.repeat([0, 1], [300, 200])
+    d = np.where(strata == 0, -1.0, 1.0) + rng.normal(size=500)
+    kept = np.zeros(500, dtype=bool)
+    kept[:150] = True
+    kept[300:400] = True
+    expected = (0.6**2) * np.var(d[:300], ddof=1) * (1 / 150 - 1 / 300) + (0.4**2) * np.var(
+        d[300:], ddof=1
+    ) * (1 / 100 - 1 / 200)
+    got = families.stratified_reference_sd(d, strata, kept)
+    assert got == pytest.approx(np.sqrt(expected), rel=1e-12)
+    pooled = np.sqrt(np.var(d, ddof=1) / 500 * (500 / 250 - 1))
+    assert pooled > got * 1.1
+    # Mutations: the a_0 / n_s choice matters; n_h in place of n_h - 1 changes the value.
+    biased = (0.6**2) * np.var(d[:300]) * (1 / 150 - 1 / 300) + (0.4**2) * np.var(d[300:]) * (
+        1 / 100 - 1 / 200
+    )
+    assert np.sqrt(biased) != pytest.approx(got, rel=1e-6)
+
+
+def test_t9_design_two_ladder_keeps_whole_matched_sets(
+    quick_drift: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Design II: whole matched sets, Part A's reference with sets as units."""
+    fit = _matched()
+    design = families.design_thinning(fit.data)
+    assert design is not None and design.unit == "matched set"
+    seen: list[np.ndarray] = []
+    original = type(fit.data).subset
+
+    def subset(self: Any, index: Any) -> Any:
+        seen.append(np.asarray(index))
+        return original(self, index)
+
+    monkeypatch.setattr(type(fit.data), "subset", subset)
+    check = learner_assessment(fit, checks=("subsample",), random_state=0).checks[0]
+    assert check.flagged is None
+    assert "matched sets as units" in check.reading
+    sets = np.asarray(fit.data.cluster)
+    for index in seen:
+        kept_sets = np.unique(sets[index])
+        assert np.isin(np.flatnonzero(np.isin(sets, kept_sets)), index).all()
+
+
+def test_refute_redirects_a_design_ladder() -> None:
+    """A tuple subset_fraction on a design redirects (two-phase) or refuses (R-D9)."""
+    from cleverly.exceptions import CapabilityError
+    from cleverly.validation import refute
+    from tests.unit._capability_sweep_support import KINDS
+
+    for kind, text in (("tmle_two_phase", "per-stratum"), ("replicate_brr", "replicate weights")):
+        fit = KINDS[kind].build()
+        with pytest.raises(CapabilityError, match=text):
+            refute(
+                fit,
+                estimand=next(iter(fit.estimates)),
+                tests=("subset",),
+                subset_fraction=(0.7, 0.3),
+                n_replicates=3,
+            )
