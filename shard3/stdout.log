@@ -399,3 +399,12 @@ done 397 of 420: b2:762 0 underflow, 0 other, 1158.7 s
 done 398 of 420: b2:772 0 underflow, 0 other, 1155.2 s
 done 399 of 420: b2:782 0 underflow, 0 other, 1123.4 s
 done 400 of 420: b2:792 0 underflow, 0 other, 1134.1 s
+done 401 of 420: b2:812 0 underflow, 0 other, 1002.0 s
+done 402 of 420: b2:802 0 underflow, 0 other, 1013.5 s
+done 403 of 420: b2:822 0 underflow, 0 other, 1041.2 s
+done 404 of 420: b2:832 0 underflow, 0 other, 994.1 s
+shard 3/10: 420 fits, 16 to screen into /tmp/x131-screen/s3
+done 405 of 420: b2:862 0 underflow, 0 other, 1215.7 s
+done 406 of 420: b2:842 0 underflow, 0 other, 1225.7 s
+done 407 of 420: b2:852 0 underflow, 0 other, 1227.8 s
+done 408 of 420: b2:872 0 underflow, 0 other, 1228.4 s
