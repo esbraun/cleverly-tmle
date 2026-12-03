@@ -2036,6 +2036,9 @@ class DesignThinning:
         The design unit's name in the readings.
     lines : tuple of str
         What the readings say about the thinning.
+    phase_two : ndarray of bool or None, default=None
+        ``(G,)`` whether each design unit is in phase two, on a two-phase design; the
+        preflight checks the phase-two count a share keeps in each stratum.
     """
 
     kind: str
@@ -2043,6 +2046,43 @@ class DesignThinning:
     strata: np.ndarray
     unit: str
     lines: tuple[str, ...]
+    phase_two: np.ndarray | None = None
+
+
+#: The most sampling strata a two-phase thinning keeps; a declared ``pi(V)`` with more levels
+#: (a continuous one) or more combinations of the discrete phase-one columns thin as one
+#: stratum (plan 1.2.7, too-small strata).
+MAX_SAMPLING_STRATA: Final = 20
+
+#: The smallest share a check thins at, the smaller of the drift shares 1/2 and 1/4.
+SMALLEST_SHARE: Final = 0.25
+
+
+def _two_phase_strata(
+    candidate: np.ndarray, phase_two: np.ndarray, source: str
+) -> tuple[np.ndarray, str]:
+    """The thinning strata, or one stratum with the reason, when ``candidate`` is too fine.
+
+    A share keeps ``floor(share n_s)`` units of a stratum, so a stratum with fewer than
+    ``1 / SMALLEST_SHARE`` units, or fewer phase-two units, would lose every unit (or every
+    phase-two unit) at the smallest share, and more than :data:`MAX_SAMPLING_STRATA` levels
+    are one-unit strata in practice. Thinning then falls back to one stratum and says so.
+    """
+    n = candidate.size
+    levels = int(candidate.max()) + 1 if n else 0
+    need = math.ceil(1.0 / SMALLEST_SHARE - 1e-12)
+    sizes = np.bincount(candidate, minlength=levels)
+    seen = np.bincount(candidate, weights=phase_two.astype(float), minlength=levels)
+    if levels > MAX_SAMPLING_STRATA:
+        reason = f"{levels} levels, more than {MAX_SAMPLING_STRATA}"
+    elif levels > 1 and (sizes.min() < need or seen.min() < need):
+        reason = f"a stratum with fewer than {need} cohort members or phase-two members"
+    else:
+        return candidate, source
+    return (
+        np.zeros(n, dtype=np.int64),
+        f"{source} give {reason}, so the thinning falls back to one stratum",
+    )
 
 
 def _first_per_group(groups: np.ndarray, values: np.ndarray) -> np.ndarray:
@@ -2085,6 +2125,7 @@ def design_thinning(data: Any) -> DesignThinning | None:
     record = getattr(data, "two_phase", None)
     if record is not None:
         groups = np.arange(n, dtype=np.int64)
+        phase_two = np.asarray(record.phase_two, dtype=bool).reshape(-1)
         if record.sampling_probability is not None:
             # A declared pi(V) is constant within its sampling strata.
             strata = _codes(np.round(np.asarray(record.sampling_probability, dtype=float), 12))
@@ -2102,6 +2143,7 @@ def design_thinning(data: Any) -> DesignThinning | None:
                 if names
                 else "no discrete phase-one column, so one stratum"
             )
+        strata, source = _two_phase_strata(strata, phase_two, source)
         lines = (
             "Cohort members, phase-two status kept, are thinned within the phase-two sampling "
             f"strata ({source}).",
@@ -2109,7 +2151,12 @@ def design_thinning(data: Any) -> DesignThinning | None:
             "without replacement is outside it.",
         )
         return DesignThinning(
-            "two_phase", groups, strata, "cohort member", (*lines, DESIGN_DERIVED_LINE)
+            "two_phase",
+            groups,
+            strata,
+            "cohort member",
+            (*lines, DESIGN_DERIVED_LINE),
+            phase_two=phase_two,
         )
     record = getattr(data, "case_control", None)
     if record is not None:
@@ -2132,33 +2179,65 @@ def design_thinning(data: Any) -> DesignThinning | None:
     return None
 
 
-def design_preflight(design: DesignThinning, shares: Sequence[float]) -> dict[float, str]:
-    """The shares that keep no design unit of some non-empty stratum, with the omission text.
+def design_preflight(
+    design: DesignThinning, shares: Sequence[float], *, name: str = "share"
+) -> dict[float, str]:
+    """The shares a design cannot thin at, with the omission text (plan 1.2.7, preflight).
 
-    The kept counts ``floor(share * n_s)`` depend on the share and the stratum sizes only, so
-    the omission is known before any refit (plan 1.2.7, preflight).
+    A share is omitted when some non-empty stratum keeps no design unit, or, on a two-phase
+    design, when ``floor(share * n_{s, C=1})`` is zero in some stratum with phase-two units, so
+    the kept units could hold no phase-two unit there and the positivity of ``pi(V)`` would
+    fail. Both counts depend on the share and the stratum counts only, so the omission is
+    known before any refit; ``name`` is ``"share"`` for drift and ``"fraction"`` for the
+    ladder.
     """
-    from fractions import Fraction
+    from ..learners._training_share import share_label
 
     sizes = np.bincount(design.strata)
+    seen = (
+        None
+        if design.phase_two is None
+        else np.bincount(
+            design.strata, weights=design.phase_two.astype(float), minlength=sizes.size
+        ).astype(np.int64)
+    )
     omitted: dict[float, str] = {}
     for share in shares:
+        label = f"{name} {share_label(share)}"
         empty = [
-            int(s) for s, size in enumerate(sizes) if size > 0 and math.floor(share * size) == 0
+            int(s)
+            for s, size in enumerate(sizes)
+            if size > 0 and math.floor(share * size + 1e-12) == 0
         ]
-        if not empty:
+        if empty:
+            smallest = int(min(sizes[s] for s in empty))
+            omitted[share] = (
+                f"{label} keeps no {design.unit} of a {smallest}-{design.unit} stratum "
+                f"({_strata_named(empty)})"
+            )
             continue
-        label = str(Fraction(share).limit_denominator(64))
-        smallest = int(min(sizes[s] for s in empty))
-        listed = (
-            f"strata {empty[0] + 1}-{empty[-1] + 1}"
-            if len(empty) > 1
-            else f"stratum {empty[0] + 1}"
-        )
-        omitted[share] = (
-            f"share {label} keeps no {design.unit} of a {smallest}-{design.unit} stratum ({listed})"
-        )
+        if seen is None:
+            continue
+        short = [
+            int(s)
+            for s, count in enumerate(seen)
+            if count > 0 and math.floor(share * count + 1e-12) == 0
+        ]
+        if short:
+            smallest = int(min(seen[s] for s in short))
+            omitted[share] = (
+                f"{label} keeps too few phase-two members for the positivity of pi(V): "
+                f"floor({share_label(share)} x {smallest}) = 0 in {_strata_named(short)}"
+            )
     return omitted
+
+
+def _strata_named(strata: Sequence[int]) -> str:
+    return (
+        f"strata {strata[0] + 1}-{strata[-1] + 1}"
+        if len(strata) > 1
+        else f"stratum {strata[0] + 1}"
+    )
 
 
 def realized_share_line(design: DesignThinning, share: float) -> str:
@@ -2192,6 +2271,30 @@ def stratified_reference_sd(influence: np.ndarray, strata: np.ndarray, kept: np.
     return float(np.sqrt(total))
 
 
+def ladder_contributions(result: Any, estimand: str, design: DesignThinning) -> np.ndarray:
+    """Each design unit's influence contribution, as the per-stratum reference reads it.
+
+    The stored curve is on the estimate's inference scale (the log scale of a ratio), where
+    ``plugin_std_error`` is its ``n - 1``-denominator SD over ``sqrt(n)``. On design I the
+    stored curve is already stratum-centred and scaled by
+    ``s_y = sqrt(n_y / (n_y - 1)) sqrt((n - 1) / n)``
+    (:func:`~cleverly.estimators.two_phase.case_control_estimates`), so ``s_y`` is divided out
+    here: :func:`stratified_reference_sd` applies the ``n_h - 1`` denominator itself. The
+    prevalence term of an estimated ``q_0`` is constant within each outcome stratum, so the
+    within-stratum variance removes it (plan 2.5). The reference is built from these
+    contributions, never from the reported SE.
+    """
+    influence = np.asarray(result[estimand].influence_curve, dtype=float)
+    if design.kind == "case_control_unmatched":
+        labels = design.strata[design.groups]
+        n = influence.size
+        sizes = np.bincount(labels).astype(float)
+        s_y = np.sqrt(sizes / (sizes - 1.0)) * math.sqrt((n - 1) / n)
+        influence = influence / s_y[labels]
+    counts = np.bincount(design.groups)
+    return np.asarray(np.bincount(design.groups, weights=influence) / counts, dtype=float)
+
+
 def design_ladder_check(
     result: Any, estimand: str, seed: int, plan_only: bool, *, planned: Any
 ) -> Any:
@@ -2221,25 +2324,33 @@ def design_ladder_check(
             cannot_show=base.cannot_show,
         )
     count = int(design.groups.max()) + 1
-    fractions = ladder_fractions(count)
+    # A rung at which some stratum keeps no unit (or no phase-two unit) runs no refit.
+    omitted = design_preflight(design, ladder_fractions(count), name="fraction")
+    fractions = tuple(f for f in ladder_fractions(count) if f not in omitted)
+    omission = "Omitted before any refit: " + "; ".join(omitted.values()) + "." if omitted else ""
     total = LADDER_DRAWS * len(fractions)
     base = planned(total, "")
+    if not fractions:
+        return LearnerCheck(
+            name="subsample",
+            status="refused",
+            measured=base.measured,
+            reading=f"Refused before any refit: {'; '.join(omitted.values())}.",
+            would_show=base.would_show,
+            cannot_show=base.cannot_show,
+        )
     if plan_only:
-        return planned(total, f"Plans {total} refits (fractions {fractions}).")
+        return planned(
+            total,
+            " ".join(filter(None, (f"Plans {total} refits (fractions {fractions}).", omission))),
+        )
     estimator = _bandless(result)
     fit_seed = _fit_seed(result)
     rng = np.random.default_rng(seed)
     refit_seed = fit_seed if fit_seed is not None else int(rng.integers(0, 2**31 - 1))
     original = result[estimand]
     se = float(original.plugin_std_error)
-    influence = np.asarray(original.influence_curve, dtype=float)
-    # The estimate is the mean of its influence contributions; on the inference scale its
-    # SE is sqrt(mean(D^2) / n), so D scaled to that SE gives the reference's contributions.
-    n = influence.size
-    scale = se / max(float(np.sqrt(np.mean(influence**2) / n)), 1e-300)
-    unit_influence = np.bincount(design.groups, weights=influence * scale) / np.bincount(
-        design.groups
-    )
+    unit_influence = ladder_contributions(result, estimand, design)
     from ..learners._training_share import stratified_kept
 
     def draw(fraction: float) -> tuple[np.ndarray, int, np.ndarray]:
@@ -2261,6 +2372,8 @@ def design_ladder_check(
         return subset_reading(values, std_error=se, n=count, m=m, reference_sd=reference)
 
     parts, values_out = ladder_rungs(estimand, fractions, draw, refit, read, unit=design.unit + "s")
+    if omission:
+        parts.append(omission)
     parts.append(
         "The reference is Part A's with the matched sets as units."
         if design.kind == "case_control_matched"

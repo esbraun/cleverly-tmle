@@ -1674,19 +1674,66 @@ def test_t3_a_replicate_panel_drift_states_the_design_rule(quick_drift: None) ->
     assert "each kept with probability f" not in text
 
 
-def test_t2_replicate_refit_route_runs_linearized() -> None:
-    """3.3: a replicate_variance='refit' fit refits linearized; estimate and SE exact."""
-    from cleverly.validation._learner_assessment import _base_estimator, _refit
+def _design_fit(kind: str) -> Any:
     from tests.unit._capability_sweep_support import KINDS
 
-    fit = KINDS["replicate_brr_refit"].build()
-    estimator = _base_estimator(fit)
-    assert estimator.replicate_variance == "linearized"
-    shared = families.design_thinning(fit.data)
-    assert shared is not None
-    refit = _refit(fit, estimator, seed=0, options={}, replicate=0)
-    name = next(iter(fit.estimates))
-    assert refit[name].psi == pytest.approx(fit[name].psi, abs=1e-12)
+    if kind == "two_phase_declared":
+        return _declared_two_phase(continuous=False)
+    if kind == "case_control_matched":
+        return _matched()
+    return KINDS[kind].build()
+
+
+@pytest.mark.filterwarnings("ignore::RuntimeWarning")
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "replicate_brr_refit",
+        "tmle_two_phase",
+        "two_phase_declared",
+        "tmle_case_control",
+        "case_control_matched",
+    ],
+)
+def test_t2_design_share_one_reproduces_psi_and_the_plugin_se(kind: str) -> None:
+    """T2: a share-1 refit with every design wrapper reproduces psi and the plug-in SE.
+
+    Replicate weights through the refit route (refit linearized, read against the fit's
+    linearized SE), two-phase with a fitted and
+    with a declared pi(V) (the sampling and phase-one learners wrapped without a seed and
+    seeded later), design I and design II; every estimand, to 1e-12.
+    """
+    from cleverly.validation._learner_assessment import (
+        ReplicationFailure,
+        _fit_seed,
+        _refit,
+        _shared_estimator,
+        _unit_se,
+    )
+
+    fit = _design_fit(kind)
+    assert families.design_thinning(fit.data) is not None
+    estimator = _shared_estimator(fit, 1.0, 7)
+    if kind == "replicate_brr_refit":
+        assert fit.estimator.replicate_variance == "refit"
+        assert estimator.replicate_variance == "linearized"
+    if kind.startswith("tmle_two_phase") or kind == "two_phase_declared":
+        assert type(estimator.phase_one_learner).__name__ == "_TrainingShare"
+    seed = _fit_seed(fit)
+    refit = _refit(fit, estimator, seed=0 if seed is None else seed, options={}, replicate=0)
+    assert not isinstance(refit, ReplicationFailure), refit
+    for name in fit.estimates:
+        assert refit[name].psi == pytest.approx(fit[name].psi, rel=1e-12, abs=1e-12), name
+        # The unit of every refit reading is the fit's linearized design SE, which the
+        # share-1 refit reproduces; on every design but the refit route it is the reported SE.
+        unit = _unit_se(fit, name)
+        assert refit[name].plugin_std_error == pytest.approx(unit, rel=1e-12, abs=1e-12), name
+        if kind == "replicate_brr_refit":
+            # Witness: the refit route reports the refitted replicate SE, a different number,
+            # so reading drift or the swaps in it would mismatch the refits' own SEs.
+            assert abs(fit[name].plugin_std_error / unit - 1) > 1e-3, name
+        else:
+            assert unit == fit[name].plugin_std_error, name
 
 
 def test_t3_two_phase_thins_cohort_members_with_both_phase_two_states(
@@ -1748,11 +1795,387 @@ def test_t9_stratified_reference_is_exact_and_differs_from_pooled() -> None:
     assert got == pytest.approx(np.sqrt(expected), rel=1e-12)
     pooled = np.sqrt(np.var(d, ddof=1) / 500 * (500 / 250 - 1))
     assert pooled > got * 1.1
-    # Mutations: the a_0 / n_s choice matters; n_h in place of n_h - 1 changes the value.
+    # Mutation: n_h in place of n_h - 1 changes the value.
     biased = (0.6**2) * np.var(d[:300]) * (1 / 150 - 1 / 300) + (0.4**2) * np.var(d[300:]) * (
         1 / 100 - 1 / 200
     )
     assert np.sqrt(biased) != pytest.approx(got, rel=1e-6)
+
+
+def _design_one(
+    n_cases: int = 201, n_controls: int = 303, prevalence_se: float = 0.0
+) -> tuple[Any, Any]:
+    """A design I fit with unequal odd stratum counts, and the curve before the design map.
+
+    ``0.7 n_h`` is not an integer in either stratum (140.7 and 212.1), so the ladder's
+    realized counts differ from ``0.7 n_h`` and from half-up rounding.
+    """
+    from cleverly import CaseControl
+    from cleverly.estimators import TMLE, two_phase
+    from tests.unit import _two_phase_support as law
+    from tests.unit._capability_sweep_support import linear_in_sample
+
+    seen: list[Any] = []
+    original = two_phase.case_control_estimates
+
+    def record(estimates: Any, data: Any) -> Any:
+        seen.append(dict(estimates))
+        return original(estimates, data)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(two_phase, "case_control_estimates", record)
+        fit = (
+            TMLE(**linear_in_sample(outcome_learner=LogisticRegression(max_iter=1000)))
+            .fit(
+                law.case_control_sample(n_cases, n_controls, 2),
+                outcome="Y",
+                treatment="A",
+                covariates=["W1", "W2"],
+                case_control=CaseControl(prevalence=law.prevalence(), prevalence_se=prevalence_se),
+            )
+            .single()
+        )
+    return fit, seen[-1]
+
+
+def _recording_references(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Any, Any, Any, float]]:
+    """Record each per-stratum reference the ladder computes: its inputs and its value."""
+    calls: list[tuple[Any, Any, Any, float]] = []
+    original = families.stratified_reference_sd
+
+    def record(influence: Any, strata: Any, kept: Any) -> float:
+        value = original(influence, strata, kept)
+        calls.append((np.array(influence), np.array(strata), np.array(kept), value))
+        return value
+
+    monkeypatch.setattr(families, "stratified_reference_sd", record)
+    return calls
+
+
+def _design_one_formula(
+    full: np.ndarray, case: np.ndarray, kept: np.ndarray, q0: float, *, ddof: int = 1
+) -> float:
+    """q0^2 V_1 (1/m_1 - 1/n_1) + (1 - q0)^2 V_0 (1/m_0 - 1/n_0), the plan's variance."""
+    total = 0.0
+    for members, weight in ((case, q0), (~case, 1.0 - q0)):
+        n_s, m_s = int(members.sum()), int(np.count_nonzero(kept[members]))
+        total += weight**2 * float(np.var(full[members], ddof=ddof)) * (1 / m_s - 1 / n_s)
+    return total
+
+
+@pytest.mark.parametrize("prevalence_se", [0.0, 0.03])
+def test_t9_design_one_reference_is_exact_through_the_ladder(
+    prevalence_se: float, quick_drift: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """2.5 witness: design I's ladder reference is the plan's formula to 1e-12.
+
+    ``V_s`` are the ``n_s - 1``-denominator variances of the full-data curve (the curve before
+    the design map, over the design weights). On a fixed ``q_0`` (``prevalence_se = 0``) and
+    on an estimated one, whose ``a_0`` term the within-stratum variance removes. Mutations:
+    the pooled reference, the ``q_0`` variance term added, ``n_s`` denominators, and the stored
+    curve read without dividing out its ``s_y`` factor each differ.
+    """
+    fit, before = _design_one(prevalence_se=prevalence_se)
+    case = np.asarray(fit.data.outcome, dtype=float) == 1.0
+    weights = np.asarray(fit.data.weights, dtype=float)
+    q0 = float(fit.data.case_control.prevalence)
+    full = np.asarray(before["ate"].influence_curve, dtype=float) / weights
+    calls = _recording_references(monkeypatch)
+    check = learner_assessment(fit, checks=("subsample",), random_state=0).checks[0]
+    assert check.status == "ran", check.reading
+    assert calls
+    n = case.size
+    stored = np.asarray(fit["ate"].influence_curve, dtype=float)
+    a0 = float(full[case].mean() - full[~case].mean())
+    for _, strata, kept, got in calls:
+        np.testing.assert_array_equal(strata, case.astype(np.int64))
+        expected = _design_one_formula(full, case, kept, q0)
+        assert got == pytest.approx(math.sqrt(expected), rel=1e-12, abs=0)
+        m = int(kept.sum())
+        pooled = math.sqrt(np.var(full * weights, ddof=1) / n * (n / m - 1))
+        assert abs(pooled / got - 1) > 1e-3
+        with_q0 = math.sqrt(expected + (0.03 * a0) ** 2)
+        assert abs(with_q0 / got - 1) > 1e-6
+        biased = math.sqrt(_design_one_formula(full, case, kept, q0, ddof=0))
+        assert abs(biased / got - 1) > 1e-4
+        # The stored curve carries s_y: read as is, it inflates the reference.
+        raw = _unpatched_reference(stored, case.astype(np.int64), kept)
+        assert abs(raw / got - 1) > 1e-4
+    if prevalence_se > 0:
+        # The a_0 term moves the reported SE but not the reference.
+        fixed, _ = _design_one(prevalence_se=0.0)
+        assert fit["ate"].plugin_std_error > fixed["ate"].plugin_std_error * (1 + 1e-6)
+
+
+def _unpatched_reference(influence: np.ndarray, strata: np.ndarray, kept: np.ndarray) -> float:
+    """``sqrt(sum_h W_h^2 S_h^2 (1/m_h - 1/n_h))`` computed directly, without the module."""
+    n = influence.size
+    total = 0.0
+    for h in np.unique(strata):
+        members = strata == h
+        n_h, m_h = int(members.sum()), int(np.count_nonzero(kept[members]))
+        total += (n_h / n) ** 2 * float(np.var(influence[members], ddof=1)) * (1 / m_h - 1 / n_h)
+    return math.sqrt(total)
+
+
+def test_t9_rounding_witness_reads_the_realized_floor_counts(
+    quick_drift: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The ladder keeps m_h = floor(f n_h) and reads the reference at that realized m_h.
+
+    At f = 0.7 on 201 cases and 303 controls, ``f n_h`` is 140.7 and 212.1. Mutations: the
+    reference at ``f n_h`` or at half-up counts (141, 212) differs; a floor of 1 would run a
+    rung at which a stratum keeps no unit, which the preflight omits and names instead.
+    """
+    from cleverly.validation._subsample_ladder import ladder_fractions
+
+    fit, _ = _design_one()
+    case = (np.asarray(fit.data.outcome, dtype=float) == 1.0).astype(np.int64)
+    sizes = np.bincount(case)
+    assert ladder_fractions(int(sizes.sum())) == (0.7,)
+    calls = _recording_references(monkeypatch)
+    check = learner_assessment(fit, checks=("subsample",), random_state=0).checks[0]
+    assert check.status == "ran", check.reading
+    assert len(calls) == 1  # one reference per rung, at the rung's realized counts
+    for influence, strata, kept, got in calls:
+        np.testing.assert_array_equal(np.bincount(strata[kept]), np.floor(0.7 * sizes))
+        assert got == pytest.approx(_unpatched_reference(influence, strata, kept), rel=1e-12)
+
+        def at(
+            counts: np.ndarray, contributions: np.ndarray = influence, labels: np.ndarray = strata
+        ) -> float:
+            n = contributions.size
+            total = 0.0
+            for h, m_h in enumerate(counts):
+                values = contributions[labels == h]
+                total += (
+                    (values.size / n) ** 2 * np.var(values, ddof=1) * (1 / m_h - 1 / values.size)
+                )
+            return math.sqrt(total)
+
+        assert at(np.floor(0.7 * sizes)) == pytest.approx(got, rel=1e-12)
+        assert abs(at(0.7 * sizes) / got - 1) > 1e-4
+        assert abs(at(np.floor(0.7 * sizes + 0.5)) / got - 1) > 1e-4
+    # A floor of 1 would keep one unit of a 1-unit stratum at f = 0.7; the preflight omits it.
+    tiny = families.DesignThinning(
+        "case_control_unmatched",
+        np.arange(6),
+        np.array([0, 0, 0, 0, 0, 1]),
+        "row",
+        (),
+    )
+    omitted = families.design_preflight(tiny, (0.7,), name="fraction")
+    assert omitted == {0.7: "fraction 7/10 keeps no row of a 1-row stratum (stratum 2)"}
+
+
+def test_t9_per_stratum_scaling_witness_moves_rho_by_exactly_1_25(
+    quick_drift: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two-phase: contributions scaled by 0.8 move every rung's rho by exactly 1.25."""
+    from tests.unit._capability_sweep_support import KINDS
+
+    fit = KINDS["tmle_two_phase"].build()
+    base = learner_assessment(fit, checks=("subsample",), random_state=4).checks[0]
+    original = families.ladder_contributions
+    monkeypatch.setattr(
+        families,
+        "ladder_contributions",
+        lambda result, estimand, design: 0.8 * original(result, estimand, design),
+    )
+    scaled = learner_assessment(fit, checks=("subsample",), random_state=4).checks[0]
+    keys = [key for key in base.values if key.startswith("rho at") and "," not in key]
+    assert keys
+    for key in keys:
+        assert scaled.values[key] / base.values[key] == pytest.approx(1.25, rel=1e-12)
+
+
+def test_t9_unstratified_scaling_witness_moves_rho_by_exactly_1_25(quick_drift: None) -> None:
+    """Design II reads Part A's reference: the fit's SE scaled by 0.8 moves rho by 1.25."""
+    import copy
+    from dataclasses import replace
+
+    fit = _matched()
+    name = next(iter(fit.estimates))
+    base = learner_assessment(fit, checks=("subsample",), random_state=4).checks[0]
+    shrunk = copy.copy(fit)
+    estimates = dict(fit.estimates)
+    # The plug-in SE is the root of the stored variance; Part A's reference reads only the SE.
+    estimates[name] = replace(estimates[name], variance=0.64 * estimates[name].variance)
+    assert estimates[name].plugin_std_error == pytest.approx(
+        0.8 * fit[name].plugin_std_error, rel=1e-12
+    )
+    object.__setattr__(shrunk, "estimates", estimates)
+    scaled = learner_assessment(
+        shrunk, estimand=name, checks=("subsample",), random_state=4
+    ).checks[0]
+    keys = [key for key in base.values if key.startswith("rho at") and "," not in key]
+    assert keys
+    for key in keys:
+        assert scaled.values[key] / base.values[key] == pytest.approx(1.25, rel=1e-12)
+
+
+def test_t9_two_phase_ladder_feeds_the_reference_end_to_end(
+    quick_drift: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The two-phase ladder hands the reference the fit's curve, its strata and floor counts.
+
+    The curve is the stored influence curve row for row (the unit is the cohort member), the
+    strata are the design's, each stratum keeps floor(f n_h), and the value equals
+    sum_h (n_h / n)^2 S_h^2 (1/m_h - 1/n_h) computed here.
+    """
+    from cleverly.validation._subsample_ladder import ladder_fractions
+    from tests.unit._capability_sweep_support import KINDS
+
+    fit = KINDS["tmle_two_phase"].build()
+    design = families.design_thinning(fit.data)
+    assert design is not None
+    name = next(iter(fit.estimates))
+    stored = np.asarray(fit[name].influence_curve, dtype=float)
+    se = float(fit[name].plugin_std_error)
+    # The stored curve is on the inference scale: the plug-in SE is its sample SD over sqrt(n).
+    assert se == pytest.approx(np.std(stored, ddof=1) / math.sqrt(stored.size), rel=1e-12)
+    calls = _recording_references(monkeypatch)
+    check = learner_assessment(fit, estimand=name, checks=("subsample",), random_state=0).checks[0]
+    assert check.status == "ran", check.reading
+    fractions = ladder_fractions(stored.size)
+    assert len(calls) == len(fractions)  # one reference per rung
+    sizes = np.bincount(design.strata)
+    for fraction, (influence, strata, kept, got) in zip(fractions, calls, strict=True):
+        np.testing.assert_array_equal(influence, stored)
+        np.testing.assert_array_equal(strata, design.strata)
+        np.testing.assert_array_equal(
+            np.bincount(strata[kept], minlength=sizes.size), np.floor(fraction * sizes + 1e-12)
+        )
+        assert got == pytest.approx(_unpatched_reference(stored, design.strata, kept), rel=1e-12)
+
+
+def test_t9_design_ladder_preflight_omits_a_rung_before_any_refit(
+    quick_drift: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A rung at which a stratum keeps no unit is omitted and named; no refit runs for it."""
+    from cleverly.validation import _subsample_ladder
+    from tests.unit._capability_sweep_support import KINDS
+
+    fit = KINDS["tmle_case_control"].build()
+    monkeypatch.setattr(_subsample_ladder, "ladder_fractions", lambda n: (0.7, 0.004))
+    check = learner_assessment(fit, checks=("subsample",), random_state=0).checks[0]
+    assert check.status == "ran", check.reading
+    assert "Omitted before any refit: fraction 0.004 keeps no row" in check.reading
+    assert check.refits == 3
+    assert not any("0.004" in key for key in check.values)
+    plan = learner_assessment(fit, checks=("subsample",), plan_only=True).checks[0]
+    assert "fraction 0.004 keeps no row" in plan.reading
+    monkeypatch.setattr(_subsample_ladder, "ladder_fractions", lambda n: (0.004,))
+    refused = learner_assessment(fit, checks=("subsample",), random_state=0).checks[0]
+    assert refused.status == "refused" and not refused.refits
+    assert refused.reading.startswith("Refused before any refit: fraction 0.004 keeps no row")
+
+
+def test_m1_two_phase_strata_fall_back_to_one_when_too_fine() -> None:
+    """A continuous declared pi(V), many discrete combinations, or a tiny stratum: one stratum.
+
+    Control: four well-filled strata are kept as they are.
+    """
+    from types import SimpleNamespace
+
+    rng = np.random.default_rng(0)
+    n = 400
+    phase_two = rng.random(n) < 0.5
+
+    def data(**record: Any) -> Any:
+        fields = {"sampling_probability": None, "phase_one": None, "phase_one_names": ()}
+        fields.update(record)
+        return SimpleNamespace(
+            n=n,
+            replicates=None,
+            case_control=None,
+            two_phase=SimpleNamespace(phase_two=phase_two, **fields),
+        )
+
+    continuous = families.design_thinning(data(sampling_probability=rng.uniform(0.2, 0.8, n)))
+    assert continuous is not None and set(continuous.strata) == {0}
+    assert f"more than {families.MAX_SAMPLING_STRATA}" in continuous.lines[0]
+    assert "falls back to one stratum" in continuous.lines[0]
+    many = np.column_stack([rng.integers(0, 2, n), rng.integers(0, 15, n)]).astype(float)
+    fitted = families.design_thinning(data(phase_one=many, phase_one_names=("W1", "K")))
+    assert fitted is not None and set(fitted.strata) == {0}
+    assert "falls back to one stratum" in fitted.lines[0]
+    tiny_levels = np.where(np.arange(n) < 3, 0.9, 0.4)
+    tiny = families.design_thinning(data(sampling_probability=tiny_levels))
+    assert tiny is not None and set(tiny.strata) == {0}
+    assert "fewer than 4" in tiny.lines[0]
+    four = rng.integers(0, 4, n).astype(float).reshape(-1, 1)
+    kept = families.design_thinning(data(phase_one=four, phase_one_names=("V",)))
+    assert kept is not None and len(set(kept.strata)) == 4
+    assert "falls back" not in kept.lines[0]
+
+
+def _declared_two_phase(continuous: bool) -> Any:
+    """A two-phase fit with a declared pi(V): continuous (one level per row) or four levels."""
+    from cleverly.estimators import TMLE
+    from tests.unit import _two_phase_support as law
+    from tests.unit._capability_sweep_support import linear_in_sample
+
+    frame = law.cohort(600, 5)
+    rng = np.random.default_rng(1)
+    pi = law.sampling(frame["W1"], frame["Y"])
+    if continuous:
+        pi = np.clip(pi + rng.uniform(-0.05, 0.05, pi.size), 0.05, 0.95)
+    frame["pi"] = pi
+    return (
+        TMLE(
+            **linear_in_sample(
+                outcome_learner=LogisticRegression(max_iter=1000),
+                phase_one_learner=LinearRegression(),
+            )
+        )
+        .fit(
+            frame,
+            outcome="Y",
+            treatment="A",
+            covariates=["W1", "W2"],
+            phase_two="C",
+            phase_one=["W1", "Y"],
+            sampling_probability="pi",
+        )
+        .single()
+    )
+
+
+@pytest.mark.filterwarnings("ignore::RuntimeWarning")
+def test_m1_a_continuous_declared_pi_thins_one_stratum_and_says_so(quick_drift: None) -> None:
+    """A continuous declared pi(V) would make every row a stratum; drift and the ladder run."""
+    fit = _declared_two_phase(continuous=True)
+    design = families.design_thinning(fit.data)
+    assert design is not None and set(design.strata) == {0}
+    report = learner_assessment(fit, checks=("drift", "subsample"), random_state=0)
+    by = {check.name: check for check in report.checks}
+    assert by["drift"].status == "ran", by["drift"].reading
+    assert "draws_0.25" in by["drift"].values
+    assert any("falls back to one stratum" in line for line in by["drift"].detail)
+    assert by["subsample"].status == "ran", by["subsample"].reading
+    assert "falls back to one stratum" in by["subsample"].reading
+    # Control: the same law declared at its four levels keeps four strata.
+    levels = families.design_thinning(_declared_two_phase(continuous=False).data)
+    assert levels is not None and len(set(levels.strata)) == 4
+
+
+def test_m1_preflight_checks_the_phase_two_count_for_positivity() -> None:
+    """floor(f n_{s, C=1}) = 0 in a stratum omits the share; the unit count alone would not."""
+    strata = np.repeat([0, 1], [10, 10])
+    phase_two = np.zeros(20, dtype=bool)
+    phase_two[:3] = True
+    phase_two[10:16] = True
+    design = families.DesignThinning(
+        "two_phase", np.arange(20), strata, "cohort member", (), phase_two=phase_two
+    )
+    omitted = families.design_preflight(design, (0.5, 0.25))
+    assert set(omitted) == {0.25}
+    assert "too few phase-two members for the positivity of pi(V)" in omitted[0.25]
+    assert "stratum 1" in omitted[0.25]
+    # Mutation: without the phase-two count, both shares pass (floor(f 10) >= 2).
+    blind = families.DesignThinning("two_phase", np.arange(20), strata, "cohort member", ())
+    assert families.design_preflight(blind, (0.5, 0.25)) == {}
 
 
 def test_t9_design_two_ladder_keeps_whole_matched_sets(

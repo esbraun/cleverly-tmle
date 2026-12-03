@@ -719,6 +719,23 @@ def _point(estimate: Any) -> float:
     return float(estimate.inference_value)
 
 
+def _unit_se(result: Any, estimand: str) -> float:
+    """The SE every refit reading is measured in: the fit's linearized design SE (plan 2.7).
+
+    Every refit runs the linearized route, so on a ``replicate_variance="refit"`` fit, whose
+    reported variance is the refitted replicate variance, the unit is the linearized replicate
+    variance of the fit's own curve, the variance a share-1 refit reproduces. Any other fit's
+    ``plugin_std_error`` is that SE already.
+    """
+    estimate = result[estimand]
+    record = getattr(estimate, "replicate", None)
+    if record is not None and record.route == "refit":
+        from ..inference.replicate import with_linearized
+
+        return float(with_linearized(estimate, record.design).plugin_std_error)
+    return float(estimate.plugin_std_error)
+
+
 def _value(refitted: Any, estimand: str) -> tuple[float, float] | None:
     """The refit's estimate and SE, both on the inference scale."""
     estimate = refitted[estimand]
@@ -1028,7 +1045,7 @@ def _longitudinal_gap_check(result: Any, estimand: str, seed: int, plan_only: bo
             refits=1,
         )
     original = result[estimand]
-    se = float(original.plugin_std_error)
+    se = _unit_se(result, estimand)
     in_sample = longitudinal.in_sample(result)
     other_value = float(refitted[estimand].psi)
     psi_in, psi_cf = (
@@ -1206,7 +1223,7 @@ def _overfit_gap_check(result: Any, estimand: str, seed: int, plan_only: bool) -
         )
     original = result[estimand]
     other_value = float(refitted[estimand].psi)
-    se = float(original.plugin_std_error)
+    se = _unit_se(result, estimand)
     psi_in, psi_cf = (
         (float(original.psi), other_value) if in_sample else (other_value, float(original.psi))
     )
@@ -1341,7 +1358,7 @@ def _drift_check(result: Any, estimand: str, seed: int, plan_only: bool) -> Lear
             refits=len(shares) * DRIFT_MAX_DRAWS + unseeded,
         )
     original = result[estimand]
-    psi1, se = _point(original), float(original.plugin_std_error)
+    psi1, se = _point(original), _unit_se(result, estimand)
     options = _frozen_options(result)
     rng = np.random.default_rng(seed)
     # Every share refit repeats the fit's own draws, so only the share draw varies. An unseeded
@@ -1733,8 +1750,7 @@ def _swaps_check(
         )
     from . import _learner_longitudinal as longitudinal
 
-    original = result[estimand]
-    se = float(original.plugin_std_error)
+    se = _unit_se(result, estimand)
     seeds = [int(s) for s in np.random.default_rng(seed).integers(0, 2**31 - 1, size=SWAP_SEEDS)]
     sets = {"baseline": _base_estimator(result)}
     refused: dict[str, str] = {}
