@@ -1,0 +1,30 @@
+{
+ "declaration": "52b4f7e780045ad646d55a9b9a0d6d4f37cb18f02eadf6d8dcc2501bdbbf62a9",
+ "git": {
+  "clean": true,
+  "head": "6cc330f7f3dc193c0e3c54770552a9b95e25358d"
+ },
+ "image": "content:b4dd2574440e42c4bb6103276488d711c8e913b8079dac623c4bc2873271df4c",
+ "leaf": "medoutcon_runner__reference-results__S0",
+ "n": 2000,
+ "reference": {
+  "tests/canonical/medoutcon/Dockerfile": "6f2d2eb6841312e0eb81476ac9ddce978485f5e55c64358f8fcc1b68d5f9c987",
+  "tests/canonical/medoutcon/medoutcon_learners.R": "5054a4c9b9b1dc769fa860f5e5e680475dbb3a1ae1afd79b736bd818920f1b2a",
+  "tests/canonical/medoutcon/medoutcon_runner.R": "1ea7518a1854a23a98cbb8374af11f3fbcac05e465c3898afa407a0ca3cc3363",
+  "tests/canonical/study_harness.R": "ef78795459f0d41a7e112435bee900b1a982b39044a6d44b66be0fb599664b51"
+ },
+ "reference_environment": {
+  "CLEVERLY_X135_EXPORT_FOLDS": "0",
+  "CLEVERLY_X5_MUTATION": "none"
+ },
+ "replicates": 1200,
+ "samples": "271a8b187ea694d4ce90fb09812ece0f3be9b335702eea5596cb58d201195f97",
+ "truth": "21dbc4a2e218fb54577543b723204b4c97091fdcb39a9175941c4839c61425b7",
+ "versions": {
+  "numpy": "2.5.5",
+  "pandas": "3.1.2",
+  "python": "3.13.16",
+  "scikit_learn": "1.9.1",
+  "scipy": "1.18.1"
+ }
+}
