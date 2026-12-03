@@ -408,3 +408,15 @@ done 406 of 420: b2:858 0 underflow, 0 other, 1051.6 s
 done 407 of 420: b2:868 0 underflow, 0 other, 1203.7 s
 done 408 of 420: b2:878 0 underflow, 0 other, 1052.1 s
 done 409 of 420: b2:888 0 underflow, 0 other, 1053.6 s
+done 410 of 420: b2:898 0 underflow, 0 other, 1065.2 s
+done 411 of 420: b2:918 0 underflow, 0 other, 1086.3 s
+done 412 of 420: b2:908 0 underflow, 0 other, 1176.9 s
+done 413 of 420: b2:928 0 underflow, 0 other, 1095.5 s
+done 414 of 420: b2:938 0 underflow, 0 other, 1113.3 s
+done 415 of 420: b2:948 0 underflow, 0 other, 1039.9 s
+done 416 of 420: b2:958 0 underflow, 0 other, 1057.0 s
+done 417 of 420: b2:968 1 underflow, 0 other, 1063.5 s
+done 418 of 420: b2:978 0 underflow, 0 other, 1075.5 s
+done 419 of 420: b2:988 1 underflow, 0 other, 1055.7 s
+done 420 of 420: b2:998 0 underflow, 0 other, 1036.5 s
+shard 9/10 wrote 420 fits; complete: True
