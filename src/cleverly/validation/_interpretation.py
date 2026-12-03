@@ -2099,24 +2099,35 @@ _PLASMODE_SCOPE = CalibrationScope(clusters_min=1)
 
 #: Rows that license a verdict. A row with ``exact=False`` is added by the registered study
 #: that measured its size and power, in the pull request that registers the study.
-#: The X130 A3 pilot of the reassignment refutation (``tests/canonical/reassignment_pilot``):
-#: per outcome family, its size cells (valid pipelines' false-alarm gates), its power cell
-#: (P-mis's detection gate) and the scope they cover. The binomial power cell ran at
-#: ``n = 4000`` only, so a binary outcome is covered from there.
-_REASSIGNMENT_PILOT: Final[dict[str, dict[str, Any]]] = {
+#: The X130 A3 registered study of the reassignment refutation
+#: (``learner-assessment-reassignment``, rows committed in
+#: ``tests/canonical/learner_assessment_reassignment/run``): per outcome family, its size cells
+#: (valid pipelines' false-alarm gates), its power cells (P-mis's detection and keep gates) and
+#: the scope they cover. Binary detection ran at ``n = 4000`` only, so a binary outcome is
+#: covered there; the event-count bound is the smallest count over the power cell's samples,
+#: which lies above the size cells' smallest.
+_REASSIGNMENT_STUDY: Final[dict[str, dict[str, Any]]] = {
     "gaussian": {
-        "cells": ("C-P-ok2", "C-P-qg", "C-P-mis"),
+        "cells": (
+            "L1-1000-P-ok2",
+            "L1-1000-P-qg",
+            "L1-4000-P-ok2",
+            "L1-4000-P-ok4",
+            "L1-4000-P-qg",
+            "L1-1000-P-mis",
+            "L1-4000-P-mis",
+        ),
         "n_min": 1_000,
-        "n_max": 1_000,
+        "n_max": 4_000,
         "covariates_per_row_max": 0.006,
         "min_event_count_min": None,
     },
     "binomial": {
-        "cells": ("B-P-ok3", "B-P-ok4", "B-P-qg", "L2s-P-qg", "B-P-mis"),
+        "cells": ("L2-4000-P-ok3", "L2-4000-P-ok4", "L2-4000-P-qg", "L2-4000-P-mis"),
         "n_min": 4_000,
         "n_max": 4_000,
         "covariates_per_row_max": 0.0015,
-        "min_event_count_min": 554,
+        "min_event_count_min": 565,
     },
 }
 
@@ -2124,14 +2135,14 @@ _REASSIGNMENT_THEORY = (
     "X130 plan A3, sections 2.3 and 6. The truth of the reassignment law is an exact finite sum, "
     "but the bias and standard-error-ratio intervals add the withheld variance U_n, a "
     "first-order plug-in that is conservative, so the false-fail rate is measured, not proved. "
-    "The separating pilot measured it: no false alarm in 30 to 60 samples of each valid "
-    "pipeline, and P-mis detected in at least 28 of 30. The scope stops at the largest n the "
-    "pilot ran for each family: a valid pipeline's product of nuisance errors grows with n in SD "
-    "units (P-ok2 read +0.12 SD at n = 1000 on the continuous law), so the false-fail rate at a "
-    "larger n is unmeasured until the registered study reads it. The standard-error ratio's "
+    "The registered study measured it at 400 draws per sample: no false alarm in any of the 80 "
+    "to 120 samples of each valid pipeline's gated arm, at n = 1000 and 4000 on the continuous "
+    "law and at n = 1000 and 4000 on the binary law, and P-mis detected in at least 27 of 30 "
+    "where binary detection was measured, n = 4000. The scope stops at the largest n each "
+    "family's cells ran: a valid pipeline's product of nuisance errors grows with n in SD "
+    "units, so the false-fail rate at a larger n is unmeasured. The standard-error ratio's "
     "power cell is the in-sample P-ins of the continuous law (S6) for both families. A "
-    "confident fail is "
-    "the only verdict; the rule never states a pass."
+    "confident fail is the only verdict; the rule never states a pass."
 )
 
 _REASSIGNMENT_SENTENCES = {
@@ -2142,11 +2153,11 @@ _REASSIGNMENT_SENTENCES = {
 
 
 def _reassignment_rows() -> tuple[VerdictEvidence, ...]:
-    """The rows the X130 A3 pilot licenses: a confident fail of each reading, per family."""
+    """The rows the X130 A3 study licenses: a confident fail of each reading, per family."""
     rows = []
-    for family, pilot in _REASSIGNMENT_PILOT.items():
+    for family, measured in _REASSIGNMENT_STUDY.items():
         for rule, label in _REASSIGNMENT_SENTENCES.items():
-            cells = pilot["cells"] + (("C-P-ins",) if rule == "se_ratio_band" else ())
+            cells = measured["cells"] + (("L1-1000-P-ins",) if rule == "se_ratio_band" else ())
             rows.append(
                 VerdictEvidence(
                     instrument="reassignment",
@@ -2166,10 +2177,10 @@ def _reassignment_rows() -> tuple[VerdictEvidence, ...]:
                         arms=frozenset({2}),
                         replicates=frozenset({400}),
                         nodes=frozenset({None}),
-                        n_min=pilot["n_min"],
-                        n_max=pilot["n_max"],
-                        covariates_per_row_max=pilot["covariates_per_row_max"],
-                        min_event_count_min=pilot["min_event_count_min"],
+                        n_min=measured["n_min"],
+                        n_max=measured["n_max"],
+                        covariates_per_row_max=measured["covariates_per_row_max"],
+                        min_event_count_min=measured["min_event_count_min"],
                         weighted=frozenset({False}),
                         targeting_schemes=frozenset({"pooled"}),
                     ),
@@ -2177,7 +2188,7 @@ def _reassignment_rows() -> tuple[VerdictEvidence, ...]:
                         f"On the reassignment law named here, a {label} wholly outside its band "
                         "is a confident fail; a reading inside or near it states nothing."
                     ),
-                    study=("reassignment-pilot", *cells),
+                    study=("learner-assessment-reassignment", *cells),
                 )
             )
     return tuple(rows)

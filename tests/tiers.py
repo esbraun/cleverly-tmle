@@ -191,6 +191,7 @@ ONCE: frozenset[str] = frozenset(
         "learner_assessment_dose_design",
         "learner_assessment_point_design",
         "learner_assessment_reassignment_design",
+        "learner_assessment_reassignment_run",
         "long_horizon_design",
         "long_horizon_pilots",
         "long_horizon_properties",

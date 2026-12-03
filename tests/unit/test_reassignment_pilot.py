@@ -1,31 +1,23 @@
-"""The reassignment pilot's committed record, and the registry rows it licenses.
+"""The reassignment pilot's committed record.
 
-The six ``reassignment`` rows of :data:`cleverly.validation._interpretation.VERDICT_EVIDENCE`
-cite the pilot's arms as their cells. These tests recompute every gate from the committed
-per-sample rows, check that each cited cell passed, and check that each row's scope lies inside
-the cells it cites.
+The pilot separated P-mis from the valid pipelines before the registered study ran; the
+registry rows now cite the registered study
+(``tests/unit/test_learner_assessment_reassignment_run.py``). These tests recompute every gate
+from the committed per-sample rows and check that the library rebuilds the committed samples.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import replace
 from typing import Any
 
 import pytest
 
 from cleverly.validation._interpretation import (
-    VERDICT_EVIDENCE,
-    VerdictEvidence,
-    check_scope_containment,
     fit_configuration,
 )
 from tests.studies import reassignment_pilot as pilot
-
-
-def _rows() -> list[VerdictEvidence]:
-    return [row for row in VERDICT_EVIDENCE if row.study[:1] == (pilot.STUDY_ID,)]
 
 
 @pytest.fixture(scope="module")
@@ -71,44 +63,6 @@ def test_a_moved_row_moves_its_gate(recorded: dict[str, list[dict[str, Any]]]) -
     for row in rows["C-P-ok2"][:3]:
         row["bias_lower"], row["bias_upper"] = 0.5, 0.9
     assert not pilot.gates(rows)["G2"]["passed"]
-
-
-@pytest.mark.parametrize("row", _rows(), ids=lambda row: f"{row.rule}/{row.study[1]}")
-def test_each_row_cites_cells_that_ran_and_passed(row: VerdictEvidence) -> None:
-    cells = pilot.cells()
-    assert row.study[1:]
-    for cell in row.study[1:]:
-        assert cell in cells, cell
-        assert cells[cell].passed, cell
-    assert {cells[cell].kind for cell in row.study[1:]} == {"size", "power"}
-    assert not row.exact
-
-
-@pytest.mark.parametrize("row", _rows(), ids=lambda row: f"{row.rule}/{row.study[1]}")
-def test_each_row_lies_inside_its_cells(row: VerdictEvidence) -> None:
-    # The SE-ratio rows also cite the in-sample P-ins arm, which shows the reading detects an
-    # understated SE; their cross-fitted P-mis power cell already covers the scope.
-    assert check_scope_containment(row, pilot.cells()) == []
-
-
-def test_the_rows_cover_six_rules_on_two_families() -> None:
-    found = {(row.rule, next(iter(row.scope.outcome_families or ()))) for row in _rows()}
-    assert found == {
-        (rule, family)
-        for rule in ("bias_band", "se_ratio_band", "coverage_band")
-        for family in ("gaussian", "binomial")
-    }
-
-
-def test_a_failed_size_cell_withdraws_the_row() -> None:
-    row = next(row for row in _rows() if row.rule == "bias_band")
-    cells = pilot.cells()
-    for cell in row.study[1:]:
-        if cells[cell].kind == "size":
-            cells[cell] = replace(cells[cell], passed=False)
-    assert f"{row.instrument}/{row.rule}: no passing size cell" in check_scope_containment(
-        row, cells
-    )
 
 
 @pytest.mark.parametrize("arm", ["B-P-mis", "L2s-P-qg"])
@@ -223,17 +177,3 @@ def test_the_library_rebuilds_a_committed_pilot_sample(witness: dict[str, Any]) 
         assert shown[name] == pytest.approx(witness["readings"][name], rel=1e-9), name
     if witness["J"] == 0.0:  # coverage with no jitter is a plain count, so it matches too
         assert shown["coverage"] == pytest.approx(witness["readings"]["coverage"], rel=1e-9)
-
-
-@pytest.mark.parametrize("row", _rows(), ids=lambda row: f"{row.rule}/{row.study[1]}")
-def test_each_row_stops_at_the_largest_size_its_family_ran(row: VerdictEvidence) -> None:
-    # Review 2, R2: a valid pipeline's product bias grows with n, so no row reaches past the
-    # largest n its own family's cells read.
-    cells = pilot.cells()
-    family = next(iter(row.scope.outcome_families or ()))
-    sizes = [
-        cells[cell].configuration.n
-        for cell in row.study[1:]
-        if cells[cell].configuration.outcome_family == family
-    ]
-    assert row.scope.n_max == max(sizes) == row.scope.n_min

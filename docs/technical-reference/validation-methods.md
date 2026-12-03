@@ -3730,24 +3730,27 @@ form and to order `b_bar^2` under a constant effect. The ratios are delta-method
 levels. Each check carries a sign or mutation witness, and an end-to-end test recomputes `U_n` from
 every refit's own nuisance fits with `b` far from zero.
 
-The verdict is fail-only (`RefutationTest.fail_only`), and only a fit inside the pilot's scope gets
-one. A reading carries a verdict (`BandReading.carries_verdict`) when a `reassignment` row of the
+The verdict is fail-only (`RefutationTest.fail_only`), and only a fit inside the registered
+study's scope gets one. A reading carries a verdict (`BandReading.carries_verdict`) when a `reassignment` row of the
 verdict registry covers the fit, every refit succeeded, the bands are `EquivalenceBands()`'s, `R >=
 400`, and, for the standard-error ratio and coverage, the fit reports an interval. The six rows
 (`bias_band`, `se_ratio_band` and `coverage_band`, for gaussian and binomial outcomes) are not exact.
-Each cites the pilot arms committed in `tests/canonical/reassignment_pilot`, and
-`tests/unit/test_reassignment_pilot.py` recomputes every gate from those rows and checks that each
-row's scope lies inside the arms it cites. They cover method `TMLE`, the ATE, a binary treatment,
-cross-fitting in 5 folds, influence-curve inference, unweighted pooled targeting and `R = 400`: a
-gaussian outcome at `n = 1000` with at most 0.006 covariates per row, and a binomial outcome at `n =
-4000` with at most 0.0015 covariates per row and at least 554 events and non-events in each arm.
+Each cites the arms of the registered study committed in
+`tests/canonical/learner_assessment_reassignment/run`, and
+`tests/unit/test_learner_assessment_reassignment_run.py` recomputes every rule from those rows and
+checks that each row's scope lies inside the arms it cites. They cover method `TMLE`, the ATE, a
+binary treatment, cross-fitting in 5 folds, influence-curve inference, unweighted pooled targeting
+and `R = 400`. A gaussian outcome is covered from `n = 1000` to `n = 4000` with at most 0.006
+covariates per row. A binomial outcome is covered at `n = 4000` with at most 0.0015 covariates per
+row and at least 565 events and non-events in each arm, the smallest count of the detection arm's
+samples.
 
-Each family's scope stops at the largest `n` its pilot arms ran (`n_max`). A valid pipeline's
+Each family's scope stops at the sizes its arms ran (`n_min` and `n_max`). A valid pipeline's
 product of nuisance errors grows with `n` in units of its SD, and `U_n` is first order, so the
-false-fail rate at a larger `n` is unmeasured; the declared study reads continuous fits at 4000.
-Any other fit, DRTMLE, C-TMLE, the ATT, ATC, levels, risk ratio and odds ratio among them, gets
-readings only, each noted "no calibration covers this fit", because no pilot cell measured a
-false-fail rate there. `passed` is `False` when a carrying reading lies wholly outside its band and
+false-fail rate at a larger `n` is unmeasured. Binary detection ran at `n = 4000` only, so a binary
+fit at `n = 1000` gets readings, although none of its 120 valid samples there gave a false fail. Any other fit, DRTMLE,
+C-TMLE, the ATT, ATC, levels, risk ratio and odds ratio among them, gets readings only, each noted
+"no calibration covers this fit", because no cell measured a false-fail rate there. `passed` is `False` when a carrying reading lies wholly outside its band and
 `None` otherwise; it is never `True`, so `bool()` of a report holding this test raises unless some
 test failed. The `result` column says `no confident fail`, or `no verdict` where none carries. Where the selected
 propensity ties the fit's own learner within one paired standard error of log loss, the bias reading
@@ -3764,11 +3767,18 @@ outcomes share one noise term (Advani, Kitagawa and Słoczyński, 2019, sec. 3.2
 outcome error shows in the bias only through structure in `e` that its propensity model misses (sec.
 3.2.2). The test runs on a point-treatment TMLE fit of a binary treatment with a continuous or
 binary outcome, unweighted, with no missing outcome or treatment, no clusters and no intermediate;
-[Refutation runs](scope-and-refusals.md#refutation-runs) lists the refusals. The pilot read 30
-samples in each witness and P-mis arm and 60 in each gated P-qg arm, and no valid-pipeline arm gave
-a bias, coverage or standard-error-ratio fail. The repeated-sampling study that measures the false-fail and detection rates at larger counts,
-and may widen the scope, is declared in `tests/studies/learner_assessment_reassignment.py` and has
-not run ([roadmap](../roadmap.md)).
+[Refutation runs](scope-and-refusals.md#refutation-runs) lists the refusals.
+
+The registered study (`tests/studies/learner_assessment_reassignment.py`) read 80 samples of each
+valid witness pipeline and 120 of each quadratic-propensity pipeline at its gated size. Its nine
+false-alarm gates hold a family-wise level of 0.95 at a 2% per-sample rate. None of the nine arms
+gave a user-visible fail. P-mis was detected in 27 of 30 samples on the continuous law at
+`n = 1000`, 30 of 30 at `n = 4000`, and 27 of 30 on the binary law at `n = 4000`. The in-sample
+P-ins read a standard-error ratio below its band in 30 of 30. The two controls failed as declared.
+Forcing P-mis's propensity to main terms removed its detection, and the plain readings, without
+`U_n` and the jitter, failed 22 and 17 of 120 quadratic-propensity samples. The framework artifacts
+beside the run, whose primary phase is declared and has not run, are described in the directory's
+`README.md`.
 
 #### The dose checks
 
