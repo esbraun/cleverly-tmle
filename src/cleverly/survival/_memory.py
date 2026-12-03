@@ -14,9 +14,9 @@ be checked against the line that allocates it.  Write ``n`` units, ``J`` causes,
 times, ``G`` the times of the event-support grid the walk runs on (at most ``M``), ``c`` the
 units of a block, ``P = 2 J Q`` targets and ``E`` the trial steps a pass evaluates:
 
-* ``nuisance``: the data, the fitted models' per-unit factors, and the largest Cox fit's
-  ``(n_train, d, d)`` arrays (:func:`~cleverly.survival.cox._loglik_parts`) beside the treatment
-  model's selection.
+* ``nuisance``: the data, the fitted models' per-unit factors, and per concurrent job
+  (:func:`nuisance_bytes`) the largest Cox fit's ``(n_train, d)`` arrays and blocks
+  (:func:`~cleverly.survival.cox._loglik_parts`) beside the treatment model's selection.
 * ``initial``: one block's initial jumps on the full grid with their survival, then its
   censoring weights, as the pass that checks the initial fit builds them.
 * ``walk``: the kept blocks, a rebuilt block or a block's trial step (its direction, candidate,
@@ -51,6 +51,7 @@ from ..exceptions import MethodConfigurationError
 from ..inference.multiplier import _BLOCK_BYTES
 from ..utils.memory import available_memory
 from ._targeting import predictable_rows
+from .cox import _BLOCK_BYTES as _COX_BLOCK_BYTES
 
 #: Bytes of one float64.
 F8: Final = 8
@@ -62,10 +63,19 @@ FIXED: Final = 1 << 20
 #: Random times of the off-grid diagnostic, ``engine.OFF_GRID_TIMES``; the engine imports this
 #: module, so a test pins the two equal.
 OFF_GRID: Final = 100
-#: Bytes per training row and squared Cox design column of the Breslow fit's arrays
-#: (``cox._loglik_parts``: the ``(n, d, d)`` outer products, their reversed cumulative sum and
-#: its padded copy; the rows taken at the event times replace the sum).
+#: Bytes per training row and Cox design column of a hazard fit's arrays of that shape:
+#: ``CoxHazard.fit``'s design (built by the interaction hstack, or standardized from the input)
+#: and the temporary of its column standard deviations, then the standardized design beside the
+#: event times' mean covariates ``Zbar`` (``cox._loglik_parts``, at most one row per training
+#: row).  The two phases never overlap, so the larger, ``2 + 1``, bounds both.
 COX_FIT: Final = 3 * F8
+#: Bytes per training row and covariate column of the copies a hazard selection holds: the
+#: fold's training rows and a member's inner-fold rows (``engine``, ``cox.select_hazard``).
+COX_ROWS: Final = 2 * F8
+#: Blocks of design rows ``cox._loglik_parts`` and the blocked partial likelihood hold at once:
+#: a block's product and its running sum (the gathered rows are freed by the product), or a
+#: block's design and its standardized copy.
+COX_BLOCKS: Final = 2
 #: Bytes per training row and covariate of the default treatment model's selection (the
 #: scaler's copies and the solver's).
 TREATMENT_FIT: Final = 6 * F8
@@ -324,6 +334,43 @@ def _final(c: int, J: int, G: int, width: int) -> int:
     return 11 * J * cG + 48 * cG + 3 * F8 * c * width
 
 
+def nuisance_bytes(*, train_size: int, covariates: int, design_width: int, jobs: int) -> int:
+    """The bytes the nuisance phase holds at once: ``jobs`` concurrent fits of the largest kind.
+
+    A job is one hazard selection (its row copies, the largest Cox model's design arrays and
+    its blocks) or one treatment-model selection; with ``jobs`` threads up to ``jobs`` of them
+    run at once, each at most the larger kind.
+
+    Parameters
+    ----------
+    train_size : int
+        The most units a nuisance model is fitted on.
+    covariates : int
+        Baseline covariates ``p``.
+    design_width : int
+        The widest Cox design, ``0`` with none.
+    jobs : int
+        The fits that run at once.
+
+    Returns
+    -------
+    int
+        Bytes.
+    """
+    n, p, d = int(train_size), int(covariates), int(design_width)
+    cox = 0
+    if d:
+        cox = (
+            COX_ROWS * n * (p + 1)
+            + COX_FIT * n * d
+            + COX_BLOCKS * min(_COX_BLOCK_BYTES, F8 * n * d)
+            # The per-row vectors of the fit: times, events, risk sets, risks, H.
+            + 12 * F8 * n
+        )
+    treatment = TREATMENT_FIT * n * (p + 1) + F8 * n * (p + 1) * 4
+    return max(1, int(jobs)) * max(cox, treatment)
+
+
 def peak_bytes(
     n: int,
     causes: int,
@@ -449,10 +496,13 @@ def peak_bytes(
         + (16 * (J + 1) * int(folds) * c * M if stratified_learner else 0)
     )
     influence = F8 * n * P  # one (n, P) float array
-    nuisance = (
-        COX_FIT * int(train_size) * int(design_width) ** 2
-        + TREATMENT_FIT * int(train_size) * (p + 1)
-        + F8 * int(train_size) * (p + 1) * 4
+    nuisance = nuisance_bytes(
+        train_size=int(train_size),
+        covariates=p,
+        design_width=int(design_width),
+        # One job per fold and model (each cause, the censoring, the treatment), on the
+        # walk's threads.
+        jobs=min(max(1, int(n_jobs)), int(folds) * (J + 2)),
     )
     cM = c * M
     initial = (
@@ -835,6 +885,7 @@ __all__ = [
     "design_width",
     "estimate_count",
     "longitudinal_peak_bytes",
+    "nuisance_bytes",
     "peak_bytes",
     "resident_count",
     "slot_bytes",

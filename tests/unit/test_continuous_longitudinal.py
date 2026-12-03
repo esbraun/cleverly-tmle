@@ -944,3 +944,21 @@ def test_the_fit_preview_bounds_the_fits_it_counts(frame: pd.DataFrame, monkeypa
     with pytest.raises(DataError) as preview_error:
         beyond._planned_fits(frame, **CT_COLUMNS)
     assert str(preview_error.value) == str(fit_error.value)
+
+
+def test_a_baseline_covariate_changing_within_a_unit_is_named() -> None:
+    """X139 A6: the vectorised check names the first changing column, then its first unit."""
+    frame = simulate_ct(40, 1)
+    ContinuousLongitudinalData.from_frame(frame, **CT_COLUMNS)  # constant baselines pass
+    units = frame.groupby("id").size()
+    several = units[units > 1].index
+    later, earlier = int(several[3]), int(several[1])
+    changed = frame.copy()
+    # W2 changes in an earlier unit than W1, but W1 is the first column, so it is named.
+    changed.loc[changed.index[changed["id"] == later][-1], "W1"] += 1
+    changed.loc[changed.index[changed["id"] == earlier][-1], "W2"] += 1
+    with pytest.raises(DataError, match=rf"'W1' changes within unit {later}\b"):
+        ContinuousLongitudinalData.from_frame(changed, **CT_COLUMNS)
+    changed.loc[changed["id"] == later, "W1"] = frame.loc[frame["id"] == later, "W1"]
+    with pytest.raises(DataError, match=rf"'W2' changes within unit {earlier}\b"):
+        ContinuousLongitudinalData.from_frame(changed, **CT_COLUMNS)

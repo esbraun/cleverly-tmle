@@ -1436,3 +1436,37 @@ def test_a_kept_block_takes_each_step_in_its_own_arrays(monkeypatch: pytest.Monk
     assert stepped
     for calls in seen.values():
         assert len({address for _, address in calls}) == 1, calls
+
+
+def test_the_nuisance_fits_run_under_the_thread_limit_and_restore_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """X139 A4: each nuisance fit runs under the package's native limit, at any ``n_jobs``.
+
+    The caller's BLAS setting is back once the fit returns, and the result does not depend on
+    ``n_jobs`` because every fit sees the same limit.
+    """
+    threadpoolctl = pytest.importorskip("threadpoolctl")
+    from cleverly.survival import cox
+
+    def blas() -> set[int]:
+        return {
+            info["num_threads"]
+            for info in threadpoolctl.threadpool_info()
+            if info["user_api"] == "blas"
+        }
+
+    inside: list[set[int]] = []
+    select = cox.select_hazard
+
+    def watched(*args: Any, **kwargs: Any) -> Any:
+        inside.append(blas())
+        return select(*args, **kwargs)
+
+    monkeypatch.setattr(engine, "select_hazard", watched)
+    with threadpoolctl.threadpool_limits(2, user_api="blas"):
+        one = _fit("two causes", rows=37, resident=0.0)
+        two = _fit("two causes", rows=37, resident=0.0, n_jobs=2)
+        assert blas() == {2}
+    assert inside and all(seen == {1} for seen in inside)
+    assert _bitwise(_record_fields(two), _record_fields(one)) == []

@@ -172,8 +172,10 @@ def _block_rows(q: int) -> int:
 def _tail_rows(weights: FloatArray, Z: FloatArray, rows: IntArray, start: IntArray) -> FloatArray:
     """``sum_{k >= start_e} weights[k] * Z[rows[k]]`` for each start index, a block at a time.
 
-    The rows are scanned from the last block to the first with the running sum carried, so no
-    ``(n, q)`` product exists; ``start`` at or past the end sums nothing.
+    The rows are scanned from the last block to the first.  The running sum carried from the
+    later blocks is added to a block's last row before the block's own running sum, so every
+    addition is the one a single reversed running sum makes: the result is the same for any
+    block size.  No ``(n, q)`` product exists; ``start`` at or past the end sums nothing.
     """
     n, q = rows.size, Z.shape[1]
     out = np.zeros((start.size, q))
@@ -182,17 +184,36 @@ def _tail_rows(weights: FloatArray, Z: FloatArray, rows: IntArray, start: IntArr
     for hi in range(n, 0, -step):
         lo = max(0, hi - step)
         product = weights[lo:hi, None] * Z[rows[lo:hi]]
+        product[-1] += carry
         running = np.cumsum(product[::-1], axis=0)[::-1]
-        running += carry
         picked = np.flatnonzero((start >= lo) & (start < hi))
         out[picked] = running[start[picked] - lo]
-        carry = running[0]
+        carry = running[0].copy()  # not a view: the block is freed before the next
     return out
 
 
-def _prefix_rows(weights: FloatArray, start: IntArray, n: int) -> FloatArray:
-    """``(n,)`` per position ``k``, the sum of ``weights[e]`` over the ``e`` with ``start_e <= k``."""
-    return np.cumsum(np.bincount(start, weights=weights, minlength=n + 1)[:n])
+def _prefix_rows(weights: FloatArray, start: IntArray, n: int) -> tuple[FloatArray, FloatArray]:
+    """Per position ``k``, the sum of ``weights[e]`` over the ``e`` with ``start_e <= k``.
+
+    Returned as a compensated pair ``(high, low)``: ``high`` is the running sum and ``low`` the
+    running sum of each addition's exact rounding error (Knuth's two-sum), so ``high + low``
+    carries about twice the precision.  A difference of two such sums (delayed entry) then keeps
+    its relative precision even when both are large.
+    """
+    step = np.bincount(start, weights=weights, minlength=n + 1)[:n]
+    high = np.cumsum(step)
+    before = np.concatenate([[0.0], high[:-1]])
+    virtual = high - before
+    error = (before - (high - virtual)) + (step - virtual)
+    return high, np.cumsum(error)
+
+
+def _syrk_into(info: FloatArray, block: FloatArray) -> None:
+    """Add ``block.T @ block`` to the upper triangle of ``info`` (BLAS ``dsyrk``)."""
+    from scipy.linalg.blas import dsyrk
+
+    # A C-ordered (m, q) block is the Fortran-ordered transpose (q, m): no copy.
+    info[...] = dsyrk(1.0, np.ascontiguousarray(block).T, beta=1.0, c=info, trans=0, lower=0)
 
 
 def _loglik_terms(
@@ -238,24 +259,40 @@ def _loglik_parts(
     s1 /= s0[:, None]
     zbar = s1
     step = _block_rows(q)
+    # The events' design sum, with the carry folded into each block's first row so the
+    # additions are those of one sum over every event row.
     event_sum = np.zeros(q)
     for lo in range(0, sets.event_sum_rows.size, step):
-        event_sum += Z[sets.event_sum_rows[lo : lo + step]].sum(axis=0)
+        block = Z[sets.event_sum_rows[lo : lo + step]]
+        block[0] += event_sum
+        event_sum = block.sum(axis=0)
     grad = event_sum - (sets.deaths[:, None] * zbar).sum(axis=0)
     # H in row order: the event times whose risk set holds the row, less (with delayed entry)
-    # those at or before its entry.
+    # those at or before its entry; a sum of positive terms, so a rounding-negative value is 0.
     jump = sets.deaths / s0
-    H = np.empty(n)
-    H[order] = _prefix_rows(jump, sets.start, n)
-    if sets.entry_order is not None:
+    high, low = _prefix_rows(jump, sets.start, n)
+    if sets.entry_order is None:
+        H = np.empty(n)
+        H[order] = high + low
+    else:
         assert sets.entry_start is not None
-        H[sets.entry_order] -= _prefix_rows(jump, sets.entry_start, n)
-    weight = risk * H
-    info = np.zeros((q, q))
+        entry_high, entry_low = _prefix_rows(jump, sets.entry_start, n)
+        H_high, H_low = np.empty(n), np.empty(n)
+        H_high[order], H_low[order] = high, low
+        H_high[sets.entry_order] -= entry_high
+        H_low[sets.entry_order] -= entry_low
+        H = np.maximum(H_high + H_low, 0.0)
+    root = np.sqrt(risk * H)
+    info = np.zeros((q, q), order="F")
     for lo in range(0, n, step):
-        block = Z[lo : lo + step]
-        info += (block * weight[lo : lo + step, None]).T @ block
-    info -= (zbar * sets.deaths[:, None]).T @ zbar
+        _syrk_into(info, Z[lo : lo + step] * root[lo : lo + step, None])
+    gain = np.zeros((q, q), order="F")
+    root_deaths = np.sqrt(sets.deaths)
+    for lo in range(0, zbar.shape[0], step):
+        _syrk_into(gain, zbar[lo : lo + step] * root_deaths[lo : lo + step, None])
+    info -= gain
+    upper = np.triu(info)
+    info = upper + np.triu(upper, 1).T
     return loglik, grad, info
 
 
@@ -363,9 +400,10 @@ class CoxHazard:
         self.center_ = Z.mean(axis=0)
         scale = Z.std(axis=0)
         self.scale_ = np.where(scale > 0, scale, 1.0)
-        if np.shares_memory(Z, X):
+        if self.terms != "interaction":
+            # "treatment" is a view of X and "main" may be the caller's own array.
             Zs = self._standardize(Z)
-        else:  # the design is this fit's own copy: standardize it in place
+        else:  # the interaction design is this fit's own copy: standardize it in place
             Zs = Z
             Zs -= self.center_
             Zs /= self.scale_
@@ -515,7 +553,7 @@ class CoxHazard:
         ndarray
             ``(n,)`` linear predictors.
         """
-        return self._standardized_eta(X)
+        return self._standardize(_design(X, self.terms)) @ self._zs_beta
 
     def cumulative_hazard(self, X: Any, times: Any) -> FloatArray:
         """:math:`\\Lambda(t \\mid x)` at each requested time, right-continuous.

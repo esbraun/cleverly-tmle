@@ -202,12 +202,26 @@ def _entry_sets(
     return X, _risk_sets(time, event, entry)
 
 
+def _calendar_sets(n: int, p: int, seed: int, span: float = 100.0) -> tuple[np.ndarray, _RiskSets]:
+    """Calendar-time entry: entries spread over ``span``, short windows after each.
+
+    A late row's risk window covers few event times while the running sums of ``d / S0`` before
+    its entry and its exit are both large, so its ``H`` is a small difference of two large sums.
+    """
+    rng = np.random.default_rng(seed)
+    X = np.column_stack([rng.binomial(1, 0.5, n), rng.normal(size=(n, p - 1))])
+    entry = rng.uniform(0.0, span, n)
+    window = rng.exponential(1 / np.exp(0.3 * X[:, 1] - 0.4 * X[:, 0]))
+    return X, _risk_sets(entry + window, (rng.uniform(size=n) < 0.8).astype(float), entry)
+
+
 SETS: dict[str, Callable[[], tuple[np.ndarray, _RiskSets]]] = {
     "plain": lambda: (_sample(p=6)[0], _risk_sets(*_sample(p=6)[1:])),
     "ties": lambda: (_sample(ties=True)[0], _risk_sets(*_sample(ties=True)[1:])),
     "entry": lambda: _entry_sets(600, 6, 3, ties=False),
     "entry and ties": lambda: _entry_sets(600, 6, 4, ties=True),
     "entry and nan times": lambda: _entry_sets(600, 6, 5, ties=False, nan=True),
+    "calendar entry": lambda: _calendar_sets(2000, 6, 6),
 }
 
 
@@ -225,7 +239,9 @@ def test_the_information_is_the_breslow_sum(
     want = _reference_parts(beta, Z, sets)
     assert got[0] == want[0]
     assert cox._loglik(beta, Z, sets) == got[0]
-    assert _close(got[1], want[1], 1e-13)
+    # The running sums and the event sum fold each block's carry in before adding the block,
+    # so the score is the reference's, bit for bit, at any block size.
+    assert got[1].tobytes() == want[1].tobytes()
     assert _close(got[2], want[2], 1e-13)
     np.testing.assert_allclose(got[2], got[2].T, rtol=0, atol=1e-13 * np.max(np.abs(got[2])))
 
@@ -246,7 +262,9 @@ def test_the_entry_term_is_seen() -> None:
     )[2]
     assert np.max(np.abs(plain - want)) > 0.03 * np.max(np.abs(want))
     source = textwrap.dedent(inspect.getsource(cox._loglik_parts))
-    correction = "H[sets.entry_order] -= _prefix_rows(jump, sets.entry_start, n)"
+    correction = (
+        "H_high[sets.entry_order] -= entry_high\n        H_low[sets.entry_order] -= entry_low"
+    )
     assert correction in source
     namespace = dict(vars(cox))
     exec(source.replace(correction, "pass"), namespace)
@@ -496,3 +514,75 @@ def test_a_large_fit_at_its_maximum_is_converged(monkeypatch: pytest.MonkeyPatch
         absolute = CoxHazard("main").fit(X, time, event)
     assert not absolute.converged_
     np.testing.assert_array_equal(absolute.coef_, fitted.coef_)
+
+
+@pytest.mark.parametrize("terms", ["treatment", "main", "interaction"])
+def test_the_fit_leaves_the_caller_s_array_alone(terms: str) -> None:
+    # The interaction design is standardized in place; "treatment" is a view of X and "main"
+    # may be X itself, so standardizing either in place would overwrite the caller's data.
+    X, time, event = _sample(p=4)
+    before = X.copy()
+    CoxHazard(terms).fit(X, time, event)  # type: ignore[arg-type]
+    np.testing.assert_array_equal(X, before)
+
+
+def _long_double_information(beta: np.ndarray, Z: np.ndarray, sets: _RiskSets) -> np.ndarray:
+    """The per-event-time information with every sum in extended precision."""
+    L = np.longdouble
+    Zl = Z.astype(L)
+    eta = Zl @ beta.astype(L)
+    risk = np.exp(eta - eta.max())
+
+    def at_risk(values: np.ndarray) -> np.ndarray:
+        def tail(order: np.ndarray, start: np.ndarray) -> np.ndarray:
+            v = values[order]
+            cum = np.cumsum(v[::-1], axis=0)[::-1]
+            return np.concatenate([cum, np.zeros((1, *v.shape[1:]), dtype=L)])[start]
+
+        out = tail(sets.order, sets.start)
+        if sets.entry_order is not None:
+            assert sets.entry_start is not None
+            out = out - tail(sets.entry_order, sets.entry_start)
+        return out
+
+    s0 = at_risk(risk)
+    zbar = at_risk(risk[:, None] * Zl) / s0[:, None]
+    s2 = at_risk(risk[:, None, None] * Zl[:, :, None] * Zl[:, None, :])
+    d = sets.deaths.astype(L)
+    info = (d[:, None, None] * (s2 / s0[:, None, None] - zbar[:, :, None] * zbar[:, None, :])).sum(
+        0
+    )
+    return np.asarray(info, dtype=float)
+
+
+@pytest.mark.skipif(np.finfo(np.longdouble).eps >= 1e-17, reason="no extended precision here")
+def test_calendar_entry_keeps_the_information_as_precise_as_the_per_event_sum() -> None:
+    """Under calendar-time entry a late row's ``H`` is a small difference of two large sums.
+
+    The two running sums are compensated, so the information is at least as close to an
+    extended-precision reference as the per-event-time construction. Mutation: plain running
+    sums lose that.
+    """
+    import inspect
+    import textwrap
+
+    X, sets = _calendar_sets(20_000, 3, 8, span=1000.0)
+    Z = (X - X.mean(axis=0)) / X.std(axis=0)
+    beta = np.array([0.3, -0.2, 0.1])
+    exact = _long_double_information(beta, Z, sets)
+    scale = float(np.max(np.abs(exact)))
+
+    def error(info: np.ndarray) -> float:
+        return float(np.max(np.abs(info - exact))) / scale
+
+    base = error(_reference_parts(beta, Z, sets)[2])
+    assert error(cox._loglik_parts(beta, Z, sets)[2]) <= 2 * base
+    source = textwrap.dedent(inspect.getsource(cox._prefix_rows))
+    compensated = "return high, np.cumsum(error)"
+    assert compensated in source
+    namespace = dict(vars(cox))
+    exec(source.replace(compensated, "return high, np.zeros_like(high)"), namespace)
+    plain = dict(vars(cox))
+    plain["_prefix_rows"] = namespace["_prefix_rows"]
+    exec(textwrap.dedent(inspect.getsource(cox._loglik_parts)), plain)
+    assert error(plain["_loglik_parts"](beta, Z, sets)[2]) > 2 * base

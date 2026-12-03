@@ -248,8 +248,8 @@ def _terms(measured: Measured) -> dict[str, int]:
         # full grid, (2, J, b, M), which outweighs the spread.
         spread = 16 * J * min(n, predictable_rows(J, shape["rows"], M)) * M
     return {
-        # The hazard fits' (n_train, d, d) arrays.
-        "nuisance": _memory.COX_FIT * shape["train_size"] * shape["design_width"] ** 2,
+        # The widest Cox fit's (n_train, d) design arrays.
+        "nuisance": _memory.COX_FIT * shape["train_size"] * shape["design_width"],
         # One block's working arrays on the full grid: its jumps, combined jump and survival.
         "initial": 16 * J * c * M + 48 * c * M + 2 * J * c * M,
         # The kept blocks, or with none kept one block's state and a trial's arrays.
@@ -339,17 +339,62 @@ def test_each_phase_stays_below_its_prediction_on_threads(resident: float) -> No
     assert single["initial"] == measured.predicted["initial"]
 
 
-def test_the_nuisance_phase_bounds_wide_cox_fits() -> None:
-    """DR1, R7: the interaction Cox model on eight covariates and the treatment selection."""
-    data = _data(N, 1, covariates=8)
+@pytest.mark.parametrize("covariates", [8, 60])
+def test_the_nuisance_phase_bounds_wide_cox_fits(covariates: int) -> None:
+    """DR1, R7, X139: the interaction Cox model and the treatment selection, at two widths."""
+    data = _data(N, 1, covariates=covariates)
     estimator = _estimator(hazard_library=[CoxHazard("interaction")])
     measured = _measure(estimator, data, resident=0.0)
-    assert measured.shape["design_width"] == 17
+    shape = measured.shape
+    assert shape["design_width"] == 2 * covariates + 1
     assert measured.result.record.steps >= 1
     peak, predicted = measured.peaks["nuisance"], measured.predicted["nuisance"]
-    assert peak <= predicted <= 1.25 * peak
-    # Mutation control: without the Cox fits' (n, d, d) arrays the prediction misses the peak.
-    assert predicted - _terms(measured)["nuisance"] < peak
+    assert peak <= predicted
+    # The nuisance term alone (the data and records beside it exist before the window opens)
+    # stays within a quarter of the measured peak.
+    term = _memory.nuisance_bytes(
+        train_size=shape["train_size"],
+        covariates=shape["covariates"],
+        design_width=shape["design_width"],
+        jobs=1,
+    )
+    assert term <= 1.25 * peak
+    # Mutation controls: without the Cox fit's (n, d) design arrays the term misses the peak,
+    # and the (n, d, d) arrays the guard modelled before X139 overshoot it many times.
+    assert term - _terms(measured)["nuisance"] < peak
+    quadratic = 3 * 8 * shape["train_size"] * shape["design_width"] ** 2
+    assert quadratic > 4 * peak
+
+
+@pytest.mark.parametrize(("n", "covariates"), [(20_000, 100), (5_000, 300)])
+def test_wide_default_fits_are_not_refused_far_before_their_need(n: int, covariates: int) -> None:
+    """X139: the default library at these sizes needs a few GiB and fits a 13 GiB budget.
+
+    The guard modelled three ``(n, d, d)`` arrays per Cox fit, which predicted 16 to 37 GiB here
+    and refused the fit (mutation control). The prediction is computed alone, without a fit.
+    """
+    folds = np.arange(n) % 10
+    times = n // 2
+    weights = np.zeros((1, times))
+    weights[0, -1] = 1.0
+    shape = ContinuousSurvivalTMLE([1.0])._memory_shape(n, 1, times, weights, covariates, folds)
+    budget = 13 * 2**30
+    estimate = _memory.peak_bytes(**shape)
+    assert estimate.bytes <= budget
+    _memory.check_memory(estimate, budget)
+    d = shape["design_width"]
+    assert d == 2 * covariates + 1
+    old = (
+        estimate.phases["nuisance"]
+        - _memory.nuisance_bytes(
+            train_size=shape["train_size"],
+            covariates=covariates,
+            design_width=d,
+            jobs=shape["n_jobs"],
+        )
+        + 3 * 8 * shape["train_size"] * d**2
+    )
+    assert old > budget
 
 
 def test_the_exact_overflow_check_stays_within_the_walk_s_prediction(
