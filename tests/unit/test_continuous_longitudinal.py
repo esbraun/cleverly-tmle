@@ -1162,6 +1162,45 @@ def test_a_walked_node_frees_its_grid_sized_state(
     assert len(states) >= 4  # two regimes, an initial and a targeted pass each
 
 
+def test_the_walk_frees_the_initial_fit_after_its_first_step(
+    frame: pd.DataFrame, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """X139 L4: a whole walk holds four node states, not five.
+
+    The walk freed its reference to the initial fit, but the caller passed it as a bare
+    argument, which CPython keeps alive until the call returns: a fifth state at every later
+    trial, 1.2x the guard's whole-walk price at n 2,000 (L4). Mutation control: hand the state
+    over bare (``handed[0]``) and the initial fit is still alive at the second direction.
+    """
+    import gc
+    import weakref
+
+    from cleverly.survival import _longitudinal_targeting as T
+    from cleverly.survival._memory import LongitudinalMemory
+
+    monkeypatch.setattr(LongitudinalMemory, "resident", lambda self, budget: (None, self.whole))
+    walk_node, direction = T.walk_node, T._direction
+    seen: dict[str, Any] = {"directions": 0, "checked": 0}
+
+    def watched(problem: Any, initial: Any, **kwargs: Any) -> Any:
+        assert isinstance(initial, list), "the initial fit must be handed over"
+        seen["initial"], seen["directions"] = weakref.ref(initial[0].exits), 0
+        return walk_node(problem, initial, **kwargs)
+
+    def directed(*args: Any, **kwargs: Any) -> Any:
+        seen["directions"] += 1
+        if seen["directions"] > 1:  # a step was accepted before this direction
+            gc.collect()
+            assert seen["initial"]() is None, "the initial fit outlived the first step"
+            seen["checked"] += 1
+        return direction(*args, **kwargs)
+
+    monkeypatch.setattr(T, "walk_node", watched)
+    monkeypatch.setattr(T, "_direction", directed)
+    _fit(frame, max_iter=2)
+    assert seen["checked"] >= 1
+
+
 class _Exclusive:
     """Counts how many calls of user learners run at once (the learner lock keeps it at one)."""
 

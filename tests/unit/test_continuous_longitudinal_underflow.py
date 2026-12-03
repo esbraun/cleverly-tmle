@@ -28,7 +28,7 @@ from cleverly.exceptions import DataError
 from cleverly.survival import ContinuousLongitudinalTMLE, CoxHazard
 from cleverly.survival import _longitudinal_targeting as T
 from cleverly.survival._targeting import tail_ratio
-from tests.unit._continuous_longitudinal_support import CT_COLUMNS, simulate_ct
+from tests.unit._continuous_longitudinal_support import CT_COLUMNS, handed, simulate_ct
 
 pytestmark = pytest.mark.xdist_group("continuous_longitudinal_underflow")
 
@@ -442,8 +442,9 @@ def test_w3_an_engine_fit_with_deep_cells_at_followed_rows_reads_the_exact_value
     original = T.walk_node
 
     def walk(problem: Any, initial: Any, **kwargs: Any) -> Any:
+        state = handed(initial)  # read before the walk empties the list
         if not kwargs.get("walk", True):
-            seen.append((problem, initial))
+            seen.append((problem, state))
         return original(problem, initial, **kwargs)
 
     monkeypatch.setattr(T, "walk_node", walk)

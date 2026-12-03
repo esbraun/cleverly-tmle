@@ -35,7 +35,7 @@ from tests.discrete_law_continuous_longitudinal import (
     static,
     treat_when_l,
 )
-from tests.unit._continuous_longitudinal_support import exact_errors, rule_when_l
+from tests.unit._continuous_longitudinal_support import exact_errors, handed, rule_when_l
 
 pytestmark = pytest.mark.xdist_group("continuous_longitudinal_exact")
 
@@ -188,9 +188,10 @@ def _visit_terms(monkeypatch: Any, law: Any) -> list[Any]:
     original_walk = T.walk_node
 
     def walk(problem: Any, initial: Any, **kw: Any) -> Any:
+        state = handed(initial)  # read before the walk empties the list
         if problem.has_visit:
-            parts = T.node_curves(problem, initial)
-            residual = problem.events[-1] - problem.at_risk * initial.exits[-1]
+            parts = T.node_curves(problem, state)
+            residual = problem.events[-1] - problem.at_risk * state.exits[-1]
             h = problem.slot_weight * problem.follow[:, None]
             coefficient = parts.visit_value - parts.values
             terms.append(np.einsum("cm,pcm->cp", h * residual, coefficient))
@@ -397,8 +398,9 @@ def _chain(monkeypatch: Any) -> list[tuple[Any, Any, Any]]:
     original_fit = ContinuationModel.fit.__func__
 
     def walk(problem: Any, initial: Any, **kw: Any) -> Any:
+        state = handed(initial)  # read before the walk empties the list
         record = original_walk(problem, initial, **kw)
-        walked.append((problem, initial, record.state))
+        walked.append((problem, state, record.state))
         return record
 
     def fit(cls: Any, learner: Any, x: Any, u: Any, labels: Any, *args: Any) -> Any:
@@ -430,7 +432,8 @@ def test_soft_outcome_chain(monkeypatch: Any) -> None:
     original_walk = T.walk_node
 
     def walk(problem: Any, initial: Any, **kw: Any) -> Any:
-        walked["problem"], walked["initial"] = problem, initial
+        state = handed(initial)  # read before the walk empties the list
+        walked["problem"], walked["initial"] = problem, state
         return original_walk(problem, initial, **kw)
 
     def soft(problem: Any, state: Any) -> Any:
@@ -452,8 +455,9 @@ def test_second_visit_node(monkeypatch: Any) -> None:
     original_walk = T.walk_node
 
     def walk(problem: Any, initial: Any, **kw: Any) -> Any:
+        state = handed(initial)  # read before the walk empties the list
         record = original_walk(problem, initial, **kw)
-        parts.append((problem, T.node_rows(problem, initial)[0]))
+        parts.append((problem, T.node_rows(problem, state)[0]))
         return record
 
     with monkeypatch.context() as patch:

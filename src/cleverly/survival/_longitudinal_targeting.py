@@ -744,7 +744,7 @@ def score_of(problem: NodeProblem, parts: FloatArray) -> FloatArray:
 
 def walk_node(
     problem: NodeProblem,
-    initial: NodeState,
+    initial: NodeState | list[NodeState],
     *,
     sigma: FloatArray,
     covariance: FloatArray,
@@ -767,8 +767,10 @@ def walk_node(
     ----------
     problem : NodeProblem
         The node.
-    initial : NodeState
-        The initial fit.
+    initial : NodeState or list of NodeState
+        The initial fit.  A one-element list hands it over: the walk empties the list and can
+        free the fit after its first accepted step, which a bare argument would keep alive
+        until the call returns.
     sigma : ndarray
         ``(P,)`` the initial whole-curve standard deviations.
     covariance : ndarray
@@ -794,10 +796,11 @@ def walk_node(
     sigma = np.where(sigma > 0, sigma, 1.0)
     metric = _metric(covariance, norm)  # type: ignore[arg-type]
     # Hold no more node-sized arrays than the walk needs (X139 B6): the caller hands over the
-    # initial fit, a rejected candidate goes before the next is tilted, and the last direction
+    # initial fit (in a list, since the caller's frame holds a bare argument until the call
+    # returns), a rejected candidate goes before the next is tilted, and the last direction
     # before the next is found, so at most four are alive (the fit, the direction, the tilt's
     # increment and the candidate).
-    state = initial
+    state = initial.pop() if isinstance(initial, list) else initial
     del initial
     parts, start = _evaluate(problem, state, n_jobs)
     score = score_of(problem, parts)

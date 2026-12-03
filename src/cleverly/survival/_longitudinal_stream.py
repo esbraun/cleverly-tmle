@@ -401,13 +401,16 @@ def walk_blocks(
         The record, the soft outcomes and the pass counts.
     """
     if resident is None:
-        assembled = [_assemble(blocks, n_jobs)]
-        problem = assembled[0][0]
-        nan_input = _has_nan(assembled[0][1])
-        # The walk owns the initial fit, so it can free it after the first accepted step.
+        problem, state = _assemble(blocks, n_jobs)
+        nan_input = _has_nan(state)
+        # The walk owns the initial fit, so it can free it after the first accepted step: a
+        # one-element list hands it over, since CPython keeps a call's arguments alive until
+        # the call returns.
+        handed = [state]
+        del state
         record = T.walk_node(
             problem,
-            assembled.pop()[1],
+            handed,
             sigma=sigma,
             covariance=covariance,
             cutoff=cutoff,
