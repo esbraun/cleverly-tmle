@@ -19,7 +19,7 @@ zero-row equivalence artifact records the absence of a comparator.
 | setting | declaration |
 | --- | --- |
 | fit | a three-fold `TMLE` at $n = 2000$, with `simultaneous=False` and the ATE only |
-| outcome | $Y \sim \operatorname{Bernoulli}(\operatorname{expit}(0.5 A + 0.5 W_1 - 0.25))$. The outcome learner returns this known regression, so the outcome report is calibrated and each fit tests two models |
+| outcome | $Y \sim \operatorname{Bernoulli}(\operatorname{expit}(0.5 A + 0.5 W_1 - 0.25))$. The outcome learner returns this known regression, so the outcome report is calibrated. Each fit tests four models in one Bonferroni family: the treatment and outcome slopes and the inverse weight of each treatment arm |
 | covariates | four standard normal covariates, except the `correct_weak` law, which has one |
 | primary scenarios | the known propensity at a weak signal, $\operatorname{logit} g_0 = 0.15 W_1$, and at a strong signal, $\operatorname{logit} g_0 = W_1 - 0.5 W_2$ |
 | primary estimand | the calibration slope of the propensity report. Its truth is 1, because the treatment learner returns the true propensity |

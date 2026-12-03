@@ -9,7 +9,9 @@ and excludes 1.
 
 Every law here has four standard normal covariates unless it states one, a binary treatment,
 and the outcome ``Y ~ Bernoulli(expit(0.5 A + 0.5 W1 - 0.25))``.  The outcome learner returns
-that known regression, so the outcome report is calibrated and each fit tests two models.  The
+that known regression, so the outcome report is calibrated.  Each fit tests four models: the
+treatment and outcome slopes and the inverse weight of each treatment arm (one Bonferroni family,
+``K = 4``).  The
 primary scenarios give the treatment learner the known propensity too, so the slope of each fold
 is Cox's recalibration of a fixed rule on rows it never saw, and its truth is 1.
 
@@ -164,8 +166,8 @@ STUDY = StudyRecord(
 
 CONFIGURATION = {
     "fit": "TMLE(n_folds=3, simultaneous=False, estimands=('ate',), random_state=<sample seed>) "
-    "at n = 2000; the outcome learner returns the known regression, so each fit tests two "
-    "models (K = 2)",
+    "at n = 2000; the outcome learner returns the known regression; each fit tests four "
+    "models (the treatment and outcome slopes and each arm's inverse weight, K = 4)",
     "outcome": "Y ~ Bernoulli(expit(0.5 A + 0.5 W1 - 0.25))",
     "laws": {
         name: {
