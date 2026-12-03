@@ -6,10 +6,9 @@ describes the guard (a clean tree, ``HEAD`` equal to its upstream, every thread 
 run log and the copy into this directory.  A stopped run resumes from its checkpoints when the
 same command runs again at the same commit with a new empty ``--output``.
 
-The R ``lmtp`` comparator is pending (``STUDY.pending_reference``): a declared run of the Python
-record starts no container.  Its runs are a separate ``--reference-only`` run of the shared
-driver (:mod:`tests.canonical.regenerate`), on the committed subject rows, which this script
-routes there unchanged; :mod:`tests.studies.mtp_pricing_censored_reference` states what it
+The R ``lmtp`` comparator's runs were a separate ``--reference-only`` run of the shared driver
+(:mod:`tests.canonical.regenerate`) on the committed subject rows, which this script routes
+there unchanged; a declared run of the whole record runs both sides. :mod:`tests.studies.mtp_pricing_censored_reference` states what it
 pairs.  :data:`REFERENCE` names the pinned ``lmtp`` image, the runner and the censored adapter.
 
 **Red-cell reading** (declared before any run): the module docstring of

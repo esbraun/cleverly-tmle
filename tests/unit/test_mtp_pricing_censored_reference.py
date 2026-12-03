@@ -178,12 +178,13 @@ def test_the_runner_names_the_record_scenarios() -> None:
     }
 
 
-def test_the_declaration_pairs_every_estimand_under_g1() -> None:
-    declared = study.COMPARATOR_DECLARATION
-    assert declared["reference_replicates"] == dict.fromkeys(
-        study.SCENARIOS, study.PRIMARY_REPLICATES
-    )
-    assert declared["reference_scenarios"] == study.ESTIMANDS
+def test_the_record_pairs_every_estimand_under_g1() -> None:
+    record = study.STUDY
+    assert record.reference == "lmtp"
+    assert record.comparator_state != "pending"
+    assert not hasattr(study, "COMPARATOR_DECLARATION")
+    assert record.reference_replicates == dict.fromkeys(study.SCENARIOS, study.PRIMARY_REPLICATES)
+    assert record.reference_scenarios == study.ESTIMANDS
     cells = {(cell.gate, cell.scenario, cell.estimand) for cell in study.PARITY.cells}
     assert cells == {
         ("G1", scenario, name) for scenario, names in study.ESTIMANDS.items() for name in names

@@ -671,7 +671,7 @@ row. A move to `gated` is a separate registry decision.
 | [ordinary continuous modified treatment policies](continuous-modified-treatment-policies.md) | 36 | 0 |
 | [ordinary known stochastic categorical longitudinal TMLE](stochastic-categorical-longitudinal-tmle.md) | 45 | 0 |
 | [vector modified treatment policies](vector-modified-treatment-policies.md) | 96 | 0 |
-| [censored continuous-treatment modified policies](mtp-pricing-censored.md) | 16 | 0 |
+| [censored continuous-treatment modified policies](mtp-pricing-censored.md) | 28 | 0 |
 | [tuned caps and their population and fold-average targets](mtp-tuning.md) | 26 | 0 |
 | [tuned caps at a dose with atoms, fitted policies, stopping rules and repeated splits](mtp-tuning-extensions.md) | 29 | 0 |
 | [tuned caps and fitted policies at a point treatment](point-mtp-tuning.md) | 43 | 0 |

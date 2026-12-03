@@ -39,16 +39,16 @@ only the weights can correct) and by the exact-law witnesses with their mutation
 (``tests/unit/test_longitudinal_mtp_censored.py``).  The calibration cells carry the interval
 under a learned classifier and a learned censoring factor.
 
-**Comparator.**  R ``lmtp`` 1.5.4 is pending (:attr:`StudyRecord.pending_reference`): its runs
-come reference-only on the committed subject rows, on the local study queue (TRACKER Study queue
-item 68).  Each run takes the per-node joint ratio this package computed and the censoring
-columns, an exactness witness: both scenarios pair every replicate under the exact parity gate
-G1 (estimate and standard error within ``1e-6``).  The inputs, why the two sides compute one
-number, the declared mutation controls and a NumPy statement of the ``lmtp`` arithmetic are in
-:mod:`tests.studies.mtp_pricing_censored_reference`.  Because ``lmtp`` reads this package's own
-joint ratio, the paired rows check the recursion given the ratio and cannot catch a wrong
-retention model; the necessity pairs and the exact-law witnesses do.  A missing comparator
-blocks nothing (``docs/architecture-invariants.md``, "Theory and comparators").
+**Comparator.**  R ``lmtp`` 1.5.4, run reference-only on the committed subject rows (X135, on
+the local study queue, 2026-12-03).  Each run takes the per-node joint ratio this package
+computed and the censoring columns, an exactness witness: both scenarios pair every one of the
+1,000 replicates under the exact parity gate G1 (estimate and standard error within ``1e-6``),
+and every G1 row passed (largest estimate difference 2.3e-9, standard error 1.4e-11).  The
+inputs, why the two sides compute one number, the declared mutation controls and a NumPy
+statement of the ``lmtp`` arithmetic are in :mod:`tests.studies.mtp_pricing_censored_reference`.
+Because ``lmtp`` reads this package's own joint ratio, the paired rows check the recursion given
+the ratio and cannot catch a wrong retention model; the necessity pairs and the exact-law
+witnesses do.
 
 **Red-cell reading, declared before any run.**  Publication policy ``reporting``, with the
 gated verdicts read by code (:data:`~tests.studies.mtp_pricing_censored_properties.GATING_CELLS`
@@ -167,13 +167,9 @@ STUDY = StudyRecord(
     scenario_seed_owners={f"censored_sdr_tau{TAU}": f"censored_ltmle_tau{TAU}"},
     margins=Margins(),
     implementation="cleverly-mtp-pricing-censored",
-    pending_reference="lmtp",
-    pending_reason=(
-        "the lmtp 1.5.4 runs read the joint ratio this package computed and the censoring "
-        "columns; they run reference-only on the local study queue (TRACKER Study queue item "
-        "68): R packages cannot be installed in the cloud sessions, and the method merged on "
-        "its Python evidence"
-    ),
+    reference="lmtp",
+    reference_replicates=dict.fromkeys(SCENARIOS, PRIMARY_REPLICATES),
+    reference_scenarios=dict(ESTIMANDS),
     comparison="matching implementation",
     modules=(
         "tests/studies/canonical_mtp_pricing_censored.py",
@@ -208,14 +204,6 @@ STUDY = StudyRecord(
     failure_bound={"cleverly-mtp-pricing-censored": FAILURE_BOUND, "lmtp": FAILURE_BOUND},
 )
 
-#: The record fields the comparator run declares (``regenerate.py --reference-only``); the
-#: registration commit moves them into :data:`STUDY`.  Every replicate of both scenarios is
-#: paired: an input costs one subject refit and R fits two plans with ``SL.glm``, and G1 reads
-#: each replicate.
-COMPARATOR_DECLARATION: dict[str, Any] = {
-    "reference_replicates": dict.fromkeys(SCENARIOS, PRIMARY_REPLICATES),
-    "reference_scenarios": dict(ESTIMANDS),
-}
 #: The comparator's declared environment: no mutation (the smoke's controls set one).
 REFERENCE_ENVIRONMENT = reference_.ENVIRONMENT
 #: The comparator's pins, for the manifest's ``generated_with.reference`` block.
@@ -375,7 +363,7 @@ def result_rows(
 
 
 def pairing_columns(result: Any) -> dict[str, np.ndarray]:
-    """The per-node joint ratio this fit used, for the pending comparator to read.
+    """The per-node joint ratio this fit used, for the comparator to read.
 
     ``ratio__<plan>__<t>`` is the policy's price ratio at the observed dose (the fit's
     ``node_ratio``) times ``1{C_t = 1}`` over the learned retention at the observed history and
@@ -474,7 +462,7 @@ def _replicate(
 
 def draw_and_fit(*, replicates: int, n: int, n_jobs: int = STUDY_JOBS) -> replication.PhaseResult:
     # Replicate-major, so both scenarios of one replicate are contiguous in the sample archive
-    # and the pending comparator's runner reads them as one group.
+    # and the comparator's runner reads them as one group.
     outcomes = replication.fit_primary(
         [(scenario, replicate, n) for replicate in range(replicates) for scenario in SCENARIOS],
         _replicate,
