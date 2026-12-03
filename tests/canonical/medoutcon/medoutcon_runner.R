@@ -86,7 +86,7 @@ fit_one <- function(frame) {
   fits <- lapply(contrasts, function(contrast) {
     learners <- matched_learners(scenario, contrast, bound)
     fold_ids <- if (export_folds) drawn_folds(n) else NULL
-    fit <- do.call(medoutcon::medoutcon, c(
+    fit <- study_stage("medoutcon", do.call(medoutcon::medoutcon, c(
       list(
         W = W, A = frame$A, Z = if (has_z) frame$Z else NULL, M = M, Y = frame$Y,
         contrast = contrast, estimator = "tmle",
@@ -94,7 +94,7 @@ fit_one <- function(frame) {
         g_bounds = c(bound, 1 - bound)
       ),
       learners
-    ))
+    )))
     list(theta = as.numeric(fit$theta), eif = as.numeric(fit$eif), fold_ids = fold_ids)
   })
   rows <- lapply(seq_len(nrow(wanted)), function(index) {
