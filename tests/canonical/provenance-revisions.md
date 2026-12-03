@@ -1354,7 +1354,9 @@ rows, the harness readings and the property files are unchanged.
 
 ## The survival-calibration-continuous property rules (X131, 2026-12-02)
 
-The declared run's merge read every row of `censored_pit` with `property_passed` false, because
+This entry records the void first run, kept as history. The first declared run's merge
+(`claude/x131-declared`, recorded at `412be1d2d`) read every row of `censored_pit` with
+`property_passed` false, because
 `tests/studies/survival_calibration_continuous_properties.py` declared no `PROPERTY_RULES`: one
 cell over its failure bound (D4, 36 of 1,000 fits lost) left a family with no rule, and
 `correct_properties` reads such a family red as a whole. The module now declares one `row` rule
@@ -1366,5 +1368,11 @@ no cell, seed, law, count, threshold or fit moved, and nothing was refitted. `pr
 `gates.csv` recomputed byte for byte. `properties.csv` changed in `property_passed` alone, on the
 38 rows other than `D4__survival`; the accounting's `D4__survival` row replaces its
 `failures not accountable` leg by the power clause's leg. The manifest's `sha256` of those two
-files names the recomputed bytes, and its `study_module_sha256` keeps the module that ran the fits.
-`run.log` stays the record of the merge as it ran.
+files named the recomputed bytes, and its `study_module_sha256` kept the module that ran the fits.
+Its `run.log` was the record of the merge as it ran.
+
+That run is void: D4's lost fits were an engine defect, fixed in esbraun/cleverly-tmle#986. The
+study was rerun in full at `3e63b5b1`, with the module that declares the rules, and recorded at
+`41daf54b`. Its artifacts, `run.log` and manifest replace the void run's, and the manifest hashes
+the modules that ran, so this entry declares no current gap. Every key outside D4's 36 lost fits
+reproduced the void run's per-fit record exactly, and only D4's gate rows moved.

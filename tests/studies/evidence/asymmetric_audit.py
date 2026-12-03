@@ -202,6 +202,8 @@ CURRENT: dict[str, str] = {
     "27b00fcb)",
     "learner-assessment-dose": "run under the shipped intervals (X130 Part B declared run at "
     "b7003652)",
+    "survival-calibration-continuous": "run under the shipped intervals (X131 Part A rerun at "
+    "3e63b5b1)",
     "mtp-tuning-extensions": "run under the shipped intervals (X75 S1 declared run at 7f21017)",
     "blip-projection": "run under the shipped intervals (X99 declared run at 08459dcf)",
     "blip-projection-ladder": "run under the shipped intervals (X99 declared run at 08459dcf)",

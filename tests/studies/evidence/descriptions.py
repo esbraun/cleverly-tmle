@@ -16403,3 +16403,84 @@ STUDY_CELLS.update(
         },
     }
 )
+
+
+#: ``survival-calibration-continuous`` (X131 Part A): the censored PIT of a continuous-time
+#: survival fit's survival and censoring curves.  The laws and cells are those of
+#: ``tests/studies/survival_calibration_continuous.py`` and
+#: ``tests/studies/_survival_calibration_laws.py``, which this module does not import.
+_SCC_SLUG = "survival-calibration-continuous"
+IMPLEMENTATIONS["cleverly-censored-pit"] = (
+    "`cleverly` `ContinuousSurvivalTMLE`, ten-fold cross-fitted with main-terms Cox hazard and "
+    "censoring models, the primary phase of the censored PIT study: a sanity row on the law "
+    "that no verdict reads"
+)
+STUDY_SCENARIOS[(_SCC_SLUG, "C")] = (
+    "law C: Weibull-type event and censoring hazards with log hazards linear in L1, L2, L3 and "
+    "the treatment, n = 2,000"
+)
+STUDY_ESTIMANDS[(_SCC_SLUG, "ate_regimen[1 vs 0 @ t=1.29545]")] = (
+    "the risk difference at t80 = 1.29545 between treatment and no treatment, exactly -0.125039"
+)
+PROPERTIES["censored_pit"] = (
+    "the censored PIT's Wald test of a fitted survival or censoring curve holds its size when "
+    "the curve's model is correct and rejects a curve whose covariate effect changes sign over "
+    "time"
+)
+_SCC_LAWS = {
+    "F1": "law C (one cause, about 36% censored before t80), fitted",
+    "F2": "law Cc (two causes), fitted",
+    "F3": "law Ch (one cause, heavy censoring: about 20% of rows have an event before t80), fitted",
+    "O1": "law C, read on the true curves (no fit)",
+    "O2": "law Cc, read on the true curves (no fit)",
+    "O3": "law Ch, read on the true curves (no fit)",
+    "D1": "law NPH (the event coefficient of L1 changes sign at the event time's median), fitted "
+    "with a proportional-hazards event model",
+    "D2": "law INT (an L1 L2 interaction in the event hazard), fitted with main terms",
+    "D3": "law CW (the censoring coefficient of L2 changes sign at the censoring time's median), "
+    "fitted with a proportional-hazards censoring model",
+    "D4": "law NPHc, NPH with a competing cause",
+    "D5": "law INTc, INT with a competing cause",
+    "D6": "law CWc, CW with a competing cause",
+    "M1": "law C, read by the test with the censored rows' spreading dropped (a mutation)",
+}
+_SCC_ROLES = {
+    "F1": ("size", "size"),
+    "F2": ("size", "size"),
+    "F3": ("size", "size"),
+    "O1": ("size", "size"),
+    "O2": ("size", "size"),
+    "O3": ("size", "size"),
+    "D1": ("power", "reading"),
+    "D2": ("reading", "reading"),
+    "D3": ("reading", "power"),
+    "D4": ("power", "reading"),
+    "D5": ("reading", "reading"),
+    "D6": ("reading", "power"),
+    "M1": ("mutation", "mutation"),
+}
+_SCC_RULES = {
+    "size": "95% Wilson upper limit of the rejection rate at most 0.075",
+    "power": "95% Wilson lower limit of the rejection rate at least 0.75",
+    "mutation": "95% Wilson lower limit of the rejection rate at least 0.90",
+    "reading": "reported with no verdict",
+}
+
+
+def _scc_cells() -> dict[tuple[str, str, str], tuple[str, str]]:
+    cells: dict[tuple[str, str, str], tuple[str, str]] = {}
+    for cell, law in _SCC_LAWS.items():
+        for run, role in zip(("survival", "censoring"), _SCC_ROLES[cell], strict=True):
+            curve = "all-cause survival curve" if run == "survival" else "censoring curve"
+            cells[(_SCC_SLUG, "censored_pit", f"{cell}__{run}")] = (
+                f"{law}: the rejection rate at 5% of the test of the {curve}",
+                _SCC_RULES[role],
+            )
+        cells[(_SCC_SLUG, "censored_pit", f"{cell}__either")] = (
+            f"{law}: the share of fits in which either run rejects",
+            _SCC_RULES["reading"],
+        )
+    return cells
+
+
+STUDY_CELLS.update(_scc_cells())
