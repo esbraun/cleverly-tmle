@@ -789,14 +789,14 @@ def test_visit_jump_bound_under_cross_fitting(monkeypatch: Any) -> None:
     from the mutated rule itself, so the test does not run it.
     """
     calls: list[tuple[Any, Any, Any, Any]] = []
-    original = longitudinal.scheduled_visits
+    original = longitudinal.scheduled_parts
 
     def spy(factual: Any, at_risk: Any, exits: Any) -> Any:
         out = original(factual, at_risk, exits)
         calls.append((factual, at_risk, exits, out))
         return out
 
-    monkeypatch.setattr(longitudinal, "scheduled_visits", spy)
+    monkeypatch.setattr(longitudinal, "scheduled_parts", spy)
     estimator = ContinuousLongitudinalTMLE(
         [4.0, 10.0], regimes=REGIMES, n_folds=5, random_state=0, **COX
     )
@@ -806,7 +806,8 @@ def test_visit_jump_bound_under_cross_fitting(monkeypatch: Any) -> None:
         with pytest.raises(PositivityWarning, match="a visit jump of one or more"):
             estimator.fit(_scheduled(True), **CT_COLUMNS)
     # Witness: a held-out row's stitched jump reaches one where it does not visit.
-    skipped = [bool(((f >= 1.0) & r & ~e).any() and not out.any()) for f, r, e, out in calls]
+    # (X139 B2: the node's rows come a block at a time; a missed time unschedules the node's.)
+    skipped = [bool(((f >= 1.0) & r & ~e).any() and out[1].any()) for f, r, e, out in calls]
     assert any(skipped)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -1048,3 +1049,45 @@ def test_a_walked_node_frees_its_grid_sized_state(
     monkeypatch.setattr(T, "walk_node", watched)
     _fit(frame, max_iter=2)
     assert len(states) >= 4  # two regimes, an initial and a targeted pass each
+
+
+@pytest.mark.parametrize("cross_fit", [False, True])
+def test_kept_blocks_and_threads_do_not_change_a_bit(
+    cross_fit: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """X139 B2: the whole result is the same for every count of kept blocks and ``n_jobs``.
+
+    Small blocks (``NODE_CELLS`` lowered) give each node several, so the streamed walk rebuilds
+    blocks, replays steps and takes ladders. Mutation controls (each fails here): replay
+    skipping the last accepted step; ``ladder_decision`` replaced by taking the first rung;
+    the sizing sweep's ``floor_cells`` counted on every build.
+    """
+    from cleverly.survival import _longitudinal_targeting as T
+    from cleverly.survival import longitudinal as L
+
+    frame = simulate_ct(160, 5)
+    monkeypatch.setattr(T, "NODE_CELLS", 2**14)
+    seen: dict[str, Any] = {}
+    run = L._Fit.run
+
+    def counted(self: Any) -> Any:
+        self.resident = seen["resident"]
+        out = run(self)
+        seen["replayed"], seen["passes"] = self.replayed, self.passes
+        seen["floor"] = list(self.floor_cells)
+        return out
+
+    monkeypatch.setattr(L._Fit, "run", counted)
+    results = {}
+    for resident, jobs in [(None, 1), (2, 1), (0, 1), (0, 4), (None, 4)]:
+        seen["resident"] = resident
+        fit = _fit(frame, cross_fit=cross_fit, n_jobs=jobs, max_iter=20)
+        results[(resident, jobs)] = (fit, seen["replayed"], seen["passes"], seen["floor"])
+    reference, _, _, floor = results[(None, 1)]
+    want = reference.to_frame()
+    for key, (fit, replayed, _passes, counts) in results.items():
+        got = fit.to_frame()
+        pd.testing.assert_frame_equal(got, want, check_exact=True, obj=str(key))
+        assert counts == floor, key
+        if key[0] is not None:
+            assert replayed > 0, key  # the replay ran: blocks were rebuilt after steps
