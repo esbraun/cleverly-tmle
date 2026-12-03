@@ -647,9 +647,7 @@ def test_a_replicate_weight_fit_runs_the_learner_tools_on_whole_psus(
     assert replicate_fit.data.replicates is not None
     assert learner_tools_refusal(replicate_fit, "learners()") is None
     assert replicate_fit.diagnostics.capability("learners").available
-    report = replicate_fit.diagnostics.learners(
-        checks=("calibration", "subsample"), random_state=0
-    )
+    report = replicate_fit.diagnostics.learners(checks=("calibration", "subsample"), random_state=0)
     by = {check.name: check for check in report.checks}
     assert by["calibration"].status == "ran"
     assert by["subsample"].status == "refused"
