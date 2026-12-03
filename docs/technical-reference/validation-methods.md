@@ -3937,6 +3937,19 @@ low index says the largest cumulative ratios dominate. On an incremental fit no 
 printed: the tilt's node factor is at most $\max(\delta, 1/\delta)$ by construction, and
 `g_bounds` bounds the cumulative product of the other factors.
 
+**Mixed nodes** [derivation]. On the density route a mixed node's law factors by the chain rule
+as $g_C(c \mid H_t) \prod_k g_k(d_k \mid d_{<k}, c, H_t)$. The categorical factor $g_C$ is one
+multinomial over the observed cells of the categorical components, fitted out of fold on the
+node's history window, so the history test reads it as a categorical node mechanism. Each dose
+factor gets Part B's coverage test, with the categorical components and the earlier doses among
+its regressors. A dose with declared atoms is refused per factor, as in Part B (R-B10).
+
+The fit stores the policy's numerator divided by the dose factors and carries $g_C$ in its bounded
+denominator, so the balance moments and the Hill reading divide the numerator by $g_C$ at the
+observed cell to read the whole ratio. On the classifier route the stacked classifier's ratio is
+the whole ratio and no $g_C$ is fitted, so the history test lists that node as an omission
+(`tests/unit/test_learner_assessment_longitudinal.py`, T6(d) and the mixed-node tests).
+
 **IPSI at $\delta = 1$** [derivation]. With no censored unit and no competing event, the tilt
 factor at $\delta = 1$ is 1 and the shipped
 $\varphi = \bar m_1 + \sum_t W_t \{Z_{t+1} - m_t(A_t)\} + \sum_t W_{t-1} \{m_t(A_t) - \bar m_t\}$

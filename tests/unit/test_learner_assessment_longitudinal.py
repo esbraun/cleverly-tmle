@@ -4,7 +4,9 @@ The numbers T1 to T11 refer to the tests of the X130 Part C plan (``plan-C.md``,
 plans repository). Each test of a term that vanishes at the truth carries a nonzero witness or a
 deliberate-mutation control that fails when the term is wrong. Where the plan's seed count would
 not fit the fast tier, the test runs fewer seeds against the exact binomial bound at its own
-count, and says so.
+count, and says so; the study runs the same witness function
+(``tests/studies/_learner_assessment_longitudinal_witnesses.py``) at the declared count as its
+``witness`` kind, with the plan's criterion in a properties column.
 """
 
 from __future__ import annotations
@@ -41,6 +43,7 @@ from cleverly.validation._learner_assessment import (
 )
 from cleverly.validation._learner_refusals import REPLICATE_DESIGN_CONDITION
 from tests.studies import _learner_assessment_longitudinal_laws as laws
+from tests.studies import _learner_assessment_longitudinal_witnesses as witnesses
 from tests.unit._capability_sweep_support import KINDS
 
 pytestmark = [
@@ -288,6 +291,45 @@ def test_t1_rc11_a_censored_fit_at_delta_one_runs_every_check() -> None:
     assert np.max(np.abs(phi - frame["Y"].to_numpy()[retained])) > 1e-3
 
 
+def test_t1_rc11_known_censoring_at_delta_one_still_runs_every_check() -> None:
+    """Known censoring is not exempt (M-new-1): declared retention still censors units."""
+    frame = laws.draw_lc(300, 4)
+    for t in (1, 2, 3):
+        alive = frame[f"C{t}"].notna()
+        frame[f"r{t}"] = np.where(
+            alive,
+            laws.lc_retention(
+                frame[f"L{t}"].fillna(0.0).to_numpy(), frame[f"A{t}"].fillna(0.0).to_numpy()
+            ),
+            np.nan,
+        )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        fit = IPSI(
+            [Incremental(1.0), Incremental(2.0)],
+            n_folds=2,
+            q_bounds=laws.LC_Q_BOUNDS,
+            random_state=3,
+            **_glms(),
+        ).fit(
+            frame,
+            **LC_COLUMNS,
+            censoring=["C1", "C2", "C3"],
+            censoring_probabilities={f"C{t}": f"r{t}" for t in (1, 2, 3)},
+        )
+    assert fit.mechanism.known_censoring_nodes == (1, 2, 3)
+    at_one = _alias_at(fit, 1.0)
+    assert ll.ipsi_delta_one(fit, at_one) == "censored"
+    assessment = learner_assessment(fit, ("calibration", "drift"), estimand=at_one)
+    assert all(check.status != "refused" for check in assessment.checks)
+    assert ll.IPSI_CENSORED_LINE in _check(assessment, "calibration").reading
+    refitted = _refit_at(fit, 0.5)
+    assert abs(float(refitted[at_one].psi) - float(fit[at_one].psi)) > 1e-6
+    # The history test reads no known retention node: it lists each as an omission.
+    omitted = {model.name: model.omission for model in ll.node_models(fit)}
+    assert all(omitted[f"censoring[t={t}]"] == "known retention" for t in (1, 2, 3))
+
+
 def test_t1_rc11_extends_to_an_uncensored_survival_fit() -> None:
     """The code step's check (n-c3-2): ``phi`` is the event indicator row by row at delta 1."""
     frame = survival_frame(300, 4)
@@ -495,42 +537,82 @@ def test_t4a_the_slope_reads_the_regression_target() -> None:
     assert abs(slope(pseudo) - shown) > 1e-4
 
 
-def test_t4b_an_oracle_regression_has_slope_one_and_a_scaled_one_does_not() -> None:
+def _lc_oracle_steps(n: int, seed: int) -> list[tuple[np.ndarray, np.ndarray]]:
+    """LC's true sequential regressions under ``always``, and each node's composed target.
+
+    Uncensored LC is linear-Gaussian in ``L`` with ``Y = 0.5 W1 + 0.4 W2 + sum_t (0.4 L_t +
+    0.5 A_t) + e`` and ``L_t = 0.4 L_{t-1} + 0.5 A_{t-1} + 0.3 W1 + u_t``, so the recursion is
+    exactly linear and its regressions have closed forms, fixed apart from the data:
+
+    - ``Q3 = 0.5 W1 + 0.4 W2 + 0.4 (L1 + L2 + L3) + 0.5 (A1 + A2 + A3)``, target ``Y``;
+    - ``Q2 = 0.62 W1 + 0.4 W2 + 0.4 L1 + 0.56 L2 + 0.5 A1 + 0.7 A2 + 0.5``, target
+      ``Q3(A3 = 1)``;
+    - ``Q1 = 0.788 W1 + 0.4 W2 + 0.624 L1 + 0.78 A1 + 1.2``, target ``Q2(A2 = 1)``.
+
+    Each pair is ``(prediction at the observed treatment, target)``, node 1 first.
+    """
+    p = laws._lc_paths(n, np.random.default_rng(seed))
+    w1, w2 = p["W1"], p["W2"]
+
+    def q3(a3: np.ndarray) -> np.ndarray:
+        return (
+            0.5 * w1
+            + 0.4 * w2
+            + 0.4 * (p["L1"] + p["L2"] + p["L3"])
+            + 0.5 * (p["A1"] + p["A2"] + a3)
+        )
+
+    def q2(a2: np.ndarray) -> np.ndarray:
+        return (
+            0.62 * w1 + 0.4 * w2 + 0.4 * p["L1"] + 0.56 * p["L2"] + 0.5 * p["A1"] + 0.7 * a2 + 0.5
+        )
+
+    q1 = 0.788 * w1 + 0.4 * w2 + 0.624 * p["L1"] + 0.78 * p["A1"] + 1.2
+    one = np.ones(n)
+    return [(q1, q2(one)), (q2(p["A2"]), q3(one)), (q3(p["A3"]), p["Y"])]
+
+
+def test_t4b_an_in_sample_free_lc_oracle_has_slope_one_and_a_scaled_one_does_not() -> None:
+    """On LC's exactly linear recursion at n = 4000, the true regressions (fixed apart from the
+    data) give slopes within 4 SE of 1 at every node over 20 seeds; predictions scaled by 1.5
+    give 1 / 1.5."""
     from cleverly.validation.nuisance import _continuous_report
 
-    def slope(predicted: np.ndarray, actual: np.ndarray, folds: np.ndarray) -> tuple[float, float]:
+    def slope(predicted: np.ndarray, target: np.ndarray, folds: np.ndarray) -> tuple[float, float]:
         report = _continuous_report(
-            "regression", predicted, actual, np.ones(actual.size), None, folds=folds
+            "regression", predicted, target, np.ones(target.size), None, folds=folds
         )
         return (
             float(report.metrics["calibration_slope"]),
             float(report.metrics["calibration_slope_se"]),
         )
 
-    rng = np.random.default_rng(0)
-    oracle, scaled = [], []
-    for _ in range(20):
-        x = rng.normal(size=4000)
-        truth = 0.5 + 0.8 * x
-        y = truth + rng.normal(size=4000)
-        folds = rng.integers(0, 5, 4000)
-        oracle.append(slope(truth, y, folds))
-        scaled.append(slope(1.5 * truth, y, folds)[0])
-    for value, se in oracle:
-        assert abs(value - 1.0) < 4 * se
+    scaled = []
+    for seed in range(20):
+        folds = np.random.default_rng(100 + seed).integers(0, 5, 4000)
+        for predicted, target in _lc_oracle_steps(4000, seed):
+            value, se = slope(predicted, target, folds)
+            assert abs(value - 1.0) < 4 * se
+            scaled.append(slope(1.5 * predicted, target, folds)[0])
     assert np.mean(scaled) == pytest.approx(1 / 1.5, abs=0.02)
+    # The closed forms are the regressions: least squares of each target on the node's
+    # history recovers the oracle's coefficients (a wrong form would leave a slope of 1 with a
+    # biased residual, which the slope alone cannot see).
+    p = laws._lc_paths(20_000, np.random.default_rng(99))
+    (q1, t1), _, _ = _lc_oracle_steps(20_000, 99)
+    design = np.column_stack([np.ones(20_000), p["W1"], p["W2"], p["L1"], p["A1"]])
+    oracle = np.array([1.2, 0.788, 0.4, 0.624, 0.78])
+    np.testing.assert_allclose(design @ oracle, q1, atol=1e-12)
+    coefficients = np.linalg.lstsq(design, t1, rcond=None)[0]
+    np.testing.assert_allclose(coefficients, oracle, atol=0.03)
 
 
 def test_t4c_a_cross_fitted_glm_reads_a_conservative_slope_se() -> None:
     """A direction witness, not an invariant (n-new-3): a future cross-fit-aware SE would fail
-    it on purpose, and that change updates this test with it. Plan: 200 seeds; here 30."""
-    values, ses = [], []
-    for seed in range(30):
-        found = _check(learner_assessment(_linear_lc(1000, seed), ("calibration",)), "calibration")
-        key = "regression step[regimen=always, t=1]_slope"
-        values.append(found.values[key])
-        ses.append(found.values[key + "_se"])
-    assert np.mean(ses) >= 2.0 * np.std(values)
+    it on purpose, and that change updates this test with it. Plan: 200 seeds, which the study
+    runs (witness ``T4c``); here 30."""
+    rows = [witnesses.t4c_sample(seed) for seed in range(30)]
+    assert witnesses.t4c_met(rows)
 
 
 def test_t4d_labels_follow_the_estimator() -> None:
@@ -585,40 +667,16 @@ def _binomial_99(count: int, level: float = 0.05) -> tuple[int, int]:
     return int(stats.binom.ppf(0.005, count, level)), int(stats.binom.ppf(0.995, count, level))
 
 
-def _fixed_law(n: int, seed: int, levels: int = 2) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    rng = np.random.default_rng(seed)
-    x = np.column_stack([rng.normal(size=n), rng.integers(0, 2, n)])
-    eta = 0.6 * x[:, 0] - 0.4 * x[:, 1]
-    if levels == 2:
-        p = np.column_stack([1 - expit(eta), expit(eta)])
-    else:
-        logits = np.column_stack([np.zeros(n), eta, -eta / 2])
-        p = np.exp(logits) / np.exp(logits).sum(axis=1, keepdims=True)
-    labels = (rng.random(n)[:, None] > np.cumsum(p, axis=1)).sum(axis=1)
-    return labels, p, x
+_fixed_law = witnesses.fixed_law
 
 
-@pytest.mark.parametrize(
-    "case", ["bernoulli", "three levels", "indicator only"], ids=lambda c: c.replace(" ", "-")
-)
+@pytest.mark.parametrize("case", witnesses.T5A_CASES, ids=lambda c: c.replace(" ", "-"))
 def test_t5a_the_level_with_a_fixed_known_mechanism(case: str) -> None:
-    """Plan: 2,000 seeds; here 400 against the exact 99% binomial range at 400."""
-    seeds, hits = 400, 0
-    for seed in range(seeds):
-        labels, p, x = _fixed_law(200, seed, 3 if case == "three levels" else 2)
-        if case == "indicator only":
-            x = x[:, 1:]
-        found = dc.history_test(
-            labels,
-            p,
-            x,
-            [case == "indicator only"] * x.shape[1] if case == "indicator only" else [False, True],
-            np.random.default_rng(10_000 + seed),
-            draws=199,
-        )
-        hits += found.pvalue <= 0.05
-    low, high = _binomial_99(seeds)
-    assert low <= hits <= high
+    """Plan: 2,000 seeds in [76, 126], which the study runs (witness ``T5a <case>``); here 400
+    against the exact 99% binomial range at 400."""
+    rows = [witnesses.t5a_sample(case, seed) for seed in range(400)]
+    assert witnesses.binomial_range(2_000) == (76, 126)
+    assert witnesses.t5a_met(rows)
 
 
 def test_t5b_the_fixed_pvalue_lies_on_its_grid() -> None:
@@ -635,21 +693,12 @@ def test_t5b_the_fixed_pvalue_lies_on_its_grid() -> None:
     assert stats.chisquare(counts).pvalue > 1e-3
 
 
-def _gdrop_flags(seeds: int, basis: Any = None) -> int:
-    flagged = 0
-    for seed in range(seeds):
-        fit = lc_fit("P-gdrop", n=1000, seed=7_000 + seed)
-        check = _check(learner_assessment(fit, ("history",), history_basis=basis), "history")
-        flagged += bool(check.flagged)
-    return flagged
-
-
 def test_t5c_the_reduction_blind_spot_is_flagged() -> None:
-    """Plan: 60 seeds at 0.9; here 12 seeds, at least 10 flagged; the mutations' bounds at 12."""
-    assert _gdrop_flags(12) >= 10
-    high = int(stats.binom.ppf(0.99, 12, 0.05))
-    assert _gdrop_flags(12, laws.own_input_basis(laws.dropped_index)) <= high
-    assert _gdrop_flags(12, laws.intercept_basis) <= high
+    """Plan: 60 seeds at 0.9, which the study runs (witnesses ``T5c <basis>``); here 12 seeds,
+    with the criterion read at 12."""
+    for basis in witnesses.T5C_BASES:
+        rows = [witnesses.t5c_sample(basis, 7_000 + seed) for seed in range(12)]
+        assert witnesses.t5c_met(basis, rows), basis
 
 
 def test_t5d_mutation_redrawing_from_the_marginal_rate_breaks_the_level() -> None:
@@ -669,25 +718,26 @@ def test_t5d_mutation_redrawing_from_the_marginal_rate_breaks_the_level() -> Non
 
 
 def test_t5e_a_cross_fitted_correct_logistic_reads_conservatively() -> None:
-    """Plan: 100 seeds; here 25."""
-    fitted, oracle = [], []
-    for seed in range(25):
-        fit = lc_fit("P-ok", n=1000, seed=8_000 + seed)
-        check = _check(learner_assessment(fit, ("history",)), "history")
-        fitted.append(check.values["history_ratio[treatment[t=2]]"])
-        truth = laws.lc_oracle_node(laws.draw("LC", 1000, 8_000 + seed), 2)
-        found = dc.history_test(
-            truth["labels"],
-            truth["probabilities"],
-            truth["x"],
-            [False, True, False, False, True],
-            np.random.default_rng(seed),
-            draws=199,
-            sequential=False,
-        )
-        oracle.append(found.statistic / found.null_mean)
-    assert np.mean(fitted) < 0.8
-    assert 0.9 <= np.mean(oracle) <= 1.1
+    """Plan: 100 seeds, which the study runs (witness ``T5e``); here 25."""
+    rows = [witnesses.t5e_sample(8_000 + seed) for seed in range(25)]
+    assert witnesses.t5e_met(rows)
+
+
+def test_t5g_markov_order_reads_the_window_and_full_reads_the_history() -> None:
+    """Plan: 60 seeds, which the study runs (witness ``T5g``); here 20, with the criterion read
+    at 20. Under ``markov_order=1`` the third treatment depends on ``L1``, outside its window;
+    the learner is correct given the window, so the default basis does not flag it and
+    ``history_basis="full"`` does."""
+    fit = witnesses.markov_fit(1_000, 0)
+    assert fit.data.history_design(3).shape[1] < fit.data.full_history_design(3).shape[1]
+    rows = [witnesses.t5g_sample(seed) for seed in range(20)]
+    assert witnesses.t5g_met(rows)
+    # Mutation: the criterion read with the two bases swapped fails.
+    swapped = [
+        {**row, "window_flagged": row["full_flagged"], "full_flagged": row["window_flagged"]}
+        for row in rows
+    ]
+    assert not witnesses.t5g_met(swapped)
 
 
 def test_t5f_a_twenty_node_family_can_flag() -> None:
@@ -712,39 +762,13 @@ def test_t5h_clusters_below_the_floor_refuse_and_omissions_are_listed() -> None:
     assert any(o is not None and "continuous" in o for o in names.values())
 
 
-def _six_nodes(seed: int, basis: str) -> list[tuple[np.ndarray, np.ndarray, np.ndarray]]:
-    rng = np.random.default_rng(seed)
-    nodes = []
-    for node in range(6):
-        if basis == "indicator":
-            x = rng.integers(0, 2, (300, 2)).astype(float)
-        else:
-            x = rng.normal(size=(300, 2))
-        truth = expit(1.2 * x[:, 0] - 0.5)
-        labels = (rng.random(300) < truth).astype(int)
-        fitted = np.full(300, truth.mean()) if node == 0 else truth
-        nodes.append((labels, np.column_stack([1 - fitted, fitted]), x))
-    return nodes
-
-
-@pytest.mark.parametrize("basis", ["continuous", "indicator"])
+@pytest.mark.parametrize("basis", witnesses.T5I_BASES)
 def test_t5i_sequential_stopping_gives_the_fixed_flags(basis: str) -> None:
-    """Plan: 200 seeds; here 60, flags compared on every seed."""
-    draws = dc.family_draws(6)
-    for seed in range(60):
-        for labels, p, x in _six_nodes(seed, basis):
-            flags = [basis == "indicator"] * 2
-            fixed = dc.history_test(
-                labels, p, x, flags, np.random.default_rng(seed), draws=draws, sequential=False
-            )
-            sequential = dc.history_test(
-                labels, p, x, flags, np.random.default_rng(seed), draws=draws
-            )
-            assert (fixed.pvalue <= 0.05 / 6) == (sequential.pvalue <= 0.05 / 6)
-            if sequential.pvalue <= 0.05 / 6:
-                assert not sequential.stopped
-            if sequential.stopped:
-                assert sequential.pvalue == pytest.approx((20 + sequential.ties) / sequential.draws)
+    """Plan: 200 seeds, which the study runs (witnesses ``T5i <basis>``); here 60, flags
+    compared on every seed."""
+    rows = [witnesses.t5i_sample(basis, seed) for seed in range(60)]
+    assert witnesses.t5i_met(rows)
+    assert any(row["flagged"] for row in rows)
 
 
 def test_t5i_mutation_stopping_on_ties_stops_a_flagged_node() -> None:
@@ -838,6 +862,137 @@ def test_t6_balance_runs_on_each_node() -> None:
     assert any("t=2" in key for key in check.values)
 
 
+def test_t6c_the_cumulative_hill_reading_on_lm() -> None:
+    """At n = 1000 and T = 2 on LM's true cumulative ratios, at the declared 200 seeds:
+    ``Scale(1.5)`` at both nodes reads low on at least 150, ``Shift(0.5)`` on at most 5 (m5).
+    The study also prints the reading's rate on every fitted ratio (C3)."""
+    for policy in witnesses.T6C_POLICIES:
+        rows = [witnesses.t6c_sample(policy, seed) for seed in range(200)]
+        assert witnesses.t6c_met(policy, rows), policy
+    # Mutation: the shift read against the scale's criterion fails, and vice versa.
+    shift = [witnesses.t6c_sample("shift", seed) for seed in range(200)]
+    assert not witnesses.t6c_met("scale", shift)
+
+
+def mixed_frame(n: int, seed: int, *, square: bool = False) -> pd.DataFrame:
+    """Two mixed nodes ``(F_t, D_t)``: a flag, then a dose given the flag.
+
+    ``square`` makes each flag's log-odds ``1.5 W^2 - 1.2``, which a logistic learner on the
+    history's linear terms misses; otherwise the flags are logistic in the history.
+    """
+    rng = np.random.default_rng(seed)
+    w = rng.normal(size=n)
+    bend = 1.5 * w**2 - 1.2
+    f1 = rng.binomial(1, expit(bend if square else 0.3 * w))
+    d1 = 1.0 + 0.5 * f1 + 0.3 * w + rng.normal(scale=0.7, size=n)
+    l2 = rng.binomial(1, expit(0.2 * d1 - 0.2))
+    f2 = rng.binomial(1, expit(0.3 * l2 - 0.1 + (bend if square else 0.0)))
+    d2 = 1.0 + 0.5 * f2 + 0.2 * d1 + rng.normal(scale=0.7, size=n)
+    y = 0.3 * d2 + 0.3 * w + 0.2 * f2 + rng.normal(size=n)
+    frame = {"W": w, "F1": f1, "D1": d1, "L2": l2, "F2": f2, "D2": d2, "Y": y}
+    return pd.DataFrame(frame).astype(float)
+
+
+def mixed_fit(frame: pd.DataFrame, *, ratio: str = "density", atoms: Any = None) -> Any:
+    """An LTMLE fit of :func:`mixed_frame` under a dose shift at node 2."""
+    from cleverly.interventions import JointPolicy, Shift
+    from cleverly.longitudinal import LTMLE, DynamicRegimen
+
+    def plan(label: str, shifted: bool) -> Any:
+        nodes = tuple(
+            JointPolicy(
+                label,
+                components={"D2": Shift(0.5, cap=None)} if shifted and t == 2 else {},
+                policy_kind="known",
+            )
+            for t in (1, 2)
+        )
+        return DynamicRegimen(label, nodes)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return LTMLE(
+            {"natural": plan("natural", False), "dose up": plan("dose up", True)},
+            reference="natural",
+            outcome_learner=LinearRegression(),
+            pseudo_learner=LinearRegression(),
+            treatment_learner=LogisticRegression(max_iter=1000),
+            n_folds=2,
+            random_state=5,
+            simultaneous=False,
+            q_bounds=(-10.0, 10.0),
+            ratio=ratio,
+        ).fit(
+            frame,
+            outcome="Y",
+            treatment=[["F1", "D1"], ["F2", "D2"]],
+            baseline=["W"],
+            time_varying=[[], ["L2"]],
+            continuous_treatment=["D1", "D2"],
+            **({} if atoms is None else {"dose_atoms": atoms}),
+        )
+
+
+def test_t6d_rb10_refuses_a_mixed_dose_with_atoms_and_tests_the_others() -> None:
+    frame = mixed_frame(600, 3)
+    frame.loc[np.random.default_rng(9).random(600) < 0.2, "D1"] = 0.0
+    fit = mixed_fit(frame, atoms={"D1": (0.0,)})
+    check = _check(learner_assessment(fit, ("density",), random_state=0), "density")
+    from cleverly.validation._learner_assessment import COVERAGE_VECTOR_ATOMS
+
+    assert check.status == "ran"
+    assert f"D1 (node 1): {COVERAGE_VECTOR_ATOMS}" in check.reading
+    assert "D2 (node 2): S =" in check.reading
+    # Mutation: the same panel without the declared atom tests D1 too.
+    plain = mixed_fit(mixed_frame(600, 3))
+    reading = _check(learner_assessment(plain, ("density",), random_state=0), "density").reading
+    assert "D1 (node 1): S =" in reading and COVERAGE_VECTOR_ATOMS not in reading
+
+
+def test_the_history_test_reads_a_mixed_nodes_categorical_factor() -> None:
+    """On the density route a mixed node's flag factor ``g_C(c | H_t)`` is a categorical node
+    mechanism of its own; a learner that misses a bend in the history is flagged, a correct one
+    is not, and the classifier route, which fits no such factor, lists the omission."""
+    fair = _check(
+        learner_assessment(mixed_fit(mixed_frame(600, 3)), ("history",), random_state=0),
+        "history",
+    )
+    bent = _check(
+        learner_assessment(
+            mixed_fit(mixed_frame(600, 3, square=True)), ("history",), random_state=0
+        ),
+        "history",
+    )
+    assert fair.status == bent.status == "ran"
+    assert fair.values["node_models"] == bent.values["node_models"] == 2
+    assert not fair.flagged
+    assert bent.flagged
+    assert bent.values["history_adjusted[treatment[t=1]]"] <= 0.05
+    classifier = _check(
+        learner_assessment(
+            mixed_fit(mixed_frame(600, 3), ratio="classifier"), ("history",), random_state=0
+        ),
+        "history",
+    )
+    assert classifier.status == "refused"
+    assert ll.MIXED_CLASSIFIER_OMISSION in classifier.reading
+
+
+def test_the_mixed_nodes_balance_divides_by_its_categorical_factor() -> None:
+    """The balance identity reads the whole ratio ``g^d / g``. On the density route the stored
+    numerator leaves out the categorical factor, which the fit carries in its denominator."""
+    fit = mixed_fit(mixed_frame(600, 3))
+    check = _check(learner_assessment(fit, ("ratio_balance",), random_state=0), "ratio_balance")
+    assert check.status == "ran" and not check.flagged
+    natural = ll.node_ratio(fit, "natural", 1)
+    rows = ll._at_risk(fit.data, 1)
+    # The natural course's ratio is one on every row at risk.
+    np.testing.assert_allclose(natural[rows], 1.0, atol=1e-8)
+    # Mutation: the stored numerator alone is the categorical factor, not one.
+    stored = np.asarray(fit.mechanism.policy_numerators["natural"][1], dtype=float)
+    assert np.max(np.abs(stored[rows] - 1.0)) > 0.1
+
+
 # ---------------------------------------------------------------------- T7: overfit gap
 
 
@@ -852,6 +1007,21 @@ def test_t7_an_unbounded_in_sample_fit_reports_rc6_and_refits_nothing() -> None:
     check = _check(learner_assessment(fit, ("overfit_gap",)), "overfit_gap")
     assert check.status == "refused" and check.refits == 0
     assert "q_bounds" in check.reading
+
+
+def test_t7_mutation_without_the_preflight_the_gap_reads_failed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    frame = uncensored_lc(300, 5)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        study = CausalStudy(frame, design=LongitudinalTreatment(**LC_COLUMNS))
+        fit = study.identify(RegimeMean({"always": 1})).estimate(
+            **_glms(), cross_fit=False, random_state=1
+        )
+    monkeypatch.setattr(ll, "preflight", lambda estimator, data: None)
+    check = _check(learner_assessment(fit, ("overfit_gap",)), "overfit_gap")
+    assert check.status == "failed"
 
 
 def test_t7_a_three_cluster_in_sample_fit_asks_for_three_folds() -> None:

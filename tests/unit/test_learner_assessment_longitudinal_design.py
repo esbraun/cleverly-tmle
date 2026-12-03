@@ -24,6 +24,7 @@ from cleverly.validation import _density_checks as dc
 from tests.studies import _learner_assessment_longitudinal_cells as cells
 from tests.studies import _learner_assessment_longitudinal_laws as laws
 from tests.studies import _learner_assessment_longitudinal_rules as rules
+from tests.studies import _learner_assessment_longitudinal_witnesses as witnesses
 from tests.studies import learner_assessment_longitudinal as study
 
 pytestmark = pytest.mark.xdist_group("learner_assessment_longitudinal_design")
@@ -64,6 +65,53 @@ def test_the_counts_are_the_plans() -> None:
     assert {name for name, n in study.DIRECT if n == study.N} == set(laws.PIPELINES)
     assert cells.LADDER == (0.7,) and cells.LADDER_REFITS == 120 and cells.SE_SCALE == 0.8
     assert study.N == 1_000
+
+
+def test_the_witnesses_run_at_the_plans_counts() -> None:
+    """Plan-C section 4's seed counts, each on the declared run only, one seed per task."""
+    expected = {
+        "T4c": 200,
+        **{f"T5a {case}": 2_000 for case in witnesses.T5A_CASES},
+        **{f"T5c {basis}": 60 for basis in witnesses.T5C_BASES},
+        "T5e": 100,
+        "T5g": 60,
+        **{f"T5i {basis}": 200 for basis in witnesses.T5I_BASES},
+    }
+    assert {name: w.count for name, w in witnesses.WITNESSES.items()} == expected
+    declared = study.DECLARED_COUNTS
+    assert {p: c for (k, p), c in declared.items() if k == "witness"} == expected
+    assert not any(kind == "witness" for kind, _ in study.PILOT_COUNTS)
+    seeds = {
+        study.data_seed(study.DECLARED, "witness", name, i) for name in expected for i in range(3)
+    }
+    assert len(seeds) == 3 * len(expected)
+    assert study.data_seed(study.DECLARED, "witness", "T4c", 0) == study.seed_of(
+        "witness", "data", "witness", "T4c", 0
+    )
+
+
+def test_each_witness_criterion_fails_on_its_defect() -> None:
+    assert witnesses.binomial_range(2_000) == (76, 126)
+    level = [{"rejected": i < 100} for i in range(2_000)]
+    assert witnesses.t5a_met(level)
+    assert not witnesses.t5a_met([{"rejected": i < 130} for i in range(2_000)])
+    flagged = [{"flagged": i < 54} for i in range(60)]
+    assert witnesses.t5c_met("default", flagged)
+    assert not witnesses.t5c_met("default", [{"flagged": i < 53} for i in range(60)])
+    assert not witnesses.t5c_met("own input", flagged)
+    assert witnesses.t5e_met([{"fitted": 0.7, "oracle": 1.0}] * 100)
+    assert not witnesses.t5e_met([{"fitted": 0.85, "oracle": 1.0}] * 100)
+    good = {"window_flagged": False, "full_flagged": True, "window_line": True, "full_line": True}
+    assert witnesses.t5g_met([good] * 60)
+    assert not witnesses.t5g_met([{**good, "full_line": False}] + [good] * 59)
+    agree = {"agree": True, "ran_to_m": True, "reported": True}
+    assert witnesses.t5i_met([agree] * 200)
+    assert not witnesses.t5i_met([{**agree, "agree": False}] + [agree] * 199)
+    spread = [{"slope": 1.0 + 0.01 * (-1) ** i, "se": 0.021} for i in range(200)]
+    assert witnesses.t4c_met(spread)
+    assert not witnesses.t4c_met([{**row, "se": 0.019} for row in spread])
+    found = witnesses.witness_verdicts({"T5e": [{"fitted": 0.7, "oracle": 1.0}] * 100})
+    assert found["T5e"]["met"] is True and found["T4c"]["met"] is None
 
 
 def test_the_pilot_counts_are_the_plans() -> None:

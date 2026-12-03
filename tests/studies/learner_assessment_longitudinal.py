@@ -39,6 +39,10 @@ LM; and the oracles, the true node mechanisms, densities and ratios fed to ``_de
 - C5, drift: P-ok and P-slow, 200 each. Printed.
 - The direct simulations, 2,000 draws per pipeline at ``n = 1000`` and P-slow's at 4,000: each
   pipeline's status. The primary phase: P-ok's ``always`` against ``never`` on 1,000 draws.
+- The unit witnesses of plan-C section 4 that the fast suite runs on fewer seeds (T4(c), T5(a),
+  T5(c), T5(e), T5(g), T5(i)), at their declared counts on stream ``witness``
+  (:mod:`tests.studies._learner_assessment_longitudinal_witnesses`). Each criterion is read at
+  that count into the properties column ``witnesses``; they are not items of the family table.
 
 **Red reading** (declared before the run). A red rule is a defect suspect until diagnosed. A
 defect is fixed and the study re-runs under a fresh declaration. A red with no defect goes to
@@ -79,6 +83,7 @@ import numpy as np
 from tests.studies import _learner_assessment_longitudinal_cells as cells
 from tests.studies import _learner_assessment_longitudinal_laws as laws
 from tests.studies import _learner_assessment_longitudinal_rules as rules
+from tests.studies import _learner_assessment_longitudinal_witnesses as witnesses
 from tests.studies._learner_assessment_rules import rejection_interval
 from tests.studies.evidence.registry import ROOT
 
@@ -94,7 +99,7 @@ PILOT = "pilot"
 DECLARED = "declared"
 STAGES = (PILOT, DECLARED)
 #: The labelled streams (plan 5.3, "Seeds").
-STREAMS = ("pilot", "primary", "cells", "k3", "ipsi_truth", "direct", "smoke", "t4e")
+STREAMS = ("pilot", "primary", "cells", "k3", "ipsi_truth", "direct", "smoke", "t4e", "witness")
 
 #: The kinds of task, each one data set (or one chunk of draws) of one cell.
 KINDS = (
@@ -110,6 +115,7 @@ KINDS = (
     "drift",
     "direct",
     "primary",
+    "witness",
 )
 
 #: The oracle's pipeline label.
@@ -146,6 +152,8 @@ DECLARED_COUNTS: Mapping[tuple[str, str], int] = {
     ("drift", "P-ok"): 200,
     ("drift", "P-slow"): 200,
     ("primary", "P-ok"): PRIMARY_DRAWS // CHUNK,
+    # The unit witnesses at their declared seed counts (plan-C section 4), one seed per task.
+    **{("witness", name): witness.count for name, witness in witnesses.WITNESSES.items()},
 }
 #: The direct simulations: every pipeline at ``n = 1000``, and P-slow at 4,000.
 DIRECT_PIPELINES: tuple[str, ...] = tuple(laws.PIPELINES)
@@ -249,13 +257,17 @@ def _stream(stage: str, kind: str) -> str:
         return "direct"
     if kind == "primary":
         return "primary"
+    if kind == "witness":
+        return "witness"
     return "cells"
 
 
 def data_seed(stage: str, kind: str, pipeline: str, index: int) -> int:
     """The data set's seed. A pipeline's data sets are shared across its cells, so C2 reads
     P-ok-SL on the ladder's data sets (plan 5.3, C2)."""
-    group = kind if kind in ("k3", "direct", "primary") or pipeline == ORACLE else "cells"
+    group = (
+        kind if kind in ("k3", "direct", "primary", "witness") or pipeline == ORACLE else "cells"
+    )
     return seed_of(_stream(stage, kind), "data", group, pipeline, index)
 
 
@@ -340,6 +352,8 @@ def _dispatch(
             for j in range(CHUNK)
         ]
         return {"draws": draws}
+    if kind == "witness":
+        return witnesses.WITNESSES[pipeline].sample(seed)
     if kind == "direct":
         name, n = pipeline.split("@")
         draws = [
@@ -401,6 +415,8 @@ def task_seconds(task: Task, rates: Mapping[str, float] | None = None) -> float:
         return rate["P-overfit"] + TOOL_SECONDS[kind]
     if kind == "primary":
         return CHUNK * rate["P-ok"]
+    if kind == "witness":
+        return witnesses.WITNESSES[pipeline].seconds
     if kind == "direct":
         name, n = pipeline.split("@")
         return CHUNK * rate[name] * int(n) / N
@@ -438,6 +454,7 @@ STUDY_MODULES: tuple[str, ...] = (
     "tests/studies/_learner_assessment_longitudinal_cells.py",
     "tests/studies/_learner_assessment_longitudinal_laws.py",
     "tests/studies/_learner_assessment_longitudinal_rules.py",
+    "tests/studies/_learner_assessment_longitudinal_witnesses.py",
 )
 PACKAGES = ("numpy", "scipy", "scikit-learn", "pandas", "threadpoolctl")
 
@@ -1067,6 +1084,9 @@ def printed(
             "status": {
                 f"{name}@{n}": _direct_status(direct(name, n), truth(name)) for (name, n) in DIRECT
             },
+            "witnesses": witnesses.witness_verdicts(
+                {name: _ok(rows.get(("witness", name), [])) for name in witnesses.WITNESSES}
+            ),
         }
     )
     return out
@@ -1100,6 +1120,7 @@ PRINTED: Mapping[str, str] = {
     "C5: the movement entries": "c5_movement",
     "C5: P-slow's direct simulation at both sizes": "c5_slow_direct",
     "Each pipeline's status": "status",
+    "Section 4: each unit witness at its declared seed count": "witnesses",
 }
 
 

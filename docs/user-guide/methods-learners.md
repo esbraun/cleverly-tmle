@@ -652,7 +652,10 @@ The history test asks whether each yes-or-no or categorical treatment, censoring
 competing-event model is calibrated given the history it was fitted on: the gap between the
 observed label and its out-of-fold probability is regressed on a fixed spline basis of the
 history, and that fit is compared with the same fit on labels redrawn from the fitted model. On a
-continuous treatment the density and balance checks read each time point.
+continuous treatment the density and balance checks read each time point. A treatment with a flag
+and a dose at each time point gets both on the density route: the history test reads the flag's
+model and the density checks read the dose's. On the classifier route the flag has no model of its
+own, so the history test skips it and says so.
 
 ```python
 from sklearn.linear_model import LinearRegression, LogisticRegression

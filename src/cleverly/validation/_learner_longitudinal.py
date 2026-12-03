@@ -524,7 +524,7 @@ def predictions(result: Any) -> dict[str, np.ndarray]:
     n = int(data.n)
     for t in range(1, int(data.n_times) + 1):
         rows = _at_risk(data, t)
-        if t <= len(mechanism.treatment_observed) and not data.is_continuous_node(t):
+        if t <= len(mechanism.treatment_observed) and data.node_kind(t) == "categorical":
             probabilities = np.asarray(mechanism.treatment_observed[t - 1], dtype=float)
             if probabilities.ndim == 2 and probabilities.shape[0] == n:
                 codes = np.nan_to_num(data.node_codes(t), nan=0.0).astype(np.int64)
@@ -539,9 +539,11 @@ def predictions(result: Any) -> dict[str, np.ndarray]:
                 mechanism.competing_observed[t - 1], rows
             )
     for label, numerators in mechanism.policy_numerators.items():
-        for t, values in numerators.items():
-            if data.is_continuous_node(t) or data.node_kind(t) == "mixed":
-                found[f"log ratio[{label}, t={t}]"] = _log_positive(values, _at_risk(data, t))
+        for t in numerators:
+            if data.node_kind(t) != "categorical":
+                found[f"log ratio[{label}, t={t}]"] = _log_positive(
+                    node_ratio(result, label, t), _at_risk(data, t)
+                )
     for fit in result.fits.values():
         label = fit.regimen.label + (f", cause={fit.cause}" if fit.cause is not None else "")
         if data.reports_curve:
@@ -645,7 +647,7 @@ def calibration_reports(result: Any) -> tuple[list[Any], list[str]]:
     for t in range(1, int(data.n_times) + 1):
         if data.is_held_node(t) or t in mechanism.known_treatment_nodes:
             continue
-        if data.is_continuous_node(t) or data.node_kind(t) == "mixed":
+        if data.node_kind(t) != "categorical":
             continue
         probabilities = np.asarray(mechanism.treatment_observed[t - 1], dtype=float)
         if probabilities.ndim != 2 or probabilities.shape[1] <= 2:
@@ -716,6 +718,75 @@ def _window(data: Any, time: int, include_current: bool, basis: Any) -> np.ndarr
     return np.asarray(data.history_design(time, include_current=include_current))
 
 
+#: The omission of a mixed node's categorical factor on the classifier route.
+MIXED_CLASSIFIER_OMISSION: Final = (
+    "mixed node on the classifier route: its categorical factor sits inside the stacked "
+    "classifier's ratio, so no fitted factor exists to test"
+)
+
+#: The omission of a mixed node with no categorical component (one observed cell).
+MIXED_ONE_CELL_OMISSION: Final = "mixed node with one observed cell: no categorical factor"
+
+
+def _mixed_factor(result: Any, time: int, rows: np.ndarray, name: str, basis: Any) -> NodeModel:
+    """The categorical factor ``g_C(c | H_t)`` of mixed node ``time``, or its omission.
+
+    On the density route the node's law factors by the chain rule, and its categorical factor
+    is one multinomial over the observed cells of its categorical components, sorted, fitted
+    out of fold on :meth:`history_design` (``_mixed_node_density``). It is a categorical node
+    mechanism of its own, so the history test reads it as one; the doses' factors are the
+    density checks'. The classifier route fits no such factor.
+    """
+    data, mechanism = result.data, result.mechanism
+    probabilities = np.asarray(mechanism.treatment_observed[time - 1], dtype=float)
+    if probabilities.ndim != 2 or probabilities.shape[1] == 0:
+        return NodeModel(name, "treatment", time, rows, omission=MIXED_CLASSIFIER_OMISSION)
+    components = data.node_components(time)
+    categorical = [i for i, component in enumerate(components) if not component.continuous]
+    values = np.asarray(data.node_values(time), dtype=float)
+    codes = np.nan_to_num(values[:, categorical], nan=0.0).astype(np.int64)
+    cells = sorted({tuple(int(v) for v in row) for row in codes[rows]})
+    if not categorical or len(cells) < 2:
+        return NodeModel(name, "treatment", time, rows, omission=MIXED_ONE_CELL_OMISSION)
+    if len(cells) != probabilities.shape[1]:
+        raise AssertionError(
+            f"mixed node {time}: {len(cells)} observed cells but {probabilities.shape[1]} "
+            "fitted cell probabilities"
+        )
+    lookup = {cell: index for index, cell in enumerate(cells)}
+    labels = np.array([lookup.get(tuple(int(v) for v in row), 0) for row in codes], dtype=np.int64)
+    return NodeModel(
+        name,
+        "treatment",
+        time,
+        rows,
+        labels,
+        probabilities,
+        _window(data, time, False, basis),
+    )
+
+
+def node_ratio(result: Any, label: str, time: int) -> np.ndarray:
+    """The policy's whole density ratio ``r_t = g^d_t / g_t`` at a continuous or mixed node.
+
+    ``policy_numerators`` holds the whole ratio at a continuous node and at a mixed node on the
+    classifier route. At a mixed node on the density route it holds
+    ``g^d / prod_k g_k`` and the fit puts the categorical factor ``g_C(C_t | H_t)`` into the
+    bounded running denominator, so the ratio divides by ``g_C`` at the observed cell.
+    """
+    data, mechanism = result.data, result.mechanism
+    numerator = np.asarray(mechanism.policy_numerators[label][time], dtype=float)
+    if data.node_kind(time) != "mixed":
+        return numerator
+    rows = _at_risk(data, time)
+    factor = _mixed_factor(result, time, rows, "", None)
+    if factor.probabilities is None or factor.labels is None:
+        # The classifier route's numerator is the whole ratio; one observed cell has g_C = 1.
+        return numerator
+    g_cell = factor.probabilities[np.arange(data.n), factor.labels]
+    return np.where(rows, numerator / np.where(rows, g_cell, 1.0), 0.0)
+
+
 def node_models(result: Any, basis: Any = None) -> list[NodeModel]:
     """Every node mechanism the history test reads, with its rows, labels and probabilities.
 
@@ -731,23 +802,12 @@ def node_models(result: Any, basis: Any = None) -> list[NodeModel]:
             found.append(NodeModel(name, "treatment", t, rows, omission="held decision"))
         elif t in mechanism.known_treatment_nodes:
             found.append(NodeModel(name, "treatment", t, rows, omission="known mechanism"))
-        elif data.is_continuous_node(t):
+        elif data.node_kind(t) == "continuous":
             found.append(
                 NodeModel(name, "treatment", t, rows, omission="continuous node (density checks)")
             )
         elif data.node_kind(t) == "mixed":
-            found.append(
-                NodeModel(
-                    name,
-                    "treatment",
-                    t,
-                    rows,
-                    omission=(
-                        "mixed node: its categorical factor is not tested in this release "
-                        "(the density checks read its doses)"
-                    ),
-                )
-            )
+            found.append(_mixed_factor(result, t, rows, name, basis))
         else:
             probabilities = np.asarray(mechanism.treatment_observed[t - 1], dtype=float)
             codes = np.nan_to_num(data.node_codes(t), nan=0.0).astype(np.int64)
@@ -1067,11 +1127,7 @@ class NodeDensity:
 
 def continuous_nodes(data: Any) -> list[int]:
     """The continuous and mixed nodes."""
-    return [
-        t
-        for t in range(1, int(data.n_times) + 1)
-        if data.is_continuous_node(t) or data.node_kind(t) == "mixed"
-    ]
+    return [t for t in range(1, int(data.n_times) + 1) if data.node_kind(t) != "categorical"]
 
 
 def node_densities(result: Any) -> list[NodeDensity]:
@@ -1081,7 +1137,7 @@ def node_densities(result: Any) -> list[NodeDensity]:
     for t in continuous_nodes(data):
         rows = _at_risk(data, t)
         window = np.asarray(data.history_design(t))
-        if data.is_continuous_node(t):
+        if data.node_kind(t) == "continuous":
             name = data.treatment_names[t - 1]
             density = mechanism.densities.get((t, name))
             if density is None:
@@ -1273,21 +1329,42 @@ def balance_components(
         if plan is None:
             continue
         for t in sorted(numerators):
-            if not data.is_continuous_node(t):
+            kind = data.node_kind(t)
+            if kind == "categorical":
                 continue
             targets = plan.carry_targets(t)
             if not targets:
                 continue
             rows = _at_risk(data, t)
             window = np.asarray(data.history_design(t), dtype=float)
-            observed = np.nan_to_num(np.asarray(data.node_codes(t), dtype=float), nan=0.0)
-            assigned = np.asarray(targets[0], dtype=float)
             names = [f"H{j}" for j in range(window.shape[1])]
+            if kind == "continuous":
+                observed = np.nan_to_num(np.asarray(data.node_codes(t), dtype=float), nan=0.0)
+                assigned = np.asarray(targets[0], dtype=float)
+                doses = {f"A{t}": (observed[rows], assigned[rows])}
+                categorical: dict[str, tuple[np.ndarray, np.ndarray, bool]] = {}
+            else:
+                # A mixed node: one block per dose, with the other doses and the categorical
+                # components' indicators among its regressors, as Part B's vector balance.
+                observed = np.nan_to_num(np.asarray(data.node_values(t), dtype=float), nan=0.0)
+                assigned = np.asarray(targets[0], dtype=float).reshape(observed.shape)
+                doses, categorical = {}, {}
+                for k, component in enumerate(data.node_components(t)):
+                    if component.continuous:
+                        doses[component.name] = (observed[rows, k], assigned[rows, k])
+                        continue
+                    for code in np.unique(observed[rows, k])[1:]:
+                        categorical[f"{component.name}={int(code)}"] = (
+                            (observed[rows, k] == code).astype(float),
+                            (assigned[rows, k] == code).astype(float),
+                            True,
+                        )
             columns = balance_columns(
-                {f"A{t}": (observed[rows], assigned[rows])},
+                doses,
                 window[rows],
                 names,
                 _indicator_flags(window[rows]),
+                categorical or None,
             )
             if functions:
                 extra = list(columns.names)
@@ -1305,7 +1382,7 @@ def balance_components(
             out.append(
                 (
                     f"{label} t={t}",
-                    np.where(rows, np.asarray(numerators[t], dtype=float), 0.0),
+                    np.where(rows, node_ratio(result, label, t), 0.0),
                     BalanceColumns(columns.names, full_left, full_right),
                     rows,
                 )
@@ -1324,11 +1401,15 @@ def cumulative_hill_lines(result: Any) -> tuple[list[str], dict[str, float]]:
     for label, numerators in mechanism.policy_numerators.items():
         product = np.ones(data.n)
         for t in sorted(numerators):
-            if not (data.is_continuous_node(t) or data.node_kind(t) == "mixed"):
+            if data.node_kind(t) == "categorical":
                 continue
             rows = _at_risk(data, t)
-            product = product * np.where(rows, np.asarray(numerators[t], dtype=float), 1.0)
-            index = hill_tail_index(product[rows])
+            product = product * np.where(rows, node_ratio(result, label, t), 1.0)
+            at_risk = product[rows]
+            if at_risk.size == 0 or np.ptp(at_risk) <= 1e-9 * max(1.0, float(np.max(at_risk))):
+                # A ratio that is one value, such as the natural course's, has no tail.
+                continue
+            index = hill_tail_index(at_risk)
             if index is None:
                 continue
             values[f"cumulative_tail_index[{label} t={t}]"] = index
@@ -1447,7 +1528,7 @@ def dose_checks_apply(result: Any) -> tuple[str, ...]:
     if node_densities(result):
         found.append("density")
     if method(result) != "ipsi" and any(
-        data.is_continuous_node(t)
+        data.node_kind(t) != "categorical"
         for numerators in result.mechanism.policy_numerators.values()
         for t in numerators
     ):
