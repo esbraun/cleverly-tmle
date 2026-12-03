@@ -1,5 +1,5 @@
 {
- "complete": false,
+ "complete": true,
  "declared": true,
  "head": "b31ed81962b4768f24c2f6f9409c872517e3b11b",
  "index": 3,
@@ -29,8 +29,13 @@
    "scipy": "1.18.1"
   }
  },
- "runs": [],
- "seconds": 0,
+ "runs": [
+  {
+   "seconds": 10510.2,
+   "started": "2026-12-03T20:03:41+00:00"
+  }
+ ],
+ "seconds": 10510.2,
  "shard": "3/4",
  "slug": "learner-assessment-longitudinal",
  "total": 4
