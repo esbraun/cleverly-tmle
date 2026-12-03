@@ -529,10 +529,12 @@ class ContinuousLongitudinalTMLE:
     simultaneous : bool
         Add a sup-t band over every risk and risk difference.
     max_memory_bytes : int or None
-        The memory budget; the fit refuses before any learner when its predicted peak exceeds
-        it.
+        The memory budget; the fit refuses before any learner when its predicted peak with
+        every node streamed exceeds it, and otherwise keeps as many of each node's row blocks
+        between passes as fit (``None``: a share of the free memory).  Results do not depend
+        on it.
     n_jobs : int or None
-        Threads each node walk runs its row blocks on; results do not depend on it.
+        Threads that build and walk each node's row blocks; results do not depend on it.
 
     See Also
     --------

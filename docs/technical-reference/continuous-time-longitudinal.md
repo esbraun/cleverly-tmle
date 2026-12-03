@@ -249,12 +249,31 @@ checks each against the record.
 
 The fit warns (`UserWarning`) when fewer than 30 units follow a regime at every decision visit
 and are at risk at the last target time, and when the estimated share past the cap exceeds
-0.05. A predicted peak above `max_memory_bytes` refuses before any learner. The prediction
-(`longitudinal_peak_bytes`) counts every node's full-grid base, which a pass builds before walking
-any node, the walked node's state, the larger of its working arrays and the next node's stacked
-continuation input, and each unit's plug-in and influence rows;
-`tests/unit/test_continuous_longitudinal.py` checks that it bounds the measured peak with 2 and 50
-covariates.
+0.05.
+
+## Cost and memory
+
+A pass builds and walks each node a block of rows at a time. The blocks depend on the node's sizes
+only (`node_bounds`), so the estimate, its record and its floor counts are bit for bit the same
+for every memory budget and every `n_jobs`, which run the blocks on threads
+(`test_kept_blocks_and_threads_do_not_change_a_bit`). The hazards on the grid are read from each
+Cox model's per-row scale and baseline, and from each stratified learner's cell curves, rather
+than kept as `(c, M)` arrays per hazard; the continuation's grid hazards are evaluated in blocks
+of $2^{20}$ cells. A node's walk either holds the whole node (four node states: the fit, the
+direction, the tilt's increment and the candidate) or keeps some of its blocks between passes and
+rebuilds the rest, replaying the accepted steps on each rebuilt block, and evaluates four trial
+steps per pass so that a rebuild serves more than one step.
+
+Before any learner the fit predicts two peaks, every node walked whole and every node streamed
+with no block kept (`longitudinal_memory`), and refuses when even the streamed peak exceeds
+`max_memory_bytes`. Otherwise it walks whole when that fits the budget, or the free memory where
+no budget is given, and keeps as many blocks as fit beside the streamed peak. The prediction
+counts every node's per-row inputs, the continuation fit's stacked design, the observed-history
+censoring products, the walk's states and working arrays, the trial steps' scores and each unit's
+plug-in and influence rows. `test_the_memory_guard_bounds_the_measured_peak` checks that the
+prediction bounds the traced peak within 1.5 times, walked whole and streamed, with 2 and 50
+covariates, and `test_each_kept_block_costs_what_the_guard_prices` checks the price of a kept
+block. A learner's own working memory is not counted.
 
 ## Evidence
 
