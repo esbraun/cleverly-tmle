@@ -4002,12 +4002,12 @@ never that the estimate is biased, because each family's remainder is a sum of p
 | incremental mediation | Hejazi, Rudolph, van der Laan and Díaz (2023), Theorem 4.1, as amended on the [mediation page](mediation.md#robustness-and-rate-conditions) | the products listed there |
 | continuous-time survival | Rytgaard, Eriksson and van der Laan (2023), Lemma 1 (p. 3045) and bound (VI.16) of the supplement; uniform over target times [derivation] | the propensity enters only multiplied by the hazards' errors |
 | continuous-time longitudinal | Rytgaard, Gerds and van der Laan (2022) | the treatment mechanism's place in the remainder is not read; the readings name the nuisances and claim no product form |
-| blip projection | the longitudinal TMLE remainder per node panel, through the pre-node retention weight | as [longitudinal learner checks](#longitudinal-learner-checks) |
+| blip projection | the longitudinal TMLE remainder per node panel, through the pre-node retention weight | as the longitudinal learner checks above |
 | augmented trial | van der Laan, Qiu, Tarp and van der Laan (2026), Theorem 1: with the working model held, a refit is the TMLE of one fixed parameter | the refit checks read the nuisances' response for that parameter |
 
 **The history test on these mechanisms** [derivation]. The statistic, the redraw reference, the
 redraw count, the sequential stop and the one-row-per-cluster rule are those of
-[longitudinal learner checks](#longitudinal-learner-checks). What each family adds is the stored
+the longitudinal learner checks above. What each family adds is the stored
 array, the rows and the window each mechanism reads, every one before any probability bound:
 
 | family | mechanisms | window |

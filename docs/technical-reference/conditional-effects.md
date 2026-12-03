@@ -639,7 +639,7 @@ shown, as for every in-sample point bootstrap (roadmap
 
 `result.diagnostics.learners()` on a projection curve, a controlled direct effect curve
 included, reads the fit that produced it (`curve.fit`), and on an EP curve its `nuisance_fit`
-([learner checks on the remaining families](validation-methods.md#learner-checks-on-the-remaining-families)). Exact unit tests check the routing, and no
+([learner checks on the remaining families](validation-methods.md#refutation-operations)). Exact unit tests check the routing, and no
 rate is measured.
 
 `EffectCurveResult.diagnostics` reads the producing fit for `support()`, `nuisance_models()`

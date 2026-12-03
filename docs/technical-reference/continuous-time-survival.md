@@ -544,7 +544,7 @@ Every other reading, and every reading on another fit, prints its numbers withou
 
 `result.diagnostics.learners()` reads the fit's learners: the calibration slopes, the history
 test of the propensity, drift, the overfit gap, the swaps and the subsample ladder
-([learner checks on the remaining families](validation-methods.md#learner-checks-on-the-remaining-families)). The propensity enters the remainder only
+([learner checks on the remaining families](validation-methods.md#refutation-operations)). The propensity enters the remainder only
 multiplied by the hazards' errors (Rytgaard, Eriksson and van der Laan 2023, Lemma 1). Each share
 refit of drift reruns the hazard library's and the default propensity's selections on the kept
 units, so drift includes their response, and its 80 refits on a default-library fit take minutes.

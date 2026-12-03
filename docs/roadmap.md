@@ -1570,7 +1570,7 @@ Part D ships the tools on static and incremental mediation, continuous-time surv
 projections, effect curves (through the fit that produced them), augmented trials (with the
 working models held) and point fits on two-phase, case-control and replicate-weight samples,
 with share refits drawn within the design's strata
-([learner checks on the remaining families](technical-reference/validation-methods.md#learner-checks-on-the-remaining-families)).
+([learner checks on the remaining families](technical-reference/validation-methods.md#refutation-operations)).
 A continuous-time longitudinal fit gets calibration and a per-visit history test of its treatment
 mechanism; its refit checks wait for X105 (d). On a point `TMLE`, `CTMLE` or `DRTMLE` fit the
 default checks add the history test of each estimated binary mechanism. The registered

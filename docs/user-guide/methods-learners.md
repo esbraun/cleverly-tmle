@@ -681,7 +681,7 @@ true models, the history test rejected 4.6% to 5.7% of data sets.
 
 On a mediation fit, a flag on the model of the treatment or of the confounder given the
 mediators matters only when the outcome model is also wrong, because their errors enter the
-estimate multiplied together ([learner checks on the remaining families](../technical-reference/validation-methods.md#learner-checks-on-the-remaining-families)).
+estimate multiplied together ([learner checks on the remaining families](../technical-reference/validation-methods.md#refutation-operations)).
 
 The subsample ladder also runs on these fits. On the mediation law, a pipeline whose outcome
 model was fitted in sample, with a standard error about 11% too small, was rejected with

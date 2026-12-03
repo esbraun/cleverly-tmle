@@ -3464,7 +3464,7 @@ things about *this* method are not generic.
 binary mechanism (the propensity, and missingness or an intermediate where the fit has one) given
 its declared covariates; on `CTMLE` the selected propensity is read with numbers only. On a
 two-phase or case-control sample the share refits thin within the design's strata
-([learner checks on the remaining families](validation-methods.md#learner-checks-on-the-remaining-families)). On the law of the
+([learner checks on the remaining families](validation-methods.md#refutation-operations)). On the law of the
 [families study](method-evidence/learner-assessment-families.md) at $n = 1000$ with six covariates, the test flagged a propensity fitted
 without one covariate it depends on in all 200 data sets, where the calibration slope flagged 1%.
 

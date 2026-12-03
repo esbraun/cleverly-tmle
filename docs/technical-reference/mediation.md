@@ -357,7 +357,7 @@ The user picks the six learners: `treatment_learner` ($g$), `intermediate_learne
 $\Delta v$, $\Delta s$ and $q_2$, each on a real-valued target. Validating them is the
 user's job. `result.diagnostics.learners()` reads them: the calibration slopes, the history test
 of $g$, $h$, $q$ and $r$, drift, the overfit gap, the swaps and the subsample ladder
-([learner checks on the remaining families](validation-methods.md#learner-checks-on-the-remaining-families)).
+([learner checks on the remaining families](validation-methods.md#refutation-operations)).
 A flag on $h$ or $r$ matters only beside an outcome-regression error, by the remainder above. On
 law S at $n = 2000$ the history test flagged an $h$ fitted without $M_1$ on all 200 data sets,
 where the calibration slope flagged none

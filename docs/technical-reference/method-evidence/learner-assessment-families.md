@@ -5,7 +5,7 @@ more families, not the learners themselves. The history test of `result.diagnost
 (`checks=("history",)`) is read on the mechanisms of a static mediation fit, on the propensity of
 a continuous-time survival fit and on the propensity of a point `TMLE` fit. The subsample ladder
 of `refute` is read on a mediation fit and on a continuous-time survival fit, and the
-training-size drift on both. [Learner checks on the remaining families](../validation-methods.md#learner-checks-on-the-remaining-families)
+training-size drift on both. [Learner checks on the remaining families](../validation-methods.md#refutation-operations)
 defines the statistics, and [learners as nuisance models](../nuisance-learners.md) defines the
 ladder and drift.
 
