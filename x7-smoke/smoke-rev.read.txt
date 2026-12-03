@@ -1,0 +1,44 @@
+Traceback (most recent call last):
+  File "<frozen runpy>", line 203, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "C:\Users\erics\x7-queue\tests\studies\two_phase_txshift_reference.py", line 423, in <module>
+    replicates = pd.read_parquet(sys.argv[1])
+  File "C:\Users\erics\x7-queue\.venv\Lib\site-packages\pandas\io\parquet.py", line 760, in read_parquet
+    return impl.read(
+           ~~~~~~~~~^
+        path,
+        ^^^^^
+    ...<6 lines>...
+        **kwargs,
+        ^^^^^^^^^
+    )
+    ^
+  File "C:\Users\erics\x7-queue\.venv\Lib\site-packages\pandas\io\parquet.py", line 296, in read
+    pa_table = self.api.parquet.read_table(
+        path_or_handle,
+    ...<3 lines>...
+        **kwargs,
+    )
+  File "C:\Users\erics\x7-queue\.venv\Lib\site-packages\pyarrow\parquet\core.py", line 1915, in read_table
+    dataset = ParquetDataset(
+        source,
+    ...<17 lines>...
+        arrow_extensions_enabled=arrow_extensions_enabled,
+    )
+  File "C:\Users\erics\x7-queue\.venv\Lib\site-packages\pyarrow\parquet\core.py", line 1491, in __init__
+    self._dataset = ds.dataset(path_or_paths, filesystem=filesystem,
+                    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                               schema=schema, format=parquet_format,
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                               partitioning=partitioning,
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^
+                               ignore_prefixes=ignore_prefixes)
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\erics\x7-queue\.venv\Lib\site-packages\pyarrow\dataset.py", line 790, in dataset
+    return _filesystem_dataset(source, **kwargs)
+  File "C:\Users\erics\x7-queue\.venv\Lib\site-packages\pyarrow\dataset.py", line 472, in _filesystem_dataset
+    fs, paths_or_selector = _ensure_single_source(source, filesystem)
+                            ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\erics\x7-queue\.venv\Lib\site-packages\pyarrow\dataset.py", line 437, in _ensure_single_source
+    raise FileNotFoundError(path)
+FileNotFoundError: C:/Users/erics/x7-txshift$d/replicates.parquet

@@ -1,0 +1,10 @@
+2026-12-03T00:42:30Z smokes start at d444f8cee4065bb5e2d69c40a2d436068da7a25a
+2026-12-03T00:43:16Z smoke-none exit 1 wall_s 45
+2026-12-03T00:43:18Z smoke-none read exit 0
+2026-12-03T00:43:34Z smoke-cc exit 1 wall_s 16
+2026-12-03T00:43:37Z smoke-cc read exit 0
+2026-12-03T00:43:53Z smoke-noaug exit 1 wall_s 16
+2026-12-03T00:43:55Z smoke-noaug read exit 0
+2026-12-03T00:44:11Z smoke-rev exit 1 wall_s 16
+2026-12-03T00:44:14Z smoke-rev read exit 0
+EXIT

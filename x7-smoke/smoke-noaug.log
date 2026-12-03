@@ -1,0 +1,112 @@
+reference-only run of txshift: 20 paired samples
+run scratch: C:\Users\erics\AppData\Local\cleverly\runs\two-phase-tmle\a49552fdd2f0
+regenerating The augmented two-phase TMLE: 1200 x n=4000
+reusing the committed cleverly-two-phase-tmle rows in C:\Users\erics\x7-queue\tests\canonical\two_phase_tmle
+wrote 20/20 paired samples
+reference run of shift
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 DONE 0.0s
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 1.38kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c
+#2 DONE 0.0s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 2B done
+#3 DONE 0.0s
+
+#4 [1/3] FROM docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c
+#4 resolve docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c 0.0s done
+#4 DONE 0.0s
+
+#5 [2/3] RUN install2.r --error --skipinstalled       data.table stringr assertthat mvtnorm hal9001 haldensify lspline ggplot2 scales       latex2exp Rdpack     && Rscript -e "u <- sprintf('https://cran.r-project.org/src/contrib/%s/txshift_0.4.0.tar.gz', c('.', 'Archive/txshift')); ok <- FALSE; for (x in u) if (!ok) ok <- tryCatch({download.file(x, '/tmp/txshift.tar.gz', mode = 'wb'); TRUE}, error = function(e) FALSE); stopifnot(ok)"     && echo "b7d06e0dafcc0aecfececf70a794421d76968290d061453b43f25f737d15bc90  /tmp/txshift.tar.gz" | sha256sum -c -     && R CMD INSTALL /tmp/txshift.tar.gz     && Rscript -e "stopifnot(as.character(packageVersion('txshift')) == '0.4.0')"     && rm /tmp/txshift.tar.gz
+#5 CACHED
+
+#6 [3/3] WORKDIR /work
+#6 CACHED
+
+#7 exporting to image
+#7 exporting layers done
+#7 exporting manifest sha256:d8848721ea02fe56e89e86cbb6fb1aba82b8e5dc1edbc75a869400f21ce53c61 done
+#7 exporting config sha256:e3639122ef73db67db9da51555fae1f0bf681b0cccd670168fc095d199b5b170 done
+#7 naming to docker.io/library/cleverly-txshift:0.4.0 done
+#7 unpacking to docker.io/library/cleverly-txshift:0.4.0 done
+#7 DONE 0.0s
+
+View build details: docker-desktop://dashboard/build/desktop-linux/desktop-linux/kmv2572amh2ap7zw7kdmrdte1
+calibration r000000000: peak_growth 13 MB, private_after_gc 232 MB, per_worker 246 MB
+calibration: parent private 314 MB; MemTotal 24032 MB, MemAvailable 20791 MB, cgroup limit none
+cleared 0 stale start markers without counting them as kills
+resumed: reused 0 groups, fitting the rest
+MemTotal 24032 MB, MemAvailable 20834 MB, cgroup limit none
+calibration: group r000000000: peak_growth 13 MB, private_after_gc 232 MB, per_worker 246 MB; planned 1570 MB per worker for a read of 9 replicates
+declared per-worker MB: none
+parent private MB: 266
+worker plan: granted 14, worker cap none, per-worker 1570 MB, factor 1.25, share 0.84999999999999998, available 20834 MB, workers 9, binding memory
+fitting 20 samples on 9 cores
+retry loop: 15 groups, workers 9, chunk 1
+pass: 15 pending, 0 killed, MemAvailable 20796 MB, workers 9, chunk 1
+completed 15/20 samples
+retry loop: 4 groups, workers 9, chunk 1
+pass: 4 pending, 0 killed, MemAvailable 20873 MB, workers 9, chunk 1
+completed 19/20 samples
+retry loop: 1 groups, workers 9, chunk 1
+pass: 1 pending, 0 killed, MemAvailable 20762 MB, workers 9, chunk 1
+completed 20/20 samples
+txshift 0.4.0
+R R version 4.5.2 (2025-10-31)
+Traceback (most recent call last):
+  File "C:\Users\erics\x7-queue\tests\canonical\two_phase_tmle\regenerate.py", line 35, in <module>
+    entry(
+    ~~~~~^
+        two_phase_tmle,
+        ^^^^^^^^^^^^^^^
+    ...<2 lines>...
+        reference=REFERENCE,
+        ^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "C:\Users\erics\x7-queue\tests\canonical\regenerate.py", line 2395, in main
+    _regenerate(
+    ~~~~~~~~~~~^
+        study,
+        ^^^^^^
+    ...<6 lines>...
+        base_record=base,
+        ^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "C:\Users\erics\x7-queue\tests\canonical\regenerate.py", line 2500, in _regenerate
+    row_extra_frames = study.extra_artifacts(rows) if hasattr(study, "extra_artifacts") else {}
+                       ~~~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "C:\Users\erics\x7-queue\tests\studies\two_phase_tmle.py", line 513, in extra_artifacts
+    HARNESS_ARTIFACT: rows.loc[:, columns].sort_values(
+                      ~~~~~~~~^^^^^^^^^^^^
+  File "C:\Users\erics\x7-queue\.venv\Lib\site-packages\pandas\core\indexing.py", line 1335, in __getitem__
+    return self._getitem_tuple(key)
+           ~~~~~~~~~~~~~~~~~~~^^^^^
+  File "C:\Users\erics\x7-queue\.venv\Lib\site-packages\pandas\core\indexing.py", line 1871, in _getitem_tuple
+    return self._getitem_lowerdim(tup)
+           ~~~~~~~~~~~~~~~~~~~~~~^^^^^
+  File "C:\Users\erics\x7-queue\.venv\Lib\site-packages\pandas\core\indexing.py", line 1228, in _getitem_lowerdim
+    section = self._getitem_axis(key, axis=i)
+  File "C:\Users\erics\x7-queue\.venv\Lib\site-packages\pandas\core\indexing.py", line 1923, in _getitem_axis
+    return self._getitem_iterable(key, axis=axis)
+           ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^
+  File "C:\Users\erics\x7-queue\.venv\Lib\site-packages\pandas\core\indexing.py", line 1863, in _getitem_iterable
+    keyarr, indexer = self._get_listlike_indexer(key, axis)
+                      ~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^
+  File "C:\Users\erics\x7-queue\.venv\Lib\site-packages\pandas\core\indexing.py", line 2093, in _get_listlike_indexer
+    keyarr, indexer = ax._get_indexer_strict(key, axis_name)
+                      ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^
+  File "C:\Users\erics\x7-queue\.venv\Lib\site-packages\pandas\core\indexes\base.py", line 6557, in _get_indexer_strict
+    self._raise_if_missing(keyarr, indexer, axis_name)
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\erics\x7-queue\.venv\Lib\site-packages\pandas\core\indexes\base.py", line 6609, in _raise_if_missing
+    raise KeyError(f"{not_found} not in index")
+KeyError: "['pi_min', 'bound_share', 'sampled_at_bound', 'tilt_steps', 'tilt_score', 'pi_rmse', 'pi_ratio_min', 'pi_ratio_max'] not in index"

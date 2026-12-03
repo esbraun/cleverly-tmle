@@ -1,0 +1,291 @@
+reference-only run of txshift: 20 paired samples
+run scratch: C:\Users\erics\AppData\Local\cleverly\runs\two-phase-tmle\bb8cfb5527e7
+regenerating The augmented two-phase TMLE: 1200 x n=4000
+reusing the committed cleverly-two-phase-tmle rows in C:\Users\erics\x7-queue\tests\canonical\two_phase_tmle
+wrote 20/20 paired samples
+reference run of shift
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 1.38kB 0.0s done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c
+#2 DONE 0.7s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 2B done
+#3 DONE 0.0s
+
+#4 [1/3] FROM docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c
+#4 resolve docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c 0.0s done
+#4 CACHED
+
+#5 [2/3] RUN install2.r --error --skipinstalled       data.table stringr assertthat mvtnorm hal9001 haldensify lspline ggplot2 scales       latex2exp Rdpack     && Rscript -e "u <- sprintf('https://cran.r-project.org/src/contrib/%s/txshift_0.4.0.tar.gz', c('.', 'Archive/txshift')); ok <- FALSE; for (x in u) if (!ok) ok <- tryCatch({download.file(x, '/tmp/txshift.tar.gz', mode = 'wb'); TRUE}, error = function(e) FALSE); stopifnot(ok)"     && echo "b7d06e0dafcc0aecfececf70a794421d76968290d061453b43f25f737d15bc90  /tmp/txshift.tar.gz" | sha256sum -c -     && R CMD INSTALL /tmp/txshift.tar.gz     && Rscript -e "stopifnot(as.character(packageVersion('txshift')) == '0.4.0')"     && rm /tmp/txshift.tar.gz
+#5 1.695 also installing the dependencies ‘digest’, ‘parallelly’, ‘iterators’, ‘utf8’, ‘abind’, ‘future’, ‘listenv’, ‘foreach’, ‘shape’, ‘generics’, ‘pillar’, ‘tidyselect’, ‘pkgconfig’, ‘globals’, ‘cpp11’, ‘cli’, ‘glue’, ‘lifecycle’, ‘magrittr’, ‘rlang’, ‘stringi’, ‘vctrs’, ‘Rcpp’, ‘origami’, ‘glmnet’, ‘RcppEigen’, ‘dplyr’, ‘tibble’, ‘matrixStats’, ‘future.apply’, ‘gtable’, ‘isoband’, ‘S7’, ‘withr’, ‘farver’, ‘labeling’, ‘R6’, ‘RColorBrewer’, ‘viridisLite’, ‘rbibutils’
+#5 1.695 
+#5 1.724 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/digest_0.6.39.tar.gz'
+#5 1.724 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/parallelly_1.46.1.tar.gz'
+#5 1.724 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/iterators_1.0.14.tar.gz'
+#5 1.724 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/utf8_1.2.6.tar.gz'
+#5 1.724 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/abind_1.4-8.tar.gz'
+#5 1.724 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/future_1.69.0.tar.gz'
+#5 1.724 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/listenv_0.10.0.tar.gz'
+#5 1.724 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/foreach_1.5.2.tar.gz'
+#5 1.724 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/shape_1.4.6.1.tar.gz'
+#5 1.724 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/generics_0.1.4.tar.gz'
+#5 1.724 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/pillar_1.11.1.tar.gz'
+#5 1.724 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/tidyselect_1.2.1.tar.gz'
+#5 1.724 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/pkgconfig_2.0.3.tar.gz'
+#5 1.724 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/globals_0.19.0.tar.gz'
+#5 1.724 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/cpp11_0.5.3.tar.gz'
+#5 2.235 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/cli_3.6.5.tar.gz'
+#5 2.240 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/glue_1.8.0.tar.gz'
+#5 2.277 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/lifecycle_1.0.5.tar.gz'
+#5 2.290 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/magrittr_2.0.4.tar.gz'
+#5 2.294 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/rlang_1.1.7.tar.gz'
+#5 2.304 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/stringi_1.8.7.tar.gz'
+#5 2.304 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/vctrs_0.7.1.tar.gz'
+#5 2.321 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/Rcpp_1.1.1.tar.gz'
+#5 2.330 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/origami_1.0.7.tar.gz'
+#5 2.408 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/glmnet_4.1-10.tar.gz'
+#5 2.440 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/RcppEigen_0.3.4.0.2.tar.gz'
+#5 2.459 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/dplyr_1.2.0.tar.gz'
+#5 2.466 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/tibble_3.3.1.tar.gz'
+#5 2.486 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/matrixStats_1.5.0.tar.gz'
+#5 2.527 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/future.apply_1.20.2.tar.gz'
+#5 2.538 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/gtable_0.3.6.tar.gz'
+#5 2.542 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/isoband_0.3.0.tar.gz'
+#5 2.559 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/S7_0.2.1.tar.gz'
+#5 2.559 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/withr_3.0.2.tar.gz'
+#5 2.649 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/farver_2.1.2.tar.gz'
+#5 2.767 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/labeling_0.4.3.tar.gz'
+#5 2.812 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/R6_2.6.1.tar.gz'
+#5 2.959 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/RColorBrewer_1.1-3.tar.gz'
+#5 2.990 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/viridisLite_0.4.3.tar.gz'
+#5 3.004 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/rbibutils_2.4.1.tar.gz'
+#5 3.007 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/data.table_1.18.2.1.tar.gz'
+#5 3.010 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/stringr_1.6.0.tar.gz'
+#5 3.017 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/assertthat_0.2.1.tar.gz'
+#5 3.033 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/mvtnorm_1.3-3.tar.gz'
+#5 3.136 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/hal9001_0.4.6.tar.gz'
+#5 3.206 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/haldensify_0.2.8.tar.gz'
+#5 3.212 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/lspline_1.0-0.tar.gz'
+#5 3.288 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/ggplot2_4.0.2.tar.gz'
+#5 3.306 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/scales_1.4.0.tar.gz'
+#5 3.315 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/latex2exp_0.9.8.tar.gz'
+#5 3.429 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/Rdpack_2.6.6.tar.gz'
+#5 4.513 * installing *binary* package ‘digest’ ...
+#5 4.517 * DONE (digest)
+#5 4.716 * installing *binary* package ‘parallelly’ ...
+#5 4.722 * DONE (parallelly)
+#5 4.886 * installing *binary* package ‘iterators’ ...
+#5 4.890 * DONE (iterators)
+#5 5.070 * installing *binary* package ‘utf8’ ...
+#5 5.073 * DONE (utf8)
+#5 5.248 * installing *binary* package ‘abind’ ...
+#5 5.250 * DONE (abind)
+#5 5.424 * installing *binary* package ‘listenv’ ...
+#5 5.427 * DONE (listenv)
+#5 5.594 * installing *binary* package ‘shape’ ...
+#5 5.598 * DONE (shape)
+#5 5.759 * installing *binary* package ‘generics’ ...
+#5 5.762 * DONE (generics)
+#5 5.919 * installing *binary* package ‘pkgconfig’ ...
+#5 5.921 * DONE (pkgconfig)
+#5 6.089 * installing *binary* package ‘globals’ ...
+#5 6.093 * DONE (globals)
+#5 6.285 * installing *binary* package ‘cpp11’ ...
+#5 6.289 * DONE (cpp11)
+#5 6.494 * installing *binary* package ‘cli’ ...
+#5 6.500 * DONE (cli)
+#5 6.689 * installing *binary* package ‘glue’ ...
+#5 6.692 * DONE (glue)
+#5 6.872 * installing *binary* package ‘magrittr’ ...
+#5 6.876 * DONE (magrittr)
+#5 7.085 * installing *binary* package ‘rlang’ ...
+#5 7.089 * DONE (rlang)
+#5 7.380 * installing *binary* package ‘stringi’ ...
+#5 7.386 * DONE (stringi)
+#5 7.799 * installing *binary* package ‘Rcpp’ ...
+#5 7.829 * DONE (Rcpp)
+#5 8.038 * installing *binary* package ‘matrixStats’ ...
+#5 8.045 * DONE (matrixStats)
+#5 8.225 * installing *binary* package ‘S7’ ...
+#5 8.229 * DONE (S7)
+#5 8.396 * installing *binary* package ‘withr’ ...
+#5 8.400 * DONE (withr)
+#5 8.608 * installing *binary* package ‘farver’ ...
+#5 8.612 * DONE (farver)
+#5 8.767 * installing *binary* package ‘labeling’ ...
+#5 8.770 * DONE (labeling)
+#5 8.934 * installing *binary* package ‘R6’ ...
+#5 8.937 * DONE (R6)
+#5 9.098 * installing *binary* package ‘RColorBrewer’ ...
+#5 9.101 * DONE (RColorBrewer)
+#5 9.287 * installing *binary* package ‘viridisLite’ ...
+#5 9.291 * DONE (viridisLite)
+#5 9.521 * installing *binary* package ‘rbibutils’ ...
+#5 9.527 * DONE (rbibutils)
+#5 9.811 * installing *binary* package ‘data.table’ ...
+#5 9.820 * DONE (data.table)
+#5 9.976 * installing *binary* package ‘assertthat’ ...
+#5 9.978 * DONE (assertthat)
+#5 10.17 * installing *binary* package ‘mvtnorm’ ...
+#5 10.17 * DONE (mvtnorm)
+#5 10.34 * installing *binary* package ‘lspline’ ...
+#5 10.34 * DONE (lspline)
+#5 10.55 * installing *binary* package ‘latex2exp’ ...
+#5 10.55 * DONE (latex2exp)
+#5 10.77 * installing *binary* package ‘future’ ...
+#5 10.78 * DONE (future)
+#5 10.97 * installing *binary* package ‘foreach’ ...
+#5 10.97 * DONE (foreach)
+#5 11.14 * installing *binary* package ‘lifecycle’ ...
+#5 11.14 * DONE (lifecycle)
+#5 11.65 * installing *binary* package ‘RcppEigen’ ...
+#5 11.69 * DONE (RcppEigen)
+#5 11.89 * installing *binary* package ‘isoband’ ...
+#5 11.90 * DONE (isoband)
+#5 12.07 * installing *binary* package ‘Rdpack’ ...
+#5 12.07 * DONE (Rdpack)
+#5 12.28 * installing *binary* package ‘vctrs’ ...
+#5 12.28 * DONE (vctrs)
+#5 12.50 * installing *binary* package ‘glmnet’ ...
+#5 12.50 * DONE (glmnet)
+#5 12.69 * installing *binary* package ‘future.apply’ ...
+#5 12.69 * DONE (future.apply)
+#5 12.87 * installing *binary* package ‘gtable’ ...
+#5 12.87 * DONE (gtable)
+#5 13.06 * installing *binary* package ‘scales’ ...
+#5 13.06 * DONE (scales)
+#5 13.25 * installing *binary* package ‘pillar’ ...
+#5 13.25 * DONE (pillar)
+#5 13.43 * installing *binary* package ‘tidyselect’ ...
+#5 13.43 * DONE (tidyselect)
+#5 13.60 * installing *binary* package ‘origami’ ...
+#5 13.60 * DONE (origami)
+#5 13.79 * installing *binary* package ‘stringr’ ...
+#5 13.79 * DONE (stringr)
+#5 14.19 * installing *binary* package ‘ggplot2’ ...
+#5 14.20 * DONE (ggplot2)
+#5 14.40 * installing *binary* package ‘tibble’ ...
+#5 14.41 * DONE (tibble)
+#5 14.59 * installing *binary* package ‘hal9001’ ...
+#5 14.59 * DONE (hal9001)
+#5 14.81 * installing *binary* package ‘dplyr’ ...
+#5 14.81 * DONE (dplyr)
+#5 14.98 * installing *binary* package ‘haldensify’ ...
+#5 14.99 * DONE (haldensify)
+#5 14.99 
+#5 14.99 The downloaded source packages are in
+#5 14.99 	‘/tmp/downloaded_packages’
+#5 15.15 trying URL 'https://cran.r-project.org/src/contrib/./txshift_0.4.0.tar.gz'
+#5 16.20 Content type 'application/x-gzip' length 74247 bytes (72 KB)
+#5 16.20 ==================================================
+#5 16.48 downloaded 72 KB
+#5 16.48 
+#5 16.49 /tmp/txshift.tar.gz: OK
+#5 16.65 * installing to library ‘/usr/local/lib/R/site-library’
+#5 16.65 * installing *source* package ‘txshift’ ...
+#5 16.65 ** this is package ‘txshift’ version ‘0.4.0’
+#5 16.65 ** package ‘txshift’ successfully unpacked and MD5 sums checked
+#5 16.65 ** using staged installation
+#5 16.66 ** R
+#5 16.67 ** inst
+#5 16.67 ** byte-compile and prepare package for lazy loading
+#5 18.00 ** help
+#5 18.03 *** installing help indices
+#5 18.05 ** building package indices
+#5 18.21 ** installing vignettes
+#5 18.21 ** testing if installed package can be loaded from temporary location
+#5 19.30 ** testing if installed package can be loaded from final location
+#5 20.36 ** testing if installed package keeps a record of temporary installation path
+#5 20.36 * DONE (txshift)
+#5 DONE 20.6s
+
+#6 [3/3] WORKDIR /work
+#6 DONE 0.0s
+
+#7 exporting to image
+#7 exporting layers
+#7 exporting layers 4.2s done
+#7 exporting manifest sha256:d8848721ea02fe56e89e86cbb6fb1aba82b8e5dc1edbc75a869400f21ce53c61 0.0s done
+#7 exporting config sha256:e3639122ef73db67db9da51555fae1f0bf681b0cccd670168fc095d199b5b170 done
+#7 naming to docker.io/library/cleverly-txshift:0.4.0 done
+#7 unpacking to docker.io/library/cleverly-txshift:0.4.0
+#7 unpacking to docker.io/library/cleverly-txshift:0.4.0 0.6s done
+#7 DONE 4.8s
+
+View build details: docker-desktop://dashboard/build/desktop-linux/desktop-linux/3vw05jqgem3btf6fhw8d4jxn5
+calibration r000000000: peak_growth 15 MB, private_after_gc 241 MB, per_worker 256 MB
+calibration: parent private 314 MB; MemTotal 24032 MB, MemAvailable 21516 MB, cgroup limit none
+cleared 0 stale start markers without counting them as kills
+resumed: reused 0 groups, fitting the rest
+MemTotal 24032 MB, MemAvailable 21439 MB, cgroup limit none
+calibration: group r000000000: peak_growth 15 MB, private_after_gc 241 MB, per_worker 256 MB; planned 1571 MB per worker for a read of 9 replicates
+declared per-worker MB: none
+parent private MB: 266
+worker plan: granted 14, worker cap none, per-worker 1571 MB, factor 1.25, share 0.84999999999999998, available 21439 MB, workers 9, binding memory
+fitting 20 samples on 9 cores
+retry loop: 15 groups, workers 9, chunk 1
+pass: 15 pending, 0 killed, MemAvailable 21434 MB, workers 9, chunk 1
+completed 15/20 samples
+retry loop: 4 groups, workers 9, chunk 1
+pass: 4 pending, 0 killed, MemAvailable 20736 MB, workers 9, chunk 1
+completed 19/20 samples
+retry loop: 1 groups, workers 9, chunk 1
+pass: 1 pending, 0 killed, MemAvailable 20587 MB, workers 9, chunk 1
+completed 20/20 samples
+txshift 0.4.0
+R R version 4.5.2 (2025-10-31)
+Traceback (most recent call last):
+  File "C:\Users\erics\x7-queue\tests\canonical\two_phase_tmle\regenerate.py", line 35, in <module>
+    entry(
+    ~~~~~^
+        two_phase_tmle,
+        ^^^^^^^^^^^^^^^
+    ...<2 lines>...
+        reference=REFERENCE,
+        ^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "C:\Users\erics\x7-queue\tests\canonical\regenerate.py", line 2395, in main
+    _regenerate(
+    ~~~~~~~~~~~^
+        study,
+        ^^^^^^
+    ...<6 lines>...
+        base_record=base,
+        ^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "C:\Users\erics\x7-queue\tests\canonical\regenerate.py", line 2500, in _regenerate
+    row_extra_frames = study.extra_artifacts(rows) if hasattr(study, "extra_artifacts") else {}
+                       ~~~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "C:\Users\erics\x7-queue\tests\studies\two_phase_tmle.py", line 513, in extra_artifacts
+    HARNESS_ARTIFACT: rows.loc[:, columns].sort_values(
+                      ~~~~~~~~^^^^^^^^^^^^
+  File "C:\Users\erics\x7-queue\.venv\Lib\site-packages\pandas\core\indexing.py", line 1335, in __getitem__
+    return self._getitem_tuple(key)
+           ~~~~~~~~~~~~~~~~~~~^^^^^
+  File "C:\Users\erics\x7-queue\.venv\Lib\site-packages\pandas\core\indexing.py", line 1871, in _getitem_tuple
+    return self._getitem_lowerdim(tup)
+           ~~~~~~~~~~~~~~~~~~~~~~^^^^^
+  File "C:\Users\erics\x7-queue\.venv\Lib\site-packages\pandas\core\indexing.py", line 1228, in _getitem_lowerdim
+    section = self._getitem_axis(key, axis=i)
+  File "C:\Users\erics\x7-queue\.venv\Lib\site-packages\pandas\core\indexing.py", line 1923, in _getitem_axis
+    return self._getitem_iterable(key, axis=axis)
+           ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^
+  File "C:\Users\erics\x7-queue\.venv\Lib\site-packages\pandas\core\indexing.py", line 1863, in _getitem_iterable
+    keyarr, indexer = self._get_listlike_indexer(key, axis)
+                      ~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^
+  File "C:\Users\erics\x7-queue\.venv\Lib\site-packages\pandas\core\indexing.py", line 2093, in _get_listlike_indexer
+    keyarr, indexer = ax._get_indexer_strict(key, axis_name)
+                      ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^
+  File "C:\Users\erics\x7-queue\.venv\Lib\site-packages\pandas\core\indexes\base.py", line 6557, in _get_indexer_strict
+    self._raise_if_missing(keyarr, indexer, axis_name)
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\erics\x7-queue\.venv\Lib\site-packages\pandas\core\indexes\base.py", line 6609, in _raise_if_missing
+    raise KeyError(f"{not_found} not in index")
+KeyError: "['pi_min', 'bound_share', 'sampled_at_bound', 'tilt_steps', 'tilt_score', 'pi_rmse', 'pi_ratio_min', 'pi_ratio_max'] not in index"
