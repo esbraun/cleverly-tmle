@@ -1,0 +1,98 @@
+reference-only run of txshift: 20 paired samples
+run scratch: C:\Users\erics\AppData\Local\cleverly\runs\two-phase-tmle\652e7e8d6a08
+regenerating The augmented two-phase TMLE: 1200 x n=4000
+reusing the committed cleverly-two-phase-tmle rows in C:\Users\erics\x7-queue\tests\canonical\two_phase_tmle
+wrote 20/20 paired samples
+reference run of shift
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 1.38kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c
+#2 DONE 0.0s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 2B done
+#3 DONE 0.0s
+
+#4 [1/3] FROM docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c
+#4 resolve docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c 0.0s done
+#4 DONE 0.0s
+
+#5 [2/3] RUN install2.r --error --skipinstalled       data.table stringr assertthat mvtnorm hal9001 haldensify lspline ggplot2 scales       latex2exp Rdpack     && Rscript -e "u <- sprintf('https://cran.r-project.org/src/contrib/%s/txshift_0.4.0.tar.gz', c('.', 'Archive/txshift')); ok <- FALSE; for (x in u) if (!ok) ok <- tryCatch({download.file(x, '/tmp/txshift.tar.gz', mode = 'wb'); TRUE}, error = function(e) FALSE); stopifnot(ok)"     && echo "b7d06e0dafcc0aecfececf70a794421d76968290d061453b43f25f737d15bc90  /tmp/txshift.tar.gz" | sha256sum -c -     && R CMD INSTALL /tmp/txshift.tar.gz     && Rscript -e "stopifnot(as.character(packageVersion('txshift')) == '0.4.0')"     && rm /tmp/txshift.tar.gz
+#5 CACHED
+
+#6 [3/3] WORKDIR /work
+#6 CACHED
+
+#7 exporting to image
+#7 exporting layers done
+#7 exporting manifest sha256:d8848721ea02fe56e89e86cbb6fb1aba82b8e5dc1edbc75a869400f21ce53c61 done
+#7 exporting config sha256:e3639122ef73db67db9da51555fae1f0bf681b0cccd670168fc095d199b5b170 done
+#7 naming to docker.io/library/cleverly-txshift:0.4.0 done
+#7 unpacking to docker.io/library/cleverly-txshift:0.4.0 done
+#7 DONE 0.0s
+
+View build details: docker-desktop://dashboard/build/desktop-linux/desktop-linux/umhynlce3yla1bk9joplgrlj2
+calibration r000000000: peak_growth 15 MB, private_after_gc 241 MB, per_worker 256 MB
+calibration: parent private 314 MB; MemTotal 24032 MB, MemAvailable 21226 MB, cgroup limit none
+cleared 0 stale start markers without counting them as kills
+resumed: reused 0 groups, fitting the rest
+MemTotal 24032 MB, MemAvailable 21325 MB, cgroup limit none
+calibration: group r000000000: peak_growth 15 MB, private_after_gc 241 MB, per_worker 256 MB; planned 1571 MB per worker for a read of 9 replicates
+declared per-worker MB: none
+parent private MB: 266
+worker plan: granted 14, worker cap none, per-worker 1571 MB, factor 1.25, share 0.84999999999999998, available 21325 MB, workers 9, binding memory
+fitting 20 samples on 9 cores
+retry loop: 15 groups, workers 9, chunk 1
+pass: 15 pending, 0 killed, MemAvailable 21267 MB, workers 9, chunk 1
+completed 15/20 samples
+retry loop: 4 groups, workers 9, chunk 1
+pass: 4 pending, 0 killed, MemAvailable 21099 MB, workers 9, chunk 1
+completed 19/20 samples
+retry loop: 1 groups, workers 9, chunk 1
+pass: 1 pending, 0 killed, MemAvailable 20800 MB, workers 9, chunk 1
+completed 20/20 samples
+txshift 0.4.0
+R R version 4.5.2 (2025-10-31)
+Traceback (most recent call last):
+  File "C:\Users\erics\x7-queue\tests\canonical\two_phase_tmle\regenerate.py", line 35, in <module>
+    entry(
+    ~~~~~^
+        two_phase_tmle,
+        ^^^^^^^^^^^^^^^
+    ...<2 lines>...
+        reference=REFERENCE,
+        ^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "C:\Users\erics\x7-queue\tests\canonical\regenerate.py", line 2395, in main
+    _regenerate(
+    ~~~~~~~~~~~^
+        study,
+        ^^^^^^
+    ...<6 lines>...
+        base_record=base,
+        ^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "C:\Users\erics\x7-queue\tests\canonical\regenerate.py", line 2730, in _regenerate
+    raise RuntimeError(
+    ...<4 lines>...
+    )
+RuntimeError: independent performance gates failed:
+implementation scenario                              estimand  replicates  confidence_level inference_scale      bias  bias_ci_lower  bias_ci_upper  bias_margin  standardized_bias  bias_equivalent  coverage  coverage_ci_lower  coverage_ci_upper  coverage_floor  coverage_valid  over_covered  se_ratio  se_ratio_ci_lower  se_ratio_ci_upper  se_ratio_resolution  se_ratio_margin_lower  se_ratio_margin_upper  se_calibrated  passed
+       txshift    shift   augmented_declared: ey_policy[+0.5]          20              0.99        identity -0.002641      -0.007826       0.002545     0.002026          -0.325798            False       1.0            0.76727                1.0             0.9           False         False  1.210132           0.892225           2.120104             1.120104                    0.8                    1.2          False   False
+       txshift    shift augmented_parametric: ey_policy[+0.5]          20              0.99        identity -0.002468      -0.007395       0.002460     0.001926          -0.320325            False       1.0            0.76727                1.0             0.9           False         False  1.268651           0.935711           2.288607             1.288607                    0.8                    1.2          False   False
+
+paired similarity and non-inferiority gates failed:
+scenario                              estimand                 subject reference  paired_replicates  dropped_replications  confidence_level  mean_difference  paired_se  paired_ci_lower  paired_ci_upper  mean_margin  margin_utilization  paired_similarity  rmse_ratio  rmse_ratio_upper  rmse_noninferiority_margin  coverage_difference  subject_coverage_shortfall  coverage_difference_lower  coverage_noninferiority_margin  se_comparable  se_ratio_difference  subject_calibration_excess  calibration_excess_upper  calibration_excess_resolution  calibration_resolved  calibration_noninferiority_margin  rmse_screen  coverage_shortfall_screen  subject_valid  reference_valid  coverage_superior  subject_not_inferior comparison_conclusion  passed
+   shift   augmented_declared: ey_policy[+0.5] cleverly-two-phase-tmle   txshift                 20                     0              0.99        -0.000470   0.000637        -0.002293         0.001354     0.001148            0.409262              False    0.917833          1.082922                         1.1                  0.0                         0.0                        0.0                          -0.025           True             0.033929                    0.033929                  0.311360                       0.277430                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+   shift augmented_parametric: ey_policy[+0.5] cleverly-two-phase-tmle   txshift                 20                     0              0.99        -0.000633   0.000586        -0.002309         0.001043     0.001117            0.566817              False    0.968785          1.145772                         1.1                  0.0                         0.0                        0.0                          -0.025           True             0.027686                    0.000000                  0.224496                       0.252182                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+
+reference validity gates failed:
+scenario                              estimand                 subject reference  paired_replicates  dropped_replications  confidence_level  mean_difference  paired_se  paired_ci_lower  paired_ci_upper  mean_margin  margin_utilization  paired_similarity  rmse_ratio  rmse_ratio_upper  rmse_noninferiority_margin  coverage_difference  subject_coverage_shortfall  coverage_difference_lower  coverage_noninferiority_margin  se_comparable  se_ratio_difference  subject_calibration_excess  calibration_excess_upper  calibration_excess_resolution  calibration_resolved  calibration_noninferiority_margin  rmse_screen  coverage_shortfall_screen  subject_valid  reference_valid  coverage_superior  subject_not_inferior comparison_conclusion  passed
+   shift   augmented_declared: ey_policy[+0.5] cleverly-two-phase-tmle   txshift                 20                     0              0.99        -0.000470   0.000637        -0.002293         0.001354     0.001148            0.409262              False    0.917833          1.082922                         1.1                  0.0                         0.0                        0.0                          -0.025           True             0.033929                    0.033929                  0.311360                       0.277430                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+   shift augmented_parametric: ey_policy[+0.5] cleverly-two-phase-tmle   txshift                 20                     0              0.99        -0.000633   0.000586        -0.002309         0.001043     0.001117            0.566817              False    0.968785          1.145772                         1.1                  0.0                         0.0                        0.0                          -0.025           True             0.027686                    0.000000                  0.224496                       0.252182                 False                               0.05         True                       True           True            False              False                 False          underpowered   False

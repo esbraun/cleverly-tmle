@@ -1,0 +1,6 @@
+                             estimand  paired  largest_standardized  smallest_standardized  ratio_min  ratio_max
+  augmented_declared: ey_policy[+0.5]      20              0.721737               0.009917   1.008361   1.281761
+augmented_parametric: ey_policy[+0.5]      20              0.592307               0.000562   1.013307   1.293566
+                             estimand  mirror_estimate_gap  mirror_se_gap  corrected_ratio_min
+  augmented_declared: ey_policy[+0.5]         3.877294e-07   1.912754e-09             0.547216
+augmented_parametric: ey_policy[+0.5]         3.779630e-07   1.577638e-09             0.549900

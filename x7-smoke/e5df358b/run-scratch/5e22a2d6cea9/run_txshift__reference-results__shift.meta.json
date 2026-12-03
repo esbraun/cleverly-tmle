@@ -1,0 +1,28 @@
+{
+ "declaration": "bf27a743022fd0a6d794408213d2f453c99302f4cc400ca7cf88c54c96bfa63f",
+ "git": {
+  "clean": true,
+  "head": "e5df358b66cd6868e2caa9c09d653453a6b3227c"
+ },
+ "image": "content:2b0fc65ef202f382bf25508d7c2c25f0e311e4f9abe2a4c98adb6cb1aea22c96",
+ "leaf": "run_txshift__reference-results__shift",
+ "n": 4000,
+ "reference": {
+  "tests/canonical/study_harness.R": "ef78795459f0d41a7e112435bee900b1a982b39044a6d44b66be0fb599664b51",
+  "tests/canonical/txshift/Dockerfile": "19d87099c4df6d0a001666b72c858a448d0017107e379e1ca019f54863108468",
+  "tests/canonical/txshift/run_txshift.R": "e33f864b2507975e07e69953038f78dcf414bcb64783a7a90831db6e7d70d7b9"
+ },
+ "reference_environment": {
+  "CLEVERLY_X7_MUTATION": "complete_case"
+ },
+ "replicates": 1200,
+ "samples": "20dadcb1b48df473ddde53895e0cf50f2f4c5a70d218bd0d38b95f9ce916c22d",
+ "truth": "61260632fb30343b8daa1b358e1166ae9ebdb77daa0aac735f0242791b380b4d",
+ "versions": {
+  "numpy": "2.5.5",
+  "pandas": "3.1.2",
+  "python": "3.13.16",
+  "scikit_learn": "1.9.1",
+  "scipy": "1.18.1"
+ }
+}

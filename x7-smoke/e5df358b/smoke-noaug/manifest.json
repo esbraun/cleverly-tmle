@@ -1,0 +1,194 @@
+{
+  "schema_version": 2,
+  "study": "The augmented two-phase TMLE",
+  "slug": "two-phase-tmle",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly-two-phase-tmle",
+      "cleverly_version": "0.2.9",
+      "cleverly_commit": "40dab1b5331f5ed6be0f38c98e4fc67c7349f1b1",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.5.4",
+      "scipy": "1.18.1",
+      "pandas": "3.1.1",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "83aef5d141eef81dab3f8d6ada2cd29b513f15373809fed8887810270d15ab60"
+    },
+    "reference": {
+      "implementation": "txshift",
+      "txshift_version": "0.4.0",
+      "txshift_tarball_sha256": "b7d06e0dafcc0aecfececf70a794421d76968290d061453b43f25f737d15bc90",
+      "r_base_image": "rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c",
+      "reference_construction": "txshift tmle, first loop pass (.iter_res[1, ], max_iter=10), eif_reg_type='glm', ipcw_efficiency=TRUE; external sampling probability (the arm's bounded pi), external law dose density (scaled past est_Hn's floor), glm outcome Y ~ A + W1 + W2 + W3, V = the distinct degree-2 columns of (W1, W2, W3, Y)",
+      "environment": {
+        "CLEVERLY_X7_MUTATION": "no_augmentation"
+      },
+      "input_module_sha256": {
+        "src/cleverly/_support.py": "d9e187685f4f277626a0945940760424ae9474ad69f95aed69a6be11a0b8e02a",
+        "src/cleverly/estimators/tmle.py": "95518e2f38c485bf3368bb2a4a1825e54b14f959d9866045469f0face9652752",
+        "src/cleverly/estimators/two_phase.py": "e6a4a294485fcc013d08b591c21afb8adda8944385d33fde622a4592f949a173",
+        "src/cleverly/interventions/policy.py": "07a874f722f814e00b2084c600d4095b7092807172f41fec6415c612188f4666",
+        "src/cleverly/learners/density.py": "616de0419319f870adf4b14aa6e17c0eded1d8af3736f812d5b60f14b8e15060",
+        "tests/studies/_two_phase_tmle_law.py": "ff695e1f9155de3ff333fc64f3a42ede678c1ca13e29d90c2a100651f4ac92b6",
+        "tests/studies/evidence/performance.py": "b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b",
+        "tests/studies/evidence/properties.py": "00f607611544bd299570d65373bc557831548e57dc7841a141f4aabe3292245b",
+        "tests/studies/evidence/property_verdicts.py": "1f09b47342c974a67a9c4415660590c55625b1f884f73acd78fa3a23ad5a1297",
+        "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+        "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5",
+        "tests/studies/mtp_study_tools.py": "f9efd36362fa7ff2f5adbaf15b8b9f86f3ac2dddb2393e1e4d25017ace33e7bc",
+        "tests/studies/two_phase_tmle.py": "f4ed0977f2cbda477d08c1d408f65b530310a4c1b935b90078422d51fec7318b",
+        "tests/studies/two_phase_tmle_pilot.py": "df574e5d55b5212a0d37afc5715f8a5b84ab7fbe71de1e3425c726fc1a7bb310",
+        "tests/studies/two_phase_tmle_properties.py": "ca55492e50f8da911b21ec0f12b06f88e64ca83e33149a323c43aa9b60cb72fe"
+      }
+    }
+  },
+  "configuration": {
+    "replicates": 1200,
+    "n": 4000,
+    "seed": 20271701,
+    "resampling_seed": 20271702,
+    "publication_policy": "gated",
+    "failure_bound": {
+      "cleverly-two-phase-tmle": 0.01,
+      "txshift": 0.01
+    },
+    "scenarios": {
+      "shift": [
+        "augmented_declared: ey_policy[+0.5]",
+        "augmented_parametric: ey_policy[+0.5]",
+        "augmented_booster: ey_policy[+0.5]",
+        "reweighted_declared: ey_policy[+0.5]"
+      ],
+      "case_cohort": [
+        "augmented_declared: ate",
+        "augmented_parametric: ate",
+        "augmented_booster: ate",
+        "reweighted_declared: ate"
+      ]
+    },
+    "reference_scenarios": {
+      "shift": [
+        "augmented_declared: ey_policy[+0.5]",
+        "augmented_parametric: ey_policy[+0.5]"
+      ]
+    },
+    "laws": {
+      "shift": "W1 ~ N(3, 1), W2 ~ Bern(0.6), W3 ~ Bern(0.3), A | W ~ N(2 (W2 + W3), 1), Y | A, W ~ Bern(expit(s - A)), s = (W1 + W2 + W3) / 3; C | W, Y ~ Bern(expit(-2.6289035754 + s + Y)); V = (W, Y)",
+      "case_cohort": "W1 ~ N(0, 1), W2 ~ Bern(0.5) (phase two), A | W ~ Bern(expit(-0.2 + 0.5 W1 + 0.6 W2)), Y | A, W ~ Bern(expit(-2.8654690049 + 0.8 A + 0.7 W1 + 0.8 W2)); cases certain, controls C ~ Bern(expit(-1.1518330349 + 0.8 W1)); V = (W1, Y)"
+    },
+    "targets": {
+      "shift": "ey_policy[+0.5]",
+      "case_cohort": "ate"
+    },
+    "truths": {
+      "shift": 0.3328438749,
+      "case_cohort": 0.0877072842
+    },
+    "outcome_learner": "LogisticRegression(C=inf) on [A, W]",
+    "treatment_learner": {
+      "shift": "OracleDoseDensity(bin_edges(A on phase two, 320))",
+      "case_cohort": "LogisticRegression(C=inf) on W"
+    },
+    "phase_one_learner": "make_pipeline(PolynomialFeatures(2), LinearRegression())",
+    "sampling_routes": {
+      "declared": "sampling_probability='pi' (the true pi)",
+      "parametric": "LogisticRegression(C=inf) (on V; controls on W1 on the case-cohort family)",
+      "booster": "HistGradientBoostingClassifier({'max_depth': 2, 'learning_rate': 0.05, 'max_iter': 200, 'l2_regularization': 1.0}, random_state=<fit seed>)"
+    },
+    "arms": [
+      "augmented_declared",
+      "augmented_parametric",
+      "augmented_booster",
+      "reweighted_declared",
+      "reweighted_parametric",
+      "reweighted_booster",
+      "complete_case"
+    ],
+    "fit_seed": "stream_seed(record, 'fit_seed', 'primary', family, replicate)",
+    "exact": {
+      "efficient_sd": {
+        "shift": 0.564788,
+        "case_cohort": 0.813882
+      },
+      "reweighted_sd": {
+        "shift": 0.939372,
+        "case_cohort": 0.829408
+      },
+      "parametric_sd": {
+        "shift": 0.614596,
+        "case_cohort": 0.815002
+      },
+      "parametric_se_ratio": {
+        "shift": 1.528436,
+        "case_cohort": 1.017677
+      },
+      "complete_case_limit": {
+        "shift": 0.477986,
+        "case_cohort": 0.179929
+      },
+      "complete_case_bias": {
+        "shift": 0.145142,
+        "case_cohort": 0.092222
+      }
+    },
+    "property_failure_bound": 0.01,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.25,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "tests/studies/two_phase_tmle.py": "29c9f25ee19804fe0d58cfad981ef8f14b6dc7324b0cb85044094948179432d8",
+    "tests/studies/two_phase_tmle_properties.py": "ca55492e50f8da911b21ec0f12b06f88e64ca83e33149a323c43aa9b60cb72fe",
+    "tests/studies/two_phase_tmle_pilot.py": "df574e5d55b5212a0d37afc5715f8a5b84ab7fbe71de1e3425c726fc1a7bb310",
+    "tests/studies/_two_phase_tmle_law.py": "ff695e1f9155de3ff333fc64f3a42ede678c1ca13e29d90c2a100651f4ac92b6",
+    "tests/studies/mtp_study_tools.py": "f9efd36362fa7ff2f5adbaf15b8b9f86f3ac2dddb2393e1e4d25017ace33e7bc",
+    "src/cleverly/estimators/two_phase.py": "554c261ae989892614abd0bf50c57cfb07ca6772bff7c83e086c46c6ce128d4e",
+    "src/cleverly/estimators/tmle.py": "ffac6a66bd6efb1e7661965991c00b73fc9b0f9122f20de2132b9a101ac1b466",
+    "src/cleverly/learners/density.py": "02c9a20316f82f4e2f16ef369c958420a33f236c64308f18e6b3dbda9cf4cad1",
+    "src/cleverly/interventions/policy.py": "3e354d675980b1e84f525af3d90c745376e1346df40cfc8d7e52514ab82159c5",
+    "src/cleverly/_support.py": "afe349fb7e6d425a7082796cb134e84bace85e9b5b917943d9d2919b57bc2ce8",
+    "tests/studies/evidence/performance.py": "b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b",
+    "tests/studies/evidence/properties.py": "0983217d38df582900a498db61afd9f6c63a2758ed190abf415c0c91d95fc3ab",
+    "tests/studies/evidence/property_verdicts.py": "91f9f50df353faf0e9024efbbe868bd0fcd277b4cb1bb1ded03a9fae7103d1f2",
+    "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
+  },
+  "reference_sha256": {
+    "tests/canonical/txshift/Dockerfile": "19d87099c4df6d0a001666b72c858a448d0017107e379e1ca019f54863108468",
+    "tests/canonical/txshift/run_txshift.R": "e33f864b2507975e07e69953038f78dcf414bcb64783a7a90831db6e7d70d7b9",
+    "tests/canonical/study_harness.R": "ef78795459f0d41a7e112435bee900b1a982b39044a6d44b66be0fb599664b51"
+  },
+  "sha256": {
+    "replicates.parquet": "d3145ef196098251cb964b9c87df669aec09660fc122d84455ff86743460be1e",
+    "summary.csv": "d4a222fffb974cdc8550c63a996a2fdee361bfb693f66ce79c307c37d551cbdf",
+    "equivalence.csv": "b711a64bb6634e416eea7ab5d9d2f116c1f800b94d0e5dcff5e8da074dc0e99f",
+    "performance-tests.csv": "e4273443cbb4d6f7a2e1b1eaf54303630a5b6995566ccb9fe51676040db13478",
+    "property-replicates.parquet": "a521ded6978ec1b89434896d6fcd7b2b2e1022087eb1a7b0b25f5490e4aa5242",
+    "properties.csv": "6364d63f0de46781ced0af00edb0e6fd7f3ecc0969ce0cb33b032effa4ef2877",
+    "harness.csv.gz": "e6b04069045bad2219b04710568166f2a2d63b4a309adb4fd0e569b17dcad315"
+  }
+}
