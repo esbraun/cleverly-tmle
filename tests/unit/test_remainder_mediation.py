@@ -394,8 +394,12 @@ class TestIPSISecondOrder:
                 for t in self.STEPS
             ]
         )
+        steps = np.array(self.STEPS)
         for block in range(len(IPSI_BLOCKS)):
-            assert _converges(list(tilted[:, block]))
+            # A block whose bias is rounding (|bias| < 1e-13 at every t) is second order already;
+            # its bias / t^2 is rounding / t^2, whose differences need not shrink.
+            at_rounding = np.max(np.abs(tilted[:, block] * steps**2)) < 1e-13
+            assert at_rounding or _converges(list(tilted[:, block]))
             assert _converges(list(untilted[:, block]))
         assert np.max(np.abs(tilted[-1] * self.STEPS[-1])) < 1e-5
         assert np.min(np.abs(untilted[-1])) > 1e-4
