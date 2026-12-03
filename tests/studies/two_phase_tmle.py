@@ -507,7 +507,14 @@ def draw_and_fit(
 
 
 def extra_artifacts(rows: pd.DataFrame) -> dict[str, Any]:
-    """The harness columns of every primary replication and arm."""
+    """The harness columns of every primary replication and arm.
+
+    A reference-only run (the txshift comparator, X7 study S3) reuses the committed subject
+    rows, which carry no harness columns, and fits nothing of the subject: it writes the
+    committed harness back unchanged.
+    """
+    if not set(HARNESS_COLUMNS) <= set(rows.columns):
+        return {HARNESS_ARTIFACT: pd.read_csv(STUDY.artifact(HARNESS_ARTIFACT))}
     columns = ["scenario", "replicate", "estimand", *HARNESS_COLUMNS]
     return {
         HARNESS_ARTIFACT: rows.loc[:, columns].sort_values(
