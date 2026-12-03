@@ -515,6 +515,12 @@ def _weight_table(reading: InverseWeightCalibration) -> SummaryTable | None:
                 _number(test.statistic, 2),
                 Cell(test.df, str(test.df)) if test.df else Cell(None, vocabulary.MISSING),
                 Cell(test.p_value, pvalue_text(test.p_value)),
+                Cell(
+                    test.reference,
+                    vocabulary.MISSING
+                    if test.reference is None
+                    else vocabulary.WEIGHT_REFERENCE_WORDS[test.reference],
+                ),
                 _number(None if largest is None else largest.z, 2),
                 _number(test.chi_square_error, 4),
                 _number(test.chi_square_error_null, 4),
@@ -537,11 +543,17 @@ def _weight_finding_text(test: InverseWeightTest, level: float) -> str:
             z=f"{largest.z:.2f}", lower=f"{largest.lower:.3g}", upper=f"{largest.upper:.3g}"
         )
     )
+    by = (
+        ""
+        if test.reference is None
+        else vocabulary.WEIGHT_BY[test.reference].format(draws=f"{test.draws or 0:,}")
+    )
     return vocabulary.WEIGHT_FINDING.format(
         model=model_words(test.name),
         statistic=f"{test.statistic:.2f}",
         df=test.df,
         p=pvalue_text(test.p_value),
+        by=by,
         level=f"{level:.3g}",
         where=where,
     )
@@ -560,6 +572,18 @@ def _weight_notes(reading: InverseWeightCalibration, *, findings: bool = True) -
                 models="model" if reading.family_size == 1 else "models",
             )
         )
+    if reading.reference == "redraw" and reading.draws is not None:
+        sentences.append(
+            vocabulary.WEIGHT_REDRAW.format(
+                draws=f"{reading.draws:,}",
+                resolution=f"{reading.resolution:.2g}",
+                seed=reading.seed,
+            )
+        )
+    elif reading.reference == "chi_square_clustered":
+        sentences.append(vocabulary.WEIGHT_CHI_SQUARE)
+    elif reading.reference is None and reading.tested:
+        sentences.append(vocabulary.WEIGHT_NO_REFERENCE)
     if any(test.role == "declared" for test in reading.tests):
         sentences.append(vocabulary.WEIGHT_DECLARED)
     for test in reading.tests:
@@ -710,13 +734,13 @@ def weight_test_repr(test: InverseWeightTest) -> str:
     Returns
     -------
     str
-        Such as ``InverseWeightTest(propensity[1], chi-square=8.12, df=9, p=0.5222)``.
+        Such as ``InverseWeightTest(propensity[1], Wald=8.12, df=9, p=0.5222)``.
     """
     facts: list[tuple[str, Any]] = [("", test.name)]
     if math.isfinite(test.statistic):
         facts.extend(
             [
-                ("chi-square", f"{test.statistic:.2f}"),
+                ("Wald", f"{test.statistic:.2f}"),
                 ("df", test.df),
                 ("p", pvalue_text(test.p_value)),
             ]

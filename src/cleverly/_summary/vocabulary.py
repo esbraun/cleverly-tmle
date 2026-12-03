@@ -1663,9 +1663,9 @@ NOTE_TEXTS = MappingProxyType({**NOTE_TEXTS, **T3_MODEL_NOTE_TEXTS})
 
 #: Sentences of the ``inverse_weight_finding`` warning, one per member that is a finding.
 WEIGHT_FINDING: Final = (
-    "The {model}'s inverse weights are not calibrated within groups of its score (chi-square "
-    "{statistic} on {df} df, p-value {p}, below the family level {level}){where}. Review the "
-    "learner before you change the model."
+    "The {model}'s inverse weights are not calibrated within groups of its score (Wald "
+    "{statistic} on {df} groups, p-value {p}{by}, below the family level {level}){where}. "
+    "Review the learner before you change the model."
 )
 WEIGHT_FINDING_WHERE: Final = "; the largest departure, z {z}, is at scores {lower} to {upper}"
 WEIGHT_CONTRADICTION: Final = (
@@ -1683,6 +1683,30 @@ WEIGHT_METHOD: Final = (
 WEIGHT_FAMILY: Final = (
     "A finding needs a p-value below {level}, a Bonferroni level over {family} tested "
     "{models}, the calibration slopes and the inverse-weight rows together."
+)
+WEIGHT_REDRAW: Final = (
+    "The p-values count the redraws of each level's indicator from its score, {draws} per "
+    "model, whose statistic reaches the observed one (resolution {resolution}, seed {seed}; "
+    "pass the seed to inverse_weight_calibration as random_state= to replay them)."
+)
+WEIGHT_CHI_SQUARE: Final = (
+    "The p-values use the chi-square reference with the within-cluster term, because "
+    "independent redraws would ignore the dependence within a cluster."
+)
+WEIGHT_NO_REFERENCE: Final = "The statistics carry no p-value: draws=0 was passed."
+WEIGHT_BY: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "redraw": " by {draws} redraws",
+        "chi_square_clustered": " by the chi-square reference",
+        "chi_square_large": " by the chi-square reference",
+    }
+)
+WEIGHT_REFERENCE_WORDS: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "redraw": "redraws",
+        "chi_square_clustered": "chi-square, clustered",
+        "chi_square_large": "chi-square, above the cap",
+    }
 )
 WEIGHT_UNTESTED: Final = "The {model}'s inverse weights are not in the family: {reason}."
 WEIGHT_NOT_PSD: Final = (
@@ -1702,9 +1726,10 @@ WEIGHT_ABSENT: Final = "The {model} has no inverse-weight row: {reason}."
 WEIGHT_TABLE: Final = "Inverse-weight calibration"
 WEIGHT_COLUMNS: Final[Mapping[str, str]] = MappingProxyType(
     {
-        "statistic": "chi-square",
+        "statistic": "Wald",
         "df": "df",
         "p_value": "p-value",
+        "reference": "reference",
         "largest_z": "largest z",
         "chi_square_error": "error",
         "chi_square_error_null": "null",

@@ -378,23 +378,28 @@ TMLE divides by each row's predicted chance of the treatment it got, so a model 
 predictions are off gives the wrong weights where they are largest. The same report tests this
 directly. It sorts the rows into about ten groups by their predicted chance, and in each group
 compares how many rows got the treatment with how many the predictions expect, each row counted by
-one over its prediction. A model is calibrated when those counts agree in every group. The test is
-a chi-square test across the groups, run once for each treatment arm, for the model of whether the
-outcome was recorded, and for the model of a targeted intermediate.
+one over its prediction. A model is calibrated when those counts agree in every group. The test
+adds up the disagreement across the groups into one statistic, run once for each treatment arm,
+for the model of whether the outcome was recorded, and for the model of a targeted intermediate.
+Its p-value comes from redrawing every row's treatment from its predicted chance 2,000 times and
+counting how often the redrawn statistic is as large as the observed one. That count is exact
+when you declared the chances yourself; with a learned model it treats the predictions as fixed.
 
 The same doubled learner gives these findings, one per arm:
 
 ```text
-propensity[0]: the inverse weights are not calibrated within groups of the score (chi-square
-65.2 on 10 df, p 3.7e-10, below the family level 0.0125); the largest departure, z 4.93, is in
-the scores 0.0876 to 0.289. Review the learner before you change the model
-propensity[1]: the inverse weights are not calibrated within groups of the score (chi-square
-66.3 on 10 df, p 2.3e-10, below the family level 0.0125); the largest departure, z 4.59, is in
-the scores 0.115 to 0.307. Review the learner before you change the model
+propensity[0]: the inverse weights are not calibrated within groups of the score (Wald 65.2 on
+10 groups, p 0.0005 by 2,000 redraws, below the family level 0.0125); the largest departure,
+z 4.93, is in the scores 0.0876 to 0.289. Review the learner before you change the model
+propensity[1]: the inverse weights are not calibrated within groups of the score (Wald 66.3 on
+10 groups, p 0.0005 by 2,000 redraws, below the family level 0.0125); the largest departure,
+z 4.59, is in the scores 0.115 to 0.307. Review the learner before you change the model
 ```
 
 The family level is 0.05 split over the four tested models, and the score range names the group
-that moved the statistic most. The test catches what the slope cannot: a logistic model that leaves
+that moved the statistic most. A p-value of 0.0005 is the smallest 2,000 redraws can give: none of
+them reached the observed statistic. The redraws use the fit's seed, so the same fit prints the
+same p-value. The test catches what the slope cannot: a logistic model that leaves
 out an interaction has a slope of 1 at any sample size, yet its weights can be wrong in the groups
 where the predictions are smallest. Read `nuisance.weight_calibration_frame()` for one row per
 test and `nuisance.weight_groups_frame("propensity[1]")` for its groups, or call

@@ -511,7 +511,7 @@ def test_calibration_sums_over_clusters_and_widens_with_the_family() -> None:
     # which counts the two slopes and the two arms' inverse-weight members (X132): 120
     # clusters clear the 40-cluster floor, so both members are in the family.
     tested = [key[: -len("_slope")] for key in clusters if key.endswith("_slope")]
-    members = [key[: -len("_iw_chi2")] for key in clusters if key.endswith("_iw_chi2")]
+    members = [key[: -len("_iw_wald")] for key in clusters if key.endswith("_iw_wald")]
     assert len(tested) == 2 and members == ["propensity[0]", "propensity[1]"]
     family = len(tested) + len(members)
     assert checks["clusters"].reading.startswith(f"{family} tested model(s)")
@@ -523,7 +523,10 @@ def test_calibration_sums_over_clusters_and_widens_with_the_family() -> None:
         narrow = stats.norm.ppf(1.0 - 0.05 / (2 * len(tested))) * se
         assert f"interval {slope - narrow:.3f} " not in checks["clusters"].reading
     for name in members:
-        assert f"{name} inverse weights: chi-square" in checks["clusters"].reading
+        assert f"{name} inverse weights: Wald" in checks["clusters"].reading
+        # A clustered fit keeps the chi-square reference: no redraws.
+        assert np.isnan(clusters[f"{name}_iw_draws"])
+        assert "by the chi-square reference" in checks["clusters"].reading
     assert _critical_value(2) > _critical_value(1) == pytest.approx(stats.norm.ppf(0.975))
 
 

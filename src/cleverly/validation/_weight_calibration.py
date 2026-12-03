@@ -29,7 +29,15 @@ The statistic is the Wald :math:`M^\top V^+ M` with the null variance of indepen
 Bernoulli rows on the diagonal, :math:`\sum_i w_i^2 (1 - s_i)/s_i` per group, plus the
 empirical within-cluster cross-products on a clustered fit. The empirical sandwich is not
 used: in a low-score group it estimates the variance by the few rows with :math:`D = 1`,
-which over-rejects exactly where the inverse weights are largest. The binned chi-square
+which over-rejects exactly where the inverse weights are largest.
+
+On independent rows the statistic is referred to its law under redraws of the indicator
+from the score, :math:`D^*_i \sim \text{Bernoulli}(s_i)`, in the same groups with the same
+variance, which read scores and weights only: ``p = (1 + k)/(B + 1)``, exact for a fixed
+score such as a declared mechanism. The chi-square reference serves a clustered fit, whose
+within-cluster dependence independent redraws would ignore, and a reading whose drawn
+indicators exceed :data:`_IW_DRAW_CAP`. Each member redraws from its own stream,
+``SeedSequence([seed, IW_TAG, crc32(name)])``. The binned chi-square
 calibration error (eq. (1) of the source, coarsened to the groups) is printed beside its
 expectation under calibration as a descriptive size; neither is tested.
 
@@ -43,6 +51,7 @@ is a finding or nothing: no reading says that a learner is adequate.
 from __future__ import annotations
 
 import math
+import zlib
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Final, Literal
@@ -60,27 +69,73 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from ..estimators.base import TMLEResult
 
 __all__ = [
-    "IW_CANNOT_SHOW",
     "IW_FEW_CLUSTERS",
     "IW_FLOOR",
     "IW_IN_SAMPLE",
     "IW_MIN_CLUSTERS",
     "IW_NOT_PSD",
     "IW_SELECTED",
+    "IW_TAG",
     "IW_TOO_FEW",
     "InverseWeightCalibration",
     "InverseWeightTest",
     "WeightGroup",
+    "draw_plan",
     "groups",
     "inverse_weight_calibration",
+    "iw_cannot_show",
+    "iw_stream",
     "member",
     "weight_finding",
 ]
 
 #: Effective expected rows of the level, and of its complement, a group needs before it
-#: closes (X132 plan sec. 2.2). Provisional: the pilot of the registered study chooses
-#: between 5 and 10.
+#: closes (X132 plan sec. 2.2). The pilot found that floors 5, 10 and 20 leave the
+#: chi-square reference's tail excess in place, so the floor serves the chi-square references
+#: and keeps every printed group's ``z`` readable.
 IW_FLOOR: Final = 10.0
+
+#: The tag of the redraw streams, ``SeedSequence([seed, IW_TAG, crc32(name)])``. "IWT1" in
+#: ASCII, four nonzero bytes, distinct from ``BALANCE_TAG = 0x42414C31``, refute's child tags
+#: one to five, the latent tag, ``0x5EED``, ``COUPLING_SEED_TAG = 0x43504C31``,
+#: ``_COLLISION_TAG = 0x434F5645`` and ``_SIMULATION_SEED_TAG = 0x47464D31``.
+IW_TAG: Final = 0x49575431
+
+#: The drawn indicators a reading may run without ``draws=``, ``B`` times the rows summed over
+#: the drawing members: about 11 seconds on one thread. A count, not a time, so a recorded
+#: seed replays the same p-values on any machine.
+_IW_DRAW_CAP: Final = 2 * 10**9
+
+#: Seconds per drawn indicator on one thread, for the time a forced call is said to take.
+_IW_SECONDS_PER_INDICATOR: Final = 5.5e-9
+
+#: The default redraws ``max(2000, 400 m)``: about 25 draws in the tail at ``0.05 / m``.
+_IW_MIN_DRAWS: Final = 2000
+_IW_DRAWS_PER_MEMBER: Final = 400
+
+#: The fewest redraws per family member the cap may leave before the chi-square reference
+#: takes over: about ten draws in the tail at the threshold.
+_IW_FEWEST_DRAWS_PER_MEMBER: Final = 200
+
+#: ``1 / CALIBRATION_FAMILY_ALPHA``, the integer of the finding rule ``20 m (1 + k) < B + 1``.
+_INVERSE_ALPHA: Final = 20
+
+#: The memory budget of the redraws in bytes: four ``batch x n`` arrays of 8 bytes at once.
+_IW_MEMORY_BUDGET: Final = 2**28
+
+#: The relative tolerance within which a drawn statistic ties the observed one.
+_TIE_TOLERANCE: Final = 1e-9
+
+#: How a reading above the work cap uses the chi-square reference (X132 plan sec. 2.3, cell
+#: S1N). ``"gated"``: its p-values give findings. ``"descriptive"``: the statistic and its
+#: chi-square p-value are printed with no finding. ``"no_p_value"``: the statistic is printed
+#: with no p-value. The pilot's fallback measurement and cell S1N set it, with
+#: :data:`_LARGE_CALL_RATE`; until then the fallback is descriptive.
+_LARGE_CALL_FORM: Literal["gated", "descriptive", "no_p_value"] = "descriptive"
+
+#: The chi-square reference's member-level rejection rate at ``0.0125`` on the heavy-tailed
+#: law at ``n = 10^5`` (cell S1N), or ``None`` before it is measured.
+_LARGE_CALL_RATE: float | None = None
 
 #: Clusters below which a clustered member is omitted: the within-cluster term of the
 #: variance has at most ``C - 1`` effective degrees of freedom.
@@ -125,8 +180,9 @@ IW_NO_TREATMENT: Final = (
     "the fit estimates no treatment mechanism, so the treatment model has no inverse weight to test"
 )
 
-#: What every inverse-weight reading prints that it cannot show (X132 plan sec. 2.12).
-IW_CANNOT_SHOW: Final[tuple[str, ...]] = (
+#: What every inverse-weight reading and every balance table with bands prints that it cannot
+#: show (X132 plan sec. 2.12), before the reference's own sentence.
+_IW_CANNOT_SHOW: Final[tuple[str, ...]] = (
     "Balance on finitely many functions is a necessary condition only, and a calibrated weight "
     "can still be the wrong function of W.",
     "The test reads the calibration of the fitted score within groups of that score, summed "
@@ -139,8 +195,88 @@ IW_CANNOT_SHOW: Final[tuple[str, ...]] = (
     "that describes those weights, not the law or the learner's quality.",
     "A learned score nearly balances the functions it fits as terms, so on learned scores the "
     "test is conservative there and informative mainly on other functions; declare them with "
-    "functions=. Its p-value is exact only for a declared mechanism.",
+    "functions=.",
 )
+
+#: The redraw reference's sentence.
+IW_REDRAW: Final = (
+    "The p-values redraw each indicator from the score, which is exact for a declared "
+    "mechanism; on an out-of-fold learned score the redraw holds the score fixed, and its size "
+    "is the measured one in the docs."
+)
+
+#: The clustered chi-square reference's sentence.
+IW_CLUSTERED: Final = (
+    "The p-values use the chi-square reference with the within-cluster term; its measured "
+    "member-level rate is in the docs."
+)
+
+
+def iw_large_note(seconds: float | None) -> str:
+    """The note of a reading above the work cap for redraws (X132 plan sec. 2.3).
+
+    Parameters
+    ----------
+    seconds : float or None
+        The time the default redraws would take, or ``None`` when unknown.
+
+    Returns
+    -------
+    str
+        The sentence, with the measured rate of cell S1N when it is recorded and the
+        ``draws=`` hint.
+    """
+    rate = (
+        "whose member-level rate on a heavy-tailed law at n = 10^5 is not yet measured"
+        if _LARGE_CALL_RATE is None
+        else f"whose member-level rate at 0.0125 on a heavy-tailed law at n = 10^5 was "
+        f"{_LARGE_CALL_RATE:.4f} (S1N)"
+    )
+    form = {
+        "gated": "so the p-values use the chi-square reference, " + rate,
+        "descriptive": "so the p-values use the chi-square reference, "
+        + rate
+        + ", and they are descriptive, with no finding",
+        "no_p_value": "so the statistics carry no p-value: the chi-square reference, "
+        + rate
+        + ", does not hold the level",
+    }[_LARGE_CALL_FORM]
+    took = "" if seconds is None else f" (about {max(seconds, 1.0):.0f} s)"
+    return (
+        f"This reading is above the work cap for redraws, {form}; pass draws= to "
+        f"inverse_weight_calibration to force redraws{took}."
+    )
+
+
+def iw_cannot_show(
+    references: Sequence[str | None] = (), *, seconds: float | None = None
+) -> tuple[str, ...]:
+    """What a reading cannot show, with the sentence of each reference it used.
+
+    A balance table passes no reference: it prints its own reference sentence and none of the
+    inverse-weight ones.
+
+    Parameters
+    ----------
+    references : sequence of str or None
+        The references the reading used.
+    seconds : float or None
+        The time forced redraws would take, for the large-call note.
+
+    Returns
+    -------
+    tuple of str
+        The sentences.
+    """
+    extra = []
+    if "redraw" in references:
+        extra.append(IW_REDRAW)
+    if "chi_square_clustered" in references:
+        extra.append(IW_CLUSTERED)
+    if "chi_square_large" in references:
+        extra.append(iw_large_note(seconds))
+    return (*_IW_CANNOT_SHOW, *extra)
+
 
 #: Added on a DR-TMLE fit whose guard fluctuates the mechanism.
 IW_DRTMLE: Final = (
@@ -162,6 +298,7 @@ IW_WEIGHTED: Final = (
 
 Mechanism = Literal["propensity", "missingness", "treatment_observation", "intermediate"]
 Role = Literal["estimated", "declared", "collaborative_working_model"]
+Reference = Literal["redraw", "chi_square_clustered", "chi_square_large"]
 
 
 @dataclass(frozen=True)
@@ -214,13 +351,14 @@ class InverseWeightTest:
     role : {"estimated", "declared", "collaborative_working_model"}
         Whether the score was fitted, declared, or selected by a collaborative search.
     statistic : float
-        The Wald chi-square, ``nan`` when no group formed, the clusters are too few or the
-        covariance is not PSD.
+        The Wald statistic, ``nan`` when no group formed, the clusters are too few, the
+        covariance is not PSD, or the reading skipped the statistics.
     df : int
         Its degrees of freedom, the rank of the null covariance; 0 when no statistic exists.
     p_value : float
-        The chi-square p-value, 0 when a row contradicts the score, ``nan`` when no statistic
-        exists.
+        The p-value under ``reference``: ``(1 + k)/(B + 1)`` under redraws, the chi-square
+        tail otherwise. 0 when a row contradicts the score, ``nan`` when no statistic or no
+        reference exists.
     tested : bool
         Whether the member is in the Bonferroni family: out of fold or declared, not a selected
         mechanism, at least 40 clusters when clustered, and at least one group formed.
@@ -242,6 +380,13 @@ class InverseWeightTest:
         The share of the rows read whose score the bound moved.
     omission : str or None
         Why the member is not in the family or carries no statistic, or ``None``.
+    reference : {"redraw", "chi_square_clustered", "chi_square_large"} or None
+        The law the statistic is referred to; ``None`` without a p-value reference
+        (``draws=0``, or the statistics skipped).
+    draws : int or None
+        The redraws ``B`` under ``"redraw"``, else ``None``.
+    exceedances : int or None
+        The redraws ``k`` whose statistic reached the observed one, else ``None``.
     """
 
     name: str
@@ -261,6 +406,9 @@ class InverseWeightTest:
     bound: tuple[float, float]
     clipped_share: float
     omission: str | None = None
+    reference: Reference | None = None
+    draws: int | None = None
+    exceedances: int | None = None
 
     @property
     def largest(self) -> WeightGroup | None:
@@ -301,8 +449,20 @@ class InverseWeightCalibration:
         the tested members.
     alpha : float
         The family-wise level, split over ``family_size``.
+    reference : {"redraw", "chi_square_clustered", "chi_square_large"} or None
+        The reference of the reading's p-values; ``None`` with ``draws=0`` or when the
+        statistics were skipped.
+    draws : int or None
+        The redraws ``B`` each member ran under ``"redraw"``, else ``None``.
+    seed : int or None
+        The seed of the redraws, else ``None``. Passing it to
+        :func:`inverse_weight_calibration` as ``random_state=`` replays the p-values.
     backend : str or None
         Dataframe backend :meth:`to_frame` returns when ``data`` is omitted.
+
+    Attributes
+    ----------
+    resolution : float or None
     """
 
     tests: tuple[InverseWeightTest, ...]
@@ -314,7 +474,15 @@ class InverseWeightCalibration:
     cannot_show: tuple[str, ...]
     family_size: int
     alpha: float
+    reference: Reference | None = None
+    draws: int | None = None
+    seed: int | None = None
     backend: str | None = None
+
+    @property
+    def resolution(self) -> float | None:
+        """The p-value's resolution ``1 / (B + 1)`` under redraws, else ``None``."""
+        return None if self.draws is None else 1.0 / (self.draws + 1)
 
     @property
     def level(self) -> float:
@@ -352,9 +520,9 @@ class InverseWeightCalibration:
         -------
         dataframe
             The member's name, mechanism, level, role, statistic, degrees of freedom,
-            p-value, family membership and finding, the two calibration errors, the largest
-            group ``z``, the contradiction and boundary counts, the bound, the clipped share
-            and the omission.
+            p-value, its reference and redraws, family membership and finding, the two
+            calibration errors, the largest group ``z``, the contradiction and boundary
+            counts, the bound, the clipped share and the omission.
         """
         tests = self.tests
         largest = [test.largest for test in tests]
@@ -366,6 +534,8 @@ class InverseWeightCalibration:
             "statistic": [test.statistic for test in tests],
             "df": [test.df for test in tests],
             "p_value": [test.p_value for test in tests],
+            "reference": [test.reference for test in tests],
+            "draws": [test.draws for test in tests],
             "tested": [test.tested for test in tests],
             "finding": [test.finding for test in tests],
             "chi_square_error": [test.chi_square_error for test in tests],
@@ -487,6 +657,270 @@ def groups(score: FloatArray, weights: FloatArray, floor: float = IW_FLOOR) -> I
     return out
 
 
+def default_draws(family: int) -> int:
+    """The redraws a member runs below the work cap, ``max(2000, 400 m)``.
+
+    Parameters
+    ----------
+    family : int
+        The Bonferroni family size ``m``.
+
+    Returns
+    -------
+    int
+        About 25 draws in the tail at the threshold ``0.05 / m`` when ``m = 4``.
+    """
+    return max(_IW_MIN_DRAWS, _IW_DRAWS_PER_MEMBER * family)
+
+
+def draw_plan(
+    family: int, work_rows: int, draws: int | None, *, clustered: bool
+) -> tuple[Reference | None, int | None]:
+    """The reference and redraw count of a reading (X132 plan sec. 2.3).
+
+    Without ``draws=``, the default :func:`default_draws` runs while its drawn indicators,
+    ``B`` times ``work_rows``, stay within :data:`_IW_DRAW_CAP`. Above the cap ``B`` is
+    reduced to the largest count within it, down to ``200 m`` draws; below that the reading
+    falls back to the chi-square reference (``"chi_square_large"``). A clustered fit uses the
+    chi-square reference with the within-cluster term whatever the size. ``draws=`` forces
+    that many redraws past the cap; ``draws=0`` asks for the statistics alone.
+
+    Parameters
+    ----------
+    family : int
+        The Bonferroni family size ``m``.
+    work_rows : int
+        The rows every drawing member of the reading redraws, summed.
+    draws : int or None
+        ``draws=``.
+    clustered : bool
+        Whether the fit has clusters.
+
+    Returns
+    -------
+    tuple
+        ``(reference, B)``: ``("redraw", B)``, ``("chi_square_clustered", None)``,
+        ``("chi_square_large", None)``, or ``(None, None)`` for ``draws=0``.
+
+    Raises
+    ------
+    ValueError
+        When ``draws`` is negative, positive on a clustered fit, or positive and below
+        ``20 m``, which cannot reach a finding.
+    """
+    if draws is not None:
+        if isinstance(draws, bool) or not isinstance(draws, (int, np.integer)) or draws < 0:
+            raise ValueError(f"draws must be a non-negative integer or None; got {draws!r}.")
+        if draws > 0 and clustered:
+            raise ValueError(
+                "draws= sets the redraws of each level's indicator, and a clustered fit uses "
+                "the chi-square reference with the within-cluster term instead, because "
+                "independent redraws would ignore the dependence within a cluster; leave "
+                "draws= out, or pass draws=0 for the statistics alone."
+            )
+        if draws == 0:
+            return None, None
+        if draws < _INVERSE_ALPHA * family:
+            raise ValueError(
+                f"draws must be 0 or at least {_INVERSE_ALPHA * family} (20 times the "
+                f"{family} tests in the family); fewer redraws cannot reach a finding at the "
+                f"family level; got {draws}."
+            )
+        return "redraw", int(draws)
+    if clustered:
+        return "chi_square_clustered", None
+    wanted = default_draws(family)
+    if work_rows <= 0 or wanted * work_rows <= _IW_DRAW_CAP:
+        return "redraw", wanted
+    allowed = _IW_DRAW_CAP // work_rows
+    if allowed >= _IW_FEWEST_DRAWS_PER_MEMBER * family:
+        return "redraw", int(allowed)
+    return "chi_square_large", None
+
+
+def forced_seconds(family: int, work_rows: int) -> float:
+    """The seconds the default redraws would take, for the note of a call above the cap.
+
+    Parameters
+    ----------
+    family : int
+        The Bonferroni family size ``m``.
+    work_rows : int
+        The rows every drawing member redraws, summed.
+
+    Returns
+    -------
+    float
+        Seconds at the measured cost per drawn indicator.
+    """
+    return default_draws(family) * work_rows * _IW_SECONDS_PER_INDICATOR
+
+
+def iw_stream(seed: int, name: str) -> np.random.Generator:
+    """The redraw stream of one member, keyed by its name, not its position.
+
+    A member's p-value then depends neither on the order of the members nor on another
+    member's draws.
+
+    Parameters
+    ----------
+    seed : int
+        The reading's resolved seed.
+    name : str
+        The member's name, such as ``"propensity[1]"``.
+
+    Returns
+    -------
+    numpy.random.Generator
+        ``default_rng(SeedSequence([seed, IW_TAG, crc32(name)]))``.
+    """
+    key = zlib.crc32(name.encode("utf-8"))
+    sequence = np.random.SeedSequence([int(seed), IW_TAG, key])
+    return np.random.default_rng(sequence)
+
+
+def _observed_moment(
+    name: str, indicator: FloatArray, score: FloatArray, weights: FloatArray, code: IntArray
+) -> FloatArray:
+    """The group moments :math:`M_g = \\sum_g w (D/s - 1)` of the observed indicator.
+
+    Called for the observed statistic only. The redraws compute their moments with
+    :func:`_drawn_statistics`, so a change here moves the statistic and not its reference.
+    ``name`` is the member's, for a mutation that targets one member.
+    """
+    del name
+    count = int(code.max()) + 1
+    return np.bincount(code, weights=weights * (indicator / score - 1.0), minlength=count)
+
+
+@dataclass(frozen=True)
+class _DrawLayout:
+    """A member's rows sorted by group, with what the redraws of its moments read.
+
+    Parameters
+    ----------
+    order : ndarray
+        The permutation that sorts the member's grouped rows by group.
+    score : ndarray
+        The scores in that order.
+    scale : ndarray
+        ``w / s`` in that order: a drawn level adds it to its group's moment.
+    offset : ndarray
+        ``(G,)`` the weight of each group, subtracted from its drawn sum.
+    variance : ndarray
+        ``(G,)`` each group's null variance :math:`\\sum_g w^2 (1 - s)/s`.
+    starts : ndarray
+        ``(G,)`` where each group starts in the sorted rows.
+    """
+
+    order: IntArray
+    score: FloatArray
+    scale: FloatArray
+    offset: FloatArray
+    variance: FloatArray
+    starts: IntArray
+
+
+def _draw_layout(score: FloatArray, weights: FloatArray, code: IntArray) -> _DrawLayout:
+    order = np.argsort(code, kind="stable")
+    s, w, c = score[order], weights[order], code[order]
+    count = int(c.max()) + 1
+    return _DrawLayout(
+        order=order,
+        score=s,
+        scale=w / s,
+        offset=np.bincount(c, weights=w, minlength=count),
+        variance=np.bincount(c, weights=w * w * (1.0 - s) / s, minlength=count),
+        starts=np.flatnonzero(np.r_[True, c[1:] != c[:-1]]),
+    )
+
+
+def _drawn_statistics(lay: _DrawLayout, drawn: BoolArray) -> tuple[FloatArray, FloatArray]:
+    """``(moments, statistics)`` of indicator vectors in the layout's row order.
+
+    ``drawn`` is ``(b, n)``; the moments are ``(b, G)`` and the Wald statistics ``(b,)``.
+    """
+    sums = np.add.reduceat(np.where(drawn, lay.scale, 0.0), lay.starts, axis=1)
+    moments = sums - lay.offset
+    return moments, np.sum(moments**2 / lay.variance, axis=1)
+
+
+def _batch_size(n: int) -> int:
+    """Redraws per batch within :data:`_IW_MEMORY_BUDGET`: four ``batch x n`` arrays."""
+    return max(1, _IW_MEMORY_BUDGET // (8 * 4 * max(n, 1)))
+
+
+def _member_draws(lay: _DrawLayout, draws: int, rng: np.random.Generator) -> FloatArray:
+    """The Wald statistic under ``draws`` redraws of the indicator from the score.
+
+    Each draw sets :math:`D^*_i \\sim \\text{Bernoulli}(s_i)` afresh and recomputes the moments
+    in the same groups with the same null variance, which read scores and weights only. The
+    draws run in batches sized by :data:`_IW_MEMORY_BUDGET`, and the group sums use
+    ``np.add.reduceat`` over the rows sorted by group.
+    """
+    n = lay.score.size
+    batch = _batch_size(n)
+    out = np.empty(draws)
+    done = 0
+    while done < draws:
+        size = min(batch, draws - done)
+        drawn = rng.random((size, n)) < lay.score
+        out[done : done + size] = _drawn_statistics(lay, drawn)[1]
+        done += size
+    return out
+
+
+def exceedances(statistic: float, drawn: FloatArray) -> int:
+    """The draws whose statistic is at least the observed one, ties counted.
+
+    A relative tolerance of :data:`_TIE_TOLERANCE` absorbs the rounding between the observed
+    and the drawn summation, so a draw equal to the observed vector counts.
+
+    Parameters
+    ----------
+    statistic : float
+        The observed Wald statistic.
+    drawn : ndarray
+        The drawn statistics.
+
+    Returns
+    -------
+    int
+        ``k``.
+    """
+    edge = statistic - _TIE_TOLERANCE * max(1.0, abs(statistic))
+    return int(np.sum(drawn >= edge))
+
+
+def _alpha() -> float:
+    from .nuisance import CALIBRATION_FAMILY_ALPHA
+
+    return float(CALIBRATION_FAMILY_ALPHA)
+
+
+def redraw_finding(exceeded: int, draws: int, family: int) -> bool:
+    """Whether ``p = (1 + k)/(B + 1)`` is below ``0.05 / m``, in integers.
+
+    ``(1 + k)/(B + 1) < 1/(20 m)`` is ``20 m (1 + k) < B + 1``, with no floating-point
+    comparison.
+
+    Parameters
+    ----------
+    exceeded : int
+        ``k``, the draws at or above the observed statistic.
+    draws : int
+        ``B``.
+    family : int
+        ``m``.
+
+    Returns
+    -------
+    bool
+        The finding.
+    """
+    return _INVERSE_ALPHA * family * (1 + exceeded) < draws + 1
+
+
 def member(
     name: str,
     mechanism: Mechanism,
@@ -501,16 +935,24 @@ def member(
     clipped: BoolArray,
     omission: str | None = None,
     floor: float = IW_FLOOR,
+    family: int = 1,
+    draws: int | None = None,
+    seed: int | None = None,
+    work_rows: int | None = None,
+    statistics: bool = True,
 ) -> InverseWeightTest:
     """The inverse-weight calibration of one mechanism level on the rows it reads.
 
-    ``finding`` is ``False`` here: the family level is known only once every member's
-    label-free eligibility is, and :func:`members` sets it.
+    The reference follows :func:`draw_plan`: on independent rows, the statistic's law under
+    redraws of the indicator from the score, ``p = (1 + k)/(B + 1)``; on a clustered fit, the
+    chi-square reference; above the work cap, the chi-square reference under the large-call
+    rule. :func:`members` passes every member the same ``family``, ``draws``, ``seed`` and
+    ``work_rows``, so each one reaches the reading's reference and ``B``.
 
     Parameters
     ----------
     name : str
-        The member's name.
+        The member's name, which keys its redraw stream.
     mechanism : {"propensity", "missingness", "treatment_observation", "intermediate"}
         The mechanism.
     level : str
@@ -534,18 +976,35 @@ def member(
         :data:`IW_SELECTED`), or ``None``.
     floor : float
         The expected-count floor of the groups.
+    family : int
+        The Bonferroni family size ``m`` the finding is held to.
+    draws : int or None
+        ``draws=`` of :func:`inverse_weight_calibration`: ``None`` for the default and the cap,
+        0 for the statistic alone, a positive count to force redraws.
+    seed : int or None
+        The reading's resolved seed; required when the member redraws.
+    work_rows : int or None
+        The rows every drawing member of the reading redraws, which the cap reads; ``None``
+        counts this member's own rows.
+    statistics : bool
+        ``False`` builds the label-free eligibility and groups only, with no statistic, no
+        draw and ``reference=None``.
 
     Returns
     -------
     InverseWeightTest
         The member, untested when ``omission`` is set or a label-free condition fails.
+
+    Raises
+    ------
+    ValueError
+        When ``draws`` is invalid (:func:`draw_plan`), or redraws run without a seed.
     """
     d = np.asarray(indicator, dtype=float)
     s = np.asarray(score, dtype=float)
     w = np.asarray(weights, dtype=float)
     moved = np.asarray(clipped, dtype=bool)
     at_zero, at_one = s <= 0.0, s >= 1.0
-    contradictions = int(np.sum(at_zero & (d == 1.0)) + np.sum(at_one & (d == 0.0)))
     inside = ~(at_zero | at_one)
     codes = groups(s[inside], w[inside], floor)
     formed = codes >= 0
@@ -558,6 +1017,9 @@ def member(
     if reason is None and rows.size == 0:
         reason = IW_TOO_FEW
     tested = reason is None
+    contradictions = (
+        int(np.sum(at_zero & (d == 1.0)) + np.sum(at_one & (d == 0.0))) if statistics else 0
+    )
     base = InverseWeightTest(
         name=name,
         mechanism=mechanism,
@@ -580,12 +1042,35 @@ def member(
     if rows.size == 0:
         return base
     ds, ss, ws = d[rows], s[rows], w[rows]
-    x = ds / ss - 1.0
     count = int(code.max()) + 1
-    moment = np.bincount(code, weights=ws * x, minlength=count)
+    mass = np.bincount(code, weights=ws, minlength=count)
+    if not statistics:
+        nan = float("nan")
+        found = tuple(
+            WeightGroup(
+                lower=float(ss[code == g].min()),
+                upper=float(ss[code == g].max()),
+                n=int(np.sum(code == g)),
+                expected=float(np.sum((ws * ss)[code == g])),
+                observed=nan,
+                moment=nan,
+                z=nan,
+                clipped_share=float(np.mean(moved[rows][code == g])),
+            )
+            for g in range(count)
+        )
+        return replace(base, groups=found)
+    reference, chosen = draw_plan(
+        family,
+        rows.size if work_rows is None else work_rows,
+        draws,
+        clustered=clusters is not None,
+    )
+    moment = _observed_moment(name, ds, ss, ws, code)
     diagonal = np.bincount(code, weights=ws * ws * (1.0 - ss) / ss, minlength=count)
     variance = np.diag(diagonal)
     if clusters is not None:
+        x = ds / ss - 1.0
         _, inverse = np.unique(clusters[rows], return_inverse=True)
         sums = np.zeros((int(inverse.max()) + 1, count))
         np.add.at(sums, (inverse, code), ws * x)
@@ -594,7 +1079,6 @@ def member(
     # With clusters each group's null variance is the diagonal of the full covariance, the
     # within-cluster cross-products of the group included; it can be negative off PSD.
     own_variance = np.diag(variance)
-    mass = np.bincount(code, weights=ws, minlength=count)
     share = mass / mass.sum()
     error = float(np.sum(share * (moment / mass) ** 2))
     error_null = float(np.sum(share * own_variance / mass**2))
@@ -619,18 +1103,40 @@ def member(
         statistic, df = float("nan"), 0
     if not psd and reason is None:
         reason = IW_NOT_PSD
-    p_value = float(chi2.sf(statistic, df)) if df > 0 and math.isfinite(statistic) else float("nan")
+    finite = df > 0 and math.isfinite(statistic)
+    p_value = float("nan")
+    exceeded: int | None = None
+    finding = False
+    eligible = tested and reason is None
+    if reference == "redraw" and finite:
+        assert chosen is not None
+        if seed is None:
+            raise ValueError("the redraw reference needs a resolved seed.")
+        lay = _draw_layout(ss, ws, code)
+        exceeded = exceedances(statistic, _member_draws(lay, chosen, iw_stream(seed, name)))
+        p_value = (1 + exceeded) / (chosen + 1)
+        finding = eligible and redraw_finding(exceeded, chosen, family)
+    elif reference in ("chi_square_clustered", "chi_square_large") and finite:
+        if reference == "chi_square_clustered" or _LARGE_CALL_FORM != "no_p_value":
+            p_value = float(chi2.sf(statistic, df))
+        gated = reference == "chi_square_clustered" or _LARGE_CALL_FORM == "gated"
+        finding = eligible and gated and p_value < _alpha() / family
     if contradictions:
-        p_value = 0.0
+        # One row the score rules out falsifies the null with certainty, under any reference.
+        p_value, finding = 0.0, eligible
     return replace(
         base,
         statistic=statistic,
         df=df,
         p_value=p_value,
+        finding=bool(finding),
         chi_square_error=error,
         chi_square_error_null=error_null,
         groups=found,
         omission=reason,
+        reference=reference,
+        draws=chosen if reference == "redraw" else None,
+        exceedances=exceeded,
     )
 
 
@@ -648,6 +1154,15 @@ def _wald(moment: FloatArray, variance: FloatArray, *, clustered: bool) -> tuple
     keep = values > _RANK_TOLERANCE * largest
     projected = vectors[:, keep].T @ moment
     return float(np.sum(projected**2 / values[keep])), int(np.sum(keep)), True
+
+
+def _by(test: InverseWeightTest) -> str:
+    """How the p-value was computed, as a phrase after it."""
+    if test.reference == "redraw" and test.draws is not None:
+        return f" by {test.draws:,} redraws"
+    if test.reference is not None:
+        return " by the chi-square reference"
+    return ""
 
 
 def weight_finding(test: InverseWeightTest, level: float) -> str:
@@ -681,8 +1196,9 @@ def weight_finding(test: InverseWeightTest, level: float) -> str:
     )
     return (
         f"{test.name}: the inverse weights are not calibrated within groups of the score "
-        f"(chi-square {test.statistic:.1f} on {test.df} df, p {test.p_value:.2g}, below the "
-        f"family level {level:.3g}){where}. Review the learner before you change the model"
+        f"(Wald {test.statistic:.1f} on {test.df} groups, p {test.p_value:.2g}{_by(test)}, "
+        f"below the family level {level:.3g}){where}. Review the learner before you change "
+        "the model"
     )
 
 
@@ -695,11 +1211,17 @@ def members(
     treatment_role: str | None,
     slopes: int,
     floor: float = IW_FLOOR,
+    seed: int | None = None,
+    draws: int | None = None,
+    statistics: bool = True,
 ) -> InverseWeightCalibration:
     """Every member of a point TMLE fit, tested in one family with ``slopes`` slope tests.
 
     The members read the first cross-fitting draw (``result.nuisance``), as the model check
-    does.
+    does. The family size ``m`` is fixed from the members' label-free eligibility before any
+    statistic or draw. The seed is resolved only when redraws run, through
+    :func:`~cleverly.utils.random.resolve_assessment_seed`: ``seed``, then the fit's seed,
+    then fresh entropy, which it notes.
 
     Parameters
     ----------
@@ -712,12 +1234,20 @@ def members(
         The calibration slopes the model check tests.
     floor : float
         The expected-count floor of the groups.
+    seed : int or None
+        An explicit seed for the redraws, or ``None`` for the fit's.
+    draws : int or None
+        ``draws=`` of :func:`inverse_weight_calibration`.
+    statistics : bool
+        ``False`` builds each member's eligibility and groups only: no statistic, no draw, no
+        seed resolved, ``reference=None`` and ``seed=None``. The family size is the same.
 
     Returns
     -------
     InverseWeightCalibration
         The reading.
     """
+    from ..utils.random import resolve_assessment_seed
     from .nuisance import CALIBRATION_FAMILY_ALPHA
 
     data = result.data
@@ -732,7 +1262,7 @@ def members(
     weights = np.asarray(data.weights, dtype=float)
     lower = float(config.missingness_bound)
     response_bound = (lower, 1.0)
-    found: list[InverseWeightTest] = []
+    specs: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
     omissions: list[str] = []
 
     def add(
@@ -747,20 +1277,24 @@ def members(
         clipped: BoolArray,
         omission: str | None,
     ) -> None:
-        found.append(
-            member(
-                name,
-                mechanism,
-                level,
-                role,
-                np.asarray(indicator, dtype=float)[rows],
-                np.asarray(score, dtype=float)[rows],
-                weights[rows],
-                None if cluster is None else np.asarray(cluster)[rows],
-                bound=bound,
-                clipped=np.asarray(clipped, dtype=bool)[rows],
-                omission=omission,
-                floor=floor,
+        specs.append(
+            (
+                (
+                    name,
+                    mechanism,
+                    level,
+                    role,
+                    np.asarray(indicator, dtype=float)[rows],
+                    np.asarray(score, dtype=float)[rows],
+                    weights[rows],
+                    None if cluster is None else np.asarray(cluster)[rows],
+                ),
+                {
+                    "bound": bound,
+                    "clipped": np.asarray(clipped, dtype=bool)[rows],
+                    "omission": omission,
+                    "floor": floor,
+                },
             )
         )
 
@@ -863,20 +1397,39 @@ def members(
             fitted,
         )
 
-    family = slopes + sum(test.tested for test in found)
-    cut = CALIBRATION_FAMILY_ALPHA / family if family else 0.0
-    tests = tuple(
-        replace(
-            test,
-            finding=bool(
-                test.tested
-                and test.omission is None
-                and math.isfinite(test.p_value)
-                and test.p_value < cut
-            ),
+    # The label-free pass fixes the family and the work count before any statistic or draw.
+    eligible = [member(*args, **options, statistics=False) for args, options in specs]
+    family = slopes + sum(test.tested for test in eligible)
+    clustered = cluster is not None
+    work_rows = (
+        0
+        if clustered
+        else sum(
+            sum(group.n for group in test.groups)
+            for test in eligible
+            if test.groups and test.omission != IW_FEW_CLUSTERS
         )
-        for test in found
     )
+    reference: Reference | None = None
+    chosen: int | None = None
+    root: int | None = None
+    if statistics:
+        reference, chosen = draw_plan(family, work_rows, draws, clustered=clustered)
+        if reference == "redraw" and work_rows > 0:
+            root = resolve_assessment_seed(result, seed)
+        tests = tuple(
+            member(
+                *args,
+                **options,
+                family=family,
+                draws=draws,
+                seed=root,
+                work_rows=work_rows,
+            )
+            for args, options in specs
+        )
+    else:
+        tests = tuple(eligible)
     return InverseWeightCalibration(
         tests=tests,
         omissions=tuple(omissions),
@@ -884,15 +1437,28 @@ def members(
         reported_repeat=REPORTED_DRAW,
         evaluation="in_sample" if in_sample else "out_of_fold",
         floor=float(floor),
-        cannot_show=_cannot_show(result, tests, weights),
+        cannot_show=_cannot_show(
+            result,
+            tests,
+            weights,
+            reference,
+            forced_seconds(family, work_rows) if reference == "chi_square_large" else None,
+        ),
         family_size=family,
         alpha=CALIBRATION_FAMILY_ALPHA,
+        reference=reference,
+        draws=chosen if reference == "redraw" else None,
+        seed=root,
         backend=data.backend,
     )
 
 
 def _cannot_show(
-    result: Any, tests: Sequence[InverseWeightTest], weights: FloatArray
+    result: Any,
+    tests: Sequence[InverseWeightTest],
+    weights: FloatArray,
+    reference: Reference | None,
+    seconds: float | None,
 ) -> tuple[str, ...]:
     extra = []
     estimator = getattr(result, "estimator", None)
@@ -902,25 +1468,44 @@ def _cannot_show(
         extra.append(IW_CLIPPED)
     if weights.size and not np.allclose(weights, weights[0]):
         extra.append(IW_WEIGHTED)
-    return (*IW_CANNOT_SHOW, *extra)
+    return (*iw_cannot_show((reference,), seconds=seconds), *extra)
 
 
-def inverse_weight_calibration(result: Any) -> InverseWeightCalibration:
+def inverse_weight_calibration(
+    result: Any, random_state: int | None = None, draws: int | None = None
+) -> InverseWeightCalibration:
     """Test whether the inverse weights of a point TMLE fit are calibrated.
 
     For each mechanism level the clever covariate divides by (each treatment arm, the
     probability that the outcome or the treatment is recorded, the targeted intermediate
     level), the binned moments of :math:`D/s - 1` over groups of the unclipped score, a Wald
-    chi-square with the null variance of independent rows plus the fit's within-cluster term,
+    statistic with the null variance of independent rows plus the fit's within-cluster term,
     and the binned chi-square calibration error as a descriptive size. The members share one
     Bonferroni family with the calibration slopes of
-    :meth:`~cleverly.assessment.DiagnosticsFacade.nuisance_models`, which reads the same object.
-    A member is a finding or nothing: ``passed`` is ``False`` or ``None``.
+    :meth:`~cleverly.assessment.DiagnosticsFacade.nuisance_models`. A member is a finding or
+    nothing: ``passed`` is ``False`` or ``None``.
+
+    On independent rows the p-value is ``(1 + k)/(B + 1)`` over ``B`` redraws of each level's
+    indicator from the score, exact for a declared mechanism; on an out-of-fold learned score
+    the redraw holds the score fixed. A clustered fit uses the chi-square reference with the
+    within-cluster term. The default ``B = max(2000, 400 m)``, for a family of ``m`` tests,
+    runs while ``B`` times the rows redrawn stays within two billion drawn indicators (about
+    11 seconds); above that ``B`` is reduced, down to ``200 m``, and below that the reading
+    uses the chi-square reference and says so.
 
     Parameters
     ----------
     result : TMLEResult
         A point fit of ``TMLE``, ``CTMLE`` or ``DRTMLE`` with an arm-coded treatment.
+    random_state : int or None, default=None
+        The seed of the redraws. ``None`` uses the fit's seed, or fresh entropy on an unseeded
+        fit; the seed used is recorded in ``seed``. On a seeded fit the default call reads the
+        same p-values as ``result.diagnostics.nuisance_models()``; on an unseeded fit, pass
+        that reading's ``seed``.
+    draws : int or None, default=None
+        The redraws per member. ``None`` uses the default and the work cap; a positive count
+        forces that many redraws past the cap and must be at least ``20 m``; 0 gives the
+        statistics with no p-value. A clustered fit takes only ``None`` or 0.
 
     Returns
     -------
@@ -933,6 +1518,9 @@ def inverse_weight_calibration(result: Any) -> InverseWeightCalibration:
         On a fit the tools do not read: a non-TMLE estimator, a longitudinal or other later
         family, a sampling or replicate-weight design, a continuous treatment, or a direct
         ``riesz_tmle`` fit. The record names the reason and an alternative.
+    ValueError
+        When ``draws`` is negative, positive and below ``20 m``, or positive on a clustered
+        fit.
 
     Examples
     --------
@@ -951,6 +1539,8 @@ def inverse_weight_calibration(result: Any) -> InverseWeightCalibration:
     >>> reading = inverse_weight_calibration(result)
     >>> [test.name for test in reading.tests]
     ['propensity[0]', 'propensity[1]']
+    >>> reading.reference, reading.draws, reading.seed
+    ('redraw', 2000, 0)
     >>> reading.passed is True
     False
     """
@@ -963,6 +1553,8 @@ def inverse_weight_calibration(result: Any) -> InverseWeightCalibration:
     refusal = weight_tools_refusal(result, "inverse_weight_calibration()")
     if refusal is not None:
         raise CapabilityError.from_refusal(refusal)
-    reading = nuisance_diagnostics(result).weight_calibration
+    reading = nuisance_diagnostics(
+        result, _weight_seed=random_state, _weight_draws=draws
+    ).weight_calibration
     assert reading is not None
     return reading

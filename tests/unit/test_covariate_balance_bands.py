@@ -608,8 +608,11 @@ def test_a_score_off_the_simplex_leaves_the_bands_empty() -> None:
 def test_a_table_with_bands_prints_what_it_cannot_show() -> None:
     table = covariate_balance(_binary_fit())
     text = " ".join(str(table.summary()).split())
-    for sentence in iw.IW_CANNOT_SHOW:
+    for sentence in iw.iw_cannot_show():
         assert " ".join(sentence.split()) in text
+    # The balance table prints its own reference sentence and none of the inverse-weight ones.
+    for sentence in (iw.IW_REDRAW, iw.IW_CLUSTERED, iw.iw_large_note(None)):
+        assert " ".join(sentence.split()) not in text
     assert "carry no interval or test" not in text
     assert "not an interval for the difference" in text
     assert repr(table).endswith("findings=0)")

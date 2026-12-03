@@ -670,10 +670,21 @@ def _dose_predictions(data: Any, nuisance: Any) -> dict[str, np.ndarray]:
 # ------------------------------------------------------------------ the checks
 
 
-def _calibration_check(result: Any) -> LearnerCheck:
-    from .nuisance import _calibration_parts, _critical_value, nuisance_diagnostics
+def _reference_words(member: Any) -> str:
+    """How a member's p-value was computed, as the check's line prints it."""
+    if member.reference == "redraw":
+        return f" by {member.draws:,} redraws"
+    if member.reference is not None:
+        return " by the chi-square reference"
+    return ""
 
-    report = nuisance_diagnostics(result)
+
+def _calibration_check(result: Any) -> LearnerCheck:
+    from .nuisance import _calibration_parts, _critical_value
+
+    # The cached facade answer, so this check, run_all and validate_result share one reading
+    # and print the same redraw p-values, on an unseeded fit too.
+    report = result.diagnostics.nuisance_models()
     tested = report._calibration_tested
     family = report._family_size
     reading_ = report.weight_calibration
@@ -705,14 +716,18 @@ def _calibration_check(result: Any) -> LearnerCheck:
     for member in members:
         if not member.tested:
             continue
-        values[f"{member.name}_iw_chi2"] = member.statistic
+        values[f"{member.name}_iw_wald"] = member.statistic
         values[f"{member.name}_iw_df"] = float(member.df)
         values[f"{member.name}_iw_p"] = member.p_value
+        values[f"{member.name}_iw_draws"] = (
+            float("nan") if member.draws is None else float(member.draws)
+        )
         found = found or member.finding
         lines.append(
             f"{member.name} inverse weights: "
             + (
-                f"chi-square {member.statistic:.1f} on {member.df} df, p {member.p_value:.2g}"
+                f"Wald {member.statistic:.1f} on {member.df} groups, "
+                f"p {member.p_value:.2g}{_reference_words(member)}"
                 if member.omission is None
                 else f"no statistic ({member.omission})"
             )
@@ -732,9 +747,10 @@ def _calibration_check(result: Any) -> LearnerCheck:
         measured=(
             "The calibration slope of each out-of-fold model, a recalibration of the label or "
             "outcome on the prediction with one intercept per fold, and the inverse-weight "
-            "calibration of each score the estimator divides by, a chi-square test of the "
-            "binned moments of the level's indicator over the score, all in one Bonferroni "
-            "family."
+            "calibration of each score the estimator divides by, a Wald test of the binned "
+            "moments of the level's indicator over the score, referred to redraws of the "
+            "indicator from the score (the chi-square reference on a clustered fit), all in "
+            "one Bonferroni family."
         ),
         reading=reading,
         would_show=(
@@ -876,7 +892,10 @@ def _overfit_gap_check(result: Any, estimand: str, seed: int, plan_only: bool) -
         (_point(original), point_other) if in_sample else (point_other, _point(original))
     )
     gap = (point_in - point_cf) / se
-    first, second = nuisance_diagnostics(result), nuisance_diagnostics(refitted)
+    # Slopes and risks only: the skip form builds the members' label-free eligibility, so the
+    # family size stays right, and runs no statistic, draw or seed resolution.
+    first = nuisance_diagnostics(result, _weight_reading=False)
+    second = nuisance_diagnostics(refitted, _weight_reading=False)
     risk_first, risk_second = _risk(first), _risk(second)
     risk_in, risk_cf = (risk_first, risk_second) if in_sample else (risk_second, risk_first)
     values = {"gap_se": gap, "estimate_in_sample": psi_in, "estimate_cross_fitted": psi_cf}

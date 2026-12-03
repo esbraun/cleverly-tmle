@@ -1118,8 +1118,21 @@ def _cell_reports(data: Any, nuisance: Any, folds: IntArray) -> list[NuisanceMod
     ]
 
 
-def nuisance_diagnostics(result: TMLEResult) -> NuisanceDiagnostics:
+def nuisance_diagnostics(
+    result: TMLEResult,
+    *,
+    _weight_reading: bool = True,
+    _weight_seed: int | None = None,
+    _weight_draws: int | None = None,
+) -> NuisanceDiagnostics:
     """Fit diagnostics for every nuisance model in the fit.
+
+    On a point TMLE fit the report carries the inverse-weight reading, whose redraws use the
+    fit's seed, or fresh entropy on an unseeded fit, and record it. The private keywords serve
+    the standalone :func:`~cleverly.validation.inverse_weight_calibration`, which passes its
+    seed and draws, and the overfit-gap check, which needs only the family size and passes
+    ``_weight_reading=False``: the members' label-free eligibility and groups, with no
+    statistic, no draw and no seed resolved.
 
     Parameters
     ----------
@@ -1344,16 +1357,28 @@ def nuisance_diagnostics(result: TMLEResult) -> NuisanceDiagnostics:
         representers=representer_rows(result),
         inference=result.inference_status,
     )
-    return _with_weight_calibration(result, checked)
+    return _with_weight_calibration(
+        result,
+        checked,
+        statistics=_weight_reading,
+        seed=_weight_seed,
+        draws=_weight_draws,
+    )
 
 
 def _with_weight_calibration(
-    result: TMLEResult, report: NuisanceDiagnostics
+    result: TMLEResult,
+    report: NuisanceDiagnostics,
+    *,
+    statistics: bool,
+    seed: int | None,
+    draws: int | None,
 ) -> NuisanceDiagnostics:
     """The report with its inverse-weight reading, or the refusal's text in its place.
 
     Built after the reports, so a refused fit pays nothing for it, and from the reports'
-    tested slopes, which the members join in one Bonferroni family.
+    tested slopes, which the members join in one Bonferroni family. ``statistics=False``
+    branches before any seed is resolved.
     """
     from ._weight_calibration import members
     from ._weight_refusals import weight_tools_refusal
@@ -1362,7 +1387,12 @@ def _with_weight_calibration(
     if refusal is not None:
         return replace(report, weight_calibration_omission=refusal.message())
     reading = members(
-        result, treatment_role=report.treatment_role, slopes=len(report._calibration_tested)
+        result,
+        treatment_role=report.treatment_role,
+        slopes=len(report._calibration_tested),
+        seed=seed,
+        draws=draws,
+        statistics=statistics,
     )
     return replace(report, weight_calibration=reading)
 
