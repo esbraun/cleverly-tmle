@@ -662,8 +662,10 @@ def test_t4a_the_slope_reads_the_regression_target() -> None:
     target = np.asarray(step.regression_target, dtype=float)
     pseudo = np.asarray(step.pseudo_outcome, dtype=float)
     rows = np.isfinite(target) & np.isfinite(pseudo)
-    # The witness: past a nonzero fluctuation the two targets differ.
-    assert np.max(np.abs(target[rows] - pseudo[rows])) > 1e-3
+    # The witness: past a nonzero fluctuation the two targets differ (they are equal, to
+    # rounding, without one; the gap is in the outcome's scaled units, so it shrinks as
+    # q_bounds widens).
+    assert np.max(np.abs(target[rows] - pseudo[rows])) > 1e-4
     _, names = ll.calibration_reports(fit)
     assert "regression step[regimen=always, t=1]" in names
     from cleverly.validation.nuisance import _continuous_report
