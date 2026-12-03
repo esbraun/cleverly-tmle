@@ -15,9 +15,16 @@ readings module, declared from X6 plan-a2 rev 5, section 4, and checked by
 Merge condition.  PR A2 merges only after this study's committed readings pass the ship rule
 (``ship-rule.csv``: ``ships`` true and ``instrument_ok`` true).  If the rule fails, the t does
 not ship: ``CURVE_T_RISKS`` goes to false, ``ContinuousSurvivalResult`` keeps the normal
-reference, and the record moves to ``reporting``.  ``CURVE_T_RISKS`` equals the committed
+reference, and the record is published as run.  ``CURVE_T_RISKS`` equals the committed
 ``ships`` verdict and ``CURVE_T_FUNCTIONALS`` the committed ``functionals`` verdict; the design
 test ties both once the readings are committed.
+
+Result.  The declared run at 646e7bc4 (four shards, merged) passed every gate, and the ship rule
+failed at ``benefit_shipped``: the t read no first-quartile gain over the shipped interval.  Both
+flags are false.  The plan's "moves to ``reporting``" is not applied: the manifest records the
+policy the run was published under (``gated``), every gated row passed, and rewriting the policy
+would need a run that never happened, so the record stays ``gated`` and off the grid
+(``GATED_OFF_GRID``); no support key reads it.
 
 Pilot.  ``python -m tests.studies.continuous_survival_early_interval_pilot --jobs N`` draws 1,000
 fits per cell on its own stream and writes ``continuous_survival_early_interval_pilot.parquet``

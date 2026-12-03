@@ -1,9 +1,15 @@
 """The t reference of a continuous-time survival interval (roadmap X6 (a2)).
 
-Every risk and risk difference of :class:`~cleverly.survival.ContinuousSurvivalTMLE` reads a
-Student t at ``max(small_sample_df, 5)`` of its own influence curve, on the scale it already
-uses: the logit of a risk and the identity of a difference. A ratio and a restricted mean keep
-the normal reference until ``CURVE_T_FUNCTIONALS``. The standard error is unchanged.
+With ``CURVE_T_RISKS`` on, every risk and risk difference of
+:class:`~cleverly.survival.ContinuousSurvivalTMLE` reads a Student t at ``max(small_sample_df, 5)``
+of its own influence curve, on the scale it already uses: the logit of a risk and the identity of
+a difference. A ratio and a restricted mean keep the normal reference until
+``CURVE_T_FUNCTIONALS``. The standard error is unchanged.
+
+The t did not ship: ``continuous-survival-early-interval`` read no first-quartile gain over the
+shipped interval, so both flags are false and the default fit reads the normal reference
+(:func:`test_the_shipped_fit_reads_the_normal_reference`). The fits below are built with the t on,
+so the measured candidate stays exact for a later study.
 """
 
 from __future__ import annotations
@@ -30,8 +36,34 @@ ALPHA = 0.05
 
 @pytest.fixture(scope="module")
 def fits() -> tuple[Any, Any]:
-    """A switched fit and an influence-curve fit of the same 300-unit sample."""
-    return _fits(0, 300)
+    """A switched fit and an influence-curve fit of the same 300-unit sample, built with the t on.
+
+    The flag is read when the fit builds its estimates, and a contrast carries its inputs' flag,
+    so it is on only while fitting. ``_fits`` caches the shipped fits, so these are fitted afresh.
+    """
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(survival_result, "CURVE_T_RISKS", True)
+        return _fits.__wrapped__(0, 300)
+
+
+def test_the_shipped_fit_reads_the_normal_reference() -> None:
+    """Both flags equal the committed verdicts (false), so no estimate of a default fit reads
+    the t, and a risk's interval is the range-logit interval at the normal quantile."""
+    assert not survival_result.CURVE_T_RISKS
+    assert not survival_result.CURVE_T_FUNCTIONALS
+    switched, influence = _fits(0, 300)
+    z = norm.ppf(1 - ALPHA / 2)
+    for fit in (switched, influence):
+        for name, estimate in fit.estimates.items():
+            assert not estimate.curve_t_reference, name
+            assert estimate.effective_df is None, name
+        risk = _risks(fit)[0]
+        centre = math.log(risk.psi / (1 - risk.psi))
+        half = z * risk.std_error / (risk.psi * (1 - risk.psi))
+        assert risk.ci == pytest.approx(
+            (1 / (1 + math.exp(-(centre - half))), 1 / (1 + math.exp(-(centre + half)))),
+            abs=1e-12,
+        )
 
 
 #: The skew-widened t interval of the unflagged example below, computed at main 3950cfd5.

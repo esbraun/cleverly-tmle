@@ -159,16 +159,12 @@ two means' intervals. For an outcome on a continuous scale, without clusters, th
 distribution and is widened on the side where a skewed outcome makes misses more likely. Some
 effects, such as the effect among the treated or the untreated (`att`, `atc`), keep the ordinary
 interval centred on the estimate, and so does a fit with clusters. On a clustered fit the summary
-also adds the `df` column below 40 clusters ([clusters](#clusters)). A time-to-event fit at exact
-times (`ContinuousSurvivalTMLE`) builds each risk and each difference of risks with a t distribution
-whose degrees of freedom fall when few people carry the estimate, so those intervals are wider where
-events are few ([survival at exact times](survival-exact-times.md)).
+also adds the `df` column below 40 clusters ([clusters](#clusters)).
 
 Each estimate records which interval it carries in `estimate.interval_scale`: `"range_logit"` for a
 mean kept inside its range, `"mover"` for a difference built from two means, `"skew_t"` for the
 widened t interval and `"identity"` for the ordinary one. `estimate.effective_df` holds the t
-distribution's degrees of freedom, and `estimate.curve_t_reference` is `True` on the time-to-event
-intervals that read a t. The summary also adds a `df` column on a fit that averages the
+distribution's degrees of freedom. The summary also adds a `df` column on a fit that averages the
 estimates of each fold (`fold_evaluation=True`), where a fold is one of the groups of rows that
 cross-fitting holds out in turn.
 

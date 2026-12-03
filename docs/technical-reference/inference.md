@@ -50,8 +50,7 @@ $$
 
 which lies inside $(0, 1)$ and is not symmetric about $\hat\psi$. It is the map of the default
 simultaneous band, `band_scale="logit"` ([The band scale](#the-band-scale)), so that band's slice
-contains the pointwise interval whenever its critical value is at least $z_{1-\alpha/2}$ (at least
-the $t$ quantile for an estimate that reads the curve's $t$, below). A band
+contains the pointwise interval whenever its critical value is at least $z_{1-\alpha/2}$. A band
 with `band_scale="identity"` is symmetric and need not contain it. The test of a null $h$
 maps $h$ through $f$, and a null on or outside $(0, 1)$ has p-value 0; the default null 0 of a
 level is such a null. `interval_scale` is `"range_logit"` on these estimates, the frame carries it,
@@ -66,13 +65,6 @@ same rule through `range_interval`: $f$ is then the logit of $\hat\psi / \tau$, 
 standard error and curve stay in time units
 ([continuous-time survival](continuous-time-survival.md)). Every other estimate with bounds
 other than $(0, 1)$ keeps the identity interval.
-
-A risk of `ContinuousSurvivalTMLE` keeps this scale but replaces $z_{1-\alpha/2}$ with the
-Student $t$ quantile at $\max(\nu, 5)$ degrees of freedom, $\nu$ the moment df of its own
-influence curve (`satterthwaite_df`), and a risk difference does the same on the identity scale.
-`curve_t_reference` marks these estimates, `effective_df` holds the df, and the test reads the
-same reference. A ratio and a restricted mean keep the normal reference
-([the $t$ reference](continuous-time-survival.md#the-t-reference)).
 
 A bounded difference of two such means of one fit, $\hat d = \hat\psi_1 - \hat\psi_0$ with
 `bounds` $(-1, 1)$, unclustered, forms its interval by correlated MOVER from the two means' logit
@@ -1212,8 +1204,6 @@ difference (`"mover"`) has two half-widths that differ:
 | a `"skew_t"` member (its band is on the identity scale) | contains it only when $\hat c \ge t + \lvert\hat a\rvert K$; otherwise not nested | the same, with $c_j$ |
 | a `"mover"` difference under `band_scale="identity"` | contains it only when $\hat c\,\widehat{se}$ reaches both MOVER half-widths; otherwise not nested | the same, with $c_j$ |
 | bounded binary-outcome mean or difference under `band_scale="logit"` | not nested: the band sits on the range-logit scale | not nested |
-| a member with `curve_t_reference` whose band shares its scale (a continuous-time survival risk under `band_scale="logit"`, a difference under `band_scale="identity"`) | contains it only when $\hat c \ge t_{\max(\nu, 5)}$; otherwise not nested | the same, with $c_j$ |
-| a member with `curve_t_reference` under the other band scale (a risk under `band_scale="identity"`, a difference under `band_scale="logit"`) | not nested: the band and the interval sit on different scales | not nested |
 
 $\hat c \ge 1.96$ is not guaranteed for a multiplier quantile. The smallest $\hat c$ on the
 committed red-cell fits is 2.25. An effect curve reports both objects:

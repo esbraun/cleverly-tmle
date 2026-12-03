@@ -100,12 +100,6 @@ condition. In the example, about a fifth of the events had happened by time 0.5,
 reads `experimental`. The treated arm's risk of death by time 2, and the difference in that risk,
 read `experimental` too, because their intervals lean on a few people.
 
-Each risk and each difference of risks takes its interval from a t distribution rather than the
-normal curve. Its degrees of freedom, shown in the summary's `df` column, fall when a few people
-carry most of the estimate's uncertainty, so the interval is wider where events are few, such as a
-rare kind of event early on. The ratio of two risks and the restricted means keep the normal curve
-([the t reference](../technical-reference/continuous-time-survival.md#the-t-reference)).
-
 `exact_risks.assess()` checks the fit after it runs. It reports how far the predicted chances of
 each treatment, and of staying in follow-up, come from 0, which models the fit chose, and whether
 the step that adjusts the risks met the stopping rule its intervals rely on. Three checks refit the

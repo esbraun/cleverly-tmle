@@ -64,7 +64,7 @@ FUNCTIONALS_N: Final[int] = 1_000
 #: freedom (:attr:`~cleverly.inference.ParameterEstimate.curve_t_reference`). X6 part (a2) sets
 #: it from the ship rule of ``continuous-survival-early-interval``; its design test ties it to the
 #: committed verdict.
-CURVE_T_RISKS: Final[bool] = True
+CURVE_T_RISKS: Final[bool] = False
 
 #: Whether a risk ratio and a restricted mean (stored, or from ``ratio()``, ``rmtl()`` and
 #: ``rmst()``) read the Student t at their curve's moment degrees of freedom, as every risk and

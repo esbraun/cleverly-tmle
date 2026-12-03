@@ -114,6 +114,13 @@ GATED_OFF_GRID: dict[str, str] = {
         "(ship-rule.csv, floors.csv), not from a property family. It declares no property cell "
         "and no comparator, so the switched variance has no grid row of its own"
     ),
+    "continuous-survival-early-interval": (
+        "its 48 median and upper-quartile rows of four cells gated the declared run of 646e7bc4 "
+        "under the candidate t interval, and its ship rule and controls are computed from the "
+        "stored readings (ship-rule.csv, variant-readings.csv), not from a property family. It "
+        "declares no property cell and no comparator, and the t did not ship, so it has no grid "
+        "row"
+    ),
     "continuous-survival-bootstrap": (
         "its 12 percentile rows at the median and upper quartile gated the declared run of "
         "f43bf6af by the primary rule; its calibration rule, shrunk-SE control, paired Wald "
