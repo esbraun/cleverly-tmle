@@ -981,6 +981,16 @@ class CalibrationScope:
             parts.append(f"n >= {self.n_min}")
         if self.n_max is not None:
             parts.append(f"n <= {self.n_max}")
+        if self.covariates_per_row_max is not None:
+            parts.append(f"covariates per row <= {self.covariates_per_row_max:.4g}")
+        if self.causes is not None:
+            parts.append(f"causes {sorted(self.causes)}")
+        for label, bounds in (
+            ("event share", self.event_share_range),
+            ("observed share", self.observed_share_range),
+        ):
+            if bounds is not None:
+                parts.append(f"{label} {bounds[0]:.4g} to {bounds[1]:.4g}")
         return "; ".join(parts) if parts else "every configuration"
 
 
@@ -1633,21 +1643,20 @@ _CENSORED_PIT_READINGS: Final[dict[str, tuple[tuple[str, ...], tuple[float, floa
     "survival": (
         ("F1", "F2", "F3", "D1", "D4"),
         (0.1725, 0.5705),
-        "Calibrated at n = 2,000 on registered Weibull-type laws with one cause and two: "
-        "ten-fold cross-fitted ContinuousSurvivalTMLE with main-terms Cox hazard and censoring "
-        "models, 10 bins, events of any cause before the grid's end in 17% to 57% of the rows. "
-        "The study measured a false-alarm rate of 0.007 to 0.015 on the fitted curves and 0.048 "
-        "to 0.063 on the true curves, and detected a covariate effect that changes sign over "
-        "time in 88% to 94% of fits. It rejected an event model that omits an interaction "
-        "between covariates in only 1% to 3% of fits: this global test does not see that "
-        "error.",
+        "Calibrated at n = 2,000 on registered Weibull-type laws with one cause and two: ten-fold "
+        "cross-fitted ContinuousSurvivalTMLE with main-terms Cox hazard and censoring models, 10 "
+        "bins, events of any cause at or before the grid's end in 17% to 57% of the rows. The "
+        "study measured a false-alarm rate of 0.007 to 0.015 on the fitted curves and 0.048 to "
+        "0.063 on the true curves, and detected a covariate effect that changes sign over time in "
+        "88% to 94% of fits. It rejected an event model that omits an interaction between "
+        "covariates in only 1% to 3% of fits: this global test does not see that error.",
     ),
     "censoring": (
         ("F1", "F2", "F3", "D3", "D6"),
         (0.236, 0.6375),
         "Calibrated at n = 2,000 on registered Weibull-type laws with one cause and two: "
         "ten-fold cross-fitted ContinuousSurvivalTMLE with main-terms Cox hazard and censoring "
-        "models, 10 bins, censorings before the grid's end in 24% to 64% of the rows. The "
+        "models, 10 bins, censorings at or before the grid's end in 24% to 64% of the rows. The "
         "study measured a false-alarm rate of 0.008 to 0.013 on the fitted curves and 0.056 to "
         "0.064 on the true curves, and detected a censoring covariate effect that changes sign "
         "over time in 93% to 97% of fits. An omitted interaction between covariates can leave "
