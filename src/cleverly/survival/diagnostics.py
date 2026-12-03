@@ -296,6 +296,8 @@ class CensoredPIT:
         line.
     caveats : tuple of str
         What the reading cannot show.
+    backend : str or None
+        The dataframe backend of the fit's data, which :meth:`to_frame` returns.
     """
 
     curve: str
@@ -317,6 +319,7 @@ class CensoredPIT:
     reason: str | None
     scope_sentence: str | None = None
     caveats: tuple[str, ...] = PIT_CAVEATS
+    backend: str | None = None
 
     def __repr__(self) -> str:
         """One line: the curve, its bins and the test's p-value or that it is withheld."""
@@ -332,13 +335,13 @@ class CensoredPIT:
             Each bin's edges, mass, the uniform mass it is compared with, its observed
             occurrences and its merged group.
         """
-        from ..utils.frames import frame_from_dict
+        from ..utils.frames import emit_frame
 
         group = np.empty(self.bins, dtype=int)
         for position, (first, stop) in enumerate(self.groups):
             group[first:stop] = position
         held = bool(self.masses)
-        return frame_from_dict(
+        return emit_frame(
             {
                 "low": np.asarray(self.edges[:-1], dtype=float),
                 "high": np.asarray(self.edges[1:], dtype=float),
@@ -346,7 +349,8 @@ class CensoredPIT:
                 "uniform": np.full(self.bins, 1.0 / self.bins),
                 "events": np.asarray(self.events_per_bin if held else [0] * self.bins),
                 "group": group if self.groups else np.zeros(self.bins, dtype=int),
-            }
+            },
+            backend=self.backend,
         )
 
     def plot(self, **kwargs: Any) -> Any:
@@ -412,6 +416,8 @@ class RiskCalibration:
         Always ``None``: the table states no verdict.
     caveats : tuple of str
         What the table cannot show.
+    backend : str or None
+        The dataframe backend of the fit's data, which :meth:`to_frame` returns.
     """
 
     horizon: float
@@ -428,6 +434,7 @@ class RiskCalibration:
     in_sample: bool
     passed: None = None
     caveats: tuple[str, ...] = RISK_CAVEATS
+    backend: str | None = None
 
     def __repr__(self) -> str:
         """One line: the cause, the target time and the number of bins."""
@@ -444,9 +451,9 @@ class RiskCalibration:
             Each bin's predicted range, rows, mean predicted and observed risk, events,
             largest weight and share below the floor.
         """
-        from ..utils.frames import frame_from_dict
+        from ..utils.frames import emit_frame
 
-        return frame_from_dict(
+        return emit_frame(
             {
                 name: np.asarray(getattr(self, name))
                 for name in (
@@ -459,7 +466,8 @@ class RiskCalibration:
                     "largest_weight",
                     "below_floor",
                 )
-            }
+            },
+            backend=self.backend,
         )
 
 
@@ -656,6 +664,7 @@ def _reading(result: ContinuousSurvivalResult, curve: str, bins: int) -> Censore
         passed=None,
         in_sample=in_sample,
         reason=NO_DATA_TEXT,
+        backend=result.backend,
     )
     data = result.data
     if data is None:
@@ -756,6 +765,7 @@ def _risk_tables(result: ContinuousSurvivalResult) -> tuple[RiskCalibration, ...
                     below_floor=tuple(float(v) for v in table.below_floor),
                     weight_floor=float(record.weight_floor),
                     in_sample=not bool(record.cross_fitted),
+                    backend=result.backend,
                 )
             )
     return tuple(tables)

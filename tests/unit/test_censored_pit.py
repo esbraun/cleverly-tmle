@@ -926,3 +926,14 @@ def test_a_round_trip_keeps_the_new_arrays(crossfit: Any) -> None:
             getattr(restored.record, name), getattr(crossfit.record, name)
         )
     assert restored.record.grid_end == crossfit.record.grid_end
+
+
+def test_the_readings_return_frames_in_the_fits_backend() -> None:
+    """A polars fit's censored PIT and risk tables are polars frames, not pandas."""
+    polars = pytest.importorskip("polars")
+    result = _fit(polars.from_pandas(_frame(n=300)), cross_fit=False)
+    nuisances = result.diagnostics.nuisance_models()
+    assert result.backend == "polars"
+    for reading in (*nuisances.calibration, *nuisances.risk_calibration):
+        assert reading.backend == "polars"
+        assert isinstance(reading.to_frame(), polars.DataFrame)
