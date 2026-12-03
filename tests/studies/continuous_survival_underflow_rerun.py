@@ -876,10 +876,26 @@ def _clean_head() -> str:
     if other:
         raise RuntimeError("install runs from a clean worktree, so its producer is a commit")
     if len(other) != len(status.splitlines()):
-        baseline = subprocess.run(["git", "diff", "--quiet", BASELINE, "--", *directories],
-                                  cwd=ROOT, check=False)  # fmt: skip
-        if baseline.returncode != 0:
+        # Every file the baseline holds under the records, and no other, at its bytes.
+        listed = subprocess.run(["git", "ls-tree", "-r", BASELINE, "--", *directories],
+                                capture_output=True, text=True, check=True, cwd=ROOT).stdout  # fmt: skip
+        blobs = {line.split("\t", 1)[1]: line.split()[2] for line in listed.splitlines()}
+        tracked = subprocess.run(["git", "ls-files", "--others", "--cached", "--exclude-standard",
+                                  "--", *directories], capture_output=True, text=True,
+                                 check=True, cwd=ROOT).stdout.split()  # fmt: skip
+        present = {path for path in tracked if (ROOT / path).exists()}
+        hashed = subprocess.run(
+            ["git", "hash-object", "--", *sorted(present)],
+            capture_output=True,
+            text=True,
+            check=True,
+            cwd=ROOT,
+        ).stdout
+        if present != set(blobs) or dict(zip(sorted(present), hashed.split(), strict=True)) != {
+            path: blobs[path] for path in sorted(present)
+        }:
             raise RuntimeError("the six records differ from HEAD and from the baseline")
+
     return subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True,
                           check=True, cwd=ROOT).stdout.strip()  # fmt: skip
 
