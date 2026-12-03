@@ -37,12 +37,13 @@ import pandas as pd
 import pytest
 from scipy import stats
 from scipy.optimize import brentq
-from scipy.stats import beta, binom, chi2, norm
+from scipy.stats import binom, chi2, norm
 
 import cleverly.longitudinal.structural as snmm_module
 from cleverly._support import RECORD_ENVIRONMENT_VARIABLE
 from cleverly.learners import GLM
 from cleverly.longitudinal import StructuralNestedMean
+from cleverly.utils.quantiles import beta_quantile
 from tests import discrete_law_structural as finite
 from tests.studies import canonical_structural_nested_mean as study
 from tests.studies import structural_nested_mean_laws as laws
@@ -625,9 +626,11 @@ def _inside_probability(coverage: float, replicates: int) -> float:
     """The chance that the exact 99% interval of the covered count lies inside the band."""
     tail = 0.005
     hits = np.arange(0, replicates + 1)
-    lower = np.where(hits > 0, beta.ppf(tail, np.maximum(hits, 1), replicates - hits + 1), 0.0)
+    lower = np.where(hits > 0, beta_quantile(tail, np.maximum(hits, 1), replicates - hits + 1), 0.0)
     upper = np.where(
-        hits < replicates, beta.ppf(1.0 - tail, hits + 1, np.maximum(replicates - hits, 1)), 1.0
+        hits < replicates,
+        beta_quantile(1.0 - tail, hits + 1, np.maximum(replicates - hits, 1)),
+        1.0,
     )
     low, high = Margins().calibration_coverage
     inside = (lower >= low) & (upper <= high)
@@ -939,7 +942,7 @@ def failure_pass_probability(draws: int, failures: int, replicates: int) -> floa
     """
     allowed = math.floor(study.FAILURE_BOUND * replicates + 1e-9)
     grid = (np.arange(400) + 0.5) / 400
-    rate = beta.ppf(grid, failures + 0.5, draws - failures + 0.5)
+    rate = beta_quantile(grid, failures + 0.5, draws - failures + 0.5)
     return float(np.mean(binom.cdf(allowed, replicates, rate)))
 
 
@@ -990,7 +993,7 @@ def _ladder_pass(replicates: int, coverage: float = 0.95) -> float:
     """The chance a positive rung clears the coverage floor: the exact lower endpoint >= 0.90."""
     tail = 0.005
     hits = np.arange(0, replicates + 1)
-    lower = np.where(hits > 0, beta.ppf(tail, np.maximum(hits, 1), replicates - hits + 1), 0.0)
+    lower = np.where(hits > 0, beta_quantile(tail, np.maximum(hits, 1), replicates - hits + 1), 0.0)
     passing = hits[lower >= 0.90]
     return float(binom.sf(int(passing.min()) - 1, replicates, coverage))
 
@@ -1060,7 +1063,7 @@ def size_pass_probability(rate: float, replicates: int, ceiling: float = 0.10) -
     """The chance the exact upper endpoint of the rejection rate stays at or below the ceiling."""
     tail = 0.005
     hits = np.arange(0, replicates)
-    upper = beta.ppf(1.0 - tail, hits + 1, replicates - hits)
+    upper = beta_quantile(1.0 - tail, hits + 1, replicates - hits)
     passing = hits[upper <= ceiling]
     if passing.size == 0:
         return 0.0
@@ -1072,7 +1075,7 @@ def predictive_size_pass_probability(
 ) -> float:
     """The same chance with the rejection rate drawn from the pilot: Beta(r + 1/2, k - r + 1/2)."""
     grid = (np.arange(400) + 0.5) / 400
-    rate = beta.ppf(grid, rejected + 0.5, draws - rejected + 0.5)
+    rate = beta_quantile(grid, rejected + 0.5, draws - rejected + 0.5)
     return float(np.mean([size_pass_probability(float(r), replicates, ceiling) for r in rate]))
 
 

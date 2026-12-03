@@ -51,6 +51,7 @@ import pandas as pd
 from scipy import stats
 from scipy.special import expit, logit
 
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies.evidence import properties as properties_module
 from tests.studies.evidence.manifest import (
     read_row_columns,
@@ -556,8 +557,8 @@ def bounded_heads() -> frozenset[str]:
 
 def _exact_interval(count: int, total: int, level: float) -> tuple[float, float]:
     tail = (1.0 - level) / 2.0
-    low = 0.0 if count == 0 else float(stats.beta.ppf(tail, count, total - count + 1))
-    high = 1.0 if count == total else float(stats.beta.ppf(1.0 - tail, count + 1, total - count))
+    low = 0.0 if count == 0 else float(beta_quantile(tail, count, total - count + 1))
+    high = 1.0 if count == total else float(beta_quantile(1.0 - tail, count + 1, total - count))
     return low, high
 
 

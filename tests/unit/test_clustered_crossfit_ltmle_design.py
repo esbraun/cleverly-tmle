@@ -21,9 +21,10 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from scipy.stats import beta, binom, norm
+from scipy.stats import binom, norm
 
 from cleverly._inference_status import DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies import clustered_crossfit_ltmle as gated
 from tests.studies import clustered_crossfit_ltmle_properties as gated_properties
 from tests.studies import clustered_few_cluster_tmle as x24_few
@@ -187,8 +188,8 @@ class TestTheGatedStudy:
 def _coverage_power(coverage: float, replicates: int, low: float, high: float) -> float:
     """The probability that the 99% Clopper-Pearson interval lies inside ``(low, high)``."""
     k = np.arange(replicates + 1)
-    lower = np.where(k > 0, beta.ppf(0.005, k, replicates - k + 1), 0.0)
-    upper = np.where(k < replicates, beta.ppf(0.995, k + 1, replicates - k), 1.0)
+    lower = np.where(k > 0, beta_quantile(0.005, k, replicates - k + 1), 0.0)
+    upper = np.where(k < replicates, beta_quantile(0.995, k + 1, replicates - k), 1.0)
     inside = (lower >= low) & (upper <= high)
     return float(binom.pmf(k[inside], replicates, coverage).sum())
 

@@ -20,6 +20,7 @@ import numpy as np
 from scipy import stats
 
 from ..inference.delta import two_sided_pvalue
+from ..utils.quantiles import beta_quantile
 
 __all__ = [
     "DEFAULT_BAND_REPLICATES",
@@ -454,8 +455,8 @@ def band_readings(
         z = np.random.default_rng(jitter_seed).standard_normal(r)
         centre = centre + float(np.sqrt(jitter_variance)) * z
     hits = int(np.count_nonzero(np.abs(psi - centre) <= critical * np.sqrt(se**2 + truth_variance)))
-    cp_low = 0.0 if hits == 0 else float(stats.beta.ppf(0.025, hits, r - hits + 1))
-    cp_high = 1.0 if hits == r else float(stats.beta.ppf(0.975, hits + 1, r - hits))
+    cp_low = 0.0 if hits == 0 else float(beta_quantile(0.025, hits, r - hits + 1))
+    cp_high = 1.0 if hits == r else float(beta_quantile(0.975, hits + 1, r - hits))
     coverage_reading = BandReading(
         "coverage",
         hits / r,

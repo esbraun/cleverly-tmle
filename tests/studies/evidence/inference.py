@@ -18,7 +18,9 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.stats import beta, norm, t
+from scipy.stats import norm, t
+
+from cleverly.utils.quantiles import beta_quantile
 
 
 @dataclass(frozen=True)
@@ -126,9 +128,9 @@ def clopper_pearson(successes: int, trials: int, *, confidence_level: float) -> 
     is worst and where the whole question is whether the shortfall is real.
     """
     tail = (1.0 - confidence_level) / 2.0
-    low = float(beta.ppf(tail, successes, trials - successes + 1)) if successes else 0.0
+    low = float(beta_quantile(tail, successes, trials - successes + 1)) if successes else 0.0
     high = (
-        float(beta.ppf(1.0 - tail, successes + 1, trials - successes))
+        float(beta_quantile(1.0 - tail, successes + 1, trials - successes))
         if successes < trials
         else 1.0
     )

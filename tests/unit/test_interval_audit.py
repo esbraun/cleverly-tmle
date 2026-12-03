@@ -25,6 +25,7 @@ from scipy import stats
 
 from cleverly._inference_status import OUT_OF_RANGE_STATUS
 from cleverly.inference import make_estimate
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies.evidence import interval_audit as audit
 from tests.studies.evidence import verification
 from tests.studies.evidence.registry import registered
@@ -125,7 +126,7 @@ class TestTheRule:
 
 def _cp_lower(covered: pd.Series) -> float:
     count, total = int(covered.sum()), len(covered)
-    return float(stats.beta.ppf(0.005, count, total - count + 1))
+    return float(beta_quantile(0.005, count, total - count + 1))
 
 
 def test_the_quoted_stratified_numbers() -> None:

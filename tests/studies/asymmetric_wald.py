@@ -57,6 +57,7 @@ import pandas as pd
 from scipy import stats
 
 from cleverly.inference import implied_correlation, mover_ci, skew_widened_ci
+from cleverly.utils.quantiles import beta_quantile
 from tests.parallel import STUDY_JOBS
 from tests.studies import asymmetric_wald_laws as heldout
 from tests.studies import canonical_stratified_msm_identity as identity_msm
@@ -738,13 +739,13 @@ _TAIL = (1.0 - MARGINS.confidence_level) / 2.0
 def cp_low(k: Any, n: int) -> np.ndarray:
     """The 99% Clopper-Pearson lower ends of ``k`` successes in ``n``."""
     k = np.asarray(k)
-    return np.where(k > 0, stats.beta.ppf(_TAIL, np.maximum(k, 1), np.maximum(n - k + 1, 1)), 0.0)
+    return np.where(k > 0, beta_quantile(_TAIL, np.maximum(k, 1), np.maximum(n - k + 1, 1)), 0.0)
 
 
 def cp_high(k: Any, n: int) -> np.ndarray:
     """The 99% Clopper-Pearson upper ends of ``k`` successes in ``n``."""
     k = np.asarray(k)
-    return np.where(k < n, stats.beta.ppf(1.0 - _TAIL, k + 1, np.maximum(n - k, 1)), 1.0)
+    return np.where(k < n, beta_quantile(1.0 - _TAIL, k + 1, np.maximum(n - k, 1)), 1.0)
 
 
 def max_tail(n: int, threshold: float = TAIL_THRESHOLD) -> int:
@@ -822,7 +823,7 @@ def split_pass(coverage: float, below: float, above: float, withheld: float) -> 
 
 def gain_passes(b: int, c: int, level: float = PAIRED_GAIN_LEVEL) -> bool:
     """Whether the exact conditional one-sided lower bound of ``b / (b + c)`` is above 1/2."""
-    return bool(b > 0 and stats.beta.ppf(1.0 - level, b, c + 1) > 0.5)
+    return bool(b > 0 and beta_quantile(1.0 - level, b, c + 1) > 0.5)
 
 
 def gain_power(b_rate: float, c_rate: float, replicates: int = REPLICATES) -> float:
@@ -836,7 +837,7 @@ def gain_power(b_rate: float, c_rate: float, replicates: int = REPLICATES) -> fl
         if weight < 1e-14:
             continue
         lower = np.where(
-            bs > 0, stats.beta.ppf(1.0 - PAIRED_GAIN_LEVEL, np.maximum(bs, 1), c + 1), 0.0
+            bs > 0, beta_quantile(1.0 - PAIRED_GAIN_LEVEL, np.maximum(bs, 1), c + 1), 0.0
         )
         total += float(weight) * float(stats.poisson.pmf(bs, lam_b)[lower > 0.5].sum())
     return total

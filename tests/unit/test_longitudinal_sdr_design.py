@@ -64,6 +64,7 @@ import pytest
 from scipy import stats
 
 from cleverly.longitudinal import LTMLE, SDR
+from cleverly.utils.quantiles import beta_quantile
 from tests import discrete_law_competing as competing_law
 from tests import discrete_law_longitudinal as law
 from tests import discrete_law_longitudinal_policy as policy_law
@@ -443,7 +444,7 @@ def _coverage_law(label: str, points: int = 400) -> np.ndarray:
     """The pilot coverage's Jeffreys posterior, as ``points`` equal-mass quantiles."""
     covered, draws = COVERAGE_PILOT[label]
     mass = (np.arange(points) + 0.5) / points
-    return np.asarray(stats.beta.ppf(mass, covered + 0.5, draws - covered + 0.5))
+    return np.asarray(beta_quantile(mass, covered + 0.5, draws - covered + 0.5))
 
 
 @cache
@@ -456,9 +457,9 @@ def _accepted(replicates: int, clause: str) -> np.ndarray:
     margins = Margins()
     counts = np.arange(replicates + 1)
     tail = (1.0 - margins.confidence_level) / 2.0
-    low = np.where(counts > 0, stats.beta.ppf(tail, counts, replicates - counts + 1), 0.0)
+    low = np.where(counts > 0, beta_quantile(tail, counts, replicates - counts + 1), 0.0)
     high = np.where(
-        counts < replicates, stats.beta.ppf(1.0 - tail, counts + 1, replicates - counts), 1.0
+        counts < replicates, beta_quantile(1.0 - tail, counts + 1, replicates - counts), 1.0
     )
     if clause == "floor":
         return np.asarray(low >= margins.coverage_floor)

@@ -31,8 +31,9 @@ import math
 from collections.abc import Sequence
 
 import numpy as np
-from scipy.stats import beta, binom, norm
+from scipy.stats import binom, norm
 
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies import mediation_static_sizing as shared
 
 #: The interval_calibration rows: 5 blocks and 6 effects on each of two laws.
@@ -78,8 +79,8 @@ def must_fail_holds(
 def coverage_row_pass(coverage: float, replicates: int) -> float:
     """P(a row's exact 99% coverage interval at R lies inside ``(0.92, 0.98)``)."""
     hits = np.arange(replicates + 1)
-    low = np.where(hits > 0, beta.ppf(0.005, hits, replicates - hits + 1), 0.0)
-    high = np.where(hits < replicates, beta.ppf(0.995, hits + 1, replicates - hits), 1.0)
+    low = np.where(hits > 0, beta_quantile(0.005, hits, replicates - hits + 1), 0.0)
+    high = np.where(hits < replicates, beta_quantile(0.995, hits + 1, replicates - hits), 1.0)
     inside = (low > shared.COVERAGE_BAND[0]) & (high < shared.COVERAGE_BAND[1])
     return float(binom.pmf(hits, replicates, coverage)[inside].sum())
 
@@ -124,7 +125,7 @@ def coverage_at(bias: float, se_ratio: float) -> float:
 def _floor_hits(replicates: int, floor: float) -> int:
     """The fewest covered draws whose exact 99% lower end at R reaches ``floor``."""
     hits = np.arange(int(floor * replicates), replicates + 1)
-    lower = beta.ppf(0.005, hits, replicates - hits + 1)
+    lower = beta_quantile(0.005, hits, replicates - hits + 1)
     return int(hits[np.argmax(lower >= floor)])
 
 
