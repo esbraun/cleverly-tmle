@@ -5,18 +5,18 @@ The design is declared before the pilot reads results (X130 plan-C rev C4, secti
 module pins its counts, seeds, truths and budget, checks each rule of
 :mod:`tests.studies._learner_assessment_longitudinal_rules` on synthetic numbers with a witness
 that it can fail, recomputes the family table, asserts that each "Printed:" item of plan 5.3 has
-a properties column the declared run writes (m11), and checks the runner's crash safety and its
-refusal of a missing or duplicated key.
+a printed column the declared run writes (m11), and checks the driver: the declared run's wait
+for the pilot, the shards, a resume from checkpoints and the pilot merge's refusals.
 """
 
 from __future__ import annotations
 
 import json
-import math
 from pathlib import Path
 from typing import Any
 
 import numpy as np
+import pandas as pd
 import pytest
 from scipy import stats
 
@@ -26,6 +26,9 @@ from tests.studies import _learner_assessment_longitudinal_laws as laws
 from tests.studies import _learner_assessment_longitudinal_rules as rules
 from tests.studies import _learner_assessment_longitudinal_witnesses as witnesses
 from tests.studies import learner_assessment_longitudinal as study
+from tests.studies import learner_assessment_longitudinal_properties as properties
+from tests.studies.evidence import replication
+from tests.studies.evidence.properties import REPLICATE_COLUMNS
 
 pytestmark = pytest.mark.xdist_group("learner_assessment_longitudinal_design")
 
@@ -46,7 +49,6 @@ def test_the_counts_are_the_plans() -> None:
     assert declared[("slope", "P-ok-SDR")] == rules.CAP_SETS == 4_000
     for pipeline in ("P-ok-SL", "P-ok-SDR-SL", "P-overfit", "P-overfit-last"):
         assert declared[("slope", pipeline)] == 200
-    assert declared[("k3", "P-overfit")] == 200
     for key in (
         ("density", "P-dok"),
         ("density", "P-ddrop"),
@@ -59,7 +61,7 @@ def test_the_counts_are_the_plans() -> None:
     assert declared[("ladder", "P-ok-SL")] == declared[("ladder", "P-ins")] == 200
     assert declared[("ladder", "P-ok-SDR")] == 100
     assert declared[("drift", "P-ok")] == declared[("drift", "P-slow")] == 200
-    assert declared[("primary", "P-ok")] * study.CHUNK == 1_000
+    assert study.PRIMARY_REPLICATES == 1_000 and study.STUDY.replicates == 1_000
     assert set(study.DIRECT.values()) == {2_000}
     assert ("P-slow", 4_000) in study.DIRECT
     assert {name for name, n in study.DIRECT if n == study.N} == set(laws.PIPELINES)
@@ -140,12 +142,22 @@ def test_g4s_moves_to_4000_only_on_the_switch() -> None:
     assert study.declared_counts(switched)[("slope", "P-ok-SDR")] == 4_000
 
 
-def test_the_declared_stage_waits_for_the_pilot(tmp_path: Path) -> None:
+def test_the_declared_run_waits_for_the_pilot(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.canonical.learner_assessment_longitudinal import regenerate
+
     assert study.PILOT_RECORD is None
-    with pytest.raises(SystemExit, match="after the pilot"):
-        study.run(tmp_path, study.DECLARED, 1)
-    with pytest.raises(SystemExit, match="follow the pilot"):
-        study.summarize(tmp_path)
+    for call in (
+        lambda: properties.generate_property_artifacts(n_jobs=1),
+        lambda: properties.generate_shard_rows((1, 4), n_jobs=1),
+        lambda: study.draw_and_fit(replicates=study.PRIMARY_REPLICATES, n=study.N, n_jobs=1),
+        lambda: regenerate.main(["--output", "/tmp/never"]),
+        lambda: regenerate.main(["--shard", "1/4", "--output", "/tmp/never"]),
+    ):
+        with pytest.raises(SystemExit, match="follows the pilot"):
+            call()
+    # Mutation: with a record the gate opens (the call then fails later, on purpose).
+    monkeypatch.setattr(study, "PILOT_RECORD", RECORD)
+    assert study.require_pilot_record() is RECORD
 
 
 def test_the_budget_is_the_plans() -> None:
@@ -155,27 +167,47 @@ def test_the_budget_is_the_plans() -> None:
     assert 8 * 0.5 <= study.budget(study.PILOT)["total"] <= 8 * 1.5
     assert 20 <= declared["ladder"] <= 35
     hours = [
-        sum(study.task_seconds(t) for t in part) / 3600
-        for part in study.shard_plan(study.DECLARED, 4)
+        sum(study.key_seconds(key[0], key[1]) for key in properties.shard_payloads((k, 4))) / 3600
+        for k in range(1, 5)
     ]
     assert max(hours) - min(hours) < 0.5
+    measured = study.budget(study.PILOT, measured={("ladder", "P-ok-SL"): 0.0})
+    assert measured["total"] < study.budget(study.PILOT)["total"]
 
 
-def test_the_shards_cover_every_task_once() -> None:
-    for stage in study.STAGES if study.PILOT_RECORD else (study.PILOT,):
-        tasks = study.all_tasks(stage)
-        parts = study.shard_plan(stage, 3)
-        merged = sorted(task for part in parts for task in part)
-        assert merged == sorted(tasks) and len(set(merged)) == len(merged)
+def test_the_shards_cover_every_key_once() -> None:
+    keys = properties.payloads(study.DECLARED)
+    parts = [properties.shard_payloads((k, 3)) for k in range(1, 4)]
+    merged = [key for part in parts for key in part]
+    assert sorted(merged) == sorted(keys) and len(set(merged)) == len(merged)
+    files = properties.shard_checkpoints(None)
+    assert len(set(files)) == len(files) == len(keys)
+    smoke = properties.payloads(study.DECLARED, budget=2)
+    assert {key[4] for key in smoke} == {study.SMOKE} and max(key[3] for key in smoke) == 2
+    with pytest.raises(ValueError, match="is not one of"):
+        properties.shard_payloads((4, 3))
+
+
+def test_every_key_writes_its_declared_cells() -> None:
+    keys = properties.payloads(study.DECLARED)
+    written: dict[str, set[str]] = {}
+    for key in keys:
+        for name in properties._cells_of(key):
+            family, cell = name.split("/", 1)
+            written.setdefault(family, set()).add(cell)
+    assert written == {family: set(cells) for family, cells in study.PROPERTY_CELLS.items()}
+    assert set(study.PROPERTY_CELLS) == set(study.FAMILIES.values())
 
 
 def test_seeds_are_off_the_probes_and_distinct() -> None:
-    seeds = {study.data_seed(*task) for task in study.all_tasks(study.PILOT)}
+    pilot = properties.pilot_payloads()
+    seeds = {study.data_seed(key[4], key[0], key[1], key[2]) for key in pilot}
     assert min(seeds) >= study.PROBE_SEED_FLOOR
     declared = [study.data_seed(study.DECLARED, *key, 0) for key in study.DECLARED_COUNTS]
     assert not seeds & set(declared)
     assert study.seed_of("t4e", 0) == study.seed_of("t4e", 0) != study.seed_of("t4e", 1)
-    assert study.seed_of("smoke", "data", "P-ok") not in seeds | set(declared)
+    smoke = study.data_seed(study.SMOKE, "history", "P-ok", 0)
+    assert smoke not in seeds | set(declared)
     with pytest.raises(ValueError, match="unknown stream"):
         study.seed_of("other", 1)
     # A pipeline's data sets are shared across its cells (C2 reads the ladder's P-ok-SL).
@@ -184,6 +216,13 @@ def test_seeds_are_off_the_probes_and_distinct() -> None:
     )
     assert study.tool_seed(study.DECLARED, "slope", "P-ok-SL", 3) != study.tool_seed(
         study.DECLARED, "ladder", "P-ok-SL", 3
+    )
+    # K3's companion and the direct simulations keep their own streams.
+    assert study.data_seed(study.DECLARED, "k3", "P-overfit", 0) == study.seed_of(
+        "k3", "data", "k3", "P-overfit", 0
+    )
+    assert study.draw_seed(study.DECLARED, "P-ok@1000", 7) == study.seed_of(
+        "direct", "draw", "P-ok@1000", 7
     )
 
 
@@ -377,18 +416,28 @@ def _history(flagged: bool) -> dict[str, Any]:
     }
 
 
-def _synthetic(rates: dict[str, float] | None = None, total: int = 200) -> dict[Any, list[Any]]:
-    """Rows at the plan's rates: each failing pipeline flagged, each valid one rarely."""
+@pytest.fixture(autouse=True)
+def _ipsi(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The IPSI truth's 10^7-path Monte Carlo is the truth test's; the row tests read a stand-in."""
+    stand_in = {"contrast": 0.32, "tilted": 1.0, "natural": 0.68, "contrast_se": 1e-5}
+    monkeypatch.setattr(properties, "ipsi_truth", lambda: stand_in)
+
+
+Samples = dict[tuple[str, str], list[dict[str, Any]]]
+
+
+def _synthetic(rates: dict[str, float] | None = None, total: int = 200) -> Samples:
+    """Readings at the plan's rates: each failing pipeline flagged, each valid one rarely."""
     rate = {"valid": 0.02, "failing": 0.95, **(rates or {})}
     rng = np.random.default_rng(0)
 
     def flags(which: str, size: int = total) -> np.ndarray:
         return rng.random(size) < rate[which]
 
-    rows: dict[Any, list[Any]] = {key: [] for key in study._counts(study.DECLARED)}
+    samples: Samples = {key: [] for key in study.counts_of(study.DECLARED)}
 
     def ok(key: Any, index: int, **row: Any) -> None:
-        rows[key].append({"status": "ok", "index": index, "cpu_seconds": 1.0, **row})
+        samples[key].append({"index": index, "key_seconds": 1.0, **row})
 
     for p, which in (("P-ok", "valid"), ("P-gSL", "valid"), ("P-gdrop", "failing")):
         for i, f in enumerate(flags(which)):
@@ -413,6 +462,7 @@ def _synthetic(rates: dict[str, float] | None = None, total: int = 200) -> dict[
             family_rejected=False,
             draws=2399,
         )
+    k3 = {"b": {"regression step[regimen=always, t=1]": 0.5}}
     for p, which in (
         ("P-ok-SL", "valid"),
         ("P-ok-SDR-SL", "valid"),
@@ -420,11 +470,10 @@ def _synthetic(rates: dict[str, float] | None = None, total: int = 200) -> dict[
         ("P-overfit-last", "failing"),
     ):
         for i, f in enumerate(flags(which)):
-            ok(("slope", p), i, psi=2.18, se=0.1, calibration=_calibration(bool(f)))
+            extra = {"k3": k3} if p == "P-overfit" else {}
+            ok(("slope", p), i, psi=2.18, se=0.1, calibration=_calibration(bool(f)), **extra)
     for i, f in enumerate(rng.random(4000) < 0.03):
         ok(("slope", "P-ok-SDR"), i, psi=2.18, se=0.1, calibration=_calibration(bool(f)))
-    for i in range(total):
-        ok(("k3", "P-overfit"), i, b={"regression step[regimen=always, t=1]": 0.5})
     for p, which in (("P-dok", "valid"), ("P-ddrop", "failing")):
         for i, f in enumerate(flags(which)):
             ok(
@@ -471,17 +520,29 @@ def _synthetic(rates: dict[str, float] | None = None, total: int = 200) -> dict[
             ok(
                 ("drift", p),
                 i,
+                flagged=False,
                 values={"delta_0.5": 0.01, "delta_0.25": 0.02, "padded_share_fits": 0.0},
                 detail=[
                     "RMS change of out-of-fold predictions at f = 0.5: log g[t=1] 0.1, "
                     "log cumulative weight[always] 0.3."
                 ],
             )
-    for key in rows:
-        if key[0] in ("direct", "primary"):
-            for i in range(2):
-                ok(key, i, draws=[{"psi": 2.1 + 0.01 * j, "se": 0.1} for j in range(5)])
-    return rows
+    for key in samples:
+        if key[0] == "direct":
+            for i in range(5):
+                ok(key, i, psi=2.1 + 0.01 * i, se=0.1)
+    return samples
+
+
+def _rows(samples: Samples) -> Any:
+    """The property rows the loop writes for ``samples``."""
+    rows = [
+        row
+        for (kind, pipeline), found in samples.items()
+        for reading in found
+        for row in properties.key_rows(kind, pipeline, reading["index"], len(found), reading)
+    ]
+    return pd.DataFrame(rows, columns=list(REPLICATE_COLUMNS))
 
 
 RECORD = study.PilotRecord(
@@ -490,8 +551,8 @@ RECORD = study.PilotRecord(
 
 
 def test_every_rule_holds_at_the_plans_rates() -> None:
-    shown = study.verdicts(_synthetic(), RECORD)
-    assert set(shown) == {*study.RULE_COUNTS}
+    shown = properties.verdicts(_rows(_synthetic()), RECORD)
+    assert set(shown) == {*properties.RULE_COUNTS}
     failed = {name for name, verdict in shown.items() if verdict["passed"] is not True}
     assert not failed
 
@@ -501,27 +562,55 @@ def test_every_rule_holds_at_the_plans_rates() -> None:
     [({"failing": 0.5}, "G2"), ({"valid": 0.4}, "G3a")],
 )
 def test_each_rule_fails_on_its_defect(rates: dict[str, float], rule: str) -> None:
-    assert study.verdicts(_synthetic(rates), RECORD)[rule]["passed"] is False
+    assert properties.verdicts(_rows(_synthetic(rates)), RECORD)[rule]["passed"] is False
 
 
 def test_a_control_that_separates_fails() -> None:
-    rows = _synthetic()
-    for row in rows[("history", "P-gdrop")]:
-        row["K1"] = _history(True)
-    assert study.verdicts(rows, RECORD)["K1"]["passed"] is False
+    samples = _synthetic()
+    for reading in samples[("history", "P-gdrop")]:
+        reading["K1"] = _history(True)
+    assert properties.verdicts(_rows(samples), RECORD)["K1"]["passed"] is False
 
 
 def test_the_scaled_rule_fails_when_the_arithmetic_moves() -> None:
-    rows = _synthetic()
-    rows[("ladder", "P-ins")][0]["scaled_rho"] *= 1.01
-    assert study.verdicts(rows, RECORD)["G10'"]["passed"] is False
+    samples = _synthetic()
+    samples[("ladder", "P-ins")][0]["scaled_rho"] *= 1.01
+    assert properties.verdicts(_rows(samples), RECORD)["G10'"]["passed"] is False
+
+
+def test_k3_reads_the_companion_in_the_overfit_key() -> None:
+    samples = _synthetic()
+    rows = _rows(samples)
+    assert properties.counts(rows)["K3"][1] == len(samples[("slope", "P-overfit")])
+    # Mutation: a companion whose b matches no recalibration flags the rows K3 reads.
+    for reading in samples[("slope", "P-overfit")]:
+        reading["k3"] = {"b": {"regression step[regimen=always, t=1]": 1.0}}
+    assert properties.verdicts(_rows(samples), RECORD)["K3"]["passed"] is False
+
+
+def test_the_summary_writes_each_gated_verdict_on_its_cell(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(study, "PILOT_RECORD", RECORD)
+    summary = properties.summarize_properties(_rows(_synthetic({"failing": 0.5})))
+    cell = summary.loc[summary["cell"] == "P-gdrop__history"]
+    assert not cell["passed"].any() and set(cell["role"]) == {"positive"}
+    assert summary.loc[summary["cell"] == "P-gdrop__K1", "passed"].all()
+    # Without a record (a smoke) G3a and G10 gate nothing.
+    monkeypatch.setattr(study, "PILOT_RECORD", None)
+    assert properties.role_of(study.FAMILIES["history"], "P-gSL__history") != "positive"
+    assert properties.role_of(study.FAMILIES["ladder"], "P-ins__upward") != "positive"
 
 
 def test_every_printed_item_has_a_written_column() -> None:
-    printed = study.printed(_synthetic(), {"contrast": 0.32})
-    assert set(study.PRINTED.values()) == set(printed)
-    for item, column in study.PRINTED.items():
+    samples = _synthetic()
+    printed = properties.printed(_rows(samples), samples, {"contrast": 0.32})
+    assert set(properties.PRINTED.values()) == set(printed)
+    for item, column in properties.PRINTED.items():
         assert printed[column] not in (None, {}, []), item
+    frame = properties.printed_frame(_rows(samples), samples, RECORD)
+    assert {*properties.PRINTED.values(), "family", "rules", "ipsi_truth"} == set(frame["column"])
+    assert all(json.loads(value) is not None for value in frame["value"])
 
 
 def test_the_printed_items_are_the_plans() -> None:
@@ -533,75 +622,79 @@ def test_the_printed_items_are_the_plans() -> None:
         "C5": 5,
     }
     found: dict[str, int] = {}
-    for item in study.PRINTED:
+    for item in properties.PRINTED:
         found[item.split(":")[0]] = found.get(item.split(":")[0], 0) + 1
     assert all(found[cell] == count for cell, count in plan_items.items())
 
 
-# ---- the runner ---------------------------------------------------------------------------------
+def test_the_pilot_verdicts_read_the_rows() -> None:
+    samples = {
+        key: [reading for reading in found if reading["index"] < count]
+        for key, found in _synthetic(total=400).items()
+        for count in [study.counts_of(study.PILOT).get(key, 0)]
+        if count
+    }
+    found = properties.pilot_verdicts(_rows(samples), samples)
+    assert found["record"].g4s_pipeline in ("P-ok-SDR", "P-ok-SDR-SL")
+    assert found["record"].separations["G2"][0][1] == 40
+    assert set(found["seconds_per_key"]) == {f"{k} {p}" for k, p in samples}
+    # Every synthetic key took one second, so the pilot costs one second per key.
+    total = sum(study.counts_of(study.PILOT).values())
+    assert found["pilot_cpu_hours"]["total"] == pytest.approx(total / 3600)
 
 
-@pytest.fixture
-def tiny(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
-    counts = {("history", "P-ok"): 3, ("balance_oracle", study.ORACLE): 2}
-    monkeypatch.setattr(study, "_counts", lambda stage: dict(counts))
-    calls: list[Any] = []
-
-    def stub(task: Any) -> dict[str, Any]:
-        calls.append(task)
-        stage, kind, pipeline, index = task
-        return {"stage": stage, "kind": kind, "pipeline": pipeline, "index": index, "status": "ok"}
-
-    monkeypatch.setattr(study, "run_task", stub)
-    return calls
+# ---- the driver ---------------------------------------------------------------------------------
 
 
-def test_a_relaunch_runs_only_the_missing_rows(tmp_path: Path, tiny: list[Any]) -> None:
-    study.run(tmp_path, study.PILOT, 1)
-    assert len(tiny) == 5
-    path = study.rows_file(tmp_path, study.PILOT, "history", "P-ok")
-    text = path.read_text()
-    # A kill cut the last line short: the relaunch repairs it and reruns that row only.
-    path.write_text(text[: text.rfind("\n", 0, len(text) - 1) + 1] + '{"stage": "pi')
-    tiny.clear()
-    study.run(tmp_path, study.PILOT, 1)
-    assert [task[3] for task in tiny] == [2]
-    assert len(study.read_rows(path)) == 3
+def test_a_resumed_loop_reuses_its_checkpoints(tmp_path: Path) -> None:
+    keys = [("balance_oracle", study.ORACLE, i, 3, study.SMOKE) for i in range(3)]
+    with replication.checkpoints(tmp_path), replication.recording(study.STUDY.implementation):
+        first = properties.fit(keys, 1)
+    files = sorted(tmp_path.rglob("*.pkl.gz"))
+    assert len(files) == 3
+    files[1].unlink()
+    with replication.checkpoints(tmp_path), replication.recording(study.STUDY.implementation):
+        again = properties.fit(keys, 1)
+    assert len(sorted(tmp_path.rglob("*.pkl.gz"))) == 3
+    rows, samples = properties.split(keys, again)
+    assert rows.equals(properties.split(keys, first)[0])
+    assert [reading["index"] for reading in samples[("balance_oracle", study.ORACLE)]] == [0, 1, 2]
 
 
-def test_combine_refuses_a_missing_or_duplicated_key(tmp_path: Path, tiny: list[Any]) -> None:
-    shards = [tmp_path / f"s{k}" for k in range(2)]
-    for k, path in enumerate(shards):
-        study.run(path, study.PILOT, 1, shard=(k, 2))
-    merged = study.combine(tmp_path / "all", shards)
-    assert merged["stage"] == study.PILOT
-    victim = next(p for p in shards[0].glob("*.jsonl"))
-    rows = study.read_rows(victim)
-    victim.write_text("".join(json.dumps(r) + "\n" for r in rows[:-1]))
-    with pytest.raises(SystemExit, match="missing"):
-        study.combine(tmp_path / "again", shards)
-    victim.write_text("".join(json.dumps(r) + "\n" for r in rows))
-    twin = shards[1] / victim.name
-    twin.write_text(
-        twin.read_text() + json.dumps(rows[0]) + "\n"
-        if twin.exists()
-        else json.dumps(rows[0]) + "\n"
-    )
-    with pytest.raises(SystemExit, match="comes from both"):
-        study.combine(tmp_path / "third", shards)
+def _stamp(directory: Path, **fields: Any) -> Path:
+    from tests.canonical.learner_assessment_longitudinal import regenerate
+
+    directory.mkdir(parents=True)
+    record = {"key": "k", "complete": True, "shard": "?", "index": 1, "total": 2, **fields}
+    (directory / regenerate.PILOT_FILE).write_text(json.dumps(record))
+    return directory
 
 
-def test_a_resume_under_other_code_is_refused(tmp_path: Path, tiny: list[Any]) -> None:
-    study.run(tmp_path, study.PILOT, 1)
-    manifest = tmp_path / study.MANIFEST
-    record = json.loads(manifest.read_text())
-    record["provenance"]["commit"] = "other"
-    manifest.write_text(json.dumps(record))
-    with pytest.raises(SystemExit, match="different provenance"):
-        study.run(tmp_path, study.PILOT, 1)
+def test_the_pilot_merge_refuses_a_gap_an_overlap_or_another_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.canonical import regenerate as driver
+    from tests.canonical.learner_assessment_longitudinal import regenerate
+
+    monkeypatch.setattr(driver, "digest", lambda key: "k")
+    one = _stamp(tmp_path / "a", index=1)
+    two = _stamp(tmp_path / "b", index=2)
+    assert regenerate.pilot_merge_refusals([one, two], {}) == []
+    assert "gap" in regenerate.pilot_merge_refusals([one], {})[0]
+    twin = _stamp(tmp_path / "c", index=1)
+    assert any("overlap" in r for r in regenerate.pilot_merge_refusals([one, twin, two], {}))
+    other = _stamp(tmp_path / "d", index=2, key="other")
+    assert any("another resume key" in r for r in regenerate.pilot_merge_refusals([one, other], {}))
+    cut = _stamp(tmp_path / "e", index=2, complete=False)
+    assert any("incomplete" in r for r in regenerate.pilot_merge_refusals([one, cut], {}))
+    assert "no pilot.json" in regenerate.pilot_merge_refusals([tmp_path], {})[0]
 
 
-def test_an_error_becomes_a_row() -> None:
-    row = study.run_task((study.PILOT, "nonsense", "P-ok", 0))
-    assert row["status"] == "error" and row["error_type"] == "ValueError"
-    assert math.isfinite(row["seed"])
+def test_the_pilot_shards_cover_every_pilot_key_once() -> None:
+    from tests.canonical.learner_assessment_longitudinal import regenerate
+
+    keys = regenerate.pilot_keys(1.0, None)
+    parts = [regenerate.pilot_keys(1.0, (k, 3)) for k in range(1, 4)]
+    assert sorted(key for part in parts for key in part) == sorted(keys)
+    assert {key[4] for key in keys} == {study.PILOT}
+    assert {key[4] for key in regenerate.pilot_keys(0.01, None)} == {study.SMOKE}
