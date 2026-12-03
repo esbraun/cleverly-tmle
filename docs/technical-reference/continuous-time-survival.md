@@ -178,7 +178,10 @@ influence curve with no NaN jump raises a `DataError` too, rather than walking N
 
 Before this, the engine refused any fit with a deep pair, at either arm, though a counterfactual
 deep pair divides no nonzero residual. The witnesses, which compare each quotient with arithmetic
-in an unbounded exponent range, are in `tests/unit/test_continuous_survival_underflow.py`.
+in an unbounded exponent range, are in `tests/unit/test_continuous_survival_underflow.py`. Under
+the narrowed refusal every fit and refit the registered studies had lost to it fits; a targeted
+rerun (`tests/studies/continuous_survival_underflow_rerun.py`) put their rows in the six records,
+and no verdict moved.
 
 ## The one-step walk
 
@@ -397,7 +400,7 @@ bootstrap](method-evidence/continuous-survival-bootstrap.md)
 (`tests/studies/continuous_survival_bootstrap.py`) gates the in-sample fit's percentile interval
 on the 12 risks and risk differences at the median and upper quartile, at 3,200 fits, by the
 primary rule: the lower 99% limit of coverage at least 0.90, the 99% interval of the SE ratio
-inside (0.80, 1.20), and bias within 0.2 empirical SDs. All 12 rows pass on 3,198 fits, with
+inside (0.80, 1.20), and bias within 0.2 empirical SDs. All 12 rows pass on 3,199 fits, with
 coverage 0.942 to 0.952 and SE ratio 0.975 to 1.006.
 
 The study reports, with no verdict that stops the run, the calibration rule on the bootstrap standard error (SE-ratio interval inside (0.93, 1.07),
@@ -407,17 +410,17 @@ The pilot had predicted 1.2 to 3.1 rows outside the coverage band, from the in-s
 Wald coverage of 0.937 to 0.951
 (`tests/canonical/continuous_survival_bootstrap/pilot-diagnosis.md`). On the same fits the mean
 bootstrap SE is 0.985 to 1.030 times the mean Wald SE, and the percentile interval covers within
--0.0034 to +0.0091 of the Wald interval. Two fits were lost to the 1% failure rule, inside the
-declared bound of 32. The study also reports the six first-quartile targets, as the registered
+-0.0034 to +0.0091 of the Wald interval, on the declared run's 3,198 fits. One fit is lost to the
+1% failure rule, inside the declared bound of 32. The study also reports the six first-quartile targets, as the registered
 `continuous-survival` study does.
 
 The registered record [continuous-time survival full-refit bootstrap,
 cross-fitted](method-evidence/continuous-survival-bootstrap-cross-fitted.md)
 (`tests/studies/continuous_survival_bootstrap_cross_fitted.py`) reports the default cross-fitted
-fit on all 18 targets, the first quartile included, at 1,000 fits and gates nothing. On 998 fits
-the percentile interval covers 0.927 to 0.960 with SE ratio 0.965 to 1.046, and every row meets
+fit on all 18 targets, the first quartile included, at 1,000 fits and gates nothing. On 999 fits
+the percentile interval covers 0.927 to 0.960 with SE ratio 0.965 to 1.044, and every row meets
 the primary rule as a reading. The SE half of the calibration rule is not powered at 1,000 fits,
-and both the percentile and Wald intervals mildly undercover the risks of cause 2. Two fits were
+and both the percentile and Wald intervals mildly undercover the risks of cause 2. One fit is
 lost to the 1% failure rule, inside the published bound of 10. Neither study sets a label alone:
 the in-sample label waits on the reading of the theorem's conditions, and the cross-fitted label
 on a theorem.

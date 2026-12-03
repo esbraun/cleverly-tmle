@@ -113,11 +113,14 @@ times:
 | `both_cf_4k`, cross-fitted at n = 4,000 | 400 | 0.935 to 0.963 | 0.930 to 1.026 |
 | `both_fs_1k`, in sample at n = 1,000 | 1,000 | 0.927 to 0.954 | 0.937 to 1.010 |
 | `both_fs_4k`, in sample at n = 4,000 | 400 | 0.928 to 0.978 | 0.925 to 1.080 |
-| `positivity_4k`, Hage's treatment law S2 at n = 4,000 | 398 | 0.437 to 0.957 | 0.309 to 1.033 |
+| `positivity_4k`, Hage's treatment law S2 at n = 4,000 | 400 | 0.438 to 0.958 | 0.308 to 1.035 |
 
 At the early time the in-sample fit at n = 1,000 covers 0.919 to 0.962. `positivity_4k` draws the
 treatment with coefficients $(6, -1, 1)$, which puts a third of the units below 0.025 or above
-0.975; 2 of its 400 draws failed and the rest under-cover badly, as expected.
+0.975; every one of its 400 draws fits, and they under-cover badly, as expected. Two draws (283
+and 292) refused on survival underflow until the refusal was narrowed ([Survivals that
+underflow](../continuous-time-survival.md#survivals-that-underflow)); a targeted rerun put their
+rows in `reported-replicates.csv` (`tests/studies/continuous_survival_underflow_rerun.py`).
 
 ### The walk
 
