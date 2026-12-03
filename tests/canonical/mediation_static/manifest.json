@@ -369,13 +369,14 @@
       "sl3_version": "1.4.5",
       "sl3_source_commit": "4bb008e655592123e11cc0135fa1c52d19d2e37a",
       "r_base_image": "rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c",
-      "reference_construction": "medoutcon(estimator='tmle', contrast=(a', a*)) once per contrast, ten folds each, g_bounds 5 / (sqrt(n) log n); effects as contrast differences of estimates and EIFs; learners matched to the truth cell (medoutcon_learners.R)",
+      "reference_construction": "medoutcon(estimator='tmle', contrast=(a', a*)) once per contrast, ten folds each, g_bounds 5 / (sqrt(n) log n); effects as contrast differences of estimates and EIFs; learners matched to the truth cell (medoutcon_learners.R); rows with Z handed sorted by Z, so no fold triggers fit_nuisance_v's label swap",
+      "archive_sha256": "printed by the image build (GitHub archives); recorded in the run log",
       "reference_learners": "tests/canonical/medoutcon/medoutcon_learners.R"
     },
     "declared_sources_sha256": {
-      "tests/canonical/medoutcon/Dockerfile": "051d4087ea902ceb7e441c2d8aa51c3892b34f79c4059b95c748b1e30ef13179",
-      "tests/canonical/medoutcon/medoutcon_runner.R": "571d792f7ba7281c61bebdbd9dd6055c5d2f02cc7001448305c5c73db2b2a09d",
-      "tests/canonical/medoutcon/medoutcon_learners.R": "0c09811b3d5df3c478107c9a7699d3cbaf43107e3e9d6c3ed383252c49797c0c",
+      "tests/canonical/medoutcon/Dockerfile": "8a2b8e01fcd59a605a387a78921d7f4eb9d5578b03e67a734cde3d37f9b51297",
+      "tests/canonical/medoutcon/medoutcon_runner.R": "1ea7518a1854a23a98cbb8374af11f3fbcac05e465c3898afa407a0ca3cc3363",
+      "tests/canonical/medoutcon/medoutcon_learners.R": "2571d8f7a9293f8760ec8a55cf0e46a307f7acace129fc945239837e441bf2c8",
       "tests/canonical/study_harness.R": "ef78795459f0d41a7e112435bee900b1a982b39044a6d44b66be0fb599664b51"
     }
   }

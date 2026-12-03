@@ -11,6 +11,7 @@ the committed subject on a replicate.
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -100,6 +101,10 @@ def test_the_input_holds_what_the_runner_reads() -> None:
         frame, truths = study.draw_scenario(scenario, 400, 0)
         expected = ["W1", "W2", "W3", "A", *(["Z"] if scenario == "S" else []), "M1", "M2", "Y"]
         assert list(sample.frame.columns) == [*expected, "design__mutation"]
+        if scenario == "S":
+            # Sorted by Z (stable), the Z = 0 rows first: no fold triggers the label swap.
+            frame = frame.sort_values("Z", kind="stable")
+            assert sample.frame["Z"].is_monotonic_increasing
         np.testing.assert_array_equal(
             sample.frame[expected].to_numpy(), frame[expected].to_numpy(dtype=float)
         )
@@ -125,6 +130,71 @@ def test_each_mutation_changes_only_what_it_names() -> None:
     assert (permuted["M2"] != honest["M2"]).mean() > 0.9
     assert set(flipped["design__mutation"]) == {1.0}
     assert set(permuted["design__mutation"]) == {2.0}
+    natural = reference.columns(frame, "natural_order", 5)
+    pd.testing.assert_frame_equal(
+        natural.drop(columns="design__mutation"),
+        frame.loc[:, list(natural.columns[:-1])].astype(float).reset_index(drop=True),
+    )
+
+
+def test_the_sorted_input_never_triggers_the_label_swap() -> None:
+    frame, _ = study.draw_scenario("S", study.N, 0)
+    rng = np.random.default_rng(0)
+    for name, expected_swaps in (("none", False), ("natural_order", None)):
+        z = reference.columns(frame, name, 5)["Z"].to_numpy()
+        swaps = []
+        for _ in range(20):
+            folds = rng.permutation(np.arange(len(z)) % law.N_FOLDS)
+            swaps += [reference.label_swap(z[folds != k]) for k in range(law.N_FOLDS)]
+        if expected_swaps is False:
+            assert not any(swaps)
+        else:
+            # As drawn, a fold swaps whenever its first training row has Z = 1.
+            assert any(swaps) == (z[0] == 1.0 or z[1] == 1.0)
+    assert reference.label_swap(np.array([1.0, 0.0, 1.0]))
+    assert not reference.label_swap(np.array([0.0, 1.0, 1.0]))
+    assert not reference.label_swap(np.array([1.0, 1.0]))
+
+
+def test_fold_parity_reads_the_runner_rows(tmp_path: Path) -> None:
+    # A cache whose "R" rows are the mirror's own on known folds reads zero differences.
+    rng = np.random.default_rng(4)
+    for scenario in study.PRIMARY_LAWS:
+        frame, _ = study.draw_scenario(scenario, 600, 0)
+        archive = reference.columns(frame, "none", 5)
+        archive.insert(0, "row", np.arange(len(archive)))
+        archive.insert(0, "replicate", 0)
+        archive.insert(0, "scenario", scenario)
+        archive.to_csv(tmp_path / f"samples__{scenario}.csv.gz", index=False)
+        folds = {name: rng.permutation(np.arange(600) % 10) for name in reference.CONTRASTS}
+        mirrored = reference.mirror(
+            archive.drop(columns=["scenario", "replicate", "row"]), scenario, seed=0, folds=folds
+        )
+        rows = pd.DataFrame(
+            [
+                {
+                    "scenario": scenario,
+                    "replicate": 0,
+                    "estimand": name,
+                    "estimate": estimate,
+                    "std_error": std_error,
+                    "fold_ids": "".join(chr(ord("a") + k) for k in folds[name])
+                    if name in folds
+                    else "",
+                }
+                for name, (estimate, std_error) in mirrored.items()
+            ]
+        )
+        rows.to_csv(tmp_path / f"reference-results__{scenario}.csv", index=False)
+    table = reference.fold_parity(tmp_path)
+    assert len(table) == 12
+    assert table["estimate_difference"].max() <= 1e-12
+    assert table["std_error_difference"].max() <= 1e-12
+
+
+def test_the_runner_and_the_mirror_encode_folds_alike() -> None:
+    assert 'paste(letters[ids], collapse = "")' in RUNNER
+    np.testing.assert_array_equal(reference.decode_folds("abj"), [0, 1, 9])
 
 
 def test_an_undeclared_mutation_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -138,7 +208,7 @@ def test_the_mirror_is_close_to_the_committed_subject(scenario: str) -> None:
     # Two correctly specified TMLEs of the same draw on different folds: their estimates differ
     # by a small share of the SE, and their SEs by a few percent.
     frame, _ = study.draw_scenario(scenario, study.N, 0)
-    mirrored = reference.mirror(frame, scenario, seed=0)
+    mirrored = reference.mirror(reference.columns(frame, "none", 5), scenario, seed=0)
     committed = pd.read_parquet(study.STUDY.artifacts / "replicates.parquet")
     committed = committed.loc[
         (committed["implementation"] == study.STUDY.implementation)
@@ -158,5 +228,5 @@ def test_the_declaration_pairs_every_estimand() -> None:
         study.SCENARIOS, study.PRIMARY_REPLICATES
     )
     assert declared["reference_scenarios"] == dict(study.SCENARIOS)
-    assert study.REFERENCE_ENVIRONMENT == {reference.MUTATION_ENV: "none"}
+    assert study.REFERENCE_ENVIRONMENT == {reference.MUTATION_ENV: "none", reference.FOLDS_ENV: "0"}
     assert not hasattr(study, "PARITY")

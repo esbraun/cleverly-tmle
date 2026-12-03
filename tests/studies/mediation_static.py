@@ -200,7 +200,22 @@ and coverage); no exact gate applies.  The NumPy mirror of ``medoutcon``
 (:func:`~tests.studies.mediation_static_reference.mirror`) predicts the margins.  Two declared
 mutations (:data:`~tests.studies.mediation_static_reference.MUTATION_ENV`, smoke only) show the
 comparison sees a wrong input: ``flipped_treatment`` (every effect row's paired mean difference
-beyond its margin) and ``permuted_mediators`` (the ``iie`` and ``nie`` rows beyond theirs).
+beyond its margin) and ``permuted_mediators`` (the ``iie`` and ``nie`` rows beyond theirs).  On
+``S`` the rows are handed sorted by ``Z``: ``medoutcon``'s ``fit_nuisance_v`` labels its two
+outcome curves by first appearance, and a fold whose first training row has ``Z = 1`` swaps them
+in the targeting (:func:`~tests.studies.mediation_static_reference.label_swap`; with the rows as
+drawn the mirror's S coverage falls to 0.71 to 0.91).  The smoke's ``natural_order`` arm and its
+fold-parity check (R's rows against the mirror refitted on ``medoutcon``'s own folds, within
+``1e-6``, :func:`~tests.studies.mediation_static_reference.fold_parity`) show the swap and its
+removal, and check the R learners.  The comparison speaks to the effects and blocks, not to
+``medoutcon``'s ``u`` and ``v`` fits themselves.  **Declared before the run:** the mirror predicts
+``medoutcon``'s own ``S`` ``iie`` coverage at 0.921 (SE ratio 0.943), whose 99% interval
+narrowly misses the 0.90 floor.  If the run refuses only because ``medoutcon``'s ``S`` ``iie``
+rows are red on coverage (under the independent performance, reference validity and failure
+accounting gates) while every paired row passes, the registration declares
+``accepted_reference_failure`` with that reason (law ``S``'s documented ``iie`` limitation,
+compounded by ``medoutcon``'s initial-EIF variance) and reruns the same declared run to
+finalize.  Any other refusal is a defect suspect diagnosed before registration.
 Until the run is registered, ``equivalence.csv`` has no rows.
 """
 
@@ -795,8 +810,10 @@ REFERENCE_METADATA = {
     "reference_construction": (
         "medoutcon(estimator='tmle', contrast=(a', a*)) once per contrast, ten folds each, "
         "g_bounds 5 / (sqrt(n) log n); effects as contrast differences of estimates and EIFs; "
-        "learners matched to the truth cell (medoutcon_learners.R)"
+        "learners matched to the truth cell (medoutcon_learners.R); rows with Z handed sorted by "
+        "Z, so no fold triggers fit_nuisance_v's label swap"
     ),
+    "archive_sha256": "printed by the image build (GitHub archives); recorded in the run log",
     "reference_learners": "tests/canonical/medoutcon/medoutcon_learners.R",
 }
 

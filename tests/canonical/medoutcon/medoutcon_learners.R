@@ -166,7 +166,7 @@ Lrnr_x135_matched <- R6::R6Class(
   portable = TRUE,
   class = TRUE,
   public = list(
-    initialize = function(role, law, contrast = c(1, 0), bound = 0.01, ...) {
+    initialize = function(role, law, contrast, bound, ...) {
       super$initialize(params = list(role = role, law = law, contrast = contrast, bound = bound))
     }
   ),

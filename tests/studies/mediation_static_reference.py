@@ -27,7 +27,9 @@ is the cloud's prediction of the R run's margins; it reads only the columns R re
 from __future__ import annotations
 
 import os
+import sys
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -38,8 +40,11 @@ from tests.studies import _mediation_static_law as law
 
 #: The comparator's mutation environment variable and declared mutations (input side).
 MUTATION_ENV = "CLEVERLY_X5_MUTATION"
-MUTATIONS = {"none": 0, "flipped_treatment": 1, "permuted_mediators": 2}
-ENVIRONMENT = {MUTATION_ENV: "none"}
+MUTATIONS = {"none": 0, "flipped_treatment": 1, "permuted_mediators": 2, "natural_order": 3}
+#: The smoke's fold export: ``1`` makes the runner write each contrast's folds beside its rows
+#: (``fold_ids``), so :func:`fold_parity` can refit the mirror on ``medoutcon``'s own folds.
+FOLDS_ENV = "CLEVERLY_X135_EXPORT_FOLDS"
+ENVIRONMENT = {MUTATION_ENV: "none", FOLDS_ENV: "0"}
 #: The contrasts ``(a', a*)`` R fits, one ``medoutcon`` call each, in the record's block order.
 CONTRASTS = {"theta11": (1, 1), "theta10": (1, 0), "theta00": (0, 0)}
 #: Each effect as the difference of two contrasts (the law's ``EFFECTS``).
@@ -67,6 +72,14 @@ def mutation() -> str:
 def columns(frame: pd.DataFrame, name: str, seed: int) -> pd.DataFrame:
     """The archive columns of one replicate: the data R reads, after the declared mutation.
 
+    **Row order.**  With ``Z`` observed the rows are handed sorted by ``Z`` (stable), the rows
+    with ``Z = 0`` first.  ``medoutcon``'s ``fit_nuisance_v`` (``R/fit_mechanisms.R``) loops over
+    ``unique(train_data$Z)`` and labels its first result ``Z = 0`` and its second ``Z = 1``; a
+    fold whose first training row has ``Z = 1`` swaps ``b(a', 1, .)`` and ``b(a', 0, .)`` in the
+    targeting and the substitution (:func:`label_swap`).  ``origami`` training sets are in row
+    order, so with the ``Z = 0`` rows first no fold triggers it.  ``natural_order`` hands the
+    rows as drawn: the control that the swap is real and that the sort removes it.
+
     ``flipped_treatment`` hands R ``1 - A``, so every contrast reads its mirror image (every
     effect moves by several of its SDs).  ``permuted_mediators`` permutes the rows of ``(M1,
     M2)`` with ``seed``, which cuts the path through the mediators: the indirect effect
@@ -74,6 +87,8 @@ def columns(frame: pd.DataFrame, name: str, seed: int) -> pd.DataFrame:
     """
     keep = ["W1", "W2", "W3", "A", *(["Z"] if "Z" in frame else []), "M1", "M2", "Y"]
     out = frame.loc[:, keep].astype(float).reset_index(drop=True)
+    if "Z" in out and name != "natural_order":
+        out = out.sort_values("Z", kind="stable", ignore_index=True)
     if name == "flipped_treatment":
         out["A"] = 1.0 - out["A"]
     elif name == "permuted_mediators":
@@ -179,6 +194,16 @@ def _b_design(a: np.ndarray, z: np.ndarray | None, m: np.ndarray, w: np.ndarray)
     return np.column_stack(parts)
 
 
+def label_swap(z_train: np.ndarray) -> bool:
+    """Whether ``medoutcon``'s ``fit_nuisance_v`` swaps its ``Z = 0`` and ``Z = 1`` outcome curves.
+
+    Its loop runs over ``unique(train_data$Z)``, in order of first appearance, and reads the
+    first result as ``Z = 0``: the curves swap when the first training row has ``Z = 1`` (and
+    both levels occur).  The pseudo-outcome is a sum over both and does not move.
+    """
+    return len(np.unique(z_train)) > 1 and z_train[0] == 1.0
+
+
 def _cv_eif(
     model: law.Law,
     data: dict[str, np.ndarray],
@@ -271,6 +296,8 @@ def _cv_eif(
         b1_v, b0_v = b_at(v, treated, 1.0), b_at(v, treated, 0.0)
         v_pseudo_t = b1_t * q_one_t + b0_t * (1 - q_one_t)
         v_pseudo_v = b1_v * q_one_v + b0_v * (1 - q_one_v)
+        if label_swap(z[t]):
+            b1_v, b0_v = b0_v, b1_v
     else:
         b1_t, b1_v = b_at(t, treated, 0.0), b_at(v, treated, 0.0)
         b0_v = np.zeros(n_v)
@@ -403,11 +430,17 @@ def contrast_fit(
 
 
 def mirror(
-    frame: pd.DataFrame, scenario: str, *, seed: int, bound: float = law.BOUND
+    frame: pd.DataFrame,
+    scenario: str,
+    *,
+    seed: int,
+    bound: float = law.BOUND,
+    folds: dict[str, np.ndarray] | None = None,
 ) -> dict[str, tuple[float, float]]:
     """The NumPy restatement of the R run on one archive frame: ``{estimand: (estimate, se)}``.
 
-    ``medoutcon`` draws its own folds per contrast; the mirror draws them from ``seed``.
+    ``medoutcon`` draws its own folds per contrast; the mirror draws them from ``seed``, or
+    takes them from ``folds`` (contrast -> fold of each row, :func:`fold_parity`).
     """
     model = law.LAWS[scenario]
     data = {
@@ -422,8 +455,10 @@ def mirror(
     rng = np.random.default_rng(seed)
     fits = {}
     for name, contrast in CONTRASTS.items():
-        folds = rng.permutation(np.arange(n) % law.N_FOLDS)
-        fits[name] = contrast_fit(model, data, folds, contrast, bound)
+        drawn = rng.permutation(np.arange(n) % law.N_FOLDS)
+        fits[name] = contrast_fit(
+            model, data, drawn if folds is None else folds[name], contrast, bound
+        )
     out = {name: (fit[0], float(np.sqrt(fit[1]))) for name, fit in fits.items()}
     for effect, label in zip(EFFECT_BLOCKS, law.effect_names(model), strict=True):
         first, second = EFFECT_BLOCKS[effect]
@@ -432,4 +467,63 @@ def mirror(
     return out
 
 
+def decode_folds(text: str) -> np.ndarray:
+    """A runner's ``fold_ids`` string (one character per row, ``"a"`` for fold 1) as an array."""
+    return np.frombuffer(text.encode("ascii"), dtype=np.uint8).astype(int) - ord("a")
+
+
+#: The largest difference :func:`fold_parity` accepts between R and the mirror on R's folds:
+#: both iterate their GLMs and tilts to a tolerance (R ``glm2`` to its deviance rule).
+FOLD_PARITY_TOLERANCE = 1e-6
+
+
+def fold_parity(cache: Path) -> pd.DataFrame:
+    """The mirror refitted on ``medoutcon``'s own folds, against R's rows, from a smoke cache.
+
+    Reads each scenario's input archive (``samples__<scenario>.csv.gz``) and R's rows
+    (``reference-results__<scenario>.csv``, written with :data:`FOLDS_ENV` set to ``1``) from
+    ``cache``.  One row per (scenario, replicate, estimand): the R and mirror estimate and
+    SE, and their absolute differences.
+    """
+    records = []
+    for results in sorted(cache.glob("reference-results__*.csv")):
+        scenario = results.stem.split("__", 1)[1]
+        rows = pd.read_csv(results, float_precision="round_trip")
+        if "fold_ids" not in rows:
+            raise ValueError(f"{results} holds no fold_ids: rerun the smoke with {FOLDS_ENV}=1")
+        samples = pd.read_csv(cache / f"samples__{scenario}.csv.gz", float_precision="round_trip")
+        for replicate, held in rows.groupby("replicate"):
+            frame = samples.loc[samples["replicate"] == replicate].sort_values("row")
+            folds = {
+                name: decode_folds(held.loc[held["estimand"] == name, "fold_ids"].iloc[0])
+                for name in CONTRASTS
+            }
+            mirrored = mirror(frame.reset_index(drop=True), scenario, seed=0, folds=folds)
+            for _, row in held.iterrows():
+                estimate, std_error = mirrored[row["estimand"]]
+                records.append(
+                    {
+                        "scenario": scenario,
+                        "replicate": int(replicate),
+                        "estimand": row["estimand"],
+                        "r_estimate": row["estimate"],
+                        "mirror_estimate": estimate,
+                        "r_std_error": row["std_error"],
+                        "mirror_std_error": std_error,
+                        "estimate_difference": abs(row["estimate"] - estimate),
+                        "std_error_difference": abs(row["std_error"] - std_error),
+                    }
+                )
+    return pd.DataFrame.from_records(records)
+
+
 Mirror = Callable[[pd.DataFrame, str], dict[str, tuple[float, float]]]
+
+
+if __name__ == "__main__":
+    # python -m tests.studies.mediation_static_reference CACHE: the smoke's fold-parity check.
+    table = fold_parity(Path(sys.argv[1]))
+    print(table.to_string(index=False))
+    worst = table[["estimate_difference", "std_error_difference"]].max()
+    print(f"largest differences: estimate {worst.iloc[0]:.3g}, std_error {worst.iloc[1]:.3g}")
+    sys.exit(0 if (worst <= FOLD_PARITY_TOLERANCE).all() else 1)
