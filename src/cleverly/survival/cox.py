@@ -478,9 +478,7 @@ class CoxHazard:
             # stays large) and its likelihood is resolved; the score and step tolerances then end
             # the fit.
             gain = 0.5 * float(grad @ step)
-            small = float(np.max(np.abs(step))) <= _WHOLE_STEP * (
-                1.0 + float(np.max(np.abs(beta)))
-            )
+            small = float(np.max(np.abs(step))) <= _WHOLE_STEP * (1.0 + float(np.max(np.abs(beta))))
             if small and gain <= _GAIN_ROUNDING * max(1.0, abs(float(target))):
                 trial = beta + step
                 if bool(np.ptp(Zs @ trial) <= _SPREAD_MAX):
