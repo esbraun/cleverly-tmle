@@ -414,3 +414,9 @@ done 412 of 420: b2:910 0 underflow, 0 other, 1006.2 s
 done 413 of 420: b2:920 0 underflow, 0 other, 1022.8 s
 done 414 of 420: b2:930 0 underflow, 0 other, 996.3 s
 done 415 of 420: b2:940 0 underflow, 0 other, 1020.9 s
+done 416 of 420: b2:950 0 underflow, 0 other, 987.6 s
+done 417 of 420: b2:960 0 underflow, 0 other, 1028.7 s
+done 418 of 420: b2:970 0 underflow, 0 other, 980.7 s
+done 419 of 420: b2:980 0 underflow, 0 other, 1021.2 s
+done 420 of 420: b2:990 0 underflow, 0 other, 970.2 s
+shard 1/10 wrote 420 fits; complete: True
