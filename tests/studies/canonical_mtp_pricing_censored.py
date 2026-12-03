@@ -73,6 +73,7 @@ nuisances (:data:`TAIL_SIZES`).  n = 2,400 puts every primary row in the gated r
 from __future__ import annotations
 
 from collections.abc import Mapping
+from functools import cache
 from typing import Any, Literal
 
 import numpy as np
@@ -415,7 +416,26 @@ def reference_sample(scenario: str, n: int, replicate: int) -> ReferenceSample:
         fit=_subject_fit,
         labels=LABELS,
         estimands=ESTIMANDS[scenario],
+        committed=_committed_rows,
     )
+
+
+@cache
+def _committed_table() -> pd.DataFrame:
+    rows = pd.read_parquet(STUDY.artifacts / "replicates.parquet")
+    return rows.set_index(["scenario", "replicate", "estimand"]).sort_index()
+
+
+def _committed_rows(scenario: str, replicate: int) -> dict[str, tuple[float, float]]:
+    """Each estimand's committed ``(estimate, std_error)`` of one subject replicate."""
+    table = _committed_table()
+    return {
+        name: (
+            float(table.loc[(scenario, replicate, name), "estimate"]),
+            float(table.loc[(scenario, replicate, name), "std_error"]),
+        )
+        for name in ESTIMANDS[scenario]
+    }
 
 
 def _draw(key: tuple[str, int, int]) -> tuple[pd.DataFrame, dict[str, float]]:

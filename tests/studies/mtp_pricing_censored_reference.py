@@ -11,8 +11,10 @@ wrong retention model; the necessity pairs and the exact-law witnesses do that.
 ``P(C_t = 1 | A_t, H_t)`` of the scenario's own fit, so :func:`sample` refits the scenario's
 subject on the re-drawn sample (about 0.6 s at n = 2,400) and reads the ratio off it, as
 :func:`~tests.studies.canonical_mtp_pricing_censored.pairing_columns` did for the committed run.
-The refit is the committed fit: the design test of this module holds the refit's rows equal to
-``replicates.parquet``.  This is the one departure from the X59 rule that a reference input is
+The refit must be the committed fit: :func:`sample` compares every refit's estimate and standard
+error with ``replicates.parquet`` and refuses the input above :data:`REFIT_TOLERANCE`, because the
+learned retention is an L-BFGS fit stopped at sklearn's default tolerance and another BLAS can move
+it.  This is the one departure from the X59 rule that a reference input is
 built without a subject fit; the X59 studies' supplied mechanisms are known laws, and this one is
 a learned factor the record declares the comparator reads.
 
@@ -49,11 +51,11 @@ of one, outside any stage) would stop a node-1 mutation before it wrote a parity
 ``drop_censoring_factor``
     Nodes 2 and 3 carry the policy ratio times ``1{C_t = 1}`` without the division by the
     retention: the inverse-censoring weight is missing.  Reading: every ``std_error`` row moves
-    by at least ``1e-5`` (the mirror's least move over ten replicates is ``9.3e-4``).
+    by at least ``1e-5`` (the mirror's least move over all 1,000 replicates is ``8.2e-4``).
 ``swap_censoring_factors``
     Nodes 2 and 3 exchange their retention factors: the right factors at the wrong nodes.
     Reading: every ``ey_regimen`` ``estimate`` row moves by at least ``1e-5`` (least mirror move
-    ``1.9e-3``; the contrasts' moves partly cancel).
+    over all 1,000 replicates ``1.15e-4``; the contrasts' moves partly cancel).
 
 Both thresholds are :data:`~tests.studies.evidence.parity.MUTATION_FACTOR` G1 tolerances;
 ``tests/unit/test_mtp_pricing_censored_reference.py`` holds the mirror's moves to stricter
@@ -63,6 +65,7 @@ floors on replicate 0.
 from __future__ import annotations
 
 import os
+import warnings
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -178,6 +181,18 @@ def columns(
     return out
 
 
+#: The largest gap a refit may show against the committed subject row before :func:`sample`
+#: refuses its input.  The committed run's refits match to ``1.2e-12`` on the machine that wrote
+#: it; the learned retention is an L-BFGS fit stopped at sklearn's default tolerance, so another
+#: BLAS or build can move a refit by more than G1's ``1e-6`` (design review 1, finding 1), and an
+#: input from such a refit would fail G1 on ``lmtp``'s account.
+REFIT_TOLERANCE = 1e-9
+
+
+class RefitDrift(RuntimeError):
+    """A refit does not reproduce the committed subject row, so its ratio is not the one paired."""
+
+
 def sample(
     scenario: str,
     n: int,
@@ -187,10 +202,32 @@ def sample(
     fit: Callable[[pd.DataFrame, str], Any],
     labels: tuple[str, ...],
     estimands: tuple[str, ...],
+    committed: Callable[[str, int], Mapping[str, tuple[float, float]]],
 ) -> ReferenceSample:
-    """One replicate's comparator input: the record's draw and its subject fit's ratios."""
+    """One replicate's comparator input: the record's draw and its subject fit's ratios.
+
+    ``committed(scenario, replicate)`` gives each estimand's committed ``(estimate, std_error)``.
+    The refit must reproduce both within :data:`REFIT_TOLERANCE`, or :class:`RefitDrift` stops
+    the input phase before any R time is spent.
+    """
     frame, truth = draw(scenario, n, replicate)
-    result = fit(frame, scenario)
+    with warnings.catch_warnings():
+        # The refit's SparseInfluenceWarning is the committed fit's; it says nothing new here.
+        warnings.simplefilter("ignore")
+        result = fit(frame, scenario)
+    held_rows = committed(scenario, replicate)
+    for name in estimands:
+        estimate = result[name]
+        gap = max(
+            abs(float(estimate.psi) - held_rows[name][0]),
+            abs(float(estimate.std_error) - held_rows[name][1]),
+        )
+        if not gap <= REFIT_TOLERANCE:
+            raise RefitDrift(
+                f"{scenario} replicate {replicate} {name}: the refit differs from the committed "
+                f"row by {gap:.3g} (tolerance {REFIT_TOLERANCE:g}); build the inputs where the "
+                "committed run's refits reproduce (the brief's fallback)"
+            )
     held = columns(result, frame, labels)
     return ReferenceSample(pd.DataFrame(held), {name: float(truth[name]) for name in estimands})
 

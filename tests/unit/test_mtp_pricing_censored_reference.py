@@ -104,8 +104,8 @@ def test_the_input_meets_the_adapter_screens() -> None:
 
 
 #: Each mutation's declared reading: the quantity it moves, the estimands it moves on, and the
-#: least move.  Over the first ten replicates the mirror's smallest moves are 9.3e-4
-#: (``drop_censoring_factor``, standard error) and 1.9e-3 (``swap_censoring_factors``, the plan
+#: least move on replicate 0.  Over all 1,000 replicates the mirror's smallest moves are 8.2e-4
+#: (``drop_censoring_factor``, standard error) and 1.15e-4 (``swap_censoring_factors``, the plan
 #: means' estimates), each far above ``MUTATION_FACTOR * G1_TOLERANCE``.
 MUTATION_READINGS = {
     "drop_censoring_factor": ("std_error", "", 3e-4),
@@ -134,6 +134,25 @@ def test_each_mutation_reaches_the_gate_and_passes_the_screens(name: str) -> Non
                 mutated_input[f"ratio__{word}__1"], honest_input[f"ratio__{word}__1"]
             )
         assert set(mutated_input["design__mutation"]) == {float(reference.MUTATIONS[name])}
+
+
+def test_a_refit_that_drifts_from_the_committed_row_is_refused() -> None:
+    def shifted(scenario: str, replicate: int) -> dict[str, tuple[float, float]]:
+        rows = study._committed_rows(scenario, replicate)
+        name = next(iter(rows))
+        return {**rows, name: (rows[name][0] + 1e-8, rows[name][1])}
+
+    with pytest.raises(reference.RefitDrift, match="differs from the committed row"):
+        reference.sample(
+            "censored_ltmle_tau3",
+            N,
+            0,
+            draw=study.draw_scenario,
+            fit=study._subject_fit,
+            labels=study.LABELS,
+            estimands=study.ESTIMANDS["censored_ltmle_tau3"],
+            committed=shifted,
+        )
 
 
 def test_an_undeclared_mutation_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
