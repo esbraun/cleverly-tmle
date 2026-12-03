@@ -830,7 +830,11 @@ def _registered_after(record: StudyRecord, entry: Mapping[str, Any]) -> bool:
     if manifest.get("generation_mode") != MODE:
         return False
     baseline = json.loads(str(manifest["composite"]["baseline"]["manifest_utf8"]))
-    return bool(reference_overlay(manifest, baseline))
+    registered = manifest["generated_with"].get("reference") or {}
+    return (
+        bool(reference_overlay(manifest, baseline))
+        and registered.get("implementation") == record.reference
+    )
 
 
 def validate_entry(record: StudyRecord, entry: Mapping[str, Any]) -> list[str]:
@@ -1588,6 +1592,53 @@ REFERENCE_OVERLAY_ARTIFACTS = frozenset(
         "parity-replicates.csv",
     }
 )
+
+
+#: The subject's rows in each overlay file that holds them, digested by :func:`subject_rows_digest`
+#: from the bytes committed before the reference-only run (``git show <commit>^:<file>``).  The
+#: overlay lets those files' hashes change, so this pin is what keeps their subject rows fixed.
+#: ``equivalence.csv``, ``parity.csv`` and ``parity-replicates.csv`` hold reference rows only.
+OVERLAY_SUBJECT_ROWS: dict[str, dict[str, str]] = {
+    # X135: the npcausal reference-only run at 15416467, against its parent's bytes.
+    "longitudinal-incremental": {
+        "replicates.parquet": "a79f9cbf1e4af66f3df4dbc3d2fa055979e806a7bdf47c0b1a154867de5a4044",
+        "summary.csv": "6310dc01d25508b24071a84d941320421c45960e7acd49537c795ce40b2b6f9c",
+        "performance-tests.csv": "6f3f888e6b74e81368fce1340bd33f28b696d0fd9ca346425cfb28df17ea73aa",
+    },
+}
+
+#: Significant digits of a summary or performance row's floats.  The reference-only run recomputes
+#: those rows from the unchanged replicates, which can move a float's last digit; the replicate
+#: rows themselves are compared at full precision.
+SUMMARY_DIGITS = 10
+
+
+def subject_rows_digest(path: Path, reference: str) -> str:
+    """The SHA-256 of ``path``'s rows other than ``reference``'s, in a canonical text form."""
+    rows = read_rows(path) if path.suffix == ".parquet" else pd.read_csv(path)
+    rows = rows.loc[rows["implementation"] != reference]
+    floats = [name for name in rows.columns if pd.api.types.is_float_dtype(rows[name])]
+    keys = [name for name in rows.columns if name not in floats]
+    rows = rows.sort_values(keys, ignore_index=True)
+    digits = 17 if path.suffix == ".parquet" else SUMMARY_DIGITS
+    text = rows.to_csv(index=False, float_format=f"%.{digits}g", lineterminator="\n")
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def overlay_subject_findings(slug: str, artifacts: Path, manifest: Mapping[str, Any]) -> list[str]:
+    """Each overlay file whose subject rows differ from :data:`OVERLAY_SUBJECT_ROWS`."""
+    baseline = json.loads(str(manifest["composite"]["baseline"]["manifest_utf8"]))
+    if not reference_overlay(manifest, baseline):
+        return []
+    pinned = OVERLAY_SUBJECT_ROWS.get(slug)
+    if pinned is None:
+        return [f"{slug}: a reference overlay with no pinned subject rows"]
+    reference = str(manifest["generated_with"]["reference"]["implementation"])
+    return [
+        f"{slug}/{name}: the subject rows changed under the reference overlay"
+        for name, expected in sorted(pinned.items())
+        if subject_rows_digest(artifacts / name, reference) != expected
+    ]
 
 
 def reference_overlay(manifest: Mapping[str, Any], baseline: Mapping[str, Any]) -> dict[str, Any]:

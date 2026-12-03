@@ -270,3 +270,29 @@ def test_the_record_pairs_every_estimand() -> None:
     assert record.accepted_reference_failure == study.MEDOUTCON_ACCEPTED_FAILURE
     assert study.REFERENCE_ENVIRONMENT == {reference.MUTATION_ENV: "none", reference.FOLDS_ENV: "0"}
     assert not hasattr(study, "PARITY")
+
+
+def test_the_accepted_failure_covers_only_the_s_iie_coverage_row() -> None:
+    """The declaration names one row and one check; the committed failures are exactly that.
+
+    ``accepted_reference_failure`` excuses every failed ``medoutcon`` row, so this pins the set: a
+    rerun in which ``medoutcon`` also failed another row or another check would not pass here
+    under a reason that names only law S's interventional indirect coverage.
+    """
+    artifacts = study.STUDY.artifacts
+    performance = pd.read_csv(artifacts / "performance-tests.csv")
+    theirs = performance.loc[performance["implementation"] == "medoutcon"]
+    failed = theirs.loc[~theirs["passed"]]
+    assert list(zip(failed["scenario"], failed["estimand"], strict=True)) == [("S", "iie")]
+    row = failed.iloc[0]
+    assert (row["bias_equivalent"], row["coverage_valid"], row["se_calibrated"]) == (
+        True,
+        False,
+        True,
+    )
+    assert not bool(row["over_covered"])
+    equivalence = pd.read_csv(artifacts / "equivalence.csv")
+    assert equivalence["passed"].all() and equivalence["subject_valid"].all()
+    invalid = equivalence.loc[~equivalence["reference_valid"]]
+    assert list(zip(invalid["scenario"], invalid["estimand"], strict=True)) == [("S", "iie")]
+    assert "S iie coverage" in study.MEDOUTCON_ACCEPTED_FAILURE
