@@ -210,6 +210,75 @@ result supplies a universal cutoff for these descriptive quantities.
 The combined `support` row is `completed` when no graded finding applies. Do not read that status
 as positivity clearance. Inspect the fitted probabilities, truncation, and concentration tables.
 
+### Covariate balance and its null bands
+
+**Why.** The weighted standardized mean difference (SMD) of a covariate shows whether the fit's
+weights made the groups alike on it, but its size alone does not say whether a correct score
+could have left it. A null band gives the SMD that scale.
+
+**What it tells you.** On a point TMLE fit whose treatment mechanism is out of fold or declared,
+`covariate_balance(result)` tests each weighted SMD against $H_0$: the score $s(W)$ is the
+treatment's law given the covariates, so each row's treatment is an independent draw from its
+score. $H_0$ is stronger than calibration: a correct score balances every covariate, while a
+calibrated one need not balance a covariate it is not a function of. A row is a finding or
+nothing; `passed` is `False` or `None`.
+
+**How.** For contrast $(G, R)$, covariate $X$ and the fit's weights $\omega_i$ (base weight over
+the clipped score of the row's own arm for the ATE, the tilted weights for the ATT or ATC), the
+table prints $\mathrm{SMD} = (\mu_G - \mu_R)/s_X$ with Hajek means and $s_X$ the root mean of
+the spread arms' base-weighted variances
+([`sensitivity/balance.py`](https://github.com/esbraun/cleverly-tmle/blob/main/src/cleverly/sensitivity/balance.py),
+[`sensitivity/_balance_bands.py`](https://github.com/esbraun/cleverly-tmle/blob/main/src/cleverly/sensitivity/_balance_bands.py)).
+The test is of that printed, clipped number.
+
+| term | definition |
+| --- | --- |
+| redraw reference (`reference="randomization"`) | $B$ draws of every row's treatment from the unclipped score (categorical over the arms for $K$ arms), each recomputing the clipped weights, the tilted weights, the Hajek means and the spread. With $k_{hi}$, $k_{lo}$ the draws at or above and at or below the observed SMD, $p = \min(1, 2\min(1 + k_{hi}, 1 + k_{lo})/(B + 1))$ (`smd_weighted_p`); a draw that leaves an arm empty counts in both tails |
+| finding and band | a row is a finding when $p < 0.05/m$, evaluated in integers as $40 m (1 + k) < B + 1$ for the smaller tail count. With $k_{\max} = \lceil (B+1)/(40m) \rceil - 2$, `smd_null_low` and `smd_null_high` are the $(k_{\max}+1)$-th smallest and largest draws, so a row is a finding exactly when its SMD lies strictly outside the band. The band is not centred on 0 and is not a confidence interval for the SMD |
+| family | the $m$ rows of the call with a finite SMD, spread and null scale, declared functions included; `band_level` is $1 - 0.05/m$. The family is the call's own, separate from the [calibration family](#calibration-slope-rule) |
+| null-form scale | `smd_weighted_se` $= \sqrt{\sum_i \sum_a s_a(W_i)(\mathrm{IF}_i(a) - c_i)^2}/n$, with $\mathrm{IF}_i(a)$ the delta-method influence value of the SMD that row $i$ would have at arm $a$ and $c_i = \sum_a s_a \mathrm{IF}_i(a)$. The influence curve stacks the two Hajek means and the spread's arm variances, with the spread term $-\mathrm{SMD}\, \mathrm{IF}_s/s_X$ |
+| clustered reference (`"normal_clustered"`) | with clusters the null does not say how treatments depend within a cluster, so redraws would understate the variance. The band is the plug-in centre $\pm z_{1-0.05/(2m)}\,\mathrm{se}$, with $\mathrm{se}^2$ the null-form sum plus the within-cluster cross-products $\sum_c \sum_{i \ne j \in c} (\mathrm{IF}_i - c_i)(\mathrm{IF}_j - c_j)$ over $n^2$, and $p = 2\Phi(-\lvert \mathrm{SMD} - \text{centre}\rvert/\mathrm{se})$. Below 40 clusters the bands are empty |
+| plug-in centre | each Hajek mean with its indicators replaced by the unclipped score: $\sum_i \sum_a s_a(W_i)\, \omega_i(a) G_i(a) X_i / \sum_i \sum_a s_a(W_i)\, \omega_i(a) G_i(a)$, with $\omega_i(a)$ the clipped weight at arm $a$ and $s_X$ held at its observed value. Without a clip it is exactly 0, because the score cancels the inverse weight; with a binding clip it carries the clip's shift to first order |
+| cost, work cap and large-call reference (`"normal_large"`) | a call costs about $6 B n m$ multiply-adds. $B$ defaults to $\max(2000, 800m)$, reduced to stay within a fixed count of $6 \cdot 10^{10}$ (about 30 seconds on one thread) but to no fewer than $200 m$. A call that would need fewer, $n m^2 > 5 \cdot 10^7$ at the default, uses the normal reference with the plug-in centre and the null-form scale. `draws=` forces redraws past the cap; `draws=0` gives the SMDs alone. Draws run in batches within a 256 MB budget |
+| seed | `random_state=`, else the fit's seed, else fresh entropy; the draws use `SeedSequence([seed, 0x42414C31])`, a tag apart from every other stream the package seeds. `seed` records it, and passing it back replays the bands. The normal references run no draws and resolve no seed |
+| declared functions | `functions={"name": callable}` adds a row per function in every contrast, standardized by its own spread. The callable receives the covariate frame in the data's backend, numeric covariates by name and each categorical covariate as one column of levels, over every row; the recorded-treatment mask is applied after |
+
+The clip changes the target. Where the bound binds on a set of positive mass, the clipped SMD of a
+correct score is not 0. The redraws recompute the clipped weights in every draw, and the normal
+references centre at the plug-in, so a finding cannot come from the bound. Whenever the bound
+moves a row, `band_note` prints the share it moved and says the band already accounts for the
+clip.
+
+On a declared mechanism the observed treatments are exchangeable with the redraws, so the
+redraw p-value is exact at every $B$. An out-of-fold learned score is not fixed: under
+cross-fitting every row's treatment trains the other folds' scores, and the reference holds the
+fitted scores fixed. Its size there is measured, not guaranteed. An unpenalized out-of-fold
+logistic nearly solves the balance equations of its own terms, so the test is conservative on
+those rows and informative mainly on other functions, which is what `functions=` is for. A
+flexible learner's out-of-fold weights can fail the bands on most fits of a law it could
+represent; that describes those weights, not the law or the learner. No measured size or power
+is quoted yet: the registered study of X132 Part A is pending.
+
+A normal reference with the empirical influence-curve variance was rejected: it under-covers where
+the weights are heavy, because the variance estimate is small when few heavy-weight rows land in a
+group. The null-form variance removes that bias, but the statistic stays skewed, and at the
+Bonferroni tail the family over-rejects; the redraw reference has no such error on a fixed score.
+
+**Where the bands are empty.** `band_note` gives the reason, and the SMDs are still printed: a
+non-TMLE fit (the [inverse-weight refusals](#inverse-weight-calibration)), an in-sample fitted
+mechanism (`IW_IN_SAMPLE`), a collaborative C-TMLE working mechanism (`IW_SELECTED`; the working
+mechanism is not meant to balance the covariates it left out), a direct `riesz_tmle` fit (the
+redirect to its representer report), a mechanism whose rows do not sum to one, fewer than 40
+clusters, and `draws=0`. Fits over time get no bands yet. Pass the `CovariateBalance` itself to
+`plotting.balance` so the figure draws that table's bands, with its seed.
+
+**What it does not tell you.** A table with bands prints `IW_CANNOT_SHOW` (only its first sentence
+on declared probabilities): balance on finitely many functions is a necessary condition only.
+
+| witness | what it checks |
+| --- | --- |
+| `tests/unit/test_covariate_balance_bands.py` | the influence curve against a numerical derivative for the ATE, ATT and ATC with two and three arms; the spread term in the scale and in the draws; the clustered cross-products; the null-form scale by hand; the clipped SMD of a correct score on an exact law; the redraw p-value against the enumerated null of six rows; the integer rule's agreement with the band; the unclipped draws and the per-draw tilted weights; the memory budget; the work cap, the large-call reference and its plug-in centre against forced redraws; the seed rule and the stream tag; each with a deliberate-mutation control |
+
 ### Truncation stability
 
 **Why.** A truncation bound is a finite-sample choice. A conclusion that survives only at one bound
@@ -708,8 +777,13 @@ families and designs that later parts of X132 reach refuse as an implementation 
 **What it does not tell you.** Every reading prints `IW_CANNOT_SHOW`. Calibration on finitely many
 groups is a necessary condition only, and a calibrated weight can still be the wrong function of
 $W$. Groups sum over folds, so opposite miscalibrations in two folds can cancel. A flexible
-learner's out-of-fold weights can fail the test on most fits of a law it could represent; that
-describes those weights, not the law. With weights, the null variance is exact when the score is
+learner's out-of-fold weights can fail the test and the
+[balance bands](#covariate-balance-and-its-null-bands) on most fits of a law it could represent;
+that describes those weights, not the law. A learned score nearly balances the functions it fits as
+terms, so on learned scores the balance test is conservative there, and its p-value is exact only
+for a declared mechanism.
+
+With weights, the null variance is exact when the score is
 the propensity and approximate when the weights carry information about its error. No measured
 size or power is quoted yet: the registered study of X132 Part A is pending.
 
@@ -848,7 +922,7 @@ fit and refuses on a direct fit, which fits none and never reconstructs one.
 | missingness tilt, tipping gamma | refused, R2 | refused, `invalid_declaration`: no missingness model |
 | marginal sensitivity bounds | refused, R2 | refused, `invalid_declaration`: no propensity |
 | simulated confounding | refused, R2 | refused, R2 |
-| `covariate_balance` | the propensity weights | point: each unit's own arm's learned representer; regimen: refused, R2 |
+| `covariate_balance` | the propensity weights, with null bands | point: each unit's own arm's learned representer, with no null band (the note redirects to the representer report); regimen: refused, R2 |
 
 On a direct point fit the bound reads the representer the fit was targeted with: column $a$ of the
 arm-mean covariate holds $\alpha_a$ at the observed state, and arm $a$'s block holds $\alpha^*_a$.

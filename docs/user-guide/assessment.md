@@ -288,9 +288,23 @@ age                           -0.050             0.001
 Read the `after weighting` column. A gap near zero says the weights balanced that covariate. One
 larger than 0.1 in size, the threshold the summary holds against, says the weights left that
 covariate imbalanced: the treatment model may have missed something about it, or few rows overlap.
-Here `discharge_risk` starts at 0.27 and ends near zero. The check describes the data: it has no
-interval or test, and it ignores covariates you did not adjust for. A treatment decided at several
-times gets a balance over time ([balance over time](#balance-when-treatment-repeats-over-time)).
+Here `discharge_risk` starts at 0.27 and ends near zero. The check ignores covariates you did not
+adjust for. A treatment decided at several times gets a balance over time
+([balance over time](#balance-when-treatment-repeats-over-time)).
+
+On a cross-fitted fit, or one whose data declare each row's chances, the table adds two columns:
+a null band and a p-value for each gap after weighting. The band is the range of gaps that weights
+built from the true treatment chances would leave, found by redrawing every row's treatment from
+its predicted chance many times. A gap outside its band is a finding, a sign that the treatment
+model has not balanced that covariate; the band is not a confidence interval for the gap. The
+quickstart fit is fitted in sample, so its table carries no band and says why.
+
+A cross-fitted
+treatment model nearly balances the covariates it uses as terms, so the test is cautious on them;
+pass `functions=` to test other functions of the covariates, such as a product of two of them.
+The [technical reference](../technical-reference/validation-methods.md#covariate-balance-and-its-null-bands)
+gives the reference, the cost and the seed. Pass the balance table to `plotting.balance`, or call
+its `.plot()`, so the figure draws the same bands as the printed table.
 
 When the data declare each row's chances (`treatment_probabilities=`), no treatment model is
 fitted: the weights read the declared chances, and the summary says so. A gap past 0.1 is then a

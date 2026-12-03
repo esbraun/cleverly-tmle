@@ -231,7 +231,9 @@ held-out Riesz loss against the zero and cell-only representers, the largest sta
 held-out moment imbalance, the dictionary and the tuning of each fold. A direct fit fits no
 treatment, censoring or missingness model, so the report has none, and no report or plot
 constructs one. `plotting.weights` draws $|\omega|$ stage by stage, and `covariate_balance` of a
-direct point fit weights each unit by its own arm's learned representer.
+direct point fit weights each unit by its own arm's learned representer. Its table carries no
+[null band](validation-methods.md#covariate-balance-and-its-null-bands), because no treatment
+mechanism exists to draw treatments from; `band_note` redirects to `representer_frame()`.
 
 [Validation and sensitivity methods](validation-methods.md#riesz-tmle-fits) say which assessment
 operations read a Riesz fit and why the others refuse. A `RieszResult` saves through cloudpickle.
