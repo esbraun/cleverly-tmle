@@ -118,7 +118,10 @@ def test_the_pilot_counts_are_the_plans() -> None:
     pilot = study.PILOT_COUNTS
     oracle = {k: v for k, v in pilot.items() if k[1] == study.ORACLE}
     assert set(oracle.values()) == {400}
-    assert {v for k, v in pilot.items() if k[1] != study.ORACLE} == {40}
+    assert pilot[("slope", "P-ok-SDR-SL")] == rules.PILOT_SDR_SL_SETS == 400
+    rest = {k: v for k, v in pilot.items() if k[1] != study.ORACLE}
+    del rest[("slope", "P-ok-SDR-SL")]
+    assert set(rest.values()) == {40}
     assert set(study.PILOT_DIRECT.values()) == {400}
     assert {name for name, _ in study.PILOT_DIRECT} == {
         "P-ok",
@@ -280,6 +283,24 @@ def test_the_g4s_switch_and_g10_gating() -> None:
     assert rules.g4s_pipeline(0, 1) == "P-ok-SDR-SL"
     assert rules.g4s_pipeline(0, 0) == "P-ok-SDR"
     assert rules.g4s_pipeline(1, 3) == "P-ok-SDR"
+
+
+def test_a_switch_that_would_sink_the_family_is_declined() -> None:
+    """Impl review C1, I-m1: the switched G4s's pass probability at 4,000 from 400 pilot sets,
+    and the declared response when the family would fall below 0.95."""
+    # At 40 sets one flag already gives 0.83 (the review's figure); at 400 the posterior is
+    # tight enough that a rate well under 5% passes and the nominal rate itself does not.
+    assert rules.switched_g4s_probability(1, 40) == pytest.approx(0.827, abs=2e-3)
+    assert rules.switched_g4s_probability(12) > 0.99
+    assert rules.switched_g4s_probability(20) == pytest.approx(0.807, abs=2e-3)
+    assert rules.switched_g4s_probability(25) < 0.5
+    taken, why = rules.g4s_decision(0, 1, 12, 0.97)
+    assert taken == "P-ok-SDR-SL" and why.startswith("switched")
+    declined, why = rules.g4s_decision(0, 1, 25, 0.97)
+    assert declined == "P-ok-SDR" and why.startswith("switch declined")
+    assert rules.g4s_decision(0, 0, 25, 0.97)[0] == "P-ok-SDR"
+    # Mutation: with the floor ignored (others = 1 and a near-certain pass) it switches.
+    assert rules.g4s_decision(0, 1, 5, 1.0)[0] == "P-ok-SDR-SL"
     assert rules.g10_gated(0.99) and not rules.g10_gated(0.989)
 
 

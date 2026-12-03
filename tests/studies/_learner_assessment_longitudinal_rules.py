@@ -12,8 +12,9 @@ and the properties module reads the same code.
   posterior.
 - Gated-to-fail controls: K1, K2, K3, K4 and K5 must fail their separation; K6 must exceed
   G8's cap.
-- The pilot's stop rules (:func:`pilot_stops`), the G4s switch (:func:`g4s_pipeline`) and G10's
-  gating (:func:`g10_gated`).
+- The pilot's stop rules (:func:`pilot_stops`), the G4s switch (:func:`g4s_pipeline`, declined
+  by :func:`g4s_decision` when it would leave the family below 0.95) and G10's gating
+  (:func:`g10_gated`).
 - The family table: :func:`family_probabilities` and :func:`family_product`.
 """
 
@@ -108,8 +109,47 @@ def adaptive_cap_probability(
 
 def g4s_pipeline(sdr: int, sdr_sl: int) -> str:
     """G4s's pipeline by the declared switch: P-ok-SDR-SL when the pilot's P-ok-SDR reads 0 of
-    40 and P-ok-SDR-SL at least 1 of 40, else P-ok-SDR."""
+    40 and P-ok-SDR-SL at least 1 of its first 40, else P-ok-SDR."""
     return "P-ok-SDR-SL" if sdr == 0 and sdr_sl >= 1 else "P-ok-SDR"
+
+
+#: The pilot's P-ok-SDR-SL data sets (impl review C1, I-m1): the switch reads the first
+#: :data:`PILOT_SETS`, and the switched G4s's predictive pass probability reads all of them.
+PILOT_SDR_SL_SETS = 400
+#: The family pass probability below which a switched G4s is declined.
+FAMILY_FLOOR = 0.95
+
+
+def switched_g4s_probability(count: int, total: int = PILOT_SDR_SL_SETS) -> float:
+    """The switched G4s's pass probability: ``P(X <= 243)`` of 4,000 under the Jeffreys
+    posterior of the pilot's P-ok-SDR-SL count ``count`` of ``total``."""
+    law = stats.betabinom(CAP_SETS, count + 0.5, total - count + 0.5)
+    return float(law.cdf(CAP))
+
+
+def g4s_decision(
+    sdr: int, sdr_sl_first: int, sdr_sl: int, others: float, total: int = PILOT_SDR_SL_SETS
+) -> tuple[str, str]:
+    """G4s's pipeline after the pilot, and why (declared before any pilot result is read).
+
+    The switch (:func:`g4s_pipeline`) reads P-ok-SDR's 40 data sets and P-ok-SDR-SL's first 40.
+    A switch is taken only if the family stays at :data:`FAMILY_FLOOR`: ``others`` (the product
+    of every other gated item) times :func:`switched_g4s_probability` on all ``total`` pilot
+    data sets. Otherwise G4s stays a level gate on P-ok-SDR (pass 0.9989 at the nominal rate)
+    and P-ok-SDR-SL's count is printed beside it: the switch would trade a level gate for a
+    gate the pilot already says is likely to fail.
+    """
+    if g4s_pipeline(sdr, sdr_sl_first) == "P-ok-SDR":
+        return "P-ok-SDR", "no switch: the declared rule keeps P-ok-SDR"
+    probability = switched_g4s_probability(sdr_sl, total)
+    family = others * probability
+    if family >= FAMILY_FLOOR:
+        return "P-ok-SDR-SL", f"switched: the family reads {family:.3f} with it"
+    return (
+        "P-ok-SDR",
+        f"switch declined: P-ok-SDR-SL read {sdr_sl} of {total}, its pass probability at 4,000 "
+        f"is {probability:.3f} and the family would read {family:.3f}, below {FAMILY_FLOOR}",
+    )
 
 
 def g10_gated(probability: float) -> bool:
@@ -203,8 +243,7 @@ def family_probabilities(
     }
     if g4s_switched is not None:
         x, n = g4s_switched
-        law = stats.betabinom(CAP_SETS, x + 0.5, n - x + 0.5)
-        probabilities["G4s"] = float(law.cdf(CAP))
+        probabilities["G4s"] = switched_g4s_probability(x, n)
     if g10_gated(g10):
         probabilities["G10"] = g10
     for rule, (failing, valid) in (pilot or {}).items():
@@ -230,6 +269,7 @@ __all__ = [
     "family_probabilities",
     "family_product",
     "family_rate",
+    "g4s_decision",
     "g4s_pipeline",
     "g10_gated",
     "ladder_separation",
@@ -237,4 +277,5 @@ __all__ = [
     "pilot_node_range",
     "pilot_stops",
     "separation",
+    "switched_g4s_probability",
 ]

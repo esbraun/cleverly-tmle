@@ -170,7 +170,9 @@ PILOT_COUNTS: Mapping[tuple[str, str], int] = {
     ("history_oracle", ORACLE): 400,
     ("slope", "P-ok-SL"): 40,
     ("slope", "P-ok-SDR"): 40,
-    ("slope", "P-ok-SDR-SL"): 40,
+    # 400, not 40 (impl review C1, I-m1): the switch reads the first 40, and the switched
+    # G4s's pass probability reads all 400.
+    ("slope", "P-ok-SDR-SL"): rules.PILOT_SDR_SL_SETS,
     ("slope", "P-overfit"): 40,
     ("slope", "P-overfit-last"): 40,
     ("k3", "P-overfit"): 40,
@@ -1165,7 +1167,20 @@ def pilot_verdicts(out: Path) -> dict[str, Any]:
         "G9": (c["balance P-rdrop"], c["balance P-rok"]),
     }
     g10 = rules.jeffreys_pass_probability(c["ladder P-ins"], c["ladder P-ok-SL"])
-    g4s = rules.g4s_pipeline(c["slope P-ok-SDR"][0], c["slope P-ok-SDR-SL"][0])
+    first = sum(
+        bool(r["calibration"]["regression_flagged"])
+        for r in _ok(rows.get(("slope", "P-ok-SDR-SL"), []))
+        if int(r["index"]) < rules.PILOT_SETS
+    )
+    others = rules.family_product(rules.family_probabilities(separations, g10=g10))
+    others /= rules.cap_probability(rules.LEVEL)  # G4s's nominal item, replaced if switched
+    g4s, g4s_reason = rules.g4s_decision(
+        c["slope P-ok-SDR"][0],
+        first,
+        c["slope P-ok-SDR-SL"][0],
+        others,
+        c["slope P-ok-SDR-SL"][1],
+    )
     record = PilotRecord(
         c3=rules.adaptive_cap(c["history P-gSL"][0], c["history P-gSL"][1]),
         c4=rules.adaptive_cap(c["slope P-ok-SL"][0], c["slope P-ok-SL"][1]),
@@ -1192,6 +1207,7 @@ def pilot_verdicts(out: Path) -> dict[str, Any]:
     return {
         "stops": stops,
         "record": record,
+        "g4s": g4s_reason,
         "family": {"items": probabilities, "product": product},
         "counts": c,
         "direct": direct,
