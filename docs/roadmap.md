@@ -82,7 +82,7 @@ The readiness labels are defined under
 
 | item | tier | readiness | depends on |
 | --- | --- | --- | --- |
-| [X91](#x91-survival-targets-across-the-estimators) Survival targets across the estimators | 2 | the survival targets are delivered; open: the compositions its refusals name (separable effects with other options, generated outcomes for eliminated and separable fits, the separable replay) and the pending R `lmtp` comparator runs; part (e) refused | the delivered survival paths of `LTMLE` |
+| [X91](#x91-survival-targets-across-the-estimators) Survival targets across the estimators | 2 | the survival targets are delivered; open: the compositions its refusals name (separable effects with other options, generated outcomes for eliminated and separable fits, the separable replay); part (e) refused | the delivered survival paths of `LTMLE` |
 | [X6](#x6-continuous-time-survival-and-competing-risks) Continuous-time survival and competing risks | 2 | published support; the one-step TMLE of a baseline treatment shipped as X91 part (g); the early-time standard error is open | the shipped `ContinuousSurvivalTMLE` |
 | [X105](#x105-negative-controls-generated-outcomes-and-resampling-for-continuous-time-fits) Negative controls, generated outcomes and resampling for continuous-time fits | 6 | no new theory for the controls and generated outcomes; the resampling part needs the fold rule of X6 (d) | the shipped continuous-time refutation; X6 (d) for resampling |
 
@@ -149,7 +149,7 @@ The readiness labels are defined under
 | item | tier | readiness | depends on |
 | --- | --- | --- | --- |
 | [X94](#x94-pytorch-training-core-and-deep-ltmle) PyTorch training core and Deep LTMLE | 5 | published support for targeting from a network's initial fit; no theorem that a network meets the rate conditions, so an interval rests on cross-fitting and the stated rate assumption. The package ships no network nuisance learner: part (a), the training core, is accepted on unit tests, part (b) is dropped, and part (c)'s study measured the joint fit's interval as conservative, so its fits read experimental. `keep_learners` on the refusing compositions stays open | the shipped [learner library](technical-reference/nuisance-learners.md) and `LTMLE` per-node targeting |
-| [X130](#x130-learner-assessment-tools) Learner-assessment tools | 5 | Part A ships: a published source for subsampling; the drift bound is this item's derivation. The learned plasmode was withdrawn from Part A after a pilot and needs a redesign (A3). Parts B to D extend the tools to further families | the shipped `refute` tests and `nuisance_diagnostics` |
+| [X130](#x130-learner-assessment-tools) Learner-assessment tools | 5 | Parts A and B ship: a published source for subsampling; the drift bound is this item's derivation. The learned plasmode was withdrawn from Part A after a pilot and needs a redesign (A3). Parts C and D extend the tools to further families | the shipped `refute` tests and `nuisance_diagnostics` |
 
 ### Riesz representers
 
@@ -1534,6 +1534,13 @@ study registers, the spread of the ladder and of the drift on valid pipelines is
 ships as a reading: on the study's tuning sets no declared setting of the slow pipeline reached the flag
 rate the plan required. A family that a later part reaches refuses with this item's id.
 
+Part B ships the tools on point `TMLE` fits of a continuous dose, alone or in a vector
+treatment, with observation processes and clusters, and the `density` and `ratio_balance`
+checks ([the dose checks](technical-reference/validation-methods.md#refutation-operations)). The
+registered [dose study](technical-reference/method-evidence/learner-assessment-dose.md) passes
+every gated rule. Sampling designs refuse with this item's id (Part D), and the learned plasmode
+on a dose waits for A3.
+
 ### X82. Refutation and sensitivity checks for every estimator
 
 A refutation prints a verdict only where evidence licenses its rule. The registry
@@ -1772,9 +1779,9 @@ The survival targets of this item are delivered ([delivered items](roadmap-deliv
 risk under eliminated competing events, collaborative TMLE of a risk curve (`SurvivalCTMLE`, part
 (b)), the simulated common-cause replay of held survival fits (part (c)), separable effects with
 baseline covariates (part (d)), the drift-corrected survival TMLE (`SurvivalDRTMLE`, part (f)) and
-the continuous-time TMLE of competing risks (`ContinuousSurvivalTMLE`, part (g)). The R `lmtp`
-comparator runs of the [eliminated competing events](technical-reference/method-evidence/eliminated-competing-events.md)
-study are pending; they never block. [X6](#x6-continuous-time-survival-and-competing-risks) holds
+the continuous-time TMLE of competing risks (`ContinuousSurvivalTMLE`, part (g)). The
+[eliminated competing events](technical-reference/method-evidence/eliminated-competing-events.md)
+study is paired with R `lmtp`. [X6](#x6-continuous-time-survival-and-competing-risks) holds
 what the continuous-time TMLE leaves open.
 
 This item holds the compositions of the delivered parts that a fit still refuses or labels

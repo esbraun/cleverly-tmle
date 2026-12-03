@@ -8222,6 +8222,13 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "2,000 under the reporting policy, beside N-sl at n = 4,000. It gates no verdict, so it "
         "licenses no estimate; G66 rests on blip-projection."
     ),
+    "learner-assessment-dose": (
+        "It validates the readings of a user's own learners on a continuous dose, the coverage "
+        "test of the dose density, the ratio balance check, the subsample ladder and the "
+        "training-size drift, and checks that each holds its level and detects what it claims. "
+        "The readings give no verdict and no support row reads a learner (X129), so it licenses "
+        "no row."
+    ),
     "learner-assessment-point": (
         "It validates two readings of a user's own learners, the subsample ladder of refute and "
         "the training-size drift of diagnostics.learners(), and checks that each computes what "
