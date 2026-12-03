@@ -47,6 +47,7 @@ conditional-projection,neutral,0,0,0,0.0,,,51,interval_calibration/assess_score_
 continuous-survival-bootstrap,neutral,4,4,0,0.0,,,0,,,0,,0,
 continuous-survival-bootstrap-cross-fitted,neutral,6,6,0,0.0,,,0,,,0,,0,
 continuous-survival-causes,neutral,8,0,8,0.004028,,,2,interval_calibration/l1_rd__correctly_specified@1.25;interval_calibration/l3_rd__correctly_specified@1.1,ok,0,,0,scope refit: no unsettled group takes MOVER or the skew-widened t
+continuous-survival-early-interval,neutral,20,20,0,0.0,,,0,,,0,,0,
 continuous-survival-functionals,neutral,6,0,6,0.002906,,,2,interval_calibration/rmst_rd__correctly_specified@1.25,ok,0,,0,scope refit: no unsettled group takes MOVER or the skew-widened t
 continuous-survival-variance,declared,20,0,20,0.008167,"v2_heavy_weights/ate_regimen[treated vs control, cause1 @ t=1.12]",,0,,,0,,0,"a continuous-time difference reads the joint delta-method interval on the identity scale, never MOVER: its scope refit (asymmetric-refit/continuous-survival-variance/scope.csv) replays every row with scale identity, so the screen's MOVER recomputation does not reach a committed verdict; the flipped row is in the reported cell v2_heavy_weights"
 continuous-time-longitudinal,neutral,18,0,18,0.005313,,,0,,,0,,0,
