@@ -2577,6 +2577,22 @@ def learner_assessment(
                     cannot_show=_POINT_HISTORY_CANNOT_SHOW,
                 )
             )
+        elif (
+            is_mediation
+            and name in ("overfit_gap", "drift", "swaps", "subsample")
+            and getattr(result, "estimator", None) is None
+        ):
+            # R-D3: a mediation artifact written before its estimator was stored.
+            found.append(
+                LearnerCheck(
+                    name=name,
+                    status="refused",
+                    measured="Refits of the fit.",
+                    reading=families.NO_STORED_ESTIMATOR,
+                    would_show="",
+                    cannot_show="",
+                )
+            )
         elif is_cl and name in ("overfit_gap", "drift", "swaps", "subsample"):
             # R-D2: every refit check needs the node-pass replay X105 (d) plans.
             found.append(
@@ -2619,7 +2635,7 @@ def learner_assessment(
                     result, estimand, seed_of[name], plan_only, planned=_subsample_planned
                 )
             )
-        elif name == "subsample" and is_mediation:
+        elif name == "subsample" and (is_mediation or is_blip):
             found.append(
                 families.mediation_ladder_check(
                     result, estimand, seed_of[name], plan_only, planned=_subsample_planned

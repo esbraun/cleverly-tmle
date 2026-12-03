@@ -74,11 +74,11 @@ def resolve_assessment_seed(result: Any, random_state: int | None) -> int:
     An explicit seed wins. Otherwise, the fitted estimator's seed wins. An unseeded
     fit draws one seed so the returned assessment can record and replay it.
     """
-    estimator = result.estimator
     if random_state is not None:
         return int(random_state)
-    if estimator.random_state is not None:
-        return int(estimator.random_state)
+    own = getattr(getattr(result, "estimator", None), "random_state", None)
+    if own is not None:
+        return int(own)
     note_fresh_entropy()
     return int(np.random.SeedSequence().generate_state(1)[0])
 

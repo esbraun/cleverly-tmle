@@ -694,7 +694,7 @@ def test_t9_continuous_survival_ladder_gives_no_verdict(
     )
     assert check.flagged is None
     assert families.CS_LADDER_LINE in check.reading
-    assert "8.0% to 9.5%" in check.reading
+    assert "0.080 to 0.095" in check.reading
 
 
 # ------------------------------------------------------------ continuous longitudinal (1.2.8)
@@ -891,3 +891,48 @@ def test_blip_gap_refits_in_sample() -> None:
     check = report.checks[0]
     assert check.status == "ran", check.reading
     assert "gap_se" in check.values
+
+
+def test_r_d3_mediation_without_estimator_refuses_refits(mediation_fit: Any) -> None:
+    """R-D3: an artifact without its estimator reads calibration; refit checks refuse."""
+    import copy
+
+    bare = copy.copy(mediation_fit)
+    object.__setattr__(bare, "estimator", None)
+    report = bare.diagnostics.learners(checks=("calibration", "overfit_gap", "drift"))
+    by = {check.name: check for check in report.checks}
+    assert by["calibration"].status == "ran"
+    for name in ("overfit_gap", "drift"):
+        assert by[name].status == "refused"
+        assert by[name].reading == families.NO_STORED_ESTIMATOR
+
+
+_PASS_WORDS = ("passed", "passes", "adequate", "is valid", "verified", "certif")
+
+
+@pytest.mark.parametrize("fixture", ["mediation_fit", "cs_fit", "cl_fit", "blip_fit"])
+def test_t8_readings_carry_no_pass_vocabulary(fixture: str, request: pytest.FixtureRequest) -> None:
+    """T8: single-fit readings name what they cannot show and never pass a learner."""
+    result = request.getfixturevalue(fixture)
+    report = learner_assessment(result, checks=("calibration", "history"), random_state=0)
+    for check in report.checks:
+        text = " ".join((check.reading, check.would_show, check.cannot_show)).lower()
+        assert not any(word in text for word in _PASS_WORDS), (check.name, text)
+        assert check.flagged is not None or check.status != "ran" or check.name == "history"
+        if check.name == "history" and check.status == "ran":
+            assert check.cannot_show
+
+
+@pytest.mark.filterwarnings("ignore::RuntimeWarning")
+def test_t9_blip_ladder_reads_panel_units_without_a_verdict(
+    blip_fit: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """T9 (1.2.3): whole panel units, Part A's reference, ``flagged=None``, not measured."""
+    from cleverly.validation import _subsample_ladder
+
+    monkeypatch.setattr(_subsample_ladder, "LADDER_DRAWS", 4)
+    report = learner_assessment(blip_fit, checks=("subsample",), random_state=0)
+    check = report.checks[0]
+    assert check.flagged is None
+    assert families.LADDER_NOT_MEASURED in check.reading
+    assert "rho at" in check.reading

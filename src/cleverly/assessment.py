@@ -1299,10 +1299,13 @@ def _learners_rows() -> tuple[AssessmentCapability, ...]:
                 ),
                 methods=POINT_METHODS_WITH_IPTW if family == "point" else None,
                 # A continuous-time longitudinal fit's checks read its stored treatment
-                # rows; each refit check refuses itself (X130 plan-D R-D2).
+                # rows and each refit check refuses itself (X130 plan-D R-D2); a mediation
+                # artifact without its estimator still reads calibration and history, and
+                # its refit checks refuse (R-D3).
                 requires_replay=(
                     "refit_nuisances"
-                    if refusal is None and family != CONTINUOUS_LONGITUDINAL_FAMILY
+                    if refusal is None
+                    and family not in (CONTINUOUS_LONGITUDINAL_FAMILY, "mediation")
                     else None
                 ),
                 # The default checks refit tens of times, and a swap to the default library

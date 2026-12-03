@@ -860,7 +860,10 @@ def ladder_values(
 def mediation_ladder_check(
     result: Any, estimand: str, seed: int, plan_only: bool, *, planned: Any
 ) -> Any:
-    """The subsample ladder of a mediation fit: rows with their fold labels (plan sec. 2.5).
+    """The subsample ladder of a mediation fit or a blip projection (plan sec. 2.5, 1.2.3).
+
+    A mediation fit draws rows; a blip projection draws whole panel units (its rows). Each
+    drawn unit keeps its fold label.
 
     Every rung is read against Part A's reference ``SE sqrt((n/m - 1) n/(n - 1))`` and sets
     no flag (``flagged=None``).
@@ -877,7 +880,11 @@ def mediation_ladder_check(
     if plan_only:
         return planned(total, f"Plans {total} refits (fractions {fractions}).")
     estimator = result.estimator
-    folds = result.nuisance.folds
+    blip = is_blip(result)
+    if blip:
+        estimator = copy.copy(estimator)
+        estimator.simultaneous = False
+    folds = result.folds if blip else result.nuisance.folds
     fit_seed = _fit_seed(result)
     rng = np.random.default_rng(seed)
     refit_seed = fit_seed if fit_seed is not None else int(rng.integers(0, 2**31 - 1))
@@ -885,7 +892,9 @@ def mediation_ladder_check(
     def refit(index: np.ndarray) -> Any:
         sliced = Folds(np.asarray(folds.assignment)[index], folds.n_folds)
         return estimator.refit(
-            result.data.subset(index), random_state=refit_seed, frozen_folds=sliced
+            result.data.subset(index),
+            random_state=refit_seed,
+            frozen_folds=(sliced,) if blip else sliced,
         )
 
     se = float(result[estimand].plugin_std_error)
@@ -928,8 +937,8 @@ def mediation_ladder_check(
 #: The registered false-alarm rate of the continuous-survival subset verdict (plan sec. 1.2.2).
 CS_LADDER_LINE: Final = (
     "Inside the scope that refuter-calibration-continuous-survival measured, the scalar "
-    "subset's verdict rejected 8.0% to 9.5% of fits with nothing wrong (nominal 5%), so no "
-    "rung here gives a verdict."
+    "subset's verdict rejected 0.080 to 0.095 of fits with nothing wrong (nominal 0.05), so "
+    "no rung here gives a verdict."
 )
 
 #: The hazard-calibration omission until X131 Part A ships its censored PIT (plan 1.2.2).
@@ -1484,3 +1493,10 @@ def blip_shared_estimator(result: Any, share: float, seed: int) -> Any:
 def blip_frozen_options(result: Any) -> dict[str, Any]:
     """The fit's realized split and seed, so a refit on the fit's rows repeats the fit."""
     return {"frozen_folds": (result.folds,), "frozen_seeds": (result.config.fit_seed,)}
+
+
+#: R-D3: an artifact that keeps no estimator to refit.
+NO_STORED_ESTIMATOR: Final = (
+    "Refused: this result keeps no estimator (or no working models) to refit; refit it with "
+    "this version."
+)
