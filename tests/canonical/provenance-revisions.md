@@ -1303,3 +1303,9 @@ from its hashed CRAN tarball, and `txshift/run_txshift.R` pairs the shift family
 manifest's pending `comparator` block took the new reason, metadata and digests of the declared
 sources. No reference process ran, so the block describes no committed result; the subject rows,
 the property files and every recorded artifact hash are unchanged.
+
+The reference-only run then ran at `e5df358b` on the local queue: all 1,200 shift draws paired in
+both arms, no reference failure, every draw within the declared per-draw agreement. It wrote the
+manifest's reference provenance and the `txshift` rows, and the registration change moved the
+declaration into the record (`reference="txshift"`). The subject rows, the harness readings and
+the property files are unchanged.

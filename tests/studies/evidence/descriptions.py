@@ -14076,6 +14076,10 @@ IMPLEMENTATIONS["cleverly-two-phase-tmle"] = (
     "`cleverly` TMLE with `TwoPhase` sampling: logistic outcome model, the known dose density "
     "or a logistic treatment model, and a degree-2 least-squares phase-one regression"
 )
+IMPLEMENTATIONS["txshift"] = (
+    "R `txshift` 0.4.0 IPCW-augmented TMLE, given the arm's sampling probability and the law's "
+    "dose density, with a logistic outcome model and the same degree-2 phase-one basis"
+)
 for _tp_slug, _tp_n in _TP_SLUGS.items():
     for _tp_family, _tp_family_words in _TP_FAMILIES.items():
         STUDY_SCENARIOS[(_tp_slug, _tp_family)] = f"{_tp_family_words}, a cohort of n = {_tp_n:,}"

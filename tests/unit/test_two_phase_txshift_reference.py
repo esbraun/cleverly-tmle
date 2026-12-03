@@ -38,7 +38,10 @@ SWAP = {"g__down": "g__up", "g__up": "g__down"}
 @pytest.fixture(scope="module")
 def committed() -> pd.DataFrame:
     rows = pd.read_parquet(ARTIFACTS / "replicates.parquet")
-    return rows.loc[rows["scenario"] == reference.FAMILY].set_index(["replicate", "estimand"])
+    subject = (rows["scenario"] == reference.FAMILY) & (
+        rows["implementation"] == study.STUDY.implementation
+    )
+    return rows.loc[subject].set_index(["replicate", "estimand"])
 
 
 def _frame(replicate: int) -> pd.DataFrame:
@@ -179,23 +182,40 @@ def test_the_mutation_code_comes_from_the_environment(monkeypatch):
         reference.mutation()
 
 
+def test_a_subject_left_at_its_plug_in_would_fail_the_agreement(committed):
+    """The per-draw agreement witnesses targeting, though neither side publishes a plug-in.
+
+    ``txshift``'s first pass (the mirror, which matches the committed R rows to 1e-6 on these
+    draws) moves off its untargeted plug-in by more than the agreement bound on some pinned draw,
+    so a subject that skipped its targeting step would fail
+    ``test_every_paired_draw_meets_the_declared_agreement`` there.
+    ``tests/unit/test_method_evidence.py`` names this test in ``AGREEMENT_TARGETING_WITNESSES``.
+    """
+    moves = []
+    for replicate in REPLICATES:
+        frame = _frame(replicate)
+        for arm, label in zip(reference.ARMS, LABELS, strict=True):
+            route = arm.removeprefix("augmented_")
+            fitted = reference.mirror(frame, route)
+            scale = float(committed.loc[(replicate, label), "std_error"])
+            moves.append(abs(fitted.psi - reference.plug_in(frame, route)) / scale)
+    assert max(moves) > 1.5 * reference.AGREEMENT_BOUND, moves
+
+
 def test_only_the_shift_family_is_paired():
     with pytest.raises(KeyError, match="pairs 'shift' only"):
         study.reference_sample("case_cohort", study.PRIMARY_N, 0)
-    assert study.COMPARATOR_DECLARATION["reference_scenarios"] == {"shift": LABELS}
+    assert study.STUDY.reference_scenarios == {"shift": LABELS}
 
 
 def test_every_paired_draw_meets_the_declared_agreement():
-    """The pairing's failing verdict, on the committed rows once the comparator run lands.
+    """The pairing's failing verdict, on the committed rows.
 
     Strict on purpose: every one of the 1,200 draws must pair. The two sides fit GLMs on the same
     rows, so a recorded txshift failure is a defect to diagnose, not a draw the record's failure
     bound of 0.01 should absorb.
     """
     rows = pd.read_parquet(ARTIFACTS / "replicates.parquet")
-    if not (rows["implementation"] == "txshift").any():
-        assert study.STUDY.pending_reference == "txshift"
-        return
     table = reference.agreement(rows, study.STUDY.implementation)
     assert set(table["estimand"]) == set(LABELS)
     low, high = reference.SE_RATIO_BAND

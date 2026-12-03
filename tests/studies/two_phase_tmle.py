@@ -111,12 +111,14 @@ Section 5 (:mod:`tests.studies.mtp_study_tools`, "Sizing at target, and the pilo
   augmented arm's empirical SD over :data:`EFFICIENT_SD` against its predicted 1.000; neither
   gates anything.
 
-The comparator is R ``txshift`` 0.4.0 on the shift family, pending (X7 study S3): a reference-only
+The comparator is R ``txshift`` 0.4.0 on the shift family (X7 study S3): a reference-only
 run re-draws each of the 1,200 shift draws from its seed and pairs txshift's augmented TMLE with
 the ``augmented_declared`` and ``augmented_parametric`` arms, on the same sampling probability,
 dose density, outcome model and phase-one basis
 (:mod:`tests.studies.two_phase_txshift_reference`). The record's matching-implementation margins
-are read; the per-draw agreement is the failing verdict. It runs locally and blocks nothing.
+are read; the per-draw agreement is the failing verdict. Its run paired all 1,200 draws in both
+arms with no txshift failure: the largest standardized difference was 0.21 (bound 0.5), the SE
+ratios stayed in 0.957 to 1.040, and both cells were equivalent within the margins.
 """
 
 from __future__ import annotations
@@ -346,15 +348,11 @@ STUDY = StudyRecord(
     resampling_seed=RESAMPLING_SEED,
     margins=Margins(),
     implementation="cleverly-two-phase-tmle",
-    reference=None,
-    pending_reference="txshift",
-    pending_reason=(
-        "R txshift 0.4.0 on the shift family's augmented_declared and augmented_parametric "
-        "arms (X7 study S3), a reference-only run on the local queue; it blocks nothing and "
-        "lands in a later change."
-    ),
+    reference="txshift",
     comparison="matching implementation",
-    # The pending txshift side takes its bound before its first run (RM39b2).
+    # Every shift draw, both augmented arms (X7 study S3).
+    reference_replicates={"shift": PRIMARY_REPLICATES},
+    reference_scenarios={"shift": tuple(label(arm, reference_.FAMILY) for arm in reference_.ARMS)},
     failure_bound={"cleverly-two-phase-tmle": FAILURE_BOUND, "txshift": FAILURE_BOUND},
     modules=(
         "tests/studies/two_phase_tmle.py",
@@ -523,13 +521,6 @@ def extra_artifacts(rows: pd.DataFrame) -> dict[str, Any]:
     }
 
 
-#: The pending txshift comparator's run (X7 study S3): every shift draw, two arms.
-COMPARATOR_DECLARATION: dict[str, Any] = {
-    "reference_replicates": {"shift": PRIMARY_REPLICATES},
-    "reference_scenarios": {
-        "shift": tuple(label(arm, reference_.FAMILY) for arm in reference_.ARMS)
-    },
-}
 #: The comparator's declared environment: no mutation (the smoke's controls set one).
 REFERENCE_ENVIRONMENT = reference_.ENVIRONMENT
 #: The comparator's pins, for the manifest's ``generated_with.reference`` block.

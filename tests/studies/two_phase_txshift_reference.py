@@ -252,6 +252,31 @@ def _curve(y, q_no, q_shift, h_no, weights, selected, n):  # type: ignore[no-unt
     return psi, weighted, unweighted
 
 
+def _outcome(rows, design, y, weights):  # type: ignore[no-untyped-def]
+    """The weighted logistic outcome fit at the observed and the shifted dose."""
+    beta = _logistic(design, y, weights)
+    shifted = design.copy()
+    shifted[:, 1] += law.DELTA
+    return expit(design @ beta), expit(shifted @ beta)
+
+
+def plug_in(frame: pd.DataFrame, route: str) -> float:
+    """The untargeted plug-in under ``route``: the IPCW mean of the initial shifted fit.
+
+    The quantity :func:`mirror`'s first pass fluctuates; ``txshift`` publishes no plug-in, so
+    the targeting witness reads it from here.
+    """
+    selected = frame["C"].to_numpy() == 1.0
+    rows = frame.loc[selected]
+    y = rows["Y"].to_numpy(dtype=float)
+    weights = 1.0 / rows[f"pi__{route}"].to_numpy(dtype=float)
+    design = np.column_stack(
+        [np.ones(len(rows)), rows["A"].to_numpy(dtype=float), rows[["W1", "W2", "W3"]].to_numpy()]
+    )
+    _, q_shift = _outcome(rows, design, y, weights)
+    return float(np.sum(weights / weights.sum() * q_shift))
+
+
 @dataclass(frozen=True)
 class MirrorFit:
     """One :func:`mirror` fit.
@@ -294,10 +319,7 @@ def mirror(frame: pd.DataFrame, route: str, mutation_code: int | None = None) ->
         [np.ones(len(rows)), rows["A"].to_numpy(dtype=float), rows[["W1", "W2", "W3"]].to_numpy()]
     )
     weights = (indicator / pi)[selected]
-    beta = _logistic(design, y, weights)
-    shifted = design.copy()
-    shifted[:, 1] += law.DELTA
-    q = (expit(design @ beta), expit(shifted @ beta))
+    q = _outcome(rows, design, y, weights)
     g_no = np.maximum(rows["g__no"].to_numpy(), max(1.0 / len(rows), 0.01))
     h_no = rows["g__down"].to_numpy() / g_no + (rows["g__up"].to_numpy() == 0.0)
     h_shift = g_no / rows["g__up"].to_numpy()
