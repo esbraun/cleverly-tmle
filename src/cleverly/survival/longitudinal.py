@@ -34,7 +34,7 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import pairwise
 from typing import Any, Final, Literal
 
@@ -1354,9 +1354,13 @@ class _Fit:
                 walk=walk,
                 n_jobs=est.n_jobs,
             )
-            walks[k] = record
+            assert record.state is not None
             soft = targeting.soft_outcome(problem, record.state)
-            following, following_start = base, record.start
+            # Nothing after the soft outcome reads the node's grid-sized state.
+            kept = replace(record, state=None)
+            walks[k] = kept
+            del state, record, lam
+            following, following_start = base, kept.start
         start = np.zeros((self.data.n, P))
         base0 = bases[0]
         walk0 = walks[0]
@@ -1597,11 +1601,12 @@ class _Fit:
             bases = [self._node_base(fit, r, k, everyone, None, prefix) for k in range(fit.cap + 1)]
             initial = self._pass(fit, r, everyone, None, source, walk=False, bases=bases)
             psi0, curve0, _ = self._influence(initial)
+            N = len(initial.walks)
+            del initial  # its node records are read above; the targeted pass builds its own
             weight = self.unit_weights / self.total_weight
             centred = curve0
             covariance = (centred * weight[:, None]).T @ centred
             sigma = np.sqrt(np.diag(covariance))
-            N = len(initial.walks)
             targeted = self._pass(
                 fit,
                 r,
@@ -1627,6 +1632,8 @@ class _Fit:
                 visit_rows += int(base.visit_bounded.sum())
                 total_rows += base.visits.size
             totals.append(total)
+            # Release this regime's node arrays before the next regime builds its own.
+            del bases, targeted
         if death_rows or visit_rows:
             _warn(
                 f"The initial hazard fits put a combined jump of one or more at {death_rows} "
@@ -1749,8 +1756,6 @@ class _Fit:
 
 
 def _replace_next(problem: NodeProblem, next_value: FloatArray) -> NodeProblem:
-    from dataclasses import replace
-
     return replace(problem, next_value=next_value)
 
 

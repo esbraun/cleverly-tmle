@@ -479,8 +479,9 @@ class NodeWalk:
 
     Parameters
     ----------
-    state : NodeState
-        The final fit.
+    state : NodeState or None
+        The final fit; ``None`` once the engine has read it (its arrays are the size of the
+        node's grid, and nothing after the node's soft outcome reads them).
     parts : ndarray
         ``(c, P)`` each row's score part at the final fit.
     start : ndarray
@@ -497,7 +498,7 @@ class NodeWalk:
         The largest standardized node score after each accepted step.
     """
 
-    state: NodeState
+    state: NodeState | None
     parts: FloatArray
     start: FloatArray
     steps: int = 0

@@ -1018,3 +1018,33 @@ def test_the_memory_guard_bounds_the_measured_peak(
     stacked = 8 * c * s["visit_times"] * ((1 + 2 * B) * d + 2 * B * (B + 2))
     if covariates == 50:
         assert predicted - stacked < peak
+
+
+def test_a_walked_node_frees_its_grid_sized_state(
+    frame: pd.DataFrame, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """X139 B7: no node's ``(E, c, M)`` state outlives its soft outcome.
+
+    Every pass kept each walked node's final state until the pass ended, and ``run`` kept the
+    initial pass alive through the targeted pass. Mutation control: keep ``record`` in ``walks``
+    unchanged and the earlier nodes' states are still alive at the next node's walk.
+    """
+    import gc
+    import weakref
+
+    from cleverly.survival import _longitudinal_targeting as T
+
+    walk_node = T.walk_node
+    states: list[weakref.ref[Any]] = []
+
+    def watched(problem: Any, initial: Any, **kwargs: Any) -> Any:
+        gc.collect()
+        alive = [ref for ref in states if ref() is not None]
+        assert not alive, f"{len(alive)} earlier node states still alive"
+        record = walk_node(problem, initial, **kwargs)
+        states.append(weakref.ref(record.state.exits))
+        return record
+
+    monkeypatch.setattr(T, "walk_node", watched)
+    _fit(frame, max_iter=2)
+    assert len(states) >= 4  # two regimes, an initial and a targeted pass each
