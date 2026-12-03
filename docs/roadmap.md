@@ -149,7 +149,7 @@ The readiness labels are defined under
 | item | tier | readiness | depends on |
 | --- | --- | --- | --- |
 | [X94](#x94-pytorch-training-core-and-deep-ltmle) PyTorch training core and Deep LTMLE | 5 | published support for targeting from a network's initial fit; no theorem that a network meets the rate conditions, so an interval rests on cross-fitting and the stated rate assumption. The package ships no network nuisance learner: part (a), the training core, is accepted on unit tests, part (b) is dropped, and part (c)'s study measured the joint fit's interval as conservative, so its fits read experimental. `keep_learners` on the refusing compositions stays open | the shipped [learner library](technical-reference/nuisance-learners.md) and `LTMLE` per-node targeting |
-| [X130](#x130-learner-assessment-tools) Learner-assessment tools | 5 | Part A ships: a published source for subsampling; the drift bound is this item's derivation. The learned plasmode was withdrawn from Part A after a pilot and needs a redesign (A3). Parts B to D extend the tools to further families | the shipped `refute` tests and `nuisance_diagnostics` |
+| [X130](#x130-learner-assessment-tools) Learner-assessment tools | 5 | Parts A and B ship: a published source for subsampling; the drift bound is this item's derivation. The learned plasmode was withdrawn from Part A after a pilot and needs a redesign (A3). Parts C and D extend the tools to further families | the shipped `refute` tests and `nuisance_diagnostics` |
 
 ### Riesz representers
 
@@ -1534,6 +1534,13 @@ Part A ships ([checks of one fit's learners](technical-reference/nuisance-learne
 study registers, the spread of the ladder and of the drift on valid pipelines is unmeasured. The drift
 ships as a reading: on the study's tuning sets no declared setting of the slow pipeline reached the flag
 rate the plan required. A family that a later part reaches refuses with this item's id.
+
+Part B ships the tools on point `TMLE` fits of a continuous dose, alone or in a vector
+treatment, with observation processes and clusters, and the `density` and `ratio_balance`
+checks ([the dose checks](technical-reference/validation-methods.md#refutation-operations)). The
+registered [dose study](technical-reference/method-evidence/learner-assessment-dose.md) passes
+every gated rule. Sampling designs refuse with this item's id (Part D), and the learned plasmode
+on a dose waits for A3.
 
 ### X82. Refutation and sensitivity checks for every estimator
 
