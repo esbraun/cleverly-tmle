@@ -124,8 +124,8 @@ run is a defect suspect: each rejects in 0.006 to 0.020 of fits.
 The omitted interaction is the global test's blind spot, as declared. The survival run rejects
 INT in 0.032 of fits (32 of 1,000, Wilson 95% interval 0.023 to 0.045) and INTc in 0.010. INT
 rejects about twice as often as a correctly specified fitted curve, whose survival run rejects in
-0.0073 to 0.0153, but below the nominal 5%, and far below the 0.88 to 0.97 at which the test
-detects the wrong laws it can see. A main-terms fit of that law sits close to the law given fewer
+0.0073 to 0.0153, but still below the nominal 5%, and far below the 0.88 to 0.97 at which the
+test detects the wrong laws it can see. A main-terms fit of that law sits close to the law given fewer
 covariates, which is calibrated.
 
 The registry `VERDICT_EVIDENCE` holds the rows `censored_pit/survival` and

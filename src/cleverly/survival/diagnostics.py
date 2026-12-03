@@ -290,9 +290,10 @@ class CensoredPIT:
         Why the test is withheld or prints no verdict.
     scope_sentence : str or None
         The interpretation text of a licensed verdict: the covering registry row's sentence,
-        with the study's measured size, power and blind spot, as
-        :attr:`~cleverly.validation.RefutationTest.scope_sentence` carries it for a
-        refutation. ``None`` when no verdict is licensed; :attr:`reason` then says why.
+        with the study's measured size, power and blind spot. It is like
+        :attr:`~cleverly.validation.RefutationTest.scope_sentence`, except that it is
+        ``None`` when no verdict is licensed, and :attr:`reason` then carries the descriptive
+        line.
     caveats : tuple of str
         What the reading cannot show.
     """

@@ -842,8 +842,10 @@ def test_a_licensed_non_rejection_points_to_its_evidence(monkeypatch: pytest.Mon
     survival, _ = result.diagnostics.nuisance_models().calibration
     assert survival.passed is True and survival.scope_sentence is not None
     item = next(i for i in result.assess().validation.items if i.name == "nuisance_models")
-    assert item.status.value == "completed" and "(not rejected)" in item.detail
-    assert any("evidence and caveats" in step for step in item.next_steps)
+    assert item.status.value == "completed"
+    assert "(not rejected; see its scope_sentence and caveats)" in item.detail
+    # A clean licensed row carries no action item, as a licensed refutation pass does not.
+    assert item.next_steps == ()
     from cleverly.plotting import _continuous
 
     notes = _continuous._pit_notes(result.diagnostics.nuisance_models().calibration)

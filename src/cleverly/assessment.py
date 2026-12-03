@@ -4888,7 +4888,12 @@ def _continuous_survival_item(operation: str, report: Any) -> AssessmentItem:
         if reading.p_value is None:
             readings.append(f"{reading.curve} curve test withheld")
         else:
-            verdict = {None: "no verdict", True: "not rejected", False: "rejected"}[reading.passed]
+            verdict = {
+                None: "no verdict",
+                # A non-rejection certifies nothing: the detail names where its evidence is.
+                True: "not rejected; see its scope_sentence and caveats",
+                False: "rejected",
+            }[reading.passed]
             readings.append(f"{reading.curve} curve p = {reading.p_value:.3g} ({verdict})")
     detail = f"{detail}; censored PIT: {', '.join(readings)}"
     # Only a licensed rejection warns: a non-rejection never certifies a curve.
@@ -4898,17 +4903,6 @@ def _continuous_survival_item(operation: str, report: Any) -> AssessmentItem:
             AssessmentStatus.WARNING,
             detail,
             ("inspect result.diagnostics.nuisance_models().calibration",),
-        )
-    if any(reading.passed for reading in report.calibration):
-        # A non-rejection certifies nothing: point to the study's evidence and the caveats.
-        return AssessmentItem(
-            operation,
-            AssessmentStatus.COMPLETED,
-            detail,
-            (
-                "read the evidence and caveats of a non-rejection in "
-                "result.diagnostics.nuisance_models().calibration",
-            ),
         )
     return AssessmentItem(operation, AssessmentStatus.COMPLETED, detail)
 
