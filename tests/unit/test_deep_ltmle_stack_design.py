@@ -340,3 +340,42 @@ class TestTheReadings:
             assert entry["js_bias"] - entry["ks_bias"] == pytest.approx(
                 entry["js_minus_ks"], abs=1e-12
             )
+
+
+class TestTheParts:
+    """Smaller parts for machines that restart often: same rows, no draw fitted twice."""
+
+    @staticmethod
+    def _stub(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+        fitted: list[int] = []
+
+        def rows(replicate: int, n: int) -> list[dict]:
+            fitted.append(replicate)
+            return [
+                {"replicate": replicate, "n": n, "arm": arm, "target": target}
+                for arm in study.ARMS
+                for target in study.TARGETS
+            ]
+
+        monkeypatch.setattr(pilot, "draw_rows", rows)
+        return fitted
+
+    def test_a_small_chunk_resumes_over_a_full_part(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+    ) -> None:
+        fitted = self._stub(monkeypatch)
+        pilot.run_parts(40, start=400, root=tmp_path, n=600)
+        assert fitted == list(range(400, 440))
+        fitted.clear()
+        pilot.run_parts(80, start=400, root=tmp_path, n=600, chunk=4)
+        assert fitted == list(range(440, 480))
+        assert len(list((tmp_path / "n600").glob("part-r*.csv.gz"))) == 11
+        rows = pilot.load_rows(tmp_path, 600)
+        assert sorted(set(rows["replicate"])) == list(range(400, 480))
+        assert not rows.duplicated(["replicate", "arm", "target"]).any()
+
+    def test_a_chunk_must_divide_the_part_size(self) -> None:
+        with pytest.raises(SystemExit, match="must divide"):
+            pilot._check_span(400, 40, chunk=7)
+        with pytest.raises(SystemExit, match="multiples of 4"):
+            pilot._check_span(402, 40, chunk=4)
