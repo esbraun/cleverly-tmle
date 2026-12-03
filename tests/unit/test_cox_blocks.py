@@ -643,14 +643,15 @@ def test_calendar_entry_keeps_the_information_as_precise_as_the_per_event_sum() 
 def test_the_running_sums_hold_two_blocks(monkeypatch: pytest.MonkeyPatch) -> None:
     # The guard counts two blocks of the running sums (``_memory.COX_BLOCKS``): a block's rows
     # taken and their product, summed in place. The traced peak grows with the block size at
-    # that slope; the last block's product kept beside them (mutation: drop ``del product``, or
-    # sum the rows in a loop whose names outlive it) makes it about three.
+    # that slope; a third block kept beside them (mutation: drop ``del product`` or ``del taken``,
+    # or sum the rows in a loop whose names outlive it) makes it about three. One start per row,
+    # as at a high event rate, so every block picks rows while the rows taken could still live.
     rng = np.random.default_rng(11)
     n, q = 40_000, 40
     Z = rng.normal(size=(n, q))
     weights = rng.uniform(size=n)
     rows = rng.permutation(n)
-    start = np.sort(rng.integers(0, n, size=2_000))
+    start = np.sort(rng.integers(0, n, size=n))
     peaks = {}
     for size in (2**20, 2**22):
         monkeypatch.setattr(cox, "_BLOCK_BYTES", size)
