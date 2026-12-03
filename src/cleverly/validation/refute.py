@@ -1160,9 +1160,11 @@ def _refuse_learner_tools(result: TMLEResult, request: _RefuteRequest) -> Refusa
     its TMLE counterpart and a later-part family meets its X130 part, not another rule's text.
     """
     if request.subset_ladder and "subset" in request.tests:
-        from ._learner_refusals import learner_tools_refusal
+        from ._learner_refusals import family_ladder_refusal, learner_tools_refusal
 
-        return learner_tools_refusal(result, "the subset ladder (a tuple subset_fraction)")
+        return learner_tools_refusal(
+            result, "the subset ladder (a tuple subset_fraction)"
+        ) or family_ladder_refusal(result)
     return None
 
 

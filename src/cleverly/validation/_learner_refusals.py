@@ -22,6 +22,7 @@ __all__ = [
     "NON_TMLE_CONDITION",
     "REPLICATE_DESIGN_CONDITION",
     "SAMPLING_DESIGN_CONDITION",
+    "family_ladder_refusal",
     "family_refusal",
     "learner_tools_refusal",
 ]
@@ -190,3 +191,43 @@ def _sampling_design(data: Any) -> bool:
     return getattr(data, "two_phase", None) is not None or (
         getattr(data, "case_control", None) is not None
     )
+
+
+#: The families whose subsample ladder X130 Part D reads in ``learners()``, not ``refute``.
+_LADDER_IN_LEARNERS: Final = ("mediation", "continuous_survival", "blip")
+
+
+def family_ladder_refusal(result: Any) -> Refusal | None:
+    """Redirect a tuple ``subset_fraction`` on a Part D family to its own ladder.
+
+    Parameters
+    ----------
+    result : Any
+        A fitted result.
+
+    Returns
+    -------
+    Refusal or None
+        ``api_redirection`` on a mediation, continuous-time survival or blip projection fit,
+        whose ladder keeps each unit's fold label and reads Part A's reference with no flag;
+        ``implementation_gap`` on ``X105`` for a continuous-time longitudinal fit, which no
+        adapter refits; ``None`` on any other.
+    """
+    family = str(getattr(result, "assessment_family", "point"))
+    if family == "continuous_longitudinal":
+        return Refusal(
+            RefusalReason.IMPLEMENTATION_GAP,
+            "the subset ladder (a tuple subset_fraction) refuses a continuous_longitudinal "
+            "fit: the checks that refit need a replay of the node passes, which "
+            "ContinuousLongitudinalTMLE.refit refuses (roadmap X105 (d)).",
+            alternative="Read calibration and the history test with diagnostics.learners().",
+            roadmap="X105",
+        )
+    if family in _LADDER_IN_LEARNERS:
+        return Refusal(
+            RefusalReason.API_REDIRECTION,
+            f"the subset ladder (a tuple subset_fraction) on a {family} fit is read by "
+            "diagnostics.learners(checks=('subsample',)), which keeps each unit's fold label.",
+            alternative="Call result.diagnostics.learners(checks=('subsample',)).",
+        )
+    return None

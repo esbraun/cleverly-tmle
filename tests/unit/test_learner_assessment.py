@@ -565,10 +565,10 @@ def test_a_refused_subsample_check_reads_refused_and_runs_nothing(
 
 
 @pytest.mark.parametrize("kind", ["continuous_survival"])
-def test_the_ladder_is_refused_on_later_part_families(kind: str) -> None:
-    # Part D (here continuous survival) adds the ladder with its own tests; until then a tuple
-    # subset_fraction raises the X130 gap before any refit. Part C's longitudinal fits run it
-    # (tests/unit/test_learner_assessment_longitudinal.py, T10).
+def test_refute_redirects_the_ladder_of_a_part_d_family(kind: str) -> None:
+    # X130 Part D reads the ladder of these families in learners(), which keeps each unit's
+    # fold label; refute's tuple subset_fraction redirects there before any refit. Part C's
+    # longitudinal fits run it (tests/unit/test_learner_assessment_longitudinal.py, T10).
     from tests.unit._capability_sweep_support import KINDS
 
     fit = KINDS[kind].build()
@@ -577,9 +577,8 @@ def test_the_ladder_is_refused_on_later_part_families(kind: str) -> None:
         refute(
             fit, estimand=estimand, tests=("subset",), subset_fraction=(0.7, 0.3), n_replicates=3
         )
-    assert caught.value.refusal.reason is RefusalReason.IMPLEMENTATION_GAP
-    assert caught.value.refusal.roadmap == "X130"
-    assert "the learner tools for" in str(caught.value)
+    assert caught.value.refusal.reason is RefusalReason.API_REDIRECTION
+    assert "diagnostics.learners(checks=('subsample',))" in str(caught.value)
     # The scalar subset test is not refused for an X130 reason. The sweep's
     # small survival fit may still refuse it for a data reason (an arm loses a cause's events
     # in a subsample), which is not this row's refusal.
@@ -590,19 +589,16 @@ def test_the_ladder_is_refused_on_later_part_families(kind: str) -> None:
         assert scalar.refusal.roadmap != "X130"
 
 
-def test_learners_are_refused_on_a_blip_projection() -> None:
-    # Part D reaches the blip family; until then the row reads unavailable and the call raises
-    # the X130 gap instead of reaching for a point fit's nuisance record.
+def test_learners_run_on_a_blip_projection() -> None:
+    # X130 Part D reaches the blip family: the row is available and calibration reads every
+    # node fit (tests/unit/test_learner_assessment_families.py covers the checks).
     from tests.unit._capability_sweep_support import KINDS
 
     fit = KINDS["blip_projection"].build()
     row = fit.diagnostics.capability("learners")
-    assert not row.available and row.refusal.roadmap == "X130"
-    with pytest.raises(CapabilityError) as caught:
-        fit.diagnostics.learners(checks=("calibration",))
-    assert caught.value.refusal.reason is RefusalReason.IMPLEMENTATION_GAP
-    assert caught.value.refusal.roadmap == "X130"
-    assert "Part D" in str(caught.value)
+    assert row.available
+    report = fit.diagnostics.learners(checks=("calibration",))
+    assert report.checks[0].name == "calibration"
 
 
 def test_the_plot_draws_the_drift_ladder() -> None:
