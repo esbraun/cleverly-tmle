@@ -318,6 +318,11 @@ class CensoredPIT:
     scope_sentence: str | None = None
     caveats: tuple[str, ...] = PIT_CAVEATS
 
+    def __repr__(self) -> str:
+        """One line: the curve, its bins and the test's p-value or that it is withheld."""
+        test = "withheld" if self.p_value is None else f"p = {self.p_value:.3g}"
+        return f"CensoredPIT({self.curve} curve, {self.bins} bins, n = {self.n}, {test})"
+
     def to_frame(self) -> Any:
         """The histogram, one row per bin.
 
@@ -423,6 +428,12 @@ class RiskCalibration:
     in_sample: bool
     passed: None = None
     caveats: tuple[str, ...] = RISK_CAVEATS
+
+    def __repr__(self) -> str:
+        """One line: the cause, the target time and the number of bins."""
+        return (
+            f"RiskCalibration(cause {self.cause} at t = {self.horizon:.4g}, {len(self.rows)} bins)"
+        )
 
     def to_frame(self) -> Any:
         """The table, one row per bin.
