@@ -133,8 +133,8 @@ IW_CANNOT_SHOW: Final[tuple[str, ...]] = (
     "over folds; opposite miscalibrations in two folds can cancel, and a coarsened score that "
     "is calibrated passes.",
     "A correct learner with many covariates relative to the sample size can fail it, because "
-    "its out-of-fold predictions are noisier than the law; an efficient correctly specified "
-    "parametric learner is conservative. A flexible learner's out-of-fold weights can fail the "
+    "its out-of-fold predictions are noisier than the law; a correctly specified parametric "
+    "learner fitted by maximum likelihood is conservative. A flexible learner's out-of-fold weights can fail the "
     "test on most fits of a law it could represent; that describes those weights, not the law "
     "or the learner's quality.",
 )
@@ -951,9 +951,12 @@ def inverse_weight_calibration(result: Any) -> InverseWeightCalibration:
     >>> reading.passed is True
     False
     """
+    from .._trial_family import refuse_augmented_trial
     from ._weight_refusals import weight_tools_refusal
     from .nuisance import nuisance_diagnostics
 
+    # Every public entry point refuses an adaptive trial fit first, as nuisance_diagnostics does.
+    refuse_augmented_trial(result, "inverse_weight_calibration", "report")
     refusal = weight_tools_refusal(result, "inverse_weight_calibration()")
     if refusal is not None:
         raise CapabilityError.from_refusal(refusal)

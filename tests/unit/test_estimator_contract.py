@@ -510,6 +510,7 @@ BACKEND_ROUTES: dict[str, str] = {
     "LongitudinalScoreDiagnostics": "field",
     "MarginalSensitivityBounds": "field",
     "NuisanceDiagnostics": "field",
+    "InverseWeightCalibration": "field",
     "PositivityReport": "field",
     "RefutationResult": "field",
     "ScoreCheck": "field",
@@ -622,6 +623,8 @@ POLARS_EMITTERS: dict[str, list[Any]] = {
         # walks.
         lambda r: r.diagnostics.score_equations().to_frame(),
         lambda r: r.diagnostics.nuisance_models().to_frame(),
+        lambda r: r.diagnostics.nuisance_models().weight_calibration.to_frame(),
+        lambda r: r.diagnostics.nuisance_models().weight_groups_frame("propensity[1]"),
         lambda r: r.diagnostics.refute().to_frame(),
         lambda r: r.diagnostics.run_all().to_frame(),
         lambda r: r.diagnostics.truncation_curve().to_frame(),

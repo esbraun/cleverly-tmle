@@ -935,7 +935,6 @@ FAMILY_REFUSALS = {
             "mediation",
             "continuous_survival",
             "continuous_longitudinal",
-            "augmented_trial",
             "effect_modification",
             "blip",
             "exposure_ranking",
@@ -981,7 +980,6 @@ TEXTS = {
     "Part C of X132.",
     "continuous_survival": "a continuous_survival fit",
     "continuous_longitudinal": "a continuous_longitudinal fit",
-    "augmented_trial": "a augmented_trial fit",
     "effect_modification": "a effect_modification fit",
     "blip": "a blip fit",
     "exposure_ranking": "a exposure_ranking fit",
@@ -1007,6 +1005,21 @@ def test_each_refusal_raises_with_its_record(name: str) -> None:
     assert TEXTS[name] in refusal.condition
     if reason is not RefusalReason.INVALID_DECLARATION:
         assert refusal.alternative
+
+
+def test_an_adaptive_trial_fit_takes_the_trial_family_refusal_first() -> None:
+    """The public function refuses an adaptive trial fit as every entry point does; the shared
+    record still names Part C for the model check's surfaces."""
+    from cleverly.validation._weight_refusals import weight_tools_refusal
+
+    stand_in = _stand_in("augmented_trial")
+    with pytest.raises(CapabilityError) as caught:
+        inverse_weight_calibration(stand_in)
+    assert caught.value.refusal.reason is RefusalReason.API_REDIRECTION
+    assert "adaptive working-model fit" in caught.value.refusal.condition
+    record = weight_tools_refusal(stand_in)
+    assert record is not None and record.reason is RefusalReason.IMPLEMENTATION_GAP
+    assert "a augmented_trial fit" in record.condition and record.roadmap == "X132"
 
 
 def test_point_refusals_carry_their_text_in_the_model_check() -> None:
