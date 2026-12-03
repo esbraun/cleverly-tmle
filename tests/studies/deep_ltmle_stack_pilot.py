@@ -9,7 +9,8 @@ risks, ``gcum_n<t>``, ``wratio_n<t>``; XS2's risks are negated with its mutation
 that raises is NaN for that draw, as a failed fit's rows are.
 
 **Where it writes** (:data:`PILOT_HOME`), as S-c's pilot: ``pilot/n2000/part-r<first>.csv.gz``,
-one part per :data:`CHUNK` draws, each refused on read unless it holds exactly its own draws, and
+one part per :data:`CHUNK` draws (or per ``--chunk``, a divisor of it, where a machine restarts
+often), each refused on read unless it holds a full run of draws from its first, and
 ``provenance.json`` beside them recording every invocation.  A pilot at n = 2,000 runs under the
 declared run's thread guard.
 
@@ -212,24 +213,39 @@ def part_path(root: Path, n: int, first: int) -> Path:
 
 
 def _read_part(path: Path, n: int, first: int) -> pd.DataFrame:
-    """A part, refused unless it holds exactly its own draws, each in full, at ``n``."""
+    """A part, refused unless it holds a run of draws from ``first``, each in full, at ``n``.
+
+    A part holds :data:`CHUNK` draws unless its run used a smaller ``--chunk``; the draws are
+    seeded each on its own (:func:`pilot_seed`, :func:`pilot_fit_seed`, :func:`law_seed`), so the
+    part size does not change any row.
+    """
     part = pd.read_csv(path, float_precision="round_trip", keep_default_na=False, na_values=[""])
-    wanted = set(range(first, first + CHUNK))
     held = part.groupby("replicate").size()
+    wanted = set(range(first, first + len(held)))
     if set(held.index) != wanted or (held != ROWS_PER_DRAW).any() or set(part["n"]) != {n}:
         raise RuntimeError(
-            f"{path} does not hold exactly draws {first} to {first + CHUNK - 1} at n = {n}, "
+            f"{path} does not hold a run of draws from {first} at n = {n}, "
             f"{ROWS_PER_DRAW} rows each"
         )
     return part
 
 
-def _check_span(start: int, draws: int) -> None:
-    if start % CHUNK or draws % CHUNK or draws <= 0 or start < 0:
+def _check_span(start: int, draws: int, chunk: int = CHUNK) -> None:
+    if CHUNK % chunk or chunk <= 0:
+        raise SystemExit(f"refused: --chunk {chunk} must divide {CHUNK}")
+    if start % chunk or draws % chunk or draws <= 0 or start < 0:
         raise SystemExit(
-            f"refused: --start {start} and --draws {draws} must be multiples of {CHUNK} "
+            f"refused: --start {start} and --draws {draws} must be multiples of {chunk} "
             "(the part size), with at least one part"
         )
+
+
+def _held_draws(root: Path, n: int) -> set[int]:
+    """The draws the parts under ``root`` already hold."""
+    held: set[int] = set()
+    for path in sorted((Path(root) / f"n{n}").glob("part-r*.csv.gz")):
+        held |= set(_read_part(path, n, int(path.name[6:12]))["replicate"])
+    return held
 
 
 def run_parts(
@@ -239,30 +255,30 @@ def run_parts(
     root: Path | None = PILOT_HOME,
     n_jobs: int = 1,
     n: int = study.PRIMARY_N,
-) -> pd.DataFrame:
-    """The rows of draws ``start .. start + draws - 1``, resumable from ``root``.
+    chunk: int = CHUNK,
+) -> None:
+    """Fit draws ``start .. start + draws - 1`` in parts of ``chunk``, resumable from ``root``.
 
-    A part on disk is read and checked; a missing one is fitted and written through a temporary
-    file and an atomic rename.  ``root=None`` keeps nothing.
+    A window of draws an existing part already holds (of any size dividing :data:`CHUNK`) is
+    skipped; a missing one is fitted and written through a temporary file and an atomic rename.
     """
-    _check_span(start, draws)
-    frames = []
-    for first in range(start, start + draws, CHUNK):
-        path = None if root is None else part_path(root, n, first)
-        if path is not None and path.exists():
-            frames.append(_read_part(path, n, first))
+    _check_span(start, draws, chunk)
+    held = set() if root is None else _held_draws(root, n)
+    for first in range(start, start + draws, chunk):
+        window = set(range(first, first + chunk))
+        if window <= held:
             continue
-        outcomes = map_parallel(
-            functools.partial(draw_rows, n=n), list(range(first, first + CHUNK)), n_jobs=n_jobs
-        )
+        if window & held:
+            raise RuntimeError(f"draws {first} to {first + chunk - 1} are held in part only")
+        outcomes = map_parallel(functools.partial(draw_rows, n=n), sorted(window), n_jobs=n_jobs)
+        if root is None:
+            continue
         part = pd.DataFrame([row for rows in outcomes for row in rows])
-        if path is not None:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            temporary = path.with_name(f".{path.name}.tmp")
-            part.to_csv(temporary, index=False, compression="gzip", float_format="%.17g")
-            os.replace(temporary, path)
-        frames.append(part)
-    return pd.concat(frames, ignore_index=True)
+        path = part_path(root, n, first)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_name(f".{path.name}.tmp")
+        part.to_csv(temporary, index=False, compression="gzip", float_format="%.17g")
+        os.replace(temporary, path)
 
 
 def load_rows(root: Path = PILOT_HOME, n: int = study.PRIMARY_N) -> pd.DataFrame:
@@ -719,6 +735,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--start", type=int, default=0)
     parser.add_argument("--parts", type=Path, default=PILOT_HOME)
     parser.add_argument("--jobs", type=int, default=1)
+    parser.add_argument("--chunk", type=int, default=CHUNK, help=f"draws per part; divides {CHUNK}")
     parser.add_argument("--n", type=int, default=study.PRIMARY_N)
     parser.add_argument("--time", type=int, default=None, help="time K draws and stop")
     parser.add_argument("--report", type=Path, default=None)
@@ -726,13 +743,20 @@ def main(argv: Sequence[str] | None = None) -> None:
     if known.time is not None:
         report: Any = time_arms(known.time, known.n)
     else:
-        _check_span(known.start, known.draws)
+        _check_span(known.start, known.draws, known.chunk)
         _guard(known.parts, known.n)
         entry = provenance(
             sys.argv if argv is None else argv, start=known.start, draws=known.draws, n=known.n
         )
         clock = time.perf_counter()
-        run_parts(known.draws, start=known.start, root=known.parts, n_jobs=known.jobs, n=known.n)
+        run_parts(
+            known.draws,
+            start=known.start,
+            root=known.parts,
+            n_jobs=known.jobs,
+            n=known.n,
+            chunk=known.chunk,
+        )
         entry["seconds"] = round(time.perf_counter() - clock, 1)
         _record(known.parts, known.n, entry)
         report = declare(load_rows(known.parts, known.n))
