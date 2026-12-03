@@ -365,6 +365,34 @@ def test_a_deep_pair_at_its_received_arm_is_held_at_its_own_time() -> None:
     assert not again.any()
 
 
+def test_a_held_pair_just_below_its_floor_does_not_stall_the_retry() -> None:
+    """A held pair stays at its accepted fit, so the retry never reads it low.
+
+    The floor is the initial fit's lowest survival, computed on another pass, and the pair that
+    sets it can read an ulp below it (1e-35 below in a recorded bootstrap refit of
+    ``continuous_survival_bootstrap``). The retry then read that held pair low at every step size,
+    and the walk stalled at the initial fit with 24 halvings. Mutation control: drop the hold's
+    mask from the retry's low pairs and ``again`` holds the pair.
+    """
+    dlam = _paths()
+    problem = _problem(dlam)
+    plan = _chunked.DensePlan(problem, dlam)
+    walker = _chunked._Walker(plan, resident=1, tilt="all")
+    state = walker.state(0)
+    v = np.zeros(2 * J * problem.n_rows)
+    last = state.survival[..., -1]
+    pair = np.unravel_index(np.argmax(np.where(last > 0, last, -1.0)), last.shape)
+    # The floor sits a rounding error above this pair's survival, below every other pair's.
+    floor = np.zeros_like(last)
+    floor[pair] = np.nextafter(last[pair], np.inf)
+    rng = np.random.default_rng(3)
+    direction = rng.normal(size=dlam.shape) * 0.01
+    _, _, low, _ = walker.trial(0, state, direction, 1e-9, v, floor, None, None)
+    assert low[pair] and low.sum() == 1
+    _, _, again, _ = walker.trial(0, state, direction, 1e-9, v, floor, low, None)
+    assert not again.any()
+
+
 def test_an_accepted_step_keeps_a_deep_pair_s_survival_at_its_own_time() -> None:
     """A walk whose direction would drive the received-arm survival of the copies of unit 2 at
     their own time to about 1e-90 holds those pairs, and the accepted state keeps each at or
