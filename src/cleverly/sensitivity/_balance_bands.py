@@ -835,8 +835,6 @@ class Bands:
         ``smd_null_high``.
     p : FloatArray
         ``smd_weighted_p``.
-    finding : FloatArray
-        Boolean, per row.
     family : int
         ``m``.
     reference : str or None
@@ -861,7 +859,6 @@ class Bands:
     low: FloatArray
     high: FloatArray
     p: FloatArray
-    finding: BoolArray
     family: int
     reference: Reference | None
     draws: int | None = None
@@ -946,7 +943,6 @@ def compute_bands(
         low=nan.copy(),
         high=nan.copy(),
         p=nan.copy(),
-        finding=np.zeros(rows, dtype=bool),
         family=family,
         reference=None,
         left_out=left_out,
@@ -984,18 +980,11 @@ def compute_bands(
     p = np.array(
         [randomization_p(int(h), int(lo), chosen) for h, lo in zip(high, low, strict=True)]
     )
-    finding = np.array(
-        [
-            bool(ok) and is_finding(int(h), int(lo), chosen, family)
-            for ok, h, lo in zip(member, high, low, strict=True)
-        ]
-    )
     return replace(
         empty,
         low=np.where(member, band_low, np.nan),
         high=np.where(member, band_high, np.nan),
         p=np.where(member, p, np.nan),
-        finding=finding,
         reference="randomization",
         draws=chosen,
         seed=seed,
@@ -1008,15 +997,11 @@ def _normal(
     z = critical_value(empty.family)
     low = np.where(member, form.centre - z * form.se, np.nan)
     high = np.where(member, form.centre + z * form.se, np.nan)
-    with np.errstate(invalid="ignore"):
-        # |SMD - centre| > z se, read off the band itself so the two never disagree.
-        finding = member & ((observed < low) | (observed > high))
     return replace(
         empty,
         low=low,
         high=high,
         p=np.where(member, normal_p(observed, form.centre, form.se), np.nan),
-        finding=np.asarray(finding, dtype=bool),
         reference=reference,
     )
 
