@@ -339,6 +339,22 @@ def test_every_flip_is_audited_or_explained(screen: pd.DataFrame) -> None:
     assert set(screen.loc[screen["disposition"] == "rerun", "study"]) == set(audit.RERUN)
 
 
+def test_each_non_interval_family_is_skipped_and_named(
+    screen: pd.DataFrame, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A :data:`~audit.NOT_INTERVALS` family exists, its study's row names the reason, and the
+    entry is what keeps it out: without it the screen reads the family's rows as candidates."""
+    for (slug, family), why in audit.NOT_INTERVALS.items():
+        record = audit.record_for(slug)
+        assert family in record.property_cells, (slug, family)
+        row = screen.loc[screen["study"] == slug].iloc[0]
+        assert why in row.reason, slug
+        # Mutation control: dropping the entry makes the family's rows screen candidates.
+        monkeypatch.setattr(audit, "NOT_INTERVALS", {})
+        assert audit.screen_row(record)["candidate_groups"] > row.candidate_groups, slug
+        monkeypatch.undo()
+
+
 #: The first ``learned-rule-arms`` run's ``conservative_coverage`` rows (commit 8f13a9c), whose
 #: ``covered`` reads the identity interval: the input of the screen's mutation control.
 IDENTITY_RUN_ROWS = (
