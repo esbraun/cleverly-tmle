@@ -34,6 +34,7 @@ from cleverly import (
     DoseResponseCurve,
     IncrementalEffect,
     IncrementalMean,
+    IncrementalMediation,
     InterventionalMediation,
     LearnedRuleContrast,
     LearnedRuleValue,
@@ -562,6 +563,12 @@ def _cases() -> list[Case]:
         ("trial", _trial, lambda: TrialATE(population="trial"), "trial"),
         ("mediation interventional", _mediated, InterventionalMediation, "R-G0"),
         ("mediation natural", lambda: _mediated(confounder=False), NaturalMediation, "R-G0"),
+        (
+            "mediation incremental",
+            _mediated,
+            lambda: IncrementalMediation([Incremental(2.0)]),
+            "R-G0",
+        ),
     ]
     for label, policy in POLICIES.items():
         cases.append(

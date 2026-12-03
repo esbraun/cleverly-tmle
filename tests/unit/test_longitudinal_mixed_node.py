@@ -787,6 +787,10 @@ _LEVEL_READERS: dict[tuple[str, str], str] = {
         "_ipsi_node_row",
     ): "a tilt node of a fitted plan; a mixed one is refused",
     ("validation/longitudinal.py", "_longitudinal_stagewise"): "skips a mixed node",
+    ("estimators/mediation.py", "MediationTMLE._result"): (
+        "a MediationData point treatment, one binary column with no node slots; an incremental "
+        "fit of more than two levels refuses before the read"
+    ),
 }
 
 

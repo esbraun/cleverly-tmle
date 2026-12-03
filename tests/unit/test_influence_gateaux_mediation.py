@@ -11,6 +11,12 @@ nuisances, has to equal it at every point, for every block, on the law with ``Z`
 The negative controls: dropping term (13) (mutation M1) breaks the identity; the incremental
 block :math:`\theta_{1,0}` is not ``E[Y]`` once ``Z`` is present (M16); and the interventional
 functional is not the mediation formula with ``Z`` marginalised (M17).
+
+The incremental blocks of Hejazi et al. (2023) are checked the same way: the EIF of plan X5 2.2
+equals the complex-step derivative of :func:`~tests.discrete_law_mediation.theta_ipsi` at
+every support point, for :math:`\theta_{1,0}` and for :math:`\theta_{1,\delta}` and
+:math:`\theta_{2,\delta}` at each declared ``delta``.  Without ``Z``, :math:`\theta_{1,\delta}`
+is the library's ``ey_ipsi``.
 """
 
 from __future__ import annotations
@@ -19,6 +25,7 @@ import numpy as np
 import pytest
 
 from cleverly.estimators import TMLE
+from cleverly.interventions import Incremental
 from tests import discrete_law_mediation as law_module
 from tests.unit._mediation_support import CellMean
 
@@ -152,3 +159,67 @@ class TestIdentities:
         without = LAWS["no_z"]
         same = law_module.theta(without.probs, 1, 0) - law_module.no_z_formula(without.probs, 1, 0)
         assert abs(same) < 1e-15
+
+
+#: The incremental blocks on every two-arm law.
+IPSI_CASES = [
+    (name, block) for name in ("with_z", "no_z", "iie_null") for block in law_module.ipsi_blocks()
+]
+
+
+class TestTheIPSIEIFIsTheGateauxDerivative:
+    """Hejazi et al. (2023, Theorem 3.1 with Lemma 3.4), in the letters of plan X5 2.2."""
+
+    @staticmethod
+    def _eif(law: law_module.MediationLaw, block: tuple[float, int]) -> np.ndarray:
+        nuisance = _truth_nuisance(law)
+        pseudo = law_module.ipsi_pseudo(law, nuisance)
+        center = float(law_module.theta_ipsi(law.probs, *block))
+        return law_module.ipsi_eif(law, nuisance, pseudo, block, center)
+
+    @pytest.mark.parametrize(("name", "block"), IPSI_CASES)
+    def test_at_every_support_point(self, name: str, block: tuple[float, int]) -> None:
+        law = LAWS[name]
+        np.testing.assert_allclose(
+            self._eif(law, block), law_module.ipsi_gateaux(law, block), atol=1e-12
+        )
+
+    @pytest.mark.parametrize(("name", "block"), IPSI_CASES)
+    def test_the_eif_has_mean_zero(self, name: str, block: tuple[float, int]) -> None:
+        law = LAWS[name]
+        assert abs((law.probs * self._eif(law, block)).sum()) < 1e-15
+
+    def test_without_z_theta_1_delta_is_the_incremental_mean(self) -> None:
+        # Kennedy's incremental mean, the library's ey_ipsi, on the realised sample with
+        # saturated learners.
+        law = LAWS["no_z"]
+        fit = (
+            TMLE(
+                outcome_learner=CellMean(),
+                treatment_learner=CellMean(),
+                cross_fit=False,
+                incremental=[Incremental(delta) for delta in law_module.DELTAS],
+                simultaneous=False,
+                random_state=0,
+            )
+            .fit(law.frame(), outcome="Y", treatment="A", covariates=["W"])
+            .single()
+        )
+        for delta in law_module.DELTAS:
+            expected = float(law_module.theta_ipsi(law.probs, delta, 1))
+            assert fit.estimates[f"ey_ipsi[odds x{delta:g}]"].psi == pytest.approx(
+                expected, abs=1e-12
+            )
+
+    def test_m15_the_witness_law_has_a_positive_and_a_negative_direct_effect(self) -> None:
+        # cleverly reports de_ipsi = theta_{2,delta} - theta_{1,0}, the negative of Hejazi et
+        # al.'s psi_D.  The engine's sign witness (M15) needs a law on which de_ipsi is
+        # positive at one delta, and the opposite sign at the other rules out a constant sign.
+        law = LAWS["with_z"]
+        natural = float(law_module.theta_ipsi(law.probs, 1.0, 1))
+        direct = {
+            delta: float(law_module.theta_ipsi(law.probs, delta, 2)) - natural
+            for delta in law_module.DELTAS
+        }
+        assert direct[2.0] > 5e-3
+        assert direct[0.5] < -2e-3

@@ -7,9 +7,9 @@ property cell, adds no support row, and its draws are disjoint from the gated re
 (``test_two_phase_tmle_design``). At n = 1,000 the shift family's phase two holds about 300
 rows and the complete-case bias is still 4.9 of its SDs; the record reports the primary arms only.
 
-It names no comparator. The ``txshift`` comparison (X7 study S3) is its own pairing study, at
-n = 1,000 with GLM nuisances on both sides and its own cleverly fits, so no row of this record is
-its subject; the gated record's ``pending_reference`` is the one pointer to it.
+It names no comparator. The ``txshift`` comparison (X7 study S3) pairs with the gated record's
+shift draws at n = 4,000 (:mod:`tests.studies.two_phase_txshift_reference`), so no row of this
+record is its subject; the gated record's ``pending_reference`` is the one pointer to it.
 
 **Fit failures, declared before the run.** The record inherits the failure bound of 0.01. At
 n = 1,000 the default lower sampling bound :math:`5 / (\\sqrt n \\log n)` is 0.0229, above the
@@ -64,6 +64,9 @@ STUDY = replace(
     efficiency_bounds={},
     bias_row_families=frozenset(),
     publication_policy="reporting",
+    reference=None,
+    reference_replicates={},
+    reference_scenarios={},
     pending_reference=None,
     pending_reason="",
     comparison=None,

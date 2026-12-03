@@ -5471,6 +5471,8 @@ LEARNER_CHECK_NAMES: Final[Mapping[str, str]] = MappingProxyType(
         "overfit_gap": "overfit gap",
         "drift": "training-size drift",
         "swaps": "learner swaps",
+        "density": "density coverage",
+        "ratio_balance": "ratio balance",
         "subsample": "subsample ladder",
     }
 )
@@ -5486,6 +5488,8 @@ LEARNER_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "learner_overfit_gap": "note",
         "learner_drift": "note",
         "learner_swaps": "note",
+        "learner_density": "note",
+        "learner_ratio_balance": "note",
         "learner_subsample": "note",
         "learner_scope": "note",
     }
@@ -5500,16 +5504,22 @@ MEDIATION_QUESTIONS: Final[Mapping[str, str]] = MappingProxyType(
     {
         "interventional": "interventional direct and indirect effects",
         "natural": "natural direct and indirect effects",
+        "incremental": "incremental direct and indirect effects",
     }
 )
 MEDIATION_MEDIATORS: Final = "Mediators"
 MEDIATION_CONFOUNDER: Final = "Confounder"
 MEDIATION_CONTRAST: Final = "Contrast"
 MEDIATION_CONTRAST_WORDS: Final = "{treated} against {control}"
+MEDIATION_INTERVENTIONS: Final = "Interventions"
 MEDIATION_FOLDS_WORD: Final = "{k} folds"
 MEDIATION_SETTINGS_BOUND: Final = (
     "g, h and r are bounded below at {bound:.3g}; the largest relative score of any tilt is "
     "{tol:.2g}."
+)
+MEDIATION_SETTINGS_BOUND_INCREMENTAL: Final = (
+    "h and r are bounded below at {bound:.3g}, and g is not truncated; the largest relative "
+    "score of any tilt is {tol:.2g}."
 )
 MEDIATION_SETTINGS_REASON: Final = "Why the rows are experimental: {reason}"
 #: The conditions a direct fit rests on, which a fit through a study reads off its
@@ -5522,4 +5532,9 @@ MEDIATION_ASSUMPTIONS: Final[tuple[str, ...]] = (
     "positivity: every unit had some chance of both compared treatment levels, and of every "
     "mediator value it could have had under the control level",
 )
-HEADER_LABELS = HEADER_LABELS | {MEDIATION_MEDIATORS, MEDIATION_CONFOUNDER, MEDIATION_CONTRAST}
+HEADER_LABELS = HEADER_LABELS | {
+    MEDIATION_MEDIATORS,
+    MEDIATION_CONFOUNDER,
+    MEDIATION_CONTRAST,
+    MEDIATION_INTERVENTIONS,
+}

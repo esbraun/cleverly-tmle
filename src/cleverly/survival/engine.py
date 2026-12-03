@@ -47,7 +47,7 @@ from ..provenance import fingerprint_array, fold_fingerprint
 from ..utils.memory import available_memory, check_max_memory_bytes
 from ..utils.parallel import available_cpus, map_parallel
 from ..utils.random import note_fresh_entropy
-from . import _chunked
+from . import _chunked, _targeting
 from ._chunked import HazardSource, InitialHazards, blocks, chunk_size
 from ._memory import (
     BOOTSTRAP_HELD,
@@ -99,10 +99,9 @@ def _gap(text: str) -> CapabilityError:
 
 
 ROADMAP: Final = "roadmap X6"
-#: An initial survival below this before the last time a target reads is refused: the clever
-#: covariate's quotient is a conditional risk computed on the survival's own scale, which
-#: double precision holds only above its smallest normal numbers.
-SURVIVAL_UNDERFLOW: Final = 1e-250
+#: A survival at a unit's received arm below this by its own observed time is refused: the
+#: score divides a nonzero residual by it there (:data:`._targeting.SURVIVAL_UNDERFLOW`).
+SURVIVAL_UNDERFLOW: Final = _targeting.SURVIVAL_UNDERFLOW
 #: Off-grid times drawn for the diagnostic of item 10 Table 4.
 OFF_GRID_TIMES: Final = 100
 
@@ -127,7 +126,8 @@ def jump_bound_underflow_text(pairs: int, times: int) -> str:
     Parameters
     ----------
     pairs : int
-        The (unit, arm) pairs with a cell the bound scaled.
+        The (unit, arm) pairs of the fit with a cell the bound scaled, whether or not their
+        unit is refused.
     times : int
         The most grid times the bound scaled for one pair.
 
@@ -140,7 +140,8 @@ def jump_bound_underflow_text(pairs: int, times: int) -> str:
     many = "time" if times == 1 else "times"
     return (
         f"The hazard model also put a combined jump of one or more at {pairs} (unit, arm) "
-        f"{noun}, at up to {times} grid {many} for one pair; the engine scaled each to "
+        f"{noun} of the fit, refused or not, at up to {times} grid {many} for one pair; the "
+        "engine scaled each to "
         f"1 - {_bound_text()}, which multiplies that pair's survival by about {_bound_text()} "
         "at every such time. With distinct event times such jumps come from extrapolation to "
         "covariates outside an arm's range, a positivity signal: check the arms' overlap (the "
@@ -264,6 +265,12 @@ class ContinuousSurvivalRecord:
         The share of (unit, arm) pairs, over both arms, with such a cell at the unit's received
         arm while it is at risk, which under a Cox model needs tied event times; the rest of
         :attr:`jump_bound_share` is extrapolation.
+    survival_underflow_share : float
+        The share of (unit, arm) pairs, over both arms, whose initial survival at the grid's
+        end is below :math:`10^{-250}`, where the engine computes the clever covariate's
+        quotient by a recurrence that holds no survival.  Such a pair is a unit read at its
+        counterfactual arm, or after it left follow-up, by an extrapolating hazard fit.  It is
+        a reading: no label or warning depends on it.
     frozen_share : float
         The share of (unit, arm) pairs, over both arms, that the walk held for at least one
         trial step because that step would have taken their survival at the grid's end below
@@ -351,6 +358,7 @@ class ContinuousSurvivalRecord:
     last_time_floor_share: float
     jump_bound_share: float
     jump_bound_at_risk_share: float
+    survival_underflow_share: float
     frozen_share: float
     off_grid_share: float
     cross_fitted: bool
@@ -1576,7 +1584,8 @@ class ContinuousSurvivalTMLE:
         # S_c just before each row's own time (strictly before, as the targets read), at the
         # arm it received; a time past the grid's end reads the grid's last time.
         own = np.minimum(np.searchsorted(grid, T, side="left"), grid.size - 1)
-        # Through each row's own time; a time past the grid's end reads the grid's last time.
+        # The last grid time at or before each row's own time, the last at which the score
+        # divides the row's residual by its survival at the received arm.
         through = np.minimum(np.searchsorted(grid, T, side="right") - 1, grid.size - 1)
         retention_at_targets = np.empty((2, n, len(self.horizons)))
         retention_at_time = np.empty(n)
@@ -1590,7 +1599,11 @@ class ContinuousSurvivalTMLE:
         upto = (np.arange(grid.size)[:, None] <= target_index[None, :]).astype(float)
         lowest = np.empty(n)
         jumping = np.zeros(grid.size, dtype=bool)
-        combined = low_survival = False
+        combined = False
+        # Rows whose survival at the received arm falls below SURVIVAL_UNDERFLOW by their own
+        # time, and the deep pairs: those whose survival at the grid's end does.
+        low_received = 0
+        deep_pairs = 0
         # The (unit, arm) pairs with a cell the jump bound scaled, those with such a cell at the
         # received arm while the unit is at risk, and per arm and cause whether the cause jumped
         # at a scaled cell.
@@ -1634,7 +1647,13 @@ class ContinuousSurvivalTMLE:
             # one reaches one here.
             combined = combined or bool(np.any(total >= 1.0))
             survival = np.cumprod(1.0 - total, axis=-1)
-            low_survival = low_survival or bool(np.any(survival[..., -1] < SURVIVAL_UNDERFLOW))
+            deep_pairs += int(_targeting.deep_rows(survival).sum())
+            # A row with no grid time by its own time divides by no survival.
+            rows = np.arange(hi - lo)
+            reached = through[lo:hi] >= 0
+            at_time = survival[A[lo:hi], rows, np.maximum(through[lo:hi], 0)]
+            low_received += int(np.sum(reached & (at_time < SURVIVAL_UNDERFLOW)))
+            del rows, reached, at_time
             # A NaN jump is not zero, so its time stays on the walk's grid.
             jumping |= (dlam != 0).any(axis=(0, 1, 2))
             rows = np.arange(hi - lo)
@@ -1679,15 +1698,17 @@ class ContinuousSurvivalTMLE:
                 "each cause. Check the hazard learner's cumulative_hazard for overflow, or "
                 "choose earlier target times or restricted horizons, or a smaller hazard library."
             )
-        if low_survival:
+        if low_received:
+            units = "unit" if low_received == 1 else "units"
             message = (
-                f"The initial survival falls below {SURVIVAL_UNDERFLOW:.0e} before the last time "
-                "a target reads (the last target time or restricted horizon) for some unit and "
-                "arm, beyond the range in which double precision holds the clever covariate's "
-                "conditional risks. Choose an earlier last target time or restricted horizon, "
-                "or a hazard library that does not extrapolate so far."
+                f"The initial survival of {low_received} {units} at the arm each received "
+                f"falls below {SURVIVAL_UNDERFLOW:.0e} by its own observed time, while the unit "
+                "is still followed. The score divides the unit's residual by that survival, and "
+                "double precision cannot hold the quotient: the fitted hazard drives the "
+                "survival of an observed unit to zero. Check the hazard learner's fit at those "
+                "units, or choose an earlier last target time or restricted horizon."
             )
-            if bounded_pairs.any():
+            if bounded_at_risk.any():
                 # A refused fit returns nothing to warn about, so the refusal names the bound.
                 message += " " + jump_bound_underflow_text(int(bounded_pairs.sum()), bounded_times)
             raise DataError(message)
@@ -1735,6 +1756,7 @@ class ContinuousSurvivalTMLE:
             lowest=lowest,
             jump_bounded=bounded_pairs if bounded_pairs.any() else None,
             jump_bound_at_risk=int(bounded_at_risk.sum()),
+            underflow_share=deep_pairs / (2 * n),
             # Risks first, then restricted means, in the order of the weight rows.
             shares=tuple(
                 float(np.mean(observed <= time))
@@ -1835,6 +1857,7 @@ class ContinuousSurvivalTMLE:
             last_time_floor_share=plan.last_time_floor_share,
             jump_bound_share=bounded_pairs / (2 * n),
             jump_bound_at_risk_share=initial.jump_bound_at_risk / (2 * n),
+            survival_underflow_share=initial.underflow_share,
             frozen_share=result.frozen_share,
             off_grid_share=off_grid_share,
             cross_fitted=self.cross_fit,
@@ -1917,8 +1940,9 @@ class _Initial:
     truncation curve reads.  ``jump_bounded`` holds the ``(2, n)`` (unit, arm) pairs with a
     cell the jump bound scaled (:func:`~._chunked.bound_jumps`), ``None`` when it scaled none,
     and ``jump_bound_at_risk`` how many of them have such a cell at the received arm while the
-    unit is at risk.  ``rng_state`` is the generator state after the nuisance phase, from which
-    every walk's off-grid draws start.
+    unit is at risk.  ``underflow_share`` is the share of (unit, arm) pairs whose survival at
+    the grid's end is below :data:`SURVIVAL_UNDERFLOW`.  ``rng_state`` is the generator state
+    after the nuisance phase, from which every walk's off-grid draws start.
     """
 
     n: int
@@ -1949,6 +1973,7 @@ class _Initial:
     lowest: FloatArray
     jump_bounded: np.ndarray | None
     jump_bound_at_risk: int
+    underflow_share: float
     shares: tuple[float, ...]
     rng_state: Mapping[str, Any]
     plan: FoldPlan

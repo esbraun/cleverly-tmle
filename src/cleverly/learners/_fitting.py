@@ -27,6 +27,7 @@ from ._threads import thread_limit
 __all__ = [
     "Task",
     "accepts_groups",
+    "accepts_units",
     "clone_learner",
     "estimator_type",
     "fit_learner",
@@ -284,6 +285,26 @@ def accepts_groups(estimator: Learner) -> bool:
     return "groups" in signature.parameters
 
 
+def accepts_units(estimator: Learner) -> bool:
+    """Whether ``estimator.fit`` (or its pipeline's final step) names ``units``.
+
+    ``units`` is the data unit (row of the data, or cluster code where groups are absent) that
+    each training record belongs to. A density or ratio fit trains on several records per
+    unit, and only a learner that names ``units`` receives them: the training-share wrapper
+    of the learner checks, which draws whole units. As for ``groups``, a ``**kwargs`` fit does
+    not count.
+    """
+    target, _ = _final_estimator(estimator)
+    fit = getattr(target, "fit", None)
+    if fit is None:
+        return False
+    try:
+        signature = inspect.signature(fit)
+    except (TypeError, ValueError):  # pragma: no cover - exotic callables
+        return False
+    return "units" in signature.parameters
+
+
 #: The rows above which a ``HistGradientBoosting*`` learner with ``early_stopping="auto"``
 #: holds out a validation split (scikit-learn's own threshold).
 _AUTO_EARLY_STOPPING_ROWS = 10_000
@@ -471,6 +492,7 @@ def fit_learner(
     sample_weight: FloatArray | None = None,
     *,
     groups: IntArray | None = None,
+    units: IntArray | None = None,
     copy: bool = True,
     warn_unweighted: bool = True,
     check_groups: bool = True,
@@ -490,6 +512,11 @@ def fit_learner(
     (:func:`ungrouped_resamplers`), and so does a fitted Super Learner inside a wrapper that
     hid the groups from it; a :class:`~cleverly.learners.SuperLearner` passes
     ``check_groups=False`` for its candidates, which the walk from the outer fit has read.
+
+    ``units`` is the data unit of each training record. It reaches only a learner whose
+    ``fit`` names it (:func:`accepts_units`), a pipeline's final step included, and is dropped
+    for every other learner, so a fit that passes it is unchanged unless such a learner sits
+    in the pipeline.
     """
     note_learner_fit()
     checked = groups is not None and check_groups
@@ -507,6 +534,8 @@ def fit_learner(
 
     if groups is not None and accepts_groups(model):
         params[_qualified("groups", step_name)] = np.asarray(groups)
+    if units is not None and accepts_units(model):
+        params[_qualified("units", step_name)] = np.asarray(units)
 
     if sample_weight is not None:
         if supports_sample_weight(model):

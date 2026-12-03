@@ -170,6 +170,8 @@ categorical-incremental
 continuous-modified-treatment-policies
 dose-response
 dose-response-npcausal
+incremental-mediation-effects
+incremental-mediation-effects-slow-g
 incremental-propensity-interventions
 longitudinal-incremental-interventions
 longitudinal-incremental-interventions-dropout
@@ -322,6 +324,7 @@ variable-importance
 calibration-slope-warning
 evalue-limit-coverage
 learned-rule-ovb-limits
+learner-assessment-dose
 learner-assessment-point
 marginal-bound-limit-coverage
 missingness-tilt

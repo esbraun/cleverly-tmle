@@ -1,0 +1,24 @@
+=== mediation-incremental declared run
+command: /usr/local/bin/python /home/user/cleverly-tmle/tests/canonical/mediation_incremental/regenerate.py --output /tmp/x5run/main --jobs 4
+commit: 850093998dfca5cfea01ef6b1e8ae1c9a5dd3bf0; upstream 850093998dfca5cfea01ef6b1e8ae1c9a5dd3bf0
+clean tree: True
+cleverly 0.2.10 from /home/user/cleverly-tmle/src/cleverly/__init__.py
+python 3.13.18; numpy 2.5.3; scipy 1.18.1; pandas 3.0.5; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 125, sha256 739c4ad0eb152072e09cb0a5a8a6c45a45c9bef85bd6ba03455f6163797d2c2b
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-12-02T16:21:14+00:00
+finished: 2026-12-02T21:15:14+00:00
+wall seconds: 17639.2
+exit code: 0
+sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
+sha256 manifest.json: c92a508c68ae499fbb28968acc68fb135a2d0e06a4a950ef9d87389a5dc044fd
+sha256 performance-tests.csv: 1de3577403825eba41ec1c10bca7aa3be44d62ce6ec9e06cd4b177e5e92ac98a
+sha256 properties.csv: 68f2ab6883734427c2cf32dbe213b94b2bbe47774967d374de2b2b4eee97927f
+sha256 property-failure-accounting.csv: 5747776c71c573622b0a7dfe051f6a823d2ce0ea8c0701e75c2ad573fe2cc593
+sha256 property-failure-witnesses.parquet: a02f5f30930dd6309181dfdff6e131b3a26f05e2da3ea200d95686c1207ebaea
+sha256 property-failures.csv: 8df4e9a23b1e8a2c59e3754dee2d742fe1a416ef037aa0186df0a9267cc9a301
+sha256 property-replicates.parquet: cff1ee8529bc2f40759b3ab28968e668b961b7fa165db07b392b5135e6fef82d
+sha256 replicates.parquet: 2f8ca223e53736ba8a33ac88deed37b0d9b774593161159b52a7b675fbc3377a
+sha256 summary.csv: bafdc0597887f695894bc0b6ed87a171d8b27e14289f8fdf041c8a88fef57c68
+

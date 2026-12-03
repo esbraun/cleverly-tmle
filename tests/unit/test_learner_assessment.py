@@ -110,7 +110,7 @@ def test_a_ladder_gives_no_verdict_and_names_itself() -> None:
     assert "gives no verdict" in test.scope_sentence
     assert "The ladder refits at each fraction" in test.scope_sentence
     # The ladder states its own rates, not the 20-refit scalar's.
-    assert "43% to 50%" in test.evidence
+    assert "12% to 50%" in test.evidence
     assert "1 data set in 7 or 8" not in test.evidence
     assert "0.025 to 0.07" not in test.scope_sentence
     # Control: the scalar default on the same point fit gives no verdict for its own reason
@@ -564,27 +564,6 @@ def test_a_refused_subsample_check_reads_refused_and_runs_nothing(
     assert "not read: subsample refused" in item.detail
 
 
-def test_a_continuous_dose_is_refused_until_part_b() -> None:
-    # A dose's mechanism is a density or a ratio, whose checks are Part B, so a point fit of a
-    # shift refuses learners() and the ladder with the X130 gap, and its capability row agrees.
-    from tests.unit._capability_sweep_support import KINDS
-
-    fit = KINDS["shift"].build()
-    estimand = next(iter(fit.estimates))
-    with pytest.raises(CapabilityError) as caught:
-        fit.diagnostics.learners()
-    assert caught.value.refusal.reason is RefusalReason.IMPLEMENTATION_GAP
-    assert caught.value.refusal.roadmap == "X130"
-    assert "Part B" in str(caught.value)
-    row = fit.diagnostics.capability("learners")
-    assert not row.available and row.refusal.roadmap == "X130"
-    with pytest.raises(CapabilityError) as ladder:
-        refute(
-            fit, estimand=estimand, tests=("subset",), subset_fraction=(0.7, 0.3), n_replicates=3
-        )
-    assert "Part B" in str(ladder.value)
-
-
 @pytest.mark.parametrize("kind", ["ltmle", "continuous_survival"])
 def test_the_ladder_is_refused_on_later_part_families(kind: str) -> None:
     # Part C (longitudinal) and Part D (here continuous survival) add the ladder with their own
@@ -846,3 +825,62 @@ def test_a_band_reading_has_three_places() -> None:
     assert _band_sentence(sentence, outside) == "the bias lies outside its equivalence band"
     below = reading(-0.56, -0.36)
     assert _band_place(below) == "outside"
+
+
+def test_a_fit_that_reports_no_estimate_is_refused_with_a_reason() -> None:
+    """A one-policy contrast reports no estimate, and the checks name that, not an IndexError."""
+    from cleverly import ModifiedTreatmentPolicyEffect
+    from cleverly.interventions import Shift
+
+    rng = np.random.default_rng(4)
+    frame = pd.DataFrame({"W": rng.standard_normal(200)})
+    frame["A"] = 0.5 * frame["W"] + rng.standard_normal(200)
+    frame["Y"] = frame["A"] + frame["W"] + rng.standard_normal(200)
+    study = CausalStudy(
+        frame,
+        design=PointTreatment(
+            outcome="Y", treatment="A", adjustment=("W",), treatment_kind="continuous"
+        ),
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = study.estimate(
+            ModifiedTreatmentPolicyEffect([Shift(0.5, cap=None)]),
+            outcome_learner=LinearRegression(),
+            treatment_learner=LogisticRegression(max_iter=1000),
+            ratio="density",
+            q_bounds=(-20.0, 20.0),
+            random_state=3,
+        )
+    assert not result.estimates
+    with pytest.raises(ValueError, match="the fit reports no estimate"):
+        result.diagnostics.learners(checks=("calibration",))
+
+
+def test_a_rung_s_interval_off_1_names_its_direction() -> None:
+    # Review B3 (S3): a rung below 1 is not the short-SE direction, and the reading says so.
+    from types import SimpleNamespace
+
+    from cleverly.validation import _learner_assessment as la
+
+    def reading(lower: float, upper: float) -> str:
+        key = "rho at fraction 0.7 (700 units)"
+        extras = {key: (lower + upper) / 2, key + ", 95% lower": lower, key + ", 95% upper": upper}
+        test = SimpleNamespace(
+            passed=None,
+            withheld="a subsample ladder is a reading and gives no verdict",
+            rung="L1",
+            detail="detail",
+            name="subset",
+            extras=extras,
+            scope_sentence="It cannot indicate bias.",
+        )
+        return la._opt_in_reading(test)
+
+    assert la._RHO_BELOW in reading(0.80, 0.95)
+    assert la._RHO_ABOVE not in reading(0.80, 0.95)
+    assert la._RHO_ABOVE in reading(1.05, 1.30)
+    assert la._RHO_BELOW not in reading(1.05, 1.30)
+    straddles = reading(0.90, 1.10)
+    assert la._RHO_ABOVE not in straddles and la._RHO_BELOW not in straddles
+    assert "not the direction of a short standard error" in la._RHO_BELOW
