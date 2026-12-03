@@ -139,7 +139,16 @@ class ScreenRecord:
 
 
 #: The screen's record. The pilot refuses to start without one (:func:`require_screen_record`).
-SCREEN_RECORD: ScreenRecord | None = None
+#: Filled from the screen run at 42ffad19 (``tests/canonical/learner_assessment_families/
+#: screen/``): no candidate reads below 0.90, so no P-se-CS joins C-S3 and G9 has no pipeline.
+SCREEN_RECORD: ScreenRecord | None = ScreenRecord(
+    ratios={
+        "P-se-CS-i": 1.0448053192399425,
+        "P-se-CS-ii": 10.87575988930069,
+        "P-se-CS-iii": 5.846833455488704,
+    },
+    chosen=None,
+)
 
 
 @dataclass(frozen=True)

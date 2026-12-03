@@ -754,3 +754,18 @@ def test_the_stage_shards_cover_every_key_once(screened: None) -> None:
 def test_the_level_ranges_are_two_sided_binomial() -> None:
     """[31, 71] is not a 99% range but a widened one (M1 of review D2); the pilot's is 99.9%."""
     assert int(stats.binom.ppf(0.005, 1000, 0.05)) > rules.LEVEL_RANGE[0]
+
+
+def test_the_screen_record_is_the_committed_screens() -> None:
+    """SCREEN_RECORD is the record the committed screen gives, chosen by the declared rule."""
+    folder = Path(__file__).resolve().parents[1] / "canonical" / "learner_assessment_families"
+    verdicts = json.loads((folder / "screen" / "screen-verdicts.json").read_text())
+    assert repr(study.SCREEN_RECORD) == verdicts["record"]
+    assert verdicts["lost_keys"] == 0
+    stamp = json.loads((folder / "screen" / "screen.json").read_text())
+    assert stamp["complete"] and stamp["head"].startswith("42ffad19")
+    record = study.SCREEN_RECORD
+    assert record is not None
+    # The declared rule: the smallest SE ratio below 0.90, else none.
+    below = {name: ratio for name, ratio in record.ratios.items() if ratio < 0.90}
+    assert record.chosen == (min(below, key=below.__getitem__) if below else None)
