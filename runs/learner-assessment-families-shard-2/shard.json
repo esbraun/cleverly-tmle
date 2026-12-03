@@ -1,0 +1,37 @@
+{
+ "complete": false,
+ "declared": true,
+ "head": "f203d7a3c833a616cfea093f64c7b1408ff9e52c",
+ "index": 2,
+ "key": "fde852d365cd0cbc00d1b722b288ad9f210cbc44cb49538f7c020c03a7db9e51",
+ "keys": 4236,
+ "machine": {
+  "blas": [
+   "openblas 0.3.31.dev SkylakeX",
+   "openblas 0.3.34.237.2 SkylakeX"
+  ],
+  "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+ },
+ "replicates": 1000,
+ "run_key": {
+  "declaration": "b8818d36f60235e9e845b533be1a715fd7ed33ac61f769aa39a765c5ef2a7122",
+  "git": {
+   "clean": true,
+   "head": "f203d7a3c833a616cfea093f64c7b1408ff9e52c"
+  },
+  "n": 2000,
+  "replicates": 1000,
+  "versions": {
+   "numpy": "2.5.5",
+   "pandas": "3.1.2",
+   "python": "3.13.14",
+   "scikit_learn": "1.9.1",
+   "scipy": "1.18.1"
+  }
+ },
+ "runs": [],
+ "seconds": 0,
+ "shard": "2/4",
+ "slug": "learner-assessment-families",
+ "total": 4
+}
