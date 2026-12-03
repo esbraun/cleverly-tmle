@@ -158,10 +158,14 @@ class TestRobustnessTable:
         assert np.max(np.abs(tmle)) > 1e-4
 
 
-def _converges(values: list[float]) -> bool:
-    """Successive differences of a sequence at halving ``t`` shrink: a Cauchy sequence."""
+def _converges(values: list[float], slack: float = 1e-12) -> bool:
+    """Successive differences of a sequence at halving ``t`` shrink: a Cauchy sequence.
+
+    ``slack`` absorbs roundoff on the sequence's own scale: a ratio ``bias / t**2`` carries the
+    bias's roundoff times ``1 / t**2``.
+    """
     first, second = values[0] - values[1], values[1] - values[2]
-    return abs(second) <= 0.6 * abs(first) + 1e-12
+    return abs(second) <= 0.6 * abs(first) + slack
 
 
 class TestSecondOrder:
@@ -394,8 +398,12 @@ class TestIPSISecondOrder:
                 for t in self.STEPS
             ]
         )
+        # A block whose tilted bias vanishes reads roundoff (about 1e-17) over t**2: allow
+        # 64 machine epsilons of a unit-scale bias at the smallest step, about 1.4e-8, which is
+        # far below any ratio that does not converge (the last one is bounded by 1e-2 below).
+        roundoff = 64 * np.finfo(float).eps / self.STEPS[-1] ** 2
         for block in range(len(IPSI_BLOCKS)):
-            assert _converges(list(tilted[:, block]))
+            assert _converges(list(tilted[:, block]), slack=roundoff)
             assert _converges(list(untilted[:, block]))
         assert np.max(np.abs(tilted[-1] * self.STEPS[-1])) < 1e-5
         assert np.min(np.abs(untilted[-1])) > 1e-4
