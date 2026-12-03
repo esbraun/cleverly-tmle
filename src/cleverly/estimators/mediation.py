@@ -47,6 +47,7 @@ Robustness (plan X5 2.4, pinned on the finite law): the estimate is consistent w
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, ClassVar, Final, Literal
@@ -71,6 +72,7 @@ from ..inference.results import (
     smooth_contrast,
 )
 from ..interventions import Incremental
+from ..learners.crossfit import Folds
 from ..learners.super_learner import resolve_learner
 from ..provenance import fingerprint_array, record
 from ..utils.bounds import resolve_g_bounds
@@ -320,6 +322,9 @@ class MediationResult:
         The structured identity of each estimate on a fit through a study.
     interventions : tuple of Incremental
         The incremental interventions; empty for static effects.
+    estimator : MediationTMLE or None
+        A copy of the estimator that produced the fit, which :meth:`MediationTMLE.refit` and
+        the learner checks rerun.
     """
 
     functional: Functional
@@ -341,6 +346,7 @@ class MediationResult:
     method: Any = field(default=None, compare=False)
     parameter_keys: dict[str, Any] = field(default_factory=dict, compare=False)
     interventions: tuple[Incremental, ...] = ()
+    estimator: Any = field(default=None, repr=False, compare=False)
     assessment_cache: AssessmentCache = field(
         default_factory=AssessmentCache, init=False, repr=False, compare=False
     )
@@ -783,6 +789,7 @@ class MediationTMLE:
         self.alpha = alpha
         self.random_state = random_state
         self.run_id = run_id
+        self._frozen_folds: Any = None
 
     # ---------------------------------------------------------------- checks
 
@@ -946,7 +953,7 @@ class MediationTMLE:
         treated, control = self._codes(data)
         y = self._outcome(data)
         blocks = ((treated, treated), (treated, control), (control, control))
-        folds = draw_folds(data, self.n_folds, self.cross_fit, self.random_state)
+        folds = self._folds(data)
         nuisance = fit_nuisances(data, y, self._learners(data), folds, blocks)
         bound = resolve_g_bounds(self.g_bounds, data.n)[0]
         targeting = target_static(
@@ -975,7 +982,7 @@ class MediationTMLE:
         """Fit the incremental blocks with the targeting loop of plan X5 2.3 (IPSI)."""
         y = self._outcome(data)
         deltas = self._deltas(data)
-        folds = draw_folds(data, self.n_folds, self.cross_fit, self.random_state)
+        folds = self._folds(data)
         nuisance = fit_nuisances(data, y, self._learners(data), folds, ())
         pseudo = fit_incremental_pseudo(data, nuisance)
         targeting = target_incremental(
@@ -1248,4 +1255,61 @@ class MediationTMLE:
             backend=data.backend,
             provenance=provenance,
             interventions=self.interventions if self.functional == "incremental" else (),
+            estimator=self._stored(),
         )
+
+    def _stored(self) -> MediationTMLE:
+        """A copy of this estimator without a refit's frozen folds."""
+        stored = copy.copy(self)
+        stored._frozen_folds = None
+        return stored
+
+    def refit(
+        self,
+        data: MediationData,
+        *,
+        random_state: int | None = None,
+        frozen_folds: Any = None,
+    ) -> MediationResult:
+        """Refit on ``data`` with this estimator's settings (X130 Part D plan, sec. 3.2).
+
+        Parameters
+        ----------
+        data : MediationData
+            The data to fit.
+        random_state : int or None
+            The seed of the split and the learners; ``None`` keeps this estimator's.
+        frozen_folds : Folds, sequence of Folds or None
+            The split to reuse in place of a new draw: a fit's own ``nuisance.folds`` (a
+            one-element sequence is read as that split), so a refit on the same rows repeats
+            the fit.
+
+        Returns
+        -------
+        MediationResult
+            The refitted blocks and effects.
+        """
+        estimator = copy.copy(self)
+        if random_state is not None:
+            estimator.random_state = random_state
+        if frozen_folds is not None and not isinstance(frozen_folds, Folds):
+            entries = list(frozen_folds)
+            if len(entries) != 1:
+                raise DataError(
+                    f"a mediation fit has one split; got {len(entries)} frozen fold sets",
+                    reason=RefusalReason.INVALID_DECLARATION,
+                )
+            frozen_folds = entries[0]
+        if frozen_folds is not None and int(frozen_folds.n) != int(data.n):
+            raise DataError(
+                f"the frozen folds cover {frozen_folds.n} rows and the data hold {data.n}",
+                reason=RefusalReason.INVALID_DECLARATION,
+            )
+        estimator._frozen_folds = frozen_folds
+        return estimator.fit(data)
+
+    def _folds(self, data: MediationData) -> Any:
+        frozen = getattr(self, "_frozen_folds", None)
+        if frozen is not None:
+            return frozen
+        return draw_folds(data, self.n_folds, self.cross_fit, self.random_state)

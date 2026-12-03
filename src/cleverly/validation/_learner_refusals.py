@@ -18,6 +18,7 @@ from typing import Any, Final
 from .._refusal import Refusal, RefusalReason
 
 __all__ = [
+    "CURVE_NO_FIT_CONDITION",
     "NON_TMLE_CONDITION",
     "REPLICATE_DESIGN_CONDITION",
     "SAMPLING_DESIGN_CONDITION",
@@ -43,11 +44,9 @@ _REDIRECTS: Final = {
 #: The X130 part that reaches each family the first part does not.
 _LATER_PARTS: Final = {
     "augmented_trial": "D",
-    "effect_modification": "D",
     "continuous_survival": "D",
     "continuous_longitudinal": "D",
     "dose_response": "D",
-    "mediation": "D",
     "blip": "D",
 }
 
@@ -130,6 +129,8 @@ def learner_tools_refusal(result: Any, what: str = "the learner tools") -> Refus
     part = _LATER_PARTS.get(family)
     if part is not None:
         return _gap(family, part, what)
+    if family == "effect_modification":
+        return _curve_refusal(result, what)
     data = getattr(result, "data", None)
     if family == "longitudinal" and getattr(data, "replicates", None) is not None:
         return Refusal(
@@ -164,6 +165,28 @@ REPLICATE_DESIGN_CONDITION: Final = (
     "covers a design that fixed which units were sampled. The learner tools for sampling "
     "designs are Part D of X130."
 )
+
+
+#: R-D5: a curve that keeps no producing fit (X130 Part D plan, sec. 1.3).
+CURVE_NO_FIT_CONDITION: Final = (
+    "{what} refuses this curve: it keeps no producing fit, and the learner tools read the "
+    "fit's nuisances."
+)
+
+
+def _curve_refusal(curve: Any, what: str) -> Refusal | None:
+    """A conditional effect curve resolves through the fit its checks read (plan 1.2.4)."""
+    from ._learner_families import curve_route
+
+    routed = curve_route(curve)
+    if routed is None:
+        return Refusal(
+            RefusalReason.IMPLEMENTATION_GAP,
+            CURVE_NO_FIT_CONDITION.format(what=what),
+            alternative="Refit the curve with this version, which keeps its producing fit.",
+            roadmap="X130",
+        )
+    return learner_tools_refusal(routed[0], what)
 
 
 def _sampling_design(data: Any) -> bool:

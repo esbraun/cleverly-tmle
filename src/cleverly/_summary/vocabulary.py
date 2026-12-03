@@ -5494,6 +5494,7 @@ LEARNER_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "learner_history": "note",
         "learner_subsample": "note",
         "learner_scope": "note",
+        "learner_route": "note",
     }
 )
 NOTE_CODES = MappingProxyType({**NOTE_CODES, **LEARNER_NOTE_CODES})

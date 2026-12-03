@@ -39,7 +39,7 @@ from __future__ import annotations
 import copy
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Final, Literal
 
 import numpy as np
@@ -185,6 +185,9 @@ class LearnerAssessment:
         drawn and recorded here. Passing it again repeats the readings.
     backend : str or None
         The dataframe library :meth:`to_frame` returns by default: the fit's.
+    route : str or None
+        On a conditional effect curve, the first line of the reading: which fit the checks read
+        in its place (X130 Part D plan, sec. 1.2.4). ``None`` on any other fit.
     """
 
     estimand: str
@@ -196,6 +199,7 @@ class LearnerAssessment:
     log_scale: bool = False
     random_state: int | None = None
     backend: str | None = None
+    route: str | None = None
 
     def __getitem__(self, name: str) -> LearnerCheck:
         """The check of this name.
@@ -281,7 +285,8 @@ class LearnerAssessment:
         table = SummaryTable(
             ("check", "status", "flagged", "refits"), rows, title=vocabulary.LEARNER_TABLE_TITLE
         )
-        notes = [
+        notes = [note("learner_route", self.route)] if self.route else []
+        notes += [
             note(
                 f"learner_{check.name}",
                 " ".join(
@@ -466,6 +471,10 @@ def _shared_estimator(result: Any, share: float, seed: int) -> Any:
 
     if longitudinal.is_longitudinal(result):
         return longitudinal.shared_estimator(result, share, seed)
+    from . import _learner_families as families
+
+    if families.is_mediation(result):
+        return families.mediation_shared_estimator(result, share, seed)
 
     estimator = copy.copy(_base_estimator(result))
     outcome_task: _Task = "classification" if result.data.family == "binomial" else "regression"
@@ -574,6 +583,11 @@ def _fit_seed(result: Any) -> int | None:
 
 
 def _frozen_options(result: Any) -> dict[str, Any]:
+    from . import _learner_families as families
+
+    if families.is_mediation(result):
+        # One split, reused, so a refit on the fit's rows repeats the fit.
+        return {"frozen_folds": result.nuisance.folds}
     repeats = getattr(result, "repeats", None) or ()
     if not repeats:
         return {}
@@ -638,6 +652,10 @@ def _predictions(refitted: Any) -> dict[str, np.ndarray]:
 
     if longitudinal.is_longitudinal(refitted):
         return longitudinal.predictions(refitted)
+    from . import _learner_families as families
+
+    if families.is_mediation(refitted):
+        return families.mediation_predictions(refitted)
     nuisance = refitted.nuisance
     found: dict[str, np.ndarray] = {}
     outcome = getattr(nuisance, "outcome", None)
@@ -715,18 +733,42 @@ def _dose_predictions(data: Any, nuisance: Any) -> dict[str, np.ndarray]:
 # ------------------------------------------------------------------ the checks
 
 
+def _nuisance_report(result: Any) -> Any:
+    """The fit's nuisance report: the point fit's, or a mediation fit's own."""
+    from . import _learner_families as families
+    from .nuisance import nuisance_diagnostics
+
+    if families.is_mediation(result):
+        from ..estimators._mediation_assessment import mediation_nuisance_report
+
+        return mediation_nuisance_report(result)
+    return nuisance_diagnostics(result)
+
+
+def _has_slope(model: Any) -> bool:
+    slope = model.metrics.get("calibration_slope")
+    se = model.metrics.get("calibration_slope_se")
+    return slope is not None and se is not None and bool(np.isfinite(slope) and np.isfinite(se))
+
+
 def _calibration_check(result: Any, estimand: str | None = None) -> LearnerCheck:
+    from . import _learner_families as families
     from . import _learner_longitudinal as longitudinal
-    from .nuisance import _calibration_parts, _critical_value, nuisance_diagnostics
+    from .nuisance import _calibration_parts, _critical_value
 
     names: list[str]
+    pseudo_lines: list[str] = []
     if longitudinal.is_longitudinal(result):
         tested_list, names = longitudinal.calibration_reports(result)
         tested = tuple(tested_list)
         evaluation = "in_sample" if longitudinal.in_sample(result) else "out_of_fold"
     else:
-        report = nuisance_diagnostics(result)
+        report = _nuisance_report(result)
         tested = report._calibration_tested
+        if families.is_mediation(result):
+            # The static pseudo-regressions' tested slopes join the family (plan 2.3).
+            pseudo, pseudo_lines = families.mediation_pseudo_reports(result)
+            tested = (*tested, *(model for model in pseudo if _has_slope(model)))
         names = [model.name for model in tested]
         evaluation = report.evaluation
     values: dict[str, float] = {}
@@ -762,6 +804,8 @@ def _calibration_check(result: Any, estimand: str | None = None) -> LearnerCheck
     else:
         reading = f"{len(tested)} tested model(s), Bonferroni family: " + "; ".join(lines) + "."
     detail: tuple[str, ...] = ()
+    if pseudo_lines:
+        reading += " " + " ".join(pseudo_lines)
     if longitudinal.is_longitudinal(result):
         alias = estimand if estimand is not None else longitudinal.default_estimand(result)
         reading += " " + " ".join(longitudinal.calibration_lines(result, alias))
@@ -903,7 +947,6 @@ def _longitudinal_gap_check(result: Any, estimand: str, seed: int, plan_only: bo
 def _overfit_gap_check(result: Any, estimand: str, seed: int, plan_only: bool) -> LearnerCheck:
     from ..learners.crossfit import resolve_n_folds
     from . import _learner_longitudinal as longitudinal
-    from .nuisance import nuisance_diagnostics
 
     if longitudinal.is_longitudinal(result):
         return _longitudinal_gap_check(result, estimand, seed, plan_only)
@@ -1015,7 +1058,7 @@ def _overfit_gap_check(result: Any, estimand: str, seed: int, plan_only: bool) -
         (_point(original), point_other) if in_sample else (point_other, _point(original))
     )
     gap = (point_in - point_cf) / se
-    first, second = nuisance_diagnostics(result), nuisance_diagnostics(refitted)
+    first, second = _nuisance_report(result), _nuisance_report(refitted)
     risk_first, risk_second = _risk(first), _risk(second)
     risk_in, risk_cf = (risk_first, risk_second) if in_sample else (risk_second, risk_first)
     values = {"gap_se": gap, "estimate_in_sample": psi_in, "estimate_cross_fitted": psi_cf}
@@ -1340,9 +1383,16 @@ def _default_alternatives(estimator: Any) -> dict[str, Any]:
 
 
 def _swapped_estimator(result: Any, learner: Any) -> Any:
+    from . import _learner_families as families
+
     estimator = copy.copy(_base_estimator(result))
     choices = learner if isinstance(learner, Mapping) else None
-    for attr in ("outcome_learner", "treatment_learner"):
+    roles = (
+        tuple(attr for attr, _ in families.MEDIATION_ROLES)
+        if families.is_mediation(result)
+        else ("outcome_learner", "treatment_learner")
+    )
+    for attr in roles:
         if not hasattr(estimator, attr):
             continue
         if choices is None:
@@ -2081,6 +2131,16 @@ _POINT_HISTORY_MEASURED: Final = (
     "true mechanism fixed apart from the labels. M + 1 = max(200, ceil(20 k / 0.05)) redraws for "
     "k mechanisms, stopped once 20 redraws strictly exceed S."
 )
+#: What the history test measures on a mediation fit (X130 Part D plan, sec. 1.2.1 and 2.2).
+_MEDIATION_HISTORY_MEASURED: Final = (
+    "History test of each binary or categorical mediation mechanism: the out-of-fold residual "
+    "of g(a | W), h(a | M, W) and, with a confounder Z, q(1 | a, W) and r(1 | a, M, W), before "
+    "any bound, projected on a fixed spline basis of its window (W, (M, W), (A, W) and "
+    "(A, M, W)), against labels redrawn from the fitted mechanism held fixed, a plug-in redraw "
+    "null with no refit, exact only for a true mechanism fixed apart from the labels. "
+    "M + 1 = max(200, ceil(20 k / 0.05)) redraws for k mechanisms, stopped once 20 redraws "
+    "strictly exceed S."
+)
 _POINT_HISTORY_WOULD_SHOW: Final = (
     "An adjusted p-value at or below 0.05 says the mechanism is miscalibrated given its declared "
     "covariates by more than this n can hide, against a plug-in redraw reference, including a "
@@ -2283,13 +2343,33 @@ def learner_assessment(
     refusal = learner_tools_refusal(result, "diagnostics.learners()")
     if refusal is not None:
         raise CapabilityError.from_refusal(refusal)
+    routed = families.curve_route(result)
+    if routed is not None:
+        # A conditional effect curve: the checks read the fit whose nuisances it read.
+        fit, line = routed
+        report = learner_assessment(
+            fit,
+            checks,
+            estimand=families.curve_estimand(fit) if estimand is None else estimand,
+            alternatives=alternatives,
+            random_state=random_state,
+            plan_only=plan_only,
+            density_points=density_points,
+            coverage_basis=coverage_basis,
+            balance_functions=balance_functions,
+            history_basis=history_basis,
+        )
+        return replace(report, route=line.format(name=report.estimand))
     is_longitudinal = longitudinal.is_longitudinal(result)
+    is_mediation = families.is_mediation(result)
     applies = (
         (
             *longitudinal.dose_checks_apply(result),
             *((HISTORY_CHECK,) if longitudinal.history_applies(result) else ()),
         )
         if is_longitudinal
+        else ((HISTORY_CHECK,) if families.mediation_history_applies(result) else ())
+        if is_mediation
         else (
             *_dose_checks_apply(result),
             *((HISTORY_CHECK,) if families.point_history_applies(result) else ()),
@@ -2333,7 +2413,13 @@ def learner_assessment(
             "mechanisms read their declared covariates, so pass a callable or None"
         )
     if estimand is None:
-        estimand = longitudinal.default_estimand(result) if is_longitudinal else aliases[0]
+        estimand = (
+            longitudinal.default_estimand(result)
+            if is_longitudinal
+            else families.mediation_default_estimand(result)
+            if is_mediation
+            else aliases[0]
+        )
     elif estimand not in result.estimates:
         raise KeyError(f"the fit reports no estimand {estimand!r}; it reports {aliases}")
     # An explicit seed wins, ``None`` inherits the fit's own, and an unseeded fit draws one
@@ -2353,6 +2439,24 @@ def learner_assessment(
         )
         if name == "calibration":
             found.append(_calibration_check(result, estimand))
+        elif name == HISTORY_CHECK and is_mediation:
+            found.append(
+                families.mediation_history_check(
+                    result,
+                    seed_of[name],
+                    plan_only,
+                    basis=history_basis,
+                    measured=_MEDIATION_HISTORY_MEASURED,
+                    would_show=_POINT_HISTORY_WOULD_SHOW,
+                    cannot_show=_POINT_HISTORY_CANNOT_SHOW,
+                )
+            )
+        elif name == "subsample" and is_mediation:
+            found.append(
+                families.mediation_ladder_check(
+                    result, estimand, seed_of[name], plan_only, planned=_subsample_planned
+                )
+            )
         elif name == HISTORY_CHECK and not is_longitudinal:
             found.append(
                 families.point_history_check(
@@ -2396,6 +2500,17 @@ def learner_assessment(
                     functions=balance_functions,
                     measured=_BALANCE_MEASURED_NODES,
                     would_show=_BALANCE_WOULD_SHOW,
+                )
+            )
+        elif name in DOSE_CHECKS and is_mediation:
+            found.append(
+                LearnerCheck(
+                    name=name,
+                    status="refused",
+                    measured="",
+                    reading="Refused: a mediation fit has no continuous dose.",
+                    would_show="",
+                    cannot_show="",
                 )
             )
         elif name == "density":

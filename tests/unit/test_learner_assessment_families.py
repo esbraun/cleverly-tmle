@@ -237,3 +237,132 @@ def test_t4f_ctmle_selected_propensity_is_read_with_numbers_only() -> None:
         unit="mechanism",
     )
     assert ordinary.flagged is True
+
+
+# ---------------------------------------------------------------------- effect curves (1.2.4)
+
+
+def _curve_fits() -> tuple[Any, Any]:
+    from cleverly import ConditionalContrast
+    from cleverly.bases import Linear, Modifiers
+
+    rng = np.random.default_rng(5)
+    n = 400
+    w = rng.normal(size=n)
+    a = rng.binomial(1, expit(0.4 * w))
+    y = rng.binomial(1, expit(-0.3 + 0.5 * w + a * (0.4 + 0.5 * w)))
+    frame = pd.DataFrame({"Y": y, "A": a, "W": w})
+    design = PointTreatment(outcome="Y", treatment="A", adjustment=("W",))
+    learners = {
+        "outcome_learner": LogisticRegression(),
+        "treatment_learner": LogisticRegression(),
+        "random_state": 0,
+    }
+    contrast = ConditionalContrast(Modifiers(["W"]), model=Linear(["W"]))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        projection = CausalStudy(frame, design=design).identify(contrast).estimate(**learners)
+        ep = CausalStudy(frame, design=design).identify(contrast).estimate(method="ep", **learners)
+    return projection, ep
+
+
+@pytest.fixture(scope="module")
+def curve_fits() -> tuple[Any, Any]:
+    return _curve_fits()
+
+
+def test_t6_a_projection_curve_reads_its_producing_fit_cell_for_cell(curve_fits: Any) -> None:
+    projection, _ = curve_fits
+    curve = projection.effect_curve()
+    routed = curve.diagnostics.learners(checks=("calibration", "history"), random_state=3)
+    direct = projection.diagnostics.learners(
+        checks=("calibration", "history"), estimand="cate_projection[W]", random_state=3
+    )
+    # The first non-intercept coefficient is the default, and every check matches.
+    assert routed.estimand == "cate_projection[W]"
+    assert routed.checks == direct.checks
+    assert routed.route == families.PROJECTION_CURVE_LINE.format(name="cate_projection[W]")
+    assert direct.route is None
+    assert routed.summary().notes[0].text.startswith("These checks read coefficient")
+
+
+def test_t6_an_ep_curve_reads_its_nuisance_fit(curve_fits: Any) -> None:
+    _, ep = curve_fits
+    routed = ep.diagnostics.learners(checks=("calibration",), random_state=3)
+    nuisance_fit = ep.fit.nuisance_fit
+    direct = nuisance_fit.diagnostics.learners(
+        checks=("calibration",), estimand=routed.estimand, random_state=3
+    )
+    assert routed.checks == direct.checks
+    assert routed.route == families.EP_CURVE_LINE
+    # Mutation control: the producing EPFit is not what the checks read.
+    assert families.curve_route(ep)[0] is nuisance_fit
+
+
+def test_r_d5_a_curve_with_no_producing_fit_refuses(curve_fits: Any) -> None:
+    import dataclasses
+
+    from cleverly.exceptions import CapabilityError, RefusalReason
+    from cleverly.validation._learner_refusals import learner_tools_refusal
+
+    projection, _ = curve_fits
+    bare = dataclasses.replace(projection.effect_curve(), fit=None)
+    refusal = learner_tools_refusal(bare, "learners()")
+    assert refusal is not None and refusal.reason is RefusalReason.IMPLEMENTATION_GAP
+    assert refusal.message().startswith(
+        "learners() refuses this curve: it keeps no producing fit, and the learner tools read "
+        "the fit's nuisances."
+    )
+    with pytest.raises(CapabilityError, match="keeps no producing fit"):
+        learner_assessment(bare)
+
+
+# ---------------------------------------------------------------------- stratified thinning (2.4)
+
+
+def test_t3_stratified_rule_floors_nests_and_keeps_every_two_psu_stratum_at_half() -> None:
+    from cleverly.learners._training_share import (
+        realized_deviation,
+        share_preflight,
+        stratified_kept,
+    )
+
+    strata = np.repeat(np.arange(12), 2)  # a BRR design: 12 strata of 2 PSUs
+    keys = np.random.default_rng(4).random(strata.size)
+    half = stratified_kept(keys, strata, 0.5)
+    # Share 1/2 keeps exactly one PSU of each stratum.
+    np.testing.assert_array_equal(np.bincount(strata[half]), np.ones(12, dtype=int))
+    # Share 1/4 keeps floor(0.5) = 0 PSUs per stratum, so the preflight omits it.
+    assert not stratified_kept(keys, strata, 0.25).any()
+    omission = share_preflight(0.25, strata, unit="PSU")
+    assert omission is not None and omission.startswith("share 1/4 keeps too few PSUs")
+    assert "2-PSU stratum" in omission and "strata 0 to 11" in omission
+    assert share_preflight(0.5, strata, unit="PSU") is None
+    # Mutation: half-up rounding would keep one PSU of each stratum at share 1/4.
+    assert sum(int(np.floor(0.25 * 2 + 0.5)) for _ in range(12)) == 12
+    # Mutation: global Bernoulli keys at share 1/2 empty some stratum on this witness.
+    bernoulli = keys < 0.5
+    assert (np.bincount(strata[bernoulli], minlength=12) == 0).any()
+    # Nested: a smaller share's set lies inside a larger one's.
+    uneven = np.repeat(np.arange(3), (10, 7, 23))
+    k = np.random.default_rng(1).random(uneven.size)
+    quarter, half_u = stratified_kept(k, uneven, 0.25), stratified_kept(k, uneven, 0.5)
+    assert not (quarter & ~half_u).any()
+    np.testing.assert_array_equal(np.bincount(uneven[half_u]), [5, 3, 11])
+    assert realized_deviation(uneven, 0.5) == pytest.approx(0.5 - 3 / 7)
+
+
+def test_t3_a_stratified_share_wrapper_trains_on_the_global_kept_units() -> None:
+    from cleverly.learners._training_share import _TrainingShare, stratified_kept
+
+    n = 40
+    strata = np.repeat([0, 1], (30, 10))
+    x = np.arange(n, dtype=float).reshape(-1, 1)
+    y = (np.arange(n) % 2).astype(float)
+    share = _TrainingShare(LogisticRegression(), share=0.5, seed=7, unit_strata=strata)
+    rows = np.arange(5, 40)  # one fold's training rows
+    share.fit(x[rows], y[rows], units=rows)
+    kept = stratified_kept(np.random.default_rng(7).random(n), strata, 0.5)
+    # The fit trains on the global kept set intersected with its rows, padding aside.
+    assert share.padded_units_ == ()
+    assert share.n_trained_ == int(kept[rows].sum())

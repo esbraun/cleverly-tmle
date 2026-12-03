@@ -20,6 +20,7 @@ mechanism, and its residuals are not the mechanism's. No check says that a learn
 
 from __future__ import annotations
 
+import copy
 import warnings
 from collections.abc import Mapping, Sequence
 from typing import Any, Final
@@ -506,4 +507,416 @@ def point_history_check(
         unit="mechanism",
         numbers_only=numbers_only,
         lines_after=(POINT_HISTORY_REMAINDER,),
+    )
+
+
+# ------------------------------------------------------------------ effect curves (plan 1.2.4)
+
+#: The first line of a projection curve's learner checks (plan sec. 1.2.4, m7).
+PROJECTION_CURVE_LINE: Final = (
+    "These checks read coefficient {name} of the fit this curve came from; the curve at a "
+    "modifier value is a combination of coefficients, and its reading is not this one."
+)
+
+#: The first line of an EP curve's learner checks (plan sec. 1.2.4, Q1).
+EP_CURVE_LINE: Final = (
+    "These checks read the projection TMLE whose cross-fitted nuisances the EP curve read; the "
+    "refit checks read its coefficients, not the EP curve, which reports no standard error and "
+    "has no limit law."
+)
+
+
+def curve_route(result: Any) -> tuple[Any, str] | None:
+    """The fit a conditional effect curve's learner checks read, with their first line.
+
+    ``None`` when ``result`` is not a curve or keeps no producing fit (R-D5 then refuses).
+    A projection curve routes to its producing ``TMLEResult``; an EP curve (Q1) routes to
+    :attr:`~cleverly.estimators.ep.EPFit.nuisance_fit`, the projection TMLE whose nuisances
+    it read fold for fold. No check reads the curve itself.
+    """
+    if str(getattr(result, "assessment_family", "")) != "effect_modification":
+        return None
+    fit = getattr(result, "fit", None)
+    if fit is None:
+        return None
+    if getattr(result, "fitted_method", None) == "ep":
+        nuisance_fit = getattr(fit, "nuisance_fit", None)
+        return None if nuisance_fit is None else (nuisance_fit, EP_CURVE_LINE)
+    return fit, PROJECTION_CURVE_LINE
+
+
+def curve_estimand(fit: Any) -> str:
+    """The default coefficient: the first one that is not the intercept, else the first."""
+    aliases = list(fit.estimates)
+    for alias in aliases:
+        if "(intercept)" not in alias:
+            return str(alias)
+    return str(aliases[0])
+
+
+# ------------------------------------------------------------------ mediation (plan 1.2.1)
+
+#: The roles a mediation share refit wraps and a swap may name, by estimator attribute.
+MEDIATION_ROLES: Final = (
+    ("outcome_learner", None),
+    ("treatment_learner", "classification"),
+    ("intermediate_learner", "classification"),
+    ("mediated_treatment_learner", "classification"),
+    ("mediated_intermediate_learner", "classification"),
+    ("pseudo_learner", "regression"),
+)
+
+#: The remainder sentence of a mediation fit's readings (plan sec. 2.1 and 2.2).
+MEDIATION_HISTORY_REMAINDER: Final = (
+    "A flag on h or r says that mechanism misses structure in the mediators given the "
+    "covariates. Its error enters the remainder only multiplied by the outcome regression's "
+    "error (Díaz et al. 2021, Theorem 2 as corrected in 2024); drift and the swaps read the "
+    "estimate's response."
+)
+
+#: The omission of the incremental pseudo-regressions' tested slopes (plan sec. 1.2.1, m1).
+INCREMENTAL_PSEUDO_OMISSION: Final = (
+    "no tested slope: the pairing of these targets is not derived in X130"
+)
+
+
+def is_mediation(result: Any) -> bool:
+    """Whether ``result`` is a :class:`~cleverly.estimators.mediation.MediationResult`."""
+    return str(getattr(result, "assessment_family", "")) == "mediation"
+
+
+def mediation_mechanisms(result: Any) -> list[NodeModel]:
+    """The mechanisms of a mediation fit, read from the out-of-fold view before any bound.
+
+    ``g(a | W)`` on ``W``; ``h(a | M, W)`` on ``(M, W)``; with a confounder ``Z``,
+    ``q(1 | a, W)`` on ``(A, W)`` and ``r(1 | a, M, W)`` on ``(A, M, W)``, each at the row's
+    own arm (plan sec. 2.2). The view is bounded only inside the targeting.
+    """
+    data, view = result.data, result.nuisance.oof
+    n = int(data.n)
+    every = np.ones(n, dtype=bool)
+    treatment = np.asarray(data.treatment, dtype=np.int64)
+    covariates = np.asarray(data.covariates, dtype=float)
+    mediators = np.asarray(data.mediators, dtype=float)
+    if mediators.ndim == 1:
+        mediators = mediators.reshape(-1, 1)
+    arms = data.treatment_block(np.asarray(data.treatment, dtype=float))
+    arms = np.asarray(arms, dtype=float).reshape(n, -1)
+    found = [
+        NodeModel("g", "treatment", 0, every, treatment, np.asarray(view.g), covariates),
+        NodeModel(
+            "h",
+            "mediated_treatment",
+            0,
+            every,
+            treatment,
+            np.asarray(view.h),
+            np.column_stack([mediators, covariates]),
+        ),
+    ]
+    if data.confounder is not None:
+        z = np.asarray(data.confounder, dtype=float).astype(np.int64)
+        rows = np.arange(n)
+        for name, role, matrix, window in (
+            ("q", "intermediate", view.q, np.column_stack([arms, covariates])),
+            ("r", "mediated_intermediate", view.r, np.column_stack([arms, mediators, covariates])),
+        ):
+            p = np.asarray(matrix, dtype=float)[rows, treatment]
+            found.append(NodeModel(name, role, 0, every, z, np.column_stack([1.0 - p, p]), window))
+    return [
+        NodeModel(m.name, m.role, m.time, m.rows, omission="constant target")
+        if m.labels is not None and np.unique(m.labels).size < 2
+        else m
+        for m in found
+    ]
+
+
+def mediation_history_check(
+    result: Any,
+    seed: int,
+    plan_only: bool,
+    *,
+    basis: Any,
+    measured: str,
+    would_show: str,
+    cannot_show: str,
+) -> Any:
+    """The history test of a mediation fit's mechanisms (plan sec. 1.2.1 and 2.2)."""
+    from ._learner_assessment import LearnerCheck
+
+    data = result.data
+    reading = ""
+    if bool(getattr(data, "is_weighted", False)) or (
+        np.ptp(np.asarray(data.weights, dtype=float)) > 0
+    ):
+        reading = WEIGHTED_DESIGN_HISTORY
+    elif not bool(result.cross_fitted):
+        reading = IN_SAMPLE_HISTORY
+    if reading:
+        return LearnerCheck(
+            name="history",
+            status="refused",
+            measured=measured,
+            reading=reading,
+            would_show=would_show,
+            cannot_show=cannot_show,
+        )
+    return run_history(
+        mediation_mechanisms(result),
+        cluster=None,
+        seed=seed,
+        plan_only=plan_only,
+        basis=basis,
+        measured=measured,
+        would_show=would_show,
+        cannot_show=cannot_show,
+        unit="mechanism",
+        lines_after=(MEDIATION_HISTORY_REMAINDER,),
+    )
+
+
+def mediation_pseudo_reports(result: Any) -> tuple[list[Any], list[str]]:
+    """The tested slopes of the static ``u`` and ``v`` regressions, and the untested lines.
+
+    ``u_j`` regresses ``b(a', 1, M, W) - b(a', 0, M, W)`` on ``(A, W)``: on a cross-fitted
+    fit each row's out-of-fold prediction is paired with the target its own validation fold's
+    ``b`` built, which no model fitted on the row saw. ``v_k`` regresses block ``k``'s
+    pseudo-outcome on ``(A, W)``, paired the same way, except through block ``k``'s pooled tilt
+    coefficients of ``q`` and ``b``, an ``O(1/n)`` per-row leakage (plan sec. 2.3). An
+    in-sample fit carries no tested slope. The incremental pseudo-regressions get untested
+    lines (m1).
+    """
+    from ..estimators._mediation_nuisance import arm_design
+    from ..learners._fitting import predict_mean
+    from .nuisance import _continuous_report
+
+    data, nuisance, targeting = result.data, result.nuisance, result.targeting
+    lines: list[str] = []
+    reports: list[Any] = []
+    if result.functional == "incremental":
+        lines.append(
+            "The incremental pseudo-regressions (ubar, dv, ds, q2): "
+            + INCREMENTAL_PSEUDO_OMISSION
+            + "."
+        )
+        return reports, lines
+    if not bool(result.cross_fitted):
+        return reports, lines
+    folds = np.asarray(nuisance.folds.assignment, dtype=np.int64)
+    weights = np.asarray(data.weights, dtype=float)
+    treatment = np.asarray(data.treatment, dtype=float)
+    covariates = np.asarray(data.covariates, dtype=float)
+    observed = arm_design(data, treatment, covariates)
+    if data.confounder is not None:
+        levels = sorted({code for model in nuisance.models for code in model.u})
+        labels = list(data.treatment_levels)
+        for level in levels:
+            target = np.empty(data.n)
+            predicted = np.empty(data.n)
+            for fold, model in enumerate(nuisance.models):
+                rows = folds == fold
+                b = nuisance.views[fold].b
+                target[rows] = (b[:, level, 1] - b[:, level, 0])[rows]
+                predicted[rows] = predict_mean(model.u[level], observed[rows], "regression")
+            reports.append(
+                _continuous_report(
+                    f"pseudo u[{labels[level]}]", predicted, target, weights, (), folds=folds
+                )
+            )
+    v_target = getattr(targeting, "v_target", None)
+    v_observed = getattr(targeting, "v_observed", None)
+    if v_target is not None and v_observed is not None:
+        names = list(result.estimates)
+        for k in range(v_target.shape[1]):
+            reports.append(
+                _continuous_report(
+                    f"pseudo v[{names[k]}]",
+                    v_observed[:, k],
+                    v_target[:, k],
+                    weights,
+                    (),
+                    folds=folds,
+                )
+            )
+    return reports, lines
+
+
+def mediation_shared_estimator(result: Any, share: float, seed: int) -> Any:
+    """A copy of the fit's estimator whose six role learners train on ``share`` of the rows.
+
+    An unset ``mediated_*`` learner falls back to the treatment or intermediate learner; its
+    fallback is resolved and wrapped once, in the role's own wrapper (plan sec. 2.4). Every
+    wrapper draws one global fixed-size set of rows (a single stratum).
+    """
+    from ..learners._training_share import _TrainingShare
+    from ..learners.super_learner import resolve_learner
+
+    estimator = copy.copy(result.estimator)
+    task = "classification" if result.data.family == "binomial" else "regression"
+    strata = np.zeros(int(result.data.n), dtype=np.int64)
+    fallback = {
+        "mediated_treatment_learner": "treatment_learner",
+        "mediated_intermediate_learner": "intermediate_learner",
+    }
+    original = {attr: getattr(estimator, attr) for attr, _ in MEDIATION_ROLES}
+    for attr, role_task in MEDIATION_ROLES:
+        spec = original[attr]
+        if spec is None and attr in fallback:
+            spec = original[fallback[attr]]
+        resolved_task = task if role_task is None else role_task
+        resolved = resolve_learner(
+            spec,
+            task="classification" if resolved_task == "classification" else "regression",
+            n_folds=estimator.learner_folds,
+            random_state=estimator.random_state,
+        )
+        setattr(
+            estimator,
+            attr,
+            _TrainingShare(
+                resolved,
+                share=share,
+                seed=seed,
+                classification=resolved_task == "classification",
+                unit_strata=strata,
+            ),
+        )
+    return estimator
+
+
+def mediation_predictions(result: Any) -> dict[str, np.ndarray]:
+    """The out-of-fold predictions a drift reads the movement of, per mechanism."""
+    view = result.nuisance.oof
+    found = {"g": np.asarray(view.g)[:, -1], "h": np.asarray(view.h)[:, -1]}
+    if result.data.confounder is not None:
+        found["q"] = np.asarray(view.q)[:, -1]
+        found["r"] = np.asarray(view.r)[:, -1]
+    found["b"] = np.asarray(view.b).reshape(int(result.data.n), -1)[:, 0]
+    return found
+
+
+def mediation_history_applies(result: Any) -> bool:
+    """Whether ``checks=None`` adds the history test: a cross-fitted, unweighted fit."""
+    weights = np.asarray(result.data.weights, dtype=float)
+    return bool(result.cross_fitted) and not np.ptp(weights) > 0
+
+
+def mediation_default_estimand(result: Any) -> str:
+    """The first effect: ``ide``, ``nde`` or the first ``de_ipsi`` (plan sec. 1.2.1)."""
+    from ..estimators.mediation import effect_names, incremental_effect_names
+
+    if result.functional == "incremental":
+        candidates = [incremental_effect_names(item.name)[0] for item in result.interventions]
+    else:
+        candidates = [effect_names(result.functional, result.scale)[0]]
+    for name in candidates:
+        if name in result.estimates:
+            return str(name)
+    return str(next(iter(result.estimates)))
+
+
+#: The ladder's line on a family no registered study has measured (plan sec. 2.5).
+LADDER_NOT_MEASURED: Final = (
+    "No registered study has measured this ladder's rates on this family, so it gives no "
+    "verdict: it is a reading."
+)
+
+
+def ladder_values(
+    result: Any,
+    estimand: str,
+    fraction: float,
+    draws: int,
+    rng: np.random.Generator,
+    refit: Any,
+) -> tuple[list[float], int, int]:
+    """Refit ``draws`` subsamples of ``int(fraction * n)`` rows; the values and the failures.
+
+    Each drawn row keeps its original fold label, so no split is redrawn (as the subset test's
+    :func:`~cleverly.validation.refute._sliced_folds`).
+    """
+    from ._learner_assessment import _point
+
+    n = int(result.data.n)
+    m = int(fraction * n)
+    values: list[float] = []
+    failures = 0
+    for _ in range(draws):
+        index = np.sort(rng.choice(n, size=m, replace=False))
+        try:
+            refitted = refit(index)
+            value = _point(refitted[estimand])
+        except Exception:  # a failed refit is counted and reported, as Part A's ladder does
+            failures += 1
+            continue
+        if np.isfinite(value):
+            values.append(value)
+        else:
+            failures += 1
+    return values, m, failures
+
+
+def mediation_ladder_check(
+    result: Any, estimand: str, seed: int, plan_only: bool, *, planned: Any
+) -> Any:
+    """The subsample ladder of a mediation fit: rows with their fold labels (plan sec. 2.5).
+
+    Every rung is read against Part A's reference ``SE sqrt((n/m - 1) n/(n - 1))`` and sets
+    no flag (``flagged=None``).
+    """
+    from ..learners.crossfit import Folds
+    from ._learner_assessment import LearnerCheck, _fit_seed
+    from ._readings import subset_reading
+    from ._subsample_ladder import LADDER_DRAWS, ladder_fractions
+
+    n = int(result.data.n)
+    fractions = ladder_fractions(n)
+    total = LADDER_DRAWS * len(fractions)
+    base = planned(total, "")
+    if plan_only:
+        return planned(total, f"Plans {total} refits (fractions {fractions}).")
+    estimator = result.estimator
+    folds = result.nuisance.folds
+    fit_seed = _fit_seed(result)
+    rng = np.random.default_rng(seed)
+    refit_seed = fit_seed if fit_seed is not None else int(rng.integers(0, 2**31 - 1))
+
+    def refit(index: np.ndarray) -> Any:
+        sliced = Folds(np.asarray(folds.assignment)[index], folds.n_folds)
+        return estimator.refit(
+            result.data.subset(index), random_state=refit_seed, frozen_folds=sliced
+        )
+
+    se = float(result[estimand].plugin_std_error)
+    parts: list[str] = []
+    values_out: dict[str, float] = {}
+    failed = 0
+    for fraction in fractions:
+        values, m, failures = ladder_values(result, estimand, fraction, LADDER_DRAWS, rng, refit)
+        failed += failures
+        if len(values) < 2:
+            parts.append(f"fraction {fraction:.3g}: too few refits succeeded ({failures} failed).")
+            continue
+        reading = subset_reading(values, std_error=se, n=n, m=m)
+        values_out[f"rho at {fraction:.3g}"] = reading.rho
+        values_out[f"rho at {fraction:.3g}, 95% lower"] = reading.lower
+        values_out[f"rho at {fraction:.3g}, 95% upper"] = reading.upper
+        values_out[f"rho at {fraction:.3g}, p-value"] = reading.pvalue
+        parts.append(
+            f"rho at {fraction:.3g} (m = {m}): {reading.rho:.3f} (95% interval "
+            f"{reading.lower:.3f} to {reading.upper:.3f}, p = {reading.pvalue:.3g}"
+            + (f"; {failures} refits failed" if failures else "")
+            + ")."
+        )
+    parts.append(LADDER_NOT_MEASURED)
+    return LearnerCheck(
+        name="subsample",
+        status="ran" if values_out else "failed",
+        measured=base.measured,
+        reading=" ".join(parts),
+        would_show=base.would_show,
+        cannot_show=base.cannot_show,
+        refits=total,
+        values=values_out,
+        flagged=None,
     )
