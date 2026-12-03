@@ -667,6 +667,21 @@ class TestRefusals:
         refusal = reassignment_refusal(fit, next(iter(fit.estimates)), None, 30, EquivalenceBands())
         assert refusal == getattr(two_phase, record)
 
+    def test_a_replicate_weight_design_meets_the_weighted_fit_text(self) -> None:
+        # The learner tools' replicate record names share refits and a subsample reference,
+        # which this test does not make; a replicate design is a weighted fit, and that text
+        # names what breaks here. The learner tools themselves still refuse with their record.
+        from cleverly.validation._learner_refusals import learner_tools_refusal
+        from tests.unit.test_learner_assessment import _replicate_fit
+
+        fit = _replicate_fit("linearized")
+        refusal = reassignment_refusal(fit, "ate", None, 30, EquivalenceBands())
+        assert refusal is not None and refusal.reason is RefusalReason.IMPLEMENTATION_GAP
+        assert refusal.roadmap == "X82"
+        assert refusal.condition.startswith("reassignment keeps each row once")
+        tools = learner_tools_refusal(fit, "the reassignment test")
+        assert tools is not None and "replicate weights" in tools.condition
+
     def test_a_result_with_no_identification_metadata_says_so(self, continuous: Any) -> None:
         bare = replace(continuous, parameter_keys={})
         refusal = reassignment_refusal(bare, "ate", None, 30, EquivalenceBands())

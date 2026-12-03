@@ -534,8 +534,10 @@ runs on a point-treatment TMLE fit of a yes-or-no or categorical treatment, coll
 DR-TMLE included, and on a TMLE fit of a continuous dose, alone or as one component of a
 treatment with several columns. Other methods refuse it and name the TMLE fit to use instead. A
 fit of a two-phase or case-control sample refuses it too, because the refits treat every row as
-a draw from one population, which such a sample is not
-([refusals](../technical-reference/scope-and-refusals.md)).
+a draw from one population, which such a sample is not. So does a fit with survey replicate
+weights (`replicates=`): the checks refit on a random part of the sample, and the replicate columns
+describe the full sample, not that part. Refits that keep the survey's own sampling units are
+planned ([refusals](../technical-reference/scope-and-refusals.md)).
 
 ```python
 from cleverly import ModelSpec, TMLEMethod

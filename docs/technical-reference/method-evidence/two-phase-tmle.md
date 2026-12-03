@@ -10,11 +10,10 @@ Each draw fits the sampling probability three ways, declared, fitted by the corr
 and fitted by a shallow booster, beside a reweighted fit that skips the augmentation and a
 complete-case fit that ignores the design.
 
-**Comparator runs pending.** R `txshift` 0.3.8 implements the two-phase correction of a shift. Its
-comparison is a separate pairing study on the shift family at n = 1,000 with GLM nuisances on
-both sides (X7 study S3), which has not run. The evidence below rests on accuracy against the
-known truth and on the property cells. A zero-row equivalence artifact records the absence of a
-comparator run.
+R `txshift` 0.4.0 implements the two-phase correction of a shift. It refits the shift family's
+declared and parametric arms on all 1,200 of this study's draws (X7 study S3), and every paired
+draw agrees within the declared bound. The case-cohort family has no `txshift` analogue and rests on
+accuracy against the known truth and on the property cells.
 
 ## What was tested
 
@@ -55,24 +54,47 @@ and published the record under `reporting` with the owner `X7-two-phase-finite-s
 | the case-cohort family: prevalence 0.15, every case sampled and controls sampled on W1 at a mean rate of 0.25, a confounder and the treatment recorded on phase two only, a cohort of n = 4,000 | `reweighted_declared: ate` | average treatment effect; the reweighted TMLE on the phase-two rows at fixed weights 1/pi, the probability declared | `cleverly` TMLE with `TwoPhase` sampling: logistic outcome model, the known dose density or a logistic treatment model, and a degree-2 least-squares phase-one regression | -0.0011 to 0.000854 | 0.9567 | 1.0189 | pass |
 | the shift family: Hejazi et al. 2021's covariates, a normal dose and a logistic outcome, cases oversampled to a phase-two share of 0.30, the dose recorded on phase two only, a cohort of n = 4,000 | `augmented_booster: ey_policy[+0.5]` | mean outcome with each dose raised by 0.5; the augmented two-phase TMLE, the sampling probability fitted by a shallow regularized HistGradientBoostingClassifier | `cleverly` TMLE with `TwoPhase` sampling: logistic outcome model, the known dose density or a logistic treatment model, and a degree-2 least-squares phase-one regression | -0.000759 to 0.000651 | 0.9342 | 0.9421 | pass |
 | the shift family: Hejazi et al. 2021's covariates, a normal dose and a logistic outcome, cases oversampled to a phase-two share of 0.30, the dose recorded on phase two only, a cohort of n = 4,000 | `augmented_declared: ey_policy[+0.5]` | mean outcome with each dose raised by 0.5; the augmented two-phase TMLE, the sampling probability declared | `cleverly` TMLE with `TwoPhase` sampling: logistic outcome model, the known dose density or a logistic treatment model, and a degree-2 least-squares phase-one regression | -0.000739 to 0.000666 | 0.9358 | 0.9455 | pass |
+| the shift family: Hejazi et al. 2021's covariates, a normal dose and a logistic outcome, cases oversampled to a phase-two share of 0.30, the dose recorded on phase two only, a cohort of n = 4,000 | `augmented_declared: ey_policy[+0.5]` | mean outcome with each dose raised by 0.5; the augmented two-phase TMLE, the sampling probability declared | R `txshift` 0.4.0 IPCW-augmented TMLE, given the arm's sampling probability and the law's dose density, with a logistic outcome model and the same degree-2 phase-one basis | -0.000736 to 0.000671 | 0.9342 | 0.9453 | pass |
 | the shift family: Hejazi et al. 2021's covariates, a normal dose and a logistic outcome, cases oversampled to a phase-two share of 0.30, the dose recorded on phase two only, a cohort of n = 4,000 | `augmented_parametric: ey_policy[+0.5]` | mean outcome with each dose raised by 0.5; the augmented two-phase TMLE, the sampling probability fitted by the correct logistic model | `cleverly` TMLE with `TwoPhase` sampling: logistic outcome model, the known dose density or a logistic treatment model, and a degree-2 least-squares phase-one regression | -0.000743 to 0.000663 | 0.9350 | 0.9446 | pass |
+| the shift family: Hejazi et al. 2021's covariates, a normal dose and a logistic outcome, cases oversampled to a phase-two share of 0.30, the dose recorded on phase two only, a cohort of n = 4,000 | `augmented_parametric: ey_policy[+0.5]` | mean outcome with each dose raised by 0.5; the augmented two-phase TMLE, the sampling probability fitted by the correct logistic model | R `txshift` 0.4.0 IPCW-augmented TMLE, given the arm's sampling probability and the law's dose density, with a logistic outcome model and the same degree-2 phase-one basis | -0.000708 to 0.000698 | 0.9358 | 0.9450 | pass |
 | the shift family: Hejazi et al. 2021's covariates, a normal dose and a logistic outcome, cases oversampled to a phase-two share of 0.30, the dose recorded on phase two only, a cohort of n = 4,000 | `reweighted_declared: ey_policy[+0.5]` | mean outcome with each dose raised by 0.5; the reweighted TMLE on the phase-two rows at fixed weights 1/pi, the probability declared | `cleverly` TMLE with `TwoPhase` sampling: logistic outcome model, the known dose density or a logistic treatment model, and a degree-2 least-squares phase-one regression | -0.000693 to 0.0016 | 0.9425 | 0.9729 | pass |
 <!-- /generated -->
 
 ## Agreement with the canonical implementation
 
-**Python property evidence, with comparator runs pending.** This section holds no paired table,
-because the comparator study has not run. `equivalence.csv` records no row.
+R `txshift` 0.4.0, on the declared image in `tests/canonical/txshift/`, refits the 1,200 shift draws
+of this study at n = 4,000, re-drawn from their seeds. `txshift` reads the arm's bounded sampling
+probability, the law's dose density and the same phase-one basis, and fits the outcome model the
+subject's first pass fits
+([inputs](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/two_phase_txshift_reference.py)).
+The subject refits that model in its second pass and `txshift` does not, so the two estimates are
+close but not identical. The `txshift` row is the first pass of its loop, because its later passes
+rescale the outcome fit by its own range.
 
-| item | state |
-| --- | --- |
-| comparator | R `txshift` 0.3.8, on the declared image in `tests/canonical/txshift/` |
-| reason pending | the pairing study (X7 study S3) runs on the local R queue and registers in a later change |
-| where it runs | the shift family's law at n = 1,000, with GLM nuisances on both sides and its own `cleverly` fits; no row of this study is its subject |
-| paired cell of the grid | 0/0 external comparisons, with the pending label |
+The failing verdict is per draw: every paired draw within 0.5 subject standard errors, with a
+standard-error ratio in [0.9, 1.1]. A NumPy mirror of `txshift` fixed the bound before the run, and
+`tests/unit/test_two_phase_txshift_reference.py` reads it from the committed rows. Both cells pass,
+with no `txshift` failure:
 
-A method merges on its Python evidence, and the comparator study follows
-([Theory and comparators](../../architecture-invariants.md#theory-and-comparators)).
+| arm | paired draws | largest difference, in subject standard errors | standard-error ratio | mirror against `txshift`, largest gap in subject standard errors |
+| --- | --- | --- | --- | --- |
+| `augmented_declared` | 1,200 | 0.21 | 0.957 to 1.040 | estimate $8.2 \times 10^{-7}$, standard error $3.2 \times 10^{-9}$ |
+| `augmented_parametric` | 1,200 | 0.20 | 0.974 to 1.016 | estimate $8.7 \times 10^{-7}$, standard error $2.8 \times 10^{-9}$ |
+
+The mirror reproduces `txshift` to $10^{-6}$ subject standard errors on every draw (a reading at
+`e5df358b`), so the per-draw differences above come from the subject's iterated sampling tilt and
+second outcome pass, not from a different estimator. The record's margins are
+also read below. They are one-sided and blind to a scatter error, which is why the per-draw
+agreement is the failing verdict.
+
+<!-- generated: agreement -->
+Comparator-backed: a paired comparison with `txshift` on the same samples. Each row reports estimate equivalence within the declared margin, the RMSE ratio and the coverage difference, and names its comparison kind.
+
+| law | estimand | what was compared | paired difference | share of margin used | RMSE ratio bound | coverage difference | comparison kind | calibration resolution | result |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| the shift family: Hejazi et al. 2021's covariates, a normal dose and a logistic outcome, cases oversampled to a phase-two share of 0.30, the dose recorded on phase two only, a cohort of n = 4,000 | `augmented_declared: ey_policy[+0.5]` | mean outcome with each dose raised by 0.5; the augmented two-phase TMLE, the sampling probability declared | -0.000004 | 0.0027 | 1.0015 | 0.0017 | matching implementation | 0.0023 vs 0.0500 | equivalent |
+| the shift family: Hejazi et al. 2021's covariates, a normal dose and a logistic outcome, cases oversampled to a phase-two share of 0.30, the dose recorded on phase two only, a cohort of n = 4,000 | `augmented_parametric: ey_policy[+0.5]` | mean outcome with each dose raised by 0.5; the augmented two-phase TMLE, the sampling probability fitted by the correct logistic model | -0.000036 | 0.0251 | 1.0018 | -0.000833 | matching implementation | 0.0016 vs 0.0500 | equivalent |
+<!-- /generated -->
 
 ## Theory properties
 
@@ -173,10 +195,10 @@ from the committed results and checked at the precision printed.
 | --- | --- | --- |
 | `replicates` | 1200 | primary replications per family |
 | `n` | 4000 | cohort size per replication |
-| `independent_tests_total` | 8 | primary tests against the known truth |
-| `independent_tests_passed` | 8 | of those, passing |
-| `paired_tests_total` | 0 | external comparisons declared |
-| `paired_tests_passed` | 0 | external comparisons passing |
+| `independent_tests_total` | 10 | primary tests against the known truth |
+| `independent_tests_passed` | 10 | of those, passing |
+| `paired_tests_total` | 2 | external comparisons declared |
+| `paired_tests_passed` | 2 | external comparisons passing |
 | `property_cells_total` | 28 | gated repeated-sampling property cells |
 | `property_cells_passed` | 28 | cells whose own and family verdicts pass |
 | `property_cells_reported` | 2 | reported diagnostic cells |
@@ -227,6 +249,8 @@ from the committed results and checked at the precision printed.
 | `margin:shrunken_se_factor` | 0.7000 | factor the shrunken-SE control applies to each SE |
 | `margin:subject_failure_bound` | 0.0100 | the failed-fit bound of the committed run |
 | `margin:subject_failures_allowed` | 12 | failed primary fits that bound allows per setting |
+| `margin:reference_failure_bound` | 0.0100 | share of R `txshift` fits a cell may lose |
+| `margin:reference_failures_allowed` | 12 | R `txshift` fits a cell may lose |
 | `margin:type_i_ceiling` | 0.1000 | largest size a one-sided type-I bound may establish |
 | `margin:paired_difference` | 0.1500 | paired similarity margin, in pooled empirical SDs |
 | `margin:rmse_noninferiority` | 1.1000 | largest external-comparison RMSE ratio bound |
@@ -254,7 +278,7 @@ module, which the design test recomputes.
 
 | limitation | what it means for use |
 | --- | --- |
-| The comparator run is pending | R `txshift` 0.3.8 on the shift family is its own pairing study, not yet run. The rows rest on accuracy against the known truth and on the property cells |
+| `txshift` pairs the shift family only | R `txshift` pairs the declared and parametric arms of the shift family. The case-cohort family and the booster arm have no paired run |
 | One law per family and one size | Each family is one law at n = 4,000. The [reporting record at n = 1,000](two-phase-tmle-small.md) publishes the primary reading at the smaller size. The support key holds neither law nor size, so another two-phase fit with the same keys reads `supported` on this evidence |
 | Correct outcome and treatment models | The outcome and treatment models were correct for the law in every arm, and the shift family used the law's dose density. A learned dose density on a two-phase fit is not covered |
 | No learner is certified | The fitted-route rows name no learner. The study measured a correct logistic $\pi$ and one regularized booster; the interval assumes a sampling fit that meets the rate condition, which the analyst checks for the learner chosen |

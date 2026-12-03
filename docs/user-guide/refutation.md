@@ -77,7 +77,9 @@ long as one fit on a large one.
   is a reason to look further
   ([refutation operations](../technical-reference/validation-methods.md#refutation-operations)).
   A tuple such as `subset_fraction=(0.7, 0.2)` refits at each share and prints the same reading at
-  each one, with no pass or fail on any fit. On a two-phase or case-control sample the tuple is
+  each one, with no pass or fail on any fit. A fit with survey replicate weights refuses the
+  tuple, because it would refit on a random part of the survey's sampling units, which the
+  replicate columns do not describe. On a two-phase or case-control sample the tuple is
   refused, and the single share still runs, but its predicted spread treats every row as a draw
   from one population, which such a sample is not, so it does not account for the design.
 
