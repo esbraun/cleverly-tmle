@@ -5,13 +5,14 @@ plan's exact Clopper-Pearson pass probabilities at its reference rates; checks t
 oracle learner, the deliberate mutation and the large-call threshold; holds the seeds, streams,
 shards and chunks of the run and of the pilot P0 disjoint; and, from P0's committed summary
 (:data:`tests.studies.inverse_weight_calibration_pilot.SUMMARY`), recomputes every gated cell's
-pass probability at P0's measured rates, holds each at 0.95 or more with each group's count the
-plan's or the smallest multiple of 400 that meets it, and holds the declared constants, S1N's
+pass probability at P0's measured rates, holds their product (the family-wise pass probability)
+at 0.95 or more with the CPU-cheapest counts in multiples of 400 that meet it, and holds the declared constants, S1N's
 form and the library's large-call form to P0's decisions.
 """
 
 from __future__ import annotations
 
+import itertools
 import json
 import math
 from types import SimpleNamespace
@@ -36,7 +37,7 @@ from tests.studies.evidence.seeds import replicate_seed
 def test_the_groups_are_the_plans() -> None:
     expected = {
         "L0_oracle": ("L0", "oracle", 3_200),
-        "LC_oracle": ("LC", "oracle", 4_800),
+        "LC_oracle": ("LC", "oracle", 5_600),
         "LW_oracle": ("LW", "oracle", 3_200),
         "L0_logit": ("L0", "logistic", 2_000),
         "L1_logit": ("L1", "logistic", 1_000),
@@ -51,9 +52,9 @@ def test_the_groups_are_the_plans() -> None:
     assert study.GROUPS["L1_large"].alone and not study.GROUPS["L1_large"].inverse_weight
     big = ("large", "L1_large")
     assert all(g.n == 2_000 for n, g in study.GROUPS.items() if n not in big)
-    # 14,600 fits at n = 2000 besides C5 (plan 5.3, budget), plus LC_oracle's 1,600 raised at the
+    # 14,600 fits at n = 2000 besides C5 (plan 5.3, budget), plus LC_oracle's 2,400 raised at the
     # declaration, C5's 300 and B2N's 15,000; S1N's keys are the statistic alone, no fit.
-    assert study.fits() == 14_600 + 1_600 + 300 + 15_000
+    assert study.fits() == 14_600 + 2_400 + 300 + 15_000
     assert (study.N_FOLDS, study.LEVEL, study.FAMILY_SIZE) == (10, 0.05, 4)
 
 
@@ -517,10 +518,22 @@ PLAN_REPLICATES = {
     "large": 5_000,
     "L1_large": 40_000,
 }
-#: Each gated cell's pass probability at P0's measured rate must reach this.
-CELL_PASS = 0.95
-#: Counts are raised in steps of 400.
+#: The family-wise pass probability, the product over every gated cell of the study record
+#: at P0's measured rates, must reach this (the project's sizing rule).
+FAMILY_PASS = 0.95
+#: A group whose gated cells' product at the plan's R is below this is tight: the sizing may
+#: raise it. The others keep the plan's R.
+TIGHT = 0.995
+#: Counts are raised in steps of 400, at most this far above the plan's.
 STEP = 400
+REACH = 4_000
+#: Seconds per declared key on one thread, for the CPU-cheapest allocation: P0's timing block
+#: for L0_oracle (``fit-L0-oracle``), and 20 smoke keys each (single-threaded BLAS) for the
+#: clustered and weighted groups, which P0 did not time as declared keys (no redraws, and the
+#: clustered balance reference is a normal one).
+KEY_SECONDS = {"L0_oracle": 0.270, "LC_oracle": 0.041, "LW_oracle": 0.080}
+#: The allocation before the family-wise rule (LC_oracle raised alone for B2C at m = 4).
+PREVIOUS = {"L0_oracle": 3_200, "LC_oracle": 4_800}
 
 
 def _summary() -> dict:
@@ -555,42 +568,64 @@ def test_p0_did_not_stop_and_the_declaration_is_made() -> None:
     assert study.DECLARATION_PENDING == ""
 
 
-def test_every_gated_cell_passes_with_probability_095_at_p0s_rates() -> None:
-    """Plan 5.3 at the declaration: each gated cell's pass probability at P0's measured rate,
-    from the declared R, ceilings and floors, is at least 0.95. The product over the gated
-    cells is held above 0.90."""
+def _group_pass(summary: dict, group: str, replicates: int) -> float:
+    return math.prod(
+        _cell_pass_probability(summary, cell.name, replicates)
+        for cell in study.cells_of(group)
+        if cell.gated
+    )
+
+
+def test_the_family_wise_pass_probability_is_095_at_p0s_rates() -> None:
+    """Plan 5.3 at the declaration: the product of every gated cell's pass probability at P0's
+    measured rate, from the declared R, ceilings and floors, is at least 0.95."""
     probabilities = _measured_pass_probabilities(_summary())
-    low = {name: round(p, 4) for name, p in probabilities.items() if p < CELL_PASS}
-    assert not low, low
-    assert math.prod(probabilities.values()) > 0.90
+    family = math.prod(probabilities.values())
+    assert family >= FAMILY_PASS, (
+        round(family, 4),
+        {k: round(v, 4) for k, v in probabilities.items()},
+    )
 
 
-def test_each_group_s_count_is_the_plans_or_the_least_that_meets_095() -> None:
-    """A group keeps the plan's R when every gated cell on it reaches 0.95 at P0's rates;
-    otherwise its R is the smallest multiple of 400 above the plan's at which every one does.
-    Mutation control: LC_oracle at the plan's 3,200 leaves B2C at m = 4 below 0.95 (0.84)."""
+def test_the_counts_are_the_cheapest_allocation_that_meets_the_family_rule() -> None:
+    """A group keeps the plan's R unless it is tight (its gated cells' product below 0.995 at
+    the plan's R). The tight groups take the CPU-cheapest allocation of multiples of 400, none
+    below the plan's, whose family-wise pass probability reaches 0.95; ties go to the larger
+    product. Mutation control: the plan's counts and the previous allocation (LC_oracle at
+    4,800 alone) fall short."""
     summary = _summary()
     assert set(PLAN_REPLICATES) == set(study.GROUPS)
-
-    def meets(group: str, replicates: int) -> bool:
-        return all(
-            _cell_pass_probability(summary, cell.name, replicates) >= CELL_PASS
-            for cell in study.cells_of(group)
-            if cell.gated
-        )
-
+    tight = [g for g, r in PLAN_REPLICATES.items() if _group_pass(summary, g, r) < TIGHT]
+    assert set(tight) == {"L0_oracle", "LC_oracle"}, tight
+    rest = math.prod(
+        _group_pass(summary, g, r) for g, r in PLAN_REPLICATES.items() if g not in tight
+    )
     for name, group in study.GROUPS.items():
-        planned = PLAN_REPLICATES[name]
-        if meets(name, planned):
-            assert group.replicates == planned, name
-            continue
-        least = planned + STEP
-        while not meets(name, least):
-            least += STEP
-        assert group.replicates == least, (name, group.replicates, least)
-    assert study.GROUPS["LC_oracle"].replicates == 4_800
-    assert _cell_pass_probability(summary, "B2C__m4", 3_200) < 0.85
-    assert _cell_pass_probability(summary, "B2C__m4", 4_400) < CELL_PASS
+        if name not in tight:
+            assert group.replicates == PLAN_REPLICATES[name], name
+    grids = {
+        g: {
+            r: _group_pass(summary, g, r)
+            for r in range(PLAN_REPLICATES[g], PLAN_REPLICATES[g] + REACH + 1, STEP)
+        }
+        for g in tight
+    }
+    options = []
+    for counts in itertools.product(*(sorted(grids[g]) for g in tight)):
+        family = rest * math.prod(grids[g][r] for g, r in zip(tight, counts, strict=True))
+        if family >= FAMILY_PASS:
+            cost = sum(KEY_SECONDS[g] * r for g, r in zip(tight, counts, strict=True))
+            options.append((round(cost, 6), -family, counts))
+    assert options, "no allocation within reach meets the family rule"
+    cheapest = dict(zip(tight, min(options)[2], strict=True))
+    assert {g: study.GROUPS[g].replicates for g in tight} == cheapest
+    assert cheapest == {"L0_oracle": 3_200, "LC_oracle": 5_600}
+
+    def family_at(counts: dict[str, int]) -> float:
+        return rest * math.prod(_group_pass(summary, g, counts[g]) for g in tight)
+
+    assert family_at({g: PLAN_REPLICATES[g] for g in tight}) < 0.80
+    assert family_at(PREVIOUS) < FAMILY_PASS
 
 
 def test_the_declared_constants_are_p0s_decisions() -> None:

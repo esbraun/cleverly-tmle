@@ -33,7 +33,7 @@ reads.
 group      law    treatment learner              R       cells
 =========  =====  =============================  ======  =========================================
 L0_oracle  L0     oracle                         3,200   S1, S2, C4, B1, B2
-LC_oracle  LC     oracle, fitted with clusters   4,800   S3, S3c, B2C (m = 2 and m = 4)
+LC_oracle  LC     oracle, fitted with clusters   5,600   S3, S3c, B2C (m = 2 and m = 4)
 LW_oracle  LW     oracle, fitted with weights    3,200   S4
 L0_logit   L0     main-terms logistic            2,000   F1, M1, B2L
 L1_logit   L1     main-terms logistic            1,000   D1, C1, C2
@@ -56,10 +56,12 @@ interaction 0.8, ``sigma_b`` 2, L2 interaction 0.18 (:data:`DECLARED`); the redr
 oracle size at ``0.0125`` was 0.0127 on L0 and 0.0144 on L1 (10,000 draws each, both within
 P0-d's 0.01875); the large-call fallback's member rate was 0.0128 (upper bound 0.0157,
 :data:`S1N_ADMISSION`), so S1N takes the gated form at R = 40,000. LC_oracle is raised from the
-plan's 3,200 to 4,800, the smallest multiple of 400 at which B2C at ``m = 4`` passes with
-probability at least 0.95 at P0-h's LC rate 0.060 (0.84 at 3,200). The design test
+plan's 3,200 to 5,600: the family-wise pass probability (the product over every gated cell at
+P0's rates) is 0.79 at the plan's counts, with B2C at ``m = 4`` (P0-h's LC rate 0.060) at 0.84,
+and 5,600 is the CPU-cheapest allocation of multiples of 400 that brings it to 0.95 or more
+(0.957); an LC key costs about a sixth of an L0 oracle key. The design test
 (``tests/unit/test_inverse_weight_calibration_design.py``) recomputes every gated cell's pass
-probability at P0's rates and holds each at 0.95 or more.
+probability at P0's rates, holds their product at 0.95 or more, and checks the allocation.
 
 **The run** (``tests/canonical/inverse_weight_calibration/regenerate.py``, a
 :class:`~tests.canonical.sharded_run.ShardedRun`): ``python -m
@@ -223,7 +225,7 @@ GROUPS: Final[Mapping[str, Group]] = {
     group.name: group
     for group in (
         Group("L0_oracle", "L0", "oracle", 3_200, balance=("bal2",)),
-        Group("LC_oracle", "LC", "oracle", 4_800, balance=("balc2", "balc4")),
+        Group("LC_oracle", "LC", "oracle", 5_600, balance=("balc2", "balc4")),
         Group("LW_oracle", "LW", "oracle", 3_200),
         Group("L0_logit", "L0", "logistic", 2_000, balance=("bal4",)),
         Group("L1_logit", "L1", "logistic", 1_000),
