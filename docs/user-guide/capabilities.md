@@ -63,7 +63,7 @@ The trend and learned-rule rows also apply to a treatment that repeats.
 | question you ask | what to ask for | where to read |
 | --- | --- | --- |
 | How much of the effect runs through a later variable (a mediator), and how much does not? | `InterventionalMediation` or `NaturalMediation` on a `MediatedTreatment` design | [direct and indirect effects](mediation.md); [evidence](../technical-reference/method-evidence/mediation-effects.md) |
-| The same, for a change in the odds of treatment rather than a set treatment | `IncrementalMediation` on a `MediatedTreatment` design | [direct and indirect effects](mediation.md), "Effects of making treatment more or less likely"; [evidence](../technical-reference/method-evidence/incremental-mediation-effects.md) |
+| The same, for a change in the odds of treatment rather than a set treatment | `IncrementalMediation` on a `MediatedTreatment` design | [effects of making treatment more or less likely](mediation.md#effects-of-making-treatment-more-or-less-likely); [evidence](../technical-reference/method-evidence/incremental-mediation-effects.md) |
 
 ### Rank candidate exposures
 
