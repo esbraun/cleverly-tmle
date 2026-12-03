@@ -2887,7 +2887,8 @@ def learner_assessment(
                     measured="",
                     reading="Refused: this fit has no continuous dose.",
                     would_show="",
-                    cannot_show="",
+                    # A refused single-fit check names what it cannot show, as Part C's do.
+                    cannot_show=COVERAGE_CANNOT_SHOW if name == "density" else BALANCE_CANNOT_SHOW,
                 )
             )
         elif name == "density":
@@ -2936,6 +2937,16 @@ def learner_assessment(
             replace(check, reading=f"{check.reading} {families.ATMLE_FROZEN_LINE}")
             if check.name in ("overfit_gap", "drift", "swaps", "subsample")
             and check.status in ("ran", "planned", "failed")
+            else check
+            for check in found
+        ]
+    remainder = families.family_remainder(result)
+    if remainder is not None:
+        # Every reading of a family names its remainder (plan sec. 2.1); a refused check
+        # read nothing, so it carries none.
+        found = [
+            replace(check, reading=f"{check.reading} {remainder}")
+            if check.status != "refused"
             else check
             for check in found
         ]

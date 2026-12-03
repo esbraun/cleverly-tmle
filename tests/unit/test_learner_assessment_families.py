@@ -117,18 +117,29 @@ def test_t4a_a_declared_treatment_covariate_subset_is_the_propensity_window() ->
 
 
 def test_t4d_point_witness_flags_a_propensity_missing_a_square() -> None:
-    # Nonzero witness: the GLM misses W2**2, which the slope cannot see and the basis of
-    # (W1, W2) can. The oracle propensity at the same seeds stays mostly unflagged.
-    seeds = range(12)
-    flagged = 0
-    oracle = 0
-    for seed in seeds:
+    """Nonzero witness: the GLM misses W2**2, which the slope cannot see and the basis of
+    (W1, W2) can. The oracle propensity at the same seeds stays mostly unflagged.
+
+    Control: the basis of the GLM's own inputs ``(W1, W2)``, to which its residuals are
+    nearly orthogonal, flags it at most 7 times (the 99% binomial bound for 5% at 60 seeds),
+    so the detection comes from the missing square, not from the wiring.
+    """
+
+    def own_inputs(x: np.ndarray) -> np.ndarray:
+        return x
+
+    flagged = oracle = own = 0
+    for seed in range(60):
         frame = _frame(1000, seed=100 + seed)
-        flagged += bool(learner_assessment(_fit(frame), checks=("history",))["history"].flagged)
+        fit = _fit(frame)
+        flagged += bool(learner_assessment(fit, checks=("history",))["history"].flagged)
+        control = learner_assessment(fit, checks=("history",), history_basis=own_inputs)
+        own += bool(control["history"].flagged)
         check = learner_assessment(_fit(frame, treatment=_OracleG()), checks=("history",))
         oracle += bool(check["history"].flagged)
-    assert flagged >= 11
-    assert oracle <= 3
+    assert flagged >= 54
+    assert oracle <= 7
+    assert own <= 7
 
 
 def test_t1_point_history_joins_the_defaults_and_names_its_remainder() -> None:
@@ -525,21 +536,39 @@ def test_t4_mediation_mechanisms_read_the_unbounded_view_and_their_windows(
 
 
 def test_t4c_mediation_witness_h_without_m1_is_flagged() -> None:
+    """The h fitted without M1 is flagged on at least 0.9 of 60 seeds; the correct h rarely is.
+
+    At n = 1000 the witness was flagged on 45 of 60 seeds, so the test draws n = 2000.
+
+    Control: the basis of the wrong h's own inputs ``(M2, W)``, to which its residuals are
+    nearly orthogonal, flags it at most 7 times (the 99% binomial bound for 5% at 60 seeds),
+    so the detection comes from the missing M1, not from the wiring.
+    """
     law = _law_s()
     s = law.LAWS["S"]
-    flagged = correct = 0
-    for seed in range(8):
-        frame = s.draw(1000, 9_100 + seed)
+
+    def own_inputs(x: np.ndarray) -> np.ndarray:
+        # h's window is (M1, M2, W1, ..., Wp); the other windows pass through.
+        return x[:, 1:] if x.shape[1] == h_width else x
+
+    flagged = correct = own = 0
+    h_width = 0
+    for seed in range(60):
+        frame = s.draw(2000, 9_100 + seed)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             wrong = law.fit(s, frame, "h2", seed=seed)
             right = law.fit(s, frame, "truth", seed=seed)
+        h_width = {m.name: m for m in families.mediation_mechanisms(wrong)}["h"].x.shape[1]
         check = learner_assessment(wrong, checks=("history",))["history"]
         # The flag is on h itself: its adjusted p-value is at or below the family level.
         flagged += check.values["history_adjusted[h]"] <= 0.05
         correct += bool(learner_assessment(right, checks=("history",))["history"].flagged)
-    assert flagged >= 7
-    assert correct <= 2
+        control = learner_assessment(wrong, checks=("history",), history_basis=own_inputs)
+        own += control["history"].values["history_adjusted[h]"] <= 0.05
+    assert flagged >= 54
+    assert correct <= 7
+    assert own <= 7
 
 
 def test_t5_pseudo_slopes_read_the_stored_target_and_join_the_family(mediation_fit: Any) -> None:
@@ -750,17 +779,32 @@ def test_t4b_an_oracle_cs_propensity_hands_the_test_the_true_probabilities() -> 
 
 
 def test_t4d_cs_witness_propensity_without_x3_is_flagged() -> None:
+    """The propensity fitted on (X1, X2) is flagged on at least 0.9 of the seeds; the oracle
+    rarely is.
+
+    Control: the basis of the witness's own inputs ``(X1, X2)`` flags it at most 4 times (the
+    99% binomial bound for 5% at 20 seeds). Twenty seeds, not 60, keep the fast tier's time
+    (each seed fits the survival engine twice); the study measures the rates.
+    """
     from sklearn.compose import ColumnTransformer
+    from sklearn.pipeline import make_pipeline
 
-    flagged = 0
-    for seed in range(5):
+    def own_inputs(x: np.ndarray) -> np.ndarray:
+        return x[:, :2]
+
+    flagged = oracle = own = 0
+    for seed in range(20):
         reduced = ColumnTransformer([("keep", "passthrough", [0, 1])])
-        from sklearn.pipeline import make_pipeline
-
         learner = make_pipeline(reduced, LogisticRegression(C=np.inf, max_iter=2000))
         fit = _cs_fit(n=1000, seed=600 + seed, treatment=learner)
         flagged += bool(learner_assessment(fit, checks=("history",))["history"].flagged)
-    assert flagged >= 4
+        control = learner_assessment(fit, checks=("history",), history_basis=own_inputs)
+        own += bool(control["history"].flagged)
+        truth = _cs_fit(n=1000, seed=600 + seed, treatment=_OracleCS())
+        oracle += bool(learner_assessment(truth, checks=("history",))["history"].flagged)
+    assert flagged >= 18
+    assert oracle <= 4
+    assert own <= 4
 
 
 def test_t9_continuous_survival_ladder_gives_no_verdict(
@@ -1031,6 +1075,7 @@ def test_r_d3_mediation_without_estimator_refuses_refits(mediation_fit: Any) -> 
 _PASS_WORDS = ("passed", "passes", "adequate", "is valid", "verified", "certif")
 
 
+@pytest.mark.filterwarnings("ignore::RuntimeWarning")
 @pytest.mark.parametrize(
     "fixture",
     [
@@ -1038,18 +1083,47 @@ _PASS_WORDS = ("passed", "passes", "adequate", "is valid", "verified", "certif")
         "cs_fit",
         pytest.param("cl_fit", marks=pytest.mark.xdist_group("learner_families_cl")),
         "blip_fit",
+        "atmle_fit",
     ],
 )
-def test_t8_readings_carry_no_pass_vocabulary(fixture: str, request: pytest.FixtureRequest) -> None:
-    """T8: single-fit readings name what they cannot show and never pass a learner."""
+def test_t8_every_reading_names_its_limits_and_its_remainder(
+    fixture: str, request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """T8: every check of every family, refits included, at reduced draw counts.
+
+    A reading that ran names what it cannot show and its family's remainder, and never passes
+    a learner. A refused refit check read nothing and carries no ``cannot_show``, as Part A's
+    and Part C's refused refit checks do; a refused single-fit check (history, density,
+    balance) names its check's limit, as Part C's do.
+    """
+    from cleverly.learners import GLM
+    from cleverly.validation import _learner_assessment as assessment
+    from cleverly.validation import _subsample_ladder
+
+    monkeypatch.setattr(_subsample_ladder, "LADDER_DRAWS", 2)
+    monkeypatch.setattr(assessment, "DRIFT_MAX_DRAWS", assessment.DRIFT_START_DRAWS)
+    monkeypatch.setattr(assessment, "SWAP_SEEDS", 2)
     result = request.getfixturevalue(fixture)
-    report = learner_assessment(result, checks=("calibration", "history"), random_state=0)
+    alternatives = None if fixture == "cs_fit" else {"GLM": GLM()}
+    report = learner_assessment(result, checks="all", alternatives=alternatives, random_state=0)
+    remainder = families.family_remainder(result)
+    assert remainder is not None
+    names = {check.name for check in report.checks}
+    assert {"calibration", "overfit_gap", "drift", "swaps", "subsample", "history"} <= names
     for check in report.checks:
         text = " ".join((check.reading, check.would_show, check.cannot_show)).lower()
         assert not any(word in text for word in _PASS_WORDS), (check.name, text)
-        assert check.flagged is not None or check.status != "ran" or check.name == "history"
-        if check.name == "history" and check.status == "ran":
-            assert check.cannot_show
+        if check.name == "subsample":
+            assert check.flagged is None
+        if check.status == "refused":
+            assert remainder not in check.reading, check.name
+            single_fit = check.name in ("history", "density", "ratio_balance")
+            assert bool(check.cannot_show) == single_fit, (check.name, check.reading)
+        else:
+            assert check.cannot_show, check.name
+            assert check.reading.endswith(remainder), (check.name, check.reading)
+    if fixture == "cs_fit":
+        assert families.CS_LADDER_LINE in {c.name: c for c in report.checks}["subsample"].reading
 
 
 @pytest.mark.filterwarnings("ignore::RuntimeWarning")

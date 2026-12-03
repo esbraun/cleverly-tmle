@@ -512,6 +512,59 @@ def point_history_check(
     )
 
 
+# ------------------------------------------------------------------ family remainders (2.1)
+
+#: The remainder sentence every reading of a family carries (plan sec. 2.1 and T8).
+FAMILY_REMAINDERS: Final = {
+    "mediation": (
+        "On a mediation fit each mechanism's error enters the remainder only multiplied by an "
+        "outcome regression's error (Díaz et al. 2021, Theorem 2 as corrected in 2024); no check "
+        "shows that the product is small."
+    ),
+    "incremental mediation": (
+        "On an incremental mediation fit the propensity's error enters the remainder squared as "
+        "well as multiplied by the intermediate's and the outcome regressions' errors (Hejazi et "
+        "al., Theorem 4.1 as amended); no check shows that the remainder is small."
+    ),
+    "continuous_survival": (
+        "On a continuous-time survival fit the propensity and censoring errors enter the "
+        "remainder only multiplied by the cause-specific hazards' errors (Rytgaard, Eriksson and "
+        "van der Laan 2023, Lemma 1); no check shows that the product is small."
+    ),
+    "continuous_longitudinal": (
+        "On a continuous-time longitudinal fit the treatment mechanism's place in the remainder "
+        "is not derived (Rytgaard, Gerds and van der Laan 2022), so these readings name the "
+        "nuisance and claim no product form."
+    ),
+    "blip": (
+        "On a blip projection each node panel's estimate carries an LTMLE remainder (Luedtke, "
+        "Sofrygin, van der Laan and Carone 2017, Lemma 1), reached through the pre-node retention "
+        "weight 1 / pi_bar_{t-1}; no check shows that the remainder is small."
+    ),
+    "augmented_trial": (
+        "On an augmented trial the target is the working-model parameter; its distance from the "
+        "trial effect is second order under the working model's approximation condition (van "
+        "der Laan, Qiu, Tarp and van der Laan, Theorem 1), and no check reads that distance."
+    ),
+}
+
+
+def family_remainder(result: Any) -> str | None:
+    """The remainder sentence of ``result``'s family, or ``None`` for a point or panel fit."""
+    if is_mediation(result):
+        incremental = getattr(result, "functional", None) == "incremental"
+        return FAMILY_REMAINDERS["incremental mediation" if incremental else "mediation"]
+    for name, test in (
+        ("continuous_survival", is_continuous_survival),
+        ("continuous_longitudinal", is_continuous_longitudinal),
+        ("blip", is_blip),
+        ("augmented_trial", is_augmented_trial),
+    ):
+        if test(result):
+            return FAMILY_REMAINDERS[name]
+    return None
+
+
 # ------------------------------------------------------------------ effect curves (plan 1.2.4)
 
 #: The first line of a projection curve's learner checks (plan sec. 1.2.4).
@@ -1290,8 +1343,8 @@ def cs_swapped_estimator(result: Any, learner: Any) -> tuple[Any, str | None]:
 
 #: R-D2: the refit checks of a continuous-time longitudinal fit.
 CL_REFIT_REFUSAL: Final = (
-    "Refused: the checks that refit need a replay of the node passes, which "
-    "ContinuousLongitudinalTMLE.refit refuses (roadmap X105 (d))."
+    "Refused: the checks that refit need a replay of the fit's visit-by-visit targeting, "
+    "which ContinuousLongitudinalTMLE.refit refuses (roadmap X105 (d))."
 )
 
 #: R-D2: the intensities the calibration check does not read.
