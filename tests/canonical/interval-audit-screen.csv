@@ -196,6 +196,7 @@ stochastic-categorical-ltmle,neutral,6,0,0.0,,,1,
 stochastic-regimes,neutral,11,9,0.005,,,0,
 stratified-drtmle-foldwise,audited,12,12,0.037333,stratified_both_correct/ey[1][V=2],stratified_contraction/marginal_ate__treatment_correct_n2000,0,interval-audit.parquet
 structural-nested-mean,neutral,34,33,0.020375,,,0,
+survival-calibration-continuous,neutral,18,18,0.97,,censored_pit/D1__survival;censored_pit/D3__censoring;censored_pit/D4__survival;censored_pit/D6__censoring;censored_pit/O1__censoring;censored_pit/O1__survival;censored_pit/O2__censoring;censored_pit/O2__survival;censored_pit/O3__censoring;censored_pit/O3__survival,0,
 survival-ctmle,neutral,7,6,0.003125,,,0,
 survival-dr-tmle,neutral,15,15,0.002833,,,0,
 survival-node-bounds,neutral,12,12,0.006528,,,0,

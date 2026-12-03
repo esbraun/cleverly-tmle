@@ -842,7 +842,9 @@ def screen_row(
             continue
         candidates += 1
         inside = (estimate > 0.0) & (estimate < 1.0)
-        with np.errstate(divide="ignore", invalid="ignore"):
+        # A rate cell that carries a p-value as its estimate (``censored_pit``) can sit next to
+        # 0, where the logit half-width overflows to an infinite interval, which covers.
+        with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
             low, high = logit_interval(
                 np.where(inside, estimate, 0.5), se, alpha=margins.alpha, margin=margin
             )
