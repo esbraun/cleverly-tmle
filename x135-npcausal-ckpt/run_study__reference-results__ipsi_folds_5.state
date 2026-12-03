@@ -1,4 +1,4 @@
 reused=0
 workers=8
 reason=memory
-mem_available_mb=21419
+mem_available_mb=21143

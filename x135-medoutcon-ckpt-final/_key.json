@@ -1,0 +1,20 @@
+{
+ "declaration": "16738ef1e1586f3ec8edbf96878846c52a67e7b644fae100bc665ede0fd4654e",
+ "git": {
+  "clean": true,
+  "head": "a58e1610ba9822b3dc3e774137a61338f284811c"
+ },
+ "n": 2000,
+ "reference_environment": {
+  "CLEVERLY_X135_EXPORT_FOLDS": "0",
+  "CLEVERLY_X5_MUTATION": "none"
+ },
+ "replicates": 1200,
+ "versions": {
+  "numpy": "2.5.5",
+  "pandas": "3.1.2",
+  "python": "3.13.16",
+  "scikit_learn": "1.9.1",
+  "scipy": "1.18.1"
+ }
+}
