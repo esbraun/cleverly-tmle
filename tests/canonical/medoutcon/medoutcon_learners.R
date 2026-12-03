@@ -58,8 +58,10 @@ law_b <- function(L, a, z, m1, m2, w1, w2, w3) {
           c[8] * w2 + c[9] * w3)
 }
 law_m_density <- function(L, a, z, m1, m2, w1, w2) {
+  # M1 is 0 or 1, a scalar inside the features' quadrature or a column of the data; the
+  # arithmetic form keeps the length of p1 (ifelse would take the length of a scalar m1).
   p1 <- law_m1(L, a, z, w2)
-  ifelse(m1 == 1, p1, 1 - p1) * exp(-0.5 * (m2 - law_m2(L, a, z, m1, w1))^2)
+  (m1 * p1 + (1 - m1) * (1 - p1)) * exp(-0.5 * (m2 - law_m2(L, a, z, m1, w1))^2)
 }
 law_m_given_a <- function(L, a, m1, m2, w1, w2, w3) {
   if (!L$has_z) return(law_m_density(L, a, 0, m1, m2, w1, w2))
