@@ -170,6 +170,8 @@ categorical-incremental
 continuous-modified-treatment-policies
 dose-response
 dose-response-npcausal
+incremental-mediation-effects
+incremental-mediation-effects-slow-g
 incremental-propensity-interventions
 longitudinal-incremental-interventions
 longitudinal-incremental-interventions-dropout

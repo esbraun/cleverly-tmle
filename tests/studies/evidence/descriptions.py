@@ -14533,6 +14533,259 @@ for _med_name, _med_cells in _MED_ROBUSTNESS.items():
             )
 
 
+#: ``mediation-incremental`` (X5): the incremental (IPSI) mediation effects of ``MediationTMLE``
+#: at the treatment-odds multipliers 0.5 and 2 in one fit, cross-fitted on ten folds at
+#: n = 2,000, on laws S and S0, with the wrong nuisance versions of ``mediation-static``.  The
+#: cells, limits and roles are those of ``tests/studies/mediation_incremental.py``, which this
+#: module does not import.  ``mediation-incremental-slow-g`` publishes the same estimator on law
+#: S under a slowly learned treatment model (``tests/studies/mediation_incremental_slow_g.py``).
+def _mediation_incremental_text() -> None:
+    slug = "mediation-incremental"
+    slow = "mediation-incremental-slow-g"
+    IMPLEMENTATIONS["cleverly-mediation-incremental"] = (
+        "`cleverly` `MediationTMLE` with `functional='incremental'`, cross-fitted on ten folds, "
+        "with every nuisance correctly specified"
+    )
+    IMPLEMENTATIONS["cleverly-mediation-incremental-slow-g"] = (
+        "`cleverly` `MediationTMLE` with `functional='incremental'`, cross-fitted on ten folds, "
+        "with the treatment model learned slowly along a declared direction and every other "
+        "nuisance correctly specified"
+    )
+    laws = {"S": _MED_LAWS["S"], "S0": _MED_LAWS["S0"]}
+    STUDY_SCENARIOS.update({(slug, name): words + ", at n = 2,000" for name, words in laws.items()})
+    STUDY_SCENARIOS[(slow, "S")] = (
+        _MED_LAWS["S"] + ", at n = 2,000, with the treatment model at "
+        "expit(logit g - t 2 W1 W2), t = 0.84 (n / 500)^(-1/3)"
+    )
+    parameters: dict[str, str] = {
+        "theta_nat": "mean outcome under the observed treatment mechanism, theta(1,0)",
+    }
+    for delta in ("0.5", "2"):
+        shift = f"the treatment odds multiplied by {delta}"
+        parameters.update(
+            {
+                f"theta_x{delta}": (
+                    f"mean outcome with {shift} and the mediators drawn under the shifted "
+                    f"treatment, theta(1,{delta})"
+                ),
+                f"theta_x{delta}_natm": (
+                    f"mean outcome with {shift} and the mediators drawn as under the observed "
+                    f"treatment mechanism, theta(2,{delta})"
+                ),
+                f"de_x{delta}": (
+                    f"incremental direct effect of {shift}, theta(2,{delta}) minus theta(1,0)"
+                ),
+                f"ie_x{delta}": (
+                    f"incremental indirect effect of {shift}, theta(1,{delta}) minus "
+                    f"theta(2,{delta})"
+                ),
+                f"te_x{delta}": (
+                    f"incremental total effect of {shift}, theta(1,{delta}) minus theta(1,0)"
+                ),
+            }
+        )
+    STUDY_ESTIMANDS.update({(slug, key): words for key, words in parameters.items()})
+    STUDY_ESTIMANDS.update(
+        {(slow, key): words for key, words in parameters.items() if not key.startswith("theta")}
+    )
+    PROPERTIES.update(
+        {
+            "g_targeting_necessity": (
+                "the treatment-model tilt of the incremental TMLE is needed: with a wrong "
+                "treatment model, the same fits re-targeted without it are biased on the side "
+                "of their large-n limit"
+            ),
+            "g_targeting_necessity_reading": (
+                "the incremental TMLE with a wrong treatment model, with and without its "
+                "treatment-model tilt, and the paired displacement between them, read with no "
+                "verdict"
+            ),
+            "slow_g_coverage": (
+                "interval coverage of the incremental effects when the treatment model is "
+                "learned slowly along a declared direction, at n = 500, 2,000 and 8,000"
+            ),
+        }
+    )
+    shorts = tuple(parameters)
+    effects = ("de_x0.5", "ie_x0.5", "te_x0.5", "de_x2", "ie_x2", "te_x2")
+    reading = "none. The row is read against its prediction and states no verdict"
+    correct = _MED_CORRECT
+    # The large-n limit of each must-fail and reading cell, in efficient SD at n = 2,000 on
+    # ``effects``, mirrored from ``mediation_incremental.LIMITS``; a cell not listed has limit 0.
+    limits = {
+        "S": {
+            "q1+b1": (1.45, 0.19, 2.84, -1.65, 0.23, -2.93),
+            "r1+b1": (0.35, -0.21, 0.29, 0.05, -0.31, -0.43),
+            "g1+p1": (-0.11, -0.91, -1.60, 0.17, 0.79, 1.67),
+            "h1+b2": (-1.77, 2.01, 0.00, 2.78, -3.32, -0.00),
+            "q1+p1": (-0.98, 0.95, -0.25, -0.91, 0.80, -0.47),
+            "g2+b3": (-0.14, 0.02, -0.21, 0.01, 0.14, 0.26),
+            "g1+b1": (-0.10, -0.03, -0.23, 0.05, 0.10, 0.28),
+            "g1+q1": (-0.01, -0.01, -0.04, 0.01, 0.01, 0.03),
+            "g1": (-0.03, -0.02, -0.08, 0.03, 0.02, 0.08),
+            "g1+h1": (-0.03, -0.02, -0.08, 0.03, 0.02, 0.08),
+            "g1+r1": (-0.03, -0.02, -0.08, 0.03, 0.02, 0.08),
+            "g2": (-0.01, -0.01, -0.04, 0.01, 0.01, 0.03),
+        },
+        "S0": {
+            "g1+p1": (-0.26, -0.94, -1.41, 0.02, 1.34, 1.55),
+            "h1+b2": (-1.47, 1.94, -0.00, 4.26, -5.38, -0.00),
+            "g1+b4": (-0.07, -0.10, -0.20, 0.06, 0.12, 0.23),
+            "g2+b3": (-0.11, 0.05, -0.11, -0.01, 0.18, 0.19),
+            "g1": (-0.03, -0.03, -0.08, 0.03, 0.03, 0.08),
+            "g1+h1": (-0.03, -0.03, -0.08, 0.03, 0.03, 0.08),
+        },
+    }
+    # The gated must-fail controls, ``(law, cell, effect)``, mirrored from
+    # ``mediation_incremental.MUST_FAIL``; the one consistent row the pilot reads, mirrored from
+    # ``mediation_incremental.PILOT_READINGS``.
+    controls = {
+        ("S", "q1+b1", "te_x2"),
+        ("S", "g1+p1", "te_x2"),
+        ("S", "h1+b2", "de_x2"),
+        ("S", "q1+p1", "de_x2"),
+        ("S0", "g1+p1", "te_x2"),
+        ("S0", "h1+b2", "de_x2"),
+    }
+    read_consistent = {("S", "q2", "te_x0.5")}
+    consistent = {
+        "S": (
+            "q1", "q2", "h1", "h2", "r1", "b1", "b2", "b3", "p1", "p2", "q1+h1", "q1+r1",
+            "h1+r1", "h1+p1", "r1+p1", "b1+p1", "b2+p2",
+        ),
+        "S0": ("h1", "h2", "b2", "b3", "b4", "p1", "p2", "h1+p1", "b2+p2", "b4+p1"),
+    }  # fmt: skip
+    cells = {name: (*consistent[name], *limits[name]) for name in ("S", "S0")}
+
+    def robustness(name: str, cell_name: str, effect: str, role: str) -> tuple[str, str]:
+        limit = limits[name].get(cell_name, (0.0,) * 6)[effects.index(effect)]
+        tested = (
+            f"{parameters[effect]} on {_MED_SHORT[name]}, with {_med_versions(cell_name)}; "
+            f"large-n limit {limit:+.2f} efficient SD"
+        )
+        if role == "positive":
+            return tested, "bias interval inside the equivalence margin of 0.25 own SD"
+        if role == "control":
+            side = "above" if limit > 0 else "below"
+            return tested, f"bias interval must fall entirely outside the margin, {side} zero"
+        return tested, reading
+
+    for name, names in cells.items():
+        for cell_name in names:
+            for effect in effects:
+                key = f"{name}_{cell_name}__{effect}"
+                if (name, cell_name, effect) in controls:
+                    role = "control"
+                elif cell_name in consistent[name] and (name, cell_name, effect) not in (
+                    read_consistent
+                ):
+                    role = "positive"
+                else:
+                    role = "diagnostic"
+                STUDY_CELLS[slug, "mediation_robustness", key] = robustness(
+                    name, cell_name, effect, role
+                )
+                STUDY_CELLS[slug, "mediation_robustness_reading", key] = robustness(
+                    name, cell_name, effect, "diagnostic"
+                )
+    for name in ("S", "S0"):
+        for short in shorts:
+            words = f"{parameters[short]} on {_MED_SHORT[name]}"
+            STUDY_CELLS[slug, "interval_calibration", f"{name}_{short}__correctly_specified"] = (
+                f"{words}, at n = 2,000, with {correct}",
+                CELLS["interval_calibration", "correctly_specified"][1],
+            )
+            STUDY_CELLS[slug, "interval_calibration", f"{name}_{short}__shrunken_se_control"] = (
+                f"the same fit of {words}, its reported standard errors multiplied by 0.70",
+                CELLS["interval_calibration", "shrunken_se_control"][1],
+            )
+            STUDY_CELLS[slug, "interval_calibration", f"{name}_{short}__noise_control"] = (
+                f"the same fit of {words}, with independent normal noise of one efficient SD "
+                "added to each estimate",
+                "the SE-ratio interval must fall below the calibration band",
+            )
+        for effect in effects:
+            words = f"{parameters[effect]} on {_MED_SHORT[name]} with {_MED_VERSIONS['g1']}"
+            for arm in ("tilted", "untilted"):
+                key = f"{name}_{effect}__{arm}"
+                tested = words + (
+                    ": the shipped fit"
+                    if arm == "tilted"
+                    else ": the same fits re-targeted without the treatment-model tilt"
+                )
+                STUDY_CELLS[slug, "g_targeting_necessity_reading", key] = (tested, reading)
+                if arm == "untilted" and effect == "te_x0.5":
+                    STUDY_CELLS[slug, "g_targeting_necessity", key] = (
+                        tested + "; large-n limit above zero",
+                        "bias interval must fall entirely outside the margin, above zero",
+                    )
+        STUDY_CELLS[slug, "g_targeting_necessity_reading", f"{name}_te_x0.5__displacement"] = (
+            f"{parameters['te_x0.5']} on {_MED_SHORT[name]} with {_MED_VERSIONS['g1']}: the "
+            "untilted estimate minus the tilted one on the same fits; its coverage and SE ratio "
+            "read the tilted fit's SE and mean nothing",
+            reading,
+        )
+        for effect in ("de_x0.5", "ie_x0.5", "de_x2", "ie_x2"):
+            for arm in ("targeted", "untargeted"):
+                STUDY_CELLS[slug, "targeting_necessity", f"{name}_{effect}__{arm}"] = (
+                    f"{parameters[effect]} on {_MED_SHORT[name]} with {_MED_VERSIONS['b3']}: "
+                    + (
+                        "the targeted estimate"
+                        if arm == "targeted"
+                        else "the untargeted plug-in on the same folds and initial fits"
+                    ),
+                    CELLS["targeting_necessity", arm][1],
+                )
+        for effect in ("de_x0.5", "ie_x2"):
+            STUDY_CELLS[slug, "power", f"{name}_{effect}__alternative"] = (
+                f"{parameters[effect]} on {_MED_SHORT[name]}, which is not zero",
+                CELLS["power", "alternative"][1],
+            )
+    for short in shorts:
+        STUDY_CELLS[slug, "calibration_reading", f"S_{short}__n_8000"] = (
+            f"{parameters[short]} on law S, at n = 8,000, with {correct}",
+            reading,
+        )
+    for null, effect, words in (
+        ("null_iie", "ie_x0.5", _MED_LAWS["null"].replace("iie", "every indirect effect")),
+        ("null_iie", "ie_x2", _MED_LAWS["null"].replace("iie", "every indirect effect")),
+        (
+            "null_ide",
+            "de_x0.5",
+            "law S with the treatment removed from Z and from the outcome, so every direct "
+            "effect is zero",
+        ),
+        (
+            "null_ide",
+            "de_x2",
+            "law S with the treatment removed from Z and from the outcome, so every direct "
+            "effect is zero",
+        ),
+    ):
+        STUDY_CELLS[slug, "type_i_error", f"{null}_{effect}__sharp_null"] = (
+            f"{parameters[effect]} on {words}",
+            CELLS["type_i_error", "sharp_null"][1],
+        )
+    # The slow-g rungs: r = 1/3 at n = 500, 2,000 and 8,000 is gated on coverage; r = 1/5 at
+    # n = 2,000 and 8,000 is read.  The cell names the rung's t and n.
+    for n, t, rate, gated in (
+        (500, "0.840", "1/3", True),
+        (2_000, "0.529", "1/3", True),
+        (8_000, "0.333", "1/3", True),
+        (2_000, "0.637", "1/5", False),
+        (8_000, "0.482", "1/5", False),
+    ):
+        for effect in effects:
+            STUDY_CELLS[slow, "slow_g_coverage", f"S_{effect}__gt{t}_n{n}"] = (
+                f"{parameters[effect]} on law S at n = {n:,}, with the treatment model at "
+                f"expit(logit g - {t} 2 W1 W2), the n^(-{rate}) rung",
+                "lower end of the 99% coverage interval at or above 0.90" if gated else reading,
+            )
+
+
+_mediation_incremental_text()
+
+
 #: ``adaptive-iptw-regime-missing-crossfit`` (X81 (b)): the rule ``1{W != 0}`` and the tilt
 #: ``(0.2, 0.8, 0.8)`` of the gate's composite laws, cross-fitted on ten folds with every
 #: response and recording factor estimated. The laws are those of

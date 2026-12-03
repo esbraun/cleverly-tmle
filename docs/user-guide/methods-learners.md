@@ -453,8 +453,9 @@ treatment learners of a sampling design must accept them
 
 A [mediation fit](mediation.md) reads six slots: `outcome_learner`, `treatment_learner`,
 `intermediate_learner`, `mediated_treatment_learner`, `mediated_intermediate_learner` and
-`pseudo_learner`, which must accept a real-valued target. You pick and validate each of them,
-`pseudo_learner` included; that page says which checks the package runs on them.
+`pseudo_learner`, which must accept a real-valued target. An incremental mediation fit uses
+`pseudo_learner` for four such regressions. You pick and validate each of them, `pseudo_learner`
+included; that page says which checks the package runs on them.
 
 ## Choosing and checking learners
 

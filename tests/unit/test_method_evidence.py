@@ -2331,12 +2331,19 @@ class TestPublishedVerdicts:
             assert stability[population_sampling_columns].isna().all().all()
             _check_repeat_stability(study, stability)
 
-        # ``mediation-static``: a robustness positive answers to its bias equivalence, and a
-        # control to its discrimination on the side its limit declares.
-        signed = published.loc[published["property"] == "mediation_robustness"]
+        # ``mediation-static`` and ``mediation-incremental``: a robustness positive answers to
+        # its bias equivalence, and a control (the untilted ``g`` arm's too) to its
+        # discrimination on the side its limit declares.
+        signed = published.loc[
+            published["property"].isin(["mediation_robustness", "g_targeting_necessity"])
+        ]
         for row in signed.itertuples():
             if row.role == "control":
-                side = study.properties().control_side(str(row.cell))
+                side = (
+                    study.properties().control_side(str(row.cell), str(row.property))
+                    if row.property == "g_targeting_necessity"
+                    else study.properties().control_side(str(row.cell))
+                )
                 beyond = (
                     row.bias_ci_lower > row.bias_margin
                     if side > 0
@@ -2363,6 +2370,17 @@ class TestPublishedVerdicts:
                     f"{row.cell} publishes passed={row.passed} against its own coverage endpoint"
                 )
             assert bool(witness["property_passed"].all()) is bool(witness["passed"].all())
+
+        # ``mediation-incremental-slow-g``: a gated rung answers to the lower end of its exact
+        # coverage interval against the declared floor; a reading rung states no verdict.
+        rungs = published.loc[
+            (published["property"] == "slow_g_coverage") & (published["role"] == "positive")
+        ]
+        for row in rungs.itertuples():
+            floor = study.properties().FLOOR
+            assert bool(row.passed) is bool(row.coverage_ci_lower >= floor), (
+                f"{row.cell} publishes passed={row.passed} against its own coverage floor"
+            )
 
         overfitting = published.loc[published["property"] == "crossfit_overfitting"]
         if overfitting.empty:
@@ -2735,6 +2753,11 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         # two-arm coverage witness of the submodel.  Checked row by row above.
         "mediation_robustness",
         "submodel_witness",
+        # ``mediation-incremental``: the untilted ``g`` control read on its declared side;
+        # ``mediation-incremental-slow-g``: a gated rung against its coverage floor.  Checked
+        # row by row above.
+        "g_targeting_necessity",
+        "slow_g_coverage",
     }
 )
 
@@ -2878,6 +2901,14 @@ SAME_DRAW_FAMILIES = {
     # of the ``b3`` robustness fits on the same draws, as ``hazard-multinode``'s does.  No
     # claim reads two verdicts jointly.
     "mediation-static": (frozenset({"mediation_robustness", "targeting_necessity"}),),
+    # ``mediation-incremental``: the same necessity pair on the ``b3`` robustness fits, and the
+    # ``g`` tilt's control, its readings and the paired displacement on the one ``g1`` stream,
+    # since the displacement pairs the two arms on the same fits.  No claim reads two verdicts
+    # jointly.
+    "mediation-incremental": (
+        frozenset({"mediation_robustness", "targeting_necessity"}),
+        frozenset({"g_targeting_necessity", "g_targeting_necessity_reading"}),
+    ),
 }
 
 #: Families that publish numbers and no verdict.  A third list rather than a third entry in
@@ -3031,6 +3062,8 @@ DIAGNOSTIC_PROPERTIES = frozenset(
         # calibration readings of law S at n = 8000.
         "mediation_robustness_reading",
         "calibration_reading",
+        # ``mediation-incremental``: the ``g`` tilt's readings and the paired displacement.
+        "g_targeting_necessity_reading",
     }
 )
 
@@ -3360,6 +3393,16 @@ TRUTH_BOUND_ELSEWHERE: dict[str, str] = {
     "mediation-static": (
         "one robustness fit writes a row for each effect, so a cell names no single estimand; "
         "tests/unit/test_mediation_static_design.py::"
+        "test_every_committed_property_truth_is_its_law_s_own binds every published row"
+    ),
+    "mediation-incremental": (
+        "one robustness fit writes a row for each effect, so a cell names no single estimand; "
+        "tests/unit/test_mediation_incremental_design.py::"
+        "test_every_committed_property_truth_is_its_law_s_own binds every published row"
+    ),
+    "mediation-incremental-slow-g": (
+        "one rung fit writes a row for each effect, so a cell names no single estimand; "
+        "tests/unit/test_mediation_incremental_design.py::"
         "test_every_committed_property_truth_is_its_law_s_own binds every published row"
     ),
     "learner-assessment-dose": (

@@ -1357,6 +1357,20 @@ marginal-bound-limit-coverage,interval_calibration,coverage in calibration band,
 marginal-bound-limit-coverage,interval_calibration,se ratio above band,se_low
 marginal-bound-limit-coverage,interval_calibration,se ratio in calibration band,affine
 marginal-bound-limit-coverage,interval_calibration,wrong-gamma coverage below band,pair_collapse
+mediation-incremental,g_targeting_necessity,bias discriminated on the declared side,affine
+mediation-incremental,interval_calibration,coverage in calibration band,bias
+mediation-incremental,interval_calibration,noise se ratio below band,se_high
+mediation-incremental,interval_calibration,se ratio below band,se_high
+mediation-incremental,interval_calibration,se ratio in calibration band,affine
+mediation-incremental,mediation_robustness,bias discriminated on the declared side,pair_collapse
+mediation-incremental,mediation_robustness,bias equivalent,bias
+mediation-incremental,power,rejection floor,se_high
+mediation-incremental,targeting_necessity,bias discriminated,bias
+mediation-incremental,targeting_necessity,bias equivalent,bias
+mediation-incremental,targeting_necessity,least displacement over labels,control_concentrated
+mediation-incremental,type_i_error,coverage floor,coverage/0.5
+mediation-incremental,type_i_error,rejection ceiling,rejection/0.1
+mediation-incremental-slow-g,slow_g_coverage,coverage floor,se_low
 mediation-static,interval_calibration,coverage in calibration band,bias
 mediation-static,interval_calibration,noise se ratio below band,se_high
 mediation-static,interval_calibration,se ratio below band,se_high

@@ -139,7 +139,7 @@ The readiness labels are defined under
 
 | item | tier | readiness | depends on |
 | --- | --- | --- | --- |
-| [X5](#x5-natural-and-interventional-mediation-effects) Natural and interventional mediation effects | 5 | the static and natural effects ship; published support for the incremental effects | the shipped `MediationTMLE` |
+| [X5](#x5-natural-and-interventional-mediation-effects) Natural and interventional mediation effects | 5 | the static, natural and incremental effects are delivered; open: the compositions their refusals and labels name, the truncation curve and the pending R `medoutcon` and `medshift` comparator runs | the shipped `MediationTMLE` |
 | [X2](#x2-replicate-weight-designs) Replicate-weight designs | 5 | [natural extension](technical-reference/natural-extension-verdicts.md); point-treatment and longitudinal parts delivered and their studies registered (rows `T59` and `G67`); open: the R comparisons | the shipped observation weights and cluster variance |
 | [X7](#x7-two-phase-and-outcome-dependent-sampling) Two-phase and outcome-dependent sampling | 6 | published support for the shipped designs; each remaining part needs its own identity test or adapter | the shipped two-phase and case-control designs |
 | [X63](#x63-missing-data-intermediates-and-designs) Missing data, intermediates and designs | 6 | natural extension for parts (a), (b) and (e); no new theory for parts (c) and (d) | the shipped controlled direct effect and known treatment mechanism |
@@ -746,19 +746,34 @@ status names this item as `reopened_by`.
 
 `MediationTMLE` ships the static interventional effects of Díaz, Hejazi, Rudolph and van der Laan
 (2021), with a binary intermediate confounder, and the natural effects without one, validated by
-the gated [`mediation-static`](technical-reference/method-evidence/mediation-effects.md) study. Its
-comparator, R `medoutcon` at a pinned commit, is declared and its runs are pending; they run
-locally in a later change. The truncation curve of a mediation fit is not built yet, and refutation
-and sensitivity checks are [X82](#x82-refutation-and-sensitivity-checks-for-every-estimator) part L
-and [X66](#x66-simulated-confounding-beyond-x82-part-f) part (n).
+the gated [`mediation-static`](technical-reference/method-evidence/mediation-effects.md) study. It
+also ships the incremental (IPSI) direct and indirect effects of Hejazi, Rudolph, van der Laan and
+Díaz (2023) for a binary treatment, validated by the gated
+[`mediation-incremental`](technical-reference/method-evidence/incremental-mediation-effects.md)
+study, with the reporting
+[slow-g study](technical-reference/method-evidence/incremental-mediation-effects-slow-g.md) beside
+it. The R comparators, `medoutcon` for the static study and `medshift` for the incremental one,
+are declared at pinned commits and their runs are pending; they run locally in a later change and
+never block. The [contract page](technical-reference/mediation.md) states the shipped effects.
 
-Mediation under an incremental tilt is a further target of this row: the incremental (IPSI)
-direct and indirect effects of a binary treatment, with or without the confounder. Hejazi,
-Rudolph, van der Laan and Díaz (2023), *Biostatistics* 24(3), Theorem 2.1, Theorem 3.1 with
-Lemma 3.4, and Theorems 4.1 and 4.2, give their identification and efficient estimators, and
-part (ax) of the [natural-extension verdicts](technical-reference/natural-extension-verdicts.md)
-records the audit.
-The [contract page](technical-reference/mediation.md) states the shipped static effects.
+This item holds the compositions of the shipped effects that a fit still refuses or labels
+experimental, and the mediation truncation curve. Each refusal or label that names X5 for missing
+work points at one of these requests. A non-binary intermediate confounder is
+[F43](#f43-mediation-with-a-non-binary-intermediate-confounder); refutation and sensitivity checks
+are [X82](#x82-refutation-and-sensitivity-checks-for-every-estimator) part L and
+[X66](#x66-simulated-confounding-beyond-x82-part-f) part (n).
+
+| part | request | base | readiness |
+| --- | --- | --- | --- |
+| (a) | the truncation curve of a mediation fit | refitting a static fit at other bounds of $g$, $h$ and $r$ needs the fit's configuration kept, as the point curve keeps it | no new theory |
+| (b) | supported intervals outside the measured configurations: a three-level treatment, an in-sample fit (`cross_fit=False`), the natural and incremental effects of a bounded continuous outcome, and the natural effects on the ratio scale | a registered study at that configuration; Theorem 3 of Díaz et al. (2021), and for the incremental effects Theorem 4.1 of Hejazi et al. (2023), need cross-fitting or a Donsker class | no new theory |
+| (c) | missing outcomes, weights, clusters and strata on `MediatedTreatment` | the targeting step of both sources fits complete, unweighted, independent rows | natural extension, not yet reviewed |
+| (d) | the method settings a mediation fit refuses: a linear fluctuation, the one-step algorithm, other stopping rules, a step bound, the best iterate, fold targeting and evaluation, repeated splits and simultaneous bands | the shipped settings of the point estimators, each needing its own derivation for the mediation tilts | not yet reviewed |
+| (e) | incremental effects of a treatment with more than two levels | the multi-level odds shift of `Incremental`; Hejazi et al. (2023) derive the binary case only | needs the multi-level influence function |
+
+Acceptance: each part that ships needs exact-law checks with a nonzero witness of each new term,
+a mutation control, and a registered study. Each request that stays refused needs a pre-fit
+refusal test.
 
 ### X6. Continuous-time survival and competing risks
 
