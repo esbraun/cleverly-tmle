@@ -50,15 +50,21 @@ SECONDARY_CELLS = ("mechanism_correct", "outcome_correct", "both_wrong")
 UNDERFLOW = 1e-250
 CERTAIN = 2.0**-48
 
-_PROBE: dict[str, float] = {}
 
+def _install_probe() -> dict[str, float]:
+    """Wrap ``node_curves`` once per process and return the counts it adds to.
 
-def _install_probe() -> None:
-    """Wrap ``node_curves`` once per process so each fit's survivals are counted."""
+    The counts live on the targeting module, which every task in a worker process shares.  A
+    module global here would not do: run as ``__main__``, this module's functions reach loky's
+    workers pickled by value, each task with its own copy of the global, and only the task that
+    installed the wrapper would see its counts.
+    """
     from cleverly.survival import _longitudinal_targeting as targeting
 
-    if getattr(targeting.node_curves, "_replay_probe", False):
-        return
+    found = getattr(targeting, "_replay_counts", None)
+    if found is not None:
+        return found
+    counts: dict[str, float] = {}
     original = targeting.node_curves
 
     def counted(problem: Any, state: Any) -> Any:
@@ -67,21 +73,22 @@ def _install_probe() -> None:
         factor = 1.0 - state.exits.sum(axis=0)
         certain = np.maximum.accumulate(factor <= CERTAIN, axis=-1)
         deep = (survival < UNDERFLOW) & ~certain
-        _PROBE["deep_cells"] += int(deep.sum())
+        counts["deep_cells"] += int(deep.sum())
         positive = survival[survival > 0]
         if positive.size:
-            _PROBE["min_survival"] = min(_PROBE["min_survival"], float(positive.min()))
+            counts["min_survival"] = min(counts["min_survival"], float(positive.min()))
         if parts.bin_survival is not None:
             lam = state.continuation
             bin_factor = 1.0 - lam.sum(axis=0)
             bin_certain = np.maximum.accumulate(bin_factor <= CERTAIN, axis=-1)
             bins = parts.bin_survival
-            _PROBE["deep_bins"] += int(((bins < UNDERFLOW) & ~bin_certain).sum())
-        _PROBE["calls"] += 1
+            counts["deep_bins"] += int(((bins < UNDERFLOW) & ~bin_certain).sum())
+        counts["calls"] += 1
         return parts
 
-    counted._replay_probe = True  # type: ignore[attr-defined]
     targeting.node_curves = counted
+    targeting._replay_counts = counts  # type: ignore[attr-defined]
+    return counts
 
 
 def keys(per_cell: int, secondary: int) -> list[tuple[str, int, str]]:
@@ -107,8 +114,8 @@ def refit(scenario: str, replicate: int, kind: str) -> tuple[list[dict[str, Any]
     from cleverly.validation._failures import recordable
     from tests.studies import continuous_time_longitudinal as study
 
-    _install_probe()
-    _PROBE.update(calls=0, deep_cells=0, deep_bins=0, min_survival=np.inf)
+    counts = _install_probe()
+    counts.update(calls=0, deep_cells=0, deep_bins=0, min_survival=np.inf)
     base = {"study": SLUG, "scenario": scenario, "replicate": replicate}
     started = time.perf_counter()
     rows: list[dict[str, Any]]
@@ -137,7 +144,7 @@ def refit(scenario: str, replicate: int, kind: str) -> tuple[list[dict[str, Any]
              "std_error": values.get("std_error", np.nan), "failure": values.get("error", "")}
             for name, values in sorted(table.items())
         ]  # fmt: skip
-    probe = {**base, **_PROBE, "seconds": round(time.perf_counter() - started, 1)}
+    probe = {**base, **counts, "seconds": round(time.perf_counter() - started, 1)}
     return rows, probe
 
 
@@ -151,7 +158,8 @@ def run(write: Path, per_cell: int, secondary: int, n_jobs: int) -> None:
     outcomes = map_parallel(refit, chosen, n_jobs=n_jobs)
     rows = pd.DataFrame([row for found, _ in outcomes for row in found], columns=jump_bound.COLUMNS)
     rows.to_csv(write / "rows.csv", index=False)
-    pd.DataFrame([probe for _, probe in outcomes]).to_csv(write / "probe.csv", index=False)
+    probes = pd.DataFrame([probe for _, probe in outcomes])
+    probes.to_csv(write / "probe.csv", index=False)
     meta = {
         "cleverly_file": cleverly.__file__,
         "keys": len(chosen),
@@ -161,6 +169,9 @@ def run(write: Path, per_cell: int, secondary: int, n_jobs: int) -> None:
         "python": sys.version.split()[0],
     }
     (write / "meta.json").write_text(json.dumps(meta, indent=1) + "\n")
+    unread = probes.loc[probes["calls"] == 0, ["scenario", "replicate"]]
+    if len(unread):
+        raise RuntimeError(f"The probe read no node evaluation in {len(unread)} fit(s):\n{unread}")
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -177,7 +188,10 @@ def main(argv: Sequence[str] | None = None) -> None:
     both.add_argument("side_b", type=Path)
     args = parser.parse_args(argv)
     if args.command == "run":
-        run(args.write, args.per_cell, args.secondary, args.jobs)
+        # Call ``run`` on the module imported by name, so that loky pickles ``refit`` by reference.
+        from tests.studies import continuous_longitudinal_underflow_replay as replay
+
+        replay.run(args.write, args.per_cell, args.secondary, args.jobs)
         return
     table = jump_bound.compare(args.side_a, args.side_b)
     pd.set_option("display.width", 200)
@@ -187,7 +201,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     for side in (args.side_a, args.side_b):
         probe = pd.read_csv(side / "probe.csv")
         print(
-            f"{side}: fits {len(probe)}, deep cells {int(probe['deep_cells'].sum())}, "
+            f"{side}: fits {len(probe)}, unprobed {int((probe['calls'] == 0).sum())}, deep cells {int(probe['deep_cells'].sum())}, "
             f"deep bins {int(probe['deep_bins'].sum())}, "
             f"smallest survival {probe['min_survival'].min():.3g}"
         )
