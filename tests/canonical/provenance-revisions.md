@@ -1376,3 +1376,12 @@ study was rerun in full at `3e63b5b1`, with the module that declares the rules, 
 `41daf54b`. Its artifacts, `run.log` and manifest replace the void run's, and the manifest hashes
 the modules that ran, so this entry declares no current gap. Every key outside D4's 36 lost fits
 reproduced the void run's per-fit record exactly, and only D4's gate rows moved.
+
+The registration then edited the module after that run, and the edit is result-neutral. The
+rules' S3 clauses counted rejections from the summary's `rejection_rate`, which the row's
+`rejected` sets; they now count them from the run's p-value in the per-fit record, as
+`summarize_properties` does. On the committed rows the two counts are equal, because
+`rejected` is computed from that p-value. They part only under the property differential's Wald
+perturbations, which recompute `rejected` and leave the record alone. `summarize_properties`,
+`gate_verdicts`, every cell and every fit are unchanged, so the committed artifacts describe the
+edited module, and the manifest's `study_module_sha256` keeps the bytes that ran.

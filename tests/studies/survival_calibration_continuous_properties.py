@@ -231,22 +231,30 @@ def _wilson_clause(
     is the Wilson interval of the surviving rejections, and the candidates add ``j`` of the
     ``k`` lost fits to the rejections over ``replicates + k``, for every ``j``: a Wilson endpoint
     is monotone in the count and a rejection is ``{0, 1}``, so the set is exact (``support``).
+
+    The rejections are counted as :func:`summarize_properties` counts them: from the run's
+    p-value in the per-fit record (:func:`fit_records`), not from the row's ``rejected``. On the
+    study's rows the two agree, but a perturbation that recomputes ``rejected`` from a Wald test
+    leaves the record, and so the study's verdict, where it was.
     """
 
     def interval(rejections: int, replicates: int) -> tuple[float, float]:
         low, high = study.wilson(rejections, replicates)
         return float(low), float(high)
 
-    def hits(row: pd.Series) -> int:
-        return round(float(row["rejection_rate"]) * int(row["replicates"]))
+    def counted(ctx: pf.Context, row: pd.Series) -> tuple[int, int]:
+        spec, reading, role = _reading(row)
+        records = fit_records(ctx.rows)
+        p = records.loc[records["group"] == spec.name, f"{reading}_p"].astype(float)
+        return sum(study.rejects(value, role) for value in p), len(p)
 
     def read(ctx: pf.Context, row: pd.Series) -> pf.Judged:
-        return judge(_reading(row)[0], *interval(hits(row), int(row["replicates"])))
+        return judge(_reading(row)[0], *interval(*counted(ctx, row)))
 
     def candidates(ctx: pf.Context, row: pd.Series) -> list[tuple[str, pf.Judged]]:
-        k, survivors, spec = ctx.k(row), int(row["replicates"]), _reading(row)[0]
+        (hits, survivors), k, spec = counted(ctx, row), ctx.k(row), _reading(row)[0]
         return [
-            (f"j={j} rejected", judge(spec, *interval(hits(row) + j, survivors + k)))
+            (f"j={j} rejected", judge(spec, *interval(hits + j, survivors + k)))
             for j in range(k + 1)
         ]
 

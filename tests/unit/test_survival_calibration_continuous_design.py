@@ -609,7 +609,26 @@ def test_the_module_list_holds_every_study_specific_import() -> None:
 
 
 def _rule_rows(rejections: dict[str, tuple[int, int, int]]) -> tuple[pd.DataFrame, pf.Context]:
-    """A summary of the given ``cell__reading: (survivors, rejections, lost)`` and its context."""
+    """A summary of the given ``cell__reading: (survivors, rejections, lost)`` and its context.
+
+    The context's rows hold each cell's survival rows with the per-fit record the clauses count
+    from (:func:`~tests.studies.survival_calibration_continuous_properties.fit_records`): the
+    first ``rejections`` fits reject at p = 0.01 and the rest read p = 0.5, on both runs.
+    """
+    records = []
+    for name, (survivors, hits, _) in rejections.items():
+        cell = name.split("__", 1)[0]
+        for i in range(survivors):
+            record = dict.fromkeys(study.RECORD_COLUMNS, float("nan"))
+            p = 0.01 if i < hits else 0.5
+            record.update(group=cell, replicate=i, survival_p=p, censoring_p=p)
+            records.append(
+                {
+                    "property": properties.FAMILY,
+                    "cell": f"{cell}__survival",
+                    **{f"record_{key}": value for key, value in record.items()},
+                }
+            )
     summary = pd.DataFrame(
         [
             {
@@ -623,7 +642,7 @@ def _rule_rows(rejections: dict[str, tuple[int, int, int]]) -> tuple[pd.DataFram
             for cell, (survivors, hits, lost) in rejections.items()
         ]
     )
-    return summary, pf.Context(study.STUDY, pd.DataFrame(), summary)
+    return summary, pf.Context(study.STUDY, pd.DataFrame(records), summary)
 
 
 def test_the_module_declares_its_rules() -> None:

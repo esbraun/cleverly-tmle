@@ -130,8 +130,9 @@ The registry `VERDICT_EVIDENCE` holds the rows `censored_pit/survival` and
 cross-fitted `ContinuousSurvivalTMLE` fits with one or two causes, $n \ge 2000$ and at most 0.0015
 covariates per row, whose observed share lies inside the size cells' range. That share is the
 events of any cause before the grid's end over $n$ for the survival run, 0.1725 to 0.5705, and the
-censorings for the censoring run, 0.236 to 0.6375. The learners are a record, not a scope axis. A covered reading
-prints `passed=False` on a rejection at 5% and `passed=True` otherwise, which means only that the
+censorings for the censoring run, 0.236 to 0.6375. The learners are a record, not a scope axis.
+
+A covered reading prints `passed=False` on a rejection at 5% and `passed=True` otherwise, which means only that the
 test did not reject. Every other reading prints its p-value with `passed=None`, and an in-sample
 fit withholds the test. `tests/unit/test_survival_calibration_continuous_registry.py` checks each
 scope against the committed run and refits one declared key through the public reading.
