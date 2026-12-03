@@ -530,3 +530,168 @@ def test_t1_mediation_runs_with_the_first_effect_and_plans_history(mediation_fit
     ]
     ladder = learner_assessment(mediation_fit, checks=("subsample",), plan_only=True)
     assert ladder["subsample"].refits == 120
+
+
+# ---------------------------------------------------------------------- continuous survival (1.2.2)
+
+
+class _OracleCS(ClassifierMixin, BaseEstimator):
+    """Law CS's true propensity ``expit(X1 - X2 + X3)`` on the baseline ``(X1, ..., X4)``."""
+
+    def fit(self, X: Any, y: Any, sample_weight: Any = None) -> _OracleCS:
+        self.classes_ = np.array([0, 1])
+        return self
+
+    def predict_proba(self, X: Any) -> np.ndarray:
+        x = np.asarray(X, dtype=float)
+        p = expit(x[:, 0] - x[:, 1] + x[:, 2])
+        return np.column_stack([1.0 - p, p])
+
+
+def _cs_fit(n: int = 500, seed: int = 5, treatment: Any = None, **options: Any) -> Any:
+    from cleverly.survival import ContinuousSurvivalTMLE
+    from cleverly.survival.cox import CoxHazard
+    from tests.studies import continuous_survival_law as law
+
+    settings = {
+        "cross_fit": True,
+        "n_folds": 5,
+        "learner_folds": 3,
+        "simultaneous": False,
+        "random_state": 0,
+        "hazard_library": (CoxHazard("interaction"),),
+        "censoring_library": (CoxHazard("main"),),
+        "treatment_learner": (
+            LogisticRegression(C=np.inf, max_iter=2000) if treatment is None else treatment
+        ),
+    }
+    settings.update(options)
+    estimator = ContinuousSurvivalTMLE(
+        law.TIMES, arms=law.ARMS, reference=law.REFERENCE, causes=law.CAUSES, **settings
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return estimator.fit(
+            law.sample(n, seed),
+            time="time",
+            event="event",
+            treatment="Z",
+            baseline=list(law.BASELINE),
+        )
+
+
+@pytest.fixture(scope="module")
+def cs_fit() -> Any:
+    return _cs_fit()
+
+
+def test_t1_continuous_survival_runs_with_the_first_risk_difference(cs_fit: Any) -> None:
+    report = learner_assessment(cs_fit, plan_only=True)
+    assert report.estimand.startswith("ate_regimen[treated vs control, cause1 @ t=0.46")
+    assert [c.name for c in report.checks][-1] == "history"
+    ran = learner_assessment(cs_fit, checks=("calibration", "history", "overfit_gap"))
+    assert families.CS_HAZARD_OMISSION in ran["calibration"].reading
+    assert families.CS_REMAINDER in ran["history"].reading
+    # R-D6: a cross-fitted fit with a user treatment learner refuses the in-sample refit.
+    assert ran["overfit_gap"].status == "refused"
+    assert ran["overfit_gap"].reading == families.CS_GAP_REFUSAL
+    assert ran["overfit_gap"].refits == 0
+
+
+def test_t2_continuous_survival_share_one_reproduces_the_fit(cs_fit: Any) -> None:
+    from cleverly.validation._learner_assessment import (
+        _frozen_options,
+        _refit,
+        _shared_estimator,
+    )
+
+    seed = int(cs_fit.estimator.random_state)
+    shared = _refit(
+        cs_fit,
+        _shared_estimator(cs_fit, 1.0, 3),
+        seed=seed,
+        options=_frozen_options(cs_fit),
+        replicate=0,
+    )
+    for name in cs_fit.estimates:
+        assert abs(shared[name].psi - cs_fit[name].psi) <= 1e-12
+        assert abs(shared[name].plugin_std_error - cs_fit[name].plugin_std_error) <= 1e-12
+
+
+def test_t3_continuous_survival_fits_and_selection_folds_use_the_kept_units(
+    cs_fit: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from cleverly.survival import engine
+    from cleverly.validation._learner_assessment import (
+        _frozen_options,
+        _refit,
+        _shared_estimator,
+    )
+
+    calls: list[tuple[np.ndarray, np.ndarray]] = []
+    original = engine._fit_propensity
+
+    def recording(
+        learner: Any, L: Any, A: Any, train: Any, predict: Any, folds: Any, rs: Any
+    ) -> Any:
+        calls.append((np.asarray(train).copy(), np.asarray(folds).copy()))
+        return original(learner, L, A, train, predict, folds, rs)
+
+    monkeypatch.setattr(engine, "_fit_propensity", recording)
+    estimator = _shared_estimator(cs_fit, 0.5, 9)
+    kept = np.asarray(estimator._training_units)
+    assert kept.sum() == cs_fit.n // 2
+    _refit(cs_fit, estimator, seed=0, options=_frozen_options(cs_fit), replicate=0)
+    assert len(calls) == 5
+    for train, inner in calls:
+        assert not (train & ~kept).any()
+        # The selection's inner labels cover the kept training units only (a mutation drawing
+        # them on every unit would hold the full training count).
+        assert inner.size == int(train.sum())
+
+
+def test_t4b_an_oracle_cs_propensity_hands_the_test_the_true_probabilities() -> None:
+    from tests.studies import continuous_survival_law as law
+
+    fit = _cs_fit(n=400, seed=8, treatment=_OracleCS())
+    frame = law.sample(400, 8)
+    truth = expit(frame["X1"] - frame["X2"] + frame["X3"]).to_numpy()
+    np.testing.assert_allclose(fit.record.p1, truth, rtol=0, atol=1e-12)
+    check = learner_assessment(fit, checks=("history",))["history"]
+    assert check.status == "ran"
+
+
+def test_t4d_cs_witness_propensity_without_x3_is_flagged() -> None:
+    from sklearn.compose import ColumnTransformer
+
+    flagged = 0
+    for seed in range(5):
+        reduced = ColumnTransformer([("keep", "passthrough", [0, 1])])
+        from sklearn.pipeline import make_pipeline
+
+        learner = make_pipeline(reduced, LogisticRegression(C=np.inf, max_iter=2000))
+        fit = _cs_fit(n=1000, seed=600 + seed, treatment=learner)
+        flagged += bool(learner_assessment(fit, checks=("history",))["history"].flagged)
+    assert flagged >= 4
+
+
+def test_t9_continuous_survival_ladder_gives_no_verdict(
+    cs_fit: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    planned = learner_assessment(cs_fit, checks=("subsample",), plan_only=True)
+    assert planned["subsample"].refits == 120
+    from cleverly.validation import _subsample_ladder
+    from cleverly.validation._learner_assessment import _subsample_planned
+
+    # Six refits per rung keep the fast tier fast; the reading's rule does not depend on R.
+    monkeypatch.setattr(_subsample_ladder, "LADDER_DRAWS", 6)
+    check = families.cs_ladder_check(
+        _cs_fit(n=300, seed=11),
+        families.cs_default_estimand(cs_fit),
+        3,
+        False,
+        planned=_subsample_planned,
+    )
+    assert check.flagged is None
+    assert families.CS_LADDER_LINE in check.reading
+    assert "8.0% to 9.5%" in check.reading
