@@ -316,10 +316,10 @@ def _cs(
     return build
 
 
-def _shipped_with_strata() -> tuple[Any, ...]:
-    from cleverly.survival.cox import StratifiedNelsonAalen, default_library
+def _strata() -> tuple[Any, ...]:
+    from cleverly.survival.cox import StratifiedNelsonAalen
 
-    return (*default_library(), StratifiedNelsonAalen(by=(0, 1)))
+    return (StratifiedNelsonAalen(by=(0, 1)),)
 
 
 def _shipped() -> tuple[Any, ...]:
@@ -335,10 +335,15 @@ def _interaction_cox() -> tuple[Any, ...]:
 
 
 def _se_candidate_i(seed: int) -> dict[str, Any]:
-    """(i) in sample, the shipped libraries plus ``StratifiedNelsonAalen(by=(0, 1))``, the
-    shipped propensity selection (a user treatment learner needs cross-fitting)."""
+    """(i) in sample, ``StratifiedNelsonAalen(by=(0, 1))`` alone for the cause hazards, the
+    shipped censoring library and propensity selection (a user treatment learner needs
+    cross-fitting).
+
+    The plan adds the stratified learner to the shipped hazard library; the engine refuses a
+    library that mixes it with Cox models (roadmap X6), so the stratified learner stands alone.
+    """
     return {
-        "hazard_library": _shipped_with_strata(),
+        "hazard_library": _strata(),
         "censoring_library": _shipped(),
         "treatment_learner": None,
         "cross_fit": False,
@@ -444,7 +449,7 @@ LABELS: Mapping[str, str] = {
     "P-ok-CS": "an interaction Cox per cause, a main-terms Cox for censoring, a logistic propensity",
     "P-gdrop-CS": "a propensity on X1 and X2 (the registered wrong propensity)",
     "P-gSL-CS": "a Super Learner propensity (labelled by M2's rule)",
-    "P-se-CS-i": "in sample, the shipped libraries plus a stratified Nelson-Aalen",
+    "P-se-CS-i": "in sample, a stratified Nelson-Aalen alone for the cause hazards",
     "P-se-CS-ii": "cross-fitted, a 1-NN propensity",
     "P-se-CS-iii": "cross-fitted, interaction Cox hazards and a 3-NN propensity",
     "oracle-CS": "the true propensity as the treatment learner",
