@@ -44,6 +44,7 @@ The prediction does not cover a user learner's own allocations.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Final
 
@@ -689,7 +690,7 @@ def check_memory(estimate: PeakEstimate, max_memory_bytes: int | None) -> None:
 
 def longitudinal_peak_bytes(
     *,
-    rows: int,
+    node_rows: Sequence[int],
     times: int,
     causes: int,
     visit_times: int,
@@ -699,17 +700,21 @@ def longitudinal_peak_bytes(
     covariates: int,
     block_cells: int,
 ) -> int:
-    """The predicted peak of a continuous-time longitudinal fit, from its largest node.
+    """The predicted peak of a continuous-time longitudinal fit, during its largest node.
 
-    The node walk keeps the node's fixed inputs, its exit cells and the continuation's bin
-    hazards, a candidate of each, the direction of each, and one block of temporaries; every
-    unit's plug-in and influence rows and the hazard predictions of the node's rows sit beside
-    them (X6 part (e), plan 3.5.8).
+    A pass builds every node's base before walking any (``longitudinal._pass``): its exit cells,
+    at-risk and event masks and slot weights on the full grid.  Beside all of them, the node
+    being walked holds its state, a candidate and a direction of each family and one block of
+    temporaries, and before that, beside the next node's walked state, its continuation input: the design repeated at every
+    visit-grid time and stacked once per live bin with the bin indicators
+    (``_continuation_input``, ``ContinuationModel.stack``), which grows with the covariates.
+    Every unit's plug-in and influence rows of each regime sit beside them (X6 part (e), plan
+    3.5.8; X139).
 
     Parameters
     ----------
-    rows : int
-        The rows of the largest node.
+    node_rows : sequence of int
+        The rows of each node.
     times : int
         The grid size ``M``.
     causes : int
@@ -732,18 +737,30 @@ def longitudinal_peak_bytes(
     int
         Bytes.
     """
-    cM = rows * times
-    exits = (causes + 1) * cM
-    continuation = causes * rows * visit_times * bins
-    fixed = F8 * 2 * cM + (causes + 1) * cM + F8 * rows * (2 * targets + covariates)
-    # The state, a candidate and a direction of each family, plus the hazard predictions
-    # (cause, visit, censoring, at the slot and the factual design).
-    states = F8 * 3 * (exits + continuation) + F8 * 2 * (causes + 2) * cM
+    J, M, U, B, d = int(causes), int(times), int(visit_times), int(bins), int(covariates)
+    E = J + 1
+
+    def base(rows: int) -> int:
+        cM = rows * M
+        # The exits (E float arrays), the slot weight and its product, the hazard predictions
+        # being formed (cause, visit, censoring and the retention), and the at-risk and event
+        # masks, on the full grid; per row, the slot design and the targets' rows.
+        return F8 * (E + 2 + (J + 2)) * cM + (E + 1) * cM + F8 * rows * (2 * int(targets) + d)
+
+    c = max((int(r) for r in node_rows), default=0)
+    cM = c * M
+    exits = E * cM
+    continuation = J * c * U * B
+    # The state, a candidate and a direction of each family.
+    states = F8 * 3 * (exits + continuation)
     # A block's per-target temporaries: about six arrays of its cells.
-    working = F8 * 6 * block_cells
-    # Every unit's plug-ins and influence rows of each regime.
-    unit_rows = F8 * 4 * units * targets
-    return int(fixed + states + working + unit_rows)
+    working = F8 * 6 * int(block_cells)
+    # The continuation input: the repeated design, its rows per live bin and their stacked
+    # features with the visit time and bin indicators, and the (J, c, U, B) output.
+    stacked = F8 * c * U * ((1 + 2 * B) * d + 2 * B * (B + 2)) + F8 * continuation
+    unit_rows = F8 * 4 * int(units) * int(targets)
+    # The continuation input is built while the next node's walked state is still held.
+    return int(sum(base(int(r)) for r in node_rows) + states + max(working, stacked) + unit_rows)
 
 
 def check_longitudinal_memory(predicted: int, max_memory_bytes: int | None) -> None:

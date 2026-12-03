@@ -962,3 +962,59 @@ def test_a_baseline_covariate_changing_within_a_unit_is_named() -> None:
     changed.loc[changed["id"] == later, "W1"] = frame.loc[frame["id"] == later, "W1"]
     with pytest.raises(DataError, match=rf"'W2' changes within unit {earlier}\b"):
         ContinuousLongitudinalData.from_frame(changed, **CT_COLUMNS)
+
+
+@pytest.mark.parametrize("covariates", [2, 50])
+def test_the_memory_guard_bounds_the_measured_peak(
+    covariates: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """X139 A7: the prediction bounds the traced peak within 1.5x, at two widths.
+
+    The guard modelled the largest node alone, without the other nodes' bases (a pass builds
+    them all first) or the continuation input, whose stacked design grows with the covariates;
+    it predicted about 0.4x of the peak at 50 columns (mutation control below).
+    """
+    import tracemalloc
+
+    frame = simulate_ct(300, 1)
+    rng = np.random.default_rng(0)
+    extra = [f"V{k}" for k in range(covariates - 2)]
+    ids = frame["id"].to_numpy()
+    values = rng.normal(size=(ids.max() + 1, len(extra)))
+    for k, name in enumerate(extra):
+        frame[name] = values[ids, k]
+    columns = {**CT_COLUMNS, "baseline": ["W1", "W2", *extra]}
+    seen: dict[str, Any] = {}
+    shape = longitudinal.longitudinal_peak_bytes
+
+    def recorded(**kwargs: Any) -> int:
+        seen["shape"] = kwargs
+        seen["predicted"] = shape(**kwargs)
+        return int(seen["predicted"])
+
+    monkeypatch.setattr(longitudinal, "longitudinal_peak_bytes", recorded)
+    settings: dict[str, Any] = {
+        "regimes": REGIMES,
+        "reference": "never",
+        "cross_fit": False,
+        "random_state": 0,
+        **COX,
+    }
+    tracemalloc.start()
+    try:
+        start = tracemalloc.get_traced_memory()[0]
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            ContinuousLongitudinalTMLE([10.0, 20.0], **settings).fit(frame, **columns)
+        peak = tracemalloc.get_traced_memory()[1] - start
+    finally:
+        tracemalloc.stop()
+    predicted = seen["predicted"]
+    assert peak <= predicted <= 1.5 * peak
+    # Mutation control: the continuation input's stacked design, which the prediction counts
+    # beside the next node's state, is what makes the bound hold.
+    s = seen["shape"]
+    c, B, d = max(s["node_rows"]), s["bins"], s["covariates"]
+    stacked = 8 * c * s["visit_times"] * ((1 + 2 * B) * d + 2 * B * (B + 2))
+    if covariates == 50:
+        assert predicted - stacked < peak

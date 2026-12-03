@@ -1552,9 +1552,11 @@ class _Fit:
         )
         self.floor_cells = [0, 0]
         # Before any learner: the memory check.
-        rows = max(int(np.count_nonzero(data.visit_index == k)) for k in range(max(self.caps) + 1))
+        node_rows = [
+            int(np.count_nonzero(data.visit_index == k)) for k in range(max(self.caps) + 1)
+        ]
         predicted = longitudinal_peak_bytes(
-            rows=rows,
+            node_rows=node_rows,
             times=self.grid.size,
             causes=len(self.codes),
             visit_times=self.visit_grid.size,
