@@ -1537,6 +1537,35 @@ class TestPublishedVerdicts:
                     f"{row.cell} publishes passed={row.passed} against its own rule"
                 )
 
+        # ``learner-assessment-families`` (X130 Part D): as the dose study, each gated row
+        # reads a rule across cells (a binomial count against a range or a pilot cap, a pair of
+        # Clopper-Pearson intervals, an exact identity), recomputed from the committed rows by
+        # the study's own ``verdicts``. Only a gated rule's own cell is positive; the comparisons
+        # its rules read are readings.
+        families = published["property"].isin(
+            {"families_history", "families_oracle", "families_ladder"}
+        )
+        if families.any():
+            module = study.properties()
+            from tests.studies import learner_assessment_families as families_study
+
+            record = families_study.PILOT_RECORD
+            rows = read_rows(study.artifact("property-replicates.parquet"))
+            shown = module.verdicts(rows, record)
+            expected_families = {
+                cell: bool(shown[rule]["passed"])
+                for rule, cell in module.rule_cells(record).items()
+                if shown.get(rule, {}).get("gated")
+            }
+            for row in published.loc[families].itertuples():
+                key = (row.property, row.cell)
+                assert row.role != "positive" or key in expected_families, (
+                    f"{row.cell} is gated by no rule this test recomputes"
+                )
+                assert bool(row.passed) is expected_families.get(key, True), (
+                    f"{row.cell} publishes passed={row.passed} against its own rule"
+                )
+
         gain = published.loc[
             (published["property"] == "efficiency_gain")
             & published["role"].isin(["positive", "control"])
@@ -2777,6 +2806,11 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         "dose_coverage",
         "dose_balance",
         "dose_ladder",
+        # X130 Part D: the families study's level, detection, guard and separation rules and
+        # their gated-to-fail controls.  Checked row by row below.
+        "families_oracle",
+        "families_history",
+        "families_ladder",
         "residual_necessity",
         # X76 (c), the patience study: a stop share or a share of models without W1 against
         # its floor, and the paired greedy difference against 0.25 whole-path SDs.
@@ -3055,6 +3089,11 @@ DIAGNOSTIC_PROPERTIES = frozenset(
         # X130 Part B: the dose study's drift readings and direct simulations.
         "dose_drift",
         "dose_status",
+        # X130 Part D: the families study's drift readings, direct simulations and the printed
+        # n = 1,000 detection line.
+        "families_drift",
+        "families_direct",
+        "families_history_small",
         # X33's bounded fits on the parameters the bounds do not gate, and the unbounded fits on
         # the same draws, each reported with no verdict.
         "reported_calibration",
@@ -3444,6 +3483,12 @@ TRUTH_BOUND_ELSEWHERE: dict[str, str] = {
         "move), which no law integrates; tests/unit/test_learner_assessment_dose_design.py::"
         "test_every_committed_property_truth_is_its_law_s_own binds every committed row"
     ),
+    "learner-assessment-families": (
+        "most of its rows read a learner check against its null (a flag, an error of zero, a "
+        "slope of one), which no law integrates; tests/unit/"
+        "test_learner_assessment_families_design.py::"
+        "test_every_committed_property_truth_is_its_law_s_own binds every committed row"
+    ),
 }
 TRUTH_BOUND = tuple(
     study
@@ -3638,6 +3683,10 @@ STREAM_SEEDED_STUDIES: dict[str, str] = {
     "learner-assessment-dose": (
         "tests/unit/test_learner_assessment_dose_design.py::"
         "test_seeds_are_distinct_across_families_and_sets"
+    ),
+    "learner-assessment-families": (
+        "tests/unit/test_learner_assessment_families_design.py::"
+        "test_seeds_are_off_the_probes_and_distinct_across_stages"
     ),
 }
 

@@ -1218,6 +1218,26 @@ def measured(row: Any) -> str:
         if cell.endswith("__balance") and family != "dose_oracle":
             return f"{share}, mean largest absolute z {render(float(row.mean_estimate))}"
         return share
+    if family.startswith("families_"):
+        # ``learner-assessment-families`` (X130 Part D): a flag cell prints the share of data
+        # sets flagged with its 99% interval; a nuisance-error row prints its mean over the data
+        # sets; a direct-simulation row prints its bias, coverage and SE ratio.
+        cell = str(row.cell)
+        if "__error[" in cell:
+            return f"mean L2 error {render(float(row.mean_estimate))}"
+        if "__calslope[" in cell:
+            return f"mean calibration slope {render(float(row.mean_estimate))}"
+        if family == "families_direct":
+            return (
+                f"bias {_interval(row.bias_ci_lower, row.bias_ci_upper)}, "
+                f"coverage {render(float(row.coverage))}, SE ratio {render(float(row.se_ratio))}"
+            )
+        if cell.endswith("__scaled"):
+            return f"share whose rho did not move by 1.25: {render(float(row.mean_estimate))}"
+        return (
+            f"flag rate {render(float(row.rejection_rate))}, 99% interval "
+            f"{_interval(row.rejection_ci_lower, row.rejection_ci_upper)}"
+        )
     if family == "dose_status":
         # Each pipeline's direct simulation, reported with no verdict.
         return (

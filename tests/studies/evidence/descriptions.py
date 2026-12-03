@@ -16403,3 +16403,284 @@ STUDY_CELLS.update(
         },
     }
 )
+
+
+#: ``learner-assessment-families`` (X130 Part D): the history test of the mediation mechanisms,
+#: the continuous-survival propensity and a point fit's propensity, and the subsample ladder and
+#: drift on mediation and continuous survival, read on pipelines of known status. Registered with
+#: the artifacts of its declared run at ``f203d7a3``. The laws, pipelines and cells are those of
+#: ``tests/studies/learner_assessment_families.py`` and
+#: ``tests/studies/_learner_assessment_families_laws.py``, which this module does not import.
+_LAF_SLUG = "learner-assessment-families"
+IMPLEMENTATIONS["cleverly-learner-assessment-families"] = (
+    "`cleverly` `MediationTMLE` of pipeline P-ok-M (the registered `mediation-static` correctly "
+    "specified nuisances, ten folds), the primary phase of the families learner-assessment "
+    "study: a sanity row on law S"
+)
+STUDY_SCENARIOS[(_LAF_SLUG, "S")] = (
+    "law S of `mediation-static`: three baseline covariates, a binary treatment, a binary "
+    "mediator-outcome confounder Z, a binary and a normal mediator and a binary outcome, "
+    "n = 2,000"
+)
+STUDY_ESTIMANDS[(_LAF_SLUG, "ide")] = (
+    "the interventional direct effect, theta(1,0) minus theta(0,0), by quadrature under law S"
+)
+PROPERTIES.update(
+    {
+        "families_history": (
+            "the history test of `diagnostics.learners()` flags a mechanism fitted without a "
+            "variable it depends on (h without M1 on law S, a propensity without X3 and X4 on "
+            "law CS, a propensity without W1 on law L1) more often than a valid pipeline, while "
+            "its own-input and intercept-only bases do not, and an adaptive mechanism stays "
+            "under its pilot cap"
+        ),
+        "families_history_small": (
+            "the history test's detection of h without M1 at n = 1,000, reported with no verdict"
+        ),
+        "families_oracle": (
+            "the history test holds its level when the true mechanisms are fitted as learners "
+            "and read through `diagnostics.learners()`"
+        ),
+        "families_ladder": (
+            "the subsample ladder of `refute` rejects upward on an in-sample mediation pipeline "
+            "more often than on a cross-fitted one, and its reading moves exactly with a "
+            "rescaled SE; the continuous-survival ladder is reported only"
+        ),
+        "families_drift": (
+            "the training-size drift on mediation and continuous survival, reported as a reading "
+            "with no verdict"
+        ),
+        "families_direct": (
+            "the direct simulation of every pipeline with its measured nuisance error against "
+            "the closed-form truth, reported with no verdict"
+        ),
+    }
+)
+_LAF_REPORTED = "reported with no verdict"
+_LAF_LEVEL = "at least 31 and at most 71 of 1,000 data sets rejected at the unadjusted 5% level"
+_LAF_DETECTS = (
+    "at least 172 of 200 data sets flagged, with its 95% Clopper-Pearson interval above the "
+    "comparison pipeline's (the adaptive pipeline when M2 labels it valid adaptive, else the "
+    "correctly specified one)"
+)
+_LAF_NOT_DETECTS = "fails the detection rule (a control that must fail)"
+_LAF_PIPELINES = {
+    "P-ok-M": "P-ok-M, the registered `mediation-static` correctly specified pipeline on law S",
+    "P-hdrop": "P-hdrop, P-ok-M with h a GLM without M1 (a reduced h; the estimate stays "
+    "consistent through b)",
+    "P-hSL": "P-hSL, P-ok-M with h a Super Learner on (M, W)",
+    "P-bSL": "P-bSL, P-ok-M with a cross-fitted Super Learner outcome regression b",
+    "P-ins-M": "P-ins-M, P-ok-M with b an in-sample 50-tree random forest",
+    "P-bslow": "P-bslow, P-ok-M with b a k-NN classifier, k = round(n^0.3)",
+    "oracle-M": "oracle-M, the true g, h, q and r of law S fitted as learners",
+    "P-ok-CS": "P-ok-CS, interaction Cox hazards and a main-terms logistic propensity on law CS",
+    "P-gdrop-CS": "P-gdrop-CS, P-ok-CS with the propensity on X1 and X2 only",
+    "P-gSL-CS": "P-gSL-CS, P-ok-CS with a Super Learner propensity on X1 to X4",
+    "oracle-CS": "oracle-CS, the true propensity of law CS fitted as the treatment learner",
+    "P-ok-L1": "P-ok-L1, Part A's P-ok on law L1 (a pairwise-interaction logistic propensity)",
+    "P-gdrop-L1": "P-gdrop-L1, P-ok-L1 with the propensity fitted without W1",
+    "P-gSL-L1": "P-gSL-L1, P-ok-L1 with a Super Learner propensity on W",
+    "oracle-L1": "oracle-L1, the true propensity of law L1 fitted as the treatment learner",
+}
+_LAF_TARGET = {"S": "h", "CS": "the propensity", "L1": "the propensity"}
+_LAF_LAW = {
+    **dict.fromkeys(("P-ok-M", "P-hdrop", "P-hSL", "P-bSL", "P-ins-M", "P-bslow"), "S"),
+    **dict.fromkeys(("P-ok-CS", "P-gdrop-CS", "P-gSL-CS"), "CS"),
+    **dict.fromkeys(("P-ok-L1", "P-gdrop-L1", "P-gSL-L1"), "L1"),
+}
+_LAF_N = {"S": 2000, "CS": 1000, "L1": 1000}
+_LAF_ROLES = {
+    "b": "the outcome regression b",
+    "g": "the propensity g",
+    "h": "the mediated treatment mechanism h",
+    "propensity": "the propensity",
+}
+#: Each history pipeline's rows: whether the target is gated (G2, G6, G10 on the reduced
+#: pipeline), whether its family count is a guard (G3a, G7a, G11a), its error roles and its
+#: controls with their gate.
+_LAF_HISTORY = {
+    "P-ok-M": ("comparison", None, ("b", "g", "h"), ()),
+    "P-hSL": ("reading", ("G3a", 40), ("h",), ()),
+    "P-hdrop": (
+        "G2",
+        None,
+        ("h",),
+        (("K1", "the own-input basis (M2, W)"), ("K2", "the intercept-only basis")),
+    ),
+    "P-ok-CS": ("comparison", None, ("propensity",), ()),
+    "P-gSL-CS": ("comparison", ("G7a", 27), ("propensity",), ()),
+    "P-gdrop-CS": (
+        "G6",
+        None,
+        ("propensity",),
+        (("K3", "the own-input basis (X1, X2)"), ("K4", "the intercept-only basis")),
+    ),
+    "P-ok-L1": ("comparison", None, ("propensity",), ()),
+    "P-gSL-L1": ("comparison", ("G11a", 27), ("propensity",), ()),
+    "P-gdrop-L1": (
+        "G10",
+        None,
+        ("propensity",),
+        (
+            ("K5", "the own-input window (W without W1)"),
+            ("K5'", "the own-input window on the reduced propensity's own design, printed"),
+            ("K6", "the intercept-only basis"),
+        ),
+    ),
+}
+
+
+#: The comparison each detection rule read on the declared run, by M2's labels: P-hSL's h error
+#: is more than twice P-ok-M's, so G2 reads P-ok-M; both adaptive propensities are labelled valid.
+_LAF_COMPARISONS = ("P-ok-M", "P-gSL-CS", "P-gSL-L1")
+
+
+def _laf_history_cells() -> dict[tuple[str, str, str], tuple[str, str]]:
+    out: dict[tuple[str, str, str], tuple[str, str]] = {}
+    for pipeline, (target, guard, roles, controls) in _LAF_HISTORY.items():
+        law = _LAF_LAW[pipeline]
+        words = _LAF_PIPELINES[pipeline]
+        mechanism = _LAF_TARGET[law]
+        out[(_LAF_SLUG, "families_history", f"{pipeline}__history")] = (
+            f"{words}: whether the history test flags {mechanism} (Bonferroni over the "
+            f"mechanisms tested), n = {_LAF_N[law]:,}",
+            _LAF_DETECTS
+            if target.startswith("G")
+            else (
+                "read by a detection rule as its comparison; the verdict is the rule's"
+                if pipeline in _LAF_COMPARISONS
+                else _LAF_REPORTED
+            ),
+        )
+        out[(_LAF_SLUG, "families_history", f"{pipeline}__family")] = (
+            f"{words}: whether the history test flags any mechanism it tests",
+            f"at most {guard[1]} of 200 data sets flagged ({guard[0]}, a reproducibility guard "
+            "at the 0.999 predictive quantile of the pilot)"
+            if guard
+            else _LAF_REPORTED,
+        )
+        out[(_LAF_SLUG, "families_history", f"{pipeline}__slope")] = (
+            f"{words}: whether the calibration check's slope flags {mechanism}",
+            _LAF_REPORTED,
+        )
+        for name, basis in controls:
+            out[(_LAF_SLUG, "families_history", f"{pipeline}__{name}")] = (
+                f"{words}: the history test of {mechanism} on {basis} ({name})",
+                _LAF_REPORTED if name == "K5'" else _LAF_NOT_DETECTS,
+            )
+        for role in roles:
+            out[(_LAF_SLUG, "families_history", f"{pipeline}__error[{role}]")] = (
+                f"{words}: the out-of-fold L2 error of {_LAF_ROLES[role]} against its "
+                "closed-form truth",
+                _LAF_REPORTED,
+            )
+            out[(_LAF_SLUG, "families_history", f"{pipeline}__calslope[{role}]")] = (
+                f"{words}: the calibration slope of {_LAF_ROLES[role]} against its "
+                "closed-form truth",
+                _LAF_REPORTED,
+            )
+    return out
+
+
+def _laf_direct_cells() -> dict[tuple[str, str, str], tuple[str, str]]:
+    out: dict[tuple[str, str, str], tuple[str, str]] = {}
+    for pipeline, roles in (
+        ("P-hdrop", ("h",)),
+        ("P-hSL", ("h",)),
+        ("P-bSL", ("b",)),
+        ("P-ins-M", ("b",)),
+        ("P-bslow", ("b",)),
+        ("P-ok-CS", ("propensity",)),
+        ("P-gdrop-CS", ("propensity",)),
+        ("P-gSL-CS", ("propensity",)),
+        ("P-ok-L1", ("propensity",)),
+        ("P-gdrop-L1", ("propensity",)),
+        ("P-gSL-L1", ("propensity",)),
+    ):
+        n = _LAF_N[_LAF_LAW[pipeline]]
+        words = _LAF_PIPELINES[pipeline]
+        out[(_LAF_SLUG, "families_direct", f"{pipeline}__n{n}")] = (
+            f"{words}: its estimate and SE on 1,000 direct draws at n = {n:,}",
+            _LAF_REPORTED,
+        )
+        for role in roles:
+            out[(_LAF_SLUG, "families_direct", f"{pipeline}__error[{role}]")] = (
+                f"{words}: the out-of-fold L2 error of {_LAF_ROLES[role]} on its direct draws",
+                _LAF_REPORTED,
+            )
+            out[(_LAF_SLUG, "families_direct", f"{pipeline}__calslope[{role}]")] = (
+                f"{words}: the calibration slope of {_LAF_ROLES[role]} on its direct draws",
+                _LAF_REPORTED,
+            )
+    return out
+
+
+STUDY_CELLS.update(
+    {
+        **_laf_history_cells(),
+        **_laf_direct_cells(),
+        (_LAF_SLUG, "families_history_small", "P-hdrop__history_n1000"): (
+            f"{_LAF_PIPELINES['P-hdrop']}: whether the history test flags h at n = 1,000",
+            _LAF_REPORTED,
+        ),
+        **{
+            (_LAF_SLUG, "families_oracle", f"{oracle}__target"): (
+                f"{_LAF_PIPELINES[oracle]}: whether the history test rejects {_LAF_TARGET[law]} "
+                f"at the unadjusted 5% level ({gate})",
+                _LAF_LEVEL,
+            )
+            for oracle, law, gate in (
+                ("oracle-M", "S", "G1"),
+                ("oracle-CS", "CS", "G5"),
+                ("oracle-L1", "L1", "G8"),
+            )
+        },
+        **{
+            (_LAF_SLUG, "families_oracle", f"{oracle}__family"): (
+                f"{_LAF_PIPELINES[oracle]}: whether the history test flags any mechanism it "
+                "tests, against the exact family rate",
+                _LAF_REPORTED,
+            )
+            for oracle in ("oracle-M", "oracle-CS", "oracle-L1")
+        },
+        **{
+            (_LAF_SLUG, "families_ladder", f"{pipeline}__{side}"): (
+                f"{_LAF_PIPELINES[pipeline]}: whether the 0.7 rung (120 refits) rejects at 5% "
+                f"with rho {'above' if side == 'upward' else 'below'} 1",
+                _LAF_REPORTED,
+            )
+            for pipeline in ("P-ok-M", "P-bSL", "P-ins-M", "P-ok-CS")
+            for side in ("upward", "downward")
+            if (pipeline, side) not in {("P-ins-M", "upward"), ("P-ok-M", "upward")}
+        },
+        (_LAF_SLUG, "families_ladder", "P-ok-M__upward"): (
+            f"{_LAF_PIPELINES['P-ok-M']}: whether the 0.7 rung (120 refits) rejects at 5% with "
+            "rho above 1",
+            "read by G4's separation rule; the verdict is G4's, not one on this pipeline's SE",
+        ),
+        (_LAF_SLUG, "families_ladder", "P-ins-M__upward"): (
+            f"{_LAF_PIPELINES['P-ins-M']}: whether the 0.7 rung (120 refits) rejects at 5% with "
+            "rho above 1 (G4)",
+            "its rate of upward rejections has a 95% Clopper-Pearson interval above P-ok-M's",
+        ),
+        **{
+            (_LAF_SLUG, "families_ladder", f"{pipeline}__scaled"): (
+                f"{_LAF_PIPELINES[pipeline]}: whether the 0.7 rung's rho, read again with the "
+                "fit's SE scaled by 0.8, fails to move by exactly 1.25",
+                "on every pipeline of the cell every rho moves by exactly 1.25 (relative "
+                "tolerance 1e-9) (G4')"
+                if pipeline == "P-ins-M"
+                else _LAF_REPORTED,
+            )
+            for pipeline in ("P-ok-M", "P-bSL", "P-ins-M", "P-ok-CS")
+        },
+        **{
+            (_LAF_SLUG, "families_drift", f"{pipeline}__delta_half"): (
+                f"{_LAF_PIPELINES[pipeline]}: the drift check's Delta(1/2) in SE and whether its "
+                "interval lies beyond 0.1",
+                _LAF_REPORTED,
+            )
+            for pipeline in ("P-ok-M", "P-bslow", "P-ok-CS")
+        },
+    }
+)

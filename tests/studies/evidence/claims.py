@@ -10,6 +10,7 @@ what is printed is what resolves, at the precision it was printed to.
 
 from __future__ import annotations
 
+import json
 import math
 import re
 from collections.abc import Callable, Mapping
@@ -93,6 +94,12 @@ REPORTED = "reported"
 SUPPLEMENT = "supplement"
 SUPPLEMENT_FILE = "supplement/summary.csv"
 SUPPLEMENT_KEYS = ("pipeline", "n", "reading", "label")
+#: The printed readings of a study whose properties module writes a ``printed.csv`` of JSON
+#: values, one per declared printed item (``learner-assessment-families``, X130 Part D). A page
+#: quotes ``printed[<column>/<key>/.../<key>]:value``, the number at that path of the column's
+#: JSON value. Read when the file exists.
+PRINTED = "printed"
+PRINTED_FILE = "printed.csv"
 OPTIONAL_ARTIFACTS: dict[str, tuple[str, tuple[str, ...]]] = {
     DESIGN_GAP: (DESIGN_GAP_FILE, ("scenario", "estimand")),
     CONTROLS: (CONTROLS_FILE, ("control", "scenario")),
@@ -195,7 +202,26 @@ def load(record: StudyRecord) -> Artifacts:
             frames[name] = pd.read_csv(path, keep_default_na=False, na_values=[""])
     if record.artifact(SUPPLEMENT_FILE).exists():
         frames[SUPPLEMENT] = pd.read_csv(record.artifact(SUPPLEMENT_FILE))
+    if record.artifact(PRINTED_FILE).exists():
+        frames[PRINTED] = pd.read_csv(record.artifact(PRINTED_FILE))
     return Artifacts(frames, pending)
+
+
+def _printed_value(name: str, keys: list[str], column: str, frame: pd.DataFrame) -> float:
+    """One number of a ``printed.csv`` JSON value, at the path ``keys[1:]`` of item ``keys[0]``."""
+    if column != "value":
+        raise KeyError(f"{name!r}: printed readings publish only the column 'value'")
+    selected = frame.loc[frame["column"].astype(str) == keys[0]]
+    if len(selected) != 1:
+        raise KeyError(f"{name!r} selects {len(selected)} printed items, expected exactly one")
+    found: Any = json.loads(str(selected.iloc[0]["value"]))
+    for key in keys[1:]:
+        if not isinstance(found, dict) or key not in found:
+            raise KeyError(f"{name!r}: the printed item has no key {key!r}")
+        found = found[key]
+    if isinstance(found, bool) or not isinstance(found, int | float):
+        raise KeyError(f"{name!r} names a printed value that is not a number: {found!r}")
+    return float(found)
 
 
 def _fit_diagnostic_columns(record: StudyRecord) -> frozenset[str]:
@@ -1004,14 +1030,17 @@ def value(record: StudyRecord, name: str, data: Mapping[str, pd.DataFrame] | Non
         **OPTIONAL_ARTIFACTS,
         ACCOUNTING: (failures.ACCOUNTING, ACCOUNTING_KEYS),
         SUPPLEMENT: (SUPPLEMENT_FILE, SUPPLEMENT_KEYS),
+        PRINTED: (PRINTED_FILE, ("column",)),
     }
     if artifact not in known or artifact not in data:
         raise KeyError(
             f"{name!r} names artefact {artifact!r}, which {record.slug} does not publish; "
             f"it publishes {sorted(set(known) & set(data))}"
         )
-    _, key_columns = known[artifact]
     keys = [part for part in match.group("keys").split("/") if part]
+    if artifact == PRINTED:
+        return _printed_value(name, keys, match.group("column"), data[artifact])
+    _, key_columns = known[artifact]
     if len(keys) != len(key_columns):
         raise KeyError(f"{name!r} gives {len(keys)} keys but {artifact} is keyed by {key_columns}")
     frame = data[artifact]

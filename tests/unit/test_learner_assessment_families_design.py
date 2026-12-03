@@ -193,7 +193,8 @@ def test_no_seed_is_a_source_studys_or_another_part_d_root() -> None:
     from tests.studies.evidence.registry import registered
     from tests.studies.evidence.seeds import replicate_seed
 
-    studies = registered()
+    # Every other registered study: this one is registered with its committed run.
+    studies = [record for record in registered() if record.slug != study.STUDY.slug]
     roots: set[int | None] = {
         learner_assessment_point.SEED,
         learner_assessment_dose.SEED,
@@ -783,3 +784,47 @@ def test_the_pilot_record_is_the_committed_pilots() -> None:
         assert stamp["complete"] and stamp["head"].startswith("1f2cac59")
     rows = pd.read_csv(folder / "pilot-replicates.csv")
     assert len(rows.drop_duplicates(["property", "cell", "replicate"])) == len(rows)
+
+
+# ---- the committed run's truths ------------------------------------------------------------------
+
+
+def _committed_truth(family: str, cell: str) -> float:
+    """The truth a committed row must carry: the law's quadrature or closed-form truth on a
+    direct-simulation estimate, 1 on a calibration slope, 0 on a flag or an error."""
+    pipeline, name = cell.split("__", 1)
+    if family == study.FAMILIES["direct"] and name.startswith("n"):
+        return laws.truth(pipeline)
+    if name.startswith("calslope["):
+        return 1.0
+    return 0.0
+
+
+def test_every_committed_property_truth_is_its_law_s_own() -> None:
+    # The generic truth-binding test of ``test_method_evidence`` reads a law's ``truth()``
+    # integral, and most of this study's rows read a tool against its null rather than an
+    # estimand, so the binding is stated here, on every committed row.
+    from tests.studies.evidence.manifest import read_rows
+
+    rows = read_rows(study.STUDY.artifact("property-replicates.parquet"))
+    for (family, cell), group in rows.groupby(["property", "cell"]):
+        expected = _committed_truth(str(family), str(cell))
+        assert np.allclose(group["truth"].to_numpy(dtype=float), expected, rtol=1e-12), (
+            family,
+            cell,
+        )
+
+
+def test_a_displaced_truth_is_found() -> None:
+    # Deliberate mutation: law S's truth on a law CS or L1 direct row, or a flag's 0 on a slope.
+    direct = study.FAMILIES["direct"]
+    assert not np.isclose(
+        _committed_truth(direct, "P-ok-CS__n1000"), _committed_truth(direct, "P-hSL__n2000")
+    )
+    assert not np.isclose(
+        _committed_truth(direct, "P-ok-L1__n1000"), _committed_truth(direct, "P-ok-CS__n1000")
+    )
+    history = study.FAMILIES["history"]
+    assert _committed_truth(history, "P-ok-M__calslope[h]") != _committed_truth(
+        history, "P-ok-M__error[h]"
+    )
