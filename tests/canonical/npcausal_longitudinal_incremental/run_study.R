@@ -83,8 +83,18 @@ fit_one <- function(frame) {
   do.call(rbind, lapply(names(pieces), function(scenario) fit_scenario(pieces[[scenario]], scenario)))
 }
 
+chunk_lines <- function() {
+  # The driver sizes the read chunk in whole replicates (regenerate.py, chunk_lines and
+  # stream_plan) and passes it as CLEVERLY_R_CHUNK_LINES, for its calibration and for the run, so
+  # study_stream fits a chunk's replicates in parallel.  Without it (a direct call), 16 replicates
+  # of one scenario at n = 96,000.
+  value <- suppressWarnings(as.integer(study_env("CLEVERLY_R_CHUNK_LINES", "1536000")))
+  if (length(value) != 1L || is.na(value) || value < 1L) {
+    stop("CLEVERLY_R_CHUNK_LINES must be a positive integer")
+  }
+  value
+}
+
 expected <- length(unique(truths$replicate))
-# One replicate is 192,000 archive rows (two scenarios at n = 96,000).  A chunk of 16 replicates
-# keeps every planned worker busy; the default chunk holds less than one replicate.
-results <- study_stream(paths$samples, fit_one, expected, chunk_lines = 3072000L)
+results <- study_stream(paths$samples, fit_one, expected, chunk_lines = chunk_lines())
 study_collect(results, expected, paths$output, versions = study_version("npcausal"))

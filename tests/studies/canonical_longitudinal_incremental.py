@@ -47,16 +47,21 @@ need about 90,000.  The fallback-read bound holds far below this size.
 **The comparator run** (X135; TRACKER Study queue item 69).  The pre-declaration gates above ran
 R on three replicates of each scenario.  The paired run is a reference-only run of the shared
 driver on the committed subject rows: :func:`reference_sample` re-draws each replicate from its
-seed and refits the subject only to read its fold assignment (``npcausal`` reads the same
-folds), and R runs ``run_study.R`` unchanged.  Every replicate of both scenarios is paired
+seed and hands R the subject's fold assignment, which reads no data (``random_partition`` of
+``n`` rows into the scenario's folds at seed 0, the fit's ``random_state``; the design test holds
+it equal to a refit's).  R runs ``run_study.R``.  Every replicate of both scenarios is paired
 (:data:`COMPARATOR_DECLARATION`) under the exact parity gate G1 (estimate and standard error
-within ``1e-6``, :data:`PARITY`); the pre-declaration gates read ``1e-12`` or less.  Two declared
-mutations (:data:`MUTATION_ENV`, smoke only) show the gate can see a wrong input:
-``moved_folds`` hands R the fold assignment moved down one row, so the two sides cross-fit on
-different partitions (a different partition moved the tilted estimates by ``4e-5`` to ``1e-4``
-in a probe on replicate 0; reading: some ``estimate`` row of each scenario moves by at least
-``1e-5``); ``swapped_history`` exchanges ``L2`` and ``L3`` (reading: every tilted
-``estimate`` row moves by at least ``1e-5``; the probe moved them by 0.08 to 0.09).
+within ``1e-6``, :data:`PARITY`).  **Declared before the run:** a G1 maximum above
+:data:`PAIRING_GATE` (``1e-10``, the gates' own tolerance, which read ``1e-12`` or less) on any
+estimand reads as a red paired row, a defect suspect diagnosed before registration, even though G1
+passes.  Two declared mutations (:data:`MUTATION_ENV`, smoke only) show the gate can see a wrong
+input; both are read on estimates only.  ``moved_folds`` hands R the fold assignment rolled down
+one row, so the two sides cross-fit on different partitions (a probe of the subject on that exact
+roll moved the tilted estimates by ``3.0e-5`` to ``1.3e-4``, the natural course not at all;
+reading: some ``estimate`` row of each scenario moves by at least ``1e-5``).  ``swapped_history``
+exchanges ``L2`` and ``L3`` (probe moves ``0.080`` to ``0.094``; reading: every tilted ``estimate``
+row moves by at least ``1e-5``).  The probes are the subject itself, which agrees with
+``npcausal`` to ``1e-12``, so they predict R's moves.
 
 **Red-cell route** (declared before any run).  A red primary truth row or a red paired row
 blocks the merge and gets a diagnosis.  A red property cell that reads as a finite-sample limit
@@ -70,11 +75,13 @@ from __future__ import annotations
 
 import os
 from collections.abc import Mapping
+from functools import cache
 from typing import Any
 
 import numpy as np
 import pandas as pd
 
+from cleverly.learners.crossfit import random_partition
 from tests import discrete_law_longitudinal_incremental as law
 from tests.parallel import STUDY_JOBS
 from tests.studies import longitudinal_incremental_common as common
@@ -303,7 +310,7 @@ def mutation() -> str:
 
 def reference_columns(frame: pd.DataFrame, folds: np.ndarray, name: str) -> pd.DataFrame:
     """The comparator's input of one replicate: the fold, the wide nodes and the mutation."""
-    sample = frame.loc[:, list(SAMPLE_COLUMNS)].copy()
+    sample = frame.loc[:, list(SAMPLE_COLUMNS)].astype(dict.fromkeys(SAMPLE_COLUMNS[:-1], np.int8))
     folds = np.asarray(folds, dtype=np.int8)
     if name == "moved_folds":
         folds = np.roll(folds, 1)
@@ -311,21 +318,24 @@ def reference_columns(frame: pd.DataFrame, folds: np.ndarray, name: str) -> pd.D
         sample[["L2", "L3"]] = sample[["L3", "L2"]].to_numpy()
     sample.insert(0, "fold", folds)
     sample["design__mutation"] = np.full(len(sample), MUTATIONS[name], dtype=np.int8)
-    return sample
+    return sample.reset_index(drop=True)
+
+
+@cache
+def fold_assignment(scenario: str, n: int) -> np.ndarray:
+    """The subject's fold assignment: it reads no data, so one draw serves every replicate."""
+    return np.asarray(random_partition(n, FOLDS[scenario], seed=0).assignment)
 
 
 def reference_sample(scenario: str, n: int, replicate: int) -> ReferenceSample:
     """The R ``npcausal`` input of one paired replicate, from this record's seed stream.
 
-    The subject is refitted only for its fold assignment, which ``npcausal`` reads; the refit is
-    the committed fit (``tests/unit/test_longitudinal_incremental_design.py``).
+    ``tests/unit/test_longitudinal_incremental_reference.py`` holds :func:`fold_assignment`
+    equal to the committed fit's.
     """
     frame, truth = draw_scenario(scenario, n, replicate)
-    result = fit(frame, scenario)
-    sample = reference_columns(frame, np.asarray(result.folds.assignment), mutation())
-    return ReferenceSample(
-        sample.reset_index(drop=True), {name: float(truth[name]) for name in ESTIMANDS}
-    )
+    sample = reference_columns(frame, fold_assignment(scenario, n), mutation())
+    return ReferenceSample(sample, {name: float(truth[name]) for name in ESTIMANDS})
 
 
 def _draw(key: tuple[str, int, int]) -> tuple[pd.DataFrame, dict[str, float]]:

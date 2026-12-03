@@ -2,8 +2,8 @@
   "comparator": {
     "declared_sources_sha256": {
       "tests/canonical/npcausal_incremental/Dockerfile": "f790996d3833b584d564202862591e9e66ad340b3639380fe964a6c8195cdc43",
+      "tests/canonical/npcausal_longitudinal_incremental/run_study.R": "c97f3ead1ebd763892752873f42d0433cf4f385d20cd3bc732e5c20b5ded541b",
       "tests/canonical/npcausal_ipsi_adapter.R": "c49f04c6e071da499e3523c8223721d3c6328f9a63bb75468c3836510646c9ea",
-      "tests/canonical/npcausal_longitudinal_incremental/run_study.R": "c951194ab23a299905ddc1bac1c13f4fa786c0f26e7ed812f13cff963693fc12",
       "tests/canonical/study_harness.R": "ef78795459f0d41a7e112435bee900b1a982b39044a6d44b66be0fb599664b51"
     },
     "implementation": "npcausal",

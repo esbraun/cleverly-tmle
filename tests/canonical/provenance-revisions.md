@@ -1312,6 +1312,9 @@ The record keeps `npcausal` 0.1.0 pending. Its paired run moves from a full rege
 item 9a) to a reference-only run on the committed subject rows (TRACKER Study queue item 69): the
 study module gained `COMPARATOR_DECLARATION`, `REFERENCE_ENVIRONMENT`, `PARITY`, two declared
 mutation controls and the `reference_sample` hook, and its pending reason names the new queue item.
-The manifest's pending `comparator` block took the new reason. The runner, the adapter and the
-image are unchanged, so the declared source digests are too. No reference process ran; the subject
+The runner now reads its read chunk from `CLEVERLY_R_CHUNK_LINES`, the size the driver
+passes for its calibration and its run, instead of a fixed 3,072,000 lines (16 replicates of the
+two-scenario archive the full regeneration wrote); a chunk sets only how many replicates one read
+holds, never a fit. The manifest's pending `comparator` block took the new reason and the runner's
+new digest. The adapter and the image are unchanged. No reference process ran; the subject
 rows, the property files and every recorded artifact hash are unchanged.

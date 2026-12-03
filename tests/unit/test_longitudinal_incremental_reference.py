@@ -18,7 +18,7 @@ from tests.studies import canonical_longitudinal_incremental as study
 pytestmark = pytest.mark.xdist_group("longitudinal_incremental_reference")
 
 
-def test_the_refit_behind_the_folds_is_the_committed_fit() -> None:
+def test_the_fold_assignment_is_the_committed_fit_s() -> None:
     scenario = "ipsi_folds_2"
     frame, truth = study.draw_scenario(scenario, study.PRIMARY_N, 0)
     with warnings.catch_warnings():
@@ -33,8 +33,9 @@ def test_the_refit_behind_the_folds_is_the_committed_fit() -> None:
         np.testing.assert_allclose(
             rows[column], committed.loc[rows.index, column], rtol=0.0, atol=1e-12
         )
-    assignment = np.asarray(result.folds.assignment)
-    assert sorted(set(assignment.tolist())) == [0, 1]
+    np.testing.assert_array_equal(
+        np.asarray(result.folds.assignment), study.fold_assignment(scenario, study.PRIMARY_N)
+    )
 
 
 def _small() -> tuple[pd.DataFrame, np.ndarray]:
@@ -47,9 +48,11 @@ def test_the_input_holds_what_the_runner_reads() -> None:
     sample = study.reference_columns(frame, folds, "none")
     assert list(sample.columns) == ["fold", *study.SAMPLE_COLUMNS, "design__mutation"]
     np.testing.assert_array_equal(sample["fold"], folds)
-    pd.testing.assert_frame_equal(
-        sample.loc[:, list(study.SAMPLE_COLUMNS)], frame.loc[:, list(study.SAMPLE_COLUMNS)]
+    np.testing.assert_array_equal(
+        sample.loc[:, list(study.SAMPLE_COLUMNS)].to_numpy(dtype=float),
+        frame.loc[:, list(study.SAMPLE_COLUMNS)].to_numpy(dtype=float),
     )
+    assert all(sample[c].dtype == np.int8 for c in study.SAMPLE_COLUMNS[:-1])
     assert set(sample["design__mutation"]) == {0}
 
 
