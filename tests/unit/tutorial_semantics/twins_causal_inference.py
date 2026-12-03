@@ -372,6 +372,11 @@ def check_stored() -> None:
     after = _number(balance, r"above 0\.1, after weighting: (\d+) of 71")
     assert before > 0 and after == 0
     assert _number(balance, r"largest difference after weighting: (\S+)") < 0.1
+    # "Two columns fall outside": the normal null form at the 71-column family level flags the
+    # two region-0 levels.
+    assert "null bands at 99.9%, reference: normal_large" in balance
+    flagged = re.search(r"columns outside their null band: 2 of 71 (.+)", balance)
+    assert flagged and flagged[1].strip() == "mother_birth_region = 0 residence_region = 0"
 
     # The figure cell prints the slope that "Check the fit" prints.
     figures_text = stored_output(NOTEBOOK, "model-figures")
