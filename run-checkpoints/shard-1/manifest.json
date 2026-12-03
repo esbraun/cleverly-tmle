@@ -35,6 +35,21 @@
    ],
    "jobs": 4,
    "cpus": 4
+  },
+  {
+   "started": "2026-12-03T00:29:00+00:00",
+   "command": [
+    "/root/a3/tests/studies/learner_assessment_reassignment.py",
+    "run",
+    "--out",
+    "/tmp/a3-shard-1",
+    "--jobs",
+    "4",
+    "--shard",
+    "1/3"
+   ],
+   "jobs": 4,
+   "cpus": 4
   }
  ]
 }
