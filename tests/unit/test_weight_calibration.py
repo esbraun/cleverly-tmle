@@ -824,6 +824,35 @@ def test_the_omissions() -> None:
     assert not selected.tested and np.isfinite(selected.statistic)
 
 
+def _miscalibrated(n: int = 2_000) -> tuple[np.ndarray, np.ndarray]:
+    """Scores spread over (0.1, 0.9) and treatments drawn at twice their odds: p near 0."""
+    rng = np.random.default_rng(23)
+    s = rng.uniform(0.1, 0.9, n)
+    truth = 2 * s / (1 + s)
+    return (rng.random(n) < truth).astype(float), s
+
+
+@pytest.mark.parametrize("omission", ["selected", "in_sample"])
+def test_an_untested_member_is_never_a_finding(omission: str) -> None:
+    """Witness for the guard on ``finding``: a selected or in-sample member whose p is far below
+    the cut is described, not a finding, and the reading does not fail."""
+    d, s = _miscalibrated()
+    folds = 1 if omission == "in_sample" else 2
+    nuisance = _nuisance(np.column_stack([1 - s, s]), (0.0, 1.0), folds=folds)
+    role = "collaborative_working_model" if omission == "selected" else "estimated_treatment_law"
+    reading = iw.members(_result(nuisance, d, np.ones_like(s)), treatment_role=role, slopes=1)
+    expected = iw.IW_SELECTED if omission == "selected" else iw.IW_IN_SAMPLE
+    assert reading.tests and all(t.omission == expected for t in reading.tests)
+    assert all(t.p_value < 1e-6 for t in reading.tests), "the score must be miscalibrated"
+    assert not any(t.finding for t in reading.tests)
+    assert reading.tested == () and reading.passed is None
+    # The same score as a tested member is a finding: the guard, not the data, keeps it out.
+    tested = _members(
+        _result(_nuisance(np.column_stack([1 - s, s]), (0.0, 1.0)), d, np.ones_like(s))
+    )
+    assert tested.passed is False
+
+
 # ------------------------------------------------------------------ 17. roles
 
 
@@ -897,11 +926,11 @@ def test_drtmle_cv_tmle_and_tmle_give_one_member() -> None:
 # ------------------------------------------------------------------ 19. refusals
 
 
-def _stand_in(family: str, method: str = "tmle", **data: Any) -> Any:
+def _stand_in(family: str, method: str = "tmle", axis: str | None = None, **data: Any) -> Any:
     return SimpleNamespace(
         assessment_family=family,
         fitted_method=method,
-        config=SimpleNamespace(estimator=method, parameter_axis=None),
+        config=SimpleNamespace(estimator=method, parameter_axis=axis),
         data=SimpleNamespace(two_phase=None, case_control=None, replicates=None, has_arms=True)
         if not data
         else SimpleNamespace(**data),
@@ -941,6 +970,13 @@ FAMILY_REFUSALS = {
         )
     },
     "dose_response": (_stand_in("dose_response"), RefusalReason.INVALID_DECLARATION, None),
+    # A point-family fit on the effect-modification axis (the EP learner, a projection): only
+    # its parameter axis refuses it.
+    "point effect modification": (
+        _stand_in("point", axis="effect_modification"),
+        RefusalReason.IMPLEMENTATION_GAP,
+        "X132",
+    ),
     "two-phase": (
         _stand_in("point", **{**_NO_DESIGN, "two_phase": object()}),
         RefusalReason.IMPLEMENTATION_GAP,
@@ -981,6 +1017,8 @@ TEXTS = {
     "continuous_survival": "a continuous_survival fit",
     "continuous_longitudinal": "a continuous_longitudinal fit",
     "effect_modification": "a effect_modification fit",
+    "point effect modification": "refuses a effect_modification fit: the inverse-weight "
+    "calibration of this family is Part C of X132.",
     "blip": "a blip fit",
     "exposure_ranking": "a exposure_ranking fit",
     "dose_response": "reads the probability of a treatment arm, and a dose-response fit has a "
@@ -1005,6 +1043,20 @@ def test_each_refusal_raises_with_its_record(name: str) -> None:
     assert TEXTS[name] in refusal.condition
     if reason is not RefusalReason.INVALID_DECLARATION:
         assert refusal.alternative
+
+
+def test_a_projection_fit_is_refused_by_its_parameter_axis() -> None:
+    """A real point-family fit on the effect-modification axis: the axis branch refuses it."""
+    from tests.unit._capability_sweep_support import fit_projection
+
+    fit = fit_projection()
+    assert fit.assessment_family == "point"
+    assert fit.config.parameter_axis == "effect_modification"
+    with pytest.raises(CapabilityError) as caught:
+        inverse_weight_calibration(fit)
+    refusal = caught.value.refusal
+    assert refusal.reason is RefusalReason.IMPLEMENTATION_GAP and refusal.roadmap == "X132"
+    assert "a effect_modification fit" in refusal.condition
 
 
 def test_an_adaptive_trial_fit_takes_the_trial_family_refusal_first() -> None:

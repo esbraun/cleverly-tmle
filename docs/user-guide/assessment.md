@@ -292,10 +292,12 @@ Here `discharge_risk` starts at 0.27 and ends near zero. The check ignores covar
 adjust for. A treatment decided at several times gets a balance over time
 ([balance over time](#balance-when-treatment-repeats-over-time)).
 
-On a cross-fitted fit, or one whose data declare each row's chances, the table adds two columns:
-a null band and a p-value for each gap after weighting. The band is the range of gaps that weights
-built from the true treatment chances would leave, found by redrawing every row's treatment from
-its predicted chance many times. A gap outside its band is a finding, a sign that the treatment
+On a cross-fitted TMLE fit, or one whose data declare each row's chances, the table adds two
+columns: a null band and a p-value for each gap after weighting (the
+[technical reference](../technical-reference/validation-methods.md#covariate-balance-and-its-null-bands)
+lists the fits that get none). The band is the range of gaps the weights would leave if the
+predicted chances were the true ones, found by redrawing every row's treatment from its predicted
+chance many times. A gap outside its band is a finding, a sign that the treatment
 model has not balanced that covariate; the band is not a confidence interval for the gap. The
 quickstart fit is fitted in sample, so its table carries no band and says why.
 

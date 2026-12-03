@@ -49,6 +49,7 @@ ONCE: frozenset[str] = frozenset(
         "adaptive_iptw_study_design",
         "adaptive_tmle_trial_design",
         "arm_indexed_cvtmle_method_study",
+        "assessment_guide_findings",
         "asymmetric_audit",
         "asymmetric_wald_design",
         "band_cell_mapping",

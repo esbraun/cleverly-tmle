@@ -410,6 +410,35 @@ def test_a_clustered_fit_uses_the_normal_reference_around_the_plug_in_centre() -
         covariate_balance(_clustered_fit(), draws=4000)
 
 
+def test_a_clustered_fit_passes_its_clusters_to_the_null_form(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Witness for the cluster products on the shipped path: the table's se is the clustered
+    null form of the fit's own layout, which differs from the independent-row form when the
+    treatment is constant within teams."""
+    frame = make_binary_outcome(n=600, seed=3)[0]
+    frame["team"] = np.arange(len(frame)) // 10
+    frame["A"] = frame.groupby("team")["A"].transform("first")
+    fit = _fit(frame, id="team")
+    calls: list[tuple[Any, Any, Any]] = []
+    original = bb.null_form
+
+    def spy(lay: Any, treatment: Any, cluster: Any = None) -> Any:
+        calls.append((lay, treatment, cluster))
+        return original(lay, treatment, cluster)
+
+    monkeypatch.setattr(bb, "null_form", spy)
+    table = covariate_balance(fit)
+    assert table.reference == "normal_clustered" and len(calls) == 1
+    lay, treatment, cluster = calls[0]
+    assert cluster is not None
+    clustered = original(lay, treatment, cluster).se
+    independent = original(lay, treatment, None).se
+    se = np.array([row.smd_weighted_se for row in table.rows])
+    np.testing.assert_allclose(se, clustered, rtol=1e-12)
+    assert np.all(np.abs(clustered - independent) > 0.02 * independent)
+
+
 def test_fewer_than_40_clusters_leave_the_bands_empty() -> None:
     table = covariate_balance(_clustered_fit(20))
     assert table.reference is None and table.family_size == 0
@@ -1105,6 +1134,28 @@ def test_draws_override_and_draws_zero(monkeypatch: pytest.MonkeyPatch) -> None:
     _empty_bands(table)
     assert balance_module.NO_DRAWS in str(table.band_note)
     assert table.family_size == 0
+
+
+def test_the_shipped_draws_use_the_tagged_stream(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Witness for the stream on the shipped path: the table's band is the band of draws from
+    ``balance_stream(seed)``, and not of draws from ``default_rng(seed)``."""
+    layouts: list[Any] = []
+    original = bb.null_form
+
+    def spy(lay: Any, treatment: Any, cluster: Any = None) -> Any:
+        layouts.append(lay)
+        return original(lay, treatment, cluster)
+
+    monkeypatch.setattr(bb, "null_form", spy)
+    table = covariate_balance(_binary_fit(), random_state=11)
+    assert table.reference == "randomization" and table.seed is not None and len(layouts) == 1
+    lay, draws = layouts[0], int(table.draws)
+    rank = bb.band_rank(draws, table.family_size)
+    low = np.array([row.smd_null_low for row in table.rows])
+    tagged = bb.band(bb._smd_null_draws(lay, draws, bb.balance_stream(table.seed)), rank)[0]
+    np.testing.assert_allclose(low, tagged, rtol=1e-12)
+    untagged = bb.band(bb._smd_null_draws(lay, draws, np.random.default_rng(table.seed)), rank)
+    assert not np.allclose(low, untagged[0], rtol=1e-9)
 
 
 def test_the_balance_stream_aliases_no_other_stream() -> None:
