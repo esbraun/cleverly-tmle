@@ -21,7 +21,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
-from scipy.stats import beta, binom, norm
+from scipy.stats import binom, norm
 
 from cleverly.datasets import REPEATED_RULE_LABEL, make_longitudinal_repeated, repeated_truth
 from cleverly.datasets.longitudinal import (
@@ -33,6 +33,7 @@ from cleverly.datasets.longitudinal import (
     _REPEATED_Y,
 )
 from cleverly.longitudinal import LTMLE, LongitudinalData
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies import canonical_ltmle_repeated as study
 from tests.studies import ltmle_repeated_law as law
 from tests.studies import ltmle_repeated_properties as properties
@@ -1159,7 +1160,7 @@ def test_the_primary_budget_is_the_declared_rule_applied_to_the_pilot() -> None:
     assert properties.coverage_floor_pass_probability(replicates, 0.93) >= 0.99
     assert properties.coverage_floor_pass_probability(replicates - 400, 0.93) < 0.99
     lower = {
-        cell: float(beta.ppf(0.2, count, pilot - count + 1)) for cell, count in covered.items()
+        cell: float(beta_quantile(0.2, count, pilot - count + 1)) for cell, count in covered.items()
     }
 
     def family_wise(budget: int) -> float:

@@ -63,9 +63,10 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from scipy.stats import beta, norm
+from scipy.stats import norm
 
 from cleverly.utils.parallel import map_parallel
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies import deep_ltmle_crossfit as study
 from tests.studies import deep_ltmle_crossfit_properties as properties
 from tests.studies import mtp_study_tools as tools
@@ -345,7 +346,7 @@ def upper_coverage(covered: int, trials: int, level: float = 0.99) -> float:
     """The upper two-sided ``level`` Clopper-Pearson bound of a coverage."""
     if covered >= trials:
         return 1.0
-    return float(beta.ppf(1.0 - (1.0 - level) / 2.0, covered + 1, trials - covered))
+    return float(beta_quantile(1.0 - (1.0 - level) / 2.0, covered + 1, trials - covered))
 
 
 def shift_power(bound: float, sd: float, replicates: int, c: float = SHIFT_C) -> float:

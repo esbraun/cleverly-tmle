@@ -66,8 +66,9 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from scipy.stats import beta, norm
+from scipy.stats import norm
 
+from cleverly.utils.quantiles import beta_quantile
 from tests.parallel import STUDY_JOBS
 from tests.studies import _isotonic_binding_law as law
 from tests.studies import canonical_isotonic_binding as study
@@ -525,9 +526,11 @@ def coverage_difference(
     if discordant == 0:
         return point, 0.0, 0.0
     tail = (1.0 - confidence_level) / 2.0
-    low = 0.0 if gained == 0 else float(beta.ppf(tail, gained, discordant - gained + 1))
+    low = 0.0 if gained == 0 else float(beta_quantile(tail, gained, discordant - gained + 1))
     high = (
-        1.0 if gained == discordant else float(beta.ppf(1 - tail, gained + 1, discordant - gained))
+        1.0
+        if gained == discordant
+        else float(beta_quantile(1 - tail, gained + 1, discordant - gained))
     )
     scale = discordant / total
     return point, scale * (2.0 * low - 1.0), scale * (2.0 * high - 1.0)

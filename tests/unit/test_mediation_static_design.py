@@ -23,12 +23,12 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
-from scipy import stats
 from scipy.stats import norm
 from sklearn.linear_model import LinearRegression
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import SplineTransformer
 
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies import _mediation_static_law as law
 from tests.studies import mediation_static as study
 from tests.studies import mediation_static_pilot as pilot
@@ -633,8 +633,8 @@ def test_the_refusal_region_is_the_plan_s() -> None:
     # The coverage point is where the run's exact 99% lower end reaches 0.92.
     hits = round(coverage * study.CALIBRATION_REPLICATES)
     replicates = study.CALIBRATION_REPLICATES
-    assert stats.beta.ppf(0.005, hits, replicates - hits + 1) >= 0.92
-    assert stats.beta.ppf(0.005, hits - 1, replicates - hits + 2) < 0.92
+    assert beta_quantile(0.005, hits, replicates - hits + 1) >= 0.92
+    assert beta_quantile(0.005, hits - 1, replicates - hits + 2) < 0.92
     # A row's own c widens its region, as it widens the run's interval.
     assert sizing.refusal_bounds(1.0, replicates)[0] > below
 
@@ -765,7 +765,7 @@ def test_a_lost_draw_cannot_move_a_row_to_a_more_convenient_reading() -> None:
 
     assert read(0) == "conservative"
     assert read(80) == "defect_suspect"
-    assert stats.beta.ppf(0.005, 7_430, 8_000 - 7_430 + 1) >= 0.92  # all 80 covered
+    assert beta_quantile(0.005, 7_430, 8_000 - 7_430 + 1) >= 0.92  # all 80 covered
 
 
 def _outcome(**changes: Any) -> dict[str, Any]:

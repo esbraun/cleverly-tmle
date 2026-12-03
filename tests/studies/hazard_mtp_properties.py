@@ -71,9 +71,10 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from scipy.stats import beta, norm
+from scipy.stats import norm
 
 from cleverly.longitudinal import LTMLE
+from cleverly.utils.quantiles import beta_quantile
 from tests.parallel import STUDY_JOBS
 from tests.studies import canonical_hazard_mtp as study
 from tests.studies import hazard_mtp_law as law
@@ -334,9 +335,9 @@ def fits_differ_reading(
     instead of requiring a gap (the owner's decision of 2026-11-13).
     """
     tail = (1.0 - level) / 2.0
-    low = float(beta.ppf(tail, decreasing, draws - decreasing + 1)) if decreasing else 0.0
+    low = float(beta_quantile(tail, decreasing, draws - decreasing + 1)) if decreasing else 0.0
     high = (
-        float(beta.ppf(1.0 - tail, decreasing + 1, draws - decreasing))
+        float(beta_quantile(1.0 - tail, decreasing + 1, draws - decreasing))
         if decreasing < draws
         else 1.0
     )

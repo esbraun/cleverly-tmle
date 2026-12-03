@@ -18,6 +18,7 @@ import pandas as pd
 import pytest
 from scipy.stats import norm
 
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies import known_mechanism_law as law_b
 from tests.studies import known_score_att as study
 from tests.studies import known_score_att_law as law
@@ -148,11 +149,10 @@ def se_sanity_pass(ratio: float, replicates: int) -> float:
 
 def coverage_lower(row: pd.Series) -> float:
     """The one-sided 80% lower Clopper-Pearson bound of a pilot coverage."""
-    from scipy.stats import beta
 
     draws = int(row["draws"])
     covered = round(float(row["coverage"]) * draws)
-    return float(beta.ppf(1.0 - sizing.PILOT_LEVEL, covered, draws - covered + 1))
+    return float(beta_quantile(1.0 - sizing.PILOT_LEVEL, covered, draws - covered + 1))
 
 
 def accuracy_cell(row: pd.Series, replicates: int) -> float:

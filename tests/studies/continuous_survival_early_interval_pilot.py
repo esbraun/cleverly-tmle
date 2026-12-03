@@ -58,9 +58,10 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from scipy.stats import beta, binom, norm
+from scipy.stats import binom, norm
 
 from cleverly.utils.parallel import map_parallel
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies import continuous_survival_early_interval as study
 from tests.studies import continuous_survival_early_interval_law as laws
 from tests.studies import continuous_survival_early_interval_readings as readings
@@ -204,12 +205,12 @@ def harm_control(long: pd.DataFrame) -> dict[str, Any]:
 
 def _lower(hits: int, fits: int) -> float:
     """The one-sided :data:`BOUND_LEVEL` Clopper-Pearson lower bound."""
-    return float(beta.ppf(1.0 - BOUND_LEVEL, hits, fits - hits + 1)) if hits else 0.0
+    return float(beta_quantile(1.0 - BOUND_LEVEL, hits, fits - hits + 1)) if hits else 0.0
 
 
 def _upper(hits: int, fits: int) -> float:
     """The one-sided :data:`BOUND_LEVEL` Clopper-Pearson upper bound."""
-    return float(beta.ppf(BOUND_LEVEL, hits + 1, fits - hits)) if hits < fits else 1.0
+    return float(beta_quantile(BOUND_LEVEL, hits + 1, fits - hits)) if hits < fits else 1.0
 
 
 def _fires(count: int, replicates: int) -> bool:
@@ -305,7 +306,7 @@ def _harm_row_fires(c: dict[str, np.ndarray]) -> np.ndarray:
     def low(variant: str) -> np.ndarray:
         hits = np.rint(c[variant] * fits)
         with np.errstate(invalid="ignore"):
-            bound = beta.ppf((1.0 - readings.LEVEL) / 2.0, hits, fits - hits + 1.0)
+            bound = beta_quantile((1.0 - readings.LEVEL) / 2.0, hits, fits - hits + 1.0)
         return np.where(hits > 0, bound, 0.0)
 
     fires = (low("t") > readings.HARM_COVERAGE) & ~(low("shipped") > readings.HARM_COVERAGE)
