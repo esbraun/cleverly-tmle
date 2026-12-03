@@ -63,6 +63,8 @@ columns. `select_hazard` chooses a member by the cross-validated partial likelih
 van Houwelingen (1993) and refits it, returning a `HazardSelection` with the losses and the choice.
 A library of more than one member holds `CoxHazard` models only, because the partial likelihoods
 compare only over the same risk sets; a one-member library may hold a `StratifiedNelsonAalen`.
+Each member is fitted on an unfitted copy of itself, so a subclass of either learner is fitted as
+that subclass, with its overrides (`tests/unit/test_cox_clone.py`).
 `CoxHazard` sets `converged_` when the largest score entry on the standardized scale falls below
 $10^{-10}$ or the Newton step falls below rounding. After the 100-step cap it also accepts a score
 below $10^{-10}$ per event, because the summed score's rounding floor grows with the events (about
