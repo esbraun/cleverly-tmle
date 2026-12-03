@@ -231,14 +231,18 @@ def test_t1_the_dose_refusal_is_lifted(name: str) -> None:
 
 def test_t1_all_adds_only_the_dose_checks_that_apply() -> None:
     arms = learner_assessment(kind("multi_arm"), checks="all", plan_only=True)
-    assert [check.name for check in arms.checks] == [*la.DEFAULT_CHECKS, "subsample"]
+    assert [check.name for check in arms.checks] == [
+        *la.DEFAULT_CHECKS,
+        "subsample",
+        "reassignment",
+    ]
     dose = learner_assessment(dose_fit(d1_frame(300, 7)), checks="all", plan_only=True)
     # The history test is a longitudinal check; a point dose fit's "all" leaves it out.
     expected = [name for name in la.ALL_CHECKS if name != la.HISTORY_CHECK]
     assert [check.name for check in dose.checks] == expected
     classifier = dose_fit(d1_frame(300, 7), ratio="classifier")
     names = [c.name for c in learner_assessment(classifier, checks="all", plan_only=True).checks]
-    assert names == [*la.DEFAULT_CHECKS, "ratio_balance", "subsample"]
+    assert names == [*la.DEFAULT_CHECKS, "ratio_balance", "subsample", "reassignment"]
 
 
 def test_t1_plan_only_plans_the_dose_checks_without_reading_them() -> None:

@@ -64,6 +64,7 @@ MAP_ROWS: dict[str, str] = {
     "Adaptive TMLE for a trial with external data": "Can outside rows, such as a registry, sharpen a small trial's estimate, correcting for how they differ?",
     "Smoothed dose-response curve": "How does the average outcome change across a range of doses?",
     "Static interventional and natural mediation effects": "How much of the effect runs through a later variable (a mediator), and how much does not?",
+    "Incremental mediation effects": "The same, for a change in the odds of treatment rather than a set treatment",
     "Cross-fitting and CV-TMLE": "How are the models trained out of fold, and when are the folds reused?",
     "Nuisance learners": "How do I use my own scikit-learn models?",
     "Targeting and fitting options": "How does the correction step stop, and which other fitting options exist?",

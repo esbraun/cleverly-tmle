@@ -75,6 +75,7 @@ categorized API tables.
    cleverly.estimators.DoseResponseTMLE
    cleverly.InterventionalMediation
    cleverly.NaturalMediation
+   cleverly.IncrementalMediation
    cleverly.estimators.MediationTMLE
    cleverly.msm.working_model_means
    cleverly.ConditionalContrast
@@ -312,6 +313,9 @@ categorized API tables.
    cleverly.validation.PlannedRefitTest
    cleverly.validation.RefutationCheckpoint
    cleverly.validation.RefutationProgress
+   cleverly.validation.ReassignmentLaw
+   cleverly.validation.FrozenReassignment
+   cleverly.validation.PropensitySelection
    cleverly.validation.LearnerAssessment
    cleverly.validation.LearnerCheck
    cleverly.validation.CoverageStudy

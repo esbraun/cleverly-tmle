@@ -1670,3 +1670,27 @@ def test_a_perturbed_committed_truth_is_found() -> None:
         f"interval_calibration/S_iie__correctly_specified publishes {moved!r}, "
         f"law {study.truths('S')['iie']!r}"
     ]
+
+
+@pytest.mark.parametrize("scenario", ["S", "S0"])
+def test_the_static_engine_still_reproduces_the_committed_primary_fits(scenario: str) -> None:
+    """The first three primary replicates of each law refit to their committed rows.
+
+    The incremental engine shares ``_mediation_targeting.py`` with the static path, so this
+    shows the static fits did not move and ``mediation-static`` needs no rerun. The tolerance
+    admits rounding from floating library versions only.
+    """
+    record = study.STUDY
+    committed = pd.read_parquet(record.artifacts / "replicates.parquet")
+    committed = committed[committed["implementation"] == record.implementation]
+    columns = ["estimate", "std_error", "ci_lower", "ci_upper"]
+    for replicate in range(3):
+        key = (scenario, replicate, study.N)
+        refit = pd.DataFrame(study._primary(record, key, study._sample(record, key)))
+        expected = committed[
+            (committed["scenario"] == scenario) & (committed["replicate"] == replicate)
+        ]
+        refit = refit.set_index("estimand").loc[expected["estimand"], columns]
+        np.testing.assert_allclose(
+            refit.to_numpy(), expected[columns].to_numpy(), rtol=1e-9, atol=1e-12
+        )

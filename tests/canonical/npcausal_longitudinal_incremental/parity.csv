@@ -1,0 +1,21 @@
+gate,scenario,estimand,quantity,paired_replicates,max_abs_difference,max_replicate,rms,tolerance,passed,graded
+G1,ipsi_folds_2,ey_regimen[odds x0.5],estimate,1000,1.2878587085651816e-14,43,3.700918086384258e-15,1e-06,True,True
+G1,ipsi_folds_2,ey_regimen[odds x0.5],std_error,1000,6.409803243734302e-16,813,1.77719509835262e-16,1e-06,True,True
+G1,ipsi_folds_2,ey_regimen[natural course],estimate,1000,7.993605777301127e-15,677,3.245559992885075e-15,1e-06,True,True
+G1,ipsi_folds_2,ey_regimen[natural course],std_error,1000,6.938893903907228e-18,242,3.1171972062321027e-18,1e-06,True,True
+G1,ipsi_folds_2,ey_regimen[odds x2],estimate,1000,1.5987211554602254e-14,62,3.903945784571035e-15,1e-06,True,True
+G1,ipsi_folds_2,ey_regimen[odds x2],std_error,1000,8.31799906730879e-16,375,2.6650382221459436e-16,1e-06,True,True
+G1,ipsi_folds_2,ate_regimen[odds x0.5 vs natural course],estimate,1000,1.021405182655144e-14,568,2.764303730441573e-15,1e-06,True,True
+G1,ipsi_folds_2,ate_regimen[odds x0.5 vs natural course],std_error,1000,7.116703060194851e-16,813,1.8964087617450113e-16,1e-06,True,True
+G1,ipsi_folds_2,ate_regimen[odds x2 vs natural course],estimate,1000,1.865174681370263e-14,62,2.847106283107178e-15,1e-06,True,True
+G1,ipsi_folds_2,ate_regimen[odds x2 vs natural course],std_error,1000,2.8492833092919057e-16,142,9.454747134373735e-17,1e-06,True,True
+G1,ipsi_folds_5,ey_regimen[odds x0.5],estimate,1000,1.2878587085651816e-14,706,3.851715541682558e-15,1e-06,True,True
+G1,ipsi_folds_5,ey_regimen[odds x0.5],std_error,1000,4.961309141293668e-16,904,1.6206247776278918e-16,1e-06,True,True
+G1,ipsi_folds_5,ey_regimen[natural course],estimate,1000,7.105427357601002e-15,207,3.0682675963656682e-15,1e-06,True,True
+G1,ipsi_folds_5,ey_regimen[natural course],std_error,1000,6.938893903907228e-18,31,3.157125239610946e-18,1e-06,True,True
+G1,ipsi_folds_5,ey_regimen[odds x2],estimate,1000,1.3322676295501878e-14,252,4.1688601083418606e-15,1e-06,True,True
+G1,ipsi_folds_5,ey_regimen[odds x2],std_error,1000,9.402201239794294e-16,677,2.94621929994627e-16,1e-06,True,True
+G1,ipsi_folds_5,ate_regimen[odds x0.5 vs natural course],estimate,1000,1.1102230246251565e-14,603,2.808416616836379e-15,1e-06,True,True
+G1,ipsi_folds_5,ate_regimen[odds x0.5 vs natural course],std_error,1000,5.464378949326942e-16,378,1.747983110881945e-16,1e-06,True,True
+G1,ipsi_folds_5,ate_regimen[odds x2 vs natural course],estimate,1000,1.2545520178264269e-14,880,3.12780585229697e-15,1e-06,True,True
+G1,ipsi_folds_5,ate_regimen[odds x2 vs natural course],std_error,1000,3.0531133177191805e-16,746,1.0513271553952196e-16,1e-06,True,True

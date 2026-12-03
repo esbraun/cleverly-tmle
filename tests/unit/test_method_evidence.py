@@ -114,6 +114,13 @@ GATED_OFF_GRID: dict[str, str] = {
         "(ship-rule.csv, floors.csv), not from a property family. It declares no property cell "
         "and no comparator, so the switched variance has no grid row of its own"
     ),
+    "continuous-survival-early-interval": (
+        "its 48 median and upper-quartile rows of four cells gated the declared run of 646e7bc4 "
+        "under the candidate t interval, and its ship rule and controls are computed from the "
+        "stored readings (ship-rule.csv, variant-readings.csv), not from a property family. It "
+        "declares no property cell and no comparator, and the t did not ship, so it has no grid "
+        "row"
+    ),
     "continuous-survival-bootstrap": (
         "its 12 percentile rows at the median and upper quartile gated the declared run of "
         "f43bf6af by the primary rule; its calibration rule, shrunk-SE control, paired Wald "
@@ -440,6 +447,7 @@ class TestArtifacts:
         self, study: StudyRecord
     ) -> None:
         """A partial run may not overwrite a historical producer with its new source."""
+        from tests.studies import continuous_survival_underflow_rerun as underflow_rerun
         from tests.studies.evidence import band_rerun
         from tests.studies.evidence.seed_repair import (
             PLAN_PATH,
@@ -483,6 +491,9 @@ class TestArtifacts:
         if manifest["generation_mode"] == band_rerun.MODE:
             band_plan = band_rerun.PLAN_PATH.read_bytes()
             band_rerun.validate_composite_manifest(manifest, band_plan)
+            assert (
+                band_rerun.overlay_subject_findings(study.slug, study.artifacts, manifest) == []
+            ), "a reference overlay changed the subject's rows"
             rows = read_rows(study.artifact("property-replicates.parquet"))
             assert digest(csv_text(rows)) == manifest["composite"]["composite_property_csv_sha256"]
             moved = json.loads(band_plan)["studies"][study.slug]["moved_cells"]
@@ -490,6 +501,39 @@ class TestArtifacts:
                 band_rerun.carried_digest(rows, moved)
                 == manifest["composite"]["carried_property_rows_sha256"]
             ), "a band rerun changed a row its band does not determine"
+            return
+        if manifest["generation_mode"] == underflow_rerun.MODE:
+            underflow_plan = underflow_rerun.PLAN_PATH.read_bytes()
+            underflow_rerun.validate_composite_manifest(manifest, underflow_plan)
+            entry = json.loads(underflow_plan)["studies"][study.slug]
+            rows = underflow_rerun.read_row_file(entry["kind"], study.artifact(entry["row_file"]))
+            assert (
+                underflow_rerun.carried_digest(entry["kind"], rows, entry["keys"])
+                == entry["carried_rows_sha256"]
+            ), "the underflow rerun changed a row outside its replaced keys"
+            if entry["kind"] == "property":
+                # The stamped counts are the records' own: none left, every count zero.
+                records = property_failures.read(
+                    study.artifact(property_failures.PROPERTY_FAILURES)
+                )
+                stamped = property_failures.stamp(rows, records)
+                if records is None:
+                    stamped = stamped.assign(failed_replicates=0)
+                assert stamped["failed_replicates"].tolist() == rows["failed_replicates"].tolist()
+            record = json.loads(underflow_rerun.RECORD_PATH.read_bytes())
+            assert (
+                digest(underflow_rerun.RECORD_PATH.read_bytes())
+                == (json.loads(underflow_plan)["record"]["sha256"])
+            ), "the rerun record changed after the plan"
+            for cell, replicate, refit in underflow_rerun.replacements(record, study.slug):
+                mine = rows.loc[underflow_rerun.key_mask(entry["kind"], rows, [(cell, replicate)])]
+                order = ["cell"] if entry["kind"] == "property" else ["estimand"]
+                expected = refit.loc[:, list(mine.columns)].sort_values(order, ignore_index=True)
+                mine = mine.sort_values(order, ignore_index=True).astype(expected.dtypes)
+                # A refit's rows enter as the record holds them, every column, bit for bit.
+                assert csv_text(mine) == csv_text(expected), (
+                    f"{cell}/{replicate}: the installed rows are not the recorded refit"
+                )
             return
         plan_raw = PLAN_PATH.read_bytes()
         validate_composite_manifest(manifest, plan_raw)
@@ -1503,6 +1547,23 @@ class TestPublishedVerdicts:
                     f"{row.cell} publishes passed={row.passed} against its own rule"
                 )
 
+        # ``learner-assessment-reassignment`` (X130 A3): each rule reads a count over an arm's
+        # samples, or their mean bias, and its rule cell is checked against the readings and the
+        # entries it summarizes, so its verdict is recomputed from the committed rows by the
+        # study's own rule functions; the readings and entries are diagnostic.
+        reassignment = published["property"] == "reassignment_rules"
+        if reassignment.any():
+            module = study.properties()
+            rows = read_rows(study.artifact("property-replicates.parquet"))
+            verdicts = module.rule_verdicts(rows)
+            expected_rules = {cell: verdicts[rule] for rule, cell in module.RULE_CELLS.items()}
+            for row in published.loc[reassignment].itertuples():
+                key = (row.property, row.cell)
+                assert key in expected_rules, f"{row.cell} is gated by no rule this test recomputes"
+                assert bool(row.passed) is bool(expected_rules[key]), (
+                    f"{row.cell} publishes passed={row.passed} against its own rule"
+                )
+
         gain = published.loc[
             (published["property"] == "efficiency_gain")
             & published["role"].isin(["positive", "control"])
@@ -2331,12 +2392,19 @@ class TestPublishedVerdicts:
             assert stability[population_sampling_columns].isna().all().all()
             _check_repeat_stability(study, stability)
 
-        # ``mediation-static``: a robustness positive answers to its bias equivalence, and a
-        # control to its discrimination on the side its limit declares.
-        signed = published.loc[published["property"] == "mediation_robustness"]
+        # ``mediation-static`` and ``mediation-incremental``: a robustness positive answers to
+        # its bias equivalence, and a control (the untilted ``g`` arm's too) to its
+        # discrimination on the side its limit declares.
+        signed = published.loc[
+            published["property"].isin(["mediation_robustness", "g_targeting_necessity"])
+        ]
         for row in signed.itertuples():
             if row.role == "control":
-                side = study.properties().control_side(str(row.cell))
+                side = (
+                    study.properties().control_side(str(row.cell), str(row.property))
+                    if row.property == "g_targeting_necessity"
+                    else study.properties().control_side(str(row.cell))
+                )
                 beyond = (
                     row.bias_ci_lower > row.bias_margin
                     if side > 0
@@ -2363,6 +2431,17 @@ class TestPublishedVerdicts:
                     f"{row.cell} publishes passed={row.passed} against its own coverage endpoint"
                 )
             assert bool(witness["property_passed"].all()) is bool(witness["passed"].all())
+
+        # ``mediation-incremental-slow-g``: a gated rung answers to the lower end of its exact
+        # coverage interval against the declared floor; a reading rung states no verdict.
+        rungs = published.loc[
+            (published["property"] == "slow_g_coverage") & (published["role"] == "positive")
+        ]
+        for row in rungs.itertuples():
+            floor = study.properties().FLOOR
+            assert bool(row.passed) is bool(row.coverage_ci_lower >= floor), (
+                f"{row.cell} publishes passed={row.passed} against its own coverage floor"
+            )
 
         overfitting = published.loc[published["property"] == "crossfit_overfitting"]
         if overfitting.empty:
@@ -2725,6 +2804,9 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         "dose_coverage",
         "dose_balance",
         "dose_ladder",
+        # X130 A3: the reassignment study's false-alarm, detection, keep and SE-ratio rules and
+        # its gated-to-fail controls.  Checked row by row below.
+        "reassignment_rules",
         "residual_necessity",
         # X76 (c), the patience study: a stop share or a share of models without W1 against
         # its floor, and the paired greedy difference against 0.25 whole-path SDs.
@@ -2735,6 +2817,11 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         # two-arm coverage witness of the submodel.  Checked row by row above.
         "mediation_robustness",
         "submodel_witness",
+        # ``mediation-incremental``: the untilted ``g`` control read on its declared side;
+        # ``mediation-incremental-slow-g``: a gated rung against its coverage floor.  Checked
+        # row by row above.
+        "g_targeting_necessity",
+        "slow_g_coverage",
     }
 )
 
@@ -2878,6 +2965,14 @@ SAME_DRAW_FAMILIES = {
     # of the ``b3`` robustness fits on the same draws, as ``hazard-multinode``'s does.  No
     # claim reads two verdicts jointly.
     "mediation-static": (frozenset({"mediation_robustness", "targeting_necessity"}),),
+    # ``mediation-incremental``: the same necessity pair on the ``b3`` robustness fits, and the
+    # ``g`` tilt's control, its readings and the paired displacement on the one ``g1`` stream,
+    # since the displacement pairs the two arms on the same fits.  No claim reads two verdicts
+    # jointly.
+    "mediation-incremental": (
+        frozenset({"mediation_robustness", "targeting_necessity"}),
+        frozenset({"g_targeting_necessity", "g_targeting_necessity_reading"}),
+    ),
 }
 
 #: Families that publish numbers and no verdict.  A third list rather than a third entry in
@@ -2990,6 +3085,10 @@ DIAGNOSTIC_PROPERTIES = frozenset(
         # X130 Part B: the dose study's drift readings and direct simulations.
         "dose_drift",
         "dose_status",
+        # X130 A3: the reassignment study's per-sample readings and entry simulations, which
+        # its rules read through ``reassignment_rules``.
+        "reassignment_readings",
+        "reassignment_entries",
         # X33's bounded fits on the parameters the bounds do not gate, and the unbounded fits on
         # the same draws, each reported with no verdict.
         "reported_calibration",
@@ -3031,6 +3130,8 @@ DIAGNOSTIC_PROPERTIES = frozenset(
         # calibration readings of law S at n = 8000.
         "mediation_robustness_reading",
         "calibration_reading",
+        # ``mediation-incremental``: the ``g`` tilt's readings and the paired displacement.
+        "g_targeting_necessity_reading",
     }
 )
 
@@ -3362,6 +3463,22 @@ TRUTH_BOUND_ELSEWHERE: dict[str, str] = {
         "tests/unit/test_mediation_static_design.py::"
         "test_every_committed_property_truth_is_its_law_s_own binds every published row"
     ),
+    "mediation-incremental": (
+        "one robustness fit writes a row for each effect, so a cell names no single estimand; "
+        "tests/unit/test_mediation_incremental_design.py::"
+        "test_every_committed_property_truth_is_its_law_s_own binds every published row"
+    ),
+    "mediation-incremental-slow-g": (
+        "one rung fit writes a row for each effect, so a cell names no single estimand; "
+        "tests/unit/test_mediation_incremental_design.py::"
+        "test_every_committed_property_truth_is_its_law_s_own binds every published row"
+    ),
+    "learner-assessment-reassignment": (
+        "its rows map a committed run's per-sample readings, whose truths are a reading's "
+        "band centre or a count, and no draw of a law; tests/unit/"
+        "test_learner_assessment_reassignment_run.py::test_every_property_truth_is_declared binds "
+        "every committed row"
+    ),
     "learner-assessment-dose": (
         "most of its rows read a learner check against its null (rho = 1, a zero moment or "
         "move), which no law integrates; tests/unit/test_learner_assessment_dose_design.py::"
@@ -3501,6 +3618,21 @@ class TestPropertyTruthsAreTheDeclaredLawsOwn:
         assert str(clean["cell"].iloc[0]) in findings[0]
 
 
+#: Comparisons where neither side publishes a plug-in, but whose failing per-draw agreement
+#: verdict itself separates targeting from a plug-in: slug -> (the unit test that shows it, why).
+#: :func:`test_an_agreement_targeting_witness_stays_honest` requires the reference's plug-in to
+#: stay absent, no ``targeting_necessity`` family, and the named test to exist.
+AGREEMENT_TARGETING_WITNESSES: dict[str, tuple[str, str]] = {
+    "two-phase-tmle": (
+        "tests/unit/test_two_phase_txshift_reference.py::"
+        "test_a_subject_left_at_its_plug_in_would_fail_the_agreement",
+        "the committed txshift estimates (its first pass) move off its plug-in by more than the "
+        "0.5-SE per-draw agreement bound on pinned draws, so a subject that skipped "
+        "targeting would fail the strict agreement verdict on the committed rows",
+    ),
+}
+
+
 #: Comparisons whose reference publishes no plug-in and that declare no ``targeting_necessity``
 #: family, each with the registered sibling study that measures the same subject's targeting and
 #: the reason the gate below is waived.  The waiver is narrow on purpose:
@@ -3519,12 +3651,34 @@ PLUG_IN_WAIVERS: dict[str, tuple[str, str]] = {
     ),
 }
 
+#: Studies whose reference publishes a plug-in that its fluctuation cannot move, by
+#: construction: slug -> (the registered study that pairs the same reference's targeting step,
+#: why).  The paired estimate equals its plug-in to rounding, so the floor below would fail a
+#: comparison that is exact by design; the waiver stays only while that holds
+#: (``test_an_inert_reference_waiver_stays_honest``).
+INERT_REFERENCE_WAIVERS: dict[str, tuple[str, str]] = {
+    "eliminated-competing-events": (
+        "canonical-ltmle-competing",
+        "the lmtp comparator (X91) reads saturated cell-mean regressions and saturated supplied "
+        "ratios, so both fluctuations solve their score at zero and the G1 gate reads the "
+        "eliminated recursion and its influence curve, not targeting; canonical-ltmle-competing "
+        "pairs lmtp's targeting step on the same law, and this study's double_robustness "
+        "family gates the subject's",
+    ),
+}
+#: The largest estimate-minus-plug-in move an inert reference may show.
+INERT_REFERENCE_MOVE = 1e-6
+
 
 #: Studies whose ``declared_cells`` serve the property differential only and name no sampled
 #: law: each key draws from its own labelled stream (``stream_seed`` over the family, the
 #: pipeline and the index), so ``(law, seed)`` does not identify a stream. Each names the test
 #: that checks every key's seed is distinct instead.
 STREAM_SEEDED_STUDIES: dict[str, str] = {
+    "learner-assessment-reassignment": (
+        "tests/unit/test_learner_assessment_reassignment_run.py::"
+        "test_the_run_seeds_are_distinct_across_blocks_and_entries"
+    ),
     "learner-assessment-dose": (
         "tests/unit/test_learner_assessment_dose_design.py::"
         "test_seeds_are_distinct_across_families_and_sets"
@@ -3643,6 +3797,9 @@ class TestTheStudyStillMeasuresTheCode:
             pytest.skip("study declares no comparison implementation")
         reference = rows.loc[rows["implementation"] == study.reference]
         if reference["initial_estimate"].isna().all():
+            if study.slug in AGREEMENT_TARGETING_WITNESSES:
+                witness, reason = AGREEMENT_TARGETING_WITNESSES[study.slug]
+                pytest.skip(f"{study.reference} publishes no plug-in; {witness}: {reason}")
             if study.slug in PLUG_IN_WAIVERS:
                 sibling, reason = PLUG_IN_WAIVERS[study.slug]
                 pytest.skip(
@@ -3663,7 +3820,33 @@ class TestTheStudyStillMeasuresTheCode:
         )
         published = reference.loc[reference["initial_estimate"].notna()]
         moved = (published["estimate"] - published["initial_estimate"]).abs()
+        if study.slug in INERT_REFERENCE_WAIVERS:
+            sibling, reason = INERT_REFERENCE_WAIVERS[study.slug]
+            pytest.skip(f"{study.reference}'s fluctuation is zero by design; {sibling}: {reason}")
         assert moved.max() > 1e-3, moved.describe()
+
+    @pytest.mark.parametrize("slug", sorted(INERT_REFERENCE_WAIVERS))
+    def test_an_inert_reference_waiver_stays_honest(self, slug: str) -> None:
+        """Each :data:`INERT_REFERENCE_WAIVERS` entry still describes an inert reference."""
+        study = STUDY_BY_SLUG[slug]
+        sibling_slug, reason = INERT_REFERENCE_WAIVERS[slug]
+        assert reason and study.reference is not None
+        sibling = STUDY_BY_SLUG[sibling_slug]
+        assert sibling.reference == study.reference, (sibling_slug, sibling.reference)
+        assert sibling_slug not in INERT_REFERENCE_WAIVERS | PLUG_IN_WAIVERS, sibling_slug
+        sibling_rows = _replication_rows(sibling_slug)
+        targeted = sibling_rows.loc[sibling_rows["implementation"] == sibling.reference]
+        targeted = targeted.loc[targeted["initial_estimate"].notna()]
+        assert (targeted["estimate"] - targeted["initial_estimate"]).abs().max() > 1e-3, (
+            f"{sibling_slug}'s {sibling.reference} rows do not move off their plug-in"
+        )
+        rows = _replication_rows(slug)
+        reference = rows.loc[rows["implementation"] == study.reference]
+        assert len(reference) and reference["initial_estimate"].notna().all()
+        moved = (reference["estimate"] - reference["initial_estimate"]).abs()
+        assert moved.max() <= INERT_REFERENCE_MOVE, (
+            f"{study.reference} moves off its plug-in in {slug}, so the floor must read it"
+        )
 
     @pytest.mark.parametrize("slug", sorted(PLUG_IN_WAIVERS))
     def test_a_plug_in_waiver_stays_honest(self, slug: str) -> None:
@@ -3697,6 +3880,21 @@ class TestTheStudyStillMeasuresTheCode:
         assert len(clause) and clause.notna().all().all(), (
             f"{sibling_slug} publishes no targeting-gain clause, so nothing measures targeting"
         )
+
+    @pytest.mark.parametrize("slug", sorted(AGREEMENT_TARGETING_WITNESSES))
+    def test_an_agreement_targeting_witness_stays_honest(self, slug: str) -> None:
+        """Each :data:`AGREEMENT_TARGETING_WITNESSES` entry still names a live witness."""
+        study = STUDY_BY_SLUG[slug]
+        witness, reason = AGREEMENT_TARGETING_WITNESSES[slug]
+        assert reason and study.reference is not None
+        assert "targeting_necessity" not in study.property_cells
+        rows = _replication_rows(slug)
+        reference = rows.loc[rows["implementation"] == study.reference, "initial_estimate"]
+        assert len(reference) and reference.isna().all(), (
+            f"{study.reference} publishes a plug-in in {slug}, so the gate must read it"
+        )
+        path, name = witness.split("::")
+        assert f"def {name}(" in (ROOT / path).read_text(encoding="utf-8"), witness
 
     def test_native_interval_scales_are_recorded_instead_of_forced_to_match(
         self, study: StudyRecord, rows: pd.DataFrame
@@ -5538,6 +5736,29 @@ NOT_ACCOUNTABLE_CLAUSES = frozenset(
         ("dose_ladder", "G5 on Q-ins__top"),
         ("dose_ladder", "G6 on Q-ins-C__top"),
         ("dose_ladder", "G9 on Q-ins-M__top"),
+        # learner-assessment-reassignment: each rule reads a count over an arm's samples or
+        # their mean bias, and a lost sample has no candidate value the study can defend.
+        ("reassignment_rules", "G1 L1-1000 on L1-1000-P-mis__detect"),
+        ("reassignment_rules", "G2 L1-1000 on L1-1000-P-ok2__false_alarm"),
+        ("reassignment_rules", "G3 L1-1000 on L1-1000-P-qg__false_alarm"),
+        ("reassignment_rules", "G4 L1-1000 on L1-1000-P-mis__keep"),
+        ("reassignment_rules", "c1 L1-1000 on L1-1000-P-mis-main__c1"),
+        ("reassignment_rules", "c2 L1-1000 on L1-1000-P-qg__plain_fail"),
+        ("reassignment_rules", "G1 L1-4000 on L1-4000-P-mis__detect"),
+        ("reassignment_rules", "G2 L1-4000 on L1-4000-P-ok2__false_alarm"),
+        ("reassignment_rules", "G2 L1-4000 P-ok4 on L1-4000-P-ok4__false_alarm"),
+        ("reassignment_rules", "G3 L1-4000 on L1-4000-P-qg__false_alarm"),
+        ("reassignment_rules", "G4 L1-4000 on L1-4000-P-mis__keep"),
+        ("reassignment_rules", "c1 L1-4000 on L1-4000-P-mis-main__c1"),
+        ("reassignment_rules", "c2 L1-4000 on L1-4000-P-qg__plain_fail"),
+        ("reassignment_rules", "B1 L2-4000 on L2-4000-P-mis__detect"),
+        ("reassignment_rules", "B2 L2-4000 P-ok3 on L2-4000-P-ok3__false_alarm"),
+        ("reassignment_rules", "B2 L2-4000 P-ok4 on L2-4000-P-ok4__false_alarm"),
+        ("reassignment_rules", "B3 L2-4000 on L2-4000-P-qg__false_alarm"),
+        ("reassignment_rules", "B4 L2-4000 on L2-4000-P-mis__keep"),
+        ("reassignment_rules", "B5 L2-1000 on L2-1000-P-qg__false_alarm"),
+        ("reassignment_rules", "c1 L2-4000 on L2-4000-P-mis-main__c1"),
+        ("reassignment_rules", "S6 on L1-1000-P-ins__below"),
     }
 )
 

@@ -8229,6 +8229,12 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "The readings give no verdict and no support row reads a learner (X129), so it licenses "
         "no row."
     ),
+    "learner-assessment-reassignment": (
+        "It validates the reassignment check of a user's own learners: the check holds its "
+        "false-alarm rate on correct pipelines and detects the misspecified ones it claims, and "
+        "its primary rows measure the reassignment estimate. The check reports fails only, never "
+        "a pass, and no support row reads a learner (X129), so it licenses no row."
+    ),
     "learner-assessment-point": (
         "It validates two readings of a user's own learners, the subsample ladder of refute and "
         "the training-size drift of diagnostics.learners(), and checks that each computes what "
@@ -8391,6 +8397,17 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "cleverly.estimators.mediation.MEDIATION_MEASURED, not a support row, records the "
         "configurations the study licenses, and mediation_support reads it."
     ),
+    "mediation-incremental": (
+        "It measures the incremental (IPSI) mediation effects of MediationTMLE, fitted directly "
+        "or through CausalStudy, which is no Target and no fit of a point row. "
+        "cleverly.estimators.mediation.MEDIATION_MEASURED, not a support row, records the "
+        "configurations the study licenses, and mediation_support reads it."
+    ),
+    "mediation-incremental-slow-g": (
+        "It publishes the incremental mediation effects of MediationTMLE under a slowly learned "
+        "treatment model under the reporting policy and licenses no configuration. The gated "
+        "record mediation-incremental is the evidence of the incremental mediation support."
+    ),
     "dose-response-npcausal": (
         "It compares the kernel-smoothed dose-response curve of DoseResponseTMLE with npcausal "
         "ctseff, which is no Target and no fit of a point row. Each pair's interval takes its "
@@ -8483,6 +8500,11 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "continuous-time fit has no node structure to classify. "
         "cleverly.survival.result.continuous_bootstrap_support, not a support row, labels every "
         "bootstrap interval of the engine."
+    ),
+    "continuous-survival-early-interval": (
+        "It measures a Student t reference for the risks and risk differences of "
+        "ContinuousSurvivalTMLE, which no support key reads: the continuous-time fit has no node "
+        "structure to classify, and the t did not ship (CURVE_T_RISKS is false)."
     ),
     "continuous-survival-variance": (
         "It measures the default switched variance of ContinuousSurvivalTMLE, which no support "

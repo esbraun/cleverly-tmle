@@ -3708,7 +3708,8 @@ messages. `tests/unit/test_ipsi_e2e.py` pins each refusal before any learner run
 
 Two registered studies measure the estimator. The
 [complete-data study](method-evidence/longitudinal-incremental-interventions.md) carries Python
-property evidence. Its `npcausal` 0.1.0 comparator runs at commit `56a5ac11` are pending. The
+property evidence and agrees with R `npcausal` 0.1.0 at commit `56a5ac11` within 1e-6 on every
+paired replicate. The
 [dropout study](method-evidence/longitudinal-incremental-interventions-dropout.md) calibrates
 dropout, survival, weights and clusters against exact truths, with no comparator. This page
 claims no result from either study.

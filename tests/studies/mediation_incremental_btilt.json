@@ -1,0 +1,17 @@
+{
+  "decision": "weighted",
+  "control_detects": true,
+  "head": "50fb21e7cf4175607e86124b62ed0a18556ccf08",
+  "versions": {
+    "numpy": "2.5.5",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1"
+  },
+  "draws": 2000,
+  "control_draws": 2000,
+  "streams": [
+    "x5i-btilt",
+    "x5i-btilt-control"
+  ],
+  "refusals": []
+}

@@ -71,7 +71,9 @@ exposes a wrong result-neutral reason as a changed artifact.
 | `tests/canonical/tmle_mar_natural_course/run_study.R` | `89f338d78f0733308fd29bdaedd939c2b6d4f144da484d3b1b55595bf0345167` | `4cb36a1a24871b9fe5a0fb013d8beb60d8f1dc172033c954565e41c6069298fc` | result-neutral: RM39a2: the comparator call now runs inside `study_stage`, an exiting error handler that returns the call's value unchanged. A successful fit writes the same row, and only an error that escapes the call takes a different path. The fitter is now built in the parent before a prescheduled `mclapply`, so `study_collect` retries and assembles the registered groups; a successful run writes the same rows in the same group order. Witness: the `a2` rows of `tests/canonical/harness_fixture/determinism.csv`, which run the file at `f1840adc` and as committed on 3 replicates under one seeds file and compare the two outputs byte for byte. |
 | `tests/canonical/tmle_mar_natural_course_cvtmle/run_study.R` | `8c7faf98f5b028a85a8832f250def5f21fd79268d342e495379fc3547c618795` | `1dc64f0c2c176eac99d0763aba4bbb8f575c7254d219e2b2e4dc819cbe01d9cc` | result-neutral: RM39a2: the comparator call now runs inside `study_stage`, an exiting error handler that returns the call's value unchanged. A successful fit writes the same row, and only an error that escapes the call takes a different path. The fitter is now built in the parent before a prescheduled `mclapply`, so `study_collect` retries and assembles the registered groups; a successful run writes the same rows in the same group order. Witness: the `a2` rows of `tests/canonical/harness_fixture/determinism.csv`, which run the file at `f1840adc` and as committed on 3 replicates under one seeds file and compare the two outputs byte for byte. |
 | `tests/canonical/tmle_weighted/run_study.R` | `2beaab831fc5014786aea578b5431578e7b1e568bc70eae649e25c1ad1663029` | `9f611489f24978f16101258a45ee89d66b8cb49cdeac7fd090b6dfc470dd0553` | result-neutral: RM39a2: the comparator call now runs inside `study_stage`, an exiting error handler that returns the call's value unchanged. A successful fit writes the same row, and only an error that escapes the call takes a different path. The fitter is now built in the parent before a prescheduled `mclapply`, so `study_collect` retries and assembles the registered groups; a successful run writes the same rows in the same group order. Witness: the `a2` rows of `tests/canonical/harness_fixture/determinism.csv`, which run the file at `f1840adc` and as committed on 3 replicates under one seeds file and compare the two outputs byte for byte. |
+| `tests/canonical/txshift/run_txshift.R` | `e33f864b2507975e07e69953038f78dcf414bcb64783a7a90831db6e7d70d7b9` | `d98beb12993ac6887939227cd5d3f42fa7e80f1a7782e68ae89dbe6a6e9ca525` | result-neutral: `fit_route` became `route_arguments`, which returns the same arguments as a list, and the stage now holds `do.call(txshift, arguments)` alone (`tests/unit/test_harness_failures.py`, M7). Every argument is the same value as before, built before the stage rather than inside it, so a successful fit writes the same row; only the dose-density check now raises outside the stage, where it stays fatal instead of being recordable as a comparator failure. The recorded run had no reference failure, so that path never ran. Neither step draws a random number. |
 | `tests/canonical/zepid_cvtmle/run_zepid_cvtmle.py` | `52208a9c3c759a8db2b92b0df915b6c8d4f5438b5d5da887be4bd234b6de5bdb` | `7afb1a3661931e0a6807d6599c167d43f215016a5476bed7e65a25df8670e4f9` | result-neutral: RM39b wraps each zEpid fit in a classifier that records a listed fitting failure and re-raises every other error. A successful fit returns the same row from the same `_fit_one`. The rows keep their group order, and the run writes them with the same `to_csv` call. The first 20 groups of each scenario now run before the rest. Each fit reads only its own group and its fixed `partition_random_state`, so the order of the fits does not change a row. At one core the fits run in the parent process instead of a one-worker pool. A run without a failure writes no failures file. Witness: the `b1` rows of `tests/canonical/harness_fixture/determinism.csv`, which run the file at `227cf50b` and as committed on 3 replicates and compare the two outputs byte for byte. |
+| `tests/canonical/medoutcon/medoutcon_runner.R` | `1ea7518a1854a23a98cbb8374af11f3fbcac05e465c3898afa407a0ca3cc3363` | `4c74430e64508e50cdccec3c2fbd79e9e27e6c5e26bf958a4b7f37a9afb1eea9` | result-neutral: after the `mediation-static` reference-only run (X135, at `a58e1610`), the `medoutcon::medoutcon` call now runs inside `study_stage`, an exiting error handler that returns the call's value unchanged. A successful fit writes the same row, and only an error that escapes the call takes a different path. The handler draws no random number. The committed run recorded no reference failure: every one of its 2,400 replicates fitted all three contrasts, so no group took the error path, and a rerun at the edited bytes writes the same `medoutcon` rows. Nothing else in the runner moved. |
 
 ## Study modules a manifest omits
 
@@ -177,6 +179,12 @@ no longer imports. Remove the row when you regenerate the study.
 | `mtp-tuning-extensions` | `tests/studies/canonical_ltmle.py` | result-neutral: the study imports it only through `tests/studies/categorical_longitudinal_common.py`, and no fit, draw, truth or verdict of the study reads it: it re-exports `QuasiBinomialGLM` from `tests/studies/fractional_glm.py`, which the manifest hashes, and its own law is not drawn here. The module list omitted it, so the manifest records no hash for it |
 | `mtp-tuning-extensions` | `tests/discrete_law_longitudinal.py` | result-neutral: the study imports it only through `tests/studies/categorical_longitudinal_common.py`, and no fit, draw, truth or verdict of the study reads it: it holds a binary discrete law this study never draws. The module list omitted it, so the manifest records no hash for it |
 | `mtp-tuning-extensions` | `tests/discrete_law_longitudinal_multivalue.py` | result-neutral: the study imports it only through `tests/studies/categorical_longitudinal_common.py`, and no fit, draw, truth or verdict of the study reads it: it holds a categorical discrete law this study never draws. The module list omitted it, so the manifest records no hash for it |
+| `mtp-pricing-censored` | `tests/studies/mtp_pricing_censored_reference.py` | result-neutral: for the subject run. It builds the R `lmtp` comparator's inputs (X77, TRACKER Study queue item 68) and states the `lmtp` arithmetic in NumPy, and only `reference_sample` calls it. No subject fit, draw, truth or verdict reads it: a declared run of the Python record and the property phase never call `reference_sample`. The module did not exist at the subject run, so the manifest records no hash for it. It does decide the `lmtp` rows, and the reference-only run's `generated_with.reference.input_module_sha256` omits it; the X77 section below states the bytes that drew those inputs |
+| `mediation-static` | `tests/studies/mediation_static_reference.py` | result-neutral: for the subject run. It builds the R `medoutcon` comparator's inputs (X135, TRACKER Study queue item 70): the Z-sorted rows, the matched learners' features and the mutation controls, and states `medoutcon`'s TMLE in NumPy; only `reference_sample` calls it. No subject fit, draw, truth or verdict reads it: a declared run of the Python record and the property phase never call `reference_sample`. The module did not exist at the subject run, so the manifest records no hash for it. It does decide the `medoutcon` rows, and the reference-only run's `generated_with.reference.input_module_sha256` omits it; the `medoutcon` section below states the bytes that drew those inputs |
+| `eliminated-competing-events` | `tests/studies/eliminated_competing_reference.py` | result-neutral: for the subject run. It builds the R `lmtp` comparator's inputs (X91), and only `reference_sample` calls it. No subject fit, draw, truth or verdict reads it: a declared run of the Python record and the property phase never call `reference_sample`. The module did not exist at the subject run, so the manifest records no hash for it. It does decide the `lmtp` rows, and the reference-only run's `generated_with.reference.input_module_sha256` omits it; the X91 section below states the bytes that drew those inputs |
+| `eliminated-competing-events` | `tests/studies/canonical_ltmle_crossfit.py` | result-neutral: the study imports only the four `lmtp` pin constants (`LMTP_VERSION`, `LMTP_SOURCE_COMMIT`, `LMTP_TARBALL_SHA256`, `R_BASE_IMAGE`) for the comparator's `REFERENCE_METADATA`. No subject fit, draw, truth or verdict reads them. The module list omitted it at the run, so the manifest records no hash for it |
+| `two-phase-tmle` | `tests/studies/two_phase_txshift_reference.py` | result-neutral: for the subject run. It builds the R `txshift` comparator's inputs (X7 study S3), and only `reference_sample` calls it. No subject fit, draw, truth or verdict of the committed run reads it: a declared run of the Python record and the property phase never call `reference_sample`. The module did not exist at the subject run, so the manifest records no hash for it. It does decide the `txshift` rows, and the reference-only run's `generated_with.reference.input_module_sha256` omits it; the X7 S3 section below states the bytes that drew those inputs |
+| `two-phase-tmle-small` | `tests/studies/two_phase_txshift_reference.py` | result-neutral: for the subject run. It builds the R `txshift` comparator's inputs (X7 study S3), and only `reference_sample` calls it. No subject fit, draw, truth or verdict of the committed run reads it: a declared run of this reporting record (which imports it only through `tests/studies/two_phase_tmle.py`) and the property phase never call `reference_sample`. The module did not exist at the subject run, so the manifest records no hash for it. It does decide the `txshift` rows, and the reference-only run's `generated_with.reference.input_module_sha256` omits it; the X7 S3 section below states the bytes that drew those inputs |
 
 ## Descriptive manifest text
 
@@ -1212,6 +1220,19 @@ result-neutral, and no recorded hash is rewritten.
 | --- | --- |
 | `tests/studies/_learned_regimen_k3_law.py` | adds `SieveLogistic`, `SieveRegression`, `ADAPTIVE`, `outcome_factory`, `nuisance_factory`, `true_follow_probability`, `weight_errors` and `WEIGHT_ERROR_COLUMNS`; `estimator` and `q_learning` read the node-3, treatment and censoring learners through the two factories, which return the committed learners for every cell outside `ADAPTIVE` |
 
+## The registration of the incremental mediation studies (X5)
+
+Registering `mediation-incremental` and `mediation-incremental-slow-g` changed three Python
+modules that the manifests record in `study_module_sha256` (the slow-g manifest all three, the
+`mediation-incremental` manifest two of them). Each edit is result-neutral, and no
+recorded hash is rewritten: no fit, draw, seed, cell or verdict reads the edited lines.
+
+| source | edit |
+| --- | --- |
+| `tests/studies/mediation_incremental.py` | the record's `document` names the study's own page, `incremental-mediation-effects.md`, in place of the static study's page; the section anchor is unchanged |
+| `tests/studies/mediation_incremental_slow_g.py` | the record's `document` names `incremental-mediation-effects-slow-g.md`; the section anchor is unchanged |
+| `src/cleverly/estimators/mediation.py` | `MEDIATION_MEASURED` and `MEDIATION_MEASURED_SCALES` gain the incremental entries, so `mediation_support` reads `supported` for a cross-fitted, two-arm incremental fit of a binary outcome, and the support reason and in-sample note name Theorem 4.1 of Hejazi et al. (2023) for an incremental fit; the support label and its reason are metadata on each estimate, and the estimates, standard errors and influence curves do not read it |
+
 ## The comparator declarations removed from `ep-cate` and `ep-crr` (P1, PR 4b)
 
 The hte3 comparison of the EP curve moved to `tests/studies/ep_hte3.py`, a comparison artifact
@@ -1278,6 +1299,28 @@ reaches a seed, a fit or a verdict:
 The fast tier recomputed both studies' published verdicts from their committed rows after the
 edit and matched them.
 
+## The pending `lmtp` comparator of `eliminated-competing-events` (X91)
+
+The record was registered with no comparator. X91 then declared R `lmtp` 1.5.4 as a pending
+comparator that runs reference-only on the committed subject rows (TRACKER Study queue item 66).
+The manifest gained the `comparator` block a pending record carries (status, implementation,
+reason, metadata, and the digests of the declared sources: `lmtp_crossfit/Dockerfile`,
+`lmtp_crossfit_adapter.R`, `lmtp_competing_adapter.R`, `lmtp_saturated_learner.R`,
+`study_harness.R` and `eliminated_competing_events/run_study.R`). No reference process ran, so the
+block describes no committed result; the subject rows, the property files and every recorded
+artifact hash are unchanged. The reference-only run writes the manifest's reference provenance
+from the bytes it runs.
+
+The reference-only run then ran at `259ef1f6` on the local queue: all 2,800 replications of
+`ltmle_time_varying` paired, no reference failure, every G1 row within $10^{-6}$. It wrote the
+manifest's reference provenance and the reference rows, and the registration change moved the
+declaration into the record (`reference="lmtp"`). The reference inputs were drawn by
+`tests/studies/eliminated_competing_reference.py` at sha256
+`e5a655126290723ecbb9be294df51ecac4c1715d59f62764e26fe85cf271c5e5`, the bytes at `259ef1f6`, which
+the run's input hashes do not list. The subject rows of `replicates.parquet` and the property
+files are unchanged; the subject rows of `performance-tests.csv` differ only in the last digit
+of float rounding.
+
 ## The sidecar word in the `learner-assessment-dose` supplement (X130 Part B)
 
 After the declared supplement run at `33fac4910`, one module that
@@ -1291,3 +1334,106 @@ hashes to `0336ec62cbf1478c8cabc3a6bf64e09740f72608b5e4d7edc19e8cf60748674a`.
 | source | edit |
 | --- | --- |
 | `tests/studies/learner_assessment_dose_supplement.py` | comment-only: the module docstring and the comment on `REPLAY_TOLERANCE` describe the band study's targeted rerun in words instead of naming its module. Python ignores both. |
+
+## The pending `lmtp` comparator of `mtp-pricing-censored` (X77)
+
+The record was registered with `lmtp` 1.5.4 as a pending comparator whose runner was a
+placeholder (`mtp_pricing_runner.R`, which knows no censoring column). The comparator change
+replaced it: `mtp_pricing_censored/run_study.R` and the new `lmtp_mtp_censored_adapter.R` run
+`lmtp`'s own `cf_tmle`, `cf_sdr` and `theta_dr` with the censoring columns on the subject's
+joint ratios, reference-only (TRACKER Study queue item 68). The study module gained
+`COMPARATOR_DECLARATION`, `REFERENCE_ENVIRONMENT`, `REFERENCE_METADATA`, `PARITY` and the
+`reference_sample` hook, and its pending reason names the queue item. The manifest's pending
+`comparator` block took the new reason, metadata and digests of the declared sources. No reference
+process ran, so the block describes no committed result; the subject rows, the property files and
+every recorded artifact hash are unchanged.
+
+The reference-only run then ran at `01efdac5` on the local queue: all 12 G1 parity rows matched,
+the largest difference 2.3e-9, with no reference failure. It wrote the manifest's reference
+provenance and the `lmtp` rows, and the registration change moved the declaration into the record
+(`reference="lmtp"`; `COMPARATOR_DECLARATION` is gone). The reference inputs were drawn by
+`tests/studies/mtp_pricing_censored_reference.py` at sha256
+`601b9e2e43240dab8a82aa75e431b3199bcceff48fd860da1263f970339642db`, the bytes at `01efdac5` and
+still current, which the run's input hashes do not list. The subject rows and the property files
+are unchanged.
+
+## The reference-only `npcausal` run of `longitudinal-incremental` (X135)
+
+At this change the record kept `npcausal` 0.1.0 pending. Its paired run moved from a full
+regeneration (TRACKER item 9a) to a reference-only run on the committed subject rows (TRACKER Study queue item 69): the
+study module gained `COMPARATOR_DECLARATION`, `REFERENCE_ENVIRONMENT`, `PARITY`, two declared
+mutation controls and the `reference_sample` hook, and its pending reason names the new queue item.
+The runner now reads its read chunk from `CLEVERLY_R_CHUNK_LINES`, the size the driver
+passes for its calibration and its run, instead of a fixed 3,072,000 lines (16 replicates of the
+two-scenario archive the full regeneration wrote); a chunk sets only how many replicates one read
+holds, never a fit. The manifest's pending `comparator` block took the new reason and the runner's
+new digest. The adapter and the image are unchanged. No reference process ran; the subject
+rows, the property files and every recorded artifact hash are unchanged.
+
+The reference-only run then paired all 1,000 draws of each scenario on the local queue: all 20 G1
+parity rows matched, the largest difference 1.9e-14. It wrote the manifest's reference provenance
+and the `npcausal` rows, and the registration change moved the declaration into the record
+(`reference="npcausal"`; `COMPARATOR_DECLARATION` is gone). The record is a band-rerun composite;
+the driver carried its `generation_mode` and `composite` keys forward, and
+`tests/studies/evidence/band_rerun.py` admits the reference side as an overlay while
+`OVERLAY_SUBJECT_ROWS` pins the subject rows of each file it restamped. The subject rows and the
+property files are unchanged.
+
+## The pending `medoutcon` comparator of `mediation-static` (X135)
+
+The record was registered with `medoutcon` (commit 307b5767) as a pending comparator whose runner
+and image were placeholders that refused to run. The comparator change replaced them:
+`medoutcon/medoutcon_runner.R` fits `medoutcon`'s TMLE once per contrast with the matched learners
+of the new `medoutcon/medoutcon_learners.R`, and the Dockerfile installs `sl3` 1.4.5 (commit
+4bb008e6) and `medoutcon` from their pinned commits, reference-only (TRACKER Study queue item 70).
+`regenerate.py` mounts `tests/canonical` with the learners and the shared harness and routes
+`--reference-only` to the shared driver. The study module gained `COMPARATOR_DECLARATION`,
+`REFERENCE_ENVIRONMENT`, `REFERENCE_METADATA` and the `reference_sample` hook, its docstring the
+comparator paragraph, and its pending reason names the queue item. The manifest's pending
+`comparator` block took the new reason, metadata and digests of the declared sources. No reference
+process ran; the subject rows, the property files and every recorded artifact hash are unchanged.
+
+The reference-only run stopped at its own gate on the pre-declared trigger: `medoutcon`'s law-S
+interventional indirect coverage was 0.9175 (99% interval 0.8949 to 0.9367), failing its test
+against the 0.90 floor, and every paired row passed. The record declared `accepted_reference_failure` for that row at `a58e1610`, and the
+finalizing run with a fresh cache at that commit reproduced the refused run's `medoutcon` rows
+exactly. It wrote the manifest's reference provenance and the `medoutcon` rows, and the
+registration change moved the declaration into the record (`reference="medoutcon"`;
+`COMPARATOR_DECLARATION` is gone). `tests/unit/test_mediation_static_reference.py` pins the
+accepted failure to that one row and check. The reference inputs were drawn by
+`tests/studies/mediation_static_reference.py` at sha256
+`df5e91a3ec18078e5265df7054237577339967b8ecc3b813a05a5faff633195f`, the bytes at `a58e1610` and
+still current, which the run's input hashes do not list. The subject rows and the property files
+are unchanged.
+
+## The pending `txshift` comparator of `two-phase-tmle` (X7 study S3)
+
+The record was registered with `txshift` 0.3.8 as a pending comparator whose image and runner
+were placeholders. X7 study S3 replaced them: `txshift/Dockerfile` now installs `txshift` 0.4.0
+from its hashed CRAN tarball, and `txshift/run_txshift.R` pairs the shift family's
+`augmented_declared` and `augmented_parametric` arms through `txshift`'s external routes. The
+manifest's pending `comparator` block took the new reason, metadata and digests of the declared
+sources. No reference process ran, so the block describes no committed result; the subject rows,
+the property files and every recorded artifact hash are unchanged.
+
+The reference-only run then ran at `e5df358b` on the local queue: all 1,200 shift draws paired in
+both arms, no reference failure, every draw within the declared per-draw agreement. It wrote the
+manifest's reference provenance and the `txshift` rows, and the registration change moved the
+declaration into the record (`reference="txshift"`). The reference inputs were drawn by
+`tests/studies/two_phase_txshift_reference.py` at sha256
+`7afe12057c91936e1391333211892464c3f8750c128380bd03cae34158274537`, the bytes at `e5df358b`, which
+the run's input hashes do not list. The registration change then added `plug_in` and moved the
+mirror's outcome fit into a helper; `sample` and `reference_sample` are unchanged. The subject
+rows, the harness readings and the property files are unchanged.
+
+## Registration edit of `continuous-survival-early-interval` (X6 (a2))
+
+The X6 (a2) registration edited one Python module that the study's manifest records in
+`study_module_sha256`, after the declared run at `646e7bc4`. The edit is result-neutral, and no
+recorded hash is rewritten. The run fitted with `CURVE_T_RISKS` true, the library's value at
+`646e7bc4`; the no-ship verdict set it false, so `fit` now patches it on for the subject's fit and
+a rerun fits what ran. No draw, seed, cell or reading changes.
+
+| source | recorded | current | edit |
+| --- | --- | --- | --- |
+| `tests/studies/continuous_survival_early_interval.py` | `0f72c78530119939250d0ca8cd1000c1d1c85b72423aff5f604e06b3b6caf640` | `b649f69692ddf04682d8cf43eda8a4a2696c8bad274b2e8d0b378cdb2dc70a74` | `fit` patches `cleverly.survival.result.CURVE_T_RISKS` on for the fit |

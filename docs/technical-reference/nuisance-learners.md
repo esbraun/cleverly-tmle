@@ -346,10 +346,9 @@ The user brings the nuisance learners and owns their validation. The package kee
 certified or failed learners, and a support label never reads the learner beyond the family rules
 below. `result.diagnostics.learners()` (`src/cleverly/validation/_learner_assessment.py`) is the
 tool for that validation on a point-treatment `TMLE`, `CTMLE` or `DRTMLE` fit of an arm-coded treatment, on a point `TMLE` fit of a continuous dose, alone or as a component of a vector treatment, and on a longitudinal `LTMLE`, `SDR` or `IPSI` fit ([refutation operations](validation-methods.md#refutation-operations), "Longitudinal learner checks"). A fit of another method is refused with its TMLE
-counterpart named, and the sampling designs (two-phase, case-control and a panel with replicate
-weights) and the families that X130's later parts cover (augmented trials, effect modification,
-continuous-time survival and longitudinal, dose response, mediation and blip projections) are
-refused as an implementation gap. Each check reads the learners through
+counterpart named, and the sampling designs (two-phase and case-control), the replicate-weight designs, point or longitudinal (which need design-unit thinning), and the families that
+X130's later parts cover (augmented trials, effect modification, continuous-time
+survival and longitudinal, dose response, mediation and blip projections) are refused as an implementation gap. Each check reads the learners through
 their effect on the estimate, in units of the fit's standard error, and states what it cannot
 show. None returns a verdict that a learner is adequate.
 
@@ -381,6 +380,7 @@ It is not the short-SE direction, which is $\rho > 1$.
 | `ratio_balance` | on a dose fit, the balance identity $E[r(A, W) h(A, W)] = E[h(d(A, W), W)]$ of each policy component over bounded functions $h$ | a moment beyond the Bonferroni-$t$ critical value | a ratio wrong only along functions outside the set |
 | `history` | on a longitudinal fit, the residual of each estimated binary or categorical node mechanism projected on a fixed basis of its history window, $S = n^{-1} \sum_k \lVert Q^\top e_k \rVert^2$, against labels redrawn from the fitted mechanism held fixed | the Monte Carlo p-value at most $0.05/k$ over the $k$ node models, with $M + 1 = \max(200, \lceil 20k/0.05 \rceil)$ redraws and a sequential stop at 20 strict exceedances | a miscalibration the basis does not span, such as an interaction; a cross-fitted parametric mechanism in the directions its model spans; [refutation operations](validation-methods.md#refutation-operations), "Longitudinal learner checks" |
 | `subsample` | the `subset` refutation at fraction 0.7 and a small fraction $b/n$, $b = \max(200, \lceil n^{2/3} \rceil)$ when $4b \le n$, 120 draws each | none: a ladder is a reading, because the scatter ratio varies across data sets enough that a valid pipeline is often rejected; each rung's ratio, interval and p-value are printed | bias |
+| `reassignment` | the `reassignment` refutation, 400 draws: bias, SE ratio and coverage of the pipeline on its own rows with a treatment drawn from a cross-fitted propensity model of the real one, against the exact truth | fail-only: inside the registered study's scope, a reading wholly outside its band, with an interval widened by the withheld variance, is a confident fail and sets `flagged`; otherwise `flagged` is `None`, never `False` | the outcome model when the generated propensity is one the fit's own propensity model already fits; structure no candidate propensity model can represent |
 
 Under a power-law remainder $R(m) \propto m^{-b}$ with $b \le 1$, the vanishing part of the
 remainder at $n$ is at least $\Delta(1/2)$, so a $\Delta(1/2)$ interval wholly beyond 0.1 SE
@@ -403,9 +403,22 @@ a slow pipeline and an adequate one. At every declared setting of the slow pipel
 fired on 61% to 75% of 200 data sets, short of the 87% the plan required, and up to a third of
 the flags were on the side opposite to the trend. No flag rate could be stated, so the check ships
 as a reading. The X130 study records how $\Delta(1/2)$ spreads on the slow
-and adequate pipelines. A learned plasmode, which would refit the pipeline on draws from a law
-learned from the data, was withdrawn from this part: a pilot showed it reading a misspecified
-pipeline as adequate on a binary-outcome law, and X130 plans its redesign.
+and adequate pipelines.
+
+The `reassignment` check is opt-in (`checks="all"` or by name) and runs on a fit of a binary
+treatment with a continuous or binary outcome. It refits the pipeline on the fit's own rows and
+outcomes with a new treatment and an imputed other arm, so its truth is exact, and it reports a
+confident fail or nothing ([refutation operations](validation-methods.md#refutation-operations), "The reassignment plasmode").
+
+An earlier learned plasmode, which drew the outcome from a fitted law too, was withdrawn after a
+pilot read a misspecified pipeline as adequate on a binary-outcome law. The reassignment design
+keeps the real outcomes so that a misspecified outcome model keeps its error where the generated
+propensity has structure the fit's propensity model misses. A pilot separated a misspecified
+pipeline from valid ones for both outcome types (`tests/canonical/reassignment_pilot`). The
+[registered study](method-evidence/learner-assessment-reassignment.md) gave no false fail in any
+valid pipeline's gated arm and detected the misspecified one in 27 to 30 of 30 samples. Its arms
+license a verdict for the ATE of a cross-fitted TMLE fit only; any other fit gets readings, so
+`flagged` is `None`.
 
 ## What the checks do not establish
 

@@ -1357,6 +1357,20 @@ marginal-bound-limit-coverage,interval_calibration,coverage in calibration band,
 marginal-bound-limit-coverage,interval_calibration,se ratio above band,se_low
 marginal-bound-limit-coverage,interval_calibration,se ratio in calibration band,affine
 marginal-bound-limit-coverage,interval_calibration,wrong-gamma coverage below band,pair_collapse
+mediation-incremental,g_targeting_necessity,bias discriminated on the declared side,affine
+mediation-incremental,interval_calibration,coverage in calibration band,bias
+mediation-incremental,interval_calibration,noise se ratio below band,se_high
+mediation-incremental,interval_calibration,se ratio below band,se_high
+mediation-incremental,interval_calibration,se ratio in calibration band,affine
+mediation-incremental,mediation_robustness,bias discriminated on the declared side,pair_collapse
+mediation-incremental,mediation_robustness,bias equivalent,bias
+mediation-incremental,power,rejection floor,se_high
+mediation-incremental,targeting_necessity,bias discriminated,bias
+mediation-incremental,targeting_necessity,bias equivalent,bias
+mediation-incremental,targeting_necessity,least displacement over labels,control_concentrated
+mediation-incremental,type_i_error,coverage floor,coverage/0.5
+mediation-incremental,type_i_error,rejection ceiling,rejection/0.1
+mediation-incremental-slow-g,slow_g_coverage,coverage floor,se_low
 mediation-static,interval_calibration,coverage in calibration band,bias
 mediation-static,interval_calibration,noise se ratio below band,se_high
 mediation-static,interval_calibration,se ratio below band,se_high
@@ -2352,6 +2366,27 @@ case-control-known-prevalence,interval_calibration,noise se ratio below band,se_
 case-control-known-prevalence,interval_calibration,se ratio above band,se_low
 case-control-known-prevalence,interval_calibration,se ratio below band,se_high
 case-control-known-prevalence,interval_calibration,se ratio in calibration band,affine
+learner-assessment-reassignment,reassignment_rules,B1 L2-4000 on L2-4000-P-mis__detect,affine
+learner-assessment-reassignment,reassignment_rules,B2 L2-4000 P-ok3 on L2-4000-P-ok3__false_alarm,se_low
+learner-assessment-reassignment,reassignment_rules,B2 L2-4000 P-ok4 on L2-4000-P-ok4__false_alarm,se_low
+learner-assessment-reassignment,reassignment_rules,B3 L2-4000 on L2-4000-P-qg__false_alarm,se_low
+learner-assessment-reassignment,reassignment_rules,B4 L2-4000 on L2-4000-P-mis__keep,se_low
+learner-assessment-reassignment,reassignment_rules,B5 L2-1000 on L2-1000-P-qg__false_alarm,se_low
+learner-assessment-reassignment,reassignment_rules,G1 L1-1000 on L1-1000-P-mis__detect,se_high
+learner-assessment-reassignment,reassignment_rules,G1 L1-4000 on L1-4000-P-mis__detect,rejection/0.01
+learner-assessment-reassignment,reassignment_rules,G2 L1-1000 on L1-1000-P-ok2__false_alarm,se_low
+learner-assessment-reassignment,reassignment_rules,G2 L1-4000 P-ok4 on L1-4000-P-ok4__false_alarm,se_low
+learner-assessment-reassignment,reassignment_rules,G2 L1-4000 on L1-4000-P-ok2__false_alarm,se_low
+learner-assessment-reassignment,reassignment_rules,G3 L1-1000 on L1-1000-P-qg__false_alarm,se_low
+learner-assessment-reassignment,reassignment_rules,G3 L1-4000 on L1-4000-P-qg__false_alarm,se_low
+learner-assessment-reassignment,reassignment_rules,G4 L1-1000 on L1-1000-P-mis__keep,se_low
+learner-assessment-reassignment,reassignment_rules,G4 L1-4000 on L1-4000-P-mis__keep,se_low
+learner-assessment-reassignment,reassignment_rules,S6 on L1-1000-P-ins__below,se_low
+learner-assessment-reassignment,reassignment_rules,c1 L1-1000 on L1-1000-P-mis-main__c1,se_low
+learner-assessment-reassignment,reassignment_rules,c1 L1-4000 on L1-4000-P-mis-main__c1,se_low
+learner-assessment-reassignment,reassignment_rules,c1 L2-4000 on L2-4000-P-mis-main__c1,se_low
+learner-assessment-reassignment,reassignment_rules,c2 L1-1000 on L1-1000-P-qg__plain_fail,se_low
+learner-assessment-reassignment,reassignment_rules,c2 L1-4000 on L1-4000-P-qg__plain_fail,se_low
 two-phase-tmle,design_bias,bias discriminated,control_diffuse
 two-phase-tmle,interval_calibration,coverage in calibration band,shift/0.7
 two-phase-tmle,interval_calibration,noise se ratio below band,se_high

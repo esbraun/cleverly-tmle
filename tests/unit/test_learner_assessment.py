@@ -590,6 +590,117 @@ def test_the_ladder_is_refused_on_later_part_families(kind: str) -> None:
         assert scalar.refusal.roadmap != "X130"
 
 
+def _replicate_fit(route: str) -> Any:
+    """A point TMLE fit with JK1 replicate weights over 16 PSUs, read by ``route``.
+
+    Sixteen PSUs give the 15 degrees of freedom the refit route needs in sample.
+    """
+    from cleverly import ReplicateDesign
+    from cleverly.data import CausalData
+    from cleverly.estimators import TMLE
+    from cleverly.learners import GLM
+
+    psus, per = 16, 12
+    rng = np.random.default_rng(5)
+    psu = np.repeat(np.arange(psus), per)
+    w1 = rng.normal(size=psu.size) + rng.normal(size=psus)[psu]
+    a = rng.binomial(1, 1.0 / (1.0 + np.exp(-0.4 * w1)))
+    y = rng.binomial(1, 1.0 / (1.0 + np.exp(-(-0.2 + 0.6 * a + 0.5 * w1))))
+    wt = rng.uniform(1.0, 3.0, psu.size)
+    frame = pd.DataFrame({"y": y, "a": a, "w1": w1, "wt": wt})
+    for g in range(psus):
+        frame[f"jk{g}"] = wt * np.where(psu == g, 0.0, psus / (psus - 1))
+    data = CausalData.from_frame(
+        frame,
+        outcome="y",
+        treatment="a",
+        covariates=["w1"],
+        weights="wt",
+        replicates=ReplicateDesign(columns=tuple(f"jk{g}" for g in range(psus)), type="JK1"),
+    )
+    estimator = TMLE(
+        outcome_learner=GLM(family="binomial"),
+        treatment_learner=GLM(family="binomial"),
+        cross_fit=False,
+        random_state=0,
+        replicate_variance=route,
+        estimands=["ate"],
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return estimator.fit(data).single()
+
+
+@pytest.fixture(scope="module", params=["linearized", "refit"])
+def replicate_fit(request: pytest.FixtureRequest) -> Any:
+    return _replicate_fit(request.param)
+
+
+def test_a_replicate_weight_fit_is_refused_on_every_learner_surface(replicate_fit: Any) -> None:
+    # Thinning rows or recovered PSUs across the design gives readings for a different design
+    # from the one the replicate columns describe, so every surface refuses before any refit.
+    from cleverly.validation._learner_refusals import (
+        REPLICATE_DESIGN_CONDITION,
+        learner_tools_refusal,
+    )
+
+    assert replicate_fit.data.replicates is not None
+    for checks in (None, "all", ("subsample",), ("calibration",), ("drift", "swaps")):
+        for plan_only in (False, True):
+            with pytest.raises(CapabilityError) as caught:
+                replicate_fit.diagnostics.learners(checks=checks, plan_only=plan_only)
+            refusal = caught.value.refusal
+            assert refusal.reason is RefusalReason.IMPLEMENTATION_GAP
+            assert refusal.roadmap == "X130"
+            assert REPLICATE_DESIGN_CONDITION.format(what="learners()") in refusal.condition
+            assert "design-unit thinning" in refusal.condition
+            assert "Part D of X130" in refusal.condition
+            assert refusal.alternative == (
+                "Read the out-of-fold nuisance fits with diagnostics.nuisance_models()."
+            )
+    row = replicate_fit.diagnostics.capability("learners")
+    assert not row.available and row.refusal == learner_tools_refusal(replicate_fit, "learners()")
+    request = {"estimand": "ate", "tests": ("subset",), "subset_fraction": (0.7, 0.3)}
+    ladder = REPLICATE_DESIGN_CONDITION.format(what="the subset ladder (a tuple subset_fraction)")
+    for call in (refute, planned_refits):
+        with pytest.raises(CapabilityError) as other:
+            call(replicate_fit, n_replicates=3, **request)
+        assert other.value.refusal.condition == ladder
+
+
+def test_a_replicate_weight_refusal_fires_before_any_refit(
+    replicate_fit: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    learner_module = importlib.import_module("cleverly.validation._learner_assessment")
+    refusal_module = importlib.import_module("cleverly.validation._learner_refusals")
+    refits: list[int] = []
+    original = learner_module._refit
+
+    def counted(*args: Any, **kwargs: Any) -> Any:
+        refits.append(1)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(learner_module, "_refit", counted)
+    # The facade caches its rows, so the guard and its mutation are read on the call itself.
+    with pytest.raises(CapabilityError, match="replicate weights"):
+        learner_assessment(replicate_fit, checks=("overfit_gap", "swaps"))
+    assert refits == []
+    # Mutation control: without the guard the same calls plan and run refits under the
+    # replicate design (and a refit route fit refits every replicate column inside each).
+    real = refusal_module.learner_tools_refusal
+    monkeypatch.setattr(
+        refusal_module,
+        "learner_tools_refusal",
+        lambda result, what="": None if result is replicate_fit else real(result, what),
+    )
+    planned = learner_assessment(replicate_fit, checks=("drift", "swaps"), plan_only=True)
+    assert planned.planned_refits > 0
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        learner_assessment(replicate_fit, checks=("swaps",))
+    assert refits
+
+
 def test_learners_are_refused_on_a_blip_projection() -> None:
     # Part D reaches the blip family; until then the row reads unavailable and the call raises
     # the X130 gap instead of reaching for a point fit's nuisance record.
