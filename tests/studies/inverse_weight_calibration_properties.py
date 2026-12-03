@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
@@ -168,7 +169,7 @@ def generate_property_artifacts(
 ) -> tuple[pd.DataFrame, dict[str, pd.DataFrame]]:
     """The property rows and, from the same fits, the published table of the declared gates."""
     rows = generate_property_rows(n_jobs=n_jobs, budget=budget)
-    return rows, {study.GATES_ARTIFACT: study.gate_verdicts(fit_records(rows))}
+    return rows, {study.GATES_ARTIFACT: row_verdicts(rows)}
 
 
 def generate_shard_rows(
@@ -195,17 +196,95 @@ def fit_records(rows: pd.DataFrame) -> pd.DataFrame:
     return out.sort_values(["group", "replicate"], ignore_index=True)
 
 
+def row_verdicts(rows: pd.DataFrame) -> pd.DataFrame:
+    """Each cell's count, rate, bound and verdict, read off the published rows alone.
+
+    A rate cell counts ``rejected``, which :func:`_row` already sets on the unfavourable side
+    of the gate for an unreadable fit, so this equals
+    :func:`~tests.studies.inverse_weight_calibration.gate_verdicts` on the per-fit records;
+    B1 reads ``estimate`` (the SMD of ``W1``) and ``std_error``. Reading the rows rather than
+    the side columns lets the property differential judge the module on synthetic rows.
+    """
+    out = []
+    for cell in study.CELLS.values():
+        group = rows.loc[rows["cell"] == cell.name]
+        if group.empty:
+            continue
+        entry: dict[str, Any] = {"cell": cell.name, "group": cell.group, "rule": cell.rule}
+        if cell.rule == study.RATIO:
+            smd = group["estimate"].to_numpy(dtype=float)
+            se = group["std_error"].to_numpy(dtype=float)
+            finite = np.isfinite(smd) & np.isfinite(se)
+            ratio, low, high = study.ratio_interval(
+                smd[finite], se[finite], stream_seed(study.STUDY, "B1", "bootstrap")
+            )
+            ok = bool(finite.all()) and study.RATIO_BAND[0] <= low and high <= study.RATIO_BAND[1]
+            entry.update(
+                replicates=len(group),
+                rejections=int((~finite).sum()),
+                rate=ratio,
+                low=low,
+                high=high,
+                verdict="pass" if ok else "red",
+            )
+        else:
+            k, r = int(group["rejected"].sum()), len(group)
+            gated = cell.rule != study.READING
+            entry.update(
+                replicates=r,
+                rejections=k,
+                rate=k / r,
+                low=float(study.lower_bound(k, r)),
+                high=float(study.upper_bound(k, r)),
+                verdict=("pass" if study.passes(cell, k, r) else "red") if gated else "reading",
+            )
+        out.append(entry)
+    return pd.DataFrame(out)
+
+
 def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     """Each cell's verdict: the declared gates on the gated cells, recorded readings elsewhere."""
     summary, rates = apply_shared_verdicts(
         rows.loc[:, list(REPLICATE_COLUMNS)], study.STUDY, rate_labels=()
     )
     summary["passed"] = True
-    verdicts = study.gate_verdicts(fit_records(rows))
-    for verdict in verdicts.itertuples(index=False):
+    for verdict in row_verdicts(rows).itertuples(index=False):
         where = summary["cell"] == verdict.cell
         summary.loc[where, "passed"] = verdict.verdict in ("pass", "reading")
     return finish(summary, rates)
+
+
+@dataclass(frozen=True)
+class DeclaredCell:
+    """A declared cell as the property differential reads it (``property``, ``cell``, ``role``,
+    ``n``)."""
+
+    property: str
+    cell: str
+    role: str
+    n: int
+
+
+def declared_cells() -> tuple[DeclaredCell, ...]:
+    """Every declared cell, for the property differential's synthetic rows."""
+    return tuple(
+        DeclaredCell(
+            cell.family,
+            name,
+            "positive" if cell.gated else "diagnostic",
+            study.GROUPS[cell.group].n,
+        )
+        for name, cell in study.CELLS.items()
+    )
+
+
+#: The differential's replicate cap: every cell keeps its shape at this size.
+DIFFERENTIAL_BUDGET = 200
+
+
+def differential_cells() -> tuple[str, ...]:
+    """The cells the differential reads: all of them (each row is its own group)."""
+    return tuple(f"{cell.family}/{name}" for name, cell in study.CELLS.items())
 
 
 def _cell(row: pd.Series) -> study.Cell:
@@ -269,7 +348,7 @@ def _rules() -> tuple[pf.FamilyRule, ...]:
         ok = low > float(cell.bound) if cell.rule == study.ABOVE else low >= float(cell.bound)
         return pf.Judged(low - float(cell.bound), bool(ok))
 
-    clauses = (
+    bounds = (
         _bound_clause(
             "ceiling: 99% upper bound at most its ceiling", rule_is(study.CEILING), ceiling
         ),
@@ -278,21 +357,29 @@ def _rules() -> tuple[pf.FamilyRule, ...]:
             rule_is(study.FLOOR, study.ABOVE),
             floor,
         ),
-        pf.unaccountable_clause(
-            "B1: 99% bootstrap interval of the SE ratio in [0.93, 1.07]",
-            statistic="S5",
-            read=_ratio_read,
-            applies=rule_is(study.RATIO),
-        ),
+    )
+    ratio = pf.unaccountable_clause(
+        "B1: 99% bootstrap interval of the SE ratio in [0.93, 1.07]",
+        statistic="S5",
+        read=_ratio_read,
+        applies=rule_is(study.RATIO),
     )
     return (
         pf.FamilyRule(
-            families=frozenset(study.PROPERTY_CELLS),
+            families=frozenset({study.INVERSE_WEIGHT}),
             shared="summarize_properties",
-            clauses=clauses,
+            clauses=bounds,
+        ),
+        pf.FamilyRule(
+            families=frozenset({study.BALANCE}),
+            shared="summarize_properties",
+            clauses=(*bounds, ratio),
         ),
     )
 
+
+#: The study this module reads, for the property differential.
+STUDY = study.STUDY
 
 #: The failure accounting's declared rules: each row is its own gate.
 PROPERTY_RULES = _rules()
@@ -301,11 +388,13 @@ PROPERTY_RULES = _rules()
 __all__ = [
     "FAILURE_BOUND",
     "PROPERTY_RULES",
+    "declared_cells",
     "fit_records",
     "generate_property_artifacts",
     "generate_property_rows",
     "generate_shard_rows",
     "payloads",
+    "row_verdicts",
     "shard_checkpoints",
     "shard_payloads",
     "summarize_properties",
