@@ -1,4 +1,4 @@
 reused=0
 workers=4
 reason=cores
-mem_available_mb=13845
+mem_available_mb=13051
