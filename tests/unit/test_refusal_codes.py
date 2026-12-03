@@ -326,6 +326,12 @@ _MALFORMED = "a malformed argument: a value or a type outside the argument's dom
 #: text. The value says why the raise reports a malformed argument and refuses no capability.
 BUILTIN_ALLOWED: dict[tuple[str, str], str] = {
     (
+        "src/cleverly/survival/cox.py",
+        "but the learner has no attribute",
+    ): "_clone malformed learner: a user subclass of CoxHazard or StratifiedNelsonAalen whose "
+    "__init__ does not store an argument under its own name breaks the scikit-learn estimator "
+    "convention; it is a malformed learner object, not a composition the library declines",
+    (
         "src/cleverly/inference/influence.py",
         "the replicate variance replaces the centred curve variance only",
     ): "make_estimate internal invariant: only the survival engines pass the switched rule or "
