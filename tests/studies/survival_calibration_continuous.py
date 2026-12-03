@@ -87,6 +87,16 @@ M1 below its gate is a blocker: the control cannot see the failure it targets. A
 is a fit defect suspect: the censored PIT gates are still read, but nothing is registered until
 the thread diagnoses the fit. No threshold,
 count, law, switch size or seed moves after a verdict is seen.
+
+**Rerun declaration** (2026-12-03, X131 underflow-fix plan, section 8). The first declared run
+(at ``703e410d``, recorded at ``412be1d2d`` on ``claude/x131-declared``) lost 36 of D4's 1,000
+fits to the engine's survival-underflow refusal, over the failure bound of 0.01. That refusal
+was a library defect, fixed in esbraun/cleverly-tmle#986, so the run is void and reruns in full
+at the fixed commit. Nothing in the design moves: cells, laws, switch sizes, seeds, streams,
+counts and gates are those above. The fix changes no fit that the old engine completed, so every
+key other than D4's 36 lost fits must reproduce the void run's per-fit record exactly (every
+column but ``seconds``), and every gate row other than D4's must equal the void run's. A
+difference is a defect suspect in the fix, diagnosed before anything registers.
 """
 
 from __future__ import annotations
