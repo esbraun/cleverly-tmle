@@ -261,11 +261,12 @@ def test_the_mirror_is_close_to_the_committed_subject(scenario: str) -> None:
         assert abs(std_error / row["std_error"] - 1.0) <= 0.1, name
 
 
-def test_the_declaration_pairs_every_estimand() -> None:
-    declared = study.COMPARATOR_DECLARATION
-    assert declared["reference_replicates"] == dict.fromkeys(
-        study.SCENARIOS, study.PRIMARY_REPLICATES
-    )
-    assert declared["reference_scenarios"] == dict(study.SCENARIOS)
+def test_the_record_pairs_every_estimand() -> None:
+    record = study.STUDY
+    assert record.reference == "medoutcon"
+    assert not hasattr(study, "COMPARATOR_DECLARATION")
+    assert record.reference_replicates == dict.fromkeys(study.SCENARIOS, study.PRIMARY_REPLICATES)
+    assert record.reference_scenarios == dict(study.SCENARIOS)
+    assert record.accepted_reference_failure == study.MEDOUTCON_ACCEPTED_FAILURE
     assert study.REFERENCE_ENVIRONMENT == {reference.MUTATION_ENV: "none", reference.FOLDS_ENV: "0"}
     assert not hasattr(study, "PARITY")

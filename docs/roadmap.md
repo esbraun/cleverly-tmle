@@ -747,8 +747,7 @@ status names this item as `reopened_by`.
 `MediationTMLE` ships the static interventional effects of Díaz, Hejazi, Rudolph and van der Laan
 (2021), with a binary intermediate confounder, and the natural effects without one, validated by
 the gated [`mediation-static`](technical-reference/method-evidence/mediation-effects.md) study. Its
-comparator, R `medoutcon` at a pinned commit, is declared and its runs are pending; they run
-locally in a later change. The truncation curve of a mediation fit is not built yet, and refutation
+comparator, R `medoutcon` at a pinned commit, ran reference-only and every paired row passes. The truncation curve of a mediation fit is not built yet, and refutation
 and sensitivity checks are [X82](#x82-refutation-and-sensitivity-checks-for-every-estimator) part L
 and [X66](#x66-simulated-confounding-beyond-x82-part-f) part (n).
 

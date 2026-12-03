@@ -194,7 +194,7 @@ GLMs for ``g``, ``q`` and ``b``, the true-logit regressions for ``h`` and ``r``,
 correctly specified on the same draws and differ by design in the folds (``medoutcon`` draws ten
 per contrast), the targeting submodel and the variance (its initial EIF): documented
 differences, not disagreements.  Every replicate of every estimand is paired
-(:data:`COMPARATOR_DECLARATION`) and read under :data:`STUDY`'s margins (``equivalence.csv``: the
+and read under :data:`STUDY`'s margins (``equivalence.csv``: the
 paired mean difference within 0.15 pooled SD, RMSE non-inferiority, and ``medoutcon``'s own bias
 and coverage); no exact gate applies.  The NumPy mirror of ``medoutcon``
 (:func:`~tests.studies.mediation_static_reference.mirror`) predicts the margins.  Two declared
@@ -216,7 +216,12 @@ accounting gates) while every paired row passes, the registration declares
 ``accepted_reference_failure`` with that reason (law ``S``'s documented ``iie`` limitation,
 compounded by ``medoutcon``'s initial-EIF variance) and reruns the same declared run to
 finalize.  Any other refusal is a defect suspect diagnosed before registration.
-Until the run is registered, ``equivalence.csv`` has no rows.
+
+**Result** (2026-12-03, the local study queue, 2,400 of 2,400 replicates, no failed fit): the
+trigger fired as declared.  ``medoutcon``'s own ``S`` iie coverage read 0.9175 (99% interval
+0.8949 to 0.9367); every paired row passed (``S`` ide and iie superior, the rest equivalent).
+:data:`MEDOUTCON_ACCEPTED_FAILURE` records the exception, and the finalizing rerun reproduced
+every ``medoutcon`` row exactly.
 """
 
 from __future__ import annotations
@@ -699,6 +704,16 @@ PROPERTY_CELLS = {
 
 SCENARIOS = {name: (*BLOCK_LABELS, *law.effect_names(law.LAWS[name])) for name in PRIMARY_LAWS}
 
+#: The trigger declared before the run (module docstring) fired: the run at 6cc330f7 refused
+#: only on ``medoutcon``'s own ``S`` iie coverage, with every paired row passing.
+MEDOUTCON_ACCEPTED_FAILURE = (
+    "medoutcon's own S iie coverage is 0.9175 (99% interval 0.8949 to 0.9367, SE ratio "
+    "0.934) against the 0.90 floor, as the NumPy mirror predicted before the run (0.921): "
+    "law S's documented iie limitation at n = 2,000, compounded by medoutcon's variance "
+    "from the initial rather than the targeted EIF.  Its bias is equivalent (-2.9e-4), and "
+    "every paired row passes (S iie paired difference 6.9% of its margin)"
+)
+
 STUDY = StudyRecord(
     name="static and natural mediation effects",
     slug=SLUG,
@@ -713,12 +728,10 @@ STUDY = StudyRecord(
     nuisance_count=6,
     margins=Margins(),
     implementation="cleverly-mediation-static",
-    reference=None,
-    pending_reference="medoutcon",
-    pending_reason=(
-        "medoutcon runs locally as a reference-only run (X135, TRACKER Study queue item 70); "
-        "R package downloads are blocked on the cloud runners"
-    ),
+    reference="medoutcon",
+    reference_replicates=dict.fromkeys(SCENARIOS, PRIMARY_REPLICATES),
+    reference_scenarios=dict(SCENARIOS),
+    accepted_reference_failure=MEDOUTCON_ACCEPTED_FAILURE,
     comparison="matching implementation",
     failure_bound={"cleverly-mediation-static": FAILURE_BOUND, "medoutcon": FAILURE_BOUND},
     modules=(
@@ -790,21 +803,6 @@ CONFIGURATION = {
 }
 
 
-#: The record fields the comparator run declares (``regenerate.py --reference-only``); the
-#: registration commit moves them into :data:`STUDY`.
-COMPARATOR_DECLARATION: dict[str, Any] = {
-    "reference_replicates": dict.fromkeys(SCENARIOS, PRIMARY_REPLICATES),
-    "reference_scenarios": dict(SCENARIOS),
-    # The trigger declared before the run (module docstring) fired: the run at 6cc330f7
-    # refused only on medoutcon's own S iie coverage, with every paired row passing.
-    "accepted_reference_failure": (
-        "medoutcon's own S iie coverage is 0.9175 (99% interval 0.8949 to 0.9367, SE ratio "
-        "0.934) against the 0.90 floor, as the NumPy mirror predicted before the run (0.921): "
-        "law S's documented iie limitation at n = 2,000, compounded by medoutcon's variance "
-        "from the initial rather than the targeted EIF.  Its bias is equivalent (-2.9e-4), and "
-        "every paired row passes (S iie paired difference 6.9% of its margin)"
-    ),
-}
 #: The comparator's declared environment: no mutation (the smoke's controls set one).
 REFERENCE_ENVIRONMENT = reference_.ENVIRONMENT
 #: The comparator's pins, for the manifest's ``generated_with.reference`` block.

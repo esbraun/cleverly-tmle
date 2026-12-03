@@ -249,9 +249,12 @@ configuration reads `experimental` with each reason.
 
 ## Differences from `medoutcon` and `medshift`
 
-R `medoutcon` at `307b576` implements [1] and is the declared comparator of the study; its runs are
-pending. The differences below are documented, not disagreements. Each is a reading of its source,
-not a measured gap.
+R `medoutcon` at `307b576` implements [1] and is the comparator of the
+[study](method-evidence/mediation-effects.md), where every paired row passes. The differences below
+are documented, not disagreements. Each is a reading of its source, not a measured gap. One more is
+a defect of that commit: its `fit_nuisance_v` labels the two outcome curves of a binary $Z$ by order
+of first appearance, so a fold whose first training row has $Z = 1$ swaps them in the targeting.
+The study hands it rows sorted by $Z$.
 
 | `medoutcon` | `cleverly` |
 | --- | --- |
