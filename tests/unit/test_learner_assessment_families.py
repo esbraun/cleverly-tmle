@@ -880,22 +880,25 @@ def test_t10_cl_rows_survive_save_and_load(cl_fit: Any, tmp_path: Any) -> None:
 # ------------------------------------------------------------------------- blip (1.2.3)
 
 
-def _blip(n: int = 300, n_folds: int = 2, *, clusters: int = 0) -> Any:
+def _blip(n: int = 300, n_folds: int = 2, *, clusters: int = 0, censored: bool = False) -> Any:
     from cleverly.datasets import make_longitudinal
     from cleverly.learners import GLM
     from cleverly.longitudinal import BlipProjection
 
-    frame, _ = make_longitudinal(n=n, seed=0, censoring=False)
-    cluster: dict[str, str] = {}
+    frame, _ = make_longitudinal(n=n, seed=0, censoring=censored)
+    extra: dict[str, Any] = {}
     if clusters:
         frame = frame.assign(site=np.arange(n) % clusters)
-        cluster = {"id": "site"}
+        extra["id"] = "site"
+    if censored:
+        extra["censoring"] = ["C1", "C2"]
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return BlipProjection(
             features={2: ["L2"]},
             outcome_learner=GLM(family="binomial"),
             treatment_learner=GLM(family="binomial"),
+            censoring_learner=GLM(family="binomial"),
             n_folds=n_folds,
             random_state=0,
         ).fit(
@@ -904,7 +907,7 @@ def _blip(n: int = 300, n_folds: int = 2, *, clusters: int = 0) -> Any:
             treatment=["A1", "A2"],
             baseline=["W1", "W2"],
             time_varying=[[], ["L2"]],
-            **cluster,
+            **extra,
         )
 
 
@@ -924,6 +927,22 @@ def test_t1_blip_reads_every_node_in_one_family(blip_fit: Any) -> None:
     assert "node 1: treatment[t=1]" in by["history"].reading
     assert by["history"].flagged in (True, False)
     assert report.estimand == next(iter(blip_fit))
+
+
+def test_t1_censored_blip_tests_node_censoring_and_names_the_retention_omission() -> None:
+    """Censoring before a node: each node's censoring model is tested; the retention fit is
+    named as untested, with how its error enters the projection."""
+    from cleverly.validation import _learner_longitudinal as longitudinal
+
+    result = _blip(1000, censored=True)
+    assert result.retention is not None
+    report = learner_assessment(result, checks=("calibration", "history"), random_state=0)
+    by = {check.name: check for check in report.checks}
+    assert "node 2: censoring[t=1]" in by["calibration"].reading
+    assert "node 2: censoring[t=1]" in by["history"].reading
+    for check in by.values():
+        assert families.BLIP_RETENTION_OMISSION in check.reading
+    assert by["history"].cannot_show == longitudinal.HISTORY_CANNOT_SHOW
 
 
 @pytest.mark.filterwarnings("ignore::RuntimeWarning")

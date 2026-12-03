@@ -2758,7 +2758,7 @@ def learner_assessment(
                     basis=history_basis,
                     measured=_HISTORY_MEASURED,
                     would_show=_HISTORY_WOULD_SHOW,
-                    cannot_show=_POINT_HISTORY_CANNOT_SHOW,
+                    cannot_show=longitudinal.HISTORY_CANNOT_SHOW,
                 )
             )
         elif (

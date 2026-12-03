@@ -1418,8 +1418,9 @@ BLIP_ROLES: Final[tuple[tuple[str, str | None], ...]] = (
 
 #: The pre-node retention fit, which the per-node checks do not read on their own.
 BLIP_RETENTION_OMISSION: Final = (
-    "The pre-node retention fit is not tested on its own: each node fit's censoring models "
-    "are, and the retention enters the projection only through its inverse weight."
+    "The pre-node retention fit (the censoring before each node, fitted on the full panel) is "
+    "not tested in this version; its error enters the projection through the weight "
+    "1 / pi_bar_{t-1}."
 )
 
 
