@@ -125,6 +125,13 @@ prove a node-level positivity failure. Clipping can also replace every scored ro
 clever covariate constant. `res.diagnostics.support().to_frame()["share_truncated"]` reports the
 effect per regimen and node.
 
+`res.diagnostics.learners()` reads each node's treatment, censoring and regression models
+through their effect on the estimate: per-node calibration slopes, the history test of each
+binary or categorical node mechanism, the coverage and balance checks of a continuous node, and
+share refits that keep whole units across nodes. The "Longitudinal learner checks" part of
+[refutation operations](validation-methods.md#refutation-operations) gives each check's
+remainder, conditions and refusals.
+
 `res.diagnostics.truncation_curve(bounds=...)` repeats this finite-sample choice over an explicit
 grid. A scalar `b` resolves to the cumulative lower-only pair `(b, 1)`. An explicit
 `(lower, upper)` pair keeps both limits. It never uses the point-treatment scalar convention

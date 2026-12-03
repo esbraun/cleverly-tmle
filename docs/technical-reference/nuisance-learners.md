@@ -345,10 +345,11 @@ repeated-sampling claim.
 The user brings the nuisance learners and owns their validation. The package keeps no list of
 certified or failed learners, and a support label never reads the learner beyond the family rules
 below. `result.diagnostics.learners()` (`src/cleverly/validation/_learner_assessment.py`) is the
-tool for that validation on a point-treatment `TMLE`, `CTMLE` or `DRTMLE` fit of an arm-coded treatment, and on a point `TMLE` fit of a continuous dose, alone or as a component of a vector treatment. A fit of another method is refused with its TMLE
-counterpart named, and the sampling designs (two-phase and case-control) and the families that
-X130's later parts cover (longitudinal, augmented trials, effect modification, continuous-time
-survival and longitudinal, dose response, mediation and blip projections) are refused as an implementation gap. Each check reads the learners through
+tool for that validation on a point-treatment `TMLE`, `CTMLE` or `DRTMLE` fit of an arm-coded treatment, on a point `TMLE` fit of a continuous dose, alone or as a component of a vector treatment, and on a longitudinal `LTMLE`, `SDR` or `IPSI` fit ([refutation operations](validation-methods.md#refutation-operations), "Longitudinal learner checks"). A fit of another method is refused with its TMLE
+counterpart named, and the sampling designs (two-phase, case-control and a panel with replicate
+weights) and the families that X130's later parts cover (augmented trials, effect modification,
+continuous-time survival and longitudinal, dose response, mediation and blip projections) are
+refused as an implementation gap. Each check reads the learners through
 their effect on the estimate, in units of the fit's standard error, and states what it cannot
 show. None returns a verdict that a learner is adequate.
 
@@ -378,6 +379,7 @@ It is not the short-SE direction, which is $\rho > 1$.
 | `swaps` | the shift and SE ratio of each alternative learner set over 3 seeds, against the fit's own set at the same seeds | none; descriptive | which learner is right |
 | `density` | on a dose fit, the global and local coverage tests of the out-of-fold dose density (Zhao et al. 2021, Alg. 3 and Alg. 1) | the global Monte Carlo p-value at most 0.05, Bonferroni over the factors of a vector dose | a miscalibration the basis does not span, such as an interaction; [the dose checks](validation-methods.md#refutation-operations) |
 | `ratio_balance` | on a dose fit, the balance identity $E[r(A, W) h(A, W)] = E[h(d(A, W), W)]$ of each policy component over bounded functions $h$ | a moment beyond the Bonferroni-$t$ critical value | a ratio wrong only along functions outside the set |
+| `history` | on a longitudinal fit, the residual of each estimated binary or categorical node mechanism projected on a fixed basis of its history window, $S = n^{-1} \sum_k \lVert Q^\top e_k \rVert^2$, against labels redrawn from the fitted mechanism held fixed | the Monte Carlo p-value at most $0.05/k$ over the $k$ node models, with $M + 1 = \max(200, \lceil 20k/0.05 \rceil)$ redraws and a sequential stop at 20 strict exceedances | a miscalibration the basis does not span, such as an interaction; a cross-fitted parametric mechanism in the directions its model spans; [refutation operations](validation-methods.md#refutation-operations), "Longitudinal learner checks" |
 | `subsample` | the `subset` refutation at fraction 0.7 and a small fraction $b/n$, $b = \max(200, \lceil n^{2/3} \rceil)$ when $4b \le n$, 120 draws each | none: a ladder is a reading, because the scatter ratio varies across data sets enough that a valid pipeline is often rejected; each rung's ratio, interval and p-value are printed | bias |
 
 Under a power-law remainder $R(m) \propto m^{-b}$ with $b \le 1$, the vanishing part of the
@@ -387,7 +389,9 @@ the data and folds, so it reads this data set's drift, whose sign can differ fro
 data sets, and a fit whose SE is too small moves it beyond 0.1 SE more readily. The reading also
 prints the extrapolation $\Delta(1/2)/(\sqrt{2}-1)$, the remainder at the rate $n^{-1/2}$.
 
-Clustered fits subsample clusters. On a dose fit, the density, atom, cell-model and
+Clustered fits subsample clusters. On a longitudinal fit every learner fit of one share refit
+keeps the same panel units, so a node's regression and the later regression that composed its
+target train on the same units. On a dose fit, the density, atom, cell-model and
 classifier-route fits draw whole units, each kept with probability $f$ by a key that depends on
 the seed and the unit alone, so every fit of one refit keeps or drops a unit alike. On a clustered
 dose fit the same keys are drawn per cluster, so each fit keeps or drops a whole cluster alike

@@ -530,10 +530,12 @@ because a learner that settles on the wrong answer does not drift.
 
 `result.diagnostics.learners()` reads your learners through their effect on the estimate. It
 runs on a point-treatment TMLE fit of a yes-or-no or categorical treatment, collaborative and
-DR-TMLE included, and on a TMLE fit of a continuous dose, alone or as one component of a
-treatment with several columns. Other methods refuse it and name the TMLE fit to use instead. A
-fit of a two-phase or case-control sample refuses it too, because the refits treat every row as
-a draw from one population, which such a sample is not
+DR-TMLE included, on a TMLE fit of a continuous dose, alone or as one component of a treatment
+with several columns, and on a longitudinal TMLE, sequentially doubly robust or incremental fit
+([checks on treatments over time](#checks-on-treatments-over-time)). Other methods refuse it and
+name the TMLE fit to use instead. A fit of a two-phase or case-control sample, or a panel with
+replicate weights, refuses it too, because the refits treat every row as a draw from one
+population, which such a sample is not
 ([refusals](../technical-reference/scope-and-refusals.md)).
 
 ```python
@@ -630,16 +632,88 @@ without fitting.
 | `"swaps"` | how far the estimate moves when you swap in other learners, against its own spread across seeds | 3 per learner set, plus 3 | which learner is right |
 | `"density"` | on a dose fit, whether the out-of-fold dose density is calibrated given the covariates (a global test, and local tests that say where to look) | none | a miscalibration along a direction the regression does not read, such as an interaction |
 | `"ratio_balance"` | on a dose fit, whether the estimated policy ratio balances bounded functions of the dose and the covariates | none | a ratio wrong only along functions it does not read |
+| `"history"` | on a fit over time, whether each estimated yes-or-no or categorical treatment, censoring or competing-event model is calibrated given the history it was fitted on | none | a miscalibration along a direction the history basis does not read, such as an interaction |
 | `"subsample"` | whether the reported standard error matches the scatter of refits on random subsets of the rows, at 70% and at a small share | 120 per subset size | bias |
 
-The first four run by default, and on a dose fit the density and balance checks too, where
-they apply. `checks="all"` adds the expensive one, the subset ladder of the
+The first four run by default, on a dose fit the density and balance checks too, and on a fit
+over time the history test, where they apply. `checks="all"` adds the expensive one, the subset ladder of the
 [refutation tests](refutation.md#run-the-default-checks). `alternatives=` chooses the swaps. A single learner replaces both nuisance learners, so it must
 suit both tasks (`GLM()` does); a mapping by role swaps each one, as in
 `alternatives={"forest": {"outcome": RandomForestRegressor(), "treatment": RandomForestClassifier()}}`.
 Without it the check swaps to the default library and to `GLM` where they differ from yours. A combined report (`result.assess()`) lists these checks but leaves them unrun until you
 call `learners()` with `checks=`. [Learners as nuisance models](../technical-reference/nuisance-learners.md)
 states what each check assumes and which checks have a flag rule.
+
+### Checks on treatments over time
+
+On a longitudinal fit the same checks read each time point's models. Calibration reads every
+treatment, censoring and competing-event model, and every regression of the backward recursion.
+The history test asks whether each yes-or-no or categorical treatment, censoring or
+competing-event model is calibrated given the history it was fitted on: the gap between the
+observed label and its out-of-fold probability is regressed on a fixed spline basis of the
+history, and that fit is compared with the same fit on labels redrawn from the fitted model. On a
+continuous treatment the density and balance checks read each time point.
+
+```python
+from sklearn.linear_model import LinearRegression, LogisticRegression
+
+from cleverly import CausalStudy, LongitudinalTreatment, RegimeMean
+from cleverly.datasets import make_longitudinal
+
+panel, _ = make_longitudinal(n=500, seed=0)
+panel_design = LongitudinalTreatment(
+    outcome="Y",
+    treatment=["A1", "A2"],
+    baseline=["W1", "W2"],
+    time_varying=[[], ["L2"]],
+    censoring=["C1", "C2"],
+)
+regimes = (
+    CausalStudy(panel, design=panel_design)
+    .identify(RegimeMean({"always": 1, "never": 0}))
+    .estimate(
+        outcome_learner=LogisticRegression(max_iter=1000),
+        pseudo_learner=LinearRegression(),
+        treatment_learner=LogisticRegression(max_iter=1000),
+        censoring_learner=LogisticRegression(max_iter=1000),
+        n_folds=5,
+        random_state=3,
+    )
+)
+panel_report = regimes.diagnostics.learners(checks=("calibration", "history"), random_state=0)
+history = panel_report["history"]
+```
+
+None of these checks says a learner is adequate, and a flag is about one model, not the estimate.
+Each error enters a longitudinal estimate's bias as a product of a treatment-model error and a
+regression error, so a flagged treatment model with good regressions can still give a sound
+estimate. The exception is the incremental estimator, whose treatment-model error also enters
+squared. The history test sees what the calibration slope cannot: a treatment model fitted on
+fewer history columns than the treatment depends on. A cross-fitted parametric model reads
+conservatively, and a model wrong only along an interaction of history columns can pass.
+
+The history test reads the model given the history it was fitted on. When the data declare a
+`markov_order`, it reads your learner given that restriction and does not test the restriction;
+`history_basis="full"` reads the whole history instead, so a flag there may mean the declared
+restriction fails. A callable `history_basis` replaces the default basis; it must depend on the
+history alone and be fixed before the residuals are seen. The test redraws labels many times,
+so `plan_only=True` prints its estimated time first, and `learners()` warns before a long one.
+
+The regression slopes read different things by estimator. On longitudinal TMLE each slope reads
+one regression step against its own composed target, not the total error at that time point,
+which also carries every later time point's error. A flag at one time point can come from
+overfitting at a later one, so read the later slopes first. On the sequentially doubly robust
+estimator and the incremental estimator each slope reads the regression's own error. On an
+incremental fit whose tilts are all 1 and whose units are never censored, the estimate is the
+mean of the outcome and reads no model, so drift, the overfit gap and the swaps report that they
+did not run.
+
+Training-size drift thins whole people across every time point, so a time point's regression and
+the later regression that built its target train on the same people. Its readings add how much
+each time point's predictions and each regimen's cumulative weight move. The subsample ladder
+runs on these fits too. A declared simulation study of these checks on panels of three and two
+time points has not run yet, so no rate is quoted here; [learners as nuisance models](../technical-reference/nuisance-learners.md)
+states what each check assumes.
 
 ## One network for every time point
 
