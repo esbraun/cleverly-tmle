@@ -48,9 +48,12 @@ of staying event-free and the fitted chance of staying in follow-up. Each person
 fitted curve at their own time should be spread evenly between 0 and 1 when the curve is right,
 so the plot draws a histogram of those places for each curve against a flat line. The test of
 flatness reads only fits made with cross-fitting (out-of-fold predictions). It gives a pass or
-fail only on fits like those its simulation study checked: ten folds (the default), at least 2,000
-people and at most three covariates per 2,000 people. On any other fit it prints the p-value alone;
-see
+fail only on fits like those its
+[simulation study](../technical-reference/method-evidence/survival-calibration-continuous.md)
+checked: ten folds (the default), at least 2,000 people, at most three covariates per 2,000 people,
+one or two kinds of event, and shares of events and of censorings like the study's. On any other
+fit it prints the p-value alone. A pass means only that the test found no misfit, and does not
+certify the curves; see
 [calibration of the fitted curves](../technical-reference/continuous-time-survival.md#calibration-of-the-fitted-curves).
 
 A blip projection (`BlipProjection`) fits one model at each treatment time, so the overlap,

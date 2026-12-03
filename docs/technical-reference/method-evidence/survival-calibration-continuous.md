@@ -39,7 +39,7 @@ The laws, switch sizes, cells, gates and seeds were fixed before the run in
 `tests/studies/survival_calibration_continuous.py` and `tests/studies/_survival_calibration_laws.py`,
 and `tests/unit/test_survival_calibration_continuous_design.py` pins the design numbers. A pilot
 set the merge threshold at 10 and kept F3 and O3 gated. The switch sizes give each wrong law a
-large-sample noncentrality of about 20 at $n = 2000$, an approximate power of 0.90.
+large-sample noncentrality of at least 20 at $n = 2000$, an approximate power of at least 0.90.
 
 The first declared run lost 36 of D4's 1,000 fits to the engine's survival-underflow refusal,
 above the failure bound of 0.01. That refusal was a library defect, fixed before this run
@@ -122,20 +122,26 @@ the censored rows' spreading dropped, the test rejects on every fit of both runs
 run is a defect suspect: each rejects in 0.006 to 0.020 of fits.
 
 The omitted interaction is the global test's blind spot, as declared. The survival run rejects
-INT in 0.032 of fits and INTc in 0.010, no more than on a correct curve. A main-terms fit of that
-law sits close to the law given fewer covariates, which is calibrated.
+INT in 0.032 of fits (32 of 1,000, Wilson 95% interval 0.023 to 0.045) and INTc in 0.010. INT
+rejects about twice as often as a correctly specified fitted curve, whose survival run rejects in
+0.0073 to 0.0153, but below the nominal 5%, and far below the 0.88 to 0.97 at which the test
+detects the wrong laws it can see. A main-terms fit of that law sits close to the law given fewer
+covariates, which is calibrated.
 
 The registry `VERDICT_EVIDENCE` holds the rows `censored_pit/survival` and
 `censored_pit/censoring`. Each names F1 to F3 and its two power cells. Each covers ten-fold
 cross-fitted `ContinuousSurvivalTMLE` fits with one or two causes, $n \ge 2000$ and at most 0.0015
 covariates per row, whose observed share lies inside the size cells' range. That share is the
-events of any cause before the grid's end over $n$ for the survival run, 0.1725 to 0.5705, and the
-censorings for the censoring run, 0.236 to 0.6375. The learners are a record, not a scope axis.
+events of any cause at or before the grid's end over $n$ for the survival run, 0.1725 to 0.5705,
+and the censorings for the censoring run, 0.236 to 0.6375. The learners are a record, not a scope
+axis.
 
-A covered reading prints `passed=False` on a rejection at 5% and `passed=True` otherwise, which means only that the
-test did not reject. Every other reading prints its p-value with `passed=None`, and an in-sample
-fit withholds the test. `tests/unit/test_survival_calibration_continuous_registry.py` checks each
-scope against the committed run and refits one declared key through the public reading.
+A covered reading prints `passed=False` on a rejection at 5% and `passed=True` otherwise, which
+means only that the test did not reject. Its `scope_sentence` carries the row's sentence, with the
+measured size, power and blind spot. Every other reading prints its p-value with `passed=None`,
+and an in-sample fit withholds the test.
+`tests/unit/test_survival_calibration_continuous_registry.py` checks each scope against the
+committed run and refits one declared key through the public reading.
 
 The primary sanity row passes: bias $-0.00095$, coverage 0.947 and SE ratio 0.987.
 
@@ -207,11 +213,12 @@ from the committed results and checked at the precision printed.
 | limitation | what it means for use |
 | --- | --- |
 | There is no cross-implementation evidence | No maintained package computes a censored PIT Wald test. This is Python property evidence only |
-| The fitted-curve size cells are conservative | An efficient, correctly specified fit rejects in about 1% of fits, so F1 to F3 cannot see a moderately oversized test. The oracle cells bound the test's own size at about 0.05 to 0.064; another learner's estimation error can move the size either way |
-| The omitted interaction is not detected | The survival run rejected INT and INTc in 0.032 and 0.010 of fits. A pass never certifies a curve, and this global test does not see a curve that is right given fewer covariates |
-| One size, one fold count, three covariates | The rows cover ten-fold cross-fitted fits at $n \ge 2000$ and at most 0.0015 covariates per row. A smaller fit, another fold count, an in-sample fit or more covariates per row prints no verdict |
+| The fitted-curve size cells are conservative | An efficient, correctly specified fit rejects in about 1% of fits, so F1 to F3 cannot see a moderately oversized test. The oracle cells estimate the test's own size at 0.048 to 0.064, inside the gate's Wilson upper limit of 0.075; another learner's estimation error can move the size either way |
+| The omitted interaction is not detected | The survival run rejected INT and INTc in 0.032 and 0.010 of fits: INT above a correctly specified fit's 0.0073 to 0.0153, but below the nominal 5% and far below the power cells' 0.88 to 0.97. A pass never certifies a curve, and this global test does not see a curve that is right given fewer covariates |
+| One size, one fold count, one covariate ratio | The rows cover ten-fold cross-fitted fits at $n \ge 2000$ and at most 0.0015 covariates per row, a bound that scales with $n$: 30 covariates at $n = 20000$ are covered. The study measured three covariates at $n = 2000$ only. A smaller fit, another fold count, an in-sample fit or more covariates per row prints no verdict |
 | The size was measured with main-terms Cox learners | The learners are a record, not a scope axis, as for every verdict row, so a covered fit with another learner prints a verdict. The study measured the size with correctly specified Cox models and on the true curves; the test's size under another learner's estimation error was not measured |
 | The measured censoring burden | A run whose observed share falls outside the size cells' range prints no verdict; heavy early censoring leaves the test little to see |
+| The share range joins three laws | The range is the hull of three laws' shares, with gaps between them: survival run F3 0.1725 to 0.233, F1 0.4055 to 0.4825, F2 0.4935 to 0.5705; censoring run F2 0.236 to 0.305, F1 0.322 to 0.398, F3 0.560 to 0.6375. A share in a gap is covered by interpolation, not measured. The share is not crossed with the cause count: two-cause size fits (F2) were measured at survival-run shares of 0.49 to 0.57 and censoring-run shares of 0.24 to 0.31, so a two-cause fit under heavy censoring rests on the one-cause law F3 |
 | The default bin count only | A reading at another bin count prints its p-value with no verdict |
 | Each wrong law is one kind of error | The power cells test a covariate effect that changes sign over time. A different misspecification of the same size may be harder to see |
 

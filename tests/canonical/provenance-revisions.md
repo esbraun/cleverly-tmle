@@ -1377,7 +1377,9 @@ study was rerun in full at `3e63b5b1`, with the module that declares the rules, 
 the modules that ran, so this entry declares no current gap. Every key outside D4's 36 lost fits
 reproduced the void run's per-fit record exactly, and only D4's gate rows moved.
 
-The registration then edited two modules after that run, and the edits are result-neutral.
+## The survival-calibration-continuous summary edit (X131 registration, 2026-12-03)
+
+The registration edited two modules after the rerun, and the edits are result-neutral.
 `summarize_properties` counted each reading's rejections from the run's p-value in the per-fit
 record; it now counts the replication rows' `rejected`, which the fit sets from that p-value by
 the same rule (`rejects`), and applies the same gates, now `reading_verdict` in
