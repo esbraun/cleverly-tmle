@@ -225,7 +225,9 @@
   "numpy": "2.5.5",
   "scipy": "1.18.1",
   "pandas": "3.1.2",
-  "scikit-learn": "1.9.1"
+  "scikit-learn": "1.9.1",
+  "cleverly_worktree_clean": false,
+  "worktree_note": "the fits ran at 04f068f2e with this rerun module uncommitted: tests/studies/continuous_survival_underflow_rerun.py did not exist at that commit; its fit path calls each study's own draw and fit, and the library source at 04f068f2e equals the head's"
  },
  "replacements": [
   {

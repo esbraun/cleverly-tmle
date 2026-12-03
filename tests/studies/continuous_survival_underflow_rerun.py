@@ -855,13 +855,48 @@ def check_rebuild(scratch: Path, n_jobs: int, slugs: Sequence[str] = ()) -> dict
     return out
 
 
+def _record_directories() -> list[str]:
+    return [_record(slug).artifacts.relative_to(ROOT).as_posix() for slug in INSTALLED]
+
+
 def _clean_head() -> str:
+    """HEAD, refusing a tree that is not HEAD with the six records at the baseline or HEAD's.
+
+    A reinstall restores the six records to :data:`BASELINE` first
+    (``git checkout BASELINE -- <records>``), so those paths may differ from HEAD while their
+    bytes are the baseline's; every other path must be clean.
+    """
+    directories = _record_directories()
     status = subprocess.run(["git", "status", "--porcelain"], capture_output=True, text=True,
                             check=True, cwd=ROOT).stdout  # fmt: skip
-    if status.strip():
+    other = [
+        line for line in status.splitlines()
+        if not any(line[3:].startswith(directory + "/") for directory in directories)
+    ]  # fmt: skip
+    if other:
         raise RuntimeError("install runs from a clean worktree, so its producer is a commit")
+    if len(other) != len(status.splitlines()):
+        baseline = subprocess.run(["git", "diff", "--quiet", BASELINE, "--", *directories],
+                                  cwd=ROOT, check=False)  # fmt: skip
+        if baseline.returncode != 0:
+            raise RuntimeError("the six records differ from HEAD and from the baseline")
     return subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True,
                           check=True, cwd=ROOT).stdout.strip()  # fmt: skip
+
+
+#: Why each study's keys were replaced, and what the selection covers.
+REASONS = dict.fromkeys(
+    INSTALLED,
+    "the underflow refusal narrowed to the received arm by the unit's own time (X131); "
+    "the replaced keys were recorded failures of that refusal",
+)
+for _slug in (B1, B2):
+    REASONS[_slug] += (
+        ". The selection is the fit the record withheld; a kept fit may have lost up to 1% of "
+        "its refits to the same refusal, which its committed rows do not show and the "
+        "bootstrap screen (tests/studies/continuous_survival_bootstrap_screen.py) has not yet "
+        "identified, so this record's accounting is complete for withheld fits only"
+    )
 
 
 def install(n_jobs: int) -> dict[str, Any]:
@@ -915,8 +950,7 @@ def install(n_jobs: int) -> dict[str, Any]:
                 "sha256": digest(plan_raw),
             },
             "replacement": {
-                "reason": "the underflow refusal narrowed to the received arm by the unit's own "
-                "time (X131); the replaced keys were recorded failures of that refusal",
+                "reason": REASONS[slug],
                 "keys": entry["keys"],
                 "producer": record["environment"],
                 "record": plan["record"],
@@ -981,6 +1015,9 @@ def validate_composite_manifest(manifest: dict[str, Any], plan_raw: bytes) -> No
     replacement = section["replacement"]
     if replacement["keys"] != entry["keys"] or replacement["record"] != plan["record"]:
         raise ValueError("the replacement keys or record differ from the plan")
+    producer = replacement["producer"]
+    if producer.get("cleverly_worktree_clean") is not True and not producer.get("worktree_note"):
+        raise ValueError("the replacement producer is not a clean commit and says nothing of why")
     if replacement["witness_misses"]:
         raise ValueError("a witness missed its committed rows")
     analysis = section["analysis"]

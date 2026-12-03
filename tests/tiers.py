@@ -324,6 +324,7 @@ ONCE: frozenset[str] = frozenset(
         "survival_node_bounds_design",
         "targeting_curves_design",
         "two_phase_tmle_design",
+        "underflow_rerun",
         "variable_importance_design",
         "vector_mtp_design",
         "verification_budget",
