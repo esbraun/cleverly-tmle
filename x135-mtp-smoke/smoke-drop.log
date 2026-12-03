@@ -1,0 +1,71 @@
+reference-only run of lmtp: 8 paired samples
+run scratch: C:\Users\erics\AppData\Local\cleverly\runs\mtp-pricing-censored\c912518a982f
+regenerating censored continuous-treatment modified policies: 1000 x n=2400
+reusing the committed cleverly-mtp-pricing-censored rows in C:\Users\erics\x135-queue\tests\canonical\mtp_pricing_censored
+concurrent.futures.process._RemoteTraceback: 
+"""
+Traceback (most recent call last):
+  File "C:\Users\erics\AppData\Roaming\uv\python\cpython-3.13-windows-x86_64-none\Lib\concurrent\futures\process.py", line 255, in _process_worker
+    r = call_item.fn(*call_item.args, **call_item.kwargs)
+  File "C:\Users\erics\x135-queue\tests\canonical\regenerate.py", line 1420, in _reference_input
+    sample = module.reference_sample(scenario, n, replicate)
+  File "C:\Users\erics\x135-queue\tests\studies\canonical_mtp_pricing_censored.py", line 411, in reference_sample
+    return reference_.sample(
+           ~~~~~~~~~~~~~~~~~^
+        scenario,
+        ^^^^^^^^^
+    ...<6 lines>...
+        committed=_committed_rows,
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "C:\Users\erics\x135-queue\tests\studies\mtp_pricing_censored_reference.py", line 226, in sample
+    raise RefitDrift(
+    ...<3 lines>...
+    )
+tests.studies.mtp_pricing_censored_reference.RefitDrift: censored_ltmle_tau3 replicate 2 ey_regimen[price_up]: the refit differs from the committed row by 6.09e-09 (tolerance 1e-09); build the inputs where the committed run's refits reproduce (the brief's fallback)
+"""
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Users\erics\x135-queue\tests\canonical\mtp_pricing_censored\regenerate.py", line 44, in <module>
+    entry(
+    ~~~~~^
+        canonical_mtp_pricing_censored,
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<2 lines>...
+        reference=REFERENCE,
+        ^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "C:\Users\erics\x135-queue\tests\canonical\regenerate.py", line 2395, in main
+    _regenerate(
+    ~~~~~~~~~~~^
+        study,
+        ^^^^^^
+    ...<6 lines>...
+        base_record=base,
+        ^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "C:\Users\erics\x135-queue\tests\canonical\regenerate.py", line 2470, in _regenerate
+    phase = _reference_only_phase(study, record, arguments, here, scratch)
+  File "C:\Users\erics\x135-queue\tests\canonical\regenerate.py", line 1668, in _reference_only_phase
+    inputs = write_reference_inputs(study, record, arguments.n, scratch, jobs=arguments.jobs)
+  File "C:\Users\erics\x135-queue\tests\canonical\regenerate.py", line 1556, in write_reference_inputs
+    for done, (name, member, count, truth_rows, plugin_rows) in enumerate(
+                                                                ~~~~~~~~~^
+        _ordered_map(worker, keys, jobs), start=1
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ):
+    ^
+  File "C:\Users\erics\x135-queue\tests\canonical\regenerate.py", line 1469, in _ordered_map
+    yield done.result()
+          ~~~~~~~~~~~^^
+  File "C:\Users\erics\AppData\Roaming\uv\python\cpython-3.13-windows-x86_64-none\Lib\concurrent\futures\_base.py", line 453, in result
+    return self.__get_result()
+           ~~~~~~~~~~~~~~~~~^^
+  File "C:\Users\erics\AppData\Roaming\uv\python\cpython-3.13-windows-x86_64-none\Lib\concurrent\futures\_base.py", line 402, in __get_result
+    raise self._exception
+tests.studies.mtp_pricing_censored_reference.RefitDrift: censored_ltmle_tau3 replicate 2 ey_regimen[price_up]: the refit differs from the committed row by 6.09e-09 (tolerance 1e-09); build the inputs where the committed run's refits reproduce (the brief's fallback)
