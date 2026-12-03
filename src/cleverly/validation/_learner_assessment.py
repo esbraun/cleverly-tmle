@@ -474,7 +474,7 @@ def _base_estimator(result: Any) -> Any:
     estimator = _bandless(result)
     if getattr(estimator, "replicate_variance", None) == "refit":
         # Every refit reads only its point estimate against the fit's linearized design SE,
-        # which the linearized route computes without the replicate refits (plan 1.2.7, m3).
+        # which the linearized route computes without the replicate refits (plan 1.2.7).
         estimator = copy.copy(estimator)
         estimator.replicate_variance = "linearized"
     return estimator
@@ -556,7 +556,7 @@ def _shared_estimator(result: Any, share: float, seed: int) -> Any:
     return estimator
 
 
-#: The two-phase design roles a share wraps beside the fit's roles (plan 1.2.7, m4).
+#: The two-phase design roles a share wraps beside the fit's roles (plan 1.2.7).
 _DESIGN_ROLES: Final[tuple[tuple[str, _Task], ...]] = (
     ("sampling_learner", "classification"),
     ("phase_one_learner", "regression"),
@@ -2928,7 +2928,7 @@ def learner_assessment(
                 _subsample_check(result, estimand=estimand, seed=seed_of[name], plan_only=plan_only)
             )
     if is_atmle:
-        # Every ATMLE refit holds the fit's working models (plan 1.2.5, M8).
+        # Every ATMLE refit holds the fit's working models (plan 1.2.5).
         found = [
             replace(check, reading=f"{check.reading} {families.ATMLE_FROZEN_LINE}")
             if check.name in ("overfit_gap", "drift", "swaps", "subsample")

@@ -40,7 +40,7 @@ __all__ = [
     "run_history",
 ]
 
-#: The line a collaborative fit's selected propensity carries (plan sec. 1.2.9, m11).
+#: The line a collaborative fit's selected propensity carries (plan sec. 1.2.9).
 CTMLE_HISTORY_LINE: Final = (
     "the collaboratively selected propensity reads the outcome, so no level holds for this test"
 )
@@ -429,7 +429,7 @@ def point_mechanisms(result: Any) -> list[NodeModel]:
 
 
 def point_history_applies(result: Any) -> bool:
-    """Whether ``checks=None`` adds the history test on a point fit (plan sec. 1.2.9, Q8).
+    """Whether ``checks=None`` adds the history test on a point fit (plan sec. 1.2.9).
 
     An arm-coded ``TMLE``, ``CTMLE`` or ``DRTMLE`` fit with an estimated mechanism, cross-fitted
     and unweighted. A continuous dose keeps Part B's coverage test.
@@ -514,13 +514,13 @@ def point_history_check(
 
 # ------------------------------------------------------------------ effect curves (plan 1.2.4)
 
-#: The first line of a projection curve's learner checks (plan sec. 1.2.4, m7).
+#: The first line of a projection curve's learner checks (plan sec. 1.2.4).
 PROJECTION_CURVE_LINE: Final = (
     "These checks read coefficient {name} of the fit this curve came from; the curve at a "
     "modifier value is a combination of coefficients, and its reading is not this one."
 )
 
-#: The first line of an EP curve's learner checks (plan sec. 1.2.4, Q1).
+#: The first line of an EP curve's learner checks (plan sec. 1.2.4).
 EP_CURVE_LINE: Final = (
     "These checks read the projection TMLE whose cross-fitted nuisances the EP curve read; the "
     "refit checks read its coefficients, not the EP curve, which reports no standard error and "
@@ -532,7 +532,7 @@ def curve_route(result: Any) -> tuple[Any, str] | None:
     """The fit a conditional effect curve's learner checks read, with their first line.
 
     ``None`` when ``result`` is not a curve or keeps no producing fit (R-D5 then refuses).
-    A projection curve routes to its producing ``TMLEResult``; an EP curve (Q1) routes to
+    A projection curve routes to its producing ``TMLEResult``; an EP curve routes to
     :attr:`~cleverly.estimators.ep.EPFit.nuisance_fit`, the projection TMLE whose nuisances
     it read fold for fold. No check reads the curve itself.
     """
@@ -576,7 +576,7 @@ MEDIATION_HISTORY_REMAINDER: Final = (
     "estimate's response."
 )
 
-#: The omission of the incremental pseudo-regressions' tested slopes (plan sec. 1.2.1, m1).
+#: The omission of the incremental pseudo-regressions' tested slopes (plan sec. 1.2.1).
 INCREMENTAL_PSEUDO_OMISSION: Final = (
     "no tested slope: the pairing of these targets is not derived in X130"
 )
@@ -686,7 +686,7 @@ def mediation_pseudo_reports(result: Any) -> tuple[list[Any], list[str]]:
     pseudo-outcome on ``(A, W)``, paired the same way, except through block ``k``'s pooled tilt
     coefficients of ``q`` and ``b``, an ``O(1/n)`` per-row leakage (plan sec. 2.3). An
     in-sample fit carries no tested slope. The incremental pseudo-regressions get untested
-    lines (m1).
+    lines.
     """
     from ..estimators._mediation_nuisance import arm_design
     from ..learners._fitting import predict_mean
@@ -1145,7 +1145,7 @@ def cs_gap_refusal(result: Any) -> str | None:
 
 
 def cs_ladder_check(result: Any, estimand: str, seed: int, plan_only: bool, *, planned: Any) -> Any:
-    """The subsample ladder of a continuous-survival fit: ``flagged=None`` at every rung (M3).
+    """The subsample ladder of a continuous-survival fit: ``flagged=None`` at every rung.
 
     Units keep their outer folds; a draw the engine's event or follow-up guard refuses is a
     failed refit, counted and reported.
@@ -1379,7 +1379,7 @@ def cl_history_check(
     would_show: str,
     cannot_show: str,
 ) -> Any:
-    """The per-visit history test of the treatment mechanism (plan 1.2.8, m8)."""
+    """The per-visit history test of the treatment mechanism (plan 1.2.8)."""
     from ._learner_assessment import LearnerCheck
 
     if not result.record.cross_fitted:
@@ -1561,13 +1561,13 @@ NO_STORED_ESTIMATOR: Final = (
 
 # --------------------------------------------------------------- augmented trial (1.2.5)
 
-#: The line every ATMLE refit reading carries (plan 1.2.5, M8).
+#: The line every ATMLE refit reading carries (plan 1.2.5).
 ATMLE_FROZEN_LINE: Final = (
     "The working model is held at the fit's selection; the selection's own variability belongs "
     "to the estimator, not to a learner, and no check reads it."
 )
 
-#: The line the ATMLE history test carries (plan 1.2.5, m2).
+#: The line the ATMLE history test carries (plan 1.2.5).
 ATMLE_HISTORY_LINE: Final = (
     "The null treats trial membership as a Bernoulli draw given the covariates and the arm; "
     "trial and external samples of fixed sizes break that, so this test reads conservatively "
@@ -1695,7 +1695,7 @@ def _atmle_parts(result: Any) -> dict[str, Any]:
 
 
 def atmle_nuisance_report(result: Any) -> Any:
-    """Every ATMLE nuisance's report, out of fold, with fold intercepts (plan 1.2.5, m2)."""
+    """Every ATMLE nuisance's report, out of fold, with fold intercepts (plan 1.2.5)."""
     from .nuisance import (
         EvaluationBasis,
         NuisanceDiagnostics,
@@ -1865,7 +1865,7 @@ def atmle_history_check(
     would_show: str,
     cannot_show: str,
 ) -> Any:
-    """The ATMLE history test over its mechanisms, one family (plan 1.2.5, m2)."""
+    """The ATMLE history test over its mechanisms, one family (plan 1.2.5)."""
     from ._learner_assessment import LearnerCheck
 
     if result.fit.folds.is_single:

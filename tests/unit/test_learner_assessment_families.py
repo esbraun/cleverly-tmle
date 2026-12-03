@@ -1,7 +1,6 @@
 """``learners()`` on the families and point mechanisms of X130 Part D.
 
-The numbers refer to the tests of the X130 Part D plan (``rows/X130/plan-D.md`` rev D3,
-section 4). The library never reports that a learner passed: a check is flagged, unflagged
+The numbers refer to the tests of the X130 Part D plan, section 4. The library never reports that a learner passed: a check is flagged, unflagged
 (``False``), or carries no flag rule (``None``).
 """
 
@@ -819,7 +818,7 @@ def test_cl_mutated_probabilities_are_flagged(cl_fit: Any) -> None:
 
 
 def test_cl_small_visits_are_omitted(cl_fit: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    """m8: a visit with fewer rows than the floor is skipped with an omission."""
+    """A visit with fewer rows than the floor is skipped with an omission."""
     counts = np.bincount(cl_fit.record.treatment_rows.visit)
     floor = int(counts.min()) + 1
     monkeypatch.setattr(families, "CL_MIN_VISIT_ROWS", floor)
@@ -1114,7 +1113,7 @@ def test_atmle_pooled_gap_and_controls_only_mechanisms() -> None:
 
 
 def test_atmle_history_reads_the_raw_out_of_fold_pi(atmle_fit: Any) -> None:
-    """m2: Pi on (W, A), at the row's own arm and before the bounds; mutation: other arm."""
+    """Pi on (W, A), at the row's own arm and before the bounds; mutation: other arm."""
     fit = atmle_fit.fit
     model = {m.name: m for m in families.atmle_mechanisms(atmle_fit)}["trial membership Pi(W, A)"]
     a = np.asarray(atmle_fit.data.treatment, dtype=float)
@@ -1204,7 +1203,7 @@ def _recording_shares(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Any, np.nda
 def test_t3_two_psu_brr_witness_omits_share_quarter(
     quick_drift: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """T3 (M4): share 1/4 keeps floor(0.5) = 0 PSUs, so it runs no refit; 1/2 keeps one each."""
+    """T3: share 1/4 keeps floor(0.5) = 0 PSUs, so it runs no refit; 1/2 keeps one each."""
     from cleverly.learners._training_share import stratified_kept
 
     fit = _brr()
