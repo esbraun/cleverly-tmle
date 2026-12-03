@@ -238,7 +238,7 @@ def _cv_eif(
 
     # b.
     zb = z if has_z else None
-    b_fit = _logistic(_b_design(a[t], zb[t] if has_z else None, m[t], w[t]), y[t])
+    b_fit = _logistic(_b_design(a[t], zb[t] if zb is not None else None, m[t], w[t]), y[t])
 
     def b_at(rows: np.ndarray, a_value: float, z_value: Any) -> np.ndarray:
         aa = np.full(len(rows), a_value)
@@ -339,7 +339,7 @@ def _bounded_logit(p: np.ndarray) -> np.ndarray:
 
 
 def _tilt(
-    y: np.ndarray, offset: np.ndarray, covariate: np.ndarray | None, weights: np.ndarray
+    y: np.ndarray, offset: np.ndarray, covariate: np.ndarray, weights: np.ndarray
 ) -> float:
     """``glm2(y ~ -1 + offset + covariate, binomial, weights)``'s coefficient, by Newton."""
     eps = 0.0
@@ -483,7 +483,9 @@ def fold_parity(cache: Path) -> pd.DataFrame:
     Reads each scenario's input archive (``samples__<scenario>.csv.gz``) and R's rows
     (``reference-results__<scenario>.csv``, written with :data:`FOLDS_ENV` set to ``1``) from
     ``cache``.  One row per (scenario, replicate, estimand): the R and mirror estimate and
-    SE, and their absolute differences.
+    SE, their absolute differences, and on a contrast row the number of its folds whose
+    training rows trigger :func:`label_swap` (the witness that a ``natural_order`` smoke
+    exercised the swap the mirror restates; always 0 on sorted input and on ``S0``).
     """
     records = []
     for results in sorted(cache.glob("reference-results__*.csv")):
@@ -499,6 +501,13 @@ def fold_parity(cache: Path) -> pd.DataFrame:
                 for name in CONTRASTS
             }
             mirrored = mirror(frame.reset_index(drop=True), scenario, seed=0, folds=folds)
+            z = frame["Z"].to_numpy() if "Z" in frame else None
+            swaps = {
+                name: 0
+                if z is None
+                else sum(label_swap(z[ids != k]) for k in range(int(ids.max()) + 1))
+                for name, ids in folds.items()
+            }
             for _, row in held.iterrows():
                 estimate, std_error = mirrored[row["estimand"]]
                 records.append(
@@ -512,6 +521,7 @@ def fold_parity(cache: Path) -> pd.DataFrame:
                         "mirror_std_error": std_error,
                         "estimate_difference": abs(row["estimate"] - estimate),
                         "std_error_difference": abs(row["std_error"] - std_error),
+                        "swapped_folds": swaps.get(row["estimand"], 0),
                     }
                 )
     return pd.DataFrame.from_records(records)
@@ -521,9 +531,15 @@ Mirror = Callable[[pd.DataFrame, str], dict[str, tuple[float, float]]]
 
 
 if __name__ == "__main__":
-    # python -m tests.studies.mediation_static_reference CACHE: the smoke's fold-parity check.
+    # python -m tests.studies.mediation_static_reference CACHE [--expect-swaps]: the smoke's
+    # fold-parity check; --expect-swaps (the natural_order arm) also needs a swapped fold.
     table = fold_parity(Path(sys.argv[1]))
     print(table.to_string(index=False))
-    worst = table[["estimate_difference", "std_error_difference"]].max()
-    print(f"largest differences: estimate {worst.iloc[0]:.3g}, std_error {worst.iloc[1]:.3g}")
-    sys.exit(0 if (worst <= FOLD_PARITY_TOLERANCE).all() else 1)
+    worst = table[["std_error_difference", "estimate_difference"]].max()
+    swapped = table.loc[table["swapped_folds"] > 0]
+    print(f"largest differences: std_error {worst.iloc[0]:.3g}, estimate {worst.iloc[1]:.3g}")
+    print(f"swapped folds: {int(table['swapped_folds'].sum())} in {len(swapped)} contrast fits")
+    passed = bool((worst <= FOLD_PARITY_TOLERANCE).all())
+    if "--expect-swaps" in sys.argv[2:]:
+        passed = passed and len(swapped) > 0
+    sys.exit(0 if passed else 1)

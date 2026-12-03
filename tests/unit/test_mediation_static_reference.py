@@ -190,6 +190,45 @@ def test_fold_parity_reads_the_runner_rows(tmp_path: Path) -> None:
     assert len(table) == 12
     assert table["estimate_difference"].max() <= 1e-12
     assert table["std_error_difference"].max() <= 1e-12
+    # Sorted input never swaps: the natural_order arm's witness reads zero here.
+    assert (table["swapped_folds"] == 0).all()
+
+
+def test_fold_parity_counts_the_swapped_folds(tmp_path: Path) -> None:
+    # The rows as drawn: the witness counts each fold whose first training row has Z = 1.
+    frame, _ = study.draw_scenario("S", 600, 0)
+    archive = reference.columns(frame, "natural_order", 5)
+    z = archive["Z"].to_numpy()
+    archive.insert(0, "row", np.arange(len(archive)))
+    archive.insert(0, "replicate", 0)
+    archive.insert(0, "scenario", "S")
+    archive.to_csv(tmp_path / "samples__S.csv.gz", index=False)
+    folds = {name: np.arange(600) % 10 for name in reference.CONTRASTS}
+    mirrored = reference.mirror(
+        archive.drop(columns=["scenario", "replicate", "row"]), "S", seed=0, folds=folds
+    )
+    pd.DataFrame(
+        [
+            {
+                "scenario": "S",
+                "replicate": 0,
+                "estimand": name,
+                "estimate": estimate,
+                "std_error": std_error,
+                "fold_ids": "".join(chr(ord("a") + k) for k in folds[name])
+                if name in folds
+                else "",
+            }
+            for name, (estimate, std_error) in mirrored.items()
+        ]
+    ).to_csv(tmp_path / "reference-results__S.csv", index=False)
+    table = reference.fold_parity(tmp_path).set_index("estimand")
+    ids = np.arange(600) % 10
+    expected = sum(reference.label_swap(z[ids != k]) for k in range(10))
+    assert expected > 0
+    for name in reference.CONTRASTS:
+        assert table.loc[name, "swapped_folds"] == expected
+    assert (table.drop(index=list(reference.CONTRASTS))["swapped_folds"] == 0).all()
 
 
 def test_the_runner_and_the_mirror_encode_folds_alike() -> None:
