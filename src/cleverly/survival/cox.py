@@ -158,23 +158,53 @@ def _at_risk(values: FloatArray, sorted_values: FloatArray, sets: _RiskSets) -> 
     return total - _tail(values[sets.entry_order], sets.entry_start)
 
 
-#: Bytes one block of the risk second moments may take: the ``(n, b, q)`` products, their
-#: reversed running sums and the ``(M, b, q)`` sums at the event times are each about this size.
-#: A block holds at least one row, so when ``8 n q`` exceeds this budget a block is ``8 n q``.
+#: Bytes of one block of design rows the information reads at a time: the block's weighted
+#: copy and its running sums.  A block holds at least one row.  The size is fixed, never read
+#: from a memory budget, so no budget changes a result.
 _BLOCK_BYTES: Final = 32 * 2**20
+
+
+def _block_rows(q: int) -> int:
+    """Rows of a ``q``-column design per block of :data:`_BLOCK_BYTES`."""
+    return max(1, _BLOCK_BYTES // (8 * max(1, q)))
+
+
+def _tail_rows(weights: FloatArray, Z: FloatArray, rows: IntArray, start: IntArray) -> FloatArray:
+    """``sum_{k >= start_e} weights[k] * Z[rows[k]]`` for each start index, a block at a time.
+
+    The rows are scanned from the last block to the first with the running sum carried, so no
+    ``(n, q)`` product exists; ``start`` at or past the end sums nothing.
+    """
+    n, q = rows.size, Z.shape[1]
+    out = np.zeros((start.size, q))
+    carry = np.zeros(q)
+    step = _block_rows(q)
+    for hi in range(n, 0, -step):
+        lo = max(0, hi - step)
+        product = weights[lo:hi, None] * Z[rows[lo:hi]]
+        running = np.cumsum(product[::-1], axis=0)[::-1]
+        running += carry
+        picked = np.flatnonzero((start >= lo) & (start < hi))
+        out[picked] = running[start[picked] - lo]
+        carry = running[0]
+    return out
+
+
+def _prefix_rows(weights: FloatArray, start: IntArray, n: int) -> FloatArray:
+    """``(n,)`` per position ``k``, the sum of ``weights[e]`` over the ``e`` with ``start_e <= k``."""
+    return np.cumsum(np.bincount(start, weights=weights, minlength=n + 1)[:n])
 
 
 def _loglik_terms(
     beta: FloatArray, Z: FloatArray, sets: _RiskSets
 ) -> tuple[float, FloatArray, FloatArray]:
-    """The log partial likelihood, the risks in time order, and their sums ``s0``."""
+    """The log partial likelihood, the risks in row order, and their sums ``s0``."""
     eta = Z @ beta
     shift = float(np.max(eta)) if eta.size else 0.0
     risk = np.exp(eta - shift)
-    rs = risk[sets.order]
-    s0 = _at_risk(risk, rs, sets)
+    s0 = _at_risk(risk, risk[sets.order], sets)
     loglik = float(np.sum(eta[sets.event_sum_rows]) - np.sum(sets.deaths * (np.log(s0) + shift)))
-    return loglik, rs, s0
+    return loglik, risk, s0
 
 
 def _loglik(beta: FloatArray, Z: FloatArray, sets: _RiskSets) -> float:
@@ -185,43 +215,47 @@ def _loglik(beta: FloatArray, Z: FloatArray, sets: _RiskSets) -> float:
 def _loglik_parts(
     beta: FloatArray, Z: FloatArray, sets: _RiskSets
 ) -> tuple[float, FloatArray, FloatArray]:
-    """Breslow log partial likelihood, its gradient and its negative Hessian.
+    r"""Breslow log partial likelihood, its gradient and its negative Hessian.
 
-    The risk second moments are built a block of Hessian rows at a time, so no ``(n, q, q)``
-    array exists. Each entry is the same product, running sum and sum over event times that
-    one full array would hold, so the result does not depend on the block size.
+    The information :math:`\sum_e d_e \{S_2(t_e)/S_0(t_e) - \bar z_e \bar z_e^\top\}` is
+    taken as two matrix products.  Swapping the sums over event times and rows,
+    :math:`\sum_e d_e S_2(t_e)/S_0(t_e) = \sum_i r_i H_i z_i z_i^\top` with
+    :math:`H_i = \sum_{e:\, i \in R(t_e)} d_e / S_0(t_e)`, a running sum over the event times
+    in row ``i``'s risk window, so
+
+    .. math:: I = Z^\top \operatorname{diag}(r H) Z - \bar Z^\top \operatorname{diag}(d) \bar Z.
+
+    This is the same Breslow information as the per-event-time sum, in another summation order;
+    it needs ``O(n q)`` memory (one block of rows at a time) and ``O(n q^2)`` work in BLAS.
     """
-    loglik, rs, s0 = _loglik_terms(beta, Z, sets)
-    zs = Z[sets.order]
-    risk = None
+    loglik, risk, s0 = _loglik_terms(beta, Z, sets)
+    n, q = Z.shape
+    order = sets.order
+    s1 = _tail_rows(risk[order], Z, order, sets.start)
     if sets.entry_order is not None:
-        eta = Z @ beta
-        risk = np.exp(eta - (float(np.max(eta)) if eta.size else 0.0))
-    s1 = (
-        _tail(rs[:, None] * zs, sets.start)
-        if risk is None
-        else _at_risk(risk[:, None] * Z, rs[:, None] * zs, sets)
-    )
-    zbar = s1 / s0[:, None]
-    grad = Z[sets.event_sum_rows].sum(axis=0) - (sets.deaths[:, None] * zbar).sum(axis=0)
-    q = zs.shape[1]
-    info = np.full((q, q), np.nan)  # a row no block writes stays visible
-    block = max(1, _BLOCK_BYTES // (8 * max(1, zs.shape[0] * q)))
-    for first in range(0, q, block):
-        rows = slice(first, min(q, first + block))
-        s2 = (
-            _tail(rs[:, None, None] * zs[:, rows, None] * zs[:, None, :], sets.start)
-            if risk is None
-            else _at_risk(
-                risk[:, None, None] * Z[:, rows, None] * Z[:, None, :],
-                rs[:, None, None] * zs[:, rows, None] * zs[:, None, :],
-                sets,
-            )
-        )
-        info[rows] = (
-            sets.deaths[:, None, None]
-            * (s2 / s0[:, None, None] - zbar[:, rows, None] * zbar[:, None, :])
-        ).sum(axis=0)
+        assert sets.entry_start is not None
+        s1 -= _tail_rows(risk[sets.entry_order], Z, sets.entry_order, sets.entry_start)
+    s1 /= s0[:, None]
+    zbar = s1
+    step = _block_rows(q)
+    event_sum = np.zeros(q)
+    for lo in range(0, sets.event_sum_rows.size, step):
+        event_sum += Z[sets.event_sum_rows[lo : lo + step]].sum(axis=0)
+    grad = event_sum - (sets.deaths[:, None] * zbar).sum(axis=0)
+    # H in row order: the event times whose risk set holds the row, less (with delayed entry)
+    # those at or before its entry.
+    jump = sets.deaths / s0
+    H = np.empty(n)
+    H[order] = _prefix_rows(jump, sets.start, n)
+    if sets.entry_order is not None:
+        assert sets.entry_start is not None
+        H[sets.entry_order] -= _prefix_rows(jump, sets.entry_start, n)
+    weight = risk * H
+    info = np.zeros((q, q))
+    for lo in range(0, n, step):
+        block = Z[lo : lo + step]
+        info += (block * weight[lo : lo + step, None]).T @ block
+    info -= (zbar * sets.deaths[:, None]).T @ zbar
     return loglik, grad, info
 
 
@@ -287,7 +321,21 @@ class CoxHazard:
         return f"Cox, {terms[self.terms]}{extra}"
 
     def _standardize(self, Z: FloatArray) -> FloatArray:
-        return (Z - self.center_) / self.scale_
+        out = Z - self.center_
+        out /= self.scale_
+        return out
+
+    def _standardized_eta(self, X: FloatArray) -> FloatArray:
+        """``standardize(design(X)) @ beta`` a block of rows at a time, so no ``(n, q)`` design."""
+        X = np.asarray(X, dtype=float)
+        q = int(self.center_.size)
+        out = np.empty(X.shape[0])
+        step = _block_rows(q)
+        for lo in range(0, X.shape[0], step):
+            out[lo : lo + step] = self._standardize(_design(X[lo : lo + step], self.terms)) @ (
+                self._zs_beta
+            )
+        return out
 
     def fit(self, X: Any, time: Any, event: Any, entry: Any = None) -> CoxHazard:
         """Fit the coefficients and the Breslow baseline.
@@ -315,7 +363,13 @@ class CoxHazard:
         self.center_ = Z.mean(axis=0)
         scale = Z.std(axis=0)
         self.scale_ = np.where(scale > 0, scale, 1.0)
-        Zs = self._standardize(Z)
+        if np.shares_memory(Z, X):
+            Zs = self._standardize(Z)
+        else:  # the design is this fit's own copy: standardize it in place
+            Zs = Z
+            Zs -= self.center_
+            Zs /= self.scale_
+        del Z
         sets = _risk_sets(time, event, None if entry is None else np.asarray(entry, dtype=float))
         beta = np.zeros(Zs.shape[1])
         converged = sets.times.size == 0
@@ -461,7 +515,7 @@ class CoxHazard:
         ndarray
             ``(n,)`` linear predictors.
         """
-        return self._standardize(_design(X, self.terms)) @ self._zs_beta
+        return self._standardized_eta(X)
 
     def cumulative_hazard(self, X: Any, times: Any) -> FloatArray:
         """:math:`\\Lambda(t \\mid x)` at each requested time, right-continuous.
@@ -532,7 +586,6 @@ def partial_log_likelihood(
     float
         The log partial likelihood at the model's coefficients.
     """
-    Zs = model._standardize(_design(X, model.terms))
     sets = _risk_sets(
         np.asarray(time, dtype=float),
         np.asarray(event, dtype=float),
@@ -540,7 +593,11 @@ def partial_log_likelihood(
     )
     if sets.times.size == 0:
         return 0.0
-    return _loglik(model._zs_beta, Zs, sets)
+    eta = model._standardized_eta(X)
+    shift = float(np.max(eta)) if eta.size else 0.0
+    risk = np.exp(eta - shift)
+    s0 = _at_risk(risk, risk[sets.order], sets)
+    return float(np.sum(eta[sets.event_sum_rows]) - np.sum(sets.deaths * (np.log(s0) + shift)))
 
 
 class StratifiedNelsonAalen:
