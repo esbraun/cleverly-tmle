@@ -216,9 +216,11 @@ def _measure(
 
     fits = engine.for_blocks
 
-    def traced_fits(count: int, work: Any, commit: Any, n_jobs: int = 1) -> Any:
+    def traced_fits(
+        count: int, work: Any, commit: Any, n_jobs: int = 1, *, batch: int | None = None
+    ) -> Any:
         seen.setdefault("inputs", tracemalloc.get_traced_memory()[0] - base[0])
-        return fits(count, work, commit, n_jobs)
+        return fits(count, work, commit, n_jobs, batch=batch)
 
     # A fit on every few rows first: the one-time allocations a process makes during its first
     # fit (lazy imports, module caches) persist, and are no phase's working memory.  The slice

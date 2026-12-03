@@ -81,11 +81,14 @@ def for_blocks(
     work: Callable[[int], Any],
     commit: Callable[[int, Any], None],
     n_jobs: int = 1,
+    *,
+    batch: int | None = None,
 ) -> None:
     """Run ``work(k)`` for every block ``k`` and ``commit(k, result)`` in block order.
 
     With ``n_jobs`` above one the work runs on that many threads through
-    :func:`cleverly.utils.parallel.map_parallel`, ``2 * n_jobs`` blocks at a time, each block in
+    :func:`cleverly.utils.parallel.map_parallel`, ``batch`` blocks at a time (``2 * n_jobs``
+    by default, so no more finished blocks wait than that), each block in
     a copy of the caller's context (so NumPy's error state reaches it) under a warning recorder
     of its own; the batch's warnings and results are merged and committed in block order once
     all of them have finished.  Commits always run on the calling
@@ -102,6 +105,10 @@ def for_blocks(
         Takes each result in block order.
     n_jobs : int
         The threads.
+    batch : int or None
+        The blocks dispatched together; ``None`` takes ``2 * n_jobs``.  Work whose results are
+        small (the nuisance fits) takes all of them in one batch, so no thread waits at a batch
+        boundary for the slowest of its batch.
     """
     if n_jobs <= 1 or count <= 1:
         for k in range(count):
@@ -123,7 +130,7 @@ def for_blocks(
 
         return base.copy().run(recorded)
 
-    depth = 2 * n_jobs
+    depth = 2 * n_jobs if batch is None else max(1, int(batch))
     for start in range(0, count, depth):
         batch = map_parallel(
             run,
