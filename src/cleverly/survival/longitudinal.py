@@ -333,10 +333,11 @@ def _check_finite(initial: _PassResult, regime: str) -> None:
     """Refuse an initial pass whose score is not finite while every jump it read is a number.
 
     A NaN hazard jump or continuation hazard is walked, not refused, as the baseline engine
-    walks it.  Otherwise a non-finite score part or value at the initial fit comes from a
-    learner's non-finite prediction (a treatment probability or a censoring hazard, which reach
-    the slot weight, or a continuation hazard), and the walk would end on it with every
-    standard error NaN.
+    walks it.  The exemption is regime-wide, as the baseline engine's is: one NaN in any node's
+    initial exits or continuation turns the check off for every node of the regime.  Otherwise a
+    non-finite score part or value at the initial fit comes from a learner's non-finite
+    prediction (a treatment probability or a censoring hazard, which reach the slot weight, or a
+    continuation hazard), and the walk would end on it with every standard error NaN.
 
     Parameters
     ----------
