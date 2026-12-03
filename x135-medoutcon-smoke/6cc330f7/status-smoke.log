@@ -1,0 +1,8 @@
+2026-12-03T04:34:41Z smokes start at 6cc330f7f3dc193c0e3c54770552a9b95e25358d
+2026-12-03T04:40:21Z smoke-none exit 1 wall_s 340
+2026-12-03T04:41:16Z parity-none exit 0
+2026-12-03T04:46:45Z smoke-flipped exit 1 wall_s 329
+2026-12-03T04:52:18Z smoke-permuted exit 1 wall_s 333
+2026-12-03T04:58:00Z smoke-natural exit 1 wall_s 342
+2026-12-03T04:58:56Z parity-natural exit 0
+EXIT

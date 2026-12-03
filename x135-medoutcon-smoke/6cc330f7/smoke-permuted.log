@@ -1,0 +1,152 @@
+reference-only run of medoutcon: 20 paired samples
+run scratch: C:\Users\erics\x135-med\cache-permuted
+regenerating static and natural mediation effects: 1200 x n=2000
+reusing the committed cleverly-mediation-static rows in C:\Users\erics\x135-70\tests\canonical\mediation_static
+wrote 20/20 paired samples
+reference run of S
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 2.10kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c
+#2 DONE 0.0s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 2B done
+#3 DONE 0.0s
+
+#4 [1/4] FROM docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c
+#4 resolve docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c 0.0s done
+#4 DONE 0.0s
+
+#5 [2/4] RUN apt-get update     && apt-get install -y --no-install-recommends libglpk40 libgmp10 libxml2     && rm -rf /var/lib/apt/lists/*
+#5 CACHED
+
+#6 [3/4] RUN install2.r --error --skipinstalled       R6 data.table assertthat tibble dplyr zeallot scales stringr origami glm2       uuid BBmisc delayed digest Rdpack ggplot2 caret ROCR speedglm     && Rscript -e "download.file('https://github.com/tlverse/sl3/archive/4bb008e655592123e11cc0135fa1c52d19d2e37a.tar.gz', '/tmp/sl3.tar.gz', mode = 'wb')"     && sha256sum /tmp/sl3.tar.gz     && R CMD INSTALL /tmp/sl3.tar.gz     && Rscript -e "download.file('https://github.com/nhejazi/medoutcon/archive/307b576790e52c70d05fef8af00e9a88a2147e06.tar.gz', '/tmp/medoutcon.tar.gz', mode = 'wb')"     && sha256sum /tmp/medoutcon.tar.gz     && R CMD INSTALL /tmp/medoutcon.tar.gz     && Rscript -e "stopifnot(as.character(packageVersion('sl3')) == '1.4.5', as.character(packageVersion('medoutcon')) == '0.2.5')"     && rm /tmp/sl3.tar.gz /tmp/medoutcon.tar.gz
+#6 CACHED
+
+#7 [4/4] WORKDIR /work
+#7 CACHED
+
+#8 exporting to image
+#8 exporting layers 0.0s done
+#8 exporting manifest sha256:a7ff4a90d01a8fe6c465eb9a7d9e4cb58f4202dd27259414500f2d4273a88017 done
+#8 exporting config sha256:97c8ae48da1d97f9d8f516579380f8fa199bf08212839db1e7b97285ac0d7f7e done
+#8 naming to docker.io/library/cleverly-medoutcon:307b576 done
+#8 unpacking to docker.io/library/cleverly-medoutcon:307b576 0.0s done
+#8 DONE 0.1s
+
+View build details: docker-desktop://dashboard/build/desktop-linux/desktop-linux/ltrw8fynmcnx5njs6r4uy6cdv
+calibration r000000000: peak_growth 51 MB, private_after_gc 324 MB, per_worker 375 MB
+calibration: parent private 331 MB; MemTotal 24032 MB, MemAvailable 13167 MB, cgroup limit none
+cleared 0 stale start markers without counting them as kills
+resumed: reused 0 groups, fitting the rest
+MemTotal 24032 MB, MemAvailable 18834 MB, cgroup limit none
+calibration: group r000000000: peak_growth 51 MB, private_after_gc 324 MB, per_worker 375 MB; planned 871 MB per worker for a read of 4 replicates
+declared per-worker MB: none
+parent private MB: 321
+worker plan: granted 4, worker cap none, per-worker 871 MB, factor 1.25, share 0.84999999999999998, available 18834 MB, workers 4, binding cores
+fitting 10 samples on 4 cores
+retry loop: 9 groups, workers 4, chunk 1
+pass: 9 pending, 0 killed, MemAvailable 18826 MB, workers 4, chunk 1
+completed 9/10 samples
+retry loop: 1 groups, workers 4, chunk 1
+pass: 1 pending, 0 killed, MemAvailable 13133 MB, workers 4, chunk 1
+completed 10/10 samples
+medoutcon 0.2.5
+R R version 4.5.2 (2025-10-31)
+reference run of S0
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 DONE 0.0s
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 2.10kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c
+#2 DONE 0.8s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 2B done
+#3 DONE 0.0s
+
+#4 [1/4] FROM docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c
+#4 resolve docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c 0.0s done
+#4 DONE 0.0s
+
+#5 [2/4] RUN apt-get update     && apt-get install -y --no-install-recommends libglpk40 libgmp10 libxml2     && rm -rf /var/lib/apt/lists/*
+#5 CACHED
+
+#6 [3/4] RUN install2.r --error --skipinstalled       R6 data.table assertthat tibble dplyr zeallot scales stringr origami glm2       uuid BBmisc delayed digest Rdpack ggplot2 caret ROCR speedglm     && Rscript -e "download.file('https://github.com/tlverse/sl3/archive/4bb008e655592123e11cc0135fa1c52d19d2e37a.tar.gz', '/tmp/sl3.tar.gz', mode = 'wb')"     && sha256sum /tmp/sl3.tar.gz     && R CMD INSTALL /tmp/sl3.tar.gz     && Rscript -e "download.file('https://github.com/nhejazi/medoutcon/archive/307b576790e52c70d05fef8af00e9a88a2147e06.tar.gz', '/tmp/medoutcon.tar.gz', mode = 'wb')"     && sha256sum /tmp/medoutcon.tar.gz     && R CMD INSTALL /tmp/medoutcon.tar.gz     && Rscript -e "stopifnot(as.character(packageVersion('sl3')) == '1.4.5', as.character(packageVersion('medoutcon')) == '0.2.5')"     && rm /tmp/sl3.tar.gz /tmp/medoutcon.tar.gz
+#6 CACHED
+
+#7 [4/4] WORKDIR /work
+#7 CACHED
+
+#8 exporting to image
+#8 exporting layers 0.0s done
+#8 exporting manifest sha256:a7ff4a90d01a8fe6c465eb9a7d9e4cb58f4202dd27259414500f2d4273a88017 done
+#8 exporting config sha256:97c8ae48da1d97f9d8f516579380f8fa199bf08212839db1e7b97285ac0d7f7e done
+#8 naming to docker.io/library/cleverly-medoutcon:307b576 done
+#8 unpacking to docker.io/library/cleverly-medoutcon:307b576 0.0s done
+#8 DONE 0.1s
+
+View build details: docker-desktop://dashboard/build/desktop-linux/desktop-linux/7pvu2r8or8jv60pabxyta5oqs
+calibration r000000000: peak_growth 53 MB, private_after_gc 326 MB, per_worker 379 MB
+calibration: parent private 331 MB; MemTotal 24032 MB, MemAvailable 13489 MB, cgroup limit none
+cleared 0 stale start markers without counting them as kills
+resumed: reused 0 groups, fitting the rest
+MemTotal 24032 MB, MemAvailable 17193 MB, cgroup limit none
+calibration: group r000000000: peak_growth 53 MB, private_after_gc 326 MB, per_worker 379 MB; planned 875 MB per worker for a read of 4 replicates
+declared per-worker MB: none
+parent private MB: 321
+worker plan: granted 4, worker cap none, per-worker 875 MB, factor 1.25, share 0.84999999999999998, available 17972 MB, workers 4, binding cores
+fitting 10 samples on 4 cores
+retry loop: 9 groups, workers 4, chunk 1
+pass: 9 pending, 0 killed, MemAvailable 17964 MB, workers 4, chunk 1
+completed 9/10 samples
+retry loop: 1 groups, workers 4, chunk 1
+pass: 1 pending, 0 killed, MemAvailable 13099 MB, workers 4, chunk 1
+completed 10/10 samples
+medoutcon 0.2.5
+R R version 4.5.2 (2025-10-31)
+Traceback (most recent call last):
+  File "C:\Users\erics\x135-70\tests\canonical\mediation_static\regenerate.py", line 39, in <module>
+    entry(
+    ~~~~~^
+        mediation_static,
+        ^^^^^^^^^^^^^^^^^
+    ...<2 lines>...
+        reference=REFERENCE,
+        ^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "C:\Users\erics\x135-70\tests\canonical\regenerate.py", line 2395, in main
+    _regenerate(
+    ~~~~~~~~~~~^
+        study,
+        ^^^^^^
+    ...<6 lines>...
+        base_record=base,
+        ^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "C:\Users\erics\x135-70\tests\canonical\regenerate.py", line 2519, in _regenerate
+    validate_replicates(rows, record=record, failures=recorded)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\erics\x135-70\tests\studies\evidence\schema.py", line 241, in validate_replicates
+    raise ValueError(
+    ...<2 lines>...
+    )
+ValueError: mediation-static: cells whose coverage is below 50%, which is a broken join rather than a low-coverage finding:
+implementation  scenario  estimand
+medoutcon       S         ide         0.0
+                          iie         0.0
+                          theta10     0.0
+                S0        nde         0.0
+                          nie         0.0
+                          theta10     0.0

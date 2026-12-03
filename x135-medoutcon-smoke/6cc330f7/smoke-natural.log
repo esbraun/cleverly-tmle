@@ -1,0 +1,182 @@
+reference-only run of medoutcon: 20 paired samples
+run scratch: C:\Users\erics\x135-med\cache-natural
+regenerating static and natural mediation effects: 1200 x n=2000
+reusing the committed cleverly-mediation-static rows in C:\Users\erics\x135-70\tests\canonical\mediation_static
+wrote 20/20 paired samples
+reference run of S
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 2.10kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c
+#2 DONE 0.0s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 2B done
+#3 DONE 0.0s
+
+#4 [1/4] FROM docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c
+#4 resolve docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c 0.0s done
+#4 DONE 0.0s
+
+#5 [2/4] RUN apt-get update     && apt-get install -y --no-install-recommends libglpk40 libgmp10 libxml2     && rm -rf /var/lib/apt/lists/*
+#5 CACHED
+
+#6 [3/4] RUN install2.r --error --skipinstalled       R6 data.table assertthat tibble dplyr zeallot scales stringr origami glm2       uuid BBmisc delayed digest Rdpack ggplot2 caret ROCR speedglm     && Rscript -e "download.file('https://github.com/tlverse/sl3/archive/4bb008e655592123e11cc0135fa1c52d19d2e37a.tar.gz', '/tmp/sl3.tar.gz', mode = 'wb')"     && sha256sum /tmp/sl3.tar.gz     && R CMD INSTALL /tmp/sl3.tar.gz     && Rscript -e "download.file('https://github.com/nhejazi/medoutcon/archive/307b576790e52c70d05fef8af00e9a88a2147e06.tar.gz', '/tmp/medoutcon.tar.gz', mode = 'wb')"     && sha256sum /tmp/medoutcon.tar.gz     && R CMD INSTALL /tmp/medoutcon.tar.gz     && Rscript -e "stopifnot(as.character(packageVersion('sl3')) == '1.4.5', as.character(packageVersion('medoutcon')) == '0.2.5')"     && rm /tmp/sl3.tar.gz /tmp/medoutcon.tar.gz
+#6 CACHED
+
+#7 [4/4] WORKDIR /work
+#7 CACHED
+
+#8 exporting to image
+#8 exporting layers 0.0s done
+#8 exporting manifest sha256:a7ff4a90d01a8fe6c465eb9a7d9e4cb58f4202dd27259414500f2d4273a88017 done
+#8 exporting config sha256:97c8ae48da1d97f9d8f516579380f8fa199bf08212839db1e7b97285ac0d7f7e done
+#8 naming to docker.io/library/cleverly-medoutcon:307b576 done
+#8 unpacking to docker.io/library/cleverly-medoutcon:307b576 0.0s done
+#8 DONE 0.1s
+
+View build details: docker-desktop://dashboard/build/desktop-linux/desktop-linux/0c0azvknuo1dyd8z760aa8k8q
+calibration r000000000: peak_growth 50 MB, private_after_gc 324 MB, per_worker 374 MB
+calibration: parent private 331 MB; MemTotal 24032 MB, MemAvailable 13296 MB, cgroup limit none
+cleared 0 stale start markers without counting them as kills
+resumed: reused 0 groups, fitting the rest
+MemTotal 24032 MB, MemAvailable 13348 MB, cgroup limit none
+calibration: group r000000000: peak_growth 50 MB, private_after_gc 324 MB, per_worker 374 MB; planned 871 MB per worker for a read of 4 replicates
+declared per-worker MB: none
+parent private MB: 321
+worker plan: granted 4, worker cap none, per-worker 871 MB, factor 1.25, share 0.84999999999999998, available 13348 MB, workers 4, binding cores
+fitting 10 samples on 4 cores
+retry loop: 9 groups, workers 4, chunk 1
+pass: 9 pending, 0 killed, MemAvailable 13341 MB, workers 4, chunk 1
+completed 9/10 samples
+retry loop: 1 groups, workers 4, chunk 1
+pass: 1 pending, 0 killed, MemAvailable 13084 MB, workers 4, chunk 1
+completed 10/10 samples
+medoutcon 0.2.5
+R R version 4.5.2 (2025-10-31)
+reference run of S0
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 2.10kB 0.0s done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c
+#2 DONE 0.0s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 2B done
+#3 DONE 0.0s
+
+#4 [1/4] FROM docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c
+#4 resolve docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c 0.0s done
+#4 DONE 0.0s
+
+#5 [2/4] RUN apt-get update     && apt-get install -y --no-install-recommends libglpk40 libgmp10 libxml2     && rm -rf /var/lib/apt/lists/*
+#5 CACHED
+
+#6 [3/4] RUN install2.r --error --skipinstalled       R6 data.table assertthat tibble dplyr zeallot scales stringr origami glm2       uuid BBmisc delayed digest Rdpack ggplot2 caret ROCR speedglm     && Rscript -e "download.file('https://github.com/tlverse/sl3/archive/4bb008e655592123e11cc0135fa1c52d19d2e37a.tar.gz', '/tmp/sl3.tar.gz', mode = 'wb')"     && sha256sum /tmp/sl3.tar.gz     && R CMD INSTALL /tmp/sl3.tar.gz     && Rscript -e "download.file('https://github.com/nhejazi/medoutcon/archive/307b576790e52c70d05fef8af00e9a88a2147e06.tar.gz', '/tmp/medoutcon.tar.gz', mode = 'wb')"     && sha256sum /tmp/medoutcon.tar.gz     && R CMD INSTALL /tmp/medoutcon.tar.gz     && Rscript -e "stopifnot(as.character(packageVersion('sl3')) == '1.4.5', as.character(packageVersion('medoutcon')) == '0.2.5')"     && rm /tmp/sl3.tar.gz /tmp/medoutcon.tar.gz
+#6 CACHED
+
+#7 [4/4] WORKDIR /work
+#7 CACHED
+
+#8 exporting to image
+#8 exporting layers 0.0s done
+#8 exporting manifest sha256:a7ff4a90d01a8fe6c465eb9a7d9e4cb58f4202dd27259414500f2d4273a88017 done
+#8 exporting config sha256:97c8ae48da1d97f9d8f516579380f8fa199bf08212839db1e7b97285ac0d7f7e done
+#8 naming to docker.io/library/cleverly-medoutcon:307b576 done
+#8 unpacking to docker.io/library/cleverly-medoutcon:307b576 0.0s done
+#8 DONE 0.1s
+
+View build details: docker-desktop://dashboard/build/desktop-linux/desktop-linux/q0b01mvjfypasimnxoqtjfaq5
+calibration r000000000: peak_growth 52 MB, private_after_gc 325 MB, per_worker 377 MB
+calibration: parent private 331 MB; MemTotal 24032 MB, MemAvailable 13178 MB, cgroup limit none
+cleared 0 stale start markers without counting them as kills
+resumed: reused 0 groups, fitting the rest
+MemTotal 24032 MB, MemAvailable 13265 MB, cgroup limit none
+calibration: group r000000000: peak_growth 52 MB, private_after_gc 325 MB, per_worker 377 MB; planned 874 MB per worker for a read of 4 replicates
+declared per-worker MB: none
+parent private MB: 320
+worker plan: granted 4, worker cap none, per-worker 874 MB, factor 1.25, share 0.84999999999999998, available 13265 MB, workers 4, binding cores
+fitting 10 samples on 4 cores
+retry loop: 9 groups, workers 4, chunk 1
+pass: 9 pending, 0 killed, MemAvailable 13257 MB, workers 4, chunk 1
+completed 9/10 samples
+retry loop: 1 groups, workers 4, chunk 1
+pass: 1 pending, 0 killed, MemAvailable 13472 MB, workers 4, chunk 1
+completed 10/10 samples
+medoutcon 0.2.5
+R R version 4.5.2 (2025-10-31)
+Traceback (most recent call last):
+  File "C:\Users\erics\x135-70\tests\canonical\mediation_static\regenerate.py", line 39, in <module>
+    entry(
+    ~~~~~^
+        mediation_static,
+        ^^^^^^^^^^^^^^^^^
+    ...<2 lines>...
+        reference=REFERENCE,
+        ^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "C:\Users\erics\x135-70\tests\canonical\regenerate.py", line 2395, in main
+    _regenerate(
+    ~~~~~~~~~~~^
+        study,
+        ^^^^^^
+    ...<6 lines>...
+        base_record=base,
+        ^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "C:\Users\erics\x135-70\tests\canonical\regenerate.py", line 2730, in _regenerate
+    raise RuntimeError(
+    ...<4 lines>...
+    )
+RuntimeError: independent performance gates failed:
+implementation scenario estimand  replicates  confidence_level inference_scale      bias  bias_ci_lower  bias_ci_upper  bias_margin  standardized_bias  bias_equivalent  coverage  coverage_ci_lower  coverage_ci_upper  coverage_floor  coverage_valid  over_covered  se_ratio  se_ratio_ci_lower  se_ratio_ci_upper  se_ratio_resolution  se_ratio_margin_lower  se_ratio_margin_upper  se_calibrated  passed
+     medoutcon        S      ide          10              0.99        identity -0.031768      -0.083871       0.020334     0.012675          -0.626618            False       0.6           0.190916           0.923232             0.9           False         False  0.628381           0.458350           1.469288             0.541650                    0.8                    1.2          False   False
+     medoutcon        S      iie          10              0.99        identity  0.004113      -0.026925       0.035151     0.007551           0.136187            False       0.6           0.190916           0.923232             0.9           False         False  0.666518           0.471904           1.461977             0.528096                    0.8                    1.2          False   False
+     medoutcon        S      ite          10              0.99        identity -0.027655      -0.064683       0.009372     0.009008          -0.767564            False       0.6           0.190916           0.923232             0.9           False         False  0.650546           0.504967           1.661244             0.661244                    0.8                    1.2          False   False
+     medoutcon        S  theta00          10              0.99        identity  0.011789      -0.011886       0.035464     0.005759           0.511736            False       0.9           0.455713           0.999499             0.9           False         False  0.763823           0.571710           4.201184             3.201184                    0.8                    1.2          False   False
+     medoutcon        S  theta10          10              0.99        identity -0.019979      -0.060538       0.020579     0.009866          -0.506246            False       0.8           0.351799           0.989149             0.9           False         False  0.697590           0.508521           1.506342             0.506342                    0.8                    1.2          False   False
+     medoutcon        S  theta11          10              0.99        identity -0.015866      -0.040331       0.008598     0.005951          -0.666505            False       0.6           0.190916           0.923232             0.9           False         False  0.661753           0.504149           1.410662             0.495851                    0.8                    1.2          False   False
+     medoutcon       S0      nde          10              0.99        identity -0.009992      -0.029809       0.009825     0.004821          -0.518180            False       1.0           0.588704           1.000000             0.9           False         False  1.279114           0.961721           2.612444             1.612444                    0.8                    1.2          False   False
+     medoutcon       S0      nie          10              0.99        identity  0.003070      -0.011936       0.018077     0.003651           0.210247            False       0.9           0.455713           0.999499             0.9           False         False  0.907184           0.596663           4.372910             3.372910                    0.8                    1.2          False   False
+     medoutcon       S0      nte          10              0.99        identity -0.006922      -0.027681       0.013838     0.005050          -0.342664            False       1.0           0.588704           1.000000             0.9           False         False  1.133862           0.903803           2.364239             1.364239                    0.8                    1.2          False   False
+     medoutcon       S0  theta00          10              0.99        identity  0.001736      -0.012199       0.015671     0.003390           0.127997            False       1.0           0.588704           1.000000             0.9           False         False  1.204342           0.958550           2.395762             1.395762                    0.8                    1.2          False   False
+     medoutcon       S0  theta10          10              0.99        identity -0.008256      -0.023365       0.006852     0.003675          -0.561589            False       1.0           0.588704           1.000000             0.9           False         False  1.345766           1.085695           2.581533             1.581533                    0.8                    1.2          False   False
+     medoutcon       S0  theta11          10              0.99        identity -0.005186      -0.018963       0.008591     0.003351          -0.386862            False       1.0           0.588704           1.000000             0.9           False         False  1.215416           0.990959           4.534285             3.534285                    0.8                    1.2          False   False
+
+paired similarity and non-inferiority gates failed:
+scenario estimand                   subject reference  paired_replicates  dropped_replications  confidence_level  mean_difference  paired_se  paired_ci_lower  paired_ci_upper  mean_margin  margin_utilization  paired_similarity  rmse_ratio  rmse_ratio_upper  rmse_noninferiority_margin  coverage_difference  subject_coverage_shortfall  coverage_difference_lower  coverage_noninferiority_margin  se_comparable  se_ratio_difference  subject_calibration_excess  calibration_excess_upper  calibration_excess_resolution  calibration_resolved  calibration_noninferiority_margin  rmse_screen  coverage_shortfall_screen  subject_valid  reference_valid  coverage_superior  subject_not_inferior comparison_conclusion  passed
+       S      ide cleverly-mediation-static medoutcon                 10                     0              0.99         0.039272   0.008566         0.011432         0.067111     0.007201            5.453283              False    0.754605          1.482056                         1.1                  0.3                         0.0                        0.0                          -0.025           True             0.129909                    0.000000                  0.410102                       0.540011                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+       S      iie cleverly-mediation-static medoutcon                 10                     0              0.99        -0.007448   0.001973        -0.013859        -0.001036     0.004723            1.577018              False    1.078379          1.448907                         1.1                  0.1                         0.0                        0.0                          -0.025           True             0.022080                    0.000000                  0.094856                       0.116936                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+       S      ite cleverly-mediation-static medoutcon                 10                     0              0.99         0.031824   0.007200         0.008424         0.055224     0.004310            7.383656              False    0.416400          0.681859                         1.1                  0.4                         0.0                        0.1                          -0.025           True             0.602474                    0.000000                  4.211487                       4.307922                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+       S  theta00 cleverly-mediation-static medoutcon                 10                     0              0.99        -0.011320   0.003044        -0.021213        -0.001428     0.003127            3.619905              False    0.703235          0.900153                         1.1                  0.1                         0.0                        0.0                          -0.025           True             0.197627                    0.000000                  0.310028                       0.507654                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+       S  theta10 cleverly-mediation-static medoutcon                 10                     0              0.99         0.027951   0.005738         0.009304         0.046599     0.005926            4.716976              False    0.903723          1.834344                         1.1                  0.0                         0.0                       -0.3                          -0.025           True             0.062902                    0.000000                  0.227993                       0.290895                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+       S  theta11 cleverly-mediation-static medoutcon                 10                     0              0.99         0.020504   0.004284         0.006580         0.034427     0.003125            6.561137              False    0.619943          1.229690                         1.1                  0.4                         0.0                        0.1                          -0.025           True             0.248019                    0.000000                  0.552818                       0.800837                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+      S0      nde cleverly-mediation-static medoutcon                 10                     0              0.99         0.000473   0.000375        -0.000745         0.001691     0.002856            0.165564               True    0.969608          1.000858                         1.1                  0.0                         0.0                        0.0                          -0.025           True             0.037542                    0.037542                  0.100214                       0.062671                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+      S0      nie cleverly-mediation-static medoutcon                 10                     0              0.99        -0.000042   0.000402        -0.001348         0.001264     0.002194            0.019000               True    1.002369          1.076366                         1.1                  0.0                         0.0                        0.0                          -0.025           True             0.000542                    0.000000                  0.411238                       0.411780                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+      S0      nte cleverly-mediation-static medoutcon                 10                     0              0.99         0.000431   0.000372        -0.000779         0.001641     0.003032            0.142187               True    0.994370          1.029143                         1.1                  0.0                         0.0                        0.0                          -0.025           True             0.000822                    0.000822                  0.090408                       0.089586                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+      S0  theta00 cleverly-mediation-static medoutcon                 10                     0              0.99        -0.000225   0.000272        -0.001109         0.000659     0.002021            0.111442               True    0.984988          1.014691                         1.1                  0.0                         0.0                        0.0                          -0.025           True             0.018252                    0.018252                  0.147445                       0.129193                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+      S0  theta10 cleverly-mediation-static medoutcon                 10                     0              0.99         0.000248   0.000305        -0.000743         0.001238     0.002181            0.113551               True    0.975792          1.024963                         1.1                  0.0                         0.0                        0.0                          -0.025           True             0.037356                    0.037356                  0.152467                       0.115111                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+      S0  theta11 cleverly-mediation-static medoutcon                 10                     0              0.99         0.000206   0.000177        -0.000368         0.000780     0.002014            0.102243               True    0.997485          1.015657                         1.1                  0.0                         0.0                        0.0                          -0.025           True             0.001530                    0.000000                  0.190283                       0.191814                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+
+reference validity gates failed:
+scenario estimand                   subject reference  paired_replicates  dropped_replications  confidence_level  mean_difference  paired_se  paired_ci_lower  paired_ci_upper  mean_margin  margin_utilization  paired_similarity  rmse_ratio  rmse_ratio_upper  rmse_noninferiority_margin  coverage_difference  subject_coverage_shortfall  coverage_difference_lower  coverage_noninferiority_margin  se_comparable  se_ratio_difference  subject_calibration_excess  calibration_excess_upper  calibration_excess_resolution  calibration_resolved  calibration_noninferiority_margin  rmse_screen  coverage_shortfall_screen  subject_valid  reference_valid  coverage_superior  subject_not_inferior comparison_conclusion  passed
+       S      ide cleverly-mediation-static medoutcon                 10                     0              0.99         0.039272   0.008566         0.011432         0.067111     0.007201            5.453283              False    0.754605          1.482056                         1.1                  0.3                         0.0                        0.0                          -0.025           True             0.129909                    0.000000                  0.410102                       0.540011                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+       S      iie cleverly-mediation-static medoutcon                 10                     0              0.99        -0.007448   0.001973        -0.013859        -0.001036     0.004723            1.577018              False    1.078379          1.448907                         1.1                  0.1                         0.0                        0.0                          -0.025           True             0.022080                    0.000000                  0.094856                       0.116936                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+       S      ite cleverly-mediation-static medoutcon                 10                     0              0.99         0.031824   0.007200         0.008424         0.055224     0.004310            7.383656              False    0.416400          0.681859                         1.1                  0.4                         0.0                        0.1                          -0.025           True             0.602474                    0.000000                  4.211487                       4.307922                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+       S  theta00 cleverly-mediation-static medoutcon                 10                     0              0.99        -0.011320   0.003044        -0.021213        -0.001428     0.003127            3.619905              False    0.703235          0.900153                         1.1                  0.1                         0.0                        0.0                          -0.025           True             0.197627                    0.000000                  0.310028                       0.507654                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+       S  theta10 cleverly-mediation-static medoutcon                 10                     0              0.99         0.027951   0.005738         0.009304         0.046599     0.005926            4.716976              False    0.903723          1.834344                         1.1                  0.0                         0.0                       -0.3                          -0.025           True             0.062902                    0.000000                  0.227993                       0.290895                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+       S  theta11 cleverly-mediation-static medoutcon                 10                     0              0.99         0.020504   0.004284         0.006580         0.034427     0.003125            6.561137              False    0.619943          1.229690                         1.1                  0.4                         0.0                        0.1                          -0.025           True             0.248019                    0.000000                  0.552818                       0.800837                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+      S0      nde cleverly-mediation-static medoutcon                 10                     0              0.99         0.000473   0.000375        -0.000745         0.001691     0.002856            0.165564               True    0.969608          1.000858                         1.1                  0.0                         0.0                        0.0                          -0.025           True             0.037542                    0.037542                  0.100214                       0.062671                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+      S0      nie cleverly-mediation-static medoutcon                 10                     0              0.99        -0.000042   0.000402        -0.001348         0.001264     0.002194            0.019000               True    1.002369          1.076366                         1.1                  0.0                         0.0                        0.0                          -0.025           True             0.000542                    0.000000                  0.411238                       0.411780                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+      S0      nte cleverly-mediation-static medoutcon                 10                     0              0.99         0.000431   0.000372        -0.000779         0.001641     0.003032            0.142187               True    0.994370          1.029143                         1.1                  0.0                         0.0                        0.0                          -0.025           True             0.000822                    0.000822                  0.090408                       0.089586                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+      S0  theta00 cleverly-mediation-static medoutcon                 10                     0              0.99        -0.000225   0.000272        -0.001109         0.000659     0.002021            0.111442               True    0.984988          1.014691                         1.1                  0.0                         0.0                        0.0                          -0.025           True             0.018252                    0.018252                  0.147445                       0.129193                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+      S0  theta10 cleverly-mediation-static medoutcon                 10                     0              0.99         0.000248   0.000305        -0.000743         0.001238     0.002181            0.113551               True    0.975792          1.024963                         1.1                  0.0                         0.0                        0.0                          -0.025           True             0.037356                    0.037356                  0.152467                       0.115111                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+      S0  theta11 cleverly-mediation-static medoutcon                 10                     0              0.99         0.000206   0.000177        -0.000368         0.000780     0.002014            0.102243               True    0.997485          1.015657                         1.1                  0.0                         0.0                        0.0                          -0.025           True             0.001530                    0.000000                  0.190283                       0.191814                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
