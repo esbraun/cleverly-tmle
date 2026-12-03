@@ -353,7 +353,6 @@ STUDY = StudyRecord(
 )
 
 CONFIGURATION = {
-    "n": N,
     "lc_nodes": laws.LC_NODES,
     "lm_nodes": laws.LM_NODES,
     "lm_shift": laws.LM_SHIFT,
