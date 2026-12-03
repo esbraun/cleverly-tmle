@@ -148,6 +148,27 @@ def draw_rows(replicate: int, n: int = study.PRIMARY_N) -> list[dict]:
     except Exception:  # a failed reading is NaN, not a stop
         law = noise = None
         heads = {}
+    head_arms = {label: configuration for configuration, label in study.NETWORK_ARMS.items()}
+    return arm_rows(replicate, n, fits, seconds, counts, law, noise, heads, head_arms)
+
+
+def arm_rows(
+    replicate: int,
+    n: int,
+    fits: dict[str, Any],
+    seconds: dict[str, float],
+    counts: dict[str, dict[str, int]],
+    law: np.ndarray | None,
+    noise: np.ndarray | None,
+    heads: dict[str, dict[str, Any]],
+    head_arms: dict[str, str],
+) -> list[dict]:
+    """The rows of one draw's fits: each arm at each target, with the per-node readings.
+
+    ``head_arms`` maps an arm to the network configuration whose heads its rows carry
+    (``g_error``, ``gcum_n<t>``, ``wratio_n<t>``); every other arm's are NaN.  A failed fit
+    holds its error's text in ``fits``.
+    """
     rows = []
     for arm, result in fits.items():
         failed = isinstance(result, str)
@@ -159,9 +180,8 @@ def draw_rows(replicate: int, n: int = study.PRIMARY_N) -> list[dict]:
             stack = {} if failed else study.stack_readings(result)
         except Exception:
             stack = {}
-        configuration = study.ARMS[arm].network
-        reads_heads = study.NETWORK_ARMS[configuration] == arm and configuration in heads
-        head = heads[configuration] if reads_heads else None
+        configuration = head_arms.get(arm)
+        head = heads.get(configuration) if configuration is not None else None
         for target, estimand in study.TARGETS.items():
             truth = study.TRUTH[estimand]
             if failed:
