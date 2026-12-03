@@ -1474,6 +1474,8 @@ class _Fit:
             rows = np.flatnonzero(index == m)
             source = models[m] if models is not None else model
             out[:, rows] = source.grid_hazards(X[rows], u)
+        # No reader uses these cells (the visit exit and slot weight are zero at or before
+        # entry); zeroing them keeps a user learner's non-finite prediction out of the walk.
         out[:, (u[None, :] <= entry[:, None])] = 0.0
         return out
 

@@ -277,7 +277,8 @@ with no block kept (`longitudinal_memory`), and refuses when even the streamed p
 no budget is given, and keeps as many blocks as fit beside the streamed peak. The prediction
 counts every node's per-row inputs, the continuation fit's stacked design, the observed-history
 censoring products, the walk's states and working arrays, the trial steps' scores and each unit's
-plug-in and influence rows. `test_the_memory_guard_bounds_the_measured_peak` checks that the
+plug-in and influence rows. A stratified Nelson-Aalen learner is priced at one curve per row
+and hazard, its bound before the strata are known, so the guard can be pessimistic for it. `test_the_memory_guard_bounds_the_measured_peak` checks that the
 prediction bounds the traced peak within 1.5 times, walked whole and streamed, with 2 and 50
 covariates, and `test_each_kept_block_costs_what_the_guard_prices` checks the price of a kept
 block. A learner's own working memory is not counted.

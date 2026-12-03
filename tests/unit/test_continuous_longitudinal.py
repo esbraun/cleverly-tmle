@@ -1287,3 +1287,12 @@ def test_kept_blocks_and_threads_do_not_change_a_bit(
     if cross_fit:
         assert counter.calls > 0
         assert counter.most == 1  # no two user-learner calls overlapped
+    else:
+        # One step per walk: the ladders are trimmed to the rungs the dense loop can reach,
+        # and a walk whose step cap is spent ends without another ladder (review B2-1).
+        short = {}
+        for resident in (None, 0):
+            seen["resident"], seen["halvings"] = resident, 0
+            monkeypatch.setattr(stream, "LADDER", 4)
+            short[resident] = _fit(frame, n_jobs=1, **{**settings, "max_iter": 1}).to_frame()
+        pd.testing.assert_frame_equal(short[0], short[None], check_exact=True)

@@ -76,6 +76,12 @@ ensemble, so each of these is a lever:
   `patience=` bound the training. The default network holds about 18,000 parameters, and
   `keep_optimizer_state=True` keeps about twice that again for the default optimizer.
   `predict_batch_size=` caps how many people one prediction pass holds in memory.
+- **Distinct times, for treatments over time with exact event times.** A
+  `ContinuousLongitudinalTMLE` fit works through each person's record at every distinct event,
+  censoring and visit time, so its run time grows with the number of people times the number
+  of distinct times. Times recorded to the day keep that number bounded by the follow-up in
+  days; times recorded to the second make it grow with the data, and the run time with its
+  square ([cost and memory](../technical-reference/continuous-time-longitudinal.md#cost-and-memory)).
 - **Kept fits.** `rank_exposures(..., keep_fits=False)` keeps only the estimates and the
   summary, so memory grows by one column of per-row numbers for each row of the table, which the
   p-value adjustment reads, rather than by one fit per candidate
