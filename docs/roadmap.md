@@ -149,7 +149,7 @@ The readiness labels are defined under
 | item | tier | readiness | depends on |
 | --- | --- | --- | --- |
 | [X94](#x94-pytorch-training-core-and-deep-ltmle) PyTorch training core and Deep LTMLE | 5 | published support for targeting from a network's initial fit; no theorem that a network meets the rate conditions, so an interval rests on cross-fitting and the stated rate assumption. The package ships no network nuisance learner: part (a), the training core, is accepted on unit tests, part (b) is dropped, and part (c)'s study measured the joint fit's interval as conservative, so its fits read experimental. `keep_learners` on the refusing compositions stays open | the shipped [learner library](technical-reference/nuisance-learners.md) and `LTMLE` per-node targeting |
-| [X130](#x130-learner-assessment-tools) Learner-assessment tools | 5 | Parts A and B ship: a published source for subsampling; the drift bound is this item's derivation. The learned plasmode was withdrawn from Part A after a pilot and needs a redesign (A3). Parts C and D extend the tools to further families | the shipped `refute` tests and `nuisance_diagnostics` |
+| [X130](#x130-learner-assessment-tools) Learner-assessment tools | 5 | Part A and Part B's dose checks ship: a published source for subsampling; the drift bound is this item's derivation. Part A3 ships the reassignment plasmode for a point binary treatment; its [registered study](technical-reference/method-evidence/learner-assessment-reassignment.md) licenses its verdicts. The reassignment law for a dose, an observation process and a cluster (A4) is open. Parts C and D extend the tools to further families | the shipped `refute` tests and `nuisance_diagnostics` |
 
 ### Riesz representers
 
@@ -1538,24 +1538,38 @@ its TMLE counterpart, because no tool here extends a non-TMLE estimator.
 | --- | --- | --- |
 | (A) | on point-treatment TMLE fits of a binary or categorical treatment: the subsample ladder (a tuple `subset_fraction`), and `result.diagnostics.learners()` with outcome calibration, the overfit gap, training-size drift and learner swaps | unit witnesses with mutation controls for each part, and a registered study that measures how the subsample ladder and the drift read on laws where the pipeline is and is not adequate |
 | (A2) | a checkpoint for the subsample ladder's refits, which `subset` lacks because it draws from the call's shared generator and keeps estimate and SE pairs rather than stored refit records | a resume test that reproduces an interrupted ladder |
-| (A3) | a learned plasmode: refits of the stored pipeline on draws from a law learned from the data, read against that law's truth. The first design read a misspecified pipeline as adequate on a binary-outcome pilot law, so the generators need a redesign that keeps the pipeline's error on the learned law | a pilot that separates an adequate from a misspecified pipeline on each declared law, then a registered study of the verdict's agreement with the real law |
-| (B) | the tools for a continuous treatment, an observation process and a clustered fit (the learned plasmode there once A3 lands), and the density checks of a continuous treatment: the probability integral transform and the ratio balance | the same kind of evidence, on a dose law, a law with missing outcomes and a clustered law |
-| (C) | the longitudinal families: the per-node checks, and a learned plasmode over time once A3 lands | the same kind of evidence, on a longitudinal law |
+| (A3) | the reassignment plasmode, shipped: `refute(tests=("reassignment",))` and the `"reassignment"` learner check keep the rows and outcomes, draw a new treatment from a cross-fitted propensity model of the real one, and read bias, the standard-error ratio and coverage against the exact truth, with a confident fail or nothing, never a pass | a pilot that separated a misspecified pipeline from valid ones for each outcome type (committed in `tests/canonical/reassignment_pilot`), then the study declared in `tests/studies/learner_assessment_reassignment.py`, whose run is committed in `tests/canonical/learner_assessment_reassignment/run`; every rule held, and its arms are the cells of the registry rows. The study is registered, with a primary phase of 1,000 fits per law |
+| (A4) | open: the reassignment law for a continuous treatment, an observation process (a missing outcome, a missing treatment or an intermediate) and a clustered fit. `refute(tests=("reassignment",))` refuses each of them as not built, with this item's id | a pilot and a registered study of the same kind as A3's, on a dose law, a law with missing outcomes and a clustered law |
+| (B) | the tools for a continuous treatment, an observation process and a clustered fit, and the density checks of a continuous treatment: the probability integral transform and the ratio balance | the same kind of evidence, on a dose law, a law with missing outcomes and a clustered law |
+| (C) | the longitudinal families: the per-node checks, and the reassignment plasmode over time | the same kind of evidence, on a longitudinal law |
 | (D) | the augmented-trial, effect-modification, continuous-time, dose-response, mediation and blip projection families | the same kind of evidence, family by family |
 
 Part A ships ([checks of one fit's learners](technical-reference/nuisance-learners.md#checks-of-one-fits-learners),
 [refutation operations](technical-reference/validation-methods.md#refutation-operations), "The subsample ladder"). Until the
 study registers, the spread of the ladder and of the drift on valid pipelines is unmeasured. The drift
 ships as a reading: on the study's tuning sets no declared setting of the slow pipeline reached the flag
-rate the plan required. A family that a later part reaches refuses with this item's id.
+rate the plan required.
+
+Part A3 ships the `reassignment` test on point-treatment TMLE fits of a binary treatment with a
+continuous or binary outcome ([refutation operations](technical-reference/validation-methods.md#refutation-operations), "The reassignment plasmode").
+Its fail-only verdicts reach only the ATE of a cross-fitted TMLE fit inside the registered study's
+scope (a continuous outcome at 1,000 to 4,000 rows with at most the study's six covariates at 1,000
+rows and six per 4,000 rows above that, a binary one at 4,000), from the arms committed
+in `tests/canonical/learner_assessment_reassignment/run`; every other fit gets readings. Every rule
+of the run held: no valid pipeline's gated arm gave a false fail, and P-mis was detected in 27 to 30
+of 30 samples. The study is
+[registered](technical-reference/method-evidence/learner-assessment-reassignment.md), and both
+rows of its primary phase, 1,000 fits per law, held their margins. A family that a later part reaches refuses
+with this item's id.
 
 Part B ships the tools on point `TMLE` fits of a continuous dose, alone or in a vector
 treatment, with observation processes and clusters, and the `density` and `ratio_balance`
 checks ([the dose checks](technical-reference/validation-methods.md#refutation-operations)). The
 registered [dose study](technical-reference/method-evidence/learner-assessment-dose.md) passes
 every gated rule. Sampling designs and replicate-weight designs refuse with this item's id
-(Part D, which for replicate weights needs design-unit thinning), and the learned plasmode on a
-dose waits for A3.
+(Part D, which for replicate weights needs design-unit thinning). Part B shipped without the
+reassignment law, which A3 builds for a point binary treatment only; the law for a dose, an
+observation process and a cluster is open as part A4.
 
 ### X82. Refutation and sensitivity checks for every estimator
 

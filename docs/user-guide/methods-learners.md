@@ -491,7 +491,7 @@ continuous outcome then needs `q_bounds`.
 Before you report, check your learners on your data with these tools:
 
 - `result.diagnostics.learners()` runs the learner checks: calibration, the overfit gap,
-  training-size drift, learner swaps and the subsample ladder
+  training-size drift, learner swaps, the subsample ladder and the reassignment check
   ([run the learner checks](#run-the-learner-checks)).
 - `result.diagnostics.nuisance_models()` shows each model's error (out of fold on a cross-fitted
   fit, in sample otherwise), the calibration of the treatment model and the Super Learner's weights
@@ -634,15 +634,61 @@ without fitting.
 | `"density"` | on a dose fit, whether the out-of-fold dose density is calibrated given the covariates (a global test, and local tests that say where to look) | none | a miscalibration along a direction the regression does not read, such as an interaction |
 | `"ratio_balance"` | on a dose fit, whether the estimated policy ratio balances bounded functions of the dose and the covariates | none | a ratio wrong only along functions it does not read |
 | `"subsample"` | whether the reported standard error matches the scatter of refits on random subsets of the rows, at 70% and at a small share | 120 per subset size | bias |
+| `"reassignment"` | whether your whole analysis recovers a known effect on your own rows and outcomes, with the treatment redrawn ([below](#check-your-pipeline-on-your-own-outcomes)) | 400, plus 70 model fits to build the simulation | a pass: it reports a confident fail or nothing |
 
 The first four run by default, and on a dose fit the density and balance checks too, where
-they apply. `checks="all"` adds the expensive one, the subset ladder of the
-[refutation tests](refutation.md#run-the-default-checks). `alternatives=` chooses the swaps. A single learner replaces both nuisance learners, so it must
+they apply. `checks="all"` adds the two expensive ones, the subset ladder of the
+[refutation tests](refutation.md#run-the-default-checks) and the reassignment check. `alternatives=` chooses the swaps. A single learner replaces both nuisance learners, so it must
 suit both tasks (`GLM()` does); a mapping by role swaps each one, as in
 `alternatives={"forest": {"outcome": RandomForestRegressor(), "treatment": RandomForestClassifier()}}`.
 Without it the check swaps to the default library and to `GLM` where they differ from yours. A combined report (`result.assess()`) lists these checks but leaves them unrun until you
 call `learners()` with `checks=`. [Learners as nuisance models](../technical-reference/nuisance-learners.md)
 states what each check assumes and which checks have a flag rule.
+
+### Check your pipeline on your own outcomes
+
+The reassignment check asks whether your analysis, run exactly as you ran it, recovers a known
+effect on data that look like yours. It keeps your rows, covariates and outcomes. It fits a model
+of how your treatment was assigned, draws a new treatment for every row from that model, and fills
+in each row's other outcome from a reference estimate of the effect, so the true effect of the
+simulated data is known exactly. Your analysis then reruns on 400 such draws, and the check reads
+the bias, the standard-error ratio and the coverage of its intervals against that truth.
+
+```python
+plan = tmle.diagnostics.learners(checks=("reassignment",), plan_only=True)
+```
+
+`plan_only=True` counts the refits first, because the check costs about 400 times one fit. Run it
+with `tmle.diagnostics.learners(checks=("reassignment",))`; the check's `flagged` is `True` after a
+confident fail and `None` otherwise.
+
+The check reports a confident fail or nothing. A fail means a reading's whole interval lies
+outside its band, which is strong evidence of a problem with your pipeline on data like yours.
+No fail says nothing about whether your learners are good enough, and the check never reports a
+pass. It can miss a wrong outcome model in two ways. When your own treatment model already fits
+the simulated assignment, the bias reading cannot see the outcome model, and the report says so
+and points to its outcome-only line. A misspecification smaller than about one standard error of
+your estimate is usually not shown confidently, which is common for yes-or-no outcomes at
+moderate sizes.
+
+The check runs on a fit of a yes-or-no treatment with a numeric or yes-or-no outcome, for the
+average effect, the effect on the treated or untreated, an arm's mean, the risk ratio or the odds
+ratio. Other fits refuse it with the reason
+([refutation runs](../technical-reference/scope-and-refusals.md#refutation-runs)).
+
+It can give a confident fail only for the average effect of a standard TMLE fit with
+cross-fitting, at the sizes the registered simulation study measured: 1,000 to 4,000 rows for a
+numeric outcome and 4,000 for a yes-or-no one. The study used six covariates, so a fit is covered
+with at most six at 1,000 rows and at most six per 4,000 rows above that. A larger sample is not
+covered yet, because a working pipeline's small errors can weigh more as the sample grows.
+Elsewhere it prints its readings and says no calibration covers the fit.
+
+`refute(tests=("reassignment",))` runs the same test directly, and `ReassignmentLaw` changes the
+treatment models it chooses from. In
+[that study](../technical-reference/method-evidence/learner-assessment-reassignment.md), the check failed none of the 80 to 120 samples
+of each working pipeline it was checked on, and failed a pipeline with a wrong outcome model in 27
+to 30 of 30 samples
+([refutation operations](../technical-reference/validation-methods.md#refutation-operations), "The reassignment plasmode").
 
 ## One network for every time point
 

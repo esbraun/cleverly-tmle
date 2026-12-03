@@ -8229,6 +8229,12 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "The readings give no verdict and no support row reads a learner (X129), so it licenses "
         "no row."
     ),
+    "learner-assessment-reassignment": (
+        "It validates the reassignment check of a user's own learners: the check holds its "
+        "false-alarm rate on correct pipelines and detects the misspecified ones it claims, and "
+        "its primary rows measure the reassignment estimate. The check reports fails only, never "
+        "a pass, and no support row reads a learner (X129), so it licenses no row."
+    ),
     "learner-assessment-point": (
         "It validates two readings of a user's own learners, the subsample ladder of refute and "
         "the training-size drift of diagnostics.learners(), and checks that each computes what "

@@ -159,9 +159,14 @@ class TestRobustnessTable:
 
 
 def _converges(values: list[float]) -> bool:
-    """Successive differences of a sequence at halving ``t`` shrink: a Cauchy sequence."""
+    """Successive differences of a sequence at halving ``t`` shrink: a Cauchy sequence.
+
+    The absolute slack is the rounding floor of a ratio over ``t**2``: a remainder that is zero
+    in exact arithmetic is about 1e-16 times the law's scale, which ``t = 1e-3`` lifts to about
+    1e-10 (a block whose remainder vanishes read 3e-12, -1.4e-11 and 0 on Python 3.11).
+    """
     first, second = values[0] - values[1], values[1] - values[2]
-    return abs(second) <= 0.6 * abs(first) + 1e-12
+    return abs(second) <= 0.6 * abs(first) + 1e-9
 
 
 class TestSecondOrder:
