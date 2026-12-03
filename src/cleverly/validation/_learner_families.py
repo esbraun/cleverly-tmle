@@ -25,7 +25,7 @@ import math
 import warnings
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Any, Final
+from typing import Any, Final, Literal
 
 import numpy as np
 
@@ -910,7 +910,7 @@ def ladder_rungs(
     return parts, values_out
 
 
-def ladder_ran(values: dict[str, float]) -> str:
+def ladder_ran(values: dict[str, float]) -> Literal["ran", "failed"]:
     """The ladder's status: ``ran`` when some rung read, else ``failed``."""
     return "ran" if any(key.startswith("rho at") for key in values) else "failed"
 
@@ -1227,6 +1227,28 @@ def cs_default_alternatives() -> dict[str, Any]:
             "treatment": GLM(),
         }
     }
+
+
+#: The swaps' line on a mediation fit read with its default alternatives (plan sec. 2.6).
+MEDIATION_DEFAULT_SWAPS_LINE: Final = (
+    "The default alternative is a main-terms GLM in every role; the default library is "
+    "available through alternatives={'default library': None}."
+)
+
+
+def mediation_default_alternatives(estimator: Any) -> dict[str, Any]:
+    """A main-terms GLM in every mediation role, unless every role is one already (2.6).
+
+    The default library, a Super Learner in all six roles, is left to ``alternatives=``:
+    its refits take minutes where the GLM's take seconds.
+    """
+    from ..learners import GLM
+    from ._learner_assessment import _same_learner
+
+    roles = [getattr(estimator, attr, None) for attr, _ in MEDIATION_ROLES]
+    if all(role is None or _same_learner(role, GLM()) for role in roles):
+        return {}
+    return {"GLM": GLM()}
 
 
 def cs_swapped_estimator(result: Any, learner: Any) -> tuple[Any, str | None]:

@@ -387,6 +387,37 @@ def mediation_fit() -> Any:
         return law.fit(s, s.draw(600, 123), "truth", seed=7)
 
 
+@pytest.mark.filterwarnings("ignore::RuntimeWarning")
+def test_mediation_refit_checks_run_end_to_end(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The gap, drift, default swaps and ladder run through ``learners()`` on law S.
+
+    The default swaps are one main-terms GLM in every role, so the call is quick; the default
+    library is named, not run.
+    """
+    from cleverly.validation import _learner_assessment as assessment
+    from cleverly.validation import _subsample_ladder
+
+    monkeypatch.setattr(_subsample_ladder, "LADDER_DRAWS", 2)
+    monkeypatch.setattr(assessment, "DRIFT_MAX_DRAWS", 5)
+    law = _law_s()
+    s = law.LAWS["S"]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        fit = law.fit(s, s.draw(500, 11), "truth", seed=3)
+    report = learner_assessment(
+        fit, checks=("overfit_gap", "drift", "swaps", "subsample"), random_state=0
+    )
+    by = {check.name: check for check in report.checks}
+    for name in ("overfit_gap", "drift", "swaps", "subsample"):
+        assert by[name].status == "ran", (name, by[name].reading)
+        assert by[name].cannot_show, name
+    assert "GLM: shift" in by["swaps"].reading
+    assert families.MEDIATION_DEFAULT_SWAPS_LINE in by["swaps"].reading
+    assert by["swaps"].refits == 2 * assessment.SWAP_SEEDS
+    assert by["subsample"].flagged is None
+    assert families.LADDER_NOT_MEASURED in by["subsample"].reading
+
+
 def test_t2_mediation_refit_and_share_one_reproduce_the_fit(mediation_fit: Any) -> None:
     from cleverly.validation._learner_assessment import (
         _frozen_options,

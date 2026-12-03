@@ -1682,15 +1682,15 @@ def _swaps_check(
     from . import _learner_families as families
 
     is_survival = families.is_continuous_survival(result)
-    chosen = dict(
-        (
-            families.cs_default_alternatives()
-            if is_survival
-            else _default_alternatives(result.estimator)
-        )
-        if alternatives is None
-        else alternatives
-    )
+    mediation_defaults = alternatives is None and families.is_mediation(result)
+    if alternatives is not None:
+        chosen = dict(alternatives)
+    elif is_survival:
+        chosen = families.cs_default_alternatives()
+    elif mediation_defaults:
+        chosen = families.mediation_default_alternatives(result.estimator)
+    else:
+        chosen = _default_alternatives(result.estimator)
     refits_planned = SWAP_SEEDS * (len(chosen) + 1)
     measured = (
         f"Learner swaps: each alternative learner set refit at {SWAP_SEEDS} seeds, and the fit's "
@@ -1798,6 +1798,8 @@ def _swaps_check(
     else:
         lines.append("Every baseline refit failed.")
     lines.extend(_route_sentences(result, chosen))
+    if mediation_defaults:
+        lines.append(families.MEDIATION_DEFAULT_SWAPS_LINE)
     return LearnerCheck(
         name="swaps",
         status="ran" if base else "failed",
