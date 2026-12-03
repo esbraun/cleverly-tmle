@@ -23,6 +23,7 @@ from scipy import stats
 from cleverly.sensitivity import _balance_bands as bands
 from cleverly.validation import _weight_calibration as iw
 from tests.studies import _inverse_weight_laws as laws
+from tests.studies import calibration_slope_warning as slope_study
 from tests.studies import inverse_weight_calibration as study
 from tests.studies import inverse_weight_calibration_pilot as pilot
 from tests.studies import inverse_weight_calibration_properties as properties
@@ -157,6 +158,23 @@ def test_s1n_takes_the_form_p0_ds_bound_admits() -> None:
     assert round(study.pass_probability(study.CELLS["S1N"], edge / 10_000), 2) >= 0.99
 
 
+def test_the_library_s_large_call_form_is_the_one_p0_d_admits() -> None:
+    """Plan 2.3: the study's admission and the library's fallback move together. Before P0-d
+    the library ships the descriptive form with no measured rate; after it, the form the bound
+    admits, with the measured rate."""
+    assert study.large_call_form(None) is None
+    assert study.large_call_form(0.0187) == "gated"
+    assert study.large_call_form(0.04) == "descriptive"
+    assert study.large_call_form(0.0401) == "no_p_value"
+    expected = study.large_call_form(study.S1N_ADMISSION)
+    if expected is None:
+        assert iw._LARGE_CALL_FORM == "descriptive" and iw._LARGE_CALL_RATE is None
+    else:
+        assert expected == iw._LARGE_CALL_FORM and iw._LARGE_CALL_RATE is not None
+    # The pilot names the form by the same rule.
+    assert pilot.study.large_call_form is study.large_call_form
+
+
 def test_the_bounds_are_one_sided_99_percent_clopper_pearson() -> None:
     assert float(study.upper_bound(160, 3200)) == pytest.approx(stats.beta.ppf(0.99, 161, 3040))
     assert float(study.lower_bound(480, 3200)) == pytest.approx(stats.beta.ppf(0.01, 480, 2721))
@@ -224,7 +242,7 @@ def test_the_laws_are_the_plans() -> None:
     assert dict(laws.PROVISIONAL) == {
         "L1_interaction": 0.8,
         "LC_sigma_b": 2.0,
-        "L2_interaction": 0.2,
+        "L2_interaction": 0.18,
     }
     assert laws.L1_LADDER == (0.8, 1.0, 1.2) and laws.SIGMA_LADDER == (2.0, 2.5, 3.0)
     assert (laws.CLUSTERS, laws.CLUSTER_SIZE, laws.HERMITE_NODES) == (200, 10, 40)
@@ -543,3 +561,52 @@ def test_the_declared_constants_are_p0s_decisions() -> None:
     assert study.DECLARED["L1_interaction"] == decisions["L1_interaction"]
     assert study.DECLARED["LC_sigma_b"] == decisions["LC_sigma_b"]
     assert study.DECLARED["L2_interaction"] == decisions["L2_interaction"]
+
+
+def test_the_slope_study_reads_the_skip_form_with_the_full_family(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The slope study's ``read`` takes the skip form: no redraw, and the family the full reading
+    gives (two slopes and two arms). Mutation control: a skip form that drops the reading gives
+    the slopes-only family, and the rule's half-width falls from z at K = 4 to z at K = 2."""
+    from cleverly.validation import nuisance as nuisance_module
+
+    frame = slope_study.draw_law("calibrated_strong", 600, 3)
+    result = slope_study.fit(frame, "calibrated_strong", 3)
+    draws: list[int] = []
+    shipped = iw._member_draws
+    monkeypatch.setattr(
+        iw, "_member_draws", lambda lay, b, rng: draws.append(b) or shipped(lay, b, rng)
+    )
+    reading = slope_study.read(result)
+    assert draws == [], "the slope study's read must not run the redraw reference"
+    assert reading.tested == 4
+    critical = nuisance_module._critical_value
+    assert round(critical(reading.tested), 4) == 2.4977
+
+    kept = nuisance_module._with_weight_calibration
+
+    def dropped(result: object, report: object, *, statistics: bool, **kw: object) -> object:
+        return report if not statistics else kept(result, report, statistics=statistics, **kw)
+
+    monkeypatch.setattr(nuisance_module, "_with_weight_calibration", dropped)
+    mutated = slope_study.read(result)
+    assert mutated.tested == 2 and round(critical(mutated.tested), 4) == 2.2414
+    truth = reading.slope + 2.3 * reading.std_error
+    # 2.3 standard errors out lies inside the K = 4 interval and outside the K = 2 one.
+    assert slope_study.rule_covers(reading, truth) and not slope_study.rule_covers(mutated, truth)
+
+
+def test_only_m1s_group_runs_the_mutated_reading(monkeypatch: pytest.MonkeyPatch) -> None:
+    """M1 reads F1's fits, so the mutated reading runs on that group alone: elsewhere it would
+    be an undeclared second redraw reading per fit."""
+    assert study.CELLS["M1"].group == study.CELLS["F1"].group == "L0_logit"
+    seen: list[bool] = []
+    monkeypatch.setattr(
+        study, "read_inverse_weight", lambda result, *, mutation: seen.append(mutation) or {}
+    )
+    monkeypatch.setattr(study, "read_balance", lambda *args, **kw: {})
+    monkeypatch.setattr(study, "fit", lambda *args, **kw: None)
+    for name in ("L0_logit", "L0_oracle"):
+        study.key_record(study.GROUPS[name], 0, study.STREAMS[name])
+    assert seen == [True, False]

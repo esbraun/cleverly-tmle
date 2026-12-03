@@ -36,7 +36,7 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly._refusal import RefusalReason
 from cleverly._summary import vocabulary
-from cleverly.datasets import make_binary_outcome, make_missing_outcome
+from cleverly.datasets import make_binary_outcome, make_missing_outcome, make_multi_arm
 from cleverly.estimators import CTMLE, DRTMLE, TMLE
 from cleverly.estimators._nuisance import NuisanceEstimates, Propensity
 from cleverly.exceptions import CapabilityError
@@ -248,6 +248,16 @@ def _fit(frame: pd.DataFrame | None = None, *, estimator: Any = None, **fit: Any
 @functools.cache
 def _binary_fit() -> Any:
     return _fit()
+
+
+@functools.cache
+def _three_arm_missing_fit() -> Any:
+    """A real fit with four inverse-weight members: three arms and the response model."""
+    frame = make_multi_arm(600, seed=0, family="binomial")[0]
+    observed = np.random.default_rng(5).random(len(frame)) < 0.85
+    frame["Delta"] = observed.astype(int)
+    frame["Y"] = frame["Y"].where(observed)
+    return _fit(frame, delta="Delta")
 
 
 @functools.cache
@@ -1451,6 +1461,18 @@ def test_32e_the_work_cap_reduces_b_then_falls_back(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(iw, "_LARGE_CALL_FORM", "gated")
     gated = iw.members(result, treatment_role="estimated_treatment_law", slopes=2)
     assert all(t.finding == (t.p_value < 0.05 / 4) for t in gated.tests)
+    # A nonzero witness: on a miscalibrated score the chi-square p-value is small, so the
+    # descriptive form is seen to suppress a finding the gated form reports.
+    t_score = np.sqrt(s)
+    wrong = _result(_nuisance(np.column_stack([1 - t_score, t_score]), (0.0, 1.0)), d, np.ones(n))
+    wrong.estimator = SimpleNamespace(random_state=None)
+    for form, expected in (("descriptive", False), ("gated", True)):
+        monkeypatch.setattr(iw, "_LARGE_CALL_FORM", form)
+        witness = iw.members(wrong, treatment_role="estimated_treatment_law", slopes=2)
+        assert witness.reference == "chi_square_large"
+        small = [t for t in witness.tests if t.p_value < 0.05 / 4]
+        assert small, "the witness must give a small chi-square p-value"
+        assert all(t.finding is expected for t in small), form
     result.estimator = SimpleNamespace(random_state=0)
     forced = iw.members(result, treatment_role="estimated_treatment_law", slopes=2, draws=500)
     assert forced.reference == "redraw" and forced.draws == 500
@@ -1604,50 +1626,33 @@ def test_32k_the_skip_form_keeps_the_family_and_draws_nothing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """(k) ``_weight_reading=False`` gives the full reading's family size on fits with 2 and with
-    4 eligible members, runs no draw, resolves no seed and records ``seed=None``. Mutation
-    control: a skip form without the reading gives the slopes-only family and a smaller
-    critical value."""
+    4 tested members, runs no draw, resolves no seed and records ``seed=None``. The slope
+    study's own ``read`` is held to the skip form in
+    ``tests/unit/test_inverse_weight_calibration_design.py``, the overfit gap in
+    ``tests/unit/test_learner_assessment.py``."""
     from cleverly.utils.random import recording_marks
 
     calls: list[int] = []
+    shipped = iw._member_draws
     monkeypatch.setattr(
-        iw, "_member_draws", lambda lay, draws, rng: calls.append(draws) or np.zeros(draws)
+        iw, "_member_draws", lambda lay, draws, rng: calls.append(draws) or shipped(lay, draws, rng)
     )
-    two = _binary_fit()
-    full = nuisance_module.nuisance_diagnostics(two)
-    calls.clear()
-    skip = nuisance_module.nuisance_diagnostics(two, _weight_reading=False)
-    assert calls == []
-    assert len(skip.weight_calibration.tested) == 2
-    assert skip._family_size == full._family_size == 4
-    assert skip.weight_calibration.reference is None and skip.weight_calibration.seed is None
-    assert all(np.isnan(t.statistic) and t.groups for t in skip.weight_calibration.tests)
-    dropped = replace(skip, weight_calibration=None)
-    assert dropped._family_size == 2
     critical = nuisance_module._critical_value
-    assert round(critical(dropped._family_size), 4) == 2.2414
-    assert round(critical(full._family_size), 4) == 2.4977
-
-    # Four eligible members: three arms and the response model, with two slopes.
-    rng = np.random.default_rng(47)
-    n = 900
-    p = rng.dirichlet([4.0, 4.0, 4.0], n)
-    arm = np.array([rng.choice(3, p=row) for row in p], dtype=float)
-    response = rng.uniform(0.4, 0.9, (n, 3))
-    observed = rng.random(n) < response[np.arange(n), arm.astype(int)]
-    nuisance = _nuisance(p, (0.0, 1.0, 2.0), missingness=response)
-    result = _result(nuisance, arm, np.ones(n), observed=observed)
-    result.estimator = SimpleNamespace(random_state=None)
-    with recording_marks() as marks:
-        bare = iw.members(
-            result, treatment_role="estimated_treatment_law", slopes=2, statistics=False
-        )
-    assert not marks and calls == [] and bare.seed is None
-    assert len(bare.tested) == 4 and bare.family_size == 6
-    result.estimator = SimpleNamespace(random_state=0)
-    whole = iw.members(result, treatment_role="estimated_treatment_law", slopes=2, draws=200)
-    assert whole.family_size == bare.family_size
-    assert round(critical(2), 4) == 2.2414 and round(critical(6), 4) == 2.6383
+    for build, tested in ((_binary_fit, 2), (_three_arm_missing_fit, 4)):
+        fit = build()
+        calls.clear()
+        full = nuisance_module.nuisance_diagnostics(fit)
+        assert calls, "the full reading draws"
+        calls.clear()
+        with recording_marks() as marks:
+            skip = nuisance_module.nuisance_diagnostics(fit, _weight_reading=False)
+        assert calls == [] and "entropy" not in marks
+        whole, bare = full.weight_calibration, skip.weight_calibration
+        assert len(whole.tested) == len(bare.tested) == tested
+        assert skip._family_size == full._family_size == whole.family_size
+        assert bare.reference is None and bare.seed is None
+        assert all(np.isnan(t.statistic) and t.groups for t in bare.tests)
+    assert round(critical(2), 4) == 2.2414 and round(critical(4), 4) == 2.4977
 
     # On an unseeded fit the skip form notes no fresh entropy.
     unseeded = _unseeded_fit()

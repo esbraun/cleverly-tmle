@@ -617,13 +617,7 @@ def gate_reference(records: pd.DataFrame) -> dict[str, Any]:
         "rule": rule if admission is not None else None,
         "bound": bound if admission is not None else None,
         "replicates": replicates if admission is not None else None,
-        "form": None
-        if admission is None
-        else "gated"
-        if admission <= study.S1N_GATED_CEILING
-        else "descriptive"
-        if admission <= study.S1N_DESCRIPTIVE_EDGE
-        else "no_p_value",
+        "form": study.large_call_form(admission),
     }
     out.update(chosen=floor if passing else None, passes=passing, stop=not passing)
     return out

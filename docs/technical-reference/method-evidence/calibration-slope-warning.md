@@ -72,9 +72,12 @@ five laws where a warning is false, including the true propensity, a correct wea
 a randomized law. Four of those laws have a band control. On the same fits, the band's rate lies
 above the ceiling on each of the four. The rule detects both tempered learners in every fit.
 
-The `calibrated_strong` rate, 0.0539, is the largest of the five positive cells. Its 99% interval,
-0.0482 to 0.0600, contains the family level of 0.05. The rate of a finding on either tested model
-is therefore consistent with 0.05. The study bounds it at the type-I ceiling of 0.10.
+The `calibrated_strong` rate, 0.0256, is the largest of the five positive cells (99% interval
+0.0217 to 0.0300). Each fit's family holds four tests: the two slopes and the inverse weight of
+each arm. The two slopes therefore share 0.025 of the 0.05 level, and a slope-finding rate near
+0.025 is what a rule that holds its level gives. The study bounds it at the type-I ceiling of 0.10.
+The rate and its upper endpoint are quoted in the Measured values table, where the evidence tests
+check them.
 
 ## Measured values
 

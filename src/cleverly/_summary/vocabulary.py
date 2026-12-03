@@ -1698,7 +1698,7 @@ WEIGHT_BY: Final[Mapping[str, str]] = MappingProxyType(
     {
         "redraw": " by {draws} redraws",
         "chi_square_clustered": " by the chi-square reference",
-        "chi_square_large": " by the chi-square reference",
+        "chi_square_large": " by the chi-square reference above the redraw cap",
     }
 )
 WEIGHT_REFERENCE_WORDS: Final[Mapping[str, str]] = MappingProxyType(

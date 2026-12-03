@@ -672,11 +672,9 @@ def _dose_predictions(data: Any, nuisance: Any) -> dict[str, np.ndarray]:
 
 def _reference_words(member: Any) -> str:
     """How a member's p-value was computed, as the check's line prints it."""
-    if member.reference == "redraw":
-        return f" by {member.draws:,} redraws"
-    if member.reference is not None:
-        return " by the chi-square reference"
-    return ""
+    if member.reference is None:
+        return ""
+    return vocabulary.WEIGHT_BY[member.reference].format(draws=f"{member.draws or 0:,}")
 
 
 def _calibration_check(result: Any) -> LearnerCheck:
@@ -749,8 +747,8 @@ def _calibration_check(result: Any) -> LearnerCheck:
             "outcome on the prediction with one intercept per fold, and the inverse-weight "
             "calibration of each score the estimator divides by, a Wald test of the binned "
             "moments of the level's indicator over the score, referred to redraws of the "
-            "indicator from the score (the chi-square reference on a clustered fit), all in "
-            "one Bonferroni family."
+            "indicator from the score (the chi-square reference on a clustered fit or above "
+            "the redraw cap), all in one Bonferroni family."
         ),
         reading=reading,
         would_show=(

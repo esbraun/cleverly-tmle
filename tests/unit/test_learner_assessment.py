@@ -422,6 +422,23 @@ def test_overfit_gap_is_small_for_a_glm_and_large_for_one_neighbour(glm: Any) ->
     assert large.values["estimate_in_sample"] != large.values["estimate_cross_fitted"]
 
 
+def test_the_overfit_gap_reads_the_skip_form_and_draws_nothing(
+    glm: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The gap reads only slope metrics, so both of its nuisance readings take the skip form
+    (``_weight_reading=False``): no inverse-weight redraw on the fit or on its refit."""
+    from cleverly.validation import _weight_calibration as iw
+
+    draws: list[int] = []
+    shipped = iw._member_draws
+    monkeypatch.setattr(
+        iw, "_member_draws", lambda lay, b, rng: draws.append(b) or shipped(lay, b, rng)
+    )
+    check = learner_assessment(glm, checks=("overfit_gap",))["overfit_gap"]
+    assert check.values, check
+    assert draws == []
+
+
 def test_a_swap_to_the_same_learner_matches_the_baseline(glm: Any) -> None:
     swaps = learner_assessment(
         glm,

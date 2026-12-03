@@ -15,7 +15,7 @@ LC    L0's predictor plus ``b_c ~ N(0, sigma_b^2)``,     size with within-cluste
       200 clusters of 10; the oracle integrates ``b``    ``sigma_b`` is P0's (start 2)
 LW    L0 with weights ``w = 1 + 1{W1 > 0}``              size of the weighted form
 L1    L0's predictor plus ``c1 W1 W2`` (start 0.8)       miscalibrated low-score inverse weights
-L2    ``logit pi0 = 0.3 W1 + 0.3 W2 + c W1 W2``           balance detection; ``c`` is P0's (start 0.2)
+L2    ``logit pi0 = 0.3 W1 + 0.3 W2 + c W1 W2``           balance detection; ``c`` is P0-f's 0.18
 LH    L0 plus 16 null covariates                         descriptive: many covariates
 ====  =================================================  =========================================
 
@@ -64,12 +64,13 @@ OUTCOME: Final[str] = "Y"
 CLUSTER: Final[str] = "cluster"
 WEIGHT: Final[str] = "weight"
 
-#: The provisional constants P0 tunes (plan 5.1, 5.2), at their plan starting values. The
+#: The constants P0 tunes (plan 5.1, 5.2). Rev 8's P0 fixed the L1 rung at 0.8, ``sigma_b`` at 2
+#: and the L2 interaction at P0-f's 0.18 (plan 5.2); only P0-c and P0-d rerun after it. The
 #: declared study reads :data:`DECLARED`, which the declaration sets from P0's summary.
 PROVISIONAL: Final[Mapping[str, float]] = {
     "L1_interaction": 0.8,
     "LC_sigma_b": 2.0,
-    "L2_interaction": 0.2,
+    "L2_interaction": 0.18,
 }
 #: P0's ladders: the L1 interaction rises in steps of 0.2 (P0-c), ``sigma_b`` in steps of 0.5
 #: (P0-e). Each rung runs on its own pilot group, so the ladder is one pass.

@@ -69,23 +69,34 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from ..estimators.base import TMLEResult
 
 __all__ = [
+    "IW_CLIPPED",
+    "IW_CLUSTERED",
+    "IW_DRTMLE",
     "IW_FEW_CLUSTERS",
     "IW_FLOOR",
     "IW_IN_SAMPLE",
     "IW_MIN_CLUSTERS",
     "IW_NOT_PSD",
+    "IW_NO_TREATMENT",
+    "IW_REDRAW",
     "IW_SELECTED",
     "IW_TAG",
     "IW_TOO_FEW",
+    "IW_WEIGHTED",
     "InverseWeightCalibration",
     "InverseWeightTest",
     "WeightGroup",
+    "default_draws",
     "draw_plan",
+    "forced_seconds",
     "groups",
     "inverse_weight_calibration",
     "iw_cannot_show",
+    "iw_large_note",
     "iw_stream",
     "member",
+    "members",
+    "redraw_finding",
     "weight_finding",
 ]
 
@@ -236,7 +247,7 @@ def iw_large_note(seconds: float | None) -> str:
         "gated": "so the p-values use the chi-square reference, " + rate,
         "descriptive": "so the p-values use the chi-square reference, "
         + rate
-        + ", and they are descriptive, with no finding",
+        + ", and they are descriptive, with no finding except a row the score rules out",
         "no_p_value": "so the statistics carry no p-value: the chi-square reference, "
         + rate
         + ", does not hold the level",
@@ -1505,7 +1516,9 @@ def inverse_weight_calibration(
     draws : int or None, default=None
         The redraws per member. ``None`` uses the default and the work cap; a positive count
         forces that many redraws past the cap and must be at least ``20 m``; 0 gives the
-        statistics with no p-value. A clustered fit takes only ``None`` or 0.
+        statistics with no p-value. A clustered fit takes only ``None`` or 0. Under every
+        choice, a row at score 0 that received the level, or at 1 that did not, falsifies the
+        null with certainty: its member has ``p_value`` 0 and, when tested, a finding.
 
     Returns
     -------

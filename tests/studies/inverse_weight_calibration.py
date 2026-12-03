@@ -140,6 +140,23 @@ def s1n_form(admission: float | None = S1N_ADMISSION) -> tuple[str, float | None
     return "reading", None, 10_000
 
 
+def large_call_form(admission: float | None = S1N_ADMISSION) -> str | None:
+    """The library's large-call form that P0-d's upper bound admits (plan 2.3).
+
+    ``None`` before P0-d measures the fallback; then ``"gated"`` at or below the gated ceiling,
+    ``"descriptive"`` at or below the descriptive edge, else ``"no_p_value"``. The library's
+    ``_LARGE_CALL_FORM`` must equal this once the admission is set, and stays ``"descriptive"``
+    until then.
+    """
+    if admission is None:
+        return None
+    if admission <= S1N_GATED_CEILING:
+        return "gated"
+    if admission <= S1N_DESCRIPTIVE_EDGE:
+        return "descriptive"
+    return "no_p_value"
+
+
 # ---- fit groups ---------------------------------------------------------------------------------
 
 
@@ -601,8 +618,12 @@ def _lowest_is_largest(test: iw.InverseWeightTest) -> float:
     return float(largest is test.groups[0] or largest == test.groups[0])
 
 
-def read_inverse_weight(result: Any) -> dict[str, float]:
-    """The inverse-weight and slope fields of one binary fit (:data:`IW_FIELDS`)."""
+def read_inverse_weight(result: Any, *, mutation: bool = True) -> dict[str, float]:
+    """The inverse-weight and slope fields of one binary fit (:data:`IW_FIELDS`).
+
+    ``mutation=False`` skips M1's mutated reading, which only M1's group feeds, and records
+    ``iw_mut_any`` as ``nan``; it costs one more redraw reading per fit.
+    """
     report = nuisance_diagnostics(result)
     reading = report.weight_calibration
     if reading is None:
@@ -620,8 +641,10 @@ def read_inverse_weight(result: Any) -> dict[str, float]:
     slopes = len(report._calibration_tested)
     # M1: the observed statistic with arm 1's denominator 1/(1 - s), referred to the shipped
     # redraws (same fit seed, so the same draws as the reading's).
-    with laws.arm_one_mutation():
-        mutated = iw.members(result, treatment_role=report.treatment_role, slopes=slopes)
+    mutated = None
+    if mutation:
+        with laws.arm_one_mutation():
+            mutated = iw.members(result, treatment_role=report.treatment_role, slopes=slopes)
     nocross = laws.nocross_p(indicator, score, weights, iw.IW_FLOOR)
     level = reading.level
     unweighted = (
@@ -645,7 +668,7 @@ def read_inverse_weight(result: Any) -> dict[str, float]:
         "p1_nocross_rej": _below(nocross, LEVEL),
         "iw_mut_any": _flag(
             any(t.finding for t in mutated.tests)
-            if all(t.tested for t in _arm_tests(mutated))
+            if mutated is not None and all(t.tested for t in _arm_tests(mutated))
             else None
         ),
         "pu1": unweighted[0],
@@ -821,7 +844,7 @@ def key_record(
     else:
         result = fit(group.law, group.learner, frame, int(record["fit_seed"]), chosen)
         if group.inverse_weight:
-            record.update(read_inverse_weight(result))
+            record.update(read_inverse_weight(result, mutation=group.name == CELLS["M1"].group))
         record.update(
             read_balance(
                 result,
@@ -1058,6 +1081,7 @@ __all__ = [
     "fit",
     "gate_verdicts",
     "key_record",
+    "large_call_form",
     "pass_probability",
     "primary_truth",
     "sample_seed",
