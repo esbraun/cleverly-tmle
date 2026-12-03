@@ -1298,7 +1298,13 @@ def _learners_rows() -> tuple[AssessmentCapability, ...]:
                     "swaps, read through their effect on the estimate"
                 ),
                 methods=POINT_METHODS_WITH_IPTW if family == "point" else None,
-                requires_replay="refit_nuisances" if refusal is None else None,
+                # A continuous-time longitudinal fit's checks read its stored treatment
+                # rows; each refit check refuses itself (X130 plan-D R-D2).
+                requires_replay=(
+                    "refit_nuisances"
+                    if refusal is None and family != CONTINUOUS_LONGITUDINAL_FAMILY
+                    else None
+                ),
                 # The default checks refit tens of times, and a swap to the default library
                 # costs a Super Learner fit per seed, so a combined report runs them only when
                 # the caller names the checks it pays for.
@@ -2548,9 +2554,13 @@ def replayability(result: Any) -> Replayability:
     if _family(result) == "effect_modification":
         return _curve_replayability(result)
     if _family(result) == "mediation":
-        # A mediation fit keeps its blocks' estimates, each fold's models and the solved
-        # tilts. It keeps no estimator configuration, so nothing refits, retargets or reruns.
-        return Replayability(True, False, False, False, False, ("estimator configuration",))
+        # A mediation fit keeps its blocks' estimates, each fold's models, the solved tilts
+        # and its estimator, so its nuisances refit (MediationResult.refit). Nothing
+        # retargets in place.
+        held = getattr(result, "estimator", None) is not None
+        return Replayability(
+            True, False, False, held, False, () if held else ("estimator configuration",)
+        )
     if _family(result) == "dose_response":
         # A dose-response fit keeps its pairs' estimates, support records, scores and the
         # outcome regression at the observed dose. It keeps no estimator, data or node

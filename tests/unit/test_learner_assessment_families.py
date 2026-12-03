@@ -695,3 +695,127 @@ def test_t9_continuous_survival_ladder_gives_no_verdict(
     assert check.flagged is None
     assert families.CS_LADDER_LINE in check.reading
     assert "8.0% to 9.5%" in check.reading
+
+
+# ------------------------------------------------------------ continuous longitudinal (1.2.8)
+
+
+@pytest.fixture(scope="module")
+def cl_fit() -> Any:
+    from cleverly.survival import CoxHazard
+    from cleverly.survival.longitudinal import ContinuousLongitudinalTMLE
+    from tests.unit._continuous_longitudinal_support import CT_COLUMNS, simulate_ct
+
+    libraries = {
+        key: [CoxHazard("main")] for key in ("hazard_library", "visit_library", "censoring_library")
+    }
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return ContinuousLongitudinalTMLE(
+            [10.0, 20.0],
+            regimes={"always": 1, "never": 0},
+            reference="never",
+            cross_fit=True,
+            random_state=0,
+            treatment_learner=LogisticRegression(),
+            **libraries,
+        ).fit(simulate_ct(300, 1), **CT_COLUMNS)
+
+
+def _with_rows(result: Any, **changes: Any) -> Any:
+    """A shallow copy of ``result`` whose record carries changed treatment rows."""
+    import copy
+    from dataclasses import replace
+
+    rows = replace(result.record.treatment_rows, **changes)
+    out = copy.copy(result)
+    object.__setattr__(out, "record", replace(result.record, treatment_rows=rows))
+    return out
+
+
+def test_cl_storage_keeps_every_decision_row_out_of_fold(cl_fit: Any) -> None:
+    """3.6: one row per decision visit, its coded treatment, its outer fold and ``TX``."""
+    rows = cl_fit.record.treatment_rows
+    assert rows.p1.shape == rows.treatment.shape == rows.unit.shape == rows.visit.shape
+    assert rows.window.shape == (rows.p1.size, 6)
+    assert np.all((rows.p1 > 0.0) & (rows.p1 < 1.0))
+    # The window's previous-treatment column is zero at the first visit, and the visit-index
+    # column is the row's visit.
+    np.testing.assert_array_equal(rows.window[:, 4], rows.visit)
+    assert np.all(rows.window[rows.visit == 0, 3] == 0.0)
+    # Every unit decides at visit 0; a unit's rows come from one model, never its own fold's
+    # training fit: two units in the same fold share the index, and the five folds all occur.
+    assert np.unique(rows.unit[rows.visit == 0]).size == 300
+    per_unit = {u: set(rows.fold[rows.unit == u]) for u in np.unique(rows.unit)}
+    assert all(len(f) == 1 for f in per_unit.values())
+    assert np.unique(rows.fold).size == cl_fit.record.n_folds
+
+
+def test_cl_learners_reads_calibration_and_history_and_refuses_refits(cl_fit: Any) -> None:
+    """T1 (1.2.8, R-D2): the facade runs; refit checks refuse with X105 (d)."""
+    report = cl_fit.diagnostics.learners(checks="all", random_state=3)
+    by = {check.name: check for check in report.checks}
+    assert by["calibration"].status == "ran"
+    assert families.CL_INTENSITY_OMISSION in by["calibration"].reading
+    assert by["history"].status == "ran"
+    assert "treatment at visit 0" in by["history"].reading
+    for name in ("overfit_gap", "drift", "swaps", "subsample"):
+        assert by[name].status == "refused"
+        assert by[name].reading == families.CL_REFIT_REFUSAL
+    assert all(check.flagged is not True for check in report.checks if check.status != "ran")
+    assert "passed" not in str(report.summary()).lower()
+
+
+def test_cl_mutated_probabilities_are_flagged(cl_fit: Any) -> None:
+    """Mutation controls: sharpened probabilities flag calibration, detached ones history."""
+    from scipy.special import logit
+
+    rows = cl_fit.record.treatment_rows
+    # Three times the fitted log-odds: a slope near 1/3, inside (0, 1).
+    sharpened = _with_rows(cl_fit, p1=expit(3.0 * logit(rows.p1)))
+    check = learner_assessment(sharpened, checks=("calibration",), random_state=1).checks[0]
+    assert check.flagged is True
+    honest = learner_assessment(cl_fit, checks=("calibration",), random_state=1).checks[0]
+    assert (
+        check.values["treatment at the visits_slope"]
+        < honest.values["treatment at the visits_slope"]
+    )
+    # Probabilities shuffled across rows: the label depends on L, which the window carries.
+    shuffled = _with_rows(cl_fit, p1=np.random.default_rng(0).permutation(rows.p1))
+    history = learner_assessment(shuffled, checks=("history",), random_state=1).checks[0]
+    assert history.flagged is True
+
+
+def test_cl_small_visits_are_omitted(cl_fit: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """m8: a visit with fewer rows than the floor is skipped with an omission."""
+    counts = np.bincount(cl_fit.record.treatment_rows.visit)
+    floor = int(counts.min()) + 1
+    monkeypatch.setattr(families, "CL_MIN_VISIT_ROWS", floor)
+    models = families.cl_visit_models(cl_fit)
+    omitted = [model for model in models if model.omission is not None]
+    assert omitted and all("fewer than" in str(model.omission) for model in omitted)
+    assert len(models) == counts.size
+
+
+def test_cl_in_sample_record_omits_history(cl_fit: Any) -> None:
+    """R-D12: without cross-fitting the history test has no null."""
+    import copy
+    from dataclasses import replace
+
+    in_sample = copy.copy(cl_fit)
+    object.__setattr__(in_sample, "record", replace(cl_fit.record, cross_fitted=False))
+    check = learner_assessment(in_sample, checks=("history",), random_state=0).checks[0]
+    assert check.status == "refused"
+    assert check.reading == families.IN_SAMPLE_HISTORY
+
+
+def test_t10_cl_rows_survive_save_and_load(cl_fit: Any, tmp_path: Any) -> None:
+    """T10: the stored rows round-trip through ``save`` and ``load``."""
+    import cleverly
+
+    path = cl_fit.save(tmp_path / "cl")
+    loaded = cleverly.load(path)
+    np.testing.assert_array_equal(loaded.record.treatment_rows.p1, cl_fit.record.treatment_rows.p1)
+    before = learner_assessment(cl_fit, checks=("calibration",), random_state=0)
+    after = learner_assessment(loaded, checks=("calibration",), random_state=0)
+    assert after.checks[0].reading == before.checks[0].reading

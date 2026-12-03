@@ -1212,3 +1212,128 @@ def cs_swapped_estimator(result: Any, learner: Any) -> tuple[Any, str | None]:
             "nuisance is fitted and predicted on the same rows."
         )
     return estimator, None
+
+
+# ------------------------------------------------------------ continuous longitudinal (1.2.8)
+
+#: R-D2: the refit checks of a continuous-time longitudinal fit.
+CL_REFIT_REFUSAL: Final = (
+    "Refused: the checks that refit need a replay of the node passes, which "
+    "ContinuousLongitudinalTMLE.refit refuses (roadmap X105 (d))."
+)
+
+#: R-D2: the intensities the calibration check does not read.
+CL_INTENSITY_OMISSION: Final = (
+    "No intensity calibration: a test of the visit, death and censoring intensities given a "
+    "time-varying history needs a time-rescaling statistic, which roadmap X131 Part C plans."
+)
+
+#: The rows a decision visit needs before the history test reads it (plan 1.2.8).
+CL_MIN_VISIT_ROWS: Final = 20
+
+#: What the per-visit history test measures.
+CL_HISTORY_MEASURED: Final = (
+    "The treatment mechanism at each decision visit, against its own window (baseline "
+    "covariates, the visit's covariates, the previous treatment, the visit index and time): "
+    "whether the out-of-fold residuals project on the window beyond the plug-in redraw null, "
+    "one node per decision visit, one row per unit, Bonferroni over the tested visits."
+)
+
+
+def is_continuous_longitudinal(result: Any) -> bool:
+    """Whether ``result`` is a continuous-time longitudinal fit."""
+    return str(getattr(result, "assessment_family", "")) == "continuous_longitudinal"
+
+
+def _cl_rows(result: Any) -> Any:
+    rows = getattr(result.record, "treatment_rows", None)
+    if rows is None:
+        raise ValueError(
+            "this result keeps no decision-visit treatment rows; refit it with this version"
+        )
+    return rows
+
+
+def cl_propensity_report(result: Any) -> Any:
+    """The treatment mechanism's report over the decision-visit rows.
+
+    One intercept per outer fold, and the unit as the cluster of the slope's standard error:
+    a unit contributes one row per decision visit.
+    """
+    from .nuisance import EvaluationBasis, NuisanceDiagnostics, _binary_report
+
+    rows = _cl_rows(result)
+    labels = np.asarray(rows.treatment, dtype=float)
+    report = _binary_report(
+        "treatment at the visits",
+        np.asarray(rows.p1, dtype=float),
+        labels,
+        np.ones(labels.size),
+        (),
+        folds=np.asarray(rows.fold, dtype=np.int64),
+        cluster=np.asarray(rows.unit, dtype=np.int64),
+    )
+    evaluation: EvaluationBasis = "out_of_fold" if result.record.cross_fitted else "in_sample"
+    return NuisanceDiagnostics(
+        models=(replace(report, evaluation=evaluation),),
+        evaluation=evaluation,
+        backend=getattr(result, "backend", None),
+    )
+
+
+def cl_visit_models(result: Any) -> list[NodeModel]:
+    """One node model per decision visit, or its omission."""
+    rows = _cl_rows(result)
+    visit = np.asarray(rows.visit, dtype=np.int64)
+    labels = np.asarray(rows.treatment, dtype=np.int64)
+    p1 = np.asarray(rows.p1, dtype=float)
+    probabilities = np.column_stack([1.0 - p1, p1])
+    window = np.asarray(rows.window, dtype=float)
+    found: list[NodeModel] = []
+    for k in np.unique(visit):
+        mask = visit == k
+        name = f"treatment at visit {int(k)}"
+        count = int(mask.sum())
+        if count < CL_MIN_VISIT_ROWS:
+            omission = f"{count} rows, fewer than {CL_MIN_VISIT_ROWS}"
+            found.append(NodeModel(name, "treatment", int(k), mask, omission=omission))
+        elif np.unique(labels[mask]).size < 2:
+            found.append(NodeModel(name, "treatment", int(k), mask, omission="constant target"))
+        else:
+            found.append(NodeModel(name, "treatment", int(k), mask, labels, probabilities, window))
+    return found
+
+
+def cl_history_check(
+    result: Any,
+    seed: int,
+    plan_only: bool,
+    *,
+    basis: Any,
+    would_show: str,
+    cannot_show: str,
+) -> Any:
+    """The per-visit history test of the treatment mechanism (plan 1.2.8, m8)."""
+    from ._learner_assessment import LearnerCheck
+
+    if not result.record.cross_fitted:
+        return LearnerCheck(
+            name="history",
+            status="refused",
+            measured=CL_HISTORY_MEASURED,
+            reading=IN_SAMPLE_HISTORY,
+            would_show=would_show,
+            cannot_show=cannot_show,
+        )
+    return run_history(
+        cl_visit_models(result),
+        cluster=None,
+        seed=seed,
+        plan_only=plan_only,
+        basis=basis,
+        measured=CL_HISTORY_MEASURED,
+        would_show=would_show,
+        cannot_show=cannot_show,
+        unit="node",
+        lines_after=(CL_INTENSITY_OMISSION,),
+    )

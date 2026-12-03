@@ -66,6 +66,7 @@ def _check_result(result: Any, *, operation: str) -> None:
         LongitudinalResult,
         StructuralNestedMeanResult,
     )
+    from ..survival.longitudinal_result import ContinuousLongitudinalResult
     from ..survival.result import ContinuousSurvivalResult
     from .atmle_result import AdaptiveTMLEResult
     from .base import TMLEResult
@@ -81,6 +82,7 @@ def _check_result(result: Any, *, operation: str) -> None:
         DoseResponseResult,
         AdaptiveTMLEResult,
         ContinuousSurvivalResult,
+        ContinuousLongitudinalResult,
         MediationResult,
     )
     if not isinstance(result, fitted):

@@ -134,6 +134,35 @@ def _user_learners_in_sample(estimator: ContinuousLongitudinalTMLE) -> None:
 
 
 @dataclass(frozen=True)
+class TreatmentRows:
+    """The treatment model's decision-visit rows, as the learner checks read them.
+
+    Parameters
+    ----------
+    unit : ndarray
+        ``(R,)`` each row's unit.
+    visit : ndarray
+        ``(R,)`` each row's visit index :math:`k`.
+    treatment : ndarray
+        ``(R,)`` the treatment coded 0/1.
+    p1 : ndarray
+        ``(R,)`` the out-of-fold probability of treatment (in sample without cross-fitting).
+    fold : ndarray
+        ``(R,)`` the position of the model that predicted the row.
+    window : ndarray
+        ``(R, p)`` the treatment model's design: baseline covariates, the visit's covariates,
+        the previous treatment, the visit index and the visit time.
+    """
+
+    unit: IntArray
+    visit: IntArray
+    treatment: IntArray
+    p1: FloatArray
+    fold: IntArray
+    window: FloatArray
+
+
+@dataclass(frozen=True)
 class ContinuousLongitudinalRecord:
     """What the continuous-time longitudinal fit chose and how its targeting ended.
 
@@ -194,6 +223,9 @@ class ContinuousLongitudinalRecord:
         The grid times up to the last target time.
     dropped_visits : int
         The visits read as following a death at the same time and dropped.
+    treatment_rows : TreatmentRows or None
+        The decision-visit rows of the treatment model at the largest cap, with each row's
+        out-of-fold probability of treatment, for the learner checks; ``None`` when not kept.
     """
 
     hazards: tuple[HazardSelection, ...]
@@ -219,6 +251,7 @@ class ContinuousLongitudinalRecord:
     n_folds: int
     grid_size: int
     dropped_visits: int
+    treatment_rows: TreatmentRows | None = None
 
 
 # ------------------------------------------------------------------ the order rule
@@ -1067,6 +1100,8 @@ class _Fit:
             p1s.append(p1)
             if position == 0:
                 records["propensity"] = chosen
+        records["decide"] = decide
+        records["window"] = TX
         return _CapFits(cap, seg, segment_of_visit, hazards, visits, censors, p1s, labels, records)
 
     # .......................................................... nodes
@@ -1667,6 +1702,7 @@ class _Fit:
             n_folds=int(np.unique(self.folds).size) if est.cross_fit else 1,
             grid_size=int(self.grid.size),
             dropped_visits=int(data.dropped_visits),
+            treatment_rows=self._treatment_rows(fits[max(self.caps)]),
         )
         return build_result(
             self,
@@ -1674,6 +1710,22 @@ class _Fit:
             curves,
             record,
             jump_bounded=bool(death_rows or visit_rows),
+        )
+
+    def _treatment_rows(self, fits: _CapFits) -> TreatmentRows:
+        """The decision-visit rows at ``fits``' cap and their out-of-fold ``p1``."""
+        data = self.data
+        rows = np.flatnonzero(fits.records["decide"])
+        units = data.unit[rows]
+        fold = self._model_index(fits, units, None)
+        p1 = np.array([fits.p1[m][r] for m, r in zip(fold, rows, strict=True)], dtype=float)
+        return TreatmentRows(
+            unit=units.astype(int),
+            visit=np.asarray(data.visit_index[rows], dtype=int),
+            treatment=self.coded[rows].astype(int),
+            p1=p1,
+            fold=fold.astype(int),
+            window=np.asarray(fits.records["window"][rows], dtype=float),
         )
 
     def _followers_at_last(self) -> tuple[int, ...]:

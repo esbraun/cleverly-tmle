@@ -753,6 +753,8 @@ def _nuisance_report(result: Any) -> Any:
         return mediation_nuisance_report(result)
     if families.is_continuous_survival(result):
         return families.cs_propensity_report(result)
+    if families.is_continuous_longitudinal(result):
+        return families.cl_propensity_report(result)
     return nuisance_diagnostics(result)
 
 
@@ -782,6 +784,8 @@ def _calibration_check(result: Any, estimand: str | None = None) -> LearnerCheck
             tested = (*tested, *(model for model in pseudo if _has_slope(model)))
         elif families.is_continuous_survival(result):
             pseudo_lines = [families.CS_HAZARD_OMISSION, families.CS_REMAINDER]
+        elif families.is_continuous_longitudinal(result):
+            pseudo_lines = [families.CL_INTENSITY_OMISSION]
         names = [model.name for model in tested]
         evaluation = report.evaluation
     values: dict[str, float] = {}
@@ -2417,8 +2421,11 @@ def learner_assessment(
     is_longitudinal = longitudinal.is_longitudinal(result)
     is_mediation = families.is_mediation(result)
     is_survival = families.is_continuous_survival(result)
+    is_cl = families.is_continuous_longitudinal(result)
     applies = (
-        (
+        ((HISTORY_CHECK,) if result.record.cross_fitted else ())
+        if is_cl
+        else (
             *longitudinal.dose_checks_apply(result),
             *((HISTORY_CHECK,) if longitudinal.history_applies(result) else ()),
         )
@@ -2498,6 +2505,29 @@ def learner_assessment(
         )
         if name == "calibration":
             found.append(_calibration_check(result, estimand))
+        elif is_cl and name == HISTORY_CHECK:
+            found.append(
+                families.cl_history_check(
+                    result,
+                    seed_of[name],
+                    plan_only,
+                    basis=history_basis,
+                    would_show=_HISTORY_WOULD_SHOW,
+                    cannot_show=_POINT_HISTORY_CANNOT_SHOW,
+                )
+            )
+        elif is_cl and name in ("overfit_gap", "drift", "swaps", "subsample"):
+            # R-D2: every refit check needs the node-pass replay X105 (d) plans.
+            found.append(
+                LearnerCheck(
+                    name=name,
+                    status="refused",
+                    measured="Refits of the fit.",
+                    reading=families.CL_REFIT_REFUSAL,
+                    would_show="",
+                    cannot_show="",
+                )
+            )
         elif name == HISTORY_CHECK and is_mediation:
             found.append(
                 families.mediation_history_check(
@@ -2579,7 +2609,7 @@ def learner_assessment(
                     would_show=_BALANCE_WOULD_SHOW,
                 )
             )
-        elif name in DOSE_CHECKS and (is_mediation or is_survival):
+        elif name in DOSE_CHECKS and (is_mediation or is_survival or is_cl):
             found.append(
                 LearnerCheck(
                     name=name,
