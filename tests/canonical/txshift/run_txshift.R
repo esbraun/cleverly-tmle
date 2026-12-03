@@ -76,7 +76,8 @@ row_for <- function(scenario, replicate, estimand, estimate, standard_error, n) 
   )
 }
 
-fit_route <- function(frame, route, mutation) {
+# The arguments of one txshift call, built outside the stage so that their checks stay fatal.
+route_arguments <- function(frame, route, mutation) {
   phase_two <- frame$C == 1
   basis <- grep("^V__", names(frame), value = TRUE)
   covariates <- as.matrix(frame[, c("W1", "W2", "W3", basis)])
@@ -89,7 +90,7 @@ fit_route <- function(frame, route, mutation) {
   if (anyNA(densities)) study_fatal_error("a phase-two row has no dose density")
   outcome <- list(fit_type = "glm", glm_formula = "Y ~ A + W1 + W2 + W3")
   if (identical(mutation, COMPLETE_CASE)) {
-    return(txshift(
+    return(list(
       W = covariates[phase_two, , drop = FALSE],
       A = frame$A[phase_two],
       Y = frame$Y[phase_two],
@@ -101,7 +102,7 @@ fit_route <- function(frame, route, mutation) {
       eif_reg_type = "glm"
     ))
   }
-  txshift(
+  list(
     W = covariates,
     A = ifelse(phase_two, frame$A, 0),
     Y = frame$Y,
@@ -126,9 +127,10 @@ fit_one <- function(frame) {
   frame <- frame[order(frame$row), ]
   mutation <- as.integer(frame$design__mutation[[1]])
   rows <- lapply(names(ROUTES), function(route) {
+    arguments <- route_arguments(frame, route, mutation)
     fit <- study_stage(
       sprintf("txshift %s r%d %s", scenario, replicate, route),
-      fit_route(frame, route, mutation)
+      do.call(txshift, arguments)
     )
     first <- if (is.null(fit$.iter_res)) {
       list(psi = fit$psi, var = fit$var) # the non-augmented paths run no loop
