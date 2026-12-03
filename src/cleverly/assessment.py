@@ -1466,6 +1466,25 @@ def _curve_fit_wide_rules(
 
     method = getattr(result, "fitted_method", None)
     tools = curve_tools_refusal(method)
+    if bool(
+        getattr(getattr(result, "fit", None), "data", None) and result.fit.data.has_intermediate
+    ):
+        # A controlled direct effect projection: every held-out tool builds the total effect's
+        # pseudo-outcome, so each row refuses but ``learners``, which reads the producing fit
+        # and builds no curve pseudo-outcome (X130 Part D plan, sec. 1.2.4).
+        from .effect_modification import CDE_CURVE_TOOLS_REFUSAL
+
+        return tuple(
+            row
+            if row.operation == "learners"
+            else replace(
+                row,
+                available=False,
+                status=AssessmentStatus.UNAVAILABLE,
+                refusal=CDE_CURVE_TOOLS_REFUSAL,
+            )
+            for row in rows
+        )
     resolved = []
     for row in rows:
         if row.operation == "truncation_curve" and not _is_ep_curve(result):

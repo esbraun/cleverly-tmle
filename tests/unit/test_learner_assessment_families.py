@@ -286,6 +286,31 @@ def test_t6_a_projection_curve_reads_its_producing_fit_cell_for_cell(curve_fits:
     assert routed.summary().notes[0].text.startswith("These checks read coefficient")
 
 
+def test_t6_a_cde_curve_reads_its_producing_fit() -> None:
+    """A controlled direct effect curve routes ``learners()`` to its producing fit.
+
+    Every other row of its facade keeps the CDE refusal: they build the total effect's
+    pseudo-outcome, which ``learners()`` never builds.
+    """
+    from cleverly.effect_modification import CDE_CURVE_TOOLS_REFUSAL
+    from tests.unit._capability_sweep_support import KINDS
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        projection = KINDS["projection+intermediate"].build()
+    curve = projection.effect_curve()
+    rows = {row.operation: row for row in curve.diagnostics.capabilities}
+    assert rows["learners"].available
+    assert rows["calibration"].refusal == CDE_CURVE_TOOLS_REFUSAL
+    routed = curve.diagnostics.learners(checks=("calibration", "overfit_gap"), random_state=3)
+    direct = projection.diagnostics.learners(
+        checks=("calibration", "overfit_gap"), estimand=routed.estimand, random_state=3
+    )
+    assert routed.checks == direct.checks
+    assert routed.route == families.PROJECTION_CURVE_LINE.format(name=routed.estimand)
+    assert "intermediate" in direct.checks[1].reading
+
+
 def test_t6_an_ep_curve_reads_its_nuisance_fit(curve_fits: Any) -> None:
     _, ep = curve_fits
     routed = ep.diagnostics.learners(checks=("calibration",), random_state=3)
