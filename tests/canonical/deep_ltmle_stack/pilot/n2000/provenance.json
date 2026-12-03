@@ -170,5 +170,50 @@
    "scipy": "1.18.1",
    "torch": "2.15.0+cu132"
   }
+ },
+ {
+  "argv": [
+   "/home/user/cleverly-tmle/tests/studies/deep_ltmle_stack_pilot.py",
+   "--start",
+   "1200",
+   "--draws",
+   "200",
+   "--chunk",
+   "4",
+   "--jobs",
+   "4"
+  ],
+  "first": 1200,
+  "git": {
+   "clean": true,
+   "head": "03cadfcbf6825be0cf66e98136898c9ea97360d8"
+  },
+  "last": 1399,
+  "machine": {
+   "blas": [
+    "openblas 0.3.31.dev SkylakeX",
+    "openblas 0.3.34.106.0 SkylakeX"
+   ],
+   "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+  },
+  "n": 2000,
+  "seconds": 21381.8,
+  "started": "2026-12-03T00:48:38+00:00",
+  "threads": {
+   "MKL_NUM_THREADS": "1",
+   "NUMEXPR_NUM_THREADS": "1",
+   "OMP_NUM_THREADS": "1",
+   "OPENBLAS_NUM_THREADS": "1",
+   "VECLIB_MAXIMUM_THREADS": "1"
+  },
+  "torch_threads": 1,
+  "versions": {
+   "numpy": "2.5.4",
+   "pandas": "3.1.1",
+   "python": "3.13.14",
+   "scikit_learn": "1.9.1",
+   "scipy": "1.18.1",
+   "torch": "2.15.0+cu132"
+  }
  }
 ]
