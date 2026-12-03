@@ -1553,8 +1553,9 @@ Part B ships the tools on point `TMLE` fits of a continuous dose, alone or in a 
 treatment, with observation processes and clusters, and the `density` and `ratio_balance`
 checks ([the dose checks](technical-reference/validation-methods.md#refutation-operations)). The
 registered [dose study](technical-reference/method-evidence/learner-assessment-dose.md) passes
-every gated rule. Sampling designs refuse with this item's id (Part D), and the learned plasmode
-on a dose waits for A3.
+every gated rule. Sampling designs and replicate-weight designs refuse with this item's id
+(Part D, which for replicate weights needs design-unit thinning), and the learned plasmode on a
+dose waits for A3.
 
 ### X82. Refutation and sensitivity checks for every estimator
 
