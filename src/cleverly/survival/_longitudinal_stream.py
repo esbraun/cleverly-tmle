@@ -33,7 +33,7 @@ import numpy as np
 
 from .._typing import FloatArray, IntArray
 from . import _longitudinal_targeting as T
-from ._chunked import LADDER, Outcome, for_blocks, ladder_decision
+from ._chunked import _LEARNER_LOCK, LADDER, Outcome, for_blocks, ladder_decision
 from ._targeting import MIN_STEP, _metric
 from .cox import CoxHazard, StratifiedNelsonAalen
 
@@ -122,7 +122,9 @@ class GridHazards:
             elif key in self._curves:
                 out[rows] = self._curves[key][self._cell[lo + rows]]
             else:
-                out[rows] = self._models[m].cumulative_hazard(self._X[lo + rows], self._grid)
+                # A user learner is called on a block thread; it runs one at a time.
+                with _LEARNER_LOCK:
+                    out[rows] = self._models[m].cumulative_hazard(self._X[lo + rows], self._grid)
         return out
 
 
@@ -529,6 +531,27 @@ def _streamed(
 
     sigma = np.where(sigma > 0, sigma, 1.0)
     metric = _metric(covariance, norm)  # type: ignore[arg-type]
+    if not walk:
+        # No step: the soft outcome comes from the same build as the score parts.
+        parts, start = np.empty((c, P)), np.empty((c, P))
+        soft = np.empty((c, blocks.n_bins, blocks.causes))
+
+        def once(b: int) -> tuple[FloatArray, FloatArray, FloatArray]:
+            problem, state = current(b)
+            return (*T.node_rows(problem, state), T.soft_outcome(problem, state))
+
+        def keep(b: int, found: tuple[FloatArray, FloatArray, FloatArray]) -> None:
+            lo, hi = blocks.bounds[b]
+            parts[lo:hi], start[lo:hi], soft[lo:hi] = found
+
+        for_blocks(count, once, keep, n_jobs)
+        counter["passes"] += 1
+        score = blocks.score(parts)
+        statistic = float(np.max(np.abs(score) / sigma)) if score.size else 0.0
+        record = T.NodeWalk(
+            None, parts, start, 0, 0, statistic <= cutoff, np.abs(score) / sigma, [statistic]
+        )
+        return BlockWalk(record, soft, counter["passes"], counter["replayed"])
     parts, start = evaluate()
     score = blocks.score(parts)
     statistic = float(np.max(np.abs(score) / sigma)) if score.size else 0.0
@@ -536,13 +559,7 @@ def _streamed(
     converged = statistic <= cutoff
     steps = halvings = 0
     initial_step = step
-    while (
-        walk
-        and not converged
-        and steps < max_steps
-        and halvings < 2 * max_steps
-        and step >= MIN_STEP
-    ):
+    while not converged and steps < max_steps and halvings < 2 * max_steps and step >= MIN_STEP:
         weighted = metric @ score
         length = float(np.sqrt(score @ weighted))
         if length == 0.0:
@@ -551,7 +568,13 @@ def _streamed(
         v = weighted / length
         ended = False
         while True:
-            sizes = [step / 2.0**e for e in range(LADDER)]
+            # The rungs the dense loop could still reach: each rejection halves the step and
+            # counts a halving, and the loop stops below MIN_STEP or at the halving cap.
+            reach = min(LADDER, 2 * max_steps - halvings)
+            sizes = [step / 2.0**e for e in range(reach) if step / 2.0**e >= MIN_STEP]
+            if not sizes:
+                ended = True  # the dense loop's condition fails before a trial: it stops
+                break
             trials = ladder(v, sizes)
             outcomes = []
             for trial_parts, _ in trials:

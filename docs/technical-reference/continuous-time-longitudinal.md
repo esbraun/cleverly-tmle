@@ -253,6 +253,13 @@ and are at risk at the last target time, and when the estimated share past the c
 
 ## Cost and memory
 
+A pass costs about one evaluation per row and grid time: about $1.65\,n M$ cells per regime,
+with $M$ the grid of distinct event, censoring and visit times, at a few microseconds per cell on
+one thread. On times recorded to the day $M$ is bounded by the
+follow-up in days, so the cost grows linearly in $n$; on continuous times $M$ grows with $n$ and
+the cost is quadratic. No exact walk over fewer cells is known: the product-limit survival does
+not separate over the grid and the tilt puts the clever covariate in the exponent.
+
 A pass builds and walks each node a block of rows at a time. The blocks depend on the node's sizes
 only (`node_bounds`), so the estimate, its record and its floor counts are bit for bit the same
 for every memory budget and every `n_jobs`, which run the blocks on threads

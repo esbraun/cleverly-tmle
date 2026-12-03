@@ -94,3 +94,21 @@ def test_block_rows_depend_on_the_sizes_only() -> None:
     assert stream.reduce_rows(10, 0) == 10
     assert stream.reduce_rows(10**6, 2**20) == 2
     assert stream.reduce_rows(5, 2**30) == 1
+
+
+def test_the_guard_streams_whenever_the_whole_walk_does_not_fit() -> None:
+    """X139 B6, review B1 finding 1: a budget below the whole walk never picks it.
+
+    With every block fitting as a kept block but the whole walk (four node states) not, the
+    guard keeps every block and streams. Mutation control: returning ``None`` (the dense walk)
+    when every block fits predicts more than the budget.
+    """
+    from cleverly.survival._memory import ALLOCATOR_MARGIN, LongitudinalMemory
+
+    memory = LongitudinalMemory(streamed=10, whole=100, kept_block=5, blocks=10)
+    budget = int(70 * ALLOCATOR_MARGIN)
+    kept, predicted = memory.resident(budget)
+    assert kept == 10
+    assert predicted == 60 <= budget / ALLOCATOR_MARGIN
+    assert memory.resident(int(31 * ALLOCATOR_MARGIN)) == (4, 30)
+    assert memory.resident(int(101 * ALLOCATOR_MARGIN)) == (None, 100)

@@ -53,6 +53,7 @@ import numpy as np
 from .._typing import FloatArray, IntArray
 from ..exceptions import DataError
 from ..learners._fitting import seed_unset
+from ._chunked import _LEARNER_LOCK
 from ._memory import CONTINUATION_CELLS
 from .cox import HazardSelection, _clone, select_hazard
 from .engine import PropensitySelection, _fit_propensity, _stratified_folds
@@ -722,7 +723,7 @@ class ContinuationModel:
 
         :meth:`hazards` on the ``(c U)`` pairs ``(x_i, u_m)``, without stacking them.  When
         every cause model is a constant or a shipped soft logistic, the logit separates as
-        ``a_i + g_m + e_b + b0`` (``a_i = x_i . w_x`` for all rows in one product) and the
+        ``a_i + g_m + e_b + b0`` (``a_i = x_i . w_x`` in one product per block of rows) and the
         fractions are taken on blocks of at most :data:`~._memory.CONTINUATION_CELLS` cells;
         otherwise :meth:`hazards` runs on blocks of rows and visit times whose stacked features
         hold at most that many cells.
@@ -782,7 +783,10 @@ class ContinuationModel:
                 t1 = min(U, t0 + times)
                 xr = np.repeat(x[lo:hi], t1 - t0, axis=0)
                 ur = np.tile(u[t0:t1], hi - lo)
-                out[:, lo:hi, t0:t1] = self.hazards(xr, ur).reshape(J, hi - lo, t1 - t0, B)
+                # A user learner is called on a block thread; it runs one at a time.
+                with _LEARNER_LOCK:
+                    found = self.hazards(xr, ur)
+                out[:, lo:hi, t0:t1] = found.reshape(J, hi - lo, t1 - t0, B)
         return out
 
 

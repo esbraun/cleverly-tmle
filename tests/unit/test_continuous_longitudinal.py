@@ -13,6 +13,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
+from sklearn.base import BaseEstimator
 
 from cleverly.exceptions import (
     CapabilityError,
@@ -818,6 +819,54 @@ def test_visit_jump_bound_under_cross_fitting(monkeypatch: Any) -> None:
     assert all(np.isfinite(e.std_error) for e in fit.values())
 
 
+def test_scheduled_visits_are_judged_over_the_whole_node(monkeypatch: Any) -> None:
+    """X139 B2: the scheduled-visit judgment ORs every block's rows before it combines them.
+
+    With small blocks (``NODE_CELLS`` lowered) some block's own rows would schedule a time that
+    another block's held-out row unschedules; the witness finds one, so judging each block
+    alone (the mutation) would keep a jump of one the node bounds. The small-block fit equals
+    the one-block fit to rounding, with the same bound share.
+    """
+    from cleverly.survival import _longitudinal_targeting as T
+
+    estimator = ContinuousLongitudinalTMLE(
+        [4.0, 10.0], regimes=REGIMES, n_folds=5, random_state=0, **COX
+    )
+
+    def fitted() -> Any:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            return estimator.fit(_scheduled(True), **CT_COLUMNS)
+
+    whole = fitted()
+    nodes: list[list[Any]] = []
+    sweep, original = longitudinal._NodeSource.sweep, longitudinal.scheduled_parts
+
+    def swept(self: Any, n_jobs: int) -> Any:
+        nodes.append([])
+        return sweep(self, n_jobs)
+
+    def spy(factual: Any, at_risk: Any, exits: Any) -> Any:
+        out = original(factual, at_risk, exits)
+        nodes[-1].append(out)
+        return out
+
+    monkeypatch.setattr(T, "NODE_CELLS", 2**12)
+    monkeypatch.setattr(longitudinal._NodeSource, "sweep", swept)
+    monkeypatch.setattr(longitudinal, "scheduled_parts", spy)
+    blocked = fitted()
+    witness = False
+    for parts in nodes:
+        if len(parts) < 2:
+            continue
+        missed = np.logical_or.reduce([miss for _, miss in parts])
+        alone = np.logical_or.reduce([reach & ~miss for reach, miss in parts])
+        witness |= bool((alone & missed).any())
+    assert witness
+    assert blocked.record.visit_bound_share == whole.record.visit_bound_share
+    pd.testing.assert_frame_equal(blocked.to_frame(), whole.to_frame(), rtol=1e-9, atol=1e-12)
+
+
 def test_in_sample_fits_take_the_default_libraries(monkeypatch: Any) -> None:
     """C13 lets the shipped hazard learners through in sample."""
     estimator = ContinuousLongitudinalTMLE([10.0], regimes=REGIMES, cross_fit=False, **COX)
@@ -1024,7 +1073,7 @@ def test_the_memory_guard_bounds_the_measured_peak(
 ) -> None:
     """X139 A7, B6: the prediction bounds the traced peak within 1.5x, whole and streamed.
 
-    Every node walked whole is priced at five node states; streamed (no block kept, small
+    Every node walked whole is priced at four node states; streamed (no block kept, small
     blocks so each node has several) at one state per block in flight.  Mutation control
     (review N1): pricing the whole walk at one state per block, as the streamed walk is
     priced, falls below the whole walk's peak.
@@ -1093,7 +1142,10 @@ def test_a_walked_node_frees_its_grid_sized_state(
     import weakref
 
     from cleverly.survival import _longitudinal_targeting as T
+    from cleverly.survival._memory import LongitudinalMemory
 
+    # Every node walked whole (the spy reads ``walk_node``), whatever memory is free.
+    monkeypatch.setattr(LongitudinalMemory, "resident", lambda self, budget: (None, self.whole))
     walk_node = T.walk_node
     states: list[weakref.ref[Any]] = []
 
@@ -1110,6 +1162,58 @@ def test_a_walked_node_frees_its_grid_sized_state(
     assert len(states) >= 4  # two regimes, an initial and a targeted pass each
 
 
+class _Exclusive:
+    """Counts how many calls of user learners run at once (the learner lock keeps it at one)."""
+
+    def __init__(self) -> None:
+        import threading
+
+        self.lock = threading.Lock()
+        self.running = 0
+        self.most = 0
+        self.calls = 0
+
+    def __enter__(self) -> None:
+        with self.lock:
+            self.running += 1
+            self.calls += 1
+            self.most = max(self.most, self.running)
+
+    def __exit__(self, *exc: object) -> None:
+        with self.lock:
+            self.running -= 1
+
+
+#: The concurrency counter of the user learners below; module level, as ``clone`` copies params.
+_COUNTER = _Exclusive()
+
+
+class _UserCox(BaseEstimator):
+    """A user hazard learner (not a shipped class) that wraps a main-terms Cox model."""
+
+    def fit(self, X: Any, time: Any, event: Any, entry: Any = None) -> Any:
+        self.model_ = CoxHazard("main").fit(X, time, event, entry=entry)
+        return self
+
+    def cumulative_hazard(self, X: Any, times: Any) -> Any:
+        with _COUNTER:
+            return self.model_.cumulative_hazard(X, times)
+
+
+class _UserContinuation(BaseEstimator):
+    """A user continuation learner: a ridge regression of the soft fractions."""
+
+    def fit(self, X: Any, y: Any, sample_weight: Any = None) -> Any:
+        from sklearn.linear_model import Ridge
+
+        self.model_ = Ridge(alpha=1.0).fit(X, y, sample_weight=sample_weight)
+        return self
+
+    def predict(self, X: Any) -> Any:
+        with _COUNTER:
+            return self.model_.predict(X)
+
+
 @pytest.mark.parametrize("cross_fit", [False, True])
 def test_kept_blocks_and_threads_do_not_change_a_bit(
     cross_fit: bool, monkeypatch: pytest.MonkeyPatch
@@ -1117,17 +1221,24 @@ def test_kept_blocks_and_threads_do_not_change_a_bit(
     """X139 B2: the whole result is the same for every count of kept blocks and ``n_jobs``.
 
     Small blocks (``NODE_CELLS`` lowered) give each node several, so the streamed walk rebuilds
-    blocks, replays steps and takes ladders. Mutation controls (each fails here): replay
-    skipping the last accepted step; ``ladder_decision`` replaced by taking the first rung;
-    the sizing sweep's ``floor_cells`` counted on every build.
+    blocks, replays steps and takes ladders; one run takes ladders of one rung, so every
+    rejection rejects the whole ladder and a second pass follows.  The cross-fitted case fits
+    user learners for every hazard and the continuation (small continuation blocks, so the
+    generic path makes several calls per block), and none of their calls overlaps on the block
+    threads (review B1, finding 2).  Mutation controls (each fails here): replay skipping the
+    last accepted step; ``ladder_decision`` replaced by taking the first rung; the sizing
+    sweep's ``floor_cells`` counted on every build; the learner lock removed.
     """
+    from cleverly.survival import _longitudinal_nuisance as N
+    from cleverly.survival import _longitudinal_stream as stream
     from cleverly.survival import _longitudinal_targeting as T
     from cleverly.survival import longitudinal as L
 
-    frame = simulate_ct(160, 5)
+    frame = simulate_ct(100 if cross_fit else 160, 5)
     monkeypatch.setattr(T, "NODE_CELLS", 2**14)
     seen: dict[str, Any] = {}
     run = L._Fit.run
+    walk_blocks = stream.walk_blocks
 
     def counted(self: Any) -> Any:
         self.forced = (seen["resident"],)
@@ -1136,17 +1247,43 @@ def test_kept_blocks_and_threads_do_not_change_a_bit(
         seen["floor"] = list(self.floor_cells)
         return out
 
+    def walked(*args: Any, **kwargs: Any) -> Any:
+        out = walk_blocks(*args, **kwargs)
+        seen["halvings"] += out.walk.halvings
+        return out
+
     monkeypatch.setattr(L._Fit, "run", counted)
+    monkeypatch.setattr(stream, "walk_blocks", walked)
+    counter = _COUNTER
+    counter.calls = counter.most = 0
+    settings: dict[str, Any] = {"cross_fit": cross_fit, "max_iter": 20}
+    runs: list[tuple[int | None, int, int]] = [(None, 1, 4), (2, 1, 4), (0, 1, 4), (0, 4, 4)]
+    runs += [(None, 4, 4), (0, 1, 1)]
+    if cross_fit:
+        monkeypatch.setattr(N, "CONTINUATION_CELLS", 2**15)
+        user = _UserCox()
+        settings.update(
+            hazard_library=[user],
+            visit_library=[user],
+            censoring_library=[user],
+            continuation_learner=_UserContinuation(),
+        )
+        runs = [(None, 1, 4), (0, 4, 4), (2, 4, 1)]
     results = {}
-    for resident, jobs in [(None, 1), (2, 1), (0, 1), (0, 4), (None, 4)]:
-        seen["resident"] = resident
-        fit = _fit(frame, cross_fit=cross_fit, n_jobs=jobs, max_iter=20)
-        results[(resident, jobs)] = (fit, seen["replayed"], seen["passes"], seen["floor"])
-    reference, _, _, floor = results[(None, 1)]
+    for resident, jobs, ladder in runs:
+        seen["resident"], seen["halvings"] = resident, 0
+        monkeypatch.setattr(stream, "LADDER", ladder)
+        fit = _fit(frame, n_jobs=jobs, **settings)
+        results[(resident, jobs, ladder)] = (fit, seen["replayed"], seen["floor"], seen["halvings"])
+    reference, _, floor, halvings = results[runs[0]]
+    assert halvings > 0  # the fixture rejects steps, so the ladders' halving rule is exercised
     want = reference.to_frame()
-    for key, (fit, replayed, _passes, counts) in results.items():
+    for key, (fit, replayed, counts, _) in results.items():
         got = fit.to_frame()
         pd.testing.assert_frame_equal(got, want, check_exact=True, obj=str(key))
         assert counts == floor, key
         if key[0] is not None:
             assert replayed > 0, key  # the replay ran: blocks were rebuilt after steps
+    if cross_fit:
+        assert counter.calls > 0
+        assert counter.most == 1  # no two user-learner calls overlapped

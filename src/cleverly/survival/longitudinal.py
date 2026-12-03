@@ -33,6 +33,7 @@ difference reads supported inside the configuration the registered study
 from __future__ import annotations
 
 import copy
+import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
@@ -64,6 +65,8 @@ from ._targeting import default_cutoff
 from .cox import CoxHazard, HazardSelection, StratifiedNelsonAalen, default_library
 from .engine import PropensitySelection
 from .longitudinal_result import FEW_FOLLOWERS, PAST_CAP_SHARE, build_result
+
+_LOG = logging.getLogger(__name__)
 
 __all__ = ["ContinuousLongitudinalRecord", "ContinuousLongitudinalTMLE"]
 
@@ -903,8 +906,16 @@ class _NodeSource:
     def sweep(self, n_jobs: int) -> tuple[np.ndarray, np.ndarray, int, int]:
         """The node's cross-row terms, over every block: the scheduled visit times first.
 
-        Returns the death-bounded and visit-bounded flags per row and the two floor counts,
-        which the caller adds to the fit's once (never on a rebuild).
+        Parameters
+        ----------
+        n_jobs : int
+            Threads over the blocks.
+
+        Returns
+        -------
+        tuple
+            The death-bounded and visit-bounded flags per row and the two floor counts, which
+            the caller adds to the fit's once (never on a rebuild).
         """
         M = self.fit.grid.size
         J = len(self.fit.codes)
@@ -1001,7 +1012,24 @@ class _NodeSource:
         continuation: Any,
         next_value: FloatArray,
     ) -> tuple[NodeProblem, NodeState]:
-        """Block ``b``'s fixed inputs and initial fit, built afresh."""
+        """Block ``b``'s fixed inputs and initial fit, built afresh.
+
+        Parameters
+        ----------
+        b : int
+            The block.
+        continuation : callable
+            ``continuation(lo, hi)`` the initial continuation hazards of rows ``lo`` to ``hi``;
+            not called at a node without a visit exit.
+        next_value : ndarray
+            Each row's value at the next node (the problem's ``next_value``), sliced to the
+            block.
+
+        Returns
+        -------
+        tuple
+            The block's problem and its initial state.
+        """
         fit = self.fit
         lo, hi = self.bounds[b]
         exits, at_risk, events, _, _, _, _, weight = self._grid_block(lo, hi)
@@ -1772,6 +1800,17 @@ class _Fit:
         self.resident, self.predicted = memory.resident(est.max_memory_bytes)
         if self.forced is not None:
             self.resident = self.forced[0]
+        cells = sum(node_rows) * self.grid.size * len(est._regimes)
+        _LOG.info(
+            "continuous-time longitudinal fit: about %d walked cells per pass over the nodes "
+            "(about %.0f s per pass at 5 us a cell), predicted peak %.2f GiB, %s",
+            cells,
+            5e-6 * cells,
+            self.predicted / 2**30,
+            "every node walked whole"
+            if self.resident is None
+            else f"{self.resident} of each node's blocks kept between passes",
+        )
         fits = {cap: self._fit_cap(cap) for cap in sorted(set(self.caps))}
         # The continuation's selection folds, by unit, drawn after the nuisance fits so the
         # draws before them follow the baseline engine's order.
@@ -1877,6 +1916,11 @@ class _Fit:
             n_folds=int(np.unique(self.folds).size) if est.cross_fit else 1,
             grid_size=int(self.grid.size),
             dropped_visits=int(data.dropped_visits),
+        )
+        _LOG.info(
+            "continuous-time longitudinal fit: %d walk passes, %d steps replayed on rebuilt blocks",
+            self.passes,
+            self.replayed,
         )
         return build_result(
             self,

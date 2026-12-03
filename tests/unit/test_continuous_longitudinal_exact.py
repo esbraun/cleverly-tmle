@@ -49,6 +49,18 @@ MISS = 1e-6
 STATIC = {"always": (1, static(1)), "never": (0, static(0))}
 
 
+@pytest.fixture(autouse=True)
+def _dense_walk(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every node walked whole, as the spies on ``walk_node`` below read it.
+
+    The memory guard picks the walk from the free memory; these laws are tiny, but a machine
+    short of memory would stream them and the spies would see no dense walk.
+    """
+    from cleverly.survival._memory import LongitudinalMemory
+
+    monkeypatch.setattr(LongitudinalMemory, "resident", lambda self, budget: (None, self.whole))
+
+
 def _laws() -> list[Any]:
     return [point_law(), point_law_2()]
 

@@ -812,9 +812,8 @@ class LongitudinalMemory:
         if self.whole <= budget:
             return None, self.whole
         free = max(budget - self.streamed, 0.0)
+        # Every block kept still streams (no dense walk): the whole walk did not fit.
         count = min(int(free // max(self.kept_block, 1)), self.blocks)
-        if count >= self.blocks:
-            return None, self.whole
         return count, self.streamed + count * self.kept_block
 
 
@@ -842,9 +841,9 @@ def longitudinal_memory(
     treatment design and its baseline interactions, and one hazard or treatment fit at a time
     (:func:`nuisance_bytes`; the loop is serial).  A node's walk holds every node's per-row
     inputs (``_NodeSource``: the slot design, its observed copy for the factual visit jumps,
-    the kept Cox scales, and with a stratified learner up to a block of cell curves per
-    hazard), the continuation fit's stacked design, and either the whole node (its masks, slot
-    weight and four states: the fit, a direction, the tilt's increment and the candidate, with
+    the kept Cox scales, and with a stratified learner a curve per stratum and hazard, at most
+    one per row), the continuation fit's stacked design, and either the whole node (its masks,
+    slot weight and four states: the fit, a direction, the tilt's increment and the candidate, with
     each thread's block evaluation) or, per thread, one block being built or walked (the
     builder's temporaries, or the same four states of the block and its evaluation) with the
     ladder's parts.  The observed-history censoring products reduce every visit's grid row in
@@ -900,10 +899,12 @@ def longitudinal_memory(
     block = max((hi - lo for lo, hi in bounds), default=0)
     cells = block * width  # one block's (target, ...) cells, at most ``block_cells``
     # Per row of a node: two copies of the design, the factor, entry, stop, codes, flags and
-    # the kept scales of every hazard; per node with a stratified learner, a block of curves.
+    # the kept scales of every hazard; with a stratified learner, each hazard keeps a curve per
+    # stratum the node's rows fall in, at most one per row (the strata are not known before the
+    # fits, so the bound is the rows).
     light = sum(F8 * r * (2 * d + 2 * P + 16 + (J + 2)) for r in rows)
     if stratified:
-        light += len(rows) * (J + 2) * F8 * min(c, block) * M
+        light += sum((J + 2) * F8 * r * M for r in rows)
     unit_rows = F8 * 4 * int(units) * P
     standing = light + unit_rows + FIXED
     nuisance = (
