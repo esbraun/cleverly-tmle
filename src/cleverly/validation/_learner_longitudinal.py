@@ -460,17 +460,28 @@ def shared_estimator(result: Any, share: float, seed: int) -> Any:
 
 def drift_lines(result: Any, thinned: Sequence[bool]) -> list[str]:
     """The drift's longitudinal detail lines: thinning, and what the variants rerun."""
-    lines = [
-        "Every learner fit of a share refit (each node, role and fold, and every pooled or "
-        "long-format fit) drew whole panel units (whole clusters on a clustered fit), each "
-        "kept with probability f, so a node's regression and the later node's regression that "
-        "composed its target train on the same units"
-        + (
-            f"; {sum(thinned)} of {len(thinned)} share fits were padded to keep a class."
-            if any(thinned)
-            else "."
-        )
-    ]
+    from ._learner_families import design_thinning
+
+    if design_thinning(result.data) is not None:
+        # A replicate panel thins by the design's fixed-count rule, not by Bernoulli keys.
+        lines = [
+            "Every learner fit of a share refit (each node, role and fold, and every pooled or "
+            "long-format fit) drew one global set of whole PSUs, floor(f n_s) of each design "
+            "stratum, so a node's regression and the later node's regression that composed its "
+            "target train on the same units."
+        ]
+    else:
+        lines = [
+            "Every learner fit of a share refit (each node, role and fold, and every pooled or "
+            "long-format fit) drew whole panel units (whole clusters on a clustered fit), each "
+            "kept with probability f, so a node's regression and the later node's regression that "
+            "composed its target train on the same units"
+            + (
+                f"; {sum(thinned)} of {len(thinned)} share fits were padded to keep a class."
+                if any(thinned)
+                else "."
+            )
+        ]
     name = variant(result)
     if name == "SurvivalCTMLE":
         lines.append(

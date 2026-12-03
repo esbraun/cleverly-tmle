@@ -855,7 +855,7 @@ def test_t4d_cs_witness_propensity_without_x3_is_flagged() -> None:
     rarely is.
 
     Control: the basis of the witness's own inputs ``(X1, X2)`` flags it at most 4 times (the
-    99% binomial bound for 5% at 20 seeds). Twenty seeds, not 60, keep the fast tier's time
+    99.7% binomial bound for 5% at 20 seeds). Twenty seeds, not 60, keep the fast tier's time
     (each seed fits the survival engine twice); the study measures the rates.
     """
     from sklearn.compose import ColumnTransformer
@@ -1659,6 +1659,19 @@ def test_t3_unstratified_replicates_say_so_and_ladder_refuses(quick_drift: None)
     by = {check.name: check for check in report.checks}
     assert by["subsample"].reading == families.REPLICATE_LADDER_REFUSAL
     assert any("unstratified" in line for line in by["drift"].detail)
+
+
+@pytest.mark.filterwarnings("ignore::RuntimeWarning")
+def test_t3_a_replicate_panel_drift_states_the_design_rule(quick_drift: None) -> None:
+    """A replicate panel's drift detail states the fixed-count design rule, not Bernoulli."""
+    from tests.unit._capability_sweep_support import KINDS
+
+    fit = KINDS["replicate_ltmle_jk1"].build()
+    check = learner_assessment(fit, checks=("drift",), random_state=0).checks[0]
+    assert check.status == "ran", check.reading
+    text = " ".join(check.detail)
+    assert "floor(f n_s) of each design stratum" in text
+    assert "each kept with probability f" not in text
 
 
 def test_t2_replicate_refit_route_runs_linearized() -> None:
