@@ -1,0 +1,37 @@
+{
+ "complete": false,
+ "declared": true,
+ "head": "3e63b5b146f19a7654dd2ae36c257faf02f821ce",
+ "index": 1,
+ "key": "cdb16b064f0a00ecfb07707c04515f670aef63be690e42c98662edce82e690ed",
+ "keys": 12250,
+ "machine": {
+  "blas": [
+   "openblas 0.3.31.dev SkylakeX",
+   "openblas 0.3.34.106.0 SkylakeX"
+  ],
+  "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+ },
+ "replicates": 1000,
+ "run_key": {
+  "declaration": "8a3bb221a045900df14167fa1282e5e1f25841cbf8f89480bf605275c5e56241",
+  "git": {
+   "clean": true,
+   "head": "3e63b5b146f19a7654dd2ae36c257faf02f821ce"
+  },
+  "n": 2000,
+  "replicates": 1000,
+  "versions": {
+   "numpy": "2.5.4",
+   "pandas": "3.1.1",
+   "python": "3.13.14",
+   "scikit_learn": "1.9.1",
+   "scipy": "1.18.1"
+  }
+ },
+ "runs": [],
+ "seconds": 0,
+ "shard": "1/2",
+ "slug": "survival-calibration-continuous",
+ "total": 2
+}
