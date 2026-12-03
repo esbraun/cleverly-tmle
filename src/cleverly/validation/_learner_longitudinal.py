@@ -133,14 +133,14 @@ MARKOV_FULL_LINE: Final = (
 
 #: What the history test cannot show (plan sec. 2.4).
 HISTORY_CANNOT_SHOW: Final = (
-    "A mechanism can pass and still be wrong in a direction this basis cannot see, such as an "
-    "interaction of history columns. A cross-fitted parametric mechanism reads conservatively "
-    "here and cannot be flagged in the directions its own model spans. A learned mechanism "
-    "never meets the null exactly: at a large n almost any learned mechanism is flagged, and "
-    "at a small n a poor one may pass. A flag says the node's mechanism is miscalibrated given "
-    "the history by more than this n can hide. Whether that moves the estimate depends on the "
-    "regressions as well, except for an incremental fit's squared propensity term; drift and "
-    "the swaps read the estimate's response."
+    "A mechanism can go unflagged and still be wrong in a direction this basis cannot see, "
+    "such as an interaction of history columns. A cross-fitted parametric mechanism reads "
+    "conservatively here and cannot be flagged in the directions its own model spans. A "
+    "learned mechanism never meets the null exactly: at a large n almost any learned mechanism "
+    "is flagged, and at a small n a poor one may go unflagged. A flag says the node's mechanism "
+    "is miscalibrated given the history by more than this n can hide. Whether that moves the "
+    "estimate depends on the regressions as well, except for an incremental fit's squared "
+    "propensity term; drift and the swaps read the estimate's response."
 )
 
 #: The carry-over sentence of every sequential-regression slope (plan sec. 2.3, m1).
@@ -526,7 +526,8 @@ def predictions(result: Any) -> dict[str, np.ndarray]:
         rows = _at_risk(data, t)
         if t <= len(mechanism.treatment_observed) and data.node_kind(t) == "categorical":
             probabilities = np.asarray(mechanism.treatment_observed[t - 1], dtype=float)
-            if probabilities.ndim == 2 and probabilities.shape[0] == n:
+            # A held, known or supplied node can store no column (``(n, 0)``): nothing to read.
+            if probabilities.ndim == 2 and probabilities.shape[0] == n and probabilities.shape[1]:
                 codes = np.nan_to_num(data.node_codes(t), nan=0.0).astype(np.int64)
                 codes = np.clip(codes, 0, probabilities.shape[1] - 1)
                 found[f"log g[t={t}]"] = _log_positive(probabilities[np.arange(n), codes], rows)

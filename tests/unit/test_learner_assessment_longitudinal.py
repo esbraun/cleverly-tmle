@@ -153,6 +153,95 @@ def _alias_at(result: Any, delta: float) -> str:
     return next(a for a in result.estimates if a.startswith("ey_regimen[") and label in a)
 
 
+#: Settings of the local real fits: GLMs, two folds, one seed.
+_REAL_SETTINGS: dict[str, Any] = {
+    "outcome_learner": LogisticRegression(max_iter=1000),
+    "pseudo_learner": LinearRegression(),
+    "n_folds": 2,
+    "random_state": 5,
+    "simultaneous": False,
+}
+_REAL_MECHANISMS: dict[str, Any] = {
+    "treatment_learner": LogisticRegression(max_iter=1000),
+    "censoring_learner": LogisticRegression(max_iter=1000),
+}
+
+
+def _panel_study(*, cluster: bool = False, held: bool = False, **design: Any) -> CausalStudy:
+    """``make_longitudinal(400, 12)``, optionally clustered (133 clusters) or held."""
+    from cleverly.datasets import make_longitudinal
+
+    frame, _ = make_longitudinal(n=400, seed=12)
+    if cluster:
+        frame["id"] = np.arange(400) // 3
+        design["cluster"] = "id"
+    return CausalStudy(
+        frame,
+        design=LongitudinalTreatment(
+            outcome="Y",
+            treatment="A1" if held else ["A1", "A2"],
+            baseline=["W1", "W2"],
+            time_varying=[[], ["L2"]],
+            censoring=["C1", "C2"],
+            **design,
+        ),
+    )
+
+
+_REAL_CACHE: dict[str, Any] = {}
+
+
+def real_kind(name: str) -> Any:
+    """A real fit of a supported structure the capability sweep lacks (impl review C1, I-M2)."""
+    if name in _REAL_CACHE:
+        return _REAL_CACHE[name]
+    from cleverly.riesz import AnalyticRepresenter, DirectRiesz
+
+    regimes = RegimeMean({"always": 1, "never": 0})
+    options: dict[str, Any] = {**_REAL_SETTINGS, **_REAL_MECHANISMS}
+    if name == "riesz_ltmle":
+        study = _panel_study()
+        options.update(method="riesz_tmle", representer=AnalyticRepresenter(), submodel="weighted")
+    elif name == "riesz_ltmle_direct":
+        study = _panel_study()
+        options = {**_REAL_SETTINGS, "method": "riesz_tmle", "representer": DirectRiesz()}
+    elif name == "ltmle_clustered":
+        study = _panel_study(cluster=True)
+    elif name == "ltmle_held":
+        study = _panel_study(held=True)
+    elif name == "ltmle_markov":
+        study = _panel_study(markov_order=0)
+    else:
+        raise KeyError(name)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        _REAL_CACHE[name] = study.identify(regimes).estimate(**options)
+    return _REAL_CACHE[name]
+
+
+def any_kind(name: str) -> Any:
+    """A capability-sweep kind, or a local real fit (whose names the sweep does not use)."""
+    return real_kind(name) if name in _REAL_NAMES else kind(name)
+
+
+_REAL_NAMES = ("riesz_ltmle", "riesz_ltmle_direct", "ltmle_clustered", "ltmle_held", "ltmle_markov")
+
+
+#: Supported fits the review found untested on real fits (I-M1, I-M2): each runs ``learners()``
+#: (T1), the share-1 exactness (T2) and the movement entries (T8).
+REAL_KINDS = [
+    "survival_ctmle",
+    "survival_drtmle",
+    "ltmle_restricted",
+    "ltmle_hazard_ratio_trim",
+    "repeated",
+    "riesz_ltmle",
+    "ltmle_clustered",
+    "ltmle_held",
+    "ltmle_markov",
+]
+
+
 # ---------------------------------------------------------------------- T1: refusals
 
 
@@ -164,6 +253,21 @@ def test_t1_learners_run_on_each_longitudinal_fit(name: str) -> None:
     assert _check(assessment, "history").status in ("ran", "refused")
     row = fit.diagnostics.capability("learners")
     assert row.available
+
+
+@pytest.mark.parametrize("name", REAL_KINDS)
+def test_t1_learners_run_on_each_supported_real_fit(name: str) -> None:
+    """The default checks plan without error, and calibration, the history test and drift's
+    base readings run (I-M1: drift's readings raised on a node that stores no column)."""
+    fit = any_kind(name)
+    planned = learner_assessment(fit, None, plan_only=True)
+    assert all(check.status in ("planned", "refused", "ran") for check in planned.checks)
+    assert any(check.status == "planned" for check in planned.checks)
+    assessment = learner_assessment(fit, ("calibration", "history"), random_state=0)
+    assert _check(assessment, "calibration").status == "ran"
+    history = _check(assessment, "history")
+    assert history.status == ("refused" if name == "survival_ctmle" else "ran")
+    assert _predictions(fit)
 
 
 def test_t1_rc2_replicate_weights_refuse_every_learner_tool() -> None:
@@ -196,14 +300,13 @@ def test_t1_rc3_a_joint_learner_refuses_the_role_refits(monkeypatch: pytest.Monk
     assert ll.refit_refusal(fit, "subsample", alias) is None
 
 
-def test_t1_rc4_a_direct_representer_refuses_every_refit(monkeypatch: pytest.MonkeyPatch) -> None:
-    import cleverly.riesz.assessment as riesz
-
-    fit = kind("ltmle")
-    monkeypatch.setattr(riesz, "strategy", lambda result: "direct")
-    assessment = learner_assessment(fit, ("drift", "subsample"))
+def test_t1_rc4_a_direct_representer_refuses_every_refit() -> None:
+    fit = real_kind("riesz_ltmle_direct")
+    assessment = learner_assessment(fit, ("drift", "subsample", "history"))
     for check in assessment.checks:
-        assert check.status == "refused" and check.reading == ll.RC4_DIRECT_REPRESENTER
+        assert check.status == "refused", check.name
+        if check.name != "history":
+            assert check.reading == ll.RC4_DIRECT_REPRESENTER
 
 
 def test_t1_rc5_a_weighted_fit_refuses_the_history_test() -> None:
@@ -228,9 +331,8 @@ def test_t1_rc7_an_ipsi_fit_has_no_weight_reading() -> None:
     assert any(ll.RC7_IPSI_WEIGHTS in line for line in check.detail)
 
 
-def test_t1_rc8_survival_ctmle_omits_the_history_test(monkeypatch: pytest.MonkeyPatch) -> None:
-    fit = kind("ltmle")
-    monkeypatch.setattr(ll, "variant", lambda result: "SurvivalCTMLE")
+def test_t1_rc8_survival_ctmle_omits_the_history_test() -> None:
+    fit = kind("survival_ctmle")
     check = _check(learner_assessment(fit, ("history",)), "history")
     assert check.status == "refused" and check.reading == ll.RC8_COLLABORATIVE_HISTORY
     assert not ll.history_applies(fit)
@@ -361,7 +463,19 @@ def _same_estimates(left: Any, right: Any, tolerance: float = 1e-12) -> None:
     for alias, estimate in left.estimates.items():
         other = right[alias]
         assert float(other.psi) == pytest.approx(float(estimate.psi), abs=tolerance), alias
-        assert float(other.std_error) == pytest.approx(float(estimate.std_error), abs=tolerance)
+        # A fit that reports no SE (ratio_trim=, SurvivalCTMLE) keeps its plug-in SE.
+        name = "std_error" if _reports_se(estimate) else "plugin_std_error"
+        assert float(getattr(other, name)) == pytest.approx(
+            float(getattr(estimate, name)), abs=tolerance
+        )
+
+
+def _reports_se(estimate: Any) -> bool:
+    try:
+        float(estimate.std_error)
+    except CapabilityError:
+        return False
+    return True
 
 
 SHARE_ONE_KINDS = [
@@ -385,6 +499,40 @@ SHARE_ONE_KINDS = [
 def test_t2_a_share_one_refit_reproduces_the_fit(name: str) -> None:
     fit = kind(name)
     _same_estimates(fit, _refit_at(fit, 1.0))
+
+
+@pytest.mark.parametrize("name", REAL_KINDS)
+def test_t2_a_share_one_refit_reproduces_each_supported_real_fit(name: str) -> None:
+    fit = any_kind(name)
+    _same_estimates(fit, _refit_at(fit, 1.0))
+
+
+@pytest.mark.parametrize("cross_fit", [True, False])
+def test_t2_a_share_one_refit_with_stochastic_learners_is_exact(cross_fit: bool) -> None:
+    """Forests with no ``random_state`` of their own in every estimated role, the pseudo
+    learner included (impl review C1, n3): the share-1 refit resolves each from the fit's
+    seed and reproduces the fit."""
+    from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
+
+    forest = {"n_estimators": 10, "min_samples_leaf": 20}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        fit = (
+            _panel_study()
+            .identify(RegimeMean({"always": 1, "never": 0}))
+            .estimate(
+                outcome_learner=RandomForestClassifier(**forest),
+                pseudo_learner=RandomForestRegressor(**forest),
+                treatment_learner=RandomForestClassifier(**forest),
+                censoring_learner=LogisticRegression(max_iter=1000),
+                random_state=5,
+                simultaneous=False,
+                **({"n_folds": 2} if cross_fit else {"cross_fit": False}),
+            )
+        )
+    _same_estimates(fit, _refit_at(fit, 1.0))
+    alias = next(iter(fit.estimates))
+    assert abs(float(_refit_at(fit, 0.5)[alias].psi) - float(fit[alias].psi)) > 1e-6
 
 
 def test_t2_a_share_one_refit_reproduces_a_cross_fitted_lc_fit() -> None:
@@ -440,7 +588,9 @@ def _consistent(seen: list[tuple[Any, Any, tuple[int, ...]]], seed: int, n: int)
     return True
 
 
-@pytest.mark.parametrize("name", ["ltmle", "ltmle_hazard", "ltmle_mtp_censored", "sdr"])
+@pytest.mark.parametrize(
+    "name", ["ltmle", "ltmle_hazard", "ltmle_mtp_censored", "sdr", "ipsi", "stochastic_categorical"]
+)
 def test_t3_every_fit_trains_on_one_unit_set(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
     fit = kind(name)
     seen = _recorded_units(monkeypatch)
@@ -1046,6 +1196,18 @@ def test_t8_every_new_entry_is_zero_at_share_one_and_moves_at_one_half() -> None
     for key, values in base.items():
         np.testing.assert_array_equal(same[key], values)
         assert np.nanmax(np.abs(moved[key] - values)) > 0, key
+
+
+@pytest.mark.parametrize("name", REAL_KINDS)
+def test_t8_the_movement_entries_on_each_supported_real_fit(name: str) -> None:
+    fit = any_kind(name)
+    base = _predictions(fit)
+    same = _predictions(_refit_at(fit, 1.0))
+    moved = _predictions(_refit_at(fit, 0.5))
+    assert set(base) == set(same) == set(moved)
+    for key, values in base.items():
+        np.testing.assert_array_equal(same[key], values)
+    assert any(np.nanmax(np.abs(moved[key] - values)) > 0 for key, values in base.items())
 
 
 # ---------------------------------------------------------------------- T9: swaps

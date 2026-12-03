@@ -1544,13 +1544,13 @@ on a dose waits for A3.
 
 Part C ships the tools on `LTMLE`, `SDR` and `IPSI` fits over time
 ([refutation operations](technical-reference/validation-methods.md#refutation-operations), "Longitudinal learner checks"):
-the subsample ladder thins units across every node, `learners()` reads each node's fits and adds
-the `history` test of a treatment's fit, and a continuous node reads the density coverage and the
-ratio balance. On an `IPSI` fit with every tilt at one and no censored unit, the estimate is the
-outcome's sample mean, so the refit checks do not run and the others say they have no bearing on
-it. The study `learner-assessment-longitudinal` is declared and has not run, so the checks print
-readings until it registers. The learned plasmode over time waits for A3, and replicate weights
-and the remaining families are Part D.
+the ladder and drift draw the same units at every node, `learners()` reads each node's fits and
+adds the `history` test of each yes-or-no or categorical mechanism, and a continuous node reads the
+density coverage and the ratio balance. On an `IPSI` fit with every tilt at one and no censored
+unit, the estimate is the outcome's sample mean, so the refit checks do not run and the others say
+they have no bearing on it. The study `learner-assessment-longitudinal` is declared and has not
+run. The learned plasmode over time waits for A3, and replicate weights and the remaining families
+are Part D.
 
 ### X82. Refutation and sensitivity checks for every estimator
 

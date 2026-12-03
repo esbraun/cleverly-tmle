@@ -520,6 +520,10 @@ PIPELINES: Mapping[str, Pipeline] = {
             pseudo_learner=lambda n, s: small_super_learner(s),
         ),
     ),
+    # Propensity correct, regressions misspecified (impl review C1, I-m2): under the odds x2
+    # tilt the regressions m_t are nonlinear, because the tilted propensity is logistic in the
+    # tilt, so the GLM regressions are wrong; the estimate stays consistent through the correct
+    # propensity (Kennedy 2019, Theorem 3).
     "P-ok-IPSI": Pipeline("P-ok-IPSI", "LC", "ipsi", _glm),
     "P-ok-SL": Pipeline(
         "P-ok-SL",

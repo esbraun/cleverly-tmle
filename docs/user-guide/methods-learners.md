@@ -632,7 +632,7 @@ without fitting.
 | `"swaps"` | how far the estimate moves when you swap in other learners, against its own spread across seeds | 3 per learner set, plus 3 | which learner is right |
 | `"density"` | on a dose fit, whether the out-of-fold dose density is calibrated given the covariates (a global test, and local tests that say where to look) | none | a miscalibration along a direction the regression does not read, such as an interaction |
 | `"ratio_balance"` | on a dose fit, whether the estimated policy ratio balances bounded functions of the dose and the covariates | none | a ratio wrong only along functions it does not read |
-| `"history"` | on a fit over time, whether each estimated yes-or-no or categorical treatment, censoring or competing-event model is calibrated given the history it was fitted on | none | a miscalibration along a direction the history basis does not read, such as an interaction |
+| `"history"` | on a fit over time, whether each estimated yes-or-no or categorical treatment, censoring or competing-event model is calibrated given the declared history window | none | a miscalibration along a direction the history basis does not read, such as an interaction |
 | `"subsample"` | whether the reported standard error matches the scatter of refits on random subsets of the rows, at 70% and at a small share | 120 per subset size | bias |
 
 The first four run by default, on a dose fit the density and balance checks too, and on a fit
@@ -649,7 +649,7 @@ states what each check assumes and which checks have a flag rule.
 On a longitudinal fit the same checks read each time point's models. Calibration reads every
 treatment, censoring and competing-event model, and every regression of the backward recursion.
 The history test asks whether each yes-or-no or categorical treatment, censoring or
-competing-event model is calibrated given the history it was fitted on: the gap between the
+competing-event model is calibrated given the declared history window: the gap between the
 observed label and its out-of-fold probability is regressed on a fixed spline basis of the
 history, and that fit is compared with the same fit on labels redrawn from the fitted model. On a
 continuous treatment the density and balance checks read each time point. A treatment with a flag
@@ -693,9 +693,10 @@ regression error, so a flagged treatment model with good regressions can still g
 estimate. The exception is the incremental estimator, whose treatment-model error also enters
 squared. The history test sees what the calibration slope cannot: a treatment model fitted on
 fewer history columns than the treatment depends on. A cross-fitted parametric model reads
-conservatively, and a model wrong only along an interaction of history columns can pass.
+conservatively, and a model wrong only along an interaction of history columns can go
+unflagged.
 
-The history test reads the model given the history it was fitted on. When the data declare a
+The history test reads the model given the declared history window. When the data declare a
 `markov_order`, it reads your learner given that restriction and does not test the restriction;
 `history_basis="full"` reads the whole history instead, so a flag there may mean the declared
 restriction fails. A callable `history_basis` replaces the default basis; it must depend on the
