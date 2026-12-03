@@ -25,7 +25,10 @@ inadequate, and what it cannot show. None of them says that a learner is adequat
   bounded functions. No refit.
 
 The pure statistics of the two dose checks live in :mod:`cleverly.validation._density_checks`.
-The opt-in check, the subsample ladder, runs through :func:`~cleverly.validation.refute`.
+The opt-in checks, the subsample ladder and the reassignment plasmode, run through
+:func:`~cleverly.validation.refute`. The reassignment check reports a confident fail or
+nothing: its ``flagged`` is ``True`` after a confident fail and ``None`` otherwise, never
+``False``.
 """
 
 from __future__ import annotations
@@ -88,12 +91,12 @@ DEFAULT_CHECKS: Final = ("calibration", "overfit_gap", "drift", "swaps")
 DOSE_CHECKS: Final = ("density", "ratio_balance")
 
 #: Every check ``learners()`` knows, in report order. ``checks="all"`` runs the default checks,
-#: the dose checks that apply and ``"subsample"``.
-ALL_CHECKS: Final = (*DEFAULT_CHECKS, *DOSE_CHECKS, "subsample")
+#: the dose checks that apply, ``"subsample"`` and ``"reassignment"``.
+ALL_CHECKS: Final = (*DEFAULT_CHECKS, *DOSE_CHECKS, "subsample", "reassignment")
 
-#: The order the root seed is split in. Part A's checks keep their seeds; the dose checks draw
-#: after them.
-_SEED_ORDER: Final = (*DEFAULT_CHECKS, "subsample", *DOSE_CHECKS)
+#: The order the root seed is split in. A check that joins draws after the ones before it, so
+#: they keep their seeds.
+_SEED_ORDER: Final = (*DEFAULT_CHECKS, "subsample", *DOSE_CHECKS, "reassignment")
 
 #: The blind-spot sentence every drift reading prints.
 DRIFT_BLIND_SPOT: Final = (
@@ -112,7 +115,7 @@ class LearnerCheck:
     ----------
     name : str
         The check: ``"calibration"``, ``"overfit_gap"``, ``"drift"``, ``"swaps"``,
-        ``"density"``, ``"ratio_balance"`` or ``"subsample"``.
+        ``"density"``, ``"ratio_balance"``, ``"subsample"`` or ``"reassignment"``.
     status : {"ran", "planned", "refused", "failed"}
         Whether it ran, was only planned (``plan_only=True`` or an opt-in check not asked
         for), was refused on this fit, or failed in every refit.
@@ -129,7 +132,9 @@ class LearnerCheck:
     values : dict of str to float
         Its numbers, by name, for :meth:`LearnerAssessment.to_frame`.
     flagged : bool or None
-        Whether the check met its stated flag rule; ``None`` for a descriptive check.
+        Whether the check met its stated flag rule; ``None`` for a descriptive check. The
+        fail-only ``reassignment`` check is ``True`` after a confident fail and ``None``
+        otherwise, never ``False``, which would read as a learner that passed.
     detail : tuple of str
         More lines for ``summary(detail="full")``.
     """
@@ -1885,7 +1890,21 @@ _RHO_BELOW: Final = (
 
 def _opt_in_reading(test: Any) -> str:
     """The refutation test's numbers and its verdict, as the check's reading."""
-    if test.passed is None:
+    if getattr(test, "fail_only", False):
+        from ._reassignment_test import FAIL_ONLY_SENTENCE
+
+        verdict = (
+            "A reading is confidently outside its band: a confident fail"
+            if test.passed is False
+            else FAIL_ONLY_SENTENCE.rstrip(".")
+        )
+    elif test.passed is None and test.name == "reassignment":
+        # A fail-only check whose verdict is withheld: it never had a pass to give.
+        from .._summary.vocabulary import EVIDENCE_WORDS
+
+        reason = test.withheld or "no calibration covers this kind of fit"
+        verdict = "This check " + EVIDENCE_WORDS["fail_only_withheld"].format(reason=reason)
+    elif test.passed is None:
         verdict = "No verdict"
         if test.withheld:
             verdict += f": {test.withheld}"
@@ -1952,12 +1971,37 @@ def _subsample_planned(refits: int, reading: str) -> LearnerCheck:
     )
 
 
+def _reassignment_planned(refits: int, reading: str) -> LearnerCheck:
+    return LearnerCheck(
+        name="reassignment",
+        status="planned",
+        measured=(
+            "The reassignment plasmode: your pipeline refit on your own rows with a new "
+            "treatment drawn from a propensity model fitted to yours and the other arm's "
+            "outcome filled in from a reference effect, with the bias, SE ratio and coverage "
+            "read against the exact truth."
+        ),
+        reading=reading,
+        would_show=(
+            "A reading wholly outside its band is a confident fail: strong evidence of a "
+            "problem of this pipeline on a law like your data."
+        ),
+        cannot_show=(
+            "It never reports a pass: a reading inside or near its band says nothing about "
+            "whether your learners are adequate."
+        ),
+        refits=refits,
+    )
+
+
 def learner_assessment(
     result: Any,
     checks: Sequence[str] | str | None = None,
     *,
     estimand: str | None = None,
     alternatives: Mapping[str, Any] | None = None,
+    n_replicates: int | None = None,
+    reassignment: Any = None,
     random_state: int | None = None,
     plan_only: bool = False,
     density_points: Any = None,
@@ -1979,6 +2023,10 @@ def learner_assessment(
     alternatives : mapping or None
         Name to learner (or role to learner mapping) for the swaps. ``None`` swaps to the
         library default and to ``GLM`` where they differ from the fit's.
+    n_replicates : int or None
+        The draws of the reassignment check. ``None`` is 400.
+    reassignment : ReassignmentLaw or None
+        The law of the reassignment check. ``None`` is ``ReassignmentLaw()``.
     random_state : int or None
         Root seed of the checks' draws. ``None`` uses the fit's own seed, or draws one for an
         unseeded fit; the assessment records it either way.
@@ -2008,9 +2056,9 @@ def learner_assessment(
     if checks is None:
         requested: tuple[str, ...] = (*DEFAULT_CHECKS, *_dose_checks_apply(result))
     elif isinstance(checks, str):
-        # "all" adds the expensive check; a dose check that does not apply stays out, and is
+        # "all" adds the expensive checks; a dose check that does not apply stays out, and is
         # refused with its reason only when it is requested by name.
-        everything = (*DEFAULT_CHECKS, *_dose_checks_apply(result), "subsample")
+        everything = (*DEFAULT_CHECKS, *_dose_checks_apply(result), "subsample", "reassignment")
         requested = everything if checks == "all" else (checks,)
     else:
         requested = tuple(checks)
@@ -2075,9 +2123,20 @@ def learner_assessment(
             found.append(_drift_check(result, estimand, seed_of[name], plan_only))
         elif name == "swaps":
             found.append(_swaps_check(result, estimand, seed_of[name], alternatives, plan_only))
-        else:
+        elif name == "subsample":
             found.append(
                 _subsample_check(result, estimand=estimand, seed=seed_of[name], plan_only=plan_only)
+            )
+        else:
+            found.append(
+                _reassignment_check(
+                    result,
+                    estimand=estimand,
+                    seed=seed_of[name],
+                    plan_only=plan_only,
+                    n_replicates=n_replicates,
+                    law=reassignment,
+                )
             )
     original = result[estimand]
     return LearnerAssessment(
@@ -2141,4 +2200,65 @@ def _subsample_check(result: Any, *, estimand: str, seed: int, plan_only: bool) 
         cannot_show=base.cannot_show,
         refits=planned,
         flagged=None if getattr(test, "passed", None) is None else not bool(test.passed),
+    )
+
+
+def _reassignment_check(
+    result: Any,
+    *,
+    estimand: str,
+    seed: int,
+    plan_only: bool,
+    n_replicates: int | None,
+    law: Any,
+) -> LearnerCheck:
+    """The reassignment plasmode, through :func:`~cleverly.validation.refute`."""
+    from ._planned_refits import planned_refits
+    from .refute import DEFAULT_OUTCOME_REPLICATES, refute, refute_refusal
+
+    request: dict[str, Any] = {
+        "estimand": estimand,
+        "tests": ("reassignment",),
+        "reassignment": law,
+        "n_replicates": DEFAULT_OUTCOME_REPLICATES if n_replicates is None else int(n_replicates),
+    }
+    base = _reassignment_planned(0, "")
+    refusal = refute_refusal(result, **request)
+    if refusal is not None:
+        return LearnerCheck(
+            name="reassignment",
+            status="refused",
+            measured=base.measured,
+            reading=f"Refused before any refit: {refusal.message()}",
+            would_show=base.would_show,
+            cannot_show=base.cannot_show,
+        )
+    plan = planned_refits(result, **request)
+    planned = int(plan.total_refits)
+    preparation = int(plan.tests[0].preparation)
+    plans = (
+        f"Plans {planned} refits and {preparation} learner fits to build the law "
+        "(the propensity selection and the reference effect)."
+    )
+    if plan_only:
+        return _reassignment_planned(planned, plans)
+    report = refute(result, random_state=seed, **request)
+    test = report.tests[0]
+    values: dict[str, float] = {}
+    for item in test.readings:
+        values[f"reassignment_{item.name}"] = float(item.estimate)
+        values[f"reassignment_{item.name}_lower"] = float(item.lower)
+        values[f"reassignment_{item.name}_upper"] = float(item.upper)
+    return LearnerCheck(
+        name="reassignment",
+        status="ran",
+        measured=base.measured,
+        reading=f"{plans.replace('Plans', 'Ran', 1)} {_opt_in_reading(test)}",
+        would_show=base.would_show,
+        cannot_show=base.cannot_show,
+        refits=planned,
+        values=values,
+        # Fail-only: a confident fail flags, and nothing else does; never False.
+        flagged=True if test.passed is False else None,
+        detail=tuple(f"{label}: {value:.4g}" for label, value in test.extras),
     )

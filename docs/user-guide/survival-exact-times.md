@@ -307,7 +307,10 @@ print(own_models["ate_regimen[treated vs control, relapse @ t=2]"].support.label
 `penalty=` that shrinks the coefficients. `StratifiedNelsonAalen()` estimates the rate within
 each arm with no covariates, which suits dropout that depends on the arm alone. A library with
 more than one model must hold `CoxHazard` models only, because the cross-validation compares their
-fits on the same people at risk; mixing in `StratifiedNelsonAalen` is refused. Any library other
+fits on the same people at risk; mixing in `StratifiedNelsonAalen` is refused. A subclass of
+either model, say one that changes how it predicts, is fitted as that subclass, provided its
+`__init__` stores each argument under the argument's own name, as scikit-learn requires; one
+that does not is refused with a `TypeError`. Any library other
 than the default makes every estimate `experimental`, as this one prints.
 
 A Cox fit can fail to settle when a covariate sorts the event times perfectly, or a kind of

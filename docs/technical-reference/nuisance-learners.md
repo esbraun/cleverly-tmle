@@ -346,7 +346,7 @@ The user brings the nuisance learners and owns their validation. The package kee
 certified or failed learners, and a support label never reads the learner beyond the family rules
 below. `result.diagnostics.learners()` (`src/cleverly/validation/_learner_assessment.py`) is the
 tool for that validation on a point-treatment `TMLE`, `CTMLE` or `DRTMLE` fit of an arm-coded treatment, and on a point `TMLE` fit of a continuous dose, alone or as a component of a vector treatment. A fit of another method is refused with its TMLE
-counterpart named, and the sampling designs (two-phase and case-control) and the families that
+counterpart named, and the sampling designs (two-phase and case-control), the replicate-weight designs (which need design-unit thinning) and the families that
 X130's later parts cover (longitudinal, augmented trials, effect modification, continuous-time
 survival and longitudinal, dose response, mediation and blip projections) are refused as an implementation gap. Each check reads the learners through
 their effect on the estimate, in units of the fit's standard error, and states what it cannot
@@ -379,6 +379,7 @@ It is not the short-SE direction, which is $\rho > 1$.
 | `density` | on a dose fit, the global and local coverage tests of the out-of-fold dose density (Zhao et al. 2021, Alg. 3 and Alg. 1) | the global Monte Carlo p-value at most 0.05, Bonferroni over the factors of a vector dose | a miscalibration the basis does not span, such as an interaction; [the dose checks](validation-methods.md#refutation-operations) |
 | `ratio_balance` | on a dose fit, the balance identity $E[r(A, W) h(A, W)] = E[h(d(A, W), W)]$ of each policy component over bounded functions $h$ | a moment beyond the Bonferroni-$t$ critical value | a ratio wrong only along functions outside the set |
 | `subsample` | the `subset` refutation at fraction 0.7 and a small fraction $b/n$, $b = \max(200, \lceil n^{2/3} \rceil)$ when $4b \le n$, 120 draws each | none: a ladder is a reading, because the scatter ratio varies across data sets enough that a valid pipeline is often rejected; each rung's ratio, interval and p-value are printed | bias |
+| `reassignment` | the `reassignment` refutation, 400 draws: bias, SE ratio and coverage of the pipeline on its own rows with a treatment drawn from a cross-fitted propensity model of the real one, against the exact truth | fail-only: inside the registered study's scope, a reading wholly outside its band, with an interval widened by the withheld variance, is a confident fail and sets `flagged`; otherwise `flagged` is `None`, never `False` | the outcome model when the generated propensity is one the fit's own propensity model already fits; structure no candidate propensity model can represent |
 
 Under a power-law remainder $R(m) \propto m^{-b}$ with $b \le 1$, the vanishing part of the
 remainder at $n$ is at least $\Delta(1/2)$, so a $\Delta(1/2)$ interval wholly beyond 0.1 SE
@@ -399,9 +400,22 @@ a slow pipeline and an adequate one. At every declared setting of the slow pipel
 fired on 61% to 75% of 200 data sets, short of the 87% the plan required, and up to a third of
 the flags were on the side opposite to the trend. No flag rate could be stated, so the check ships
 as a reading. The X130 study records how $\Delta(1/2)$ spreads on the slow
-and adequate pipelines. A learned plasmode, which would refit the pipeline on draws from a law
-learned from the data, was withdrawn from this part: a pilot showed it reading a misspecified
-pipeline as adequate on a binary-outcome law, and X130 plans its redesign.
+and adequate pipelines.
+
+The `reassignment` check is opt-in (`checks="all"` or by name) and runs on a fit of a binary
+treatment with a continuous or binary outcome. It refits the pipeline on the fit's own rows and
+outcomes with a new treatment and an imputed other arm, so its truth is exact, and it reports a
+confident fail or nothing ([refutation operations](validation-methods.md#refutation-operations), "The reassignment plasmode").
+
+An earlier learned plasmode, which drew the outcome from a fitted law too, was withdrawn after a
+pilot read a misspecified pipeline as adequate on a binary-outcome law. The reassignment design
+keeps the real outcomes so that a misspecified outcome model keeps its error where the generated
+propensity has structure the fit's propensity model misses. A pilot separated a misspecified
+pipeline from valid ones for both outcome types (`tests/canonical/reassignment_pilot`). The
+[registered study](method-evidence/learner-assessment-reassignment.md) gave no false fail in any
+valid pipeline's gated arm and detected the misspecified one in 27 to 30 of 30 samples. Its arms
+license a verdict for the ATE of a cross-fitted TMLE fit only; any other fit gets readings, so
+`flagged` is `None`.
 
 On a continuous-time survival fit, which `learners()` refuses, the analyst checks the hazard and
 censoring learners through `result.diagnostics.nuisance_models().calibration`: the censored PIT

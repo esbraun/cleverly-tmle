@@ -1,7 +1,8 @@
 """The learner assessment of X130 Part A: ``result.diagnostics.learners()``.
 
 One small GLM fit runs every check, so each check's note fires: calibration, the overfit gap,
-the training-size drift, the swaps and the subsample ladder. A second fixture plans the default checks without running them.
+the training-size drift, the swaps, the subsample ladder, and the reassignment plasmode at the
+fewest draws it accepts. A second fixture plans the default checks without running them.
 A third runs Part B's dose checks, the density coverage test and the ratio balance check, on a
 density-route shift fit of a continuous dose, so their notes fire too.
 """
@@ -22,6 +23,7 @@ from cleverly.data import CausalData
 from cleverly.estimators import TMLE
 from cleverly.interventions import Shift
 from cleverly.learners import GLM
+from cleverly.validation import ReassignmentLaw
 
 from . import Case
 from ._check_fidelity import close, header_values, text_tables
@@ -63,6 +65,13 @@ def every_check() -> Any:
         return _fit().diagnostics.learners(
             checks="all",
             alternatives={"main terms": GLM()},
+            n_replicates=10,
+            # One candidate and linear learners keep the reassignment law cheap to build.
+            reassignment=ReassignmentLaw(
+                library=(("main terms", LogisticRegression()),),
+                folds=3,
+                reference_learner=LinearRegression(),
+            ),
             random_state=0,
         )
 

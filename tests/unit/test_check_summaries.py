@@ -183,7 +183,10 @@ _ORIGINAL = _render._table_lines
 
 #: The fixtures with a table of two or more rows, which a row swap can move.
 SWAPPABLE = sorted(
-    name for name in REPORTS if name not in {"refute_negative_control", "refute_measurement_error"}
+    name
+    for name in REPORTS
+    if name
+    not in {"refute_negative_control", "refute_measurement_error", "refute_reassignment_fail_only"}
 )
 
 

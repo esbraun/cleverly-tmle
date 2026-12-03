@@ -63,6 +63,11 @@ columns. `select_hazard` chooses a member by the cross-validated partial likelih
 van Houwelingen (1993) and refits it, returning a `HazardSelection` with the losses and the choice.
 A library of more than one member holds `CoxHazard` models only, because the partial likelihoods
 compare only over the same risk sets; a one-member library may hold a `StratifiedNelsonAalen`.
+Each member is fitted on an unfitted copy of itself, rebuilt by the scikit-learn convention: its
+class is called with each `__init__` argument read from the attribute of the same name. So a
+subclass of either learner is fitted as that subclass, with its overrides and with any state its
+`__init__` derives. A subclass whose `__init__` takes `*args` or `**kwargs`, or does not store an
+argument under its own name, is refused with a `TypeError` (`tests/unit/test_cox_clone.py`).
 `CoxHazard` sets `converged_` when the largest score entry on the standardized scale falls below
 $10^{-10}$ or the Newton step falls below rounding. After the 100-step cap it also accepts a score
 below $10^{-10}$ per event, because the summed score's rounding floor grows with the events (about
