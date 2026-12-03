@@ -1,0 +1,644 @@
+reference-only run of medoutcon: 20 paired samples
+run scratch: C:\Users\erics\x135-med\cache-none
+regenerating static and natural mediation effects: 1200 x n=2000
+reusing the committed cleverly-mediation-static rows in C:\Users\erics\x135-70\tests\canonical\mediation_static
+wrote 20/20 paired samples
+reference run of S
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 2.10kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c
+#2 DONE 0.8s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 2B done
+#3 DONE 0.0s
+
+#4 [1/4] FROM docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c
+#4 resolve docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c 0.0s done
+#4 CACHED
+
+#5 [2/4] RUN apt-get update     && apt-get install -y --no-install-recommends libglpk40 libgmp10 libxml2     && rm -rf /var/lib/apt/lists/*
+#5 0.635 Get:1 http://archive.ubuntu.com/ubuntu noble InRelease [256 kB]
+#5 0.640 Get:2 http://security.ubuntu.com/ubuntu noble-security InRelease [126 kB]
+#5 1.395 Get:3 http://archive.ubuntu.com/ubuntu noble-updates InRelease [126 kB]
+#5 1.423 Get:4 http://security.ubuntu.com/ubuntu noble-security/universe amd64 Packages [1,591 kB]
+#5 1.581 Get:5 http://archive.ubuntu.com/ubuntu noble-backports InRelease [126 kB]
+#5 1.780 Get:6 http://archive.ubuntu.com/ubuntu noble/multiverse amd64 Packages [331 kB]
+#5 1.960 Get:7 http://archive.ubuntu.com/ubuntu noble/restricted amd64 Packages [117 kB]
+#5 1.993 Get:8 http://archive.ubuntu.com/ubuntu noble/main amd64 Packages [1,808 kB]
+#5 2.250 Get:9 http://security.ubuntu.com/ubuntu noble-security/multiverse amd64 Packages [55.6 kB]
+#5 2.262 Get:10 http://security.ubuntu.com/ubuntu noble-security/restricted amd64 Packages [2,316 kB]
+#5 2.333 Get:11 http://archive.ubuntu.com/ubuntu noble/universe amd64 Packages [19.3 MB]
+#5 2.460 Get:12 http://security.ubuntu.com/ubuntu noble-security/main amd64 Packages [1,547 kB]
+#5 3.236 Get:13 http://archive.ubuntu.com/ubuntu noble-updates/universe amd64 Packages [2,197 kB]
+#5 3.355 Get:14 http://archive.ubuntu.com/ubuntu noble-updates/multiverse amd64 Packages [74.6 kB]
+#5 3.356 Get:15 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 Packages [1,866 kB]
+#5 3.481 Get:16 http://archive.ubuntu.com/ubuntu noble-updates/restricted amd64 Packages [2,480 kB]
+#5 3.640 Get:17 http://archive.ubuntu.com/ubuntu noble-backports/multiverse amd64 Packages [669 B]
+#5 3.640 Get:18 http://archive.ubuntu.com/ubuntu noble-backports/main amd64 Packages [49.0 kB]
+#5 3.643 Get:19 http://archive.ubuntu.com/ubuntu noble-backports/universe amd64 Packages [36.3 kB]
+#5 4.276 Fetched 34.4 MB in 4s (8,641 kB/s)
+#5 4.276 Reading package lists...
+#5 8.035 Reading package lists...
+#5 9.369 Building dependency tree...
+#5 9.709 Reading state information...
+#5 10.25 libgmp10 is already the newest version (2:6.3.0+dfsg-2ubuntu6.1).
+#5 10.25 The following additional packages will be installed:
+#5 10.25   libamd3 libcolamd3 libltdl7 libsuitesparseconfig7
+#5 10.25 Suggested packages:
+#5 10.25   libiodbc2-dev default-libmysqlclient-dev
+#5 10.31 The following NEW packages will be installed:
+#5 10.32   libamd3 libcolamd3 libglpk40 libltdl7 libsuitesparseconfig7
+#5 10.32 The following packages will be upgraded:
+#5 10.32   libxml2
+#5 10.69 1 upgraded, 5 newly installed, 0 to remove and 102 not upgraded.
+#5 10.69 Need to get 1,232 kB of archives.
+#5 10.69 After this operation, 1,487 kB of additional disk space will be used.
+#5 10.69 Get:1 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 libxml2 amd64 2.9.14+dfsg-1.3ubuntu3.10 [764 kB]
+#5 11.74 Get:2 http://archive.ubuntu.com/ubuntu noble/main amd64 libsuitesparseconfig7 amd64 1:7.6.1+dfsg-1build1 [12.9 kB]
+#5 11.74 Get:3 http://archive.ubuntu.com/ubuntu noble/universe amd64 libamd3 amd64 1:7.6.1+dfsg-1build1 [27.2 kB]
+#5 11.74 Get:4 http://archive.ubuntu.com/ubuntu noble/main amd64 libcolamd3 amd64 1:7.6.1+dfsg-1build1 [19.4 kB]
+#5 11.74 Get:5 http://archive.ubuntu.com/ubuntu noble/main amd64 libltdl7 amd64 2.4.7-7build1 [40.3 kB]
+#5 11.75 Get:6 http://archive.ubuntu.com/ubuntu noble/universe amd64 libglpk40 amd64 5.0-1build2 [369 kB]
+#5 12.07 debconf: delaying package configuration, since apt-utils is not installed
+#5 12.13 Fetched 1,232 kB in 1s (857 kB/s)
+#5 12.18 (Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 12394 files and directories currently installed.)
+#5 12.28 Preparing to unpack .../0-libxml2_2.9.14+dfsg-1.3ubuntu3.10_amd64.deb ...
+#5 12.30 Unpacking libxml2:amd64 (2.9.14+dfsg-1.3ubuntu3.10) over (2.9.14+dfsg-1.3ubuntu3.7) ...
+#5 12.38 Selecting previously unselected package libsuitesparseconfig7:amd64.
+#5 12.39 Preparing to unpack .../1-libsuitesparseconfig7_1%3a7.6.1+dfsg-1build1_amd64.deb ...
+#5 12.39 Unpacking libsuitesparseconfig7:amd64 (1:7.6.1+dfsg-1build1) ...
+#5 12.44 Selecting previously unselected package libamd3:amd64.
+#5 12.44 Preparing to unpack .../2-libamd3_1%3a7.6.1+dfsg-1build1_amd64.deb ...
+#5 12.44 Unpacking libamd3:amd64 (1:7.6.1+dfsg-1build1) ...
+#5 12.49 Selecting previously unselected package libcolamd3:amd64.
+#5 12.49 Preparing to unpack .../3-libcolamd3_1%3a7.6.1+dfsg-1build1_amd64.deb ...
+#5 12.50 Unpacking libcolamd3:amd64 (1:7.6.1+dfsg-1build1) ...
+#5 12.54 Selecting previously unselected package libltdl7:amd64.
+#5 12.54 Preparing to unpack .../4-libltdl7_2.4.7-7build1_amd64.deb ...
+#5 12.54 Unpacking libltdl7:amd64 (2.4.7-7build1) ...
+#5 12.58 Selecting previously unselected package libglpk40:amd64.
+#5 12.59 Preparing to unpack .../5-libglpk40_5.0-1build2_amd64.deb ...
+#5 12.59 Unpacking libglpk40:amd64 (5.0-1build2) ...
+#5 12.64 Setting up libltdl7:amd64 (2.4.7-7build1) ...
+#5 12.66 Setting up libsuitesparseconfig7:amd64 (1:7.6.1+dfsg-1build1) ...
+#5 12.67 Setting up libxml2:amd64 (2.9.14+dfsg-1.3ubuntu3.10) ...
+#5 12.68 Setting up libamd3:amd64 (1:7.6.1+dfsg-1build1) ...
+#5 12.69 Setting up libcolamd3:amd64 (1:7.6.1+dfsg-1build1) ...
+#5 12.71 Setting up libglpk40:amd64 (5.0-1build2) ...
+#5 12.72 Processing triggers for libc-bin (2.39-0ubuntu8.7) ...
+#5 DONE 12.9s
+
+#6 [3/4] RUN install2.r --error --skipinstalled       R6 data.table assertthat tibble dplyr zeallot scales stringr origami glm2       uuid BBmisc delayed digest Rdpack ggplot2 caret ROCR speedglm     && Rscript -e "download.file('https://github.com/tlverse/sl3/archive/4bb008e655592123e11cc0135fa1c52d19d2e37a.tar.gz', '/tmp/sl3.tar.gz', mode = 'wb')"     && sha256sum /tmp/sl3.tar.gz     && R CMD INSTALL /tmp/sl3.tar.gz     && Rscript -e "download.file('https://github.com/nhejazi/medoutcon/archive/307b576790e52c70d05fef8af00e9a88a2147e06.tar.gz', '/tmp/medoutcon.tar.gz', mode = 'wb')"     && sha256sum /tmp/medoutcon.tar.gz     && R CMD INSTALL /tmp/medoutcon.tar.gz     && Rscript -e "stopifnot(as.character(packageVersion('sl3')) == '1.4.5', as.character(packageVersion('medoutcon')) == '0.2.5')"     && rm /tmp/sl3.tar.gz /tmp/medoutcon.tar.gz
+#6 2.298 also installing the dependencies ‘fs’, ‘rappdirs’, ‘cachem’, ‘memoise’, ‘mime’, ‘sass’, ‘shape’, ‘numDeriv’, ‘progressr’, ‘SQUAREM’, ‘evaluate’, ‘highr’, ‘xfun’, ‘bslib’, ‘fontawesome’, ‘jquerylib’, ‘tinytex’, ‘diagram’, ‘lava’, ‘knitr’, ‘rmarkdown’, ‘yaml’, ‘base64enc’, ‘fastmap’, ‘tzdb’, ‘prodlim’, ‘timechange’, ‘bitops’, ‘utf8’, ‘globals’, ‘parallelly’, ‘backports’, ‘cpp11’, ‘htmlwidgets’, ‘htmltools’, ‘jsonlite’, ‘crayon’, ‘hms’, ‘prettyunits’, ‘R.methodsS3’, ‘proxy’, ‘iterators’, ‘Rcpp’, ‘clock’, ‘gower’, ‘hardhat’, ‘ipred’, ‘lubridate’, ‘purrr’, ‘sparsevctrs’, ‘tidyr’, ‘timeDate’, ‘gtools’, ‘caTools’, ‘DBI’, ‘cli’, ‘lifecycle’, ‘magrittr’, ‘pillar’, ‘pkgconfig’, ‘rlang’, ‘vctrs’, ‘generics’, ‘glue’, ‘tidyselect’, ‘farver’, ‘labeling’, ‘RColorBrewer’, ‘viridisLite’, ‘stringi’, ‘abind’, ‘future’, ‘future.apply’, ‘listenv’, ‘checkmate’, ‘igraph’, ‘rstackdeque’, ‘visNetwork’, ‘progress’, ‘R.utils’, ‘R.oo’, ‘rbibutils’, ‘gtable’, ‘isoband’, ‘S7’, ‘withr’, ‘e1071’, ‘foreach’, ‘ModelMetrics’, ‘plyr’, ‘pROC’, ‘recipes’, ‘reshape2’, ‘gplots’, ‘biglm’
+#6 2.298 
+#6 2.448 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/fs_1.6.7.tar.gz'
+#6 2.448 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/rappdirs_0.3.4.tar.gz'
+#6 2.448 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/cachem_1.1.0.tar.gz'
+#6 2.448 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/memoise_2.0.1.tar.gz'
+#6 2.448 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/mime_0.13.tar.gz'
+#6 2.448 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/sass_0.4.10.tar.gz'
+#6 2.448 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/shape_1.4.6.1.tar.gz'
+#6 2.448 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/numDeriv_2016.8-1.1.tar.gz'
+#6 2.448 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/progressr_0.18.0.tar.gz'
+#6 2.448 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/SQUAREM_2021.1.tar.gz'
+#6 2.448 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/evaluate_1.0.5.tar.gz'
+#6 2.449 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/highr_0.12.tar.gz'
+#6 2.449 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/xfun_0.56.tar.gz'
+#6 2.449 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/bslib_0.10.0.tar.gz'
+#6 2.449 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/fontawesome_0.5.3.tar.gz'
+#6 2.959 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/jquerylib_0.1.4.tar.gz'
+#6 2.967 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/tinytex_0.58.tar.gz'
+#6 3.055 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/diagram_1.6.5.tar.gz'
+#6 3.065 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/lava_1.8.2.tar.gz'
+#6 3.087 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/knitr_1.51.tar.gz'
+#6 3.090 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/rmarkdown_2.30.tar.gz'
+#6 3.124 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/yaml_2.3.12.tar.gz'
+#6 3.140 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/base64enc_0.1-6.tar.gz'
+#6 3.146 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/fastmap_1.2.0.tar.gz'
+#6 3.166 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/tzdb_0.5.0.tar.gz'
+#6 3.186 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/prodlim_2025.04.28.tar.gz'
+#6 3.198 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/timechange_0.4.0.tar.gz'
+#6 3.254 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/bitops_1.0-9.tar.gz'
+#6 3.414 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/utf8_1.2.6.tar.gz'
+#6 3.457 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/globals_0.19.0.tar.gz'
+#6 3.486 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/parallelly_1.46.1.tar.gz'
+#6 3.543 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/backports_1.5.0.tar.gz'
+#6 3.584 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/cpp11_0.5.3.tar.gz'
+#6 3.630 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/htmlwidgets_1.6.4.tar.gz'
+#6 3.765 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/htmltools_0.5.9.tar.gz'
+#6 3.775 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/jsonlite_2.0.0.tar.gz'
+#6 3.777 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/crayon_1.5.3.tar.gz'
+#6 3.780 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/hms_1.1.4.tar.gz'
+#6 3.834 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/prettyunits_1.2.0.tar.gz'
+#6 3.836 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/R.methodsS3_1.8.2.tar.gz'
+#6 3.958 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/proxy_0.4-29.tar.gz'
+#6 3.987 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/iterators_1.0.14.tar.gz'
+#6 4.004 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/Rcpp_1.1.1.tar.gz'
+#6 4.014 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/clock_0.7.4.tar.gz'
+#6 4.023 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/gower_1.0.2.tar.gz'
+#6 4.062 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/hardhat_1.4.2.tar.gz'
+#6 4.066 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/ipred_0.9-15.tar.gz'
+#6 4.079 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/lubridate_1.9.5.tar.gz'
+#6 4.163 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/purrr_1.2.1.tar.gz'
+#6 4.184 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/sparsevctrs_0.3.6.tar.gz'
+#6 4.232 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/tidyr_1.3.2.tar.gz'
+#6 4.236 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/timeDate_4052.112.tar.gz'
+#6 4.239 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/gtools_3.9.5.tar.gz'
+#6 4.248 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/caTools_1.18.3.tar.gz'
+#6 4.248 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/DBI_1.3.0.tar.gz'
+#6 4.255 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/cli_3.6.5.tar.gz'
+#6 4.280 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/lifecycle_1.0.5.tar.gz'
+#6 4.357 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/magrittr_2.0.4.tar.gz'
+#6 4.450 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/pillar_1.11.1.tar.gz'
+#6 4.455 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/pkgconfig_2.0.3.tar.gz'
+#6 4.475 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/rlang_1.1.7.tar.gz'
+#6 4.483 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/vctrs_0.7.1.tar.gz'
+#6 4.603 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/generics_0.1.4.tar.gz'
+#6 4.630 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/glue_1.8.0.tar.gz'
+#6 4.637 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/tidyselect_1.2.1.tar.gz'
+#6 4.654 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/farver_2.1.2.tar.gz'
+#6 4.718 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/labeling_0.4.3.tar.gz'
+#6 4.726 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/RColorBrewer_1.1-3.tar.gz'
+#6 4.846 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/viridisLite_0.4.3.tar.gz'
+#6 4.862 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/stringi_1.8.7.tar.gz'
+#6 4.866 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/abind_1.4-8.tar.gz'
+#6 4.870 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/future_1.69.0.tar.gz'
+#6 4.882 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/future.apply_1.20.2.tar.gz'
+#6 4.907 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/listenv_0.10.0.tar.gz'
+#6 4.931 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/checkmate_2.3.4.tar.gz'
+#6 5.026 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/igraph_2.2.2.tar.gz'
+#6 5.049 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/rstackdeque_1.1.1.tar.gz'
+#6 5.056 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/visNetwork_2.1.4.tar.gz'
+#6 5.073 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/progress_1.2.3.tar.gz'
+#6 5.080 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/R.utils_2.13.0.tar.gz'
+#6 5.173 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/R.oo_1.27.1.tar.gz'
+#6 5.177 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/rbibutils_2.4.1.tar.gz'
+#6 5.182 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/gtable_0.3.6.tar.gz'
+#6 5.235 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/isoband_0.3.0.tar.gz'
+#6 5.256 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/S7_0.2.1.tar.gz'
+#6 5.452 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/withr_3.0.2.tar.gz'
+#6 5.526 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/e1071_1.7-17.tar.gz'
+#6 5.535 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/foreach_1.5.2.tar.gz'
+#6 5.540 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/ModelMetrics_1.2.2.2.tar.gz'
+#6 5.576 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/plyr_1.8.9.tar.gz'
+#6 5.705 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/pROC_1.19.0.1.tar.gz'
+#6 5.948 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/recipes_1.3.1.tar.gz'
+#6 6.081 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/reshape2_1.4.5.tar.gz'
+#6 6.086 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/gplots_3.3.0.tar.gz'
+#6 6.137 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/biglm_0.9-3.tar.gz'
+#6 6.147 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/R6_2.6.1.tar.gz'
+#6 6.221 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/data.table_1.18.2.1.tar.gz'
+#6 6.232 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/assertthat_0.2.1.tar.gz'
+#6 6.290 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/tibble_3.3.1.tar.gz'
+#6 6.363 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/dplyr_1.2.0.tar.gz'
+#6 6.411 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/zeallot_0.2.0.tar.gz'
+#6 6.442 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/scales_1.4.0.tar.gz'
+#6 6.445 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/stringr_1.6.0.tar.gz'
+#6 6.451 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/origami_1.0.7.tar.gz'
+#6 6.487 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/glm2_1.2.1.tar.gz'
+#6 6.529 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/uuid_1.2-2.tar.gz'
+#6 6.595 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/BBmisc_1.13.1.tar.gz'
+#6 6.601 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/delayed_0.5.0.tar.gz'
+#6 6.796 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/digest_0.6.39.tar.gz'
+#6 6.799 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/Rdpack_2.6.6.tar.gz'
+#6 7.037 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/ggplot2_4.0.2.tar.gz'
+#6 7.039 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/caret_7.0-1.tar.gz'
+#6 7.055 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/ROCR_1.0-12.tar.gz'
+#6 7.066 trying URL 'https://p3m.dev/cran/__linux__/noble/2026-03-10/src/contrib/speedglm_0.3-5.tar.gz'
+#6 8.302 * installing *binary* package ‘fs’ ...
+#6 8.310 * DONE (fs)
+#6 8.603 * installing *binary* package ‘rappdirs’ ...
+#6 8.610 * DONE (rappdirs)
+#6 8.864 * installing *binary* package ‘mime’ ...
+#6 8.872 * DONE (mime)
+#6 9.200 * installing *binary* package ‘shape’ ...
+#6 9.206 * DONE (shape)
+#6 9.482 * installing *binary* package ‘numDeriv’ ...
+#6 9.491 * DONE (numDeriv)
+#6 9.779 * installing *binary* package ‘SQUAREM’ ...
+#6 9.786 * DONE (SQUAREM)
+#6 10.08 * installing *binary* package ‘evaluate’ ...
+#6 10.08 * DONE (evaluate)
+#6 10.42 * installing *binary* package ‘xfun’ ...
+#6 10.43 * DONE (xfun)
+#6 10.71 * installing *binary* package ‘yaml’ ...
+#6 10.72 * DONE (yaml)
+#6 11.01 * installing *binary* package ‘base64enc’ ...
+#6 11.01 * DONE (base64enc)
+#6 11.33 * installing *binary* package ‘fastmap’ ...
+#6 11.34 * DONE (fastmap)
+#6 11.60 * installing *binary* package ‘bitops’ ...
+#6 11.60 * DONE (bitops)
+#6 11.95 * installing *binary* package ‘utf8’ ...
+#6 11.95 * DONE (utf8)
+#6 12.25 * installing *binary* package ‘globals’ ...
+#6 12.27 * DONE (globals)
+#6 12.68 * installing *binary* package ‘parallelly’ ...
+#6 12.70 * DONE (parallelly)
+#6 13.00 * installing *binary* package ‘backports’ ...
+#6 13.01 * DONE (backports)
+#6 13.43 * installing *binary* package ‘cpp11’ ...
+#6 13.45 * DONE (cpp11)
+#6 13.87 * installing *binary* package ‘jsonlite’ ...
+#6 13.88 * DONE (jsonlite)
+#6 14.20 * installing *binary* package ‘crayon’ ...
+#6 14.22 * DONE (crayon)
+#6 14.51 * installing *binary* package ‘prettyunits’ ...
+#6 14.52 * DONE (prettyunits)
+#6 14.80 * installing *binary* package ‘R.methodsS3’ ...
+#6 14.82 * DONE (R.methodsS3)
+#6 15.12 * installing *binary* package ‘proxy’ ...
+#6 15.13 * DONE (proxy)
+#6 15.46 * installing *binary* package ‘iterators’ ...
+#6 15.49 * DONE (iterators)
+#6 16.38 * installing *binary* package ‘Rcpp’ ...
+#6 16.46 * DONE (Rcpp)
+#6 16.78 * installing *binary* package ‘gower’ ...
+#6 16.79 * DONE (gower)
+#6 17.13 * installing *binary* package ‘timeDate’ ...
+#6 17.16 * DONE (timeDate)
+#6 17.48 * installing *binary* package ‘gtools’ ...
+#6 17.48 * DONE (gtools)
+#6 17.82 * installing *binary* package ‘DBI’ ...
+#6 17.83 * DONE (DBI)
+#6 18.20 * installing *binary* package ‘cli’ ...
+#6 18.23 * DONE (cli)
+#6 18.54 * installing *binary* package ‘magrittr’ ...
+#6 18.55 * DONE (magrittr)
+#6 18.82 * installing *binary* package ‘pkgconfig’ ...
+#6 18.83 * DONE (pkgconfig)
+#6 19.20 * installing *binary* package ‘rlang’ ...
+#6 19.22 * DONE (rlang)
+#6 19.49 * installing *binary* package ‘generics’ ...
+#6 19.50 * DONE (generics)
+#6 19.80 * installing *binary* package ‘glue’ ...
+#6 19.81 * DONE (glue)
+#6 20.26 * installing *binary* package ‘farver’ ...
+#6 20.27 * DONE (farver)
+#6 20.59 * installing *binary* package ‘labeling’ ...
+#6 20.60 * DONE (labeling)
+#6 20.92 * installing *binary* package ‘RColorBrewer’ ...
+#6 20.92 * DONE (RColorBrewer)
+#6 21.23 * installing *binary* package ‘viridisLite’ ...
+#6 21.24 * DONE (viridisLite)
+#6 21.78 * installing *binary* package ‘stringi’ ...
+#6 21.79 * DONE (stringi)
+#6 22.10 * installing *binary* package ‘abind’ ...
+#6 22.10 * DONE (abind)
+#6 22.40 * installing *binary* package ‘listenv’ ...
+#6 22.41 * DONE (listenv)
+#6 22.75 * installing *binary* package ‘rstackdeque’ ...
+#6 22.76 * DONE (rstackdeque)
+#6 23.29 * installing *binary* package ‘rbibutils’ ...
+#6 23.31 * DONE (rbibutils)
+#6 23.66 * installing *binary* package ‘S7’ ...
+#6 23.67 * DONE (S7)
+#6 24.02 * installing *binary* package ‘withr’ ...
+#6 24.03 * DONE (withr)
+#6 24.31 * installing *binary* package ‘R6’ ...
+#6 24.33 * DONE (R6)
+#6 27.10 * installing *binary* package ‘data.table’ ...
+#6 27.13 * DONE (data.table)
+#6 27.43 * installing *binary* package ‘assertthat’ ...
+#6 27.44 * DONE (assertthat)
+#6 27.80 * installing *binary* package ‘zeallot’ ...
+#6 27.81 * DONE (zeallot)
+#6 28.10 * installing *binary* package ‘glm2’ ...
+#6 28.10 * DONE (glm2)
+#6 28.41 * installing *binary* package ‘uuid’ ...
+#6 28.41 * DONE (uuid)
+#6 28.75 * installing *binary* package ‘digest’ ...
+#6 28.76 * DONE (digest)
+#6 29.05 * installing *binary* package ‘cachem’ ...
+#6 29.06 * DONE (cachem)
+#6 29.50 * installing *binary* package ‘progressr’ ...
+#6 29.52 * DONE (progressr)
+#6 29.79 * installing *binary* package ‘highr’ ...
+#6 29.81 * DONE (highr)
+#6 30.07 * installing *binary* package ‘tinytex’ ...
+#6 30.07 * DONE (tinytex)
+#6 30.39 * installing *binary* package ‘diagram’ ...
+#6 30.40 * DONE (diagram)
+#6 30.83 * installing *binary* package ‘tzdb’ ...
+#6 30.85 * DONE (tzdb)
+#6 31.19 * installing *binary* package ‘timechange’ ...
+#6 31.20 * DONE (timechange)
+#6 31.50 * installing *binary* package ‘htmltools’ ...
+#6 31.50 * DONE (htmltools)
+#6 31.78 * installing *binary* package ‘caTools’ ...
+#6 31.79 * DONE (caTools)
+#6 32.11 * installing *binary* package ‘lifecycle’ ...
+#6 32.12 * DONE (lifecycle)
+#6 32.58 * installing *binary* package ‘future’ ...
+#6 32.60 * DONE (future)
+#6 32.96 * installing *binary* package ‘checkmate’ ...
+#6 32.97 * DONE (checkmate)
+#6 33.25 * installing *binary* package ‘R.oo’ ...
+#6 33.25 * DONE (R.oo)
+#6 33.61 * installing *binary* package ‘isoband’ ...
+#6 33.62 * DONE (isoband)
+#6 33.91 * installing *binary* package ‘e1071’ ...
+#6 33.92 * DONE (e1071)
+#6 34.23 * installing *binary* package ‘foreach’ ...
+#6 34.24 * DONE (foreach)
+#6 34.54 * installing *binary* package ‘ModelMetrics’ ...
+#6 34.55 * DONE (ModelMetrics)
+#6 34.85 * installing *binary* package ‘plyr’ ...
+#6 34.85 * DONE (plyr)
+#6 35.23 * installing *binary* package ‘pROC’ ...
+#6 35.24 * DONE (pROC)
+#6 35.57 * installing *binary* package ‘biglm’ ...
+#6 35.58 * DONE (biglm)
+#6 35.91 * installing *binary* package ‘Rdpack’ ...
+#6 35.92 * DONE (Rdpack)
+#6 36.15 * installing *binary* package ‘memoise’ ...
+#6 36.16 * DONE (memoise)
+#6 36.60 * installing *binary* package ‘sass’ ...
+#6 36.62 * DONE (sass)
+#6 36.98 * installing *binary* package ‘fontawesome’ ...
+#6 37.01 * DONE (fontawesome)
+#6 37.35 * installing *binary* package ‘jquerylib’ ...
+#6 37.36 * DONE (jquerylib)
+#6 37.82 * installing *binary* package ‘knitr’ ...
+#6 37.84 * DONE (knitr)
+#6 38.17 * installing *binary* package ‘lubridate’ ...
+#6 38.18 * DONE (lubridate)
+#6 38.56 * installing *binary* package ‘vctrs’ ...
+#6 38.58 * DONE (vctrs)
+#6 38.89 * installing *binary* package ‘future.apply’ ...
+#6 38.91 * DONE (future.apply)
+#6 39.22 * installing *binary* package ‘R.utils’ ...
+#6 39.23 * DONE (R.utils)
+#6 39.49 * installing *binary* package ‘gtable’ ...
+#6 39.50 * DONE (gtable)
+#6 39.91 * installing *binary* package ‘gplots’ ...
+#6 39.92 * DONE (gplots)
+#6 40.11 * installing *binary* package ‘scales’ ...
+#6 40.12 * DONE (scales)
+#6 40.29 * installing *binary* package ‘BBmisc’ ...
+#6 40.29 * DONE (BBmisc)
+#6 40.47 * installing *binary* package ‘speedglm’ ...
+#6 40.47 * DONE (speedglm)
+#6 41.09 * installing *binary* package ‘bslib’ ...
+#6 41.14 * DONE (bslib)
+#6 41.38 * installing *binary* package ‘lava’ ...
+#6 41.38 * DONE (lava)
+#6 41.59 * installing *binary* package ‘hms’ ...
+#6 41.60 * DONE (hms)
+#6 41.85 * installing *binary* package ‘clock’ ...
+#6 41.86 * DONE (clock)
+#6 42.05 * installing *binary* package ‘purrr’ ...
+#6 42.06 * DONE (purrr)
+#6 42.24 * installing *binary* package ‘sparsevctrs’ ...
+#6 42.25 * DONE (sparsevctrs)
+#6 42.47 * installing *binary* package ‘pillar’ ...
+#6 42.47 * DONE (pillar)
+#6 42.66 * installing *binary* package ‘tidyselect’ ...
+#6 42.67 * DONE (tidyselect)
+#6 43.03 * installing *binary* package ‘igraph’ ...
+#6 43.04 * DONE (igraph)
+#6 43.25 * installing *binary* package ‘stringr’ ...
+#6 43.26 * DONE (stringr)
+#6 43.46 * installing *binary* package ‘origami’ ...
+#6 43.46 * DONE (origami)
+#6 43.91 * installing *binary* package ‘ggplot2’ ...
+#6 43.92 * DONE (ggplot2)
+#6 44.16 * installing *binary* package ‘ROCR’ ...
+#6 44.17 * DONE (ROCR)
+#6 44.87 * installing *binary* package ‘rmarkdown’ ...
+#6 44.91 * DONE (rmarkdown)
+#6 45.19 * installing *binary* package ‘prodlim’ ...
+#6 45.19 * DONE (prodlim)
+#6 45.44 * installing *binary* package ‘progress’ ...
+#6 45.45 * DONE (progress)
+#6 45.72 * installing *binary* package ‘reshape2’ ...
+#6 45.72 * DONE (reshape2)
+#6 46.05 * installing *binary* package ‘tibble’ ...
+#6 46.07 * DONE (tibble)
+#6 46.50 * installing *binary* package ‘htmlwidgets’ ...
+#6 46.52 * DONE (htmlwidgets)
+#6 46.85 * installing *binary* package ‘hardhat’ ...
+#6 46.87 * DONE (hardhat)
+#6 47.13 * installing *binary* package ‘ipred’ ...
+#6 47.15 * DONE (ipred)
+#6 47.49 * installing *binary* package ‘dplyr’ ...
+#6 47.49 * DONE (dplyr)
+#6 47.84 * installing *binary* package ‘tidyr’ ...
+#6 47.86 * DONE (tidyr)
+#6 48.62 * installing *binary* package ‘visNetwork’ ...
+#6 48.66 * DONE (visNetwork)
+#6 49.01 * installing *binary* package ‘recipes’ ...
+#6 49.03 * DONE (recipes)
+#6 49.33 * installing *binary* package ‘delayed’ ...
+#6 49.35 * DONE (delayed)
+#6 49.73 * installing *binary* package ‘caret’ ...
+#6 49.76 * DONE (caret)
+#6 49.77 
+#6 49.77 The downloaded source packages are in
+#6 49.77 	‘/tmp/downloaded_packages’
+#6 50.00 trying URL 'https://github.com/tlverse/sl3/archive/4bb008e655592123e11cc0135fa1c52d19d2e37a.tar.gz'
+#6 50.85 downloaded 1.1 MB
+#6 50.85 
+#6 50.86 53ee9e074648bfee6c33d7c33f1184ebfbd790841a6f4027b0f440ac84b3355d  /tmp/sl3.tar.gz
+#6 51.49 Warning in untar2(tarfile, files, list, exdir, restore_times) :
+#6 51.49   skipping pax global extended headers
+#6 51.49 * installing to library ‘/usr/local/lib/R/site-library’
+#6 51.50 * installing *source* package ‘sl3’ ...
+#6 51.50 ** this is package ‘sl3’ version ‘1.4.5’
+#6 51.50 ** using staged installation
+#6 51.54 ** R
+#6 51.57 ** data
+#6 51.57 *** moving datasets to lazyload DB
+#6 51.65 ** inst
+#6 51.65 ** byte-compile and prepare package for lazy loading
+#6 80.46 Note: ... may be used in an incorrect context 
+#6 80.46 ** help
+#6 81.19 *** installing help indices
+#6 81.44 ** building package indices
+#6 81.97 ** installing vignettes
+#6 81.97 ** testing if installed package can be loaded from temporary location
+#6 85.02 ** testing if installed package can be loaded from final location
+#6 88.53 ** testing if installed package keeps a record of temporary installation path
+#6 88.56 * DONE (sl3)
+#6 88.82 trying URL 'https://github.com/nhejazi/medoutcon/archive/307b576790e52c70d05fef8af00e9a88a2147e06.tar.gz'
+#6 92.54 downloaded 3.8 MB
+#6 92.54 
+#6 92.55 44ea627ac97d4709ce56bdbf269a099b93d67658308ec4a7f7f5d18258e0f4fe  /tmp/medoutcon.tar.gz
+#6 93.22 Warning in untar2(tarfile, files, list, exdir, restore_times) :
+#6 93.22   skipping pax global extended headers
+#6 93.22 * installing to library ‘/usr/local/lib/R/site-library’
+#6 93.24 * installing *source* package ‘medoutcon’ ...
+#6 93.24 ** this is package ‘medoutcon’ version ‘0.2.5’
+#6 93.24 ** using staged installation
+#6 93.27 ** R
+#6 93.28 ** inst
+#6 93.28 ** byte-compile and prepare package for lazy loading
+#6 97.26 ** help
+#6 97.33 *** installing help indices
+#6 97.37 ** building package indices
+#6 97.61 ** installing vignettes
+#6 97.61 ** testing if installed package can be loaded from temporary location
+#6 100.6 ** testing if installed package can be loaded from final location
+#6 103.4 ** testing if installed package keeps a record of temporary installation path
+#6 103.4 * DONE (medoutcon)
+#6 DONE 103.7s
+
+#7 [4/4] WORKDIR /work
+#7 DONE 0.1s
+
+#8 exporting to image
+#8 exporting layers
+#8 exporting layers 10.3s done
+#8 exporting manifest sha256:a7ff4a90d01a8fe6c465eb9a7d9e4cb58f4202dd27259414500f2d4273a88017 0.0s done
+#8 exporting config sha256:97c8ae48da1d97f9d8f516579380f8fa199bf08212839db1e7b97285ac0d7f7e 0.0s done
+#8 naming to docker.io/library/cleverly-medoutcon:307b576 done
+#8 unpacking to docker.io/library/cleverly-medoutcon:307b576
+#8 unpacking to docker.io/library/cleverly-medoutcon:307b576 3.0s done
+#8 DONE 13.4s
+
+View build details: docker-desktop://dashboard/build/desktop-linux/desktop-linux/4ya7442nz7wb967su89gz49tv
+calibration r000000000: peak_growth 50 MB, private_after_gc 324 MB, per_worker 374 MB
+calibration: parent private 331 MB; MemTotal 24032 MB, MemAvailable 13214 MB, cgroup limit none
+cleared 0 stale start markers without counting them as kills
+resumed: reused 0 groups, fitting the rest
+MemTotal 24032 MB, MemAvailable 13177 MB, cgroup limit none
+calibration: group r000000000: peak_growth 50 MB, private_after_gc 324 MB, per_worker 374 MB; planned 870 MB per worker for a read of 4 replicates
+declared per-worker MB: none
+parent private MB: 321
+worker plan: granted 4, worker cap none, per-worker 870 MB, factor 1.25, share 0.84999999999999998, available 13177 MB, workers 4, binding cores
+fitting 10 samples on 4 cores
+retry loop: 9 groups, workers 4, chunk 1
+pass: 9 pending, 0 killed, MemAvailable 13170 MB, workers 4, chunk 1
+completed 9/10 samples
+retry loop: 1 groups, workers 4, chunk 1
+pass: 1 pending, 0 killed, MemAvailable 13119 MB, workers 4, chunk 1
+completed 10/10 samples
+medoutcon 0.2.5
+R R version 4.5.2 (2025-10-31)
+reference run of S0
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 2.10kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c
+#2 DONE 0.0s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 2B done
+#3 DONE 0.0s
+
+#4 [1/4] FROM docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c
+#4 resolve docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c 0.0s done
+#4 DONE 0.0s
+
+#5 [2/4] RUN apt-get update     && apt-get install -y --no-install-recommends libglpk40 libgmp10 libxml2     && rm -rf /var/lib/apt/lists/*
+#5 CACHED
+
+#6 [3/4] RUN install2.r --error --skipinstalled       R6 data.table assertthat tibble dplyr zeallot scales stringr origami glm2       uuid BBmisc delayed digest Rdpack ggplot2 caret ROCR speedglm     && Rscript -e "download.file('https://github.com/tlverse/sl3/archive/4bb008e655592123e11cc0135fa1c52d19d2e37a.tar.gz', '/tmp/sl3.tar.gz', mode = 'wb')"     && sha256sum /tmp/sl3.tar.gz     && R CMD INSTALL /tmp/sl3.tar.gz     && Rscript -e "download.file('https://github.com/nhejazi/medoutcon/archive/307b576790e52c70d05fef8af00e9a88a2147e06.tar.gz', '/tmp/medoutcon.tar.gz', mode = 'wb')"     && sha256sum /tmp/medoutcon.tar.gz     && R CMD INSTALL /tmp/medoutcon.tar.gz     && Rscript -e "stopifnot(as.character(packageVersion('sl3')) == '1.4.5', as.character(packageVersion('medoutcon')) == '0.2.5')"     && rm /tmp/sl3.tar.gz /tmp/medoutcon.tar.gz
+#6 CACHED
+
+#7 [4/4] WORKDIR /work
+#7 CACHED
+
+#8 exporting to image
+#8 exporting layers 0.0s done
+#8 exporting manifest sha256:a7ff4a90d01a8fe6c465eb9a7d9e4cb58f4202dd27259414500f2d4273a88017 done
+#8 exporting config sha256:97c8ae48da1d97f9d8f516579380f8fa199bf08212839db1e7b97285ac0d7f7e done
+#8 naming to docker.io/library/cleverly-medoutcon:307b576 done
+#8 unpacking to docker.io/library/cleverly-medoutcon:307b576 0.0s done
+#8 DONE 0.1s
+
+View build details: docker-desktop://dashboard/build/desktop-linux/desktop-linux/lw2rfchu6sofdnusmxxs68ot5
+calibration r000000000: peak_growth 50 MB, private_after_gc 323 MB, per_worker 374 MB
+calibration: parent private 331 MB; MemTotal 24032 MB, MemAvailable 13249 MB, cgroup limit none
+cleared 0 stale start markers without counting them as kills
+resumed: reused 0 groups, fitting the rest
+MemTotal 24032 MB, MemAvailable 13397 MB, cgroup limit none
+calibration: group r000000000: peak_growth 50 MB, private_after_gc 323 MB, per_worker 374 MB; planned 870 MB per worker for a read of 4 replicates
+declared per-worker MB: none
+parent private MB: 321
+worker plan: granted 4, worker cap none, per-worker 870 MB, factor 1.25, share 0.84999999999999998, available 13397 MB, workers 4, binding cores
+fitting 10 samples on 4 cores
+retry loop: 9 groups, workers 4, chunk 1
+pass: 9 pending, 0 killed, MemAvailable 13397 MB, workers 4, chunk 1
+completed 9/10 samples
+retry loop: 1 groups, workers 4, chunk 1
+pass: 1 pending, 0 killed, MemAvailable 13424 MB, workers 4, chunk 1
+completed 10/10 samples
+medoutcon 0.2.5
+R R version 4.5.2 (2025-10-31)
+Traceback (most recent call last):
+  File "C:\Users\erics\x135-70\tests\canonical\mediation_static\regenerate.py", line 39, in <module>
+    entry(
+    ~~~~~^
+        mediation_static,
+        ^^^^^^^^^^^^^^^^^
+    ...<2 lines>...
+        reference=REFERENCE,
+        ^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "C:\Users\erics\x135-70\tests\canonical\regenerate.py", line 2395, in main
+    _regenerate(
+    ~~~~~~~~~~~^
+        study,
+        ^^^^^^
+    ...<6 lines>...
+        base_record=base,
+        ^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "C:\Users\erics\x135-70\tests\canonical\regenerate.py", line 2730, in _regenerate
+    raise RuntimeError(
+    ...<4 lines>...
+    )
+RuntimeError: independent performance gates failed:
+implementation scenario estimand  replicates  confidence_level inference_scale      bias  bias_ci_lower  bias_ci_upper  bias_margin  standardized_bias  bias_equivalent  coverage  coverage_ci_lower  coverage_ci_upper  coverage_floor  coverage_valid  over_covered  se_ratio  se_ratio_ci_lower  se_ratio_ci_upper  se_ratio_resolution  se_ratio_margin_lower  se_ratio_margin_upper  se_calibrated  passed
+     medoutcon        S      ide          10              0.99        identity  0.005478      -0.038289       0.049245     0.010647           0.128630            False       0.8           0.351799           0.989149             0.9           False         False  0.750913           0.566394           1.733813             0.733813                    0.8                    1.2          False   False
+     medoutcon        S      iie          10              0.99        identity -0.001500      -0.033496       0.030497     0.007784          -0.048168            False       0.6           0.190916           0.923232             0.9           False         False  0.649747           0.462739           1.367394             0.537261                    0.8                    1.2          False   False
+     medoutcon        S      ite          10              0.99        identity  0.003978      -0.014360       0.022316     0.004461           0.222955            False       1.0           0.588704           1.000000             0.9           False         False  1.314575           0.929050           4.953834             3.953834                    0.8                    1.2          False   False
+     medoutcon        S  theta00          10              0.99        identity  0.000270      -0.017898       0.018437     0.004420           0.015257            False       1.0           0.588704           1.000000             0.9           False         False  0.994979           0.766767           2.803451             1.803451                    0.8                    1.2          False   False
+     medoutcon        S  theta10          10              0.99        identity  0.005748      -0.032876       0.044372     0.009396           0.152934            False       0.8           0.351799           0.989149             0.9           False         False  0.735976           0.535076           1.534895             0.534895                    0.8                    1.2          False   False
+     medoutcon        S  theta11          10              0.99        identity  0.004248      -0.013192       0.021688     0.004243           0.250326            False       1.0           0.588704           1.000000             0.9           False         False  0.929947           0.723489           1.909474             0.909474                    0.8                    1.2          False   False
+     medoutcon       S0      nde          10              0.99        identity -0.009992      -0.029809       0.009825     0.004821          -0.518180            False       1.0           0.588704           1.000000             0.9           False         False  1.279114           0.961721           2.612444             1.612444                    0.8                    1.2          False   False
+     medoutcon       S0      nie          10              0.99        identity  0.003070      -0.011936       0.018077     0.003651           0.210247            False       0.9           0.455713           0.999499             0.9           False         False  0.907184           0.596663           4.372910             3.372910                    0.8                    1.2          False   False
+     medoutcon       S0      nte          10              0.99        identity -0.006922      -0.027681       0.013838     0.005050          -0.342664            False       1.0           0.588704           1.000000             0.9           False         False  1.133862           0.903803           2.364239             1.364239                    0.8                    1.2          False   False
+     medoutcon       S0  theta00          10              0.99        identity  0.001736      -0.012199       0.015671     0.003390           0.127997            False       1.0           0.588704           1.000000             0.9           False         False  1.204342           0.958550           2.395762             1.395762                    0.8                    1.2          False   False
+     medoutcon       S0  theta10          10              0.99        identity -0.008256      -0.023365       0.006852     0.003675          -0.561589            False       1.0           0.588704           1.000000             0.9           False         False  1.345766           1.085695           2.581533             1.581533                    0.8                    1.2          False   False
+     medoutcon       S0  theta11          10              0.99        identity -0.005186      -0.018963       0.008591     0.003351          -0.386862            False       1.0           0.588704           1.000000             0.9           False         False  1.215416           0.990959           4.534285             3.534285                    0.8                    1.2          False   False
+
+paired similarity and non-inferiority gates failed:
+scenario estimand                   subject reference  paired_replicates  dropped_replications  confidence_level  mean_difference  paired_se  paired_ci_lower  paired_ci_upper  mean_margin  margin_utilization  paired_similarity  rmse_ratio  rmse_ratio_upper  rmse_noninferiority_margin  coverage_difference  subject_coverage_shortfall  coverage_difference_lower  coverage_noninferiority_margin  se_comparable  se_ratio_difference  subject_calibration_excess  calibration_excess_upper  calibration_excess_resolution  calibration_resolved  calibration_noninferiority_margin  rmse_screen  coverage_shortfall_screen  subject_valid  reference_valid  coverage_superior  subject_not_inferior comparison_conclusion  passed
+       S      ide cleverly-mediation-static medoutcon                 10                     0              0.99         0.002025   0.001545        -0.002996         0.007046     0.006584            0.307604              False    1.066821          1.158391                         1.1                  0.1                         0.0                        0.0                          -0.025           True             0.007377                    0.000000                  0.131723                       0.139101                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+       S      iie cleverly-mediation-static medoutcon                 10                     0              0.99        -0.001835   0.001333        -0.006167         0.002497     0.004790            0.383022              False    1.055455          1.209157                         1.1                  0.1                         0.0                        0.0                          -0.025           True             0.038851                    0.000000                  0.094981                       0.133832                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+       S      ite cleverly-mediation-static medoutcon                 10                     0              0.99         0.000191   0.000522        -0.001506         0.001887     0.002749            0.069326               True    1.052832          1.096242                         1.1                  0.0                         0.0                        0.0                          -0.025           True             0.061555                    0.000000                  0.736684                       0.798239                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+       S  theta00 cleverly-mediation-static medoutcon                 10                     0              0.99         0.000199   0.000458        -0.001290         0.001688     0.002706            0.073522               True    1.041116          1.130429                         1.1                  0.0                         0.0                        0.0                          -0.025           True             0.033529                    0.033529                  0.056822                       0.023293                  True                               0.05         True                       True           True            False              False                 False          inconclusive   False
+       S  theta10 cleverly-mediation-static medoutcon                 10                     0              0.99         0.002224   0.001453        -0.002496         0.006945     0.005786            0.384396              False    1.061946          1.194489                         1.1                  0.0                         0.0                       -0.3                          -0.025           True             0.024516                    0.000000                  0.127789                       0.152306                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+      S0      nde cleverly-mediation-static medoutcon                 10                     0              0.99         0.000473   0.000375        -0.000745         0.001691     0.002856            0.165564               True    0.969608          1.000858                         1.1                  0.0                         0.0                        0.0                          -0.025           True             0.037542                    0.037542                  0.100214                       0.062671                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+      S0      nie cleverly-mediation-static medoutcon                 10                     0              0.99        -0.000042   0.000402        -0.001348         0.001264     0.002194            0.019000               True    1.002369          1.076366                         1.1                  0.0                         0.0                        0.0                          -0.025           True             0.000542                    0.000000                  0.411238                       0.411780                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+      S0      nte cleverly-mediation-static medoutcon                 10                     0              0.99         0.000431   0.000372        -0.000779         0.001641     0.003032            0.142187               True    0.994370          1.029143                         1.1                  0.0                         0.0                        0.0                          -0.025           True             0.000822                    0.000822                  0.090408                       0.089586                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+      S0  theta00 cleverly-mediation-static medoutcon                 10                     0              0.99        -0.000225   0.000272        -0.001109         0.000659     0.002021            0.111442               True    0.984988          1.014691                         1.1                  0.0                         0.0                        0.0                          -0.025           True             0.018252                    0.018252                  0.147445                       0.129193                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+      S0  theta10 cleverly-mediation-static medoutcon                 10                     0              0.99         0.000248   0.000305        -0.000743         0.001238     0.002181            0.113551               True    0.975792          1.024963                         1.1                  0.0                         0.0                        0.0                          -0.025           True             0.037356                    0.037356                  0.152467                       0.115111                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+      S0  theta11 cleverly-mediation-static medoutcon                 10                     0              0.99         0.000206   0.000177        -0.000368         0.000780     0.002014            0.102243               True    0.997485          1.015657                         1.1                  0.0                         0.0                        0.0                          -0.025           True             0.001530                    0.000000                  0.190283                       0.191814                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+
+reference validity gates failed:
+scenario estimand                   subject reference  paired_replicates  dropped_replications  confidence_level  mean_difference  paired_se  paired_ci_lower  paired_ci_upper  mean_margin  margin_utilization  paired_similarity  rmse_ratio  rmse_ratio_upper  rmse_noninferiority_margin  coverage_difference  subject_coverage_shortfall  coverage_difference_lower  coverage_noninferiority_margin  se_comparable  se_ratio_difference  subject_calibration_excess  calibration_excess_upper  calibration_excess_resolution  calibration_resolved  calibration_noninferiority_margin  rmse_screen  coverage_shortfall_screen  subject_valid  reference_valid  coverage_superior  subject_not_inferior comparison_conclusion  passed
+       S      ide cleverly-mediation-static medoutcon                 10                     0              0.99         0.002025   0.001545        -0.002996         0.007046     0.006584            0.307604              False    1.066821          1.158391                         1.1                  0.1                         0.0                        0.0                          -0.025           True             0.007377                    0.000000                  0.131723                       0.139101                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+       S      iie cleverly-mediation-static medoutcon                 10                     0              0.99        -0.001835   0.001333        -0.006167         0.002497     0.004790            0.383022              False    1.055455          1.209157                         1.1                  0.1                         0.0                        0.0                          -0.025           True             0.038851                    0.000000                  0.094981                       0.133832                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+       S      ite cleverly-mediation-static medoutcon                 10                     0              0.99         0.000191   0.000522        -0.001506         0.001887     0.002749            0.069326               True    1.052832          1.096242                         1.1                  0.0                         0.0                        0.0                          -0.025           True             0.061555                    0.000000                  0.736684                       0.798239                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+       S  theta00 cleverly-mediation-static medoutcon                 10                     0              0.99         0.000199   0.000458        -0.001290         0.001688     0.002706            0.073522               True    1.041116          1.130429                         1.1                  0.0                         0.0                        0.0                          -0.025           True             0.033529                    0.033529                  0.056822                       0.023293                  True                               0.05         True                       True           True            False              False                 False          inconclusive   False
+       S  theta10 cleverly-mediation-static medoutcon                 10                     0              0.99         0.002224   0.001453        -0.002496         0.006945     0.005786            0.384396              False    1.061946          1.194489                         1.1                  0.0                         0.0                       -0.3                          -0.025           True             0.024516                    0.000000                  0.127789                       0.152306                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+       S  theta11 cleverly-mediation-static medoutcon                 10                     0              0.99         0.000390   0.000326        -0.000671         0.001450     0.002575            0.151275               True    1.027624          1.060764                         1.1                  0.0                         0.0                        0.0                          -0.025           True             0.020175                    0.020175                  0.045748                       0.025573                  True                               0.05         True                       True           True            False              False                  True            equivalent    True
+      S0      nde cleverly-mediation-static medoutcon                 10                     0              0.99         0.000473   0.000375        -0.000745         0.001691     0.002856            0.165564               True    0.969608          1.000858                         1.1                  0.0                         0.0                        0.0                          -0.025           True             0.037542                    0.037542                  0.100214                       0.062671                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+      S0      nie cleverly-mediation-static medoutcon                 10                     0              0.99        -0.000042   0.000402        -0.001348         0.001264     0.002194            0.019000               True    1.002369          1.076366                         1.1                  0.0                         0.0                        0.0                          -0.025           True             0.000542                    0.000000                  0.411238                       0.411780                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+      S0      nte cleverly-mediation-static medoutcon                 10                     0              0.99         0.000431   0.000372        -0.000779         0.001641     0.003032            0.142187               True    0.994370          1.029143                         1.1                  0.0                         0.0                        0.0                          -0.025           True             0.000822                    0.000822                  0.090408                       0.089586                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+      S0  theta00 cleverly-mediation-static medoutcon                 10                     0              0.99        -0.000225   0.000272        -0.001109         0.000659     0.002021            0.111442               True    0.984988          1.014691                         1.1                  0.0                         0.0                        0.0                          -0.025           True             0.018252                    0.018252                  0.147445                       0.129193                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+      S0  theta10 cleverly-mediation-static medoutcon                 10                     0              0.99         0.000248   0.000305        -0.000743         0.001238     0.002181            0.113551               True    0.975792          1.024963                         1.1                  0.0                         0.0                        0.0                          -0.025           True             0.037356                    0.037356                  0.152467                       0.115111                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+      S0  theta11 cleverly-mediation-static medoutcon                 10                     0              0.99         0.000206   0.000177        -0.000368         0.000780     0.002014            0.102243               True    0.997485          1.015657                         1.1                  0.0                         0.0                        0.0                          -0.025           True             0.001530                    0.000000                  0.190283                       0.191814                 False                               0.05         True                       True           True            False              False                 False          underpowered   False

@@ -1,0 +1,5 @@
+{
+  "groups": [{"id": "r000000000", "rss_start": 326.570, "hwm_end": 376.793, "peak_growth": 50.223, "private_after_gc": 323.742, "per_worker": 373.965}],
+  "parent_private_mb": 330.652,
+  "memory": {"total": 24031.633, "available": 13214.043, "limit": null, "current": 328.773}
+}

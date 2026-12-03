@@ -1,0 +1,416 @@
+{
+  "schema_version": 2,
+  "study": "static and natural mediation effects",
+  "slug": "mediation-static",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly-mediation-static",
+      "cleverly_version": "0.2.9",
+      "cleverly_commit": "d5d7a4ccda2c60e6d09be248bb16e585d6584a90",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.5.4",
+      "scipy": "1.18.1",
+      "pandas": "3.1.1",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "83aef5d141eef81dab3f8d6ada2cd29b513f15373809fed8887810270d15ab60"
+    },
+    "reference": {
+      "implementation": "medoutcon",
+      "medoutcon_version": "0.2.5",
+      "medoutcon_source_commit": "307b576790e52c70d05fef8af00e9a88a2147e06",
+      "sl3_version": "1.4.5",
+      "sl3_source_commit": "4bb008e655592123e11cc0135fa1c52d19d2e37a",
+      "r_base_image": "rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c",
+      "reference_construction": "medoutcon(estimator='tmle', contrast=(a', a*)) once per contrast, ten folds each, g_bounds 5 / (sqrt(n) log n); effects as contrast differences of estimates and EIFs; learners matched to the truth cell (medoutcon_learners.R); rows with Z handed sorted by Z, so no fold triggers fit_nuisance_v's label swap",
+      "archive_sha256": "printed by the image build (GitHub archives); recorded in the run log",
+      "reference_learners": "tests/canonical/medoutcon/medoutcon_learners.R",
+      "environment": {
+        "CLEVERLY_X135_EXPORT_FOLDS": "1",
+        "CLEVERLY_X5_MUTATION": "none"
+      },
+      "input_module_sha256": {
+        "src/cleverly/data/mediation_data.py": "92414ae5432ca35b948ed9d34784ac8fc048a575d38bb3f5d3b7d4f95c6951d6",
+        "src/cleverly/estimators/_mediation_nuisance.py": "d31697171f688e6cb63b67b27117cfa3affa93096cc2eb5547f549324b692972",
+        "src/cleverly/estimators/_mediation_targeting.py": "2863b4147bda0f00cdc320e95a5b8a8b54a6e6581b19ec19cc25e2dcf977e119",
+        "src/cleverly/estimators/mediation.py": "4dbc2feab21579d9569fb777c5a71b8687830b9156af8d126f0d2e366f539a63",
+        "tests/studies/_mediation_static_law.py": "80bddf1e04d007b3b024f09e1da458d83274557cf92c78435e585e4eea57fa15",
+        "tests/studies/evidence/performance.py": "b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b",
+        "tests/studies/evidence/properties.py": "00f607611544bd299570d65373bc557831548e57dc7841a141f4aabe3292245b",
+        "tests/studies/evidence/property_verdicts.py": "1f09b47342c974a67a9c4415660590c55625b1f884f73acd78fa3a23ad5a1297",
+        "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+        "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5",
+        "tests/studies/mediation_static.py": "71d9a0afe36b330c9ab0e4529a62df8b9be5a3b7863f6e0d63062d9990124853",
+        "tests/studies/mediation_static_pilot.py": "6d31660d3410399fd3d1a945f2bfa32e12c1f1244b55bec8ac6ff442eea32870",
+        "tests/studies/mediation_static_properties.py": "0338badd241174abfe0b396dd6c7da8dfd0f15c3d3b6d5a2b9ea7844e78558b4",
+        "tests/studies/mediation_static_sizing.py": "7bd67a06e818c4a9a4c12511fbfc8d39d9720b3e6c20b8bba90f3d953bc8b52e"
+      }
+    }
+  },
+  "configuration": {
+    "replicates": 1200,
+    "n": 2000,
+    "seed": 20261305,
+    "resampling_seed": 20261306,
+    "publication_policy": "gated",
+    "failure_bound": {
+      "cleverly-mediation-static": 0.01,
+      "medoutcon": 0.01
+    },
+    "scenarios": {
+      "S": [
+        "theta11",
+        "theta10",
+        "theta00",
+        "ide",
+        "iie",
+        "ite"
+      ],
+      "S0": [
+        "theta11",
+        "theta10",
+        "theta00",
+        "nde",
+        "nie",
+        "nte"
+      ]
+    },
+    "reference_scenarios": {
+      "S": [
+        "theta11",
+        "theta10",
+        "theta00",
+        "ide",
+        "iie",
+        "ite"
+      ],
+      "S0": [
+        "theta11",
+        "theta10",
+        "theta00",
+        "nde",
+        "nie",
+        "nte"
+      ]
+    },
+    "laws": {
+      "S": {
+        "g": [
+          -0.2,
+          0.8,
+          -0.6,
+          0.4
+        ],
+        "q": [
+          -0.4,
+          1.0,
+          0.6,
+          0.3
+        ],
+        "m1": [
+          -0.3,
+          0.9,
+          0.8,
+          -0.5
+        ],
+        "m2": [
+          0.5,
+          0.6,
+          0.4,
+          0.3
+        ],
+        "y": [
+          -0.8,
+          0.5,
+          0.6,
+          0.5,
+          0.4,
+          0.3,
+          0.4,
+          -0.3,
+          0.2
+        ],
+        "has_z": true,
+        "continuous": false
+      },
+      "Sv": {
+        "g": [
+          -0.2,
+          0.8,
+          -0.6,
+          0.4
+        ],
+        "q": [
+          -0.4,
+          1.0,
+          0.6,
+          0.3
+        ],
+        "m1": [
+          -0.3,
+          0.9,
+          0.8,
+          -0.5
+        ],
+        "m2": [
+          0.5,
+          0.0,
+          0.4,
+          0.3
+        ],
+        "y": [
+          -0.8,
+          0.5,
+          0.6,
+          0.5,
+          0.4,
+          0.3,
+          0.4,
+          -0.3,
+          0.2
+        ],
+        "has_z": true,
+        "continuous": false
+      },
+      "S0": {
+        "g": [
+          -0.2,
+          0.8,
+          -0.6,
+          0.4
+        ],
+        "q": [
+          -0.4,
+          1.0,
+          0.6,
+          0.3
+        ],
+        "m1": [
+          -0.3,
+          0.9,
+          0.0,
+          -0.5
+        ],
+        "m2": [
+          0.5,
+          0.0,
+          0.4,
+          0.3
+        ],
+        "y": [
+          -0.8,
+          0.5,
+          0.0,
+          0.5,
+          0.4,
+          0.3,
+          0.4,
+          -0.3,
+          0.2
+        ],
+        "has_z": false,
+        "continuous": false
+      },
+      "S_cont": {
+        "g": [
+          -0.2,
+          0.8,
+          -0.6,
+          0.4
+        ],
+        "q": [
+          -0.4,
+          1.0,
+          0.6,
+          0.3
+        ],
+        "m1": [
+          -0.3,
+          0.9,
+          0.8,
+          -0.5
+        ],
+        "m2": [
+          0.5,
+          0.6,
+          0.4,
+          0.3
+        ],
+        "y": [
+          -0.8,
+          0.5,
+          0.6,
+          0.5,
+          0.4,
+          0.3,
+          0.4,
+          -0.3,
+          0.2
+        ],
+        "has_z": true,
+        "continuous": true
+      },
+      "null_iie": {
+        "g": [
+          -0.2,
+          0.8,
+          -0.6,
+          0.4
+        ],
+        "q": [
+          -0.4,
+          0.0,
+          0.6,
+          0.3
+        ],
+        "m1": [
+          -0.3,
+          0.0,
+          0.8,
+          -0.5
+        ],
+        "m2": [
+          0.0,
+          0.6,
+          0.4,
+          0.3
+        ],
+        "y": [
+          -0.8,
+          0.5,
+          0.6,
+          0.5,
+          0.4,
+          0.3,
+          0.4,
+          -0.3,
+          0.2
+        ],
+        "has_z": true,
+        "continuous": false
+      },
+      "null_ide": {
+        "g": [
+          -0.2,
+          0.8,
+          -0.6,
+          0.4
+        ],
+        "q": [
+          -0.4,
+          0.0,
+          0.6,
+          0.3
+        ],
+        "m1": [
+          -0.3,
+          0.9,
+          0.8,
+          -0.5
+        ],
+        "m2": [
+          0.5,
+          0.6,
+          0.4,
+          0.3
+        ],
+        "y": [
+          -0.8,
+          0.0,
+          0.6,
+          0.5,
+          0.4,
+          0.0,
+          0.4,
+          -0.3,
+          0.2
+        ],
+        "has_z": true,
+        "continuous": false
+      }
+    },
+    "estimator": "MediationTMLE(functional='interventional' with Z, 'natural' without, cross_fit=True, n_folds=10, g_bounds='auto' (5 / (sqrt(n) log n)), tol=1e-10)",
+    "learners": {
+      "g, q": "unpenalized logistic GLM (IRLS) on the engine's design",
+      "b": "unpenalized logistic GLM with the A x M2 product (quasi-binomial for S_cont)",
+      "h, r": "logistic regression on the true logit, expit(a + b logit truth), fitted per fold",
+      "u, v": "per-arm least squares on the law's true pseudo-regressions u and v of (A, W)",
+      "u of q3+L1u": "per block (a', a*) and z, least squares on 1 and the Lemma-1 target's conditional mean at the cell's nuisance limits"
+    },
+    "wrong_versions": {
+      "g1": "perturbed oracle: logit shift g1",
+      "q1": "perturbed oracle: logit shift q1",
+      "q2": "perturbed oracle: logit shift q2",
+      "q3": "perturbed oracle: logit shift q3",
+      "r1": "perturbed oracle: logit shift r1",
+      "b1": "perturbed oracle: logit shift b1",
+      "b4": "perturbed oracle: logit shift b4",
+      "g2": "GLM without W1",
+      "h1": "GLM of A on W only",
+      "h2": "GLM without M1",
+      "b2": "GLM on (A, Z, W) only",
+      "b3": "GLM without M2 and A x M2",
+      "p1": "intercept-only pseudo-regressions",
+      "p2": "main-effects least-squares pseudo-regressions on (A, W)"
+    },
+    "submodel_witness": "law S, oracle h and r, the other learners as calibration; each fit targeted with the weighted per-block submodel and with the pooled multi-column one",
+    "fit_seed": "stream_seed(record, '<stream>-fit', law, cell, replicate) % 2**31",
+    "property_failure_bound": 0.01,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.25,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "tests/studies/mediation_static.py": "01dd69392bc89fd6c5a310eaaa87179b03dcd989e27aa7d042ddae1e426430ad",
+    "tests/studies/mediation_static_properties.py": "27c9cbd61a95701dd6ab51dd972f75f7f5bd1558df45d0757983d5eeb3969bb2",
+    "tests/studies/mediation_static_pilot.py": "6d31660d3410399fd3d1a945f2bfa32e12c1f1244b55bec8ac6ff442eea32870",
+    "tests/studies/mediation_static_sizing.py": "7bd67a06e818c4a9a4c12511fbfc8d39d9720b3e6c20b8bba90f3d953bc8b52e",
+    "tests/studies/_mediation_static_law.py": "80bddf1e04d007b3b024f09e1da458d83274557cf92c78435e585e4eea57fa15",
+    "src/cleverly/estimators/mediation.py": "2126c3a1f0b06cf63553791135b57974cab83f5333365748fe617dbafd6b77b2",
+    "src/cleverly/estimators/_mediation_nuisance.py": "d31697171f688e6cb63b67b27117cfa3affa93096cc2eb5547f549324b692972",
+    "src/cleverly/estimators/_mediation_targeting.py": "2863b4147bda0f00cdc320e95a5b8a8b54a6e6581b19ec19cc25e2dcf977e119",
+    "src/cleverly/data/mediation_data.py": "92414ae5432ca35b948ed9d34784ac8fc048a575d38bb3f5d3b7d4f95c6951d6",
+    "tests/studies/evidence/performance.py": "b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b",
+    "tests/studies/evidence/properties.py": "0983217d38df582900a498db61afd9f6c63a2758ed190abf415c0c91d95fc3ab",
+    "tests/studies/evidence/property_verdicts.py": "e6520293ebff2e7186b415b2d4e4e7054ae257563370dac70466980c82a2dc06",
+    "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
+  },
+  "reference_sha256": {
+    "tests/canonical/medoutcon/Dockerfile": "6f2d2eb6841312e0eb81476ac9ddce978485f5e55c64358f8fcc1b68d5f9c987",
+    "tests/canonical/medoutcon/medoutcon_runner.R": "1ea7518a1854a23a98cbb8374af11f3fbcac05e465c3898afa407a0ca3cc3363",
+    "tests/canonical/medoutcon/medoutcon_learners.R": "2571d8f7a9293f8760ec8a55cf0e46a307f7acace129fc945239837e441bf2c8",
+    "tests/canonical/study_harness.R": "ef78795459f0d41a7e112435bee900b1a982b39044a6d44b66be0fb599664b51"
+  },
+  "sha256": {
+    "replicates.parquet": "94f9f1afa6299e6b6a09afdedadfa254e69159ed07717ed7a2f9bdc12e28e87c",
+    "summary.csv": "2503b0f8fa1934737dc851115c28f9b682287c8fbde930ee846a58a0a7baa4fa",
+    "equivalence.csv": "197c95109c70098f497b815d30fba39372362b270a94e1396a58deb86fdfbb93",
+    "performance-tests.csv": "04b405e97b8c3b4e8949c42a2c47b5ae9d18195e95f4a72c1d3efa52eeff3229",
+    "property-replicates.parquet": "2709f433f56ab4df2ba16331800116a1334625b3b499c6830e05fac0636bd61d",
+    "properties.csv": "cdad6259c21e88b087895aadff680c2d8561b010109cab29d2ae3d013e40f88f"
+  }
+}
