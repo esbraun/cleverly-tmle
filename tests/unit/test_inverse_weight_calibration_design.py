@@ -42,11 +42,15 @@ def test_the_groups_are_the_plans() -> None:
         "LH_logit": ("LH", "logistic", 1_000),
         "L0_flex": ("L0", "library", 300),
         "large": ("L0H", "oracle", 5_000),
+        "L1_large": ("L1", "oracle", 40_000),
     }
     assert {n: (g.law, g.learner, g.replicates) for n, g in study.GROUPS.items()} == expected
-    assert study.GROUPS["large"].n == 100_000
-    assert all(g.n == 2_000 for n, g in study.GROUPS.items() if n != "large")
-    # 14,600 fits at n = 2000 besides C5, plus C5's 300 and B2N's 15,000 (plan 5.3, budget).
+    assert study.GROUPS["large"].n == study.GROUPS["L1_large"].n == 100_000
+    assert study.GROUPS["L1_large"].alone and not study.GROUPS["L1_large"].inverse_weight
+    big = ("large", "L1_large")
+    assert all(g.n == 2_000 for n, g in study.GROUPS.items() if n not in big)
+    # 14,600 fits at n = 2000 besides C5, plus C5's 300 and B2N's 15,000 (plan 5.3, budget);
+    # S1N's keys are the statistic alone, no fit.
     assert study.fits() == 14_600 + 300 + 15_000
     assert (study.N_FOLDS, study.LEVEL, study.FAMILY_SIZE) == (10, 0.05, 4)
 
@@ -71,6 +75,7 @@ def test_the_cells_are_the_plans() -> None:
         "B2N__control": ("large", "floor", 0.50),
         "B2L": ("L0_logit", "ceiling", 0.075),
         "B3": ("L2_logit", "floor", 0.80),
+        "S1N": ("L1_large", "ceiling", 0.01875),
     }
     gated = {n: (c.group, c.rule, c.bound) for n, c in study.CELLS.items() if c.gated}
     assert gated == expected
@@ -83,6 +88,8 @@ def test_the_cells_are_the_plans() -> None:
         "C3__slope",
         "C3b",
         "C4",
+        "C4__cluster",
+        "C4__learned",
         "C5__rule",
         "C5__balance2",
         "C5__balance4",
@@ -124,12 +131,30 @@ def test_each_cell_reads_a_column_its_group_records() -> None:
         ("B2C__m2", 0.05, 0.9998, 4),
         ("M1", 1.0, 1.000, 3),
         ("S3c", 0.15, 1.000, 3),
+        ("S1N", 0.014, 1.000, 3),
+        ("S1N", 0.016, 0.97, 2),
     ],
 )
 def test_the_pass_probabilities_are_the_plans(
     cell: str, rate: float, plan: float, places: int
 ) -> None:
     assert round(study.pass_probability(study.CELLS[cell], rate), places) == plan
+
+
+def test_s1n_takes_the_form_p0_ds_bound_admits() -> None:
+    """Plan 2.3: gated at 0.01875 with R = 40,000; the descriptive gate at 0.05 with
+    R = 10,000 (largest passing count 449, at least 0.99 up to 0.04); above 0.04 no gate."""
+    assert study.s1n_form(None) == study.s1n_form(0.0187) == ("ceiling", 0.01875, 40_000)
+    assert study.s1n_form(0.03) == study.s1n_form(0.04) == ("ceiling", 0.05, 10_000)
+    assert study.s1n_form(0.0401) == ("reading", None, 10_000)
+    descriptive = study.Cell(
+        "S1N", study.INVERSE_WEIGHT, "L1_large", "p1_large_rej", "ceiling", 0.05
+    )
+    assert study.passes(descriptive, 449, 10_000) and not study.passes(descriptive, 450, 10_000)
+    assert study.pass_probability(descriptive, 0.04, 10_000) >= 0.99
+    # The admission edge of the gated form: P0-d's largest count whose bound is at most 0.01875.
+    edge = max(k for k in range(400) if study.upper_bound(k, 10_000) <= 0.01875)
+    assert round(study.pass_probability(study.CELLS["S1N"], edge / 10_000), 2) >= 0.99
 
 
 def test_the_bounds_are_one_sided_99_percent_clopper_pearson() -> None:
@@ -236,22 +261,43 @@ def test_the_oracle_learner_ignores_its_training_rows() -> None:
 
 
 def test_the_mutation_fails_where_the_shipped_statistic_holds() -> None:
-    """M1's arm-1 weight ``1/(1 - s)`` rejects on an oracle draw the shipped member accepts."""
+    """M1's arm-1 weight ``1/(1 - s)`` in ``_observed_moment``, referred to the shipped redraws,
+    rejects on an oracle draw the shipped member accepts; arm 0 is not mutated."""
     frame = laws.draw("L0", 2_000, 11, 0.0)
     score = laws.oracle_score(laws.LAWS["L0"], frame["W1"].to_numpy(), frame["W2"].to_numpy(), 0)
     d = frame["A"].to_numpy(dtype=float)
-    shipped = laws.member_reading(d, score, np.ones_like(d), None, iw.IW_FLOOR)
-    assert shipped.p_value > 0.05
-    assert laws.mutated_p(d, score, iw.IW_FLOOR) < 1e-6
+    shipped = laws.member_reading(d, score, np.ones_like(d), None, iw.IW_FLOOR, seed=1)
+    assert shipped.reference == "redraw" and shipped.p_value > 0.05
+    with laws.arm_one_mutation():
+        mutated = laws.member_reading(d, score, np.ones_like(d), None, iw.IW_FLOOR, seed=1)
+        other = laws.member_reading(
+            1 - d, 1 - score, np.ones_like(d), None, iw.IW_FLOOR, seed=1, name="propensity[0]"
+        )
+    assert mutated.finding and mutated.exceedances == 0
+    assert [g.n for g in mutated.groups] == [g.n for g in shipped.groups]
+    assert not other.finding
+
+
+def test_the_large_call_reads_the_shipped_fallback() -> None:
+    """S1N and P0-d's fallback: the shipped member with the cap patched uses
+    ``chi_square_large``, whose p-value is the clustered-free chi-square tail."""
+    frame = laws.draw("L1", 20_000, 3, 0.8)
+    score = laws.oracle_score(laws.LAWS["L1"], frame["W1"].to_numpy(), frame["W2"].to_numpy(), 0.8)
+    d = frame["A"].to_numpy(dtype=float)
+    p = laws.large_member_p(d, score, iw.IW_FLOOR)
+    alone = laws.member_reading(d, score, np.ones_like(d), None, iw.IW_FLOOR, seed=2)
+    assert p == pytest.approx(float(stats.chi2.sf(alone.statistic, alone.df)), rel=1e-12)
+    record = study.read_alone(frame, 0.8)
+    assert record["p1_large"] == p and record["p1_large_rej"] == float(p < 0.0125)
 
 
 def test_the_statistic_alone_is_the_shipped_member() -> None:
     frame = laws.draw("L0", 2_000, 5, 0.0)
     score = laws.oracle_score(laws.LAWS["L0"], frame["W1"].to_numpy(), frame["W2"].to_numpy(), 0)
     d = frame["A"].to_numpy(dtype=float)
-    alone = laws.member_reading(d, score, np.ones_like(d), None, 10.0)
+    alone = laws.member_reading(d, score, np.ones_like(d), None, 10.0, seed=4)
     shipped = iw.member(
-        "x",
+        "propensity[1]",
         "propensity",
         "1",
         "estimated",
@@ -261,8 +307,11 @@ def test_the_statistic_alone_is_the_shipped_member() -> None:
         None,
         bound=(0.01, 0.99),
         clipped=np.zeros_like(d, dtype=bool),
+        family=4,
+        seed=4,
     )
     assert alone.p_value == shipped.p_value and alone.df == shipped.df
+    assert alone.reference == "redraw" and alone.draws == 2_000
 
 
 def test_the_large_cells_need_the_patched_cap() -> None:
@@ -354,7 +403,9 @@ def test_the_pilot_chunks_are_disjoint_and_cover_each_part() -> None:
 
 def test_the_pilot_groups_are_the_plans() -> None:
     keys = {name: group.keys for name, group in pilot.GROUPS.items()}
-    assert keys["iw-L0"] == keys["iw-L1"] == 10_000  # P0-d
+    assert keys["iw-L0"] == keys["iw-L1"] == keys["iw-L1-large"] == 10_000  # P0-d
+    assert pilot.GROUPS["iw-L1-large"].kind == "iw_large"
+    assert study.FLOORS == (iw.IW_FLOOR,) == (10.0,)
     assert all(keys[f"iw-LC-{s:g}"] == 2_000 for s in laws.SIGMA_LADDER)  # P0-e
     assert all(keys[f"fit-L1-{c:g}"] == 500 for c in laws.L1_LADDER)  # P0-a to P0-c
     assert keys["fit-L0-oracle"] == 1_000  # P0-g
@@ -398,14 +449,33 @@ def test_each_gated_cell_has_exactly_its_clause() -> None:
 def _iw_records(group: str, p: float, count: int) -> pd.DataFrame:
     rejections = round(p * count)
     values = np.where(np.arange(count) < rejections, 0.001, 0.5)
-    return pd.DataFrame({"group": group, "p1_f5": values, "p1_f10": values / 2 + 0.25})
+    return pd.DataFrame({"group": group, "p1_f10": values})
 
 
-def test_the_floor_gate_chooses_five_only_below_its_ceiling() -> None:
-    passing = pd.concat([_iw_records(g, 0.0125, 10_000) for g in ("iw-L0", "iw-L1")])
-    assert pilot.gate_floor(passing)["chosen"] == 5.0
+def _large_records(p: float, count: int) -> pd.DataFrame:
+    rejections = round(p * count)
+    flags = (np.arange(count) < rejections).astype(float)
+    return pd.DataFrame({"group": "iw-L1-large", "p1_large_rej": flags})
+
+
+def test_the_reference_gate_reads_the_redraw_size_and_sets_s1n() -> None:
+    """P0-d: the redraw size passes at an exact 0.0125 and stops above the ceiling; the
+    fallback's upper bound sets S1N's form."""
+    passing = pd.concat(
+        [
+            *(_iw_records(g, 0.0125, 10_000) for g in ("iw-L0", "iw-L1")),
+            _large_records(0.014, 10_000),
+        ]
+    )
+    gate = pilot.gate_reference(passing)
+    assert gate["chosen"] == 10.0 and not gate["stop"]
+    assert gate["S1N"]["form"] == "gated" and gate["S1N"]["replicates"] == 40_000
     failing = pd.concat([_iw_records(g, 0.017, 10_000) for g in ("iw-L0", "iw-L1")])
-    assert pilot.gate_floor(failing)["chosen"] == 10.0
+    assert pilot.gate_reference(failing)["stop"]
+    middle = pd.concat([passing.loc[passing.group != "iw-L1-large"], _large_records(0.03, 10_000)])
+    assert pilot.gate_reference(middle)["S1N"]["form"] == "descriptive"
+    high = pd.concat([passing.loc[passing.group != "iw-L1-large"], _large_records(0.05, 10_000)])
+    assert pilot.gate_reference(high)["S1N"]["form"] == "no_p_value"
 
 
 def test_the_summary_is_json_clean() -> None:

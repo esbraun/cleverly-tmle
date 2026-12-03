@@ -381,6 +381,7 @@ compares how many rows got the treatment with how many the predictions expect, e
 one over its prediction. A model is calibrated when those counts agree in every group. The test
 adds up the disagreement across the groups into one statistic, run once for each treatment arm,
 for the model of whether the outcome was recorded, and for the model of a targeted intermediate.
+
 Its p-value comes from redrawing every row's treatment from its predicted chance 2,000 times and
 counting how often the redrawn statistic is as large as the observed one. That count is exact
 when you declared the chances yourself; with a learned model it treats the predictions as fixed.

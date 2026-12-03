@@ -358,8 +358,13 @@ class Reading:
 
 
 def read(result: Any) -> Reading:
-    """The propensity slope, its rule, and the fixed band, from one fit."""
-    report = nuisance_diagnostics(result)
+    """The propensity slope, its rule, and the fixed band, from one fit.
+
+    The skip form of the inverse-weight reading (X132): its label-free eligibility fixes the
+    family size the slope's critical value reads, with no statistic or redraw, so the read costs
+    what it did before the redraw reference and its slope findings are the full reading's.
+    """
+    report = nuisance_diagnostics(result, _weight_reading=False)
     propensity = report["propensity"].metrics
     # The package's own family size, the tested slopes and the tested inverse-weight members
     # (X132), so the coverage below reads the level the rule used rather than a second

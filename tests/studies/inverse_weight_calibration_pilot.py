@@ -1,9 +1,12 @@
-r"""Pilot P0 of ``inverse-weight-calibration``, on its own seed stream (X132 plan rev 8, section 5.2).
+r"""Pilot P0 of ``inverse-weight-calibration``, on its own seed stream (X132 plan rev 13, section 5.2).
 
 P0 checks that the second law does what it is built to do and fixes the provisional constants
-before the declaration: the expected-count floor (P0-d), the L1 interaction (P0-a to P0-c, on a
-ladder), ``sigma_b`` of LC (P0-e, on a ladder) and the L2 interaction (P0-f); it measures the
-rates the design test recomputes the declared cells' pass probabilities at (P0-g, P0-h). Every
+before the declaration: the L1 interaction (P0-a to P0-c, on a ladder), ``sigma_b`` of LC (P0-e,
+on a ladder) and the L2 interaction (P0-f); it measures the redraw reference's size on oracle
+scores and the large-call fallback's member rate, which sets S1N's form (P0-d), and the rates the
+design test recomputes the declared cells' pass probabilities at (P0-g, P0-h). Rev 8's run fixed
+the floor at 10 (:data:`~cleverly.validation._weight_calibration.IW_FLOOR`); after the change of
+reference only P0-c and P0-d rerun, on the same seeds. Every
 key draws from :data:`~tests.studies.inverse_weight_calibration.PILOT_STREAM` (a smoke from
 :data:`~tests.studies.inverse_weight_calibration.SMOKE_STREAM`), which no declared group reads,
 under a pilot group name, so no pilot sample is a declared one.
@@ -16,7 +19,10 @@ group                  keys    what it reads
                                group at each floor
 ``pop-L2``             1       P0-f: the computed power of the ``W1*W2`` row over a grid of ``c``
 ``iw-L0``, ``iw-L1``   10,000  P0-d: the member statistic alone on the oracle score (L1 at 0.8),
-                       each    at floors 5 and 10; the empirical-variance alternative
+                       each    at floor 10, with the redraw reference at its default ``B``
+                               (``m = 4``); the empirical-variance alternative
+``iw-L1-large``        10,000  P0-d: ``propensity[1]`` alone on L1's oracle score at
+                               ``n = 10^5`` through the chi-square fallback (work cap patched)
 ``iw-LW``              2,000   the weighted member on the oracle score
 ``iw-LC-<sigma>``      2,000   P0-e: the clustered member and the member with the cross term
                        each    dropped, on the oracle score, at each ``sigma_b`` rung
@@ -118,6 +124,7 @@ def _groups() -> dict[str, PilotGroup]:
         PilotGroup("pop-L2", "population", "L2", 1),
         PilotGroup("iw-L0", "iw", "L0", 10_000, 0.0),
         PilotGroup("iw-L1", "iw", "L1", 10_000, laws.L1_LADDER[0]),
+        PilotGroup("iw-L1-large", "iw_large", "L1", 10_000, laws.L1_LADDER[0]),
         PilotGroup("iw-LW", "iw", "LW", 2_000, 0.0),
         *(PilotGroup(f"iw-LC-{s:g}", "iw", "LC", 2_000, s) for s in laws.SIGMA_LADDER),
         PilotGroup("bal-L0", "balance", "L0", 2_000, 0.0),
@@ -136,13 +143,14 @@ def _groups() -> dict[str, PilotGroup]:
 GROUPS: Final[Mapping[str, PilotGroup]] = _groups()
 PARTS: Final[Mapping[str, tuple[str, ...]]] = {
     "population": tuple(g for g, v in GROUPS.items() if v.kind == "population"),
-    "alone": tuple(g for g, v in GROUPS.items() if v.kind in ("iw", "balance")),
+    "alone": tuple(g for g, v in GROUPS.items() if v.kind in ("iw", "iw_large", "balance")),
     "fits": tuple(g for g, v in GROUPS.items() if v.kind in ("fit", "estimators")),
 }
 #: Keys per checkpoint chunk, by kind.
 CHUNK: Final[Mapping[str, int]] = {
     "population": 1,
     "iw": 500,
+    "iw_large": 100,
     "balance": 50,
     "fit": 25,
     "estimators": 1,
@@ -276,7 +284,12 @@ def population_l2(seed: int, size: int = POPULATION) -> dict[str, Any]:
 
 
 def iw_alone(spec: PilotGroup, index: int, stream: str) -> dict[str, Any]:
-    """One draw's member statistics on the oracle score, at both floors."""
+    """One draw's member statistics on the oracle score at the shipped floor.
+
+    On independent rows both arms redraw at the default ``B`` of a binary fit's family
+    (``m = 4``) from one redraw seed, each from its own named stream, with the cap reading a
+    binary fit's two members; on clustered rows they use the clustered chi-square reference.
+    """
     law = laws.LAWS[spec.law]
     value = float(spec.value or 0.0)
     seed = study.sample_seed(stream, spec.name, index)
@@ -285,21 +298,37 @@ def iw_alone(spec: PilotGroup, index: int, stream: str) -> dict[str, Any]:
     d = frame[laws.TREATMENT].to_numpy(dtype=float)
     weights = laws.weights_of(law, frame)
     cluster = frame[laws.CLUSTER].to_numpy() if law.clustered else None
+    redraws = None if law.clustered else study.redraw_seed(stream, spec.name, index)
     record: dict[str, Any] = {"value": value, "sample_seed": seed}
-    for floor in study.FLOORS:
-        tag = f"f{floor:g}"
-        one = laws.member_reading(d, score, weights, cluster, floor)
-        zero = laws.member_reading(1.0 - d, 1.0 - score, weights, cluster, floor)
-        record[f"p1_{tag}"] = one.p_value
-        record[f"p0_{tag}"] = zero.p_value
-        record[f"groups1_{tag}"] = len(one.groups)
-        if law.clustered:
-            record[f"p1_nocross_{tag}"] = laws.member_reading(
-                d, score, weights, None, floor
-            ).p_value
-            record[f"notpsd1_{tag}"] = float(one.omission == iw.IW_NOT_PSD)
-        elif not law.weighted:
-            record[f"p1_emp_{tag}"] = laws.empirical_p(d, score, floor)
+    (floor,) = study.FLOORS
+    tag = f"f{floor:g}"
+    common = {"seed": redraws, "work_rows": 2 * len(d)}
+    one = laws.member_reading(d, score, weights, cluster, floor, name="propensity[1]", **common)
+    zero = laws.member_reading(
+        1.0 - d, 1.0 - score, weights, cluster, floor, name="propensity[0]", **common
+    )
+    expected = "chi_square_clustered" if law.clustered else "redraw"
+    if one.reference != expected or (not law.clustered and one.draws != 2_000):
+        raise RuntimeError(f"{spec.name}: {one.reference} with {one.draws} draws")
+    record[f"p1_{tag}"] = one.p_value
+    record[f"p0_{tag}"] = zero.p_value
+    record[f"groups1_{tag}"] = len(one.groups)
+    if law.clustered:
+        record[f"p1_nocross_{tag}"] = laws.nocross_p(d, score, weights, floor)
+        record[f"notpsd1_{tag}"] = float(one.omission == iw.IW_NOT_PSD)
+    elif not law.weighted:
+        record[f"p1_emp_{tag}"] = laws.empirical_p(d, score, floor)
+    return record
+
+
+def iw_large(spec: PilotGroup, index: int, stream: str) -> dict[str, Any]:
+    """P0-d's fallback: ``propensity[1]`` of one ``n = 10^5`` draw of L1 on its oracle score,
+    through the shipped member with the work cap patched (S1N's reading)."""
+    value = float(spec.value or 0.0)
+    seed = study.sample_seed(stream, spec.name, index)
+    frame = laws.draw(spec.law, laws.LARGE_N, seed, value)
+    record: dict[str, Any] = {"value": value, "sample_seed": seed}
+    record.update(study.read_alone(frame, value))
     return record
 
 
@@ -421,6 +450,8 @@ def run_chunk(chunk: tuple[str, int, int], stream: str, l2: float | None) -> pd.
             row: dict[str, Any] = {"payload": json.dumps(payload, sort_keys=True)}
         elif spec.kind == "iw":
             row = iw_alone(spec, index, stream)
+        elif spec.kind == "iw_large":
+            row = iw_large(spec, index, stream)
         elif spec.kind == "balance":
             row = balance_alone(spec, index, stream)
         elif spec.kind == "estimators":
@@ -559,22 +590,42 @@ RATIO_DIAGNOSE: Final[tuple[float, float]] = (0.90, 1.10)
 BALANCE_CEILING: Final[float] = 0.075
 
 
-def gate_floor(records: pd.DataFrame) -> dict[str, Any]:
-    """P0-d: 5 if its member-level rejection of ``propensity[1]`` has a 99% upper bound at most
-    0.01875 on both L0 and L1 (oracle, statistic alone), else 10 if 10 does, else stop."""
+def gate_reference(records: pd.DataFrame) -> dict[str, Any]:
+    """P0-d: the redraw reference's member-level rejection of ``propensity[1]`` at ``0.0125`` on
+    L0 and L1 oracle scores, each with a 99% upper bound at most 0.01875 (the reference is exact
+    there, so a failure is a code defect and stops P0), and the large-call fallback's member
+    rate on L1 at ``n = 10^5``, whose upper bound sets S1N's form (plan 2.3)."""
     out: dict[str, Any] = {"rates": {}}
-    ok: dict[float, bool] = {}
-    for floor in study.FLOORS:
-        tag = f"f{floor:g}"
-        passing = True
-        for group in ("iw-L0", "iw-L1"):
-            rows = _group(records, group)
-            reading = _rate(_below(rows[f"p1_{tag}"], study.MEMBER_LEVEL), unfavourable=True)
-            out["rates"][f"{group}/{tag}"] = reading
-            passing &= reading["high"] is not None and reading["high"] <= FLOOR_CEILING
-        ok[floor] = passing
-    chosen = 5.0 if ok[5.0] else (10.0 if ok[10.0] else None)
-    out.update(chosen=chosen, passes=ok, stop=chosen is None)
+    (floor,) = study.FLOORS
+    tag = f"f{floor:g}"
+    passing = True
+    for group in ("iw-L0", "iw-L1"):
+        rows = _group(records, group)
+        reading = _rate(_below(rows[f"p1_{tag}"], study.MEMBER_LEVEL), unfavourable=True)
+        out["rates"][f"{group}/{tag}"] = reading
+        passing &= reading["high"] is not None and reading["high"] <= FLOOR_CEILING
+    large = _group(records, "iw-L1-large")
+    fallback = _rate(
+        large["p1_large_rej"] if "p1_large_rej" in large else pd.Series(dtype=float),
+        unfavourable=True,
+    )
+    admission = fallback["high"]
+    rule, bound, replicates = study.s1n_form(admission)
+    out["fallback"] = fallback
+    out["S1N"] = {
+        "admission": admission,
+        "rule": rule if admission is not None else None,
+        "bound": bound if admission is not None else None,
+        "replicates": replicates if admission is not None else None,
+        "form": None
+        if admission is None
+        else "gated"
+        if admission <= study.S1N_GATED_CEILING
+        else "descriptive"
+        if admission <= study.S1N_DESCRIPTIVE_EDGE
+        else "no_p_value",
+    }
+    out.update(chosen=floor if passing else None, passes=passing, stop=not passing)
     return out
 
 
@@ -730,6 +781,7 @@ def measured_rates(records: pd.DataFrame, decisions: Mapping[str, Any]) -> dict[
         return _rate(values, unfavourable=size)["rate"]
 
     out: dict[str, float | None] = {
+        "S1N": rate("iw-L1-large", "p1_large_rej", size=True),
         "S1": rate("iw-L0", f"p1_{tag}", level=study.LEVEL, size=True),
         "S2": rate("fit-L0-oracle", f"iw_any_{tag}", size=True),
         "S4": rate("iw-LW", f"p1_{tag}", level=study.LEVEL, size=True),
@@ -784,7 +836,7 @@ def records_for_docs(records: pd.DataFrame, floor: float | None) -> dict[str, An
 
 def summarize(records: pd.DataFrame) -> dict[str, Any]:
     """Every gate of P0, the decisions they make, the measured rates, and the stop state."""
-    floor = gate_floor(records)
+    floor = gate_reference(records)
     chosen_floor = floor["chosen"]
     l1 = gate_l1(records, chosen_floor) if chosen_floor is not None else None
     cluster = gate_cluster(records, chosen_floor) if chosen_floor is not None else None
@@ -801,7 +853,7 @@ def summarize(records: pd.DataFrame) -> dict[str, Any]:
     stops = [
         name
         for name, failed in (
-            ("P0-d: no floor passes", chosen_floor is None),
+            ("P0-d: redraw size on oracle scores (code defect)", chosen_floor is None),
             ("P0-a to P0-c: no L1 rung passes", l1 is not None and l1["stop"]),
             ("P0-e: no sigma_b rung passes", cluster is not None and cluster["stop"]),
             ("P0-f: no c in the power band", population is None or not population["in_band"]),

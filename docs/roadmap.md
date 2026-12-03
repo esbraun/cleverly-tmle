@@ -1573,8 +1573,10 @@ TMLE estimators only; a non-TMLE fit is redirected to its TMLE counterpart.
 | (C) | the mediation, continuous-time, augmented-trial and effect-modification families, bands for `balance_over_time` on continuous-time survival fits, sampling and replicate-weight designs, and the placement of the EP learner | the same kind of evidence, family by family, or a refusal with its reason |
 
 **Eligibility.** Natural extension. The tested moment is the source's definition with the indicator
-of a finite partition of the score as the test function; the statistic is a Wald chi-square with
-the null variance of independent Bernoulli rows plus the empirical within-cluster term; the balance
+of a finite partition of the score as the test function; the statistic is a Wald statistic with
+the null variance of independent Bernoulli rows plus the empirical within-cluster term, referred to
+its law under redraws of the indicator from the score (a chi-square reference on clustered fits and
+above the work cap); the balance
 test's reference is the SMD's law under Monte Carlo redraws of the treatment from the score,
 exact for a declared mechanism and measured on out-of-fold learned scores (a normal reference with
 the null variance on clustered fits and on calls above the work cap). No

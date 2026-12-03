@@ -272,8 +272,9 @@ redirect to its representer report), a mechanism whose rows do not sum to one, f
 clusters, and `draws=0`. Fits over time get no bands yet. Pass the `CovariateBalance` itself to
 `plotting.balance` so the figure draws that table's bands, with its seed.
 
-**What it does not tell you.** A table with bands prints `IW_CANNOT_SHOW` (only its first sentence
-on declared probabilities): balance on finitely many functions is a necessary condition only.
+**What it does not tell you.** A table with bands prints the shared sentences of `iw_cannot_show`
+(only the first on declared probabilities) and its own reference sentence, none of the
+inverse-weight ones: balance on finitely many functions is a necessary condition only.
 
 | witness | what it checks |
 | --- | --- |
@@ -723,9 +724,9 @@ correctness: a score that coarsens the propensity is calibrated and passes. A fi
 analyst to review the learner. A pass is never reported (`passed` is `False` or `None`), because
 calibration within groups is a necessary condition only.
 
-**How.** `cleverly.validation.inverse_weight_calibration(result)` returns the
-`InverseWeightCalibration` that `result.diagnostics.nuisance_models()` also carries as
-`weight_calibration`
+**How.** `cleverly.validation.inverse_weight_calibration(result, random_state=None, draws=None)`
+returns the same reading that `result.diagnostics.nuisance_models()` carries as
+`weight_calibration` on a seeded fit, or when the reading's recorded `seed` is passed
 ([`validation/_weight_calibration.py`](https://github.com/esbraun/cleverly-tmle/blob/main/src/cleverly/validation/_weight_calibration.py)).
 On a refused fit the report's `weight_calibration` is `None` and `weight_calibration_omission`
 holds the refusal. `to_frame()` gives one row per member with its `contradictions`, `boundary`
@@ -746,9 +747,14 @@ with $h = 1\{\cdot \in g\}$).
 | groups | ten equal-count bins at the distinct deciles of the score, right-closed, so ties never split. Walking up from the lowest score, bins merge until both effective expected counts $(\sum_g w s)^2 / \sum_g w^2 s$ and $(\sum_g w (1 - s))^2 / \sum_g w^2 (1 - s)$ reach the floor `IW_FLOOR` $= 10$; a final short run joins the group below. The rule reads scores and weights, never labels |
 | rows at 0 or 1 | removed from the statistic and counted. One row at $s = 0$ that received the level, or at $s = 1$ that did not, contradicts the null, and the member is a finding with $p = 0$. A member whose other rows form no group is untested for too few rows: it keeps $p = 0$ and gets no finding |
 | null variance | $V = \sum_i w_i^2 (1 - s_i)/s_i\, e_i e_i^\top$ plus, with clusters, the within-cluster cross-products $\sum_c \sum_{i \neq k \in c} w_i w_k x_i x_k e_i e_k^\top$, with $x_i = D_i/s_i - 1$. The diagonal is the exact variance under $D_i \mid s_i \sim \operatorname{Bernoulli}(s_i)$. The empirical sandwich was rejected because it estimates a low-score group's variance by its few observed rows and over-rejects in the strata the test is for |
-| statistic | $M^\top V^{+} M$ on $r$ degrees of freedom. Unclustered, $V$ is diagonal and $r$ is the number of groups. Clustered, eigenvalues below $10^{-10}$ times the largest leave the rank, and one below $-10^{-10}$ times the largest gives `IW_NOT_PSD` |
+| statistic | the Wald statistic $W = M^\top V^{+} M$ on $r$ groups. Unclustered, $V$ is diagonal and $r$ is the number of groups. Clustered, eigenvalues below $10^{-10}$ times the largest leave the rank, and one below $-10^{-10}$ times the largest gives `IW_NOT_PSD` |
+| reference (`reference = "redraw"`) | on independent rows, the law of $W$ under $D^*_i \sim \operatorname{Bernoulli}(s_i)$ drawn afresh, with the groups and $V$ held, since they read scores and weights only: $p = (1 + k)/(B + 1)$, with $k$ the draws whose $W^*$ is at least $W$ (ties counted), recorded as `exceedances`. Exact at every $B$ on a fixed score (a declared mechanism); on an out-of-fold learned score the redraw holds the score fixed. A member is a finding when $20 K (1 + k) < B + 1$, the integer form of $p < 0.05/K$. $B = \max(2000, 400 K)$ |
+| cost and cap | each draw costs one uniform per row redrawn, about 5.5 ns. Without `draws=`, a reading runs while $B$ times the rows redrawn by all its members stays within `_IW_DRAW_CAP` $= 2 \cdot 10^9$ drawn indicators (about 11 s on one thread). Above it $B$ is reduced to the largest count within the cap, down to $200 K$, and the resolution $1/(B + 1)$ is printed. For a binary fit at $K = 4$ the reduction starts at $n = 5 \cdot 10^5$ |
+| large-call fallback (`"chi_square_large"`) | below $200 K$ redraws the reading uses the chi-square reference on $r$ degrees of freedom and prints a note with the time forced redraws would take. The chi-square tail over-rejects at the member level on a heavy-tailed law (pilot P0: 0.0160 at 0.0125 on L1 oracle scores at $n = 2000$), so until cell S1N measures the fallback at $n = 10^5$ its members print the statistic and the chi-square p-value with no finding. `draws=` forces redraws past the cap |
+| clustered (`"chi_square_clustered"`) | the chi-square reference with the within-cluster term, because independent redraws would ignore the within-cluster dependence the cross-products estimate. Its member-level rate is disclosed, not gated: P0 measured 0.0090, 0.0140 and 0.0125 at $0.0125$ for $\sigma_b = 2$, 2.5 and 3 on law LC. `draws > 0` on a clustered fit raises `ValueError` |
+| seed | the explicit `random_state`, then the fit's seed, then fresh entropy, which is noted and recorded in `seed`. Each member draws from `SeedSequence([seed, IW_TAG, crc32(name)])`, so its p-value depends neither on the member order nor on another member's draws. `nuisance_models()` takes no argument: it resolves the fit's seed the same way, so passing the recorded seed reproduces its p-values. Neither chi-square reference resolves a seed. `draws=0` gives the statistics with no p-value; any other value below $20 K$ raises `ValueError` |
 | descriptive size | `chi_square_error` is $\sum_g p_g \bar r_g^2$ with $\bar r_g$ the weighted mean of $D/s - 1$ in group $g$, a coarsening of the source's eq. (1). `chi_square_error_null` is its expectation under the null. Neither is tested |
-| family | the slopes and the tested members share one Bonferroni family of size $K$ (the [calibration-slope rule](#calibration-slope-rule)). A member is a finding when $p < 0.05 / K$. The count reads no labels, so a member that turns out `IW_NOT_PSD` stays counted, with no finding |
+| family | the slopes and the tested members share one Bonferroni family of size $K$ (the [calibration-slope rule](#calibration-slope-rule)). A member is a finding when $p < 0.05 / K$. The count reads no labels, so a member that turns out `IW_NOT_PSD` stays counted, with no finding. The overfit-gap check of `diagnostics.learners()` reads only this count and the slopes, so it builds the members' eligibility and groups with no statistic, draw or seed |
 | omissions | `IW_IN_SAMPLE` (a fitted score read on its own training rows), `IW_SELECTED` (a C-TMLE working mechanism, a tilted response mechanism, or the per-arm design factor of an outcome-adaptive treatment fit), `IW_FEW_CLUSTERS` (fewer than 40 clusters), `IW_TOO_FEW` (no group reaches the floor) and `IW_NOT_PSD`. An in-sample or selected member keeps its numbers as description; a declared mechanism is tested on an in-sample fit |
 
 Under cross-fitting the rows of fold $k$ are independent of that fold's score given its training
@@ -774,14 +780,21 @@ counterpart, a dose-response or g-computation fit refuses as an invalid declarat
 families and designs that later parts of X132 reach refuse as an implementation gap.
 [Scope and refusals](scope-and-refusals.md#not-written-yet) lists the records.
 
-**What it does not tell you.** Every reading prints `IW_CANNOT_SHOW`. Calibration on finitely many
+**Cost.** `diagnostics.nuisance_models()` is cached per result, and `validate_result`, `run_all`
+and the `calibration` check of `diagnostics.learners()` read that cached answer, so they share one
+reading and print the same p-values. On a binary fit the redraws add about 0.1 s at $n = 2000$,
+2.2 s at $n = 10^5$ and 11 s at $n = 10^6$, where $B$ is reduced to 1,000. That is the cost of an
+exact reference where the chi-square one is not good enough at the member level.
+
+**What it does not tell you.** Every reading prints the sentences of `iw_cannot_show`, with the
+sentence of the reference it used. Calibration on finitely many
 groups is a necessary condition only, and a calibrated weight can still be the wrong function of
 $W$. Groups sum over folds, so opposite miscalibrations in two folds can cancel. A flexible
 learner's out-of-fold weights can fail the test and the
 [balance bands](#covariate-balance-and-its-null-bands) on most fits of a law it could represent;
 that describes those weights, not the law. A learned score nearly balances the functions it fits as
-terms, so on learned scores the balance test is conservative there, and its p-value is exact only
-for a declared mechanism.
+terms, so on learned scores the balance test is conservative there. The redraw p-value is exact
+only for a fixed score; on a learned one its size is what the registered study measures.
 
 With weights, the null variance is exact when the score is
 the propensity and approximate when the weights carry information about its error. No measured
@@ -789,7 +802,7 @@ size or power is quoted yet: the registered study of X132 Part A is pending.
 
 | witness | what it checks |
 | --- | --- |
-| `tests/unit/test_weight_calibration.py` | the moments, the null variance with and without clusters and the statistic against a hand computation; a calibrated but wrong score with zero moments; the inverse scale against an absolute residual, which misses the witness; the coarsened eq. (1); each arm's own column and the response member at the realised arm, each with a mutation that fails; the recorded-treatment mask; the cluster cross term on duplicated pairs; the grouping rule; contradicting rows; the unclipped score; the first draw; the family counts and the printed level; a selected or in-sample member on a miscalibrated score that is never a finding; every omission and refusal, the effect-modification axis of a point fit included |
+| `tests/unit/test_weight_calibration.py` | the moments, the null variance with and without clusters, the statistic and the redraw p-value against a hand computation; the redraw p-value against the enumerated null law of six rows; the integer finding rule; the seed order, the recorded seed and its replay, the name-keyed streams, and one reading shared by the facade, `learners()` and the cache; the clustered and large-call references, the cap's reduction of $B$ and `draws=`; contradictions under every reference; the M1 mismatch through `_observed_moment` and its valid counterpart; the stream tag; the reference sentences; the draw routine against the observed statistic; the label-free skip form and its family size; a calibrated but wrong score with zero moments; the inverse scale against an absolute residual, which misses the witness; the coarsened eq. (1); each arm's own column and the response member at the realised arm, each with a mutation that fails; the recorded-treatment mask; the cluster cross term on duplicated pairs; the grouping rule; contradicting rows; the unclipped score; the first draw; the family counts and the printed level; a selected or in-sample member on a miscalibrated score that is never a finding; every omission and refusal, the effect-modification axis of a point fit included |
 
 ### Score equations
 

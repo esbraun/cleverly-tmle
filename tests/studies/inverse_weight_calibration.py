@@ -1,12 +1,14 @@
 r"""Evidence for the inverse-weight calibration and the balance null bands (``inverse-weight-calibration``).
 
 The subject is not an estimator but two readings a point TMLE fit prints about its own
-treatment mechanism (X132 plan rev 8, section 5, plans repository):
+treatment mechanism (X132 plan rev 13, section 5, plans repository):
 
 - :func:`cleverly.validation.inverse_weight_calibration`: per arm, the binned moments
   :math:`M_g = \sum_i w_i (1\{A_i = a\}/s_i - 1)` of the out-of-fold score in groups of the
-  score, tested by a null-centred Wald chi-square in one Bonferroni family with the
-  calibration slopes (:mod:`cleverly.validation._weight_calibration`);
+  score, tested by a null-centred Wald statistic referred to its law under redraws of the
+  indicator from the score (the chi-square reference on clustered fits and above the work
+  cap), in one Bonferroni family with the calibration slopes
+  (:mod:`cleverly.validation._weight_calibration`);
 - the null bands of :func:`cleverly.sensitivity.covariate_balance`: each weighted SMD against
   its law under redraws of the treatment from the score, the clustered or large-call normal
   reference where the redraws do not serve (:mod:`cleverly.sensitivity._balance_bands`).
@@ -17,8 +19,9 @@ main-terms logistic model, and the default-library arm (C5) is information only.
 
 **Laws** (:mod:`tests.studies._inverse_weight_laws`): L0, LC (clustered), LW (weighted), L1
 (omitted interaction, weak overlap), L2 (omitted interaction, moderate overlap), LH (16 null
-covariates), all at ``n = 2000`` with ten-fold cross-fitting, and L0 with 16 null covariates at
-``n = 10^5`` for the large-call fallback (B2N).
+covariates), all at ``n = 2000`` with ten-fold cross-fitting, L0 with 16 null covariates at
+``n = 10^5`` for the balance large-call fallback (B2N), and L1's oracle score at ``n = 10^5``
+for the inverse-weight large-call fallback (S1N, the statistic alone, no fit).
 
 **Fit groups.** A cell reads one group of fits; several cells read the same fits, as the plan
 declares (S2, C4, B1 and B2 read S1's fits; S3c and B2C read S3's; M1 and B2L read F1's; C1 and
@@ -38,6 +41,7 @@ L2_logit   L2     main-terms logistic            1,000   B3
 LH_logit   LH     main-terms logistic on all 18  1,000   C3, C3b
 L0_flex    L0     the package default library    300     C5
 large      L0H    oracle, n = 10^5, three fits   5,000   B2N (m = 4, m = 20, bound 0.05, control)
+L1_large   L1     oracle score alone, n = 10^5   40,000  S1N (10,000 in its descriptive form)
 =========  =====  =============================  ======  =========================================
 
 **Gates** (plan 5.3): one-sided 99% Clopper-Pearson bounds, ``beta.ppf(0.99, k + 1, R - k)`` for
@@ -47,9 +51,10 @@ interval of the ratio of the mean null-form SE of ``W1`` to the SD of its SMD, i
 on the unfavourable side of its gate: a rejection under a ceiling, none under a floor.
 
 **Declared state.** Not declared. :data:`DECLARATION_PENDING` is set until P0
-(:mod:`tests.studies.inverse_weight_calibration_pilot`) has fixed the floor, the L1 interaction,
-``sigma_b`` and the L2 interaction (:data:`DECLARED`), and the design test has recomputed every
-gated cell's pass probability at P0's rates. The declared run
+(:mod:`tests.studies.inverse_weight_calibration_pilot`) has fixed the L1 interaction, ``sigma_b``
+and the L2 interaction (:data:`DECLARED`), measured the redraw reference's size and the
+large-call fallback's member rate (:data:`S1N_ADMISSION`, which sets S1N's form), and the design
+test has recomputed every gated cell's pass probability at P0's rates. The declared run
 (``tests/canonical/inverse_weight_calibration/regenerate.py``) refuses while it is set.
 
 **The primary phase** is a sanity row, not a reading of either test: :data:`PRIMARY_REPLICATES`
@@ -106,10 +111,33 @@ DECLARED: Final[Mapping[str, float]] = dict(laws.PROVISIONAL)
 
 #: Why a declared run is refused, or ``""`` once the pre-run decisions are made.
 DECLARATION_PENDING: Final[str] = (
-    "P0 has not run: the floor (P0-d), the L1 interaction (P0-a to P0-c), sigma_b (P0-e) and "
-    "the L2 interaction (P0-f) are the plan's starting values, and the design test has not "
-    "recomputed the pass probabilities at P0's rates"
+    "P0 has not run: the redraw reference's size and the large-call fallback's rate (P0-d), "
+    "the L1 interaction (P0-a to P0-c), sigma_b (P0-e) and the L2 interaction (P0-f) are the "
+    "plan's starting values, and the design test has not recomputed the pass probabilities at "
+    "P0's rates"
 )
+
+#: P0-d's 99% upper bound on the large-call fallback's member-level rejection at ``0.0125``
+#: (10,000 L1 oracle draws at ``n = 10^5``), which sets S1N's form (plan 2.3), or ``None``
+#: before P0 has run. At most 0.01875: gated at that ceiling, R = 40,000. At most 0.04: the
+#: descriptive form, gated at a ceiling of 0.05, R = 10,000. Above: recorded, no gate.
+S1N_ADMISSION: Final[float | None] = None
+#: The admission edges and ceilings of S1N's forms.
+S1N_GATED_CEILING: Final[float] = 0.01875
+S1N_DESCRIPTIVE_EDGE: Final[float] = 0.04
+S1N_DESCRIPTIVE_CEILING: Final[float] = 0.05
+
+
+def s1n_form(admission: float | None = S1N_ADMISSION) -> tuple[str, float | None, int]:
+    """S1N's ``(rule, bound, R)`` from P0-d's upper bound (plan 2.3, 5.3).
+
+    Before P0 the gated form is declared, as the plan's first branch; P0's bound replaces it.
+    """
+    if admission is None or admission <= S1N_GATED_CEILING:
+        return "ceiling", S1N_GATED_CEILING, 40_000
+    if admission <= S1N_DESCRIPTIVE_EDGE:
+        return "ceiling", S1N_DESCRIPTIVE_CEILING, 10_000
+    return "reading", None, 10_000
 
 
 # ---- fit groups ---------------------------------------------------------------------------------
@@ -135,6 +163,9 @@ class Group:
         Whether each fit reads the inverse-weight calibration.
     large : bool
         Whether a key is the large-call fallback's three fits at ``n = 10^5``.
+    alone : bool
+        Whether a key is the inverse-weight statistic alone at ``n = 10^5`` through the large-call
+        fallback (S1N): a draw and the shipped member, no fit.
     """
 
     name: str
@@ -144,10 +175,11 @@ class Group:
     balance: tuple[str, ...] = ()
     inverse_weight: bool = True
     large: bool = False
+    alone: bool = False
 
     @property
     def n(self) -> int:
-        return laws.LARGE_N if self.large else N
+        return laws.LARGE_N if self.large or self.alone else N
 
 
 #: ``call -> (functions, all covariates)``: the declared functions of each balance call. Every
@@ -173,6 +205,7 @@ GROUPS: Final[Mapping[str, Group]] = {
         Group("LH_logit", "LH", "logistic", 1_000, balance=("bal20",)),
         Group("L0_flex", "L0", "library", 300, balance=("bal2", "bal4")),
         Group("large", "L0H", "oracle", 5_000, inverse_weight=False, large=True),
+        Group("L1_large", "L1", "oracle", s1n_form()[2], inverse_weight=False, alone=True),
     )
 }
 
@@ -267,12 +300,25 @@ CELLS: Final[Mapping[str, Cell]] = {
         Cell("C5__balance2", BALANCE, "L0_flex", "bal2_any", READING),
         Cell("C5__balance4", BALANCE, "L0_flex", "bal4_any", READING),
         Cell("C4", INVERSE_WEIGHT, "L0_oracle", "p1_rej_member", READING),
+        Cell("C4__cluster", INVERSE_WEIGHT, "LC_oracle", "p1_rej_member", READING),
+        Cell("C4__learned", INVERSE_WEIGHT, "L0_logit", "p1_rej_member", READING),
+        Cell("S1N", INVERSE_WEIGHT, "L1_large", "p1_large_rej", *s1n_form()[:2]),
     )
 }
 
 #: The validation-grid rows the verdict cells register (plan 5.3).
 GRID_ROWS: Final[Mapping[str, tuple[str, ...]]] = {
-    "point inverse-weight calibration": ("S1", "S2", "S3", "S3c", "S4", "F1", "D1", "M1"),
+    "point inverse-weight calibration": (
+        "S1",
+        "S2",
+        "S3",
+        "S3c",
+        "S4",
+        "F1",
+        "D1",
+        "M1",
+        *(("S1N",) if s1n_form()[0] == CEILING else ()),
+    ),
     "point balance bands": (
         "B1",
         "B2",
@@ -299,8 +345,8 @@ def cells_of(group: str) -> tuple[Cell, ...]:
 
 
 def fits() -> int:
-    """The declared run's fits (a large key is three fits)."""
-    return sum(g.replicates * (3 if g.large else 1) for g in GROUPS.values())
+    """The declared run's fits (a large key is three fits; a statistic-alone key none)."""
+    return sum(g.replicates * (3 if g.large else 0 if g.alone else 1) for g in GROUPS.values())
 
 
 # ---- seeds --------------------------------------------------------------------------------------
@@ -394,6 +440,11 @@ def fit_seed(stream: str, group: str, index: int) -> int:
     return stream_seed(STUDY, "fit", stream, group, index)
 
 
+def redraw_seed(stream: str, group: str, index: int) -> int:
+    """The redraw seed of a statistic-alone key's inverse-weight members (P0-d)."""
+    return stream_seed(STUDY, "redraw", stream, group, index)
+
+
 def balance_seed(stream: str, group: str, index: int) -> int:
     """The ``random_state`` of a key's balance calls: their redraws, a third stream."""
     return stream_seed(STUDY, "balance", stream, group, index)
@@ -470,8 +521,9 @@ def fit(
 
 # ---- one fit's reading --------------------------------------------------------------------------
 
-#: The floors P0 reads (plan 5.2, P0-d); the declared run reads the shipped ``IW_FLOOR``.
-FLOORS: Final[tuple[float, ...]] = (5.0, 10.0)
+#: The floor P0 and the declared run read: the shipped ``IW_FLOOR``, fixed at 10 by rev 8's
+#: P0 (plan 2.2). Its fields keep the floor in their names (``p1_f10``).
+FLOORS: Final[tuple[float, ...]] = (iw.IW_FLOOR,)
 
 IW_FIELDS: Final[tuple[str, ...]] = (
     "p1",
@@ -495,6 +547,9 @@ IW_FIELDS: Final[tuple[str, ...]] = (
     "clipped_share",
     *(f"{name}_f{floor:g}" for floor in FLOORS for name in ("p1", "p0", "low1", "iw_any")),
 )
+#: S1N's fields: the large-call fallback's p-value of ``propensity[1]`` and its rejection at the
+#: member level.
+ALONE_FIELDS: Final[tuple[str, ...]] = ("p1_large", "p1_large_rej")
 BALANCE_FIELDS: Final[tuple[str, ...]] = (
     *(f"{call}_{field}" for call in BALANCE_CALLS for field in ("any", "family", "normal_any")),
     "w1_smd",
@@ -521,6 +576,7 @@ RECORD_COLUMNS: Final[tuple[str, ...]] = (
     *IW_FIELDS,
     *BALANCE_FIELDS,
     *LARGE_FIELDS,
+    *ALONE_FIELDS,
 )
 
 
@@ -561,9 +617,13 @@ def read_inverse_weight(result: Any) -> dict[str, float]:
     weights = np.asarray(data.weights, dtype=float)
     score = np.asarray(result.nuisance.propensity.arm(1.0), dtype=float)
     indicator = (treatment == 1.0).astype(float)
+    slopes = len(report._calibration_tested)
+    # M1: the observed statistic with arm 1's denominator 1/(1 - s), referred to the shipped
+    # redraws (same fit seed, so the same draws as the reading's).
+    with laws.arm_one_mutation():
+        mutated = iw.members(result, treatment_role=report.treatment_role, slopes=slopes)
+    nocross = laws.nocross_p(indicator, score, weights, iw.IW_FLOOR)
     level = reading.level
-    nocross = laws.member_reading(indicator, score, weights, None, iw.IW_FLOOR)
-    mutated = laws.mutated_p(indicator, score, iw.IW_FLOOR)
     unweighted = (
         laws.unweighted_p(indicator, score, iw.IW_FLOOR),
         laws.unweighted_p(1.0 - indicator, 1.0 - score, iw.IW_FLOOR),
@@ -581,12 +641,12 @@ def read_inverse_weight(result: Any) -> dict[str, float]:
         "slope_finding": float(any(f.model.name == "propensity" for f in slope_flags)),
         "slope_any": float(bool(slope_flags)),
         "low1": _lowest_is_largest(one),
-        "p1_nocross": nocross.p_value,
-        "p1_nocross_rej": _below(nocross.p_value, LEVEL),
+        "p1_nocross": nocross,
+        "p1_nocross_rej": _below(nocross, LEVEL),
         "iw_mut_any": _flag(
-            None
-            if not (math.isfinite(mutated) and zero.tested)
-            else mutated < level or zero.finding
+            any(t.finding for t in mutated.tests)
+            if all(t.tested for t in _arm_tests(mutated))
+            else None
         ),
         "pu1": unweighted[0],
         "pu0": unweighted[1],
@@ -595,17 +655,23 @@ def read_inverse_weight(result: Any) -> dict[str, float]:
         ),
         "clipped_share": float(one.clipped_share),
     }
-    slopes = len(report._calibration_tested)
-    for floor in FLOORS:
-        at = iw.members(result, treatment_role=report.treatment_role, slopes=slopes, floor=floor)
-        a1, a0 = _arm_tests(at)
-        record[f"p1_f{floor:g}"] = a1.p_value if a1.tested else math.nan
-        record[f"p0_f{floor:g}"] = a0.p_value if a0.tested else math.nan
-        record[f"low1_f{floor:g}"] = _lowest_is_largest(a1)
-        record[f"iw_any_f{floor:g}"] = _flag(
-            any(t.finding for t in at.tests) if a1.tested and a0.tested else None
-        )
+    (floor,) = FLOORS
+    record[f"p1_f{floor:g}"] = record["p1"]
+    record[f"p0_f{floor:g}"] = record["p0"]
+    record[f"low1_f{floor:g}"] = record["low1"]
+    record[f"iw_any_f{floor:g}"] = record["iw_any"]
     return record
+
+
+def read_alone(frame: pd.DataFrame, value: float) -> dict[str, float]:
+    """S1N's fields (:data:`ALONE_FIELDS`): ``propensity[1]`` of one ``n = 10^5`` draw of L1 on
+    its oracle score, through the shipped member with the work cap patched so it falls back to
+    the chi-square reference (``chi_square_large``, asserted)."""
+    law = laws.LAWS["L1"]
+    score = laws.oracle_score(law, frame["W1"].to_numpy(), frame["W2"].to_numpy(), value)
+    d = frame[laws.TREATMENT].to_numpy(dtype=float)
+    p = laws.large_member_p(d, score, iw.IW_FLOOR)
+    return {"p1_large": p, "p1_large_rej": _below(p, MEMBER_LEVEL)}
 
 
 def _normal_any(result: Any, frame: pd.DataFrame, law: laws.Law, call: str) -> float:
@@ -747,7 +813,10 @@ def key_record(
         fit_seed=fit_seed(stream, label, index),
     )
     start = time.perf_counter()
-    if group.large:
+    if group.alone:
+        record["fit_seed"] = math.nan
+        record.update(read_alone(frame, chosen))
+    elif group.large:
         record.update(read_large(frame, balance_seed(stream, label, index), record["fit_seed"]))
     else:
         result = fit(group.law, group.learner, frame, int(record["fit_seed"]), chosen)

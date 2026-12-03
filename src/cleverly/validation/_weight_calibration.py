@@ -870,7 +870,7 @@ def _member_draws(lay: _DrawLayout, draws: int, rng: np.random.Generator) -> Flo
     return out
 
 
-def exceedances(statistic: float, drawn: FloatArray) -> int:
+def _exceedances(statistic: float, drawn: FloatArray) -> int:
     """The draws whose statistic is at least the observed one, ties counted.
 
     A relative tolerance of :data:`_TIE_TOLERANCE` absorbs the rounding between the observed
@@ -1113,7 +1113,7 @@ def member(
         if seed is None:
             raise ValueError("the redraw reference needs a resolved seed.")
         lay = _draw_layout(ss, ws, code)
-        exceeded = exceedances(statistic, _member_draws(lay, chosen, iw_stream(seed, name)))
+        exceeded = _exceedances(statistic, _member_draws(lay, chosen, iw_stream(seed, name)))
         p_value = (1 + exceeded) / (chosen + 1)
         finding = eligible and redraw_finding(exceeded, chosen, family)
     elif reference in ("chi_square_clustered", "chi_square_large") and finite:

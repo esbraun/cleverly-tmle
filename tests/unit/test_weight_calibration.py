@@ -1279,7 +1279,7 @@ def test_32b_the_p_value_counts_ties_and_the_finding_is_an_integer_rule(
         assert test.finding is (80 * (1 + k) < 800)
     assert iw.redraw_finding(8, 799, 4) and not iw.redraw_finding(9, 799, 4)
     assert iw._INVERSE_ALPHA * nuisance_module.CALIBRATION_FAMILY_ALPHA == 1.0
-    assert iw.exceedances(1.0, np.array([1.0 - 1e-12, 1.0, 0.5])) == 2
+    assert iw._exceedances(1.0, np.array([1.0 - 1e-12, 1.0, 0.5])) == 2
 
 
 def test_32c_seeds_streams_and_one_reading(monkeypatch: pytest.MonkeyPatch) -> None:

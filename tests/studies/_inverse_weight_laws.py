@@ -1,6 +1,6 @@
 r"""The laws, learners and statistic-alone readers of the ``inverse-weight-calibration`` study.
 
-X132 plan rev 8, section 5.1 (plans repository). Every law has ``n = 2000`` rows unless a cell
+X132 plan rev 13, section 5.1 (plans repository). Every law has ``n = 2000`` rows unless a cell
 says otherwise, two standard normal covariates ``W1, W2`` (``LH`` adds 16 independent null
 covariates, ``B2N`` cells 16 more at ``n = 10^5``), a binary treatment ``A`` and the outcome
 ``Y ~ Bernoulli(expit(0.5 A + 0.5 W1 - 0.25))``, whose known regression is the outcome learner of
@@ -22,16 +22,21 @@ LH    L0 plus 16 null covariates                         descriptive: many covar
 The statistic-alone readers (:func:`member_reading`, :func:`balance_alone`) call the shipped
 statistics (:func:`cleverly.validation._weight_calibration.member` and
 :func:`cleverly.sensitivity._balance_bands.compute_bands`) on a law's oracle score without a TMLE
-fit, as P0-d, P0-e and P0-h declare. The mutated, empirical-variance and unweighted statistics
-are study code: each is the shipped member's grouping with one deliberate change.
+fit, as P0-d, P0-e, P0-h and S1N declare; :func:`large_call` patches the shipped work cap so the
+member falls back to the chi-square reference. M1's mutation (:func:`arm_one_mutation`) replaces
+the shipped ``_observed_moment`` seam, so the observed statistic changes and its redraw
+reference does not. The cross-term-dropped, empirical-variance and unweighted statistics are
+study code: each is the shipped member's grouping with one deliberate change.
 """
 
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Final
+from unittest import mock
 
 import numpy as np
 import pandas as pd
@@ -272,22 +277,35 @@ PRODUCT_ONLY: Final[Mapping[str, Callable[[Any], Any]]] = {"W1*W2": product_w1_w
 # ---- the inverse-weight statistic alone ---------------------------------------------------------
 
 
+#: The family the statistic-alone readers hold a member to: a binary fit's two slopes and two
+#: members, so the default redraws are ``max(2000, 400 * 4) = 2000``.
+MEMBER_FAMILY: Final[int] = 4
+
+
 def member_reading(
     indicator: np.ndarray,
     score: np.ndarray,
     weights: np.ndarray,
     cluster: np.ndarray | None,
     floor: float,
+    *,
+    seed: int | None = None,
+    name: str = "propensity[1]",
+    family: int = MEMBER_FAMILY,
+    work_rows: int | None = None,
 ) -> iw.InverseWeightTest:
     """The shipped member (:func:`~cleverly.validation._weight_calibration.member`) on arrays.
 
-    The bound and the clip share do not enter the statistic; they are filled with the
-    no-clip values.
+    On independent rows it redraws at its default ``B`` from the stream ``seed`` keys with
+    ``name``; on clustered rows it uses the clustered chi-square reference and reads no seed.
+    ``work_rows`` is what the cap reads: a binary fit's two members redraw ``2 n`` rows. The
+    bound and the clip share do not enter the statistic; they are filled with the no-clip
+    values.
     """
     return iw.member(
+        name,
         "propensity",
-        "propensity",
-        "1",
+        name[name.find("[") + 1 : -1] if "[" in name else "1",
         "estimated",
         np.asarray(indicator, dtype=float),
         np.asarray(score, dtype=float),
@@ -296,7 +314,55 @@ def member_reading(
         bound=(0.0, 1.0),
         clipped=np.zeros(len(score), dtype=bool),
         floor=floor,
+        family=family,
+        seed=seed,
+        work_rows=work_rows,
     )
+
+
+@contextmanager
+def large_call() -> Iterator[None]:
+    """The shipped member with its work cap patched to one drawn indicator, so every
+    independent-rows reading falls back to ``chi_square_large`` (S1N, P0-d's fallback). The
+    large-call rule is patched to ``"gated"`` so the chi-square p-value is read whichever form
+    ships."""
+    with (
+        mock.patch.object(iw, "_IW_DRAW_CAP", 1),
+        mock.patch.object(iw, "_LARGE_CALL_FORM", "gated"),
+    ):
+        yield
+
+
+def large_member_p(indicator: np.ndarray, score: np.ndarray, floor: float) -> float:
+    """``propensity[1]``'s chi-square p-value through the shipped fallback (S1N, P0-d)."""
+    with large_call():
+        test = member_reading(
+            indicator, score, np.ones(len(score)), None, floor, work_rows=2 * len(score)
+        )
+    if test.reference != "chi_square_large":
+        raise RuntimeError(f"the large call used {test.reference!r}, not 'chi_square_large'")
+    return test.p_value
+
+
+def _arm_one_moment(
+    name: str, indicator: np.ndarray, score: np.ndarray, weights: np.ndarray, code: np.ndarray
+) -> np.ndarray:
+    """M1's observed moment: arm 1's inverse weight read as ``1/(1 - s)``, others shipped."""
+    count = int(code.max()) + 1
+    denominator = 1.0 - score if name == "propensity[1]" else score
+    return np.bincount(code, weights=weights * (indicator / denominator - 1.0), minlength=count)
+
+
+@contextmanager
+def arm_one_mutation() -> Iterator[None]:
+    """M1: the shipped ``_observed_moment`` seam with arm 1's denominator ``1/(1 - s)``.
+
+    Only the observed statistic changes; the redraws keep the shipped moments, so the mutated
+    statistic is referred to the shipped reference (a mismatch, which must fail). The same
+    mutation in both would still be a valid test (unit test 32(g)).
+    """
+    with mock.patch.object(iw, "_observed_moment", _arm_one_moment):
+        yield
 
 
 def _grouped(
@@ -309,19 +375,20 @@ def _grouped(
     return rows, codes[rows], count
 
 
-def mutated_p(indicator: np.ndarray, score: np.ndarray, floor: float) -> float:
-    """M1's mutated statistic: arm 1's inverse weight read as ``1/(1 - s)``.
+def nocross_p(indicator: np.ndarray, score: np.ndarray, weights: np.ndarray, floor: float) -> float:
+    """S3c's control: the clustered member with its within-cluster term dropped.
 
-    The groups and the null variance ``(1 - s)/s`` are the shipped member's; only the moment's
-    weight is wrong: ``M_g = sum (D/(1 - s) - 1)``. On unit weights and independent rows.
+    The diagonal null variance alone, referred to the chi-square reference the clustered member
+    uses, so the control differs from the shipped clustered reading only by the cross term.
     """
     d, s = np.asarray(indicator, dtype=float), np.asarray(score, dtype=float)
-    rows, code, count = _grouped(s, np.ones_like(s), floor)
+    w = np.asarray(weights, dtype=float)
+    rows, code, count = _grouped(s, w, floor)
     if count == 0:
         return math.nan
-    ds, ss = d[rows], s[rows]
-    moment = np.bincount(code, weights=ds / (1.0 - ss) - 1.0, minlength=count)
-    variance = np.bincount(code, weights=(1.0 - ss) / ss, minlength=count)
+    ds, ss, ws = d[rows], s[rows], w[rows]
+    moment = np.bincount(code, weights=ws * (ds / ss - 1.0), minlength=count)
+    variance = np.bincount(code, weights=ws * ws * (1.0 - ss) / ss, minlength=count)
     return float(chi2.sf(np.sum(moment**2 / variance), count))
 
 
@@ -415,6 +482,7 @@ def empirical_se(lay: bands.BalanceLayout, treatment: np.ndarray) -> np.ndarray:
 __all__ = [
     "ATE_CONTRAST",
     "LAWS",
+    "MEMBER_FAMILY",
     "PROVISIONAL",
     "TWO_FUNCTIONS",
     "KnownOutcome",
@@ -422,11 +490,14 @@ __all__ = [
     "MainTermsLogistic",
     "N",
     "OracleTreatment",
+    "arm_one_mutation",
     "balance_alone",
     "draw",
     "empirical_p",
+    "large_call",
+    "large_member_p",
     "member_reading",
-    "mutated_p",
+    "nocross_p",
     "oracle_score",
     "unweighted_p",
 ]
