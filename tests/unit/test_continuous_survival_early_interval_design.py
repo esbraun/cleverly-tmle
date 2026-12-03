@@ -423,19 +423,24 @@ def test_the_shipped_flags_are_the_committed_verdicts() -> None:
     assert survival_result.CURVE_T_FUNCTIONALS is readings.verdict(rule, "functionals")
 
 
-def test_the_committed_interval_rows_recompute_from_the_replicates() -> None:
+def test_the_committed_interval_rows_agree_with_the_replicates() -> None:
+    """``replicates.parquet`` keeps the shared row schema, so the extra columns a fit writes
+    (first-quartile and functional readings, the interval gap) live only in the interval rows.
+    Every gated row of the interval rows must carry the replicate rows' own values."""
     rows_path = CANONICAL / "replicates.parquet"
     long_path = CANONICAL / study.INTERVAL_ROWS_FILE
     if not (rows_path.exists() and long_path.exists()):
         pytest.skip("the primary rows are not committed yet")
-    recomputed = readings.long_rows(pd.read_parquet(rows_path))
-    committed = pd.read_csv(long_path)
-    pd.testing.assert_frame_equal(
-        recomputed.reset_index(drop=True)[committed.columns],
-        committed,
-        check_dtype=False,
-        rtol=1e-12,
-    )
+    keys = ["scenario", "replicate", "estimand"]
+    values = ["truth", "estimate", "std_error", "initial_estimate"]
+    replicates = pd.read_parquet(rows_path, columns=[*keys, *values])
+    committed = pd.read_csv(long_path, usecols=[*keys, *values])
+    joined = replicates.merge(committed, on=keys, how="left", suffixes=("", "_long"))
+    assert len(joined) == len(replicates)
+    for column in values:
+        pd.testing.assert_series_equal(
+            joined[f"{column}_long"], joined[column], check_names=False, rtol=1e-12
+        )
 
 
 def test_the_committed_readings_follow_from_the_committed_rows() -> None:
@@ -453,9 +458,10 @@ def test_the_committed_readings_follow_from_the_committed_rows() -> None:
         study.FLOOR_FILE: readings.share_floor(variants),
     }
     for name, frame in rebuilt.items():
-        committed = pd.read_csv(CANONICAL / name)
+        # An empty text cell reads back as NaN from the committed CSV.
+        committed = pd.read_csv(CANONICAL / name).replace("", np.nan)
         pd.testing.assert_frame_equal(
-            frame.reset_index(drop=True)[committed.columns],
+            frame.reset_index(drop=True)[committed.columns].replace("", np.nan),
             committed,
             check_dtype=False,
             rtol=1e-12,

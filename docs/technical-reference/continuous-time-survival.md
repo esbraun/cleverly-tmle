@@ -312,7 +312,7 @@ On 6,000 fits in each of four gated cells, the declared ship rule failed, so the
 keeps the normal reference (`ship-rule.csv`). Over the 24 first-quartile risks and differences,
 the shipped interval's mean $\lvert \hat c - 0.95\rvert$ was 0.0099 (coverage 0.930 to 0.965)
 and the $t$'s 0.0091 (0.941 to 0.977). The rule's debiased mean squared deviation of coverage from
-0.95 read no gain over the shipped interval (difference $-1.8 \times 10^{-5}$, 99% interval
+0.95 read no gain over the shipped interval (shipped minus $t$, $-1.8 \times 10^{-5}$, 99% interval
 $-6.3 \times 10^{-5}$ to $2.8 \times 10^{-5}$, declared gain $1.3 \times 10^{-4}$). The $t$ did
 beat a constant widening of the same average size and a within-cell permutation of its df, so the
 df carries information about where an interval runs short, but not enough to improve on the

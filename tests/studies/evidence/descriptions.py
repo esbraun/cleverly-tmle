@@ -12037,9 +12037,10 @@ for _time in ("1.12", "2.32", "1.29", "2.69"):
 #: module.
 _EARLY_SLUG = "continuous-survival-early-interval"
 IMPLEMENTATIONS["cleverly-continuous-survival-curve-t"] = (
-    "`cleverly` ContinuousSurvivalTMLE with its defaults: the switched standard error, and each "
-    "risk and risk difference read from a t at max(small_sample_df, 5) of its own influence "
-    "curve, on the logit scale for a risk and the identity for a difference"
+    "`cleverly` ContinuousSurvivalTMLE with the default switched standard error and the "
+    "candidate Student t reference (CURVE_T_RISKS on; measured and not shipped): each risk and "
+    "risk difference read from a t at max(small_sample_df, 5) of its own influence curve, on the "
+    "logit scale for a risk and the identity for a difference"
 )
 _EARLY_FIT = "the default Cox libraries and treatment learner, ten outer folds"
 STUDY_SCENARIOS.update(

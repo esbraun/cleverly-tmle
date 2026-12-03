@@ -50,6 +50,7 @@ import warnings
 from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
@@ -57,6 +58,7 @@ from scipy.stats import norm
 from scipy.stats import t as student_t
 
 from cleverly.survival import ContinuousSurvivalTMLE
+from cleverly.survival import result as survival_result
 from tests.parallel import STUDY_JOBS
 from tests.studies import continuous_survival as registered
 from tests.studies import continuous_survival_early_interval_law as laws
@@ -257,8 +259,13 @@ def engine(scenario: str) -> ContinuousSurvivalTMLE:
 
 
 def fit(frame: pd.DataFrame, scenario: str) -> Any:
-    """The subject's fit of one replicate of a cell."""
-    return registered.fit_with(frame, engine(scenario))
+    """The subject's fit of one replicate of a cell, with the candidate t reference on.
+
+    The subject's interval is the t, so the flag is patched on for the fit, as it was when the
+    declared run fitted at 646e7bc4; the t did not ship, so the library's default is off.
+    """
+    with patch.object(survival_result, "CURVE_T_RISKS", True):
+        return registered.fit_with(frame, engine(scenario))
 
 
 def critical_value(df: np.ndarray | float) -> np.ndarray:

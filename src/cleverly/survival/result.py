@@ -67,11 +67,10 @@ FUNCTIONALS_N: Final[int] = 1_000
 CURVE_T_RISKS: Final[bool] = False
 
 #: Whether a risk ratio and a restricted mean (stored, or from ``ratio()``, ``rmtl()`` and
-#: ``rmst()``) read the Student t at their curve's moment degrees of freedom, as every risk and
-#: risk difference does (:attr:`~cleverly.inference.ParameterEstimate.curve_t_reference`). X6
-#: part (a2) sets it from the ratio and restricted-mean clause of
-#: ``continuous-survival-early-interval``; until that study reads them they keep the normal
-#: reference.
+#: ``rmst()``) read the Student t at their curve's moment degrees of freedom
+#: (:attr:`~cleverly.inference.ParameterEstimate.curve_t_reference`). X6 part (a2) sets it from
+#: the ``functionals`` verdict of ``continuous-survival-early-interval``, which needs ``ships``;
+#: the t did not ship, so it is false; its design test ties it to the committed verdict.
 CURVE_T_FUNCTIONALS: Final[bool] = False
 
 #: The study that measures the default interval's sparse-cell floors (X6 part (a)).
@@ -1185,7 +1184,7 @@ def _functional_t(derived: ParameterEstimate) -> bool:
     """Whether a derived ratio or transformed contrast keeps the curve's t reference.
 
     It keeps the flag its inputs gave it only while :data:`CURVE_T_FUNCTIONALS` is true, so a
-    ratio of two risks reads the normal reference until X6 (a2)'s study measures ratios.
+    ratio of two risks reads the normal reference unless the functionals verdict ships the t.
     """
     return bool(CURVE_T_FUNCTIONALS and derived.curve_t_reference)
 
@@ -1768,8 +1767,9 @@ class ContinuousSurvivalResult(_TargetedRisks, Mapping[str, ParameterEstimate]):
         a function, so the result reads ``experimental``.  The interval reads the t of its
         inputs' curves (:attr:`~cleverly.inference.ParameterEstimate.curve_t_reference`) when
         every input reads it, whatever function it computes, a transformed contrast on its
-        transformed scale; only ``scale="ratio"`` keeps the normal reference until ratios are
-        measured.
+        transformed scale; ``scale="ratio"`` keeps the normal reference unless
+        ``CURVE_T_FUNCTIONALS`` is on. No estimate of a default fit reads the t, which did not
+        ship, so a default contrast reads the normal reference.
 
         Parameters
         ----------

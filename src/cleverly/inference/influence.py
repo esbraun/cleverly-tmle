@@ -1237,7 +1237,9 @@ class ParameterEstimate:
         or a transform). The interval stays symmetric on that scale, so the test is the Wald
         test with that reference and :attr:`interval_scale` keeps its name. A difference of
         two means that would read the MOVER interval reads the identity t instead, as a
-        stored difference does. A continuous-time survival risk and difference declare it.
+        stored difference does. A continuous-time survival risk and difference declare it only
+        while ``cleverly.survival.result.CURVE_T_RISKS`` is on; it is off, because the t did not
+        ship.
 
     Attributes
     ----------

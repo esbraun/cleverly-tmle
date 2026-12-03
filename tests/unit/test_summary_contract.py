@@ -244,9 +244,9 @@ def test_a_summary_has_a_heading_a_table_and_fits_the_width(key: str, detail: st
 #: all-experimental blip projection table, whose coefficient names and negative interval bound
 #: cannot print narrower than 79, the exposure rankings fitted in sample by a tree (X129,
 #: B2), whose support column joins the df and adjusted p-value columns and cannot print narrower
-#: than 88, and the all-experimental continuous-time survival tables (X6 (a2)), whose df column
-#: of the t reference joins a negative difference interval and the support column and cannot
-#: print narrower than 83.
+#: than 88, and the continuous-time survival fit with the candidate t reference on (X6 (a2), not
+#: shipped), whose df column joins a negative difference interval and the support column and
+#: cannot print narrower than 83.
 WIDER_THAN_WIDTH: frozenset[tuple[str, str]] = frozenset(
     {
         ("longitudinal_records:snmm_in_sample", "short"),
@@ -262,17 +262,8 @@ WIDER_THAN_WIDTH: frozenset[tuple[str, str]] = frozenset(
             )
             for detail in ("short", "full")
         ),
-        *(
-            (f"survival_continuous:{case}", detail)
-            for case in (
-                "bootstrap_withheld",
-                "bootstrapped",
-                "single_cause",
-                "stopped_early",
-                "two_causes",
-            )
-            for detail in ("short", "full")
-        ),
+        ("survival_continuous:curve_t", "short"),
+        ("survival_continuous:curve_t", "full"),
     }
 )
 

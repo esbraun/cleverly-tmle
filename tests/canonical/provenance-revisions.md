@@ -1243,3 +1243,15 @@ reaches a seed, a fit or a verdict:
 
 The fast tier recomputed both studies' published verdicts from their committed rows after the
 edit and matched them.
+
+## Registration edit of `continuous-survival-early-interval` (X6 (a2))
+
+The X6 (a2) registration edited one Python module that the study's manifest records in
+`study_module_sha256`, after the declared run at `646e7bc4`. The edit is result-neutral, and no
+recorded hash is rewritten. The run fitted with `CURVE_T_RISKS` true, the library's value at
+`646e7bc4`; the no-ship verdict set it false, so `fit` now patches it on for the subject's fit and
+a rerun fits what ran. No draw, seed, cell or reading changes.
+
+| source | recorded | current | edit |
+| --- | --- | --- | --- |
+| `tests/studies/continuous_survival_early_interval.py` | `0f72c78530119939250d0ca8cd1000c1d1c85b72423aff5f604e06b3b6caf640` | `b649f69692ddf04682d8cf43eda8a4a2696c8bad274b2e8d0b378cdb2dc70a74` | `fit` patches `cleverly.survival.result.CURVE_T_RISKS` on for the fit |
