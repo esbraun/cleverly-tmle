@@ -588,11 +588,16 @@ def member(
         np.add.at(sums, (inverse, code), ws * x)
         own = np.bincount(code, weights=(ws * x) ** 2, minlength=count)
         variance = variance + sums.T @ sums - np.diag(own)
+    # With clusters each group's null variance is the diagonal of the full covariance, the
+    # within-cluster cross-products of the group included; it can be negative off PSD.
+    own_variance = np.diag(variance)
     mass = np.bincount(code, weights=ws, minlength=count)
     share = mass / mass.sum()
     error = float(np.sum(share * (moment / mass) ** 2))
-    error_null = float(np.sum(share * diagonal / mass**2))
-    z = moment / np.sqrt(diagonal)
+    error_null = float(np.sum(share * own_variance / mass**2))
+    z = np.full(count, np.nan)
+    positive = own_variance > 0.0
+    z[positive] = moment[positive] / np.sqrt(own_variance[positive])
     found = tuple(
         WeightGroup(
             lower=float(ss[code == g].min()),
