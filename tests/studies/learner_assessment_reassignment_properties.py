@@ -103,7 +103,8 @@ def run_rows(run: Path = record.RUN) -> tuple[dict[str, list[dict[str, Any]]], d
     the committed run, and either stops the mapping rather than being read as something else.
     """
     files = sorted(run.glob("*.jsonl"))
-    if run == record.RUN and record.rows_sha256(files) != record.RUN_ROWS_SHA256:
+    committed = run.resolve() == record.RUN.resolve()
+    if committed and record.rows_sha256(files) != record.RUN_ROWS_SHA256:
         raise RuntimeError(f"the rows under {run} do not hash to RUN_ROWS_SHA256")
     samples = {arm.name: _read(run / f"{arm.name}.jsonl") for arm in study.ARMS}
     entries = {entry.name: _read(run / f"{entry.name}.jsonl") for entry in study.ENTRIES}

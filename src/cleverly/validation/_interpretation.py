@@ -2103,11 +2103,14 @@ _PLASMODE_SCOPE = CalibrationScope(clusters_min=1)
 #: (``learner-assessment-reassignment``, rows committed in
 #: ``tests/canonical/learner_assessment_reassignment/run``): per outcome family, its size cells
 #: (valid pipelines' false-alarm gates), its power cells (P-mis's detection and keep gates) and
-#: the scope they cover. Binary detection ran at ``n = 4000`` only, so a binary outcome is
-#: covered there; the event-count bound is the smallest count over the power cell's samples,
-#: which lies above the size cells' smallest.
+#: the scope they cover. Every cell ran six covariates, so no row admits more covariates at a size
+#: than the cells of that size ran: the continuous family's rows are one from 1,000 to 4,000 rows
+#: with at most six covariates per 4,000 rows, and one at 1,000 rows with six. Binary detection
+#: ran at ``n = 4000`` only, so a binary outcome is covered there; the event-count bound is the
+#: smallest count over the power cell's samples, which lies above the size cells' smallest.
 _REASSIGNMENT_STUDY: Final[dict[str, dict[str, Any]]] = {
     "gaussian": {
+        "family": "gaussian",
         "cells": (
             "L1-1000-P-ok2",
             "L1-1000-P-qg",
@@ -2119,10 +2122,19 @@ _REASSIGNMENT_STUDY: Final[dict[str, dict[str, Any]]] = {
         ),
         "n_min": 1_000,
         "n_max": 4_000,
+        "covariates_per_row_max": 0.0015,
+        "min_event_count_min": None,
+    },
+    "gaussian at 1,000": {
+        "family": "gaussian",
+        "cells": ("L1-1000-P-ok2", "L1-1000-P-qg", "L1-1000-P-mis"),
+        "n_min": 1_000,
+        "n_max": 1_000,
         "covariates_per_row_max": 0.006,
         "min_event_count_min": None,
     },
     "binomial": {
+        "family": "binomial",
         "cells": ("L2-4000-P-ok3", "L2-4000-P-ok4", "L2-4000-P-qg", "L2-4000-P-mis"),
         "n_min": 4_000,
         "n_max": 4_000,
@@ -2139,8 +2151,10 @@ _REASSIGNMENT_THEORY = (
     "to 120 samples of each valid pipeline's gated arm, at n = 1000 and 4000 on the continuous "
     "law and at n = 1000 and 4000 on the binary law, and P-mis detected in at least 27 of 30 "
     "where binary detection was measured, n = 4000. The scope stops at the largest n each "
-    "family's cells ran: a valid pipeline's product of nuisance errors grows with n in SD "
-    "units, so the false-fail rate at a larger n is unmeasured. The standard-error ratio's "
+    "family's cells ran: a valid pipeline's product of nuisance errors can grow with n in SD "
+    "units, so the false-fail rate at a larger n is unmeasured. Every cell ran six covariates, "
+    "and no row admits more covariates at a size than the cells of that size ran. The "
+    "standard-error ratio's "
     "power cell is the in-sample P-ins of the continuous law (S6) for both families. A "
     "confident fail is the only verdict; the rule never states a pass."
 )
@@ -2153,9 +2167,10 @@ _REASSIGNMENT_SENTENCES = {
 
 
 def _reassignment_rows() -> tuple[VerdictEvidence, ...]:
-    """The rows the X130 A3 study licenses: a confident fail of each reading, per family."""
+    """The rows the X130 A3 study licenses: a confident fail of each reading, per scope row."""
     rows = []
-    for family, measured in _REASSIGNMENT_STUDY.items():
+    for measured in _REASSIGNMENT_STUDY.values():
+        family = measured["family"]
         for rule, label in _REASSIGNMENT_SENTENCES.items():
             cells = measured["cells"] + (("L1-1000-P-ins",) if rule == "se_ratio_band" else ())
             rows.append(

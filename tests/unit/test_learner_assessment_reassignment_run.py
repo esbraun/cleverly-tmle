@@ -87,6 +87,23 @@ def test_the_rows_hash_to_the_record() -> None:
     }
 
 
+def test_a_tampered_row_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # The copy stands in for the committed run. Untouched, it hashes to the record and maps;
+    # one moved reading, read through a symlink to the same directory, is refused.
+    out = _mutable_run(tmp_path)
+    monkeypatch.setattr(record, "RUN", out)
+    properties.run_rows(out)
+
+    def moved(row: dict[str, Any]) -> None:
+        row["shipped"]["bias"]["estimate"] += 1e-9
+
+    _rewrite(out / "L1-1000-P-ok2.jsonl", moved, 1)
+    alias = tmp_path / "alias"
+    alias.symlink_to(out, target_is_directory=True)
+    with pytest.raises(RuntimeError, match="do not hash to RUN_ROWS_SHA256"):
+        properties.run_rows(alias)
+
+
 def test_every_arm_holds_its_declared_samples() -> None:
     samples, entries = properties.run_rows()
     for arm in study.ARMS:
@@ -251,28 +268,95 @@ def test_the_rows_refuse_a_reading_outside_its_interval(tmp_path: Path) -> None:
 # ---- the registry rows -------------------------------------------------------------------------
 
 
-def test_the_rows_cover_six_rules_on_two_families() -> None:
-    found = {(row.rule, next(iter(row.scope.outcome_families or ()))) for row in _rows()}
-    assert found == {
-        (rule, family)
+def test_the_rows_cover_three_rules_on_three_scopes() -> None:
+    found = [
+        (row.rule, next(iter(row.scope.outcome_families or ())), row.scope.n_min, row.scope.n_max)
+        for row in _rows()
+    ]
+    assert sorted(found) == sorted(
+        (rule, family, n_min, n_max)
         for rule in ("bias_band", "se_ratio_band", "coverage_band")
-        for family in ("gaussian", "binomial")
-    }
+        for family, n_min, n_max in (
+            ("gaussian", 1_000, 4_000),
+            ("gaussian", 1_000, 1_000),
+            ("binomial", 4_000, 4_000),
+        )
+    )
     assert not any(row.study[:1] == ("reassignment-pilot",) for row in VERDICT_EVIDENCE)
 
 
 @pytest.mark.parametrize("row", _rows(), ids=lambda row: f"{row.rule}/{row.study[1]}")
-def test_each_row_claims_the_registered_scope(row: VerdictEvidence) -> None:
+def test_each_row_narrows_the_registered_scope(row: VerdictEvidence) -> None:
+    # The rows narrow the family's declared scope on size and covariates and nowhere else, and
+    # cite exactly the declared cells whose size lies inside the row's range.
     family = next(iter(row.scope.outcome_families or ()))
     declared = study.REGISTERED_SCOPE[family]
     events = record.BINOMIAL_MIN_EVENTS if family == "binomial" else None
-    assert row.scope == declared.__class__(**{**declared.__dict__, "min_event_count_min": events})
+    narrowed = {
+        "min_event_count_min": events,
+        "n_min": row.scope.n_min,
+        "n_max": row.scope.n_max,
+        "covariates_per_row_max": row.scope.covariates_per_row_max,
+    }
+    assert row.scope == declared.__class__(**{**declared.__dict__, **narrowed})
+    assert declared.n_min <= row.scope.n_min <= (row.scope.n_max or 0) <= (declared.n_max or 0)
+    assert (row.scope.covariates_per_row_max or 0) <= (declared.covariates_per_row_max or 0)
     cited = study.CITED_CELLS[family]
-    expected = (*cited["size"], *cited["power"])
+    expected = tuple(
+        arm
+        for arm in (*cited["size"], *cited["power"])
+        if row.scope.n_min <= study.ARMS_BY_NAME[arm].n <= (row.scope.n_max or 0)
+    )
     if row.rule == "se_ratio_band":
         expected = (*expected, study.SE_RATIO_POWER_CELL)
     assert set(row.study[1:]) == set(expected)
     assert not row.exact
+
+
+def _covariates(cell: Any) -> float:
+    return cell.configuration.covariates_per_row * cell.configuration.n
+
+
+@pytest.mark.parametrize("row", _rows(), ids=lambda row: f"{row.rule}/{row.study[1]}")
+def test_no_row_admits_more_covariates_at_a_size_than_its_cells_ran(row: VerdictEvidence) -> None:
+    # Review A3-3, P6: a row's covariate bound times a size is the covariate count it admits
+    # there. At every size its own family's cells ran inside its range, that count stays within
+    # the cells' count, and it reaches it at one size, so the bound is not looser or tighter
+    # than the cells. A box of 0.006 per row from 1,000 to 4,000 admits 24 covariates at 4,000,
+    # where the cells ran 6; this test fails it.
+    cells = record.cells()
+    family = next(iter(row.scope.outcome_families or ()))
+    bound = row.scope.covariates_per_row_max or math.inf
+    counts: dict[int, float] = {}
+    for cell_id in row.study[1:]:
+        cell = cells[cell_id]
+        if cell.configuration.outcome_family == family:
+            n = cell.configuration.n
+            counts[n] = min(counts.get(n, math.inf), _covariates(cell))
+    assert all(bound * n <= count + 1e-9 for n, count in counts.items()), counts
+    assert any(bound * n == pytest.approx(count) for n, count in counts.items()), counts
+    wide = row.scope.__class__(**{**row.scope.__dict__, "covariates_per_row_max": 0.006})
+    assert row.scope.n_max == 1_000 or any(
+        (wide.covariates_per_row_max or 0) * n > count + 1e-9 for n, count in counts.items()
+    )
+
+
+def test_every_cited_cell_size_is_covered_by_a_row_of_its_family() -> None:
+    # The narrowing loses no size or covariate count a cell ran: each cited cell's own fit is
+    # covered by some row of every rule, except a binary cell whose smallest event count lies
+    # below the bound, which is the larger of the size and power cells' smallest counts.
+    cells = record.cells()
+    for family, cited in study.CITED_CELLS.items():
+        for arm in (*cited["size"], *cited["power"]):
+            for rule in ("bias_band", "se_ratio_band", "coverage_band"):
+                assert any(
+                    row.rule == rule
+                    and all(
+                        found.startswith("minimum event count")
+                        for found in row.scope.mismatches(cells[arm].configuration)
+                    )
+                    for row in _rows()
+                ), (family, arm, rule)
 
 
 @pytest.mark.parametrize("row", _rows(), ids=lambda row: f"{row.rule}/{row.study[1]}")
@@ -375,7 +459,7 @@ def test_a_primary_row_has_the_shared_schema() -> None:
 
 @pytest.mark.parametrize("row", _rows(), ids=lambda row: f"{row.rule}/{row.study[1]}")
 def test_each_row_stops_at_the_sizes_its_family_ran(row: VerdictEvidence) -> None:
-    # A valid pipeline's product bias grows with n, so no row reaches past the largest n its
+    # A valid pipeline's product bias can grow with n, so no row reaches past the largest n its
     # own family's cells read, nor below the smallest.
     cells = record.cells()
     family = next(iter(row.scope.outcome_families or ()))

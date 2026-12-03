@@ -18,9 +18,37 @@ The property phase refits nothing. :mod:`tests.studies.learner_assessment_reassi
 maps the committed run rows onto the framework's property rows, so the framework's
 ``properties.csv`` is a function of the committed run alone.
 
-**Red reading** (declared before the primary runs). The primary rows gate nothing; a primary
-bias or coverage outside its margin is printed and diagnosed, and moves no verdict of the run.
-No count, law, pipeline or seed moves after a verdict is seen.
+**Expected primary readings** (declared before the primary runs). Each scenario gets one
+``summary.csv`` and one ``performance-tests.csv`` row under the default :class:`Margins`, at 99%
+confidence: the bias interval within 0.25 empirical SD, the Clopper-Pearson lower bound of the
+coverage at least 0.90, and the SE-ratio interval inside [0.80, 1.20]. The study's own
+measurements of the two pipelines on the real laws predict:
+
+- **L1, P-ok2, n = 1000:** bias about +0.12 SD, SE ratio about 0.97, coverage about 0.94. The
+  sources are the pilot's direct simulation (``RECORDED_ENTRIES``: bias 0.116, SE-ratio interval
+  0.941 to 1.002) and the run's ``L1-1000-P-ok2`` readings (bias 0.069 SD, SE ratio 0.995). The
+  row is expected to hold every margin, with probability about 0.93.
+- **L2, P-ok3, n = 4000:** bias about +0.05 SD, SE ratio about 0.91, coverage about 0.926. The
+  sources are the pilot's direct simulation (``RECORDED_ENTRIES``: bias 0.053, SE-ratio interval
+  0.885 to 0.942) and the run's ``L2-4000-P-ok3`` readings (SE ratio 0.913, coverage 0.920). The
+  bias and SE-ratio rows are expected to hold. The coverage floor holds with probability about
+  0.30, 0.53 and 0.75 at a true coverage of 0.920, 0.925 and 0.930, so the coverage row is red
+  with probability about 0.4 to 0.6.
+
+**Red reading** (declared before the primary runs). The primary rows gate nothing, and no primary
+reading moves a verdict of the reassignment run, whose size gate for P-ok3 (B2) held at 0 of 80.
+
+- **A red L2 coverage row is diagnosed now.** It is the measured finite-sample standard-error
+  shortfall of the fixed-capacity booster propensity (100 rounds, depth 2) at ``n = 4000``, which
+  the pilot and the run each measured. It is not a defect. The study publishes it under
+  ``reporting`` at its registered budget and margin, with the owner row
+  ``X130-reassignment-booster-se`` in the roadmap's red-cell owners, added with the red row.
+- **Every other red row is a defect suspect.** A red L1 row, or a red L2 bias or SE-ratio row, is
+  not expected. It is diagnosed under the red-cell rule before the study registers.
+- **P-ok3 stays the L2 pipeline.** P-ok4 would pass the coverage floor more often, but the binary
+  family's size claim rests on P-ok3, so switching would make the row easier, not more meaningful.
+
+No count, law, pipeline, margin or seed moves after a verdict is seen.
 """
 
 from __future__ import annotations

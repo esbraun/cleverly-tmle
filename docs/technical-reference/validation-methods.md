@@ -3735,20 +3735,25 @@ study's scope gets one. A reading carries a verdict (`BandReading.carries_verdic
 verdict registry covers the fit, every refit succeeded, the bands are `EquivalenceBands()`'s, `R >=
 400`, and, for the standard-error ratio and coverage, the fit reports an interval.
 
-The six rows
-(`bias_band`, `se_ratio_band` and `coverage_band`, for gaussian and binomial outcomes) are not exact.
+The nine rows
+(`bias_band`, `se_ratio_band` and `coverage_band`, on three scopes) are not exact.
 Each cites the arms of the registered study committed in
 `tests/canonical/learner_assessment_reassignment/run`, and
 `tests/unit/test_learner_assessment_reassignment_run.py` recomputes every rule from those rows and
 checks that each row's scope lies inside the arms it cites. They cover method `TMLE`, the ATE, a
 binary treatment, cross-fitting in 5 folds, influence-curve inference, unweighted pooled targeting
-and `R = 400`. A gaussian outcome is covered from `n = 1000` to `n = 4000` with at most 0.006
-covariates per row. A binomial outcome is covered at `n = 4000` with at most 0.0015 covariates per
-row and at least 565 events and non-events in each arm, the smallest count of the detection arm's
-samples.
+and `R = 400`. Every arm ran six covariates, and no row admits more covariates at a size than the
+arms of that size ran. The three scopes are:
 
-Each family's scope stops at the sizes its arms ran (`n_min` and `n_max`). A valid pipeline's
-product of nuisance errors grows with `n` in units of its SD, and `U_n` is first order, so the
+- a gaussian outcome from `n = 1000` to `n = 4000`, with at most 0.0015 covariates per row (six at
+  `n = 4000`);
+- a gaussian outcome at `n = 1000`, with at most 0.006 covariates per row (six), citing only the
+  arms of that size;
+- a binomial outcome at `n = 4000`, with at most 0.0015 covariates per row and at least 565 events
+  and non-events in each arm, the smallest count of the detection arm's samples.
+
+Each scope stops at the sizes its arms ran (`n_min` and `n_max`). A valid pipeline's
+product of nuisance errors can grow with `n` in units of its SD, and `U_n` is first order, so the
 false-fail rate at a larger `n` is unmeasured.
 
 Binary detection ran at `n = 4000` only, so a binary

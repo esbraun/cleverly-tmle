@@ -967,9 +967,7 @@ def _gap(text: str, roadmap: str = "X130", alternative: str | None = None) -> Re
 
 
 def _later_part(structure: str, part: str | None = None) -> Refusal:
-    owner = (
-        f"is X130 Part {part}" if part is not None else "is not built (Part B shipped without it)"
-    )
+    owner = f"is X130 Part {part}" if part is not None else "is not built (X130)"
     return _gap(
         f"the reassignment law for {structure} {owner}; A3 covers point binary treatments. "
         'Until it ships, the declared-process plasmode (tests=("plasmode",)) runs on this fit.',

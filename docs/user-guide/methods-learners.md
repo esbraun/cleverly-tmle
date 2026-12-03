@@ -672,13 +672,17 @@ moderate sizes.
 The check runs on a fit of a yes-or-no treatment with a numeric or yes-or-no outcome, for the
 average effect, the effect on the treated or untreated, an arm's mean, the risk ratio or the odds
 ratio. Other fits refuse it with the reason
-([refutation runs](../technical-reference/scope-and-refusals.md#refutation-runs)). It can give a
-confident fail only for the average effect of a standard TMLE fit with cross-fitting, at the sizes
-the registered simulation study measured: 1,000 to 4,000 rows for a numeric outcome and 4,000 for
-a yes-or-no one. A larger sample is not covered yet, because a working pipeline's small errors
-weigh more as the sample grows. Elsewhere it prints its readings and says no calibration covers
-the fit. `refute(tests=("reassignment",))` runs the same test directly, and `ReassignmentLaw`
-changes the treatment models it chooses from. In that study, whose results are in
+([refutation runs](../technical-reference/scope-and-refusals.md#refutation-runs)).
+
+It can give a confident fail only for the average effect of a standard TMLE fit with
+cross-fitting, at the sizes the registered simulation study measured: 1,000 to 4,000 rows for a
+numeric outcome and 4,000 for a yes-or-no one. The study used six covariates, so a fit is covered
+with at most six at 1,000 rows and at most six per 4,000 rows above that. A larger sample is not
+covered yet, because a working pipeline's small errors can weigh more as the sample grows.
+Elsewhere it prints its readings and says no calibration covers the fit.
+
+`refute(tests=("reassignment",))` runs the same test directly, and `ReassignmentLaw` changes the
+treatment models it chooses from. In that study, whose results are in
 `tests/canonical/learner_assessment_reassignment`, the check failed none of the 80 to 120 samples
 of each working pipeline it was checked on, and failed a pipeline with a wrong outcome model in 27
 to 30 of 30 samples

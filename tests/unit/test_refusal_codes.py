@@ -468,6 +468,10 @@ BUILTIN_ALLOWED: dict[tuple[str, str], str] = {
     ("src/cleverly/validation/refute.py", "support only failure_policy='fail'"): "a "
     "malformed argument: the field's declared type admits 'fail' alone",
     ("src/cleverly/validation/refute.py", "has no empirical draw records"): _INTERNAL,
+    ("src/cleverly/validation/refute.py", "this report holds a fail-only check"): "a malformed "
+    "use, not a request: bool() of a report whose fail-only test stated no verdict has no "
+    "truth value, as Python's protocol for an undefined truth raises TypeError; the message "
+    "names report.passed as the reading to use",
     ("src/cleverly/validation/simulation.py", "so the fit has no level to select"): (_MALFORMED),
 }
 

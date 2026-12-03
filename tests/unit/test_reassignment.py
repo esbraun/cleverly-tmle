@@ -706,7 +706,7 @@ class TestRefusals:
     def test_a_later_part_names_its_part(self, kind: str, structure: str, part: str | None) -> None:
         refusal = _refused(_kind(kind))
         assert refusal.reason is RefusalReason.IMPLEMENTATION_GAP and refusal.roadmap == "X130"
-        owner = f"is X130 Part {part}" if part else "is not built (Part B shipped without it)"
+        owner = f"is X130 Part {part}" if part else "is not built (X130)"
         assert refusal.condition == (
             f"the reassignment law for {structure} {owner}; A3 covers point binary treatments. "
             'Until it ships, the declared-process plasmode (tests=("plasmode",)) runs on this fit.'
