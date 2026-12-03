@@ -275,7 +275,12 @@ checks each against the record.
 
 The fit warns (`UserWarning`) when fewer than 30 units follow a regime at every decision visit
 and are at risk at the last target time, and when the estimated share past the cap exceeds
-0.05. A predicted peak above `max_memory_bytes` refuses before any learner.
+0.05. A predicted peak above `max_memory_bytes` refuses before any learner. The prediction
+(`longitudinal_peak_bytes`) counts every node's full-grid base, which a pass builds before walking
+any node, the walked node's state, the larger of its working arrays and the next node's stacked
+continuation input, and each unit's plug-in and influence rows;
+`tests/unit/test_continuous_longitudinal.py` checks that it bounds the measured peak with 2 and 50
+covariates.
 
 ## Evidence
 

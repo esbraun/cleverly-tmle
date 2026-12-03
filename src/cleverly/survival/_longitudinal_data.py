@@ -243,7 +243,6 @@ class ContinuousLongitudinalData:  # numpydoc ignore=PR01
         unit_of_row, starts, stops = unit_of_row[order], starts[order], stops[order]
         codes, levels, W, L, marks = codes[order], levels[order], W[order], L[order], marks[order]
         ids_sorted = np.asarray(ids_raw)[order]
-        n = int(first.size)
         boundaries = np.flatnonzero(np.diff(unit_of_row)) + 1
         heads = np.concatenate([[0], boundaries])
         tails = np.concatenate([boundaries - 1, [unit_of_row.size - 1]])
@@ -266,15 +265,20 @@ class ContinuousLongitudinalData:  # numpydoc ignore=PR01
             raise DataError("an event code is nonzero only on a unit's last row")
         if np.any(stops[tails] <= 0):
             raise DataError("every unit is followed for a positive time")
-        if np.any(np.ptp(W, axis=0) > 0):
-            for column in range(W.shape[1]):
-                for u in range(n):
-                    rows = slice(heads[u], tails[u] + 1)
-                    if np.ptp(W[rows, column]) > 0:
-                        raise DataError(
-                            f"the baseline covariate {baseline[column]!r} changes within unit "
-                            f"{ids_sorted[heads[u]]!r}; declare it under time_varying="
-                        )
+        if W.shape[1] and np.any(np.ptp(W, axis=0) > 0):
+            # Each unit's rows are contiguous from its head: a covariate changes within a unit
+            # when its largest and smallest values there differ.  The first such column, then
+            # the first such unit in it, is named.
+            changes = np.maximum.reduceat(W, heads, axis=0) > np.minimum.reduceat(W, heads, axis=0)
+            columns = np.flatnonzero(changes.any(axis=0))
+            if columns.size:
+                column = int(columns[0])
+                u = int(np.flatnonzero(changes[:, column])[0])
+                unit = ids_sorted[heads[u] : heads[u] + 1].tolist()[0]  # a Python scalar
+                raise DataError(
+                    f"the baseline covariate {baseline[column]!r} changes within unit "
+                    f"{unit!r}; declare it under time_varying="
+                )
         changed = following & np.r_[False, levels[1:] != levels[:-1]] & ~marks
         if np.any(changed):
             raise DataError(

@@ -14,9 +14,9 @@ be checked against the line that allocates it.  Write ``n`` units, ``J`` causes,
 times, ``G`` the times of the event-support grid the walk runs on (at most ``M``), ``c`` the
 units of a block, ``P = 2 J Q`` targets and ``E`` the trial steps a pass evaluates:
 
-* ``nuisance``: the data, the fitted models' per-unit factors, and the largest Cox fit's
-  ``(n_train, d, d)`` arrays (:func:`~cleverly.survival.cox._loglik_parts`) beside the treatment
-  model's selection.
+* ``nuisance``: the data, the fitted models' per-unit factors, and per concurrent job
+  (:func:`nuisance_bytes`) the largest Cox fit's ``(n_train, d)`` arrays and blocks
+  (:func:`~cleverly.survival.cox._loglik_parts`) beside the treatment model's selection.
 * ``initial``: one block's initial jumps on the full grid with their survival, then its
   censoring weights, as the pass that checks the initial fit builds them.
 * ``walk``: the kept blocks, a rebuilt block or a block's trial step (its direction, candidate,
@@ -45,6 +45,7 @@ The prediction does not cover a user learner's own allocations.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Final
 
@@ -52,6 +53,7 @@ from ..exceptions import MethodConfigurationError
 from ..inference.multiplier import _BLOCK_BYTES
 from ..utils.memory import available_memory
 from ._targeting import predictable_rows
+from .cox import _BLOCK_BYTES as _COX_BLOCK_BYTES
 
 #: Bytes of one float64.
 F8: Final = 8
@@ -63,10 +65,20 @@ FIXED: Final = 1 << 20
 #: Random times of the off-grid diagnostic, ``engine.OFF_GRID_TIMES``; the engine imports this
 #: module, so a test pins the two equal.
 OFF_GRID: Final = 100
-#: Bytes per training row and squared Cox design column of the Breslow fit's arrays
-#: (``cox._loglik_parts``: the ``(n, d, d)`` outer products, their reversed cumulative sum and
-#: its padded copy; the rows taken at the event times replace the sum).
-COX_FIT: Final = 3 * F8
+#: Bytes per training row and Cox design column of a hazard fit's arrays of that shape:
+#: ``CoxHazard.fit``'s design (built by the interaction hstack, or standardized from the input)
+#: and the temporary of its column standard deviations; later the standardized design beside
+#: the event times' mean covariates ``Zbar`` (``cox._loglik_parts``, at most one row per
+#: training row) and the blocks below.  The larger of the two phases is two arrays plus the
+#: blocks.
+COX_FIT: Final = 2 * F8
+#: Bytes per training row and covariate column of the copies a hazard selection holds: the
+#: fold's training rows and a member's inner-fold rows (``engine``, ``cox.select_hazard``).
+COX_ROWS: Final = 2 * F8
+#: Blocks of design rows ``cox._loglik_parts`` and the blocked partial likelihood hold at once:
+#: a block's product and its running sum (the gathered rows are freed by the product), or a
+#: block's design and its standardized copy.
+COX_BLOCKS: Final = 2
 #: Bytes per training row and covariate of the default treatment model's selection (the
 #: scaler's copies and the solver's).
 TREATMENT_FIT: Final = 6 * F8
@@ -353,6 +365,93 @@ def _final(c: int, J: int, G: int, width: int) -> int:
     return 11 * J * cG + 48 * cG + 3 * F8 * c * width
 
 
+def nuisance_bytes(
+    *,
+    train_size: int,
+    covariates: int,
+    design_width: int,
+    jobs: int,
+    units: int | None = None,
+    causes: int = 1,
+) -> int:
+    """The bytes the nuisance phase holds at once: ``jobs`` concurrent fits of the largest kind.
+
+    A job is one hazard selection (its row copies, the largest Cox model's design arrays and
+    its blocks) or one treatment-model selection; with ``jobs`` threads up to ``jobs`` of them
+    run at once, each at most the larger kind.  After the fits, each fitted hazard reads its
+    prediction units' per-row scales (``_chunked.HazardSource.add``): a copy of their covariates
+    with the arm set, its design and the standardized design, one arm at a time.  Every hazard's
+    scales, the propensities and the fold labels stay.
+
+    Parameters
+    ----------
+    train_size : int
+        The most units a nuisance model is fitted on.
+    covariates : int
+        Baseline covariates ``p``.
+    design_width : int
+        The widest Cox design, ``0`` with none.
+    jobs : int
+        The fits that run at once.
+    units : int or None
+        Units ``n``; ``None`` takes ``train_size``.  The prediction units of a fold are at most
+        this many.
+    causes : int
+        Causes ``J``.
+
+    Returns
+    -------
+    int
+        Bytes.
+    """
+    n, p, d = int(train_size), int(covariates), int(design_width)
+    m = n if units is None else int(units)
+    cox = 0
+    if d:
+        cox = (
+            COX_ROWS * n * (p + 1)
+            + COX_FIT * n * d
+            + COX_BLOCKS * min(_COX_BLOCK_BYTES, F8 * n * d)
+            # The per-row vectors of the fit: times, events and entries, their risk-set orders
+            # and positions, the risks and their sums, H and its compensated parts, the root
+            # weights, the event indicators the selection builds and its fold labels.
+            + 24 * F8 * n
+        )
+    treatment = TREATMENT_FIT * n * (p + 1) + F8 * n * (p + 1) * 4
+    # A fitted hazard's scales on its prediction units: the arm-set covariates, the design and
+    # its standardized copy, beside the scales every hazard keeps for both arms.
+    scales = F8 * m * ((p + 1) + 2 * d) if d else 0
+    kept = F8 * m * (2 * (int(causes) + 1) + 4)
+    return max(max(1, int(jobs)) * max(cox, treatment), scales) + kept
+
+
+def fitted_hazards_bytes(*, folds: int, causes: int, times: int, train_size: int) -> int:
+    """The bytes the fitted hazard models keep from the nuisance phase to the end of the fit.
+
+    Each fold keeps its chosen model of each cause and of the censoring. A Cox model keeps its
+    baseline hazard's event times and jumps, and the walk's source keeps that baseline on the
+    grid (``HazardSource.add``). A training row is an event of at most one model, so a fold's
+    models hold at most ``train_size`` event times between them.
+
+    Parameters
+    ----------
+    folds : int
+        The prediction folds, each with its own models.
+    causes : int
+        Causes ``J``; the censoring adds one model.
+    times : int
+        The grid's times ``M``.
+    train_size : int
+        The most units a nuisance model is fitted on.
+
+    Returns
+    -------
+    int
+        Bytes.
+    """
+    return F8 * int(folds) * ((int(causes) + 1) * int(times) + 2 * int(train_size))
+
+
 def peak_bytes(
     n: int,
     causes: int,
@@ -429,10 +528,11 @@ def peak_bytes(
         pass adds the targeted jumps on the full grid to the predictable variation, one buffer
         of units at a time, in block order on the calling thread.
     n_jobs : int
-        The walk's threads.  Each holds one block's working arrays at once in the walk and the
-        final pass (the initial phase's check runs on one thread), and the off-grid
-        rows (and under ``switched`` the targeted jumps) of up to ``2 n_jobs - 1`` finished
-        blocks wait to be added in row order.
+        The threads of the nuisance jobs and the walk.  Each nuisance job holds one fit's
+        arrays; in the walk and the final pass each thread holds one block's working arrays
+        (the initial phase's check runs on one thread), and the off-grid rows (and under
+        ``switched`` the targeted jumps) of up to ``2 n_jobs - 1`` finished blocks wait to be
+        added in row order.
     n_bootstrap : int
         Bootstrap replicates; ``0`` adds no ``bootstrap`` phase.
     bootstrap_workers : int
@@ -478,12 +578,19 @@ def peak_bytes(
         # A stratified learner's cell tables: both arms, every source and fold, a block's
         # units at most.
         + (16 * (J + 1) * int(folds) * c * M if stratified_learner else 0)
+        # Every fold's fitted hazards, from the nuisance phase on.
+        + fitted_hazards_bytes(folds=int(folds), causes=J, times=M, train_size=int(train_size))
     )
     influence = F8 * n * P  # one (n, P) float array
-    nuisance = (
-        COX_FIT * int(train_size) * int(design_width) ** 2
-        + TREATMENT_FIT * int(train_size) * (p + 1)
-        + F8 * int(train_size) * (p + 1) * 4
+    nuisance = nuisance_bytes(
+        train_size=int(train_size),
+        covariates=p,
+        design_width=int(design_width),
+        # One job per fold and model (each cause, the censoring, the treatment), on the
+        # walk's threads.
+        jobs=min(max(1, int(n_jobs)), int(folds) * (J + 2)),
+        units=n,
+        causes=J,
     )
     cM = c * M
     initial = (
@@ -671,7 +778,7 @@ def check_memory(estimate: PeakEstimate, max_memory_bytes: int | None) -> None:
 
 def longitudinal_peak_bytes(
     *,
-    rows: int,
+    node_rows: Sequence[int],
     times: int,
     causes: int,
     visit_times: int,
@@ -681,17 +788,21 @@ def longitudinal_peak_bytes(
     covariates: int,
     block_cells: int,
 ) -> int:
-    """The predicted peak of a continuous-time longitudinal fit, from its largest node.
+    """The predicted peak of a continuous-time longitudinal fit, during its largest node.
 
-    The node walk keeps the node's fixed inputs, its exit cells and the continuation's bin
-    hazards, a candidate of each, the direction of each, and one block of temporaries; every
-    unit's plug-in and influence rows and the hazard predictions of the node's rows sit beside
-    them (X6 part (e), plan 3.5.8).
+    A pass builds every node's base before walking any (``longitudinal._pass``): its exit cells,
+    at-risk and event masks and slot weights on the full grid.  Beside all of them, the node
+    being walked holds its state, a candidate and a direction of each family and one block of
+    temporaries, and before that, beside the next node's walked state, its continuation input:
+    the design repeated at every visit-grid time and stacked once per live bin with the bin
+    indicators (``_continuation_input``, ``ContinuationModel.stack``), which grows with the
+    covariates.  Every unit's plug-in and influence rows of each regime sit beside them (X6 part
+    (e), plan 3.5.8; X139).
 
     Parameters
     ----------
-    rows : int
-        The rows of the largest node.
+    node_rows : sequence of int
+        The rows of each node.
     times : int
         The grid size ``M``.
     causes : int
@@ -714,18 +825,30 @@ def longitudinal_peak_bytes(
     int
         Bytes.
     """
-    cM = rows * times
-    exits = (causes + 1) * cM
-    continuation = causes * rows * visit_times * bins
-    fixed = F8 * 2 * cM + (causes + 1) * cM + F8 * rows * (2 * targets + covariates)
-    # The state, a candidate and a direction of each family, plus the hazard predictions
-    # (cause, visit, censoring, at the slot and the factual design).
-    states = F8 * 3 * (exits + continuation) + F8 * 2 * (causes + 2) * cM
+    J, M, U, B, d = int(causes), int(times), int(visit_times), int(bins), int(covariates)
+    E = J + 1
+
+    def base(rows: int) -> int:
+        cM = rows * M
+        # The exits (E float arrays), the slot weight and its product, the hazard predictions
+        # being formed (cause, visit, censoring and the retention), and the at-risk and event
+        # masks, on the full grid; per row, the slot design and the targets' rows.
+        return F8 * (E + 2 + (J + 2)) * cM + (E + 1) * cM + F8 * rows * (2 * int(targets) + d)
+
+    c = max((int(r) for r in node_rows), default=0)
+    cM = c * M
+    exits = E * cM
+    continuation = J * c * U * B
+    # The state, a candidate and a direction of each family.
+    states = F8 * 3 * (exits + continuation)
     # A block's per-target temporaries: about six arrays of its cells.
-    working = F8 * 6 * block_cells
-    # Every unit's plug-ins and influence rows of each regime.
-    unit_rows = F8 * 4 * units * targets
-    return int(fixed + states + working + unit_rows)
+    working = F8 * 6 * int(block_cells)
+    # The continuation input: the repeated design, its rows per live bin and their stacked
+    # features with the visit time and bin indicators, and the (J, c, U, B) output.
+    stacked = F8 * c * U * ((1 + 2 * B) * d + 2 * B * (B + 2)) + F8 * continuation
+    unit_rows = F8 * 4 * int(units) * int(targets)
+    # The continuation input is built while the next node's walked state is still held.
+    return int(sum(base(int(r)) for r in node_rows) + states + max(working, stacked) + unit_rows)
 
 
 def check_longitudinal_memory(predicted: int, max_memory_bytes: int | None) -> None:
@@ -866,7 +989,9 @@ __all__ = [
     "check_memory",
     "design_width",
     "estimate_count",
+    "fitted_hazards_bytes",
     "longitudinal_peak_bytes",
+    "nuisance_bytes",
     "peak_bytes",
     "record_readers",
     "resident_count",

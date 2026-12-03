@@ -34,6 +34,7 @@ import contextvars
 import logging
 import threading
 import time
+import traceback
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from functools import partial
@@ -68,9 +69,11 @@ OVERFLOW_BOUND: Final = 700.0
 JUMP_BOUND: Final = 1e-8
 #: Whether the walk runs on the event-support grid (a private switch for the benchmark).
 REDUCE_GRID: Final = True
-#: Held while a hazard learner other than the shipped ones predicts, so that no learner is
+#: Held while a hazard learner other than the shipped ones predicts, and across each whole
+#: nuisance fit of a learner the package does not ship (``engine``), so that no such learner is
 #: entered by two threads at once; reentrant, so a learner that itself fits on one thread
-#: does not wait on itself.
+#: does not wait on itself.  A user learner that runs a threaded continuous-time fit of its own
+#: with another user learner inside would wait on itself.
 _LEARNER_LOCK: Final = threading.RLock()
 
 
@@ -79,11 +82,14 @@ def for_blocks(
     work: Callable[[int], Any],
     commit: Callable[[int, Any], None],
     n_jobs: int = 1,
+    *,
+    batch: int | None = None,
 ) -> None:
     """Run ``work(k)`` for every block ``k`` and ``commit(k, result)`` in block order.
 
     With ``n_jobs`` above one the work runs on that many threads through
-    :func:`cleverly.utils.parallel.map_parallel`, ``2 * n_jobs`` blocks at a time, each block in
+    :func:`cleverly.utils.parallel.map_parallel`, ``batch`` blocks at a time (``2 * n_jobs``
+    by default, so no more finished blocks wait than that), each block in
     a copy of the caller's context (so NumPy's error state reaches it) under a warning recorder
     of its own; the batch's warnings and results are merged and committed in block order once
     all of them have finished.  Commits always run on the calling
@@ -100,6 +106,12 @@ def for_blocks(
         Takes each result in block order.
     n_jobs : int
         The threads.
+    batch : int or None
+        The blocks dispatched together; ``None`` takes ``2 * n_jobs``.  It bounds how many
+        finished results wait to be committed.  A caller that keeps every result anyway (the
+        nuisance fits) takes all of them in one batch, so no thread waits at a batch boundary
+        for the slowest of its batch.  A failed block keeps only its exception, its frames
+        cleared, so a batch's failures hold none of their working arrays.
     """
     if n_jobs <= 1 or count <= 1:
         for k in range(count):
@@ -116,14 +128,16 @@ def for_blocks(
                 try:
                     value = work(k)
                 except Exception as error:  # raised in block order below
+                    # Drop the frames' locals (the block's arrays) while the batch finishes.
+                    traceback.clear_frames(error.__traceback__)
                     return False, error, tuple(records)
             return True, value, tuple(records)
 
         return base.copy().run(recorded)
 
-    depth = 2 * n_jobs
+    depth = 2 * n_jobs if batch is None else max(1, int(batch))
     for start in range(0, count, depth):
-        batch = map_parallel(
+        outcomes = map_parallel(
             run,
             list(range(start, min(start + depth, count))),
             n_jobs=n_jobs,
@@ -131,12 +145,12 @@ def for_blocks(
             # backend set around the fit (joblib.parallel_config) must not take them.
             require="sharedmem",
         )
-        for k, (ok, value, records) in enumerate(batch, start):
+        for k, (ok, value, records) in enumerate(outcomes, start):
             merge(records)
             if not ok:
                 raise value
             commit(k, value)
-        del batch, value, records
+        del outcomes, value, records
 
 
 def chunk_size(n: int, causes: int, times: int) -> int:
