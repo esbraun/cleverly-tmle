@@ -1,0 +1,9 @@
+warning: the shards ran on different machines: 1/2: {'blas': ['openblas 0.3.31.dev SkylakeX', 'openblas 0.3.34.106.0 SkylakeX'], 'cpu': 'Intel(R) Xeon(R) Processor @ 2.10GHz'}; 2/2: {'blas': ['openblas 0.3.31.dev SkylakeX', 'openblas 0.3.34.106.0 SkylakeX'], 'cpu': 'Intel(R) Xeon(R) Processor @ 2.30GHz'}
+merging 2 shards through /root/.cache/cleverly/runs/survival-calibration-continuous/cdb16b064f0a
+run scratch: /root/.cache/cleverly/runs/survival-calibration-continuous/cdb16b064f0a
+regenerating censored PIT of continuous-time survival curves: 1000 x n=2000
+cleverly-censored-pit/primary: reusing 1000 checkpointed replicates
+cleverly-censored-pit/properties: reusing 24500 checkpointed replicates
+wrote 7 artefacts and a manifest to /tmp/x131-rerun/merged
+kept the host scratch /root/.cache/cleverly/runs/survival-calibration-continuous/cdb16b064f0a for audit
+copied 9 files from /tmp/x131-rerun/merged to /home/user/cleverly-tmle/tests/canonical/survival_calibration_continuous
