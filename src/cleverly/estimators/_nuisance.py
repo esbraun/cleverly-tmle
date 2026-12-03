@@ -1882,7 +1882,14 @@ def _fit_arm_models(
         if arm_rows.size == 0:
             raise _no_arm_rows(data, arm, where)
         models[arm] = fit_on_rows(
-            learner, design, target, data.weights, arm_rows, task, data.cluster
+            learner,
+            design,
+            target,
+            data.weights,
+            arm_rows,
+            task,
+            data.cluster,
+            design_row_units(data),
         )
     return models
 
@@ -2170,6 +2177,7 @@ def _fit_outcome_by_arm(
                 only=only,
                 constant_folds=constant_folds,
                 companion_reduce=reduce,
+                units=design_row_units(data),
             )
         per_arm[arm] = predictions
         diagnostics.extend(arm_diagnostics)
@@ -3983,6 +3991,7 @@ def fit_inner_designs(
                     classes=arms,
                     n_jobs=n_jobs,
                     only=later,
+                    units=design_row_units(data),
                 )
             for position, other in enumerate(later):
                 mechanism_slabs[fold][held[other]] = mechanism["g"][held[other]]
@@ -4029,6 +4038,7 @@ def fit_inner_designs(
                     n_jobs=n_jobs,
                     constant_folds=constant,
                     only=later,
+                    units=design_row_units(data),
                 )
         for position, other in enumerate(later):
             for name, values in regression.items():

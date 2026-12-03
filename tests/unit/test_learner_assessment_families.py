@@ -1444,21 +1444,84 @@ def quick_drift(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(_subsample_ladder, "LADDER_DRAWS", 3)
 
 
-def _recording_shares(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Any, np.ndarray, np.ndarray]]:
-    """Record each share fit's design, its units and the units it kept."""
+def _recording_shares(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Any, Any, Any]]:
+    """Record every design share fit: the wrapper, its units and the units it kept.
+
+    A fit that passes no ``units`` is recorded with ``None`` in both places before the wrapper
+    raises, so a test sees it even though the refit reports it only as a failure.
+    """
     from cleverly.learners import _training_share
 
-    calls: list[tuple[Any, np.ndarray, np.ndarray]] = []
+    calls: list[tuple[Any, Any, Any]] = []
     original = _training_share._TrainingShare._rows
 
     def rows(self: Any, y: Any, groups: Any, units: Any = None) -> Any:
+        if self.unit_groups is None:
+            return original(self, y, groups, units)
+        calls.append((self, None, None))
         kept = original(self, y, groups, units)
-        if units is not None and self.unit_groups is not None and kept is not None:
-            calls.append((self, np.asarray(units), np.asarray(units)[kept]))
+        codes = np.asarray(units)
+        calls[-1] = (self, codes, codes if kept is None else codes[kept])
         return kept
 
     monkeypatch.setattr(_training_share._TrainingShare, "_rows", rows)
     return calls
+
+
+def _every_fit_passed_units(calls: list[tuple[Any, Any, Any]]) -> None:
+    assert calls, "no design share fit ran"
+    missing = [type(wrapper.learner).__name__ for wrapper, units, _ in calls if units is None]
+    assert not missing, f"design share fits without units: {missing}"
+
+
+def test_t3_a_design_share_without_units_raises() -> None:
+    """A design share refuses a fit that passes no units, at every share (the guard)."""
+    from cleverly.learners._training_share import _TrainingShare
+
+    x = np.arange(8.0).reshape(-1, 1)
+    y = np.arange(8.0)
+    groups = np.repeat(np.arange(4), 2)
+    for share in (1.0, 0.5):
+        wrapper = _TrainingShare(
+            LinearRegression(), share=share, unit_groups=groups, unit_strata=np.zeros(4)
+        )
+        with pytest.raises(ValueError, match="without units"):
+            wrapper.fit(x, y, groups=groups)
+        wrapper.fit(x, y, groups=groups, units=np.arange(8))
+
+
+@pytest.mark.filterwarnings("ignore::RuntimeWarning")
+def test_t3_drtmle_replicate_reduced_regressions_keep_the_global_psus(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A DR-TMLE replicate fit: every fit, the reduced regressions included, passes units.
+
+    Each fit keeps whole PSUs, and every fit of the refit keeps the one global PSU set that
+    :func:`stratified_kept` draws from the share's seed; none draws its own groups.
+    """
+    from cleverly.learners._training_share import stratified_kept
+    from cleverly.validation._learner_assessment import (
+        ReplicationFailure,
+        _refit,
+        _shared_estimator,
+    )
+    from tests.unit._capability_sweep_support import KINDS
+
+    fit = KINDS["replicate_drtmle_known"].build()
+    design = families.design_thinning(fit.data)
+    assert design is not None
+    calls = _recording_shares(monkeypatch)
+    refit = _refit(fit, _shared_estimator(fit, 0.5, 7), seed=0, options={}, replicate=0)
+    assert not isinstance(refit, ReplicationFailure), refit
+    _every_fit_passed_units(calls)
+    assert any(type(wrapper.learner) is LinearRegression for wrapper, _, _ in calls)
+    count = int(design.groups.max()) + 1
+    expected = stratified_kept(np.random.default_rng(7).random(count), design.strata, 0.5)
+    for _, units, kept_units in calls:
+        seen = np.unique(design.groups[units])
+        np.testing.assert_array_equal(np.unique(design.groups[kept_units]), seen[expected[seen]])
+        # Whole PSUs: every row of a kept PSU among the fit's rows is kept.
+        assert np.isin(units[expected[design.groups[units]]], kept_units).all()
 
 
 def test_t3_two_psu_brr_witness_omits_share_quarter(
@@ -1488,6 +1551,7 @@ def test_t3_two_psu_brr_witness_omits_share_quarter(
     assert "drift reads share 1/2 only" in check.reading
     assert check.values["draws_0.5"] == 3 and "draws_0.25" not in check.values
     assert check.refits == 3
+    _every_fit_passed_units(calls)
     # Every recorded fit keeps whole PSUs, one of the two in each stratum it sees.
     groups = design.groups
     for _, units, kept_units in calls:
@@ -1535,6 +1599,7 @@ def test_t3_two_phase_thins_cohort_members_with_both_phase_two_states(
     calls = _recording_shares(monkeypatch)
     estimator = _shared_estimator(fit, 0.5, 7)
     _refit(fit, estimator, seed=0, options={}, replicate=0)
+    _every_fit_passed_units(calls)
     phase_two = np.asarray(fit.data.two_phase.phase_two)
     kept_states = {bool(state) for _, _, kept in calls for state in phase_two[kept]}
     assert kept_states == {True, False}

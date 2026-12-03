@@ -116,7 +116,9 @@ class _TrainingShare(BaseEstimator):
         coded ``0, ..., G - 1``. Given, the share keeps whole groups: ``unit_strata`` then
         holds each group's stratum (``None``: one stratum), :func:`stratified_kept` keeps
         groups by ``default_rng(seed).random(G)``, and a class the kept units miss is not
-        padded in, since a padded unit would split its group (X130 Part D plan, 1.2.7).
+        padded in, since a padded unit would split its group (X130 Part D plan, 1.2.7). A
+        fit that passes no ``units`` then raises, at every share, so no site of a design refit
+        can fall back to drawing its own groups across the strata.
     """
 
     def __init__(
@@ -228,6 +230,14 @@ class _TrainingShare(BaseEstimator):
         if not 0.0 < share <= 1.0:
             raise ValueError(f"share must lie in (0, 1]; got {share}")
         self.padded_units_: tuple[int, ...] = ()
+        if self.unit_groups is not None and units is None:
+            # A design share thins whole design units within the design strata, which only the
+            # rows' units identify; a site that passes none would fall to the group rule below,
+            # which draws its own clusters and ignores the strata.
+            raise ValueError(
+                "a design share was fitted without units: every fit of a sampling-design "
+                "refit must pass each row's unit"
+            )
         if share == 1.0:
             return None
         rng = np.random.default_rng(int(self.seed))

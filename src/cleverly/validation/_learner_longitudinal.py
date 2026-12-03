@@ -142,13 +142,13 @@ HISTORY_CANNOT_SHOW: Final = (
     "propensity term; drift and the swaps read the estimate's response."
 )
 
-#: The carry-over sentence of every sequential-regression slope (plan sec. 2.3, m1).
+#: The carry-over sentence of every sequential-regression slope (plan sec. 2.3).
 CARRY_OVER_LINE: Final = (
     "A slope flag at node t can come from overfitting at a later node; read the later nodes' "
     "slopes first."
 )
 
-#: The conservative direction of a cross-fitted parametric slope (plan sec. 2.3, M1).
+#: The conservative direction of a cross-fitted parametric slope (plan sec. 2.3).
 CROSS_FIT_SLOPE_LINE: Final = (
     "For a cross-fitted parametric regression the other folds' score equations make the "
     "stitched residuals nearly orthogonal to its regressors, so its slope reads attenuated and "
@@ -414,7 +414,7 @@ def shared_estimator(result: Any, share: float, seed: int) -> Any:
     falls back to the wrapped treatment learner, and an unset competing learner to the
     censoring learner. A set ``pseudo_learner`` is wrapped as it is; an unset one is resolved
     from the outcome learner and wrapped only where the estimator fits a pseudo regression
-    (X130 Part C plan, sec. 2.2, M3).
+    (X130 Part C plan, sec. 2.2).
     """
     from ..learners._training_share import _TrainingShare
     from ..learners.super_learner import resolve_learner
