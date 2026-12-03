@@ -1,7 +1,8 @@
 """Covariate-balance summaries the contract test checks (X92 V11).
 
 A two-arm fit prints one table, a three-arm fit one per arm against the others. Fits are
-compact and in sample with linear and logistic learners.
+compact and in sample with linear and logistic learners, so their tables carry no null band;
+the declared pilot's fixed score gets bands from treatment redraws (X132).
 """
 
 from __future__ import annotations
@@ -91,14 +92,29 @@ def read_balance(balance: CovariateBalance, text: str) -> None:
     assert int(facts[vocabulary.BALANCE_COVARIATES]) == len(covariates)
     tables = text_tables(text)
     assert len(tables) == len(balance.contrasts)
+    tested = balance.reference is not None
+    if tested:
+        assert facts[vocabulary.FAMILY_LEVEL] == balance.band_level
+        found, family = facts[vocabulary.BALANCE_FINDINGS].split(" of ")
+        assert (int(found), int(family)) == (len(balance.findings), balance.family_size)
     for contrast, (title, labels, rows) in zip(balance.contrasts, tables, strict=True):
         assert title == (contrast if len(balance.contrasts) > 1 else "")
-        assert labels == list(vocabulary.BALANCE_COLUMNS)
+        columns = vocabulary.BALANCE_BAND_COLUMNS if tested else vocabulary.BALANCE_COLUMNS
+        assert labels == list(columns)
         expected = sorted(balance.rows_of(contrast), key=lambda row: -abs(row.smd_unweighted))
         assert [cells[0] for cells in rows] == [row.covariate for row in expected]
         for cells, row in zip(rows, expected, strict=True):
             assert close(cells[1], row.smd_unweighted), (cells, row)
             assert close(cells[2], row.smd_weighted), (cells, row)
+            if tested:
+                low, high = (part.strip() for part in cells[3].strip("[]").split(","))
+                assert close(low, row.smd_null_low), (cells, row)
+                assert close(high, row.smd_null_high), (cells, row)
+                shown = cells[4]
+                if shown.startswith("<"):
+                    assert row.smd_weighted_p < float(shown[1:]), (cells, row)
+                else:
+                    assert close(shown, row.smd_weighted_p), (cells, row)
 
 
 def _case(build: Any) -> Case:

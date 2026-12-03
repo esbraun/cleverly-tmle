@@ -134,9 +134,12 @@ IW_CANNOT_SHOW: Final[tuple[str, ...]] = (
     "is calibrated passes.",
     "A correct learner with many covariates relative to the sample size can fail it, because "
     "its out-of-fold predictions are noisier than the law; a correctly specified parametric "
-    "learner fitted by maximum likelihood is conservative. A flexible learner's out-of-fold weights can fail the "
-    "test on most fits of a law it could represent; that describes those weights, not the law "
-    "or the learner's quality.",
+    "learner fitted by maximum likelihood is conservative. A flexible learner's out-of-fold "
+    "weights can fail the test and the balance bands on most fits of a law it could represent; "
+    "that describes those weights, not the law or the learner's quality.",
+    "A learned score nearly balances the functions it fits as terms, so on learned scores the "
+    "test is conservative there and informative mainly on other functions; declare them with "
+    "functions=. Its p-value is exact only for a declared mechanism.",
 )
 
 #: Added on a DR-TMLE fit whose guard fluctuates the mechanism.

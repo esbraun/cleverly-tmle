@@ -326,6 +326,12 @@ _MALFORMED = "a malformed argument: a value or a type outside the argument's dom
 #: text. The value says why the raise reports a malformed argument and refuses no capability.
 BUILTIN_ALLOWED: dict[tuple[str, str], str] = {
     (
+        "src/cleverly/validation/nuisance.py",
+        "this fit has no inverse-weight reading",
+    ): "an accessor of a built report asked for a table the report does not hold; the "
+    "refusal itself is the reading's omission, and inverse_weight_calibration() raises it as "
+    "a CapabilityError with its reason code",
+    (
         "src/cleverly/inference/influence.py",
         "the replicate variance replaces the centred curve variance only",
     ): "make_estimate internal invariant: only the survival engines pass the switched rule or "

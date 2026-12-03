@@ -294,6 +294,10 @@ categorized API tables.
    cleverly.validation.NuisanceDiagnostics
    cleverly.validation.NuisanceModelReport
    cleverly.validation.RepeatSpreadRow
+   cleverly.validation.inverse_weight_calibration
+   cleverly.validation.InverseWeightCalibration
+   cleverly.validation.InverseWeightTest
+   cleverly.validation.WeightGroup
    cleverly.validation.GaussianNoise
    cleverly.validation.GaussianIndependentOutcome
    cleverly.validation.GaussianAdjustmentOutcome
