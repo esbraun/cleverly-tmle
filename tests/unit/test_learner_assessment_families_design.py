@@ -457,6 +457,9 @@ def _synthetic(rates: dict[str, float] | None = None, stage: str = study.DECLARE
                     se=0.03,
                     rho=rho,
                     scaled_rho=rho / 0.8,
+                    fit_se=0.03,
+                    recorded_se=0.03,
+                    readings=1,
                     rung={"rho": rho, "pvalue": 1e-4 if f else 0.5, "failed": 0.0},
                 )
             elif kind == "drift":
@@ -541,10 +544,35 @@ def test_a_control_that_separates_fails(screened: None) -> None:
     assert properties.verdicts(_rows(samples), RECORD)["K1"]["passed"] is False
 
 
-def test_the_scaled_rule_fails_when_the_arithmetic_moves(screened: None) -> None:
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("scaled_rho", lambda r: r["scaled_rho"] * 1.01),
+        ("rung", lambda r: {**r["rung"], "rho": r["rung"]["rho"] * 1.01}),
+        ("recorded_se", lambda r: r["recorded_se"] * 1.1),
+        ("readings", lambda r: 2),
+    ],
+)
+def test_the_scaled_rule_fails_when_a_reading_moves(screened: None, field: str, value: Any) -> None:
     samples = _synthetic()
-    samples[("ladder", "P-ins-M")][0]["scaled_rho"] *= 1.01
+    reading = samples[("ladder", "P-ins-M")][0]
+    reading[field] = value(reading)
     assert properties.verdicts(_rows(samples), RECORD)["G4'"]["passed"] is False
+
+
+def test_the_scaled_rule_flags_a_real_cell_whose_shipped_se_moves(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The mutation witness of G4' on the real cell: the shipped reading at 1.1 times the SE
+    raises the flag, and the honest cell does not."""
+    honest = cells.ladder_sample("P-ins-M", 11, tool_seed=12, n=400)
+    assert honest["readings"] == 1 and honest["refits"] == cells.LADDER_REFITS
+    assert properties.flags("ladder", "P-ins-M", honest)[2] is False
+    original = cells.one_rung
+    monkeypatch.setattr(cells, "one_rung", lambda: original(se_factor=1.1))
+    mutated = cells.ladder_sample("P-ins-M", 11, tool_seed=12, n=400)
+    assert mutated["rho"] == pytest.approx(honest["rho"], rel=1e-12)
+    assert properties.flags("ladder", "P-ins-M", mutated)[2] is True
 
 
 def test_m2_moves_the_comparison(screened: None) -> None:
@@ -565,6 +593,22 @@ def test_g9_waits_for_its_entry(screened: None) -> None:
         reading["se"] = 0.0305
     shown = properties.verdicts(_rows(samples), RECORD)
     assert shown["G9"]["entry"]["confirmed"] is False and not shown["G9"]["gated"]
+
+
+def test_g9s_cell_is_diagnostic_without_its_entry(
+    monkeypatch: pytest.MonkeyPatch, screened: None
+) -> None:
+    """A G9 cell left unjudged by a failed entry is not a passed positive (study review S-m3)."""
+    monkeypatch.setattr(study, "PILOT_RECORD", RECORD)
+    chosen = study.chosen_candidate()
+    samples = _synthetic()
+    cell = f"{chosen}__upward"
+    summary = properties.summarize_properties(_rows(samples))
+    assert set(summary.loc[summary["cell"] == cell, "role"]) == {"positive"}
+    for reading in samples[("direct", f"{chosen}@1000")]:
+        reading["se"] = 0.0305
+    summary = properties.summarize_properties(_rows(samples))
+    assert set(summary.loc[summary["cell"] == cell, "role"]) == {properties.DIAGNOSTIC_ROLE}
 
 
 def test_the_summary_writes_each_gated_verdict_on_its_cell(

@@ -149,14 +149,15 @@ def oracle_sample(law: str, seed: int, *, tool_seed: int) -> dict[str, Any]:
 
 
 @contextlib.contextmanager
-def one_rung() -> Iterator[list[dict[str, Any]]]:
+def one_rung(se_factor: float = 1.0) -> Iterator[list[dict[str, Any]]]:
     """Run the shipped ladder at the 0.7 rung only, and record every rung's refit estimates.
 
     The ladder of a mediation or continuous-survival fit reads ``ladder_fractions(n)``, which at
     the study's sizes adds a small rung; the cells read the 0.7 rung only (plan 5.3), so this
     replaces the fractions with ``(0.7,)`` and wraps ``subset_reading`` to keep the refits'
     values, ``n``, ``m`` and the SE, which G4' and G9' rescale. Both are read when the ladder
-    runs, so the refits, the draws and the reading are the shipped code's.
+    runs, so the refits, the draws and the reading are the shipped code's. ``se_factor`` other
+    than 1 hands the shipped reading a wrong SE, for the design test's mutation witness of G4'.
     """
     from cleverly.validation import _readings, _subsample_ladder
 
@@ -164,7 +165,10 @@ def one_rung() -> Iterator[list[dict[str, Any]]]:
     fractions, reading = _subsample_ladder.ladder_fractions, _readings.subset_reading
 
     def recording(values: Any, **options: Any) -> Any:
-        found = reading(values, **options)
+        shipped = dict(options)
+        if se_factor != 1.0:
+            shipped["std_error"] = se_factor * shipped["std_error"]
+        found = reading(values, **shipped)
         recorded.append({"values": [float(v) for v in values], **options, "reading": found})
         return found
 
@@ -177,16 +181,25 @@ def one_rung() -> Iterator[list[dict[str, Any]]]:
         _readings.subset_reading = reading
 
 
-def ladder_sample(pipeline: str, seed: int, *, tool_seed: int) -> dict[str, Any]:
-    """C-M2 or C-S3 on one data set: ``rho`` at the 0.7 rung and G4' (G9') on its refits."""
+def ladder_sample(
+    pipeline: str, seed: int, *, tool_seed: int, n: int | None = None
+) -> dict[str, Any]:
+    """C-M2 or C-S3 on one data set: ``rho`` at the 0.7 rung and G4' (G9') on its refits.
+
+    The exact-scaling reading recomputes ``rho`` on the recorded refits at the fit's own plug-in
+    SE, read from the result and not from the tool, once as is (``rho``) and once scaled by 0.8
+    (``scaled_rho``). G4' and G9' then compare the first with the shipped rung's ``rho``, so a
+    tool that read a wrong SE, or a rung that is not the recomputed one, shows (as in Parts B
+    and C). ``n`` other than the law's is for the design test's witness only.
+    """
     from cleverly.validation._readings import subset_reading
 
     start = time.process_time()
-    _, result = _fit(pipeline, seed)
+    _, result = _fit(pipeline, seed, n)
+    estimand = laws.estimand(pipeline)
+    fit_se = float(result[estimand].plugin_std_error)
     with one_rung() as recorded:
-        check = _learners(
-            result, tool_seed, checks=("subsample",), estimand=laws.estimand(pipeline)
-        )["subsample"]
+        check = _learners(result, tool_seed, checks=("subsample",), estimand=estimand)["subsample"]
     values = dict(check.values)
     key = f"rho at {LADDER[0]:.3g}"
     rung = {
@@ -198,19 +211,22 @@ def ladder_sample(pipeline: str, seed: int, *, tool_seed: int) -> dict[str, Any]
     }
     scaled = float("nan")
     honest = float("nan")
+    recorded_se = float("nan")
     if recorded:
         last = recorded[-1]
+        recorded_se = float(last["std_error"])
         options = {k: last[k] for k in ("n", "m")}
-        honest = float(subset_reading(last["values"], std_error=last["std_error"], **options).rho)
-        scaled = float(
-            subset_reading(last["values"], std_error=SE_SCALE * last["std_error"], **options).rho
-        )
+        honest = float(subset_reading(last["values"], std_error=fit_se, **options).rho)
+        scaled = float(subset_reading(last["values"], std_error=SE_SCALE * fit_se, **options).rho)
     return {
         **_estimate(pipeline, result),
         "status": check.status,
         "rung": rung,
         "rho": honest,
         "scaled_rho": scaled,
+        "fit_se": fit_se,
+        "recorded_se": recorded_se,
+        "readings": len(recorded),
         "refits": len(recorded[-1]["values"]) if recorded else 0,
         "cpu_seconds": time.process_time() - start,
     }

@@ -92,9 +92,20 @@ def _downward(rung: Mapping[str, Any] | None) -> bool:
 
 
 def scaled_exact(sample: Mapping[str, Any]) -> bool:
-    """G4' and G9': ``rho`` at the SE scaled by 0.8 is ``rho / 0.8`` on the same refits."""
+    """G4' and G9': one reading was recorded for the estimand, at the fit's own plug-in SE; the
+    shipped rung's ``rho`` is the one recomputed at that SE on the recorded refits; and ``rho``
+    at the SE scaled by 0.8 is ``rho / 0.8`` on the same refits."""
     rho, scaled = float(sample["rho"]), float(sample["scaled_rho"])
-    return bool(np.isfinite(rho) and math.isclose(scaled, rho / cells.SE_SCALE, rel_tol=1e-9))
+    shipped = float((sample.get("rung") or {}).get("rho", np.nan))
+    fit_se = float(sample.get("fit_se", np.nan))
+    recorded_se = float(sample.get("recorded_se", np.nan))
+    return bool(
+        sample.get("readings") == 1
+        and np.isfinite(rho)
+        and math.isclose(recorded_se, fit_se, rel_tol=1e-9)
+        and math.isclose(shipped, rho, rel_tol=1e-9)
+        and math.isclose(scaled, rho / cells.SE_SCALE, rel_tol=1e-9)
+    )
 
 
 def flags(kind: str, pipeline: str, sample: Mapping[str, Any]) -> list[bool]:
@@ -627,9 +638,13 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     record = study.PILOT_RECORD
     shown = verdicts(rows, record)
     for rule, (family, cell) in rule_cells(record).items():
+        where = (summary["property"] == family) & (summary["cell"] == cell)
         if shown[rule]["gated"]:
-            where = (summary["property"] == family) & (summary["cell"] == cell)
             summary.loc[where, "passed"] = bool(shown[rule]["passed"])
+        else:
+            # A rule gated off after the rows were built (G9 without its entry) never judged
+            # its cell, which must not stand as a passed positive.
+            summary.loc[where & (summary["role"] == "positive"), "role"] = DIAGNOSTIC_ROLE
     return finish(summary, rates)
 
 
@@ -836,7 +851,7 @@ PRINTED: Mapping[str, str] = {
     ),
     "C-M1: G3, P-ok-M's count": "c_m1_ok_count",
     "C-M1: the oracle's family count against the exact family rate": "c_m1_oracle_family",
-    "C-M1: P-hdrop's detection at n = 1000 (implementation review D2)": "c_m1_hdrop_n1000",
+    "C-M1: P-hdrop's detection at n = 1000 (the n = 1000 line)": "c_m1_hdrop_n1000",
     "C-M2: rates in both directions and log rho": "c_m2_rates",
     "C-M2: each pipeline's direct-simulation SE ratio": "c_m2_se_ratio",
     "C-M2: P-bSL's ladder with its direct simulation and ||b_hat - b||": "c_m2_bsl",
