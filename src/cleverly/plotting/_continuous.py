@@ -608,6 +608,8 @@ def _pit_notes(readings: Sequence[Any]) -> list[str]:
         name = _CURVE_WORDS[reading.curve]
         if reading.reason is not None:
             found.append(f"{name}: {reading.reason}")
+        if reading.scope_sentence is not None:
+            found.append(f"{name}: {reading.scope_sentence}")
         if reading.censored_share is not None:
             found.append(
                 f"{name}: {reading.censored_share:.0%} of rows are censored in this run and "

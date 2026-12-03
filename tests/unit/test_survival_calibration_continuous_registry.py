@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from functools import cache
+from pathlib import Path
 from typing import Any, Literal
 
 import pandas as pd
@@ -269,9 +270,60 @@ def test_a_declared_key_reads_its_record_and_is_licensed(replayed: tuple[Any, pd
     for curve, reading in readings.items():
         assert reading.p_value == pytest.approx(float(recorded[f"record_{curve}_p"]), rel=1e-6)
         fit = censored_pit_configuration(result, curve)
+        # The covariate ratio the scope's cells assume is the real fit's.
+        assert fit.covariates_per_row == pytest.approx(len(laws.COVARIATES) / study.N)
+        assert fit.covariates_per_row == pytest.approx(3 / 2000)
         assert fit.observed_share == pytest.approx(
             float(recorded[f"record_{curve}_observed_share"]), abs=1e-12
         )
-        assert resolve(CENSORED_PIT_INSTRUMENT, curve, fit).licensed
+        resolution = resolve(CENSORED_PIT_INSTRUMENT, curve, fit)
+        assert resolution.licensed
         assert reading.passed is (bool(reading.p_value is not None and reading.p_value >= 0.05))
         assert reading.reason is None
+        # The licensed reading prints its row's sentence, with the measured rates.
+        assert reading.scope_sentence == resolution.sentence
+        assert resolution.evidence is not None
+        assert reading.scope_sentence == resolution.evidence.sentence
+
+
+# ---- the hand-written numbers of the docs -------------------------------------------------------
+
+DOCS = Path(__file__).resolve().parents[2] / "docs" / "technical-reference"
+
+
+def _rates(cells: str, reading: str) -> list[float]:
+    selected = GATES.loc[GATES["cell"].str.match(cells) & (GATES["reading"] == reading), "rate"]
+    return sorted(float(value) for value in selected)
+
+
+def _span(rates: list[float], digits: int) -> str:
+    return f"{rates[0]:.{digits}f} to {rates[-1]:.{digits}f}"
+
+
+def test_the_pages_state_the_committed_rates() -> None:
+    """The method-evidence page and the technical reference quote ``gates.csv``: the size, oracle,
+    power and blind-spot rates written by hand there are the run's, at the digits printed."""
+    page = (DOCS / "method-evidence" / "survival-calibration-continuous.md").read_text()
+    reference = (DOCS / "continuous-time-survival.md").read_text()
+    for reading in RUNS:
+        assert _span(_rates(r"F\d$", reading), 4) in page, reading
+        assert _span(_rates(r"O\d$", reading), 4) in page, reading
+    rate = GATES.set_index(["cell", "reading"])["rate"]
+    for cell, reading in (("D1", "survival"), ("D4", "survival"), ("D3", "censoring")):
+        assert f"{rate[(cell, reading)]:.3f}" in page, cell
+    assert f"{rate[('D6', 'censoring')]:.3f} (CWc)" in page
+    blind = (rate[("D2", "survival")], rate[("D5", "survival")])
+    assert f"INT in {blind[0]:.3f}" in page and f"INTc in {blind[1]:.3f}" in page
+    power = sorted(
+        rate[key]
+        for key in (
+            ("D1", "survival"),
+            ("D4", "survival"),
+            ("D3", "censoring"),
+            ("D6", "censoring"),
+        )
+    )
+    assert f"{power[0]:.3f} to {power[-1]:.3f} of fits" in reference
+    assert f"{min(blind):.3f} to {max(blind):.3f} of fits" in reference
+    survival_f, survival_o = _rates(r"F\d$", "survival"), _rates(r"O\d$", "survival")
+    assert f"{survival_o[0]:.3f} to " in reference and f"{survival_f[0]:.3f} to " in reference

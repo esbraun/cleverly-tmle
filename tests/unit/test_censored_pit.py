@@ -798,10 +798,13 @@ def test_a_fit_below_the_observed_share_range_prints_no_verdict(
 ) -> None:
     share = censored_pit_configuration(crossfit, "survival").observed_share
     monkeypatch.setattr(interpretation, "VERDICT_EVIDENCE", (_covering(crossfit, 0.0),))
-    assert censored_pit(crossfit)[0].passed is not None  # covered: the rule is licensed
+    covered = censored_pit(crossfit)[0]
+    assert covered.passed is not None  # covered: the rule is licensed
+    assert covered.scope_sentence == _covering(crossfit, 0.0).sentence
     monkeypatch.setattr(interpretation, "VERDICT_EVIDENCE", (_covering(crossfit, share + 0.05),))
     reading = censored_pit(crossfit)[0]
     assert reading.passed is None and reading.p_value is not None
+    assert reading.scope_sentence is None
     assert "observed share" in str(reading.reason)
     # Mutation: a reader that fills the burden from the estimator's event share (events by the
     # last target time over all events) lets this fit through, so the check above would fail.
@@ -829,6 +832,22 @@ def test_a_licensed_rejection_warns_in_the_assessment(
     item = next(i for i in result.assess().validation.items if i.name == "nuisance_models")
     assert item.status.value == "warning"
     assert "survival curve p = " in item.detail and "(rejected)" in item.detail
+
+
+def test_a_licensed_non_rejection_points_to_its_evidence(monkeypatch: pytest.MonkeyPatch) -> None:
+    result = _fit(_frame(), cross_fit=True)
+    monkeypatch.setattr(interpretation, "VERDICT_EVIDENCE", (_covering(result, 0.0),))
+    # No p-value is below a level of 0, so the licensed survival rule does not reject.
+    monkeypatch.setattr(survival_diagnostics, "PIT_LEVEL", 0.0)
+    survival, _ = result.diagnostics.nuisance_models().calibration
+    assert survival.passed is True and survival.scope_sentence is not None
+    item = next(i for i in result.assess().validation.items if i.name == "nuisance_models")
+    assert item.status.value == "completed" and "(not rejected)" in item.detail
+    assert any("evidence and caveats" in step for step in item.next_steps)
+    from cleverly.plotting import _continuous
+
+    notes = _continuous._pit_notes(result.diagnostics.nuisance_models().calibration)
+    assert f"All-cause survival curve: {survival.scope_sentence}" in notes
 
 
 # --------------------------------------------------------------------------- the plot

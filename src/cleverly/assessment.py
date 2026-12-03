@@ -4899,6 +4899,17 @@ def _continuous_survival_item(operation: str, report: Any) -> AssessmentItem:
             detail,
             ("inspect result.diagnostics.nuisance_models().calibration",),
         )
+    if any(reading.passed for reading in report.calibration):
+        # A non-rejection certifies nothing: point to the study's evidence and the caveats.
+        return AssessmentItem(
+            operation,
+            AssessmentStatus.COMPLETED,
+            detail,
+            (
+                "read the evidence and caveats of a non-rejection in "
+                "result.diagnostics.nuisance_models().calibration",
+            ),
+        )
     return AssessmentItem(operation, AssessmentStatus.COMPLETED, detail)
 
 

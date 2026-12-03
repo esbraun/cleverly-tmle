@@ -288,6 +288,11 @@ class CensoredPIT:
         Whether the curves were fitted on the rows the check reads.
     reason : str or None
         Why the test is withheld or prints no verdict.
+    scope_sentence : str or None
+        The interpretation text of a licensed verdict: the covering registry row's sentence,
+        with the study's measured size, power and blind spot, as
+        :attr:`~cleverly.validation.RefutationTest.scope_sentence` carries it for a
+        refutation. ``None`` when no verdict is licensed; :attr:`reason` then says why.
     caveats : tuple of str
         What the reading cannot show.
     """
@@ -309,6 +314,7 @@ class CensoredPIT:
     passed: bool | None
     in_sample: bool
     reason: str | None
+    scope_sentence: str | None = None
     caveats: tuple[str, ...] = PIT_CAVEATS
 
     def to_frame(self) -> Any:
@@ -662,6 +668,7 @@ def _reading(result: ContinuousSurvivalResult, curve: str, bins: int) -> Censore
         reading.reason,
     )
     passed: bool | None = None
+    scope_sentence: str | None = None
     if in_sample:
         statistic = df = p_value = None
         reason = IN_SAMPLE_TEXT
@@ -676,6 +683,7 @@ def _reading(result: ContinuousSurvivalResult, curve: str, bins: int) -> Censore
             resolution = resolve(CENSORED_PIT_INSTRUMENT, curve, fit)
             if resolution.licensed:
                 passed = p_value >= PIT_LEVEL
+                scope_sentence = resolution.sentence
             else:
                 reason = resolution.sentence
     return replace(
@@ -690,6 +698,7 @@ def _reading(result: ContinuousSurvivalResult, curve: str, bins: int) -> Censore
         p_value=p_value,
         passed=passed,
         reason=reason,
+        scope_sentence=scope_sentence,
     )
 
 
@@ -773,7 +782,9 @@ def censored_pit(result: Any, *, bins: int = _pit.DEFAULT_BINS) -> tuple[Censore
     2,000 rows inside its measured covariate count and observed share. Elsewhere each reading
     prints its p-value with ``passed=None`` and :attr:`CensoredPIT.reason` names the difference;
     an in-sample fit withholds the test. ``passed=False`` is a rejection at the 5% level;
-    ``passed=True`` only means the test did not reject, and does not certify the curve.
+    ``passed=True`` only means the test did not reject, and does not certify the curve. A
+    reading with a verdict carries the study's measured size, power and blind spot in
+    :attr:`CensoredPIT.scope_sentence`.
 
     Parameters
     ----------
