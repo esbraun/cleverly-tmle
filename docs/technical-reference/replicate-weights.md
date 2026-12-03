@@ -227,6 +227,9 @@ its own, which the replicate variance does not remove, so its interval is withhe
 The declarations and compositions the package refuses with replicate weights, each with its
 reason code, are listed in [scope and refusals](scope-and-refusals.md). The fold-evaluated
 average, the bootstrap, the targeting curve and the bootstrap refutations are among them, because
-each reads the rows as independent or draws its own resamples.
+each reads the rows as independent or draws its own resamples. The learner checks
+(`diagnostics.learners()` and the subsample ladder) are refused as well, because they thin rows or
+recovered sampling units across the strata and need design-unit thinning
+([checks of one fit's learners](nuisance-learners.md#checks-of-one-fits-learners)).
 Successive-difference and ACS replicates are refused too: Ash (2014, Theorem 1) gives their
 factors for systematic samples, and Sections 1 and 2.1 give no consistency result.

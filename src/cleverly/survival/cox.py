@@ -15,6 +15,7 @@ library of Cox models by the cross-validated partial likelihood of Verweij and v
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Final, Literal
@@ -863,10 +864,51 @@ class HazardSelection:
 
 
 def _clone(learner: Any) -> Any:
-    if isinstance(learner, CoxHazard):
-        return CoxHazard(learner.terms, learner.penalty)
-    if isinstance(learner, StratifiedNelsonAalen):
-        return StratifiedNelsonAalen(learner.by)
+    """An unfitted copy of ``learner`` of the same type.
+
+    A :class:`CoxHazard` or :class:`StratifiedNelsonAalen`, or a subclass of either, is rebuilt
+    by the scikit-learn convention: its own class is called with each ``__init__`` argument read
+    from the attribute of the same name.  The class's ``__init__`` runs again, so state it derives
+    is recomputed and a subclass's overrides run.  Any other learner goes through
+    :func:`sklearn.base.clone`.
+
+    Parameters
+    ----------
+    learner : object
+        A hazard learner.
+
+    Returns
+    -------
+    object
+        The unfitted copy.
+
+    Raises
+    ------
+    TypeError
+        If the class's ``__init__`` takes ``*args`` or ``**kwargs``, or does not store one of its
+        arguments under the argument's own name.
+    """
+    if isinstance(learner, (CoxHazard, StratifiedNelsonAalen)):
+        kind = type(learner)
+        positional: list[Any] = []
+        named: dict[str, Any] = {}
+        for name, parameter in list(inspect.signature(kind.__init__).parameters.items())[1:]:
+            if parameter.kind in (parameter.VAR_POSITIONAL, parameter.VAR_KEYWORD):
+                raise TypeError(
+                    f"{kind.__name__}.__init__ takes *args or **kwargs, so the hazard selection "
+                    "cannot rebuild it. Name each argument of a subclass's __init__."
+                )
+            if not hasattr(learner, name):
+                raise TypeError(
+                    f"{kind.__name__}.__init__ takes {name!r} but the learner has no attribute "
+                    f"{name!r}, so the hazard selection cannot rebuild it. Store each argument "
+                    "of a subclass's __init__ under its own name, as scikit-learn requires."
+                )
+            if parameter.kind is parameter.POSITIONAL_ONLY:
+                positional.append(getattr(learner, name))
+            else:
+                named[name] = getattr(learner, name)
+        return kind(*positional, **named)
     from sklearn.base import clone
 
     return clone(learner)

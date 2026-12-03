@@ -4643,7 +4643,9 @@ class DiagnosticsFacade(_CapabilityFacade):
         read them. The default checks are the outcome calibration, the overfit gap, the
         training-size drift and the learner swaps. On a continuous dose the defaults add the
         density coverage tests where the fit stores a dose density and the ratio balance check
-        where it declares a policy. ``checks=("subsample",)`` adds the subsample ladder, and
+        where it declares a policy. ``checks=("subsample",)`` adds the subsample ladder,
+        ``checks=("reassignment",)`` adds the reassignment plasmode, which reports a confident
+        fail or nothing (its ``flagged`` is ``True`` or ``None``), and
         ``plan_only=True`` counts the refits without running them. No check certifies a
         learner.
 
@@ -4652,7 +4654,9 @@ class DiagnosticsFacade(_CapabilityFacade):
         **kwargs
             ``checks`` (a sequence of check names, ``"all"``, or ``None`` for the defaults),
             ``estimand`` (the reported alias to read; the first by default),
-            ``alternatives`` (name to learner for the swaps), ``random_state``,
+            ``alternatives`` (name to learner for the swaps), ``n_replicates`` (the draws of
+            the reassignment plasmode, 400 by default), ``reassignment`` (a
+            :class:`~cleverly.validation.ReassignmentLaw`), ``random_state``,
             ``plan_only`` (count the refits without fitting), ``density_points`` and
             ``coverage_basis`` (the coverage tests' local points and basis), and
             ``balance_functions`` (bounded functions added to the balance check's).
@@ -5458,8 +5462,10 @@ def _learners_item(
 def _refute_item(
     report: Any, _result: Any, _arguments: Mapping[str, Any] = _NO_ARGUMENTS
 ) -> AssessmentItem:
+    # Imported here because the validation package imports this module.
+    from .validation._refute_summary import _fail_only_kind
+
     failed = [test.name for test in report.tests if test.passed is False]
-    descriptive = [test.name for test in report.tests if test.passed is None]
     if failed:
         return AssessmentItem(
             "refute",
@@ -5467,13 +5473,31 @@ def _refute_item(
             f"failed tests {failed}; inspect their retained draws",
             tuple(f"inspect result.diagnostics.refute().draws_frame({name!r})" for name in failed),
         )
-    if descriptive:
-        return AssessmentItem(
-            "refute",
-            AssessmentStatus.COMPLETED,
-            f"descriptive tests {descriptive} state no verdict: no registered calibration "
-            "covers this fit; read their statistics and scope sentences",
+    open_tests = [test for test in report.tests if test.passed is None]
+    # A fail-only check reports a confident fail or nothing, so it is never "descriptive" and
+    # never counts toward "all passed".
+    quiet = [test.name for test in open_tests if test.fail_only]
+    withheld = [test for test in open_tests if not test.fail_only and _fail_only_kind(test)]
+    descriptive = [test.name for test in open_tests if not _fail_only_kind(test)]
+    parts = []
+    if quiet:
+        parts.append(
+            f"fail-only tests {quiet} found no reading confidently outside its band; "
+            "they never report a pass"
         )
+    for test in withheld:
+        reason = test.withheld or "no calibration covers this kind of fit"
+        parts.append(
+            f"the {test.name} test reports a confident fail or nothing, and gives neither "
+            f"here because {reason}"
+        )
+    if descriptive:
+        parts.append(
+            f"descriptive tests {descriptive} state no verdict: no registered calibration "
+            "covers this fit; read their statistics and scope sentences"
+        )
+    if parts:
+        return AssessmentItem("refute", AssessmentStatus.COMPLETED, "; ".join(parts))
     return AssessmentItem("refute", AssessmentStatus.PASSED, "all refutation tests passed")
 
 
