@@ -780,6 +780,9 @@ def registered() -> tuple[StudyRecord, ...]:
         STUDY as CONTINUOUS_SURVIVAL_BOOTSTRAP_CROSS_FITTED,
     )
     from tests.studies.continuous_survival_causes import STUDY as CONTINUOUS_SURVIVAL_CAUSES
+    from tests.studies.continuous_survival_early_interval import (
+        STUDY as CONTINUOUS_SURVIVAL_EARLY_INTERVAL,
+    )
     from tests.studies.continuous_survival_functionals import (
         STUDY as CONTINUOUS_SURVIVAL_FUNCTIONALS,
     )
@@ -970,6 +973,7 @@ def registered() -> tuple[StudyRecord, ...]:
         CONTINUOUS_SURVIVAL,
         CONTINUOUS_SURVIVAL_FUNCTIONALS,
         CONTINUOUS_SURVIVAL_VARIANCE,
+        CONTINUOUS_SURVIVAL_EARLY_INTERVAL,
         CONTINUOUS_SURVIVAL_CAUSES,
         CONTINUOUS_SURVIVAL_BOOTSTRAP,
         CONTINUOUS_SURVIVAL_BOOTSTRAP_CROSS_FITTED,

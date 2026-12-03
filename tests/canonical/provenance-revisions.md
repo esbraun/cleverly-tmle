@@ -1351,3 +1351,15 @@ declaration into the record (`reference="txshift"`). The reference inputs were d
 the run's input hashes do not list. The registration change then added `plug_in` and moved the
 mirror's outcome fit into a helper; `sample` and `reference_sample` are unchanged. The subject
 rows, the harness readings and the property files are unchanged.
+
+## Registration edit of `continuous-survival-early-interval` (X6 (a2))
+
+The X6 (a2) registration edited one Python module that the study's manifest records in
+`study_module_sha256`, after the declared run at `646e7bc4`. The edit is result-neutral, and no
+recorded hash is rewritten. The run fitted with `CURVE_T_RISKS` true, the library's value at
+`646e7bc4`; the no-ship verdict set it false, so `fit` now patches it on for the subject's fit and
+a rerun fits what ran. No draw, seed, cell or reading changes.
+
+| source | recorded | current | edit |
+| --- | --- | --- | --- |
+| `tests/studies/continuous_survival_early_interval.py` | `0f72c78530119939250d0ca8cd1000c1d1c85b72423aff5f604e06b3b6caf640` | `b649f69692ddf04682d8cf43eda8a4a2696c8bad274b2e8d0b378cdb2dc70a74` | `fit` patches `cleverly.survival.result.CURVE_T_RISKS` on for the fit |

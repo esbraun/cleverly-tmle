@@ -8501,6 +8501,11 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "cleverly.survival.result.continuous_bootstrap_support, not a support row, labels every "
         "bootstrap interval of the engine."
     ),
+    "continuous-survival-early-interval": (
+        "It measures a Student t reference for the risks and risk differences of "
+        "ContinuousSurvivalTMLE, which no support key reads: the continuous-time fit has no node "
+        "structure to classify, and the t did not ship (CURVE_T_RISKS is false)."
+    ),
     "continuous-survival-variance": (
         "It measures the default switched variance of ContinuousSurvivalTMLE, which no support "
         "key reads: the continuous-time fit has no node structure to classify. "
