@@ -458,14 +458,49 @@ def node_rows(problem: NodeProblem, state: NodeState) -> tuple[FloatArray, Float
     return node_scores(problem, state, parts), parts.start
 
 
-def _blocks(problem: NodeProblem, state: NodeState) -> list[tuple[int, int]]:
-    E, c, M = state.exits.shape
-    width = problem.n_targets * M * max(E, 1)
-    if state.continuation is not None:
-        J, _, U, B = state.continuation.shape
-        width = max(width, problem.n_targets * U * B * J)
+def node_bounds(
+    c: int, targets: int, exits: int, times: int, continuation: tuple[int, int, int] | None
+) -> list[tuple[int, int]]:
+    """The row blocks of a node: they depend on the node's sizes only.
+
+    A block holds ``NODE_CELLS // width`` rows, ``width`` the larger of a row's (target, exit,
+    time) cells and its (target, cause, visit time, bin) cells.  The engine builds, walks and
+    commits a node's rows on these blocks whether it keeps them or rebuilds them, so a row's
+    numbers never depend on the memory budget, the kept blocks or ``n_jobs`` (X139 B2).
+
+    Parameters
+    ----------
+    c : int
+        Rows.
+    targets : int
+        Targets ``P``.
+    exits : int
+        Exits ``E``.
+    times : int
+        Grid times ``M``.
+    continuation : tuple of int or None
+        ``(J, U, B)`` at a node with a visit exit.
+
+    Returns
+    -------
+    list of tuple of int
+        The ``[lo, hi)`` ranges in row order.
+    """
+    width = targets * times * max(exits, 1)
+    if continuation is not None:
+        J, U, B = continuation
+        width = max(width, targets * U * B * J)
     size = max(1, NODE_CELLS // max(width, 1))
     return [(lo, min(lo + size, c)) for lo in range(0, c, size)]
+
+
+def _blocks(problem: NodeProblem, state: NodeState) -> list[tuple[int, int]]:
+    E, c, M = state.exits.shape
+    shape = None
+    if state.continuation is not None:
+        J, _, U, B = state.continuation.shape
+        shape = (J, U, B)
+    return node_bounds(c, problem.n_targets, E, M, shape)
 
 
 def _block_state(state: NodeState, lo: int, hi: int) -> NodeState:
