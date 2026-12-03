@@ -564,10 +564,11 @@ def test_a_refused_subsample_check_reads_refused_and_runs_nothing(
     assert "not read: subsample refused" in item.detail
 
 
-@pytest.mark.parametrize("kind", ["ltmle", "continuous_survival"])
+@pytest.mark.parametrize("kind", ["continuous_survival"])
 def test_the_ladder_is_refused_on_later_part_families(kind: str) -> None:
-    # Part C (longitudinal) and Part D (here continuous survival) add the ladder with their own
-    # tests; until then a tuple subset_fraction raises the X130 gap before any refit.
+    # Part D (here continuous survival) adds the ladder with its own tests; until then a tuple
+    # subset_fraction raises the X130 gap before any refit. Part C's longitudinal fits run it
+    # (tests/unit/test_learner_assessment_longitudinal.py, T10).
     from tests.unit._capability_sweep_support import KINDS
 
     fit = KINDS[kind].build()
@@ -579,7 +580,7 @@ def test_the_ladder_is_refused_on_later_part_families(kind: str) -> None:
     assert caught.value.refusal.reason is RefusalReason.IMPLEMENTATION_GAP
     assert caught.value.refusal.roadmap == "X130"
     assert "the learner tools for" in str(caught.value)
-    # The scalar subset test is not refused for an X130 reason on either family. The sweep's
+    # The scalar subset test is not refused for an X130 reason. The sweep's
     # small survival fit may still refuse it for a data reason (an arm loses a cause's events
     # in a subsample), which is not this row's refusal.
     try:

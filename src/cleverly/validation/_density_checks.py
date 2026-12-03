@@ -24,6 +24,26 @@ At a declared atom :math:`a` of a mixed density the transform is randomized,
 manuscript, eqs. (1), (2) and (B.1)); it is uniform when the mixed law is the true one (plan
 sec. 2.2.1, a derivation).
 
+**History test of a node mechanism** (X130 Part C plan, sec. 2.4, a derivation of the plan's
+own). For a binary or categorical node with out-of-fold probabilities :math:`\hat g` on the
+rows at risk, the residual :math:`e_i = 1\{A_i = k\} - \hat g_k(H_i)` of each non-reference
+level is projected on a fixed basis :math:`B(H)` of the node's history window, and
+
+.. math:: S = \frac{1}{n} \sum_k \sum_i (P_B e_k)_i^2.
+
+The reference redraws the labels from :math:`\hat g` itself, held fixed, and recomputes
+:math:`S^*` with the same projection: a plug-in redraw null from the fitted mechanism, with no
+refit. It is exact only when :math:`\hat g` is the true mechanism, fixed apart from the labels
+(an oracle). On a fitted mechanism neither exactness nor a level transfers, and the level claim
+rests on measured rates. The family of ``k`` node models draws ``M`` redraws with
+``M + 1 = max(200, ceil(20 k / 0.05))``, so the smallest Bonferroni-adjusted p-value can reach
+0.05 at any ``k``. A node stops early once 20 redraws strictly exceed :math:`S` (Besag and
+Clifford's sequential rule as restated by Besag, 2004 lecture notes, Section 2.2.1, and by
+Fischer and Ramdas, arXiv 2401.07365v5, eq. (8)), and then reports ``(20 + E_L) / L`` with
+``E_L`` ties among its ``L`` redraws; that node's fixed-``M`` p-value is at least
+``21 / (M + 1)``, above the Bonferroni threshold ``20 / (M + 1)``, so the family's flags are the
+fixed-``M`` test's, ties included.
+
 **Balance identity of a policy ratio** (plan sec. 2.3, a derivation). For a deterministic policy
 component :math:`d_c` with :math:`g^{d_c} \ll g`, every bounded :math:`h` satisfies
 :math:`E[r_c(A, W) h(A, W)] = E[h(d_c(A, W), W)]`. The check averages
@@ -49,17 +69,25 @@ __all__ = [
     "COVERAGE_LEVEL",
     "COVERAGE_MIN_CLUSTERS",
     "COVERAGE_NULL_DRAWS",
+    "HISTORY_CHUNK",
+    "HISTORY_LEVEL",
+    "HISTORY_STOP_EXCEEDANCES",
     "BalanceColumns",
     "BalanceTest",
     "CoverageTest",
+    "HistoryTest",
+    "SequentialPvalue",
     "balance_columns",
     "balance_test",
     "coverage_basis",
     "coverage_test",
+    "family_draws",
     "hill_tail_index",
+    "history_test",
     "mixed_pit",
     "one_row_per_cluster",
     "pit",
+    "sequential_pvalue",
     "tie_broken_pvalue",
 ]
 
@@ -92,6 +120,16 @@ BALANCE_TAIL_INDEX: Final = 2.5
 
 #: Histogram bins of the PIT picture.
 PIT_BINS: Final = 10
+
+#: The history test's family level.
+HISTORY_LEVEL: Final = 0.05
+
+#: The strict exceedances ``S* > S`` at which a node's redraws stop (the sequential rule's
+#: ``h``). Twenty keeps a stopped node's fixed-``M`` p-value above ``20 / (M + 1)``.
+HISTORY_STOP_EXCEEDANCES: Final = 20
+
+#: Redraws per projection block, which bounds the memory of an ``n_t x chunk`` block.
+HISTORY_CHUNK: Final = 256
 
 
 # ------------------------------------------------------------------ the PIT
@@ -376,6 +414,7 @@ def coverage_test(
     points: Any = None,
     basis: Callable[[np.ndarray], np.ndarray] | None = None,
     draws: int = COVERAGE_NULL_DRAWS,
+    sequential: bool = False,
 ) -> CoverageTest:
     """The global (Zhao et al. Alg. 3) and local (Alg. 1) coverage tests of one PIT vector.
 
@@ -395,7 +434,12 @@ def coverage_test(
         A user basis ``x -> B(x)`` in place of :func:`coverage_basis`. It must depend on ``x``
         alone and be fixed before the PITs are seen, or the null is no longer exact.
     draws : int
-        Null draws.
+        Null draws ``M``.
+    sequential : bool
+        Stop the global test at :data:`HISTORY_STOP_EXCEEDANCES` strict exceedances (the
+        sequential rule of the history test, X130 Part C plan sec. 2.5); its flags are then the
+        fixed-``M`` test's at the Bonferroni threshold of a family whose ``M`` follows
+        :func:`family_draws`. The local tests read the null draws drawn.
 
     Returns
     -------
@@ -430,10 +474,25 @@ def coverage_test(
     observed, local = statistics(values)
     null_global = np.empty(draws)
     null_local = np.empty((draws, local.size))
+    strict = 0
+    drawn = draws
     for b in range(draws):
         null_global[b], null_local[b] = statistics(rng.random(values.size))
+        if (
+            sequential
+            and null_global[b] > observed
+            and not np.isclose(null_global[b], observed, rtol=1e-10, atol=1e-300)
+        ):
+            strict += 1
+            if strict >= HISTORY_STOP_EXCEEDANCES and b + 1 < draws:
+                drawn = b + 1
+                break
+    null_global, null_local = null_global[:drawn], null_local[:drawn]
     tie = float(rng.random())
-    pvalue = tie_broken_pvalue(observed, null_global, tie)
+    if drawn < draws:
+        pvalue = sequential_pvalue(observed, null_global, tie, draws=draws).pvalue
+    else:
+        pvalue = tie_broken_pvalue(observed, null_global, tie)
     adjusted = tuple(
         (
             float(local[j]),
@@ -765,4 +824,286 @@ def balance_test(
         critical=critical,
         units=k,
         tail_index=tails,
+    )
+
+
+# ------------------------------------------------------------------ the history test
+
+
+def family_draws(models: int, level: float = HISTORY_LEVEL) -> int:
+    """The redraws ``M`` of ``models`` node models, ``M + 1 = max(200, ceil(20 k / a))``.
+
+    Parameters
+    ----------
+    models : int
+        ``k``, the tested node models (a categorical node counts once).
+    level : float
+        The family level ``a``.
+
+    Returns
+    -------
+    int
+        ``M``. The smallest Bonferroni-adjusted p-value, ``k / (M + 1)``, is then at most
+        ``a / 20``, so the family can flag at any ``k``.
+    """
+    return max(200, math.ceil(20 * max(models, 1) / level - 1e-9)) - 1
+
+
+@dataclass(frozen=True)
+class SequentialPvalue:
+    """A Monte Carlo p-value read at the sequential rule's stopping time.
+
+    Parameters
+    ----------
+    pvalue : float
+        ``(h + E_L) / L`` at a stop, else the fixed-``M`` tie-broken p-value.
+    draws : int
+        ``L``, the redraws read.
+    exceedances : int
+        Strict exceedances ``S* > S`` among them.
+    ties : int
+        Ties ``S* = S`` among them.
+    stopped : bool
+        Whether the node stopped before ``M``.
+    """
+
+    pvalue: float
+    draws: int
+    exceedances: int
+    ties: int
+    stopped: bool
+
+
+def _ties_and_exceedances(observed: float, null: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    tie = np.isclose(null, observed, rtol=1e-10, atol=1e-300)
+    return (null > observed) & ~tie, tie
+
+
+def sequential_pvalue(
+    observed: float,
+    null: Any,
+    uniform: float,
+    *,
+    draws: int,
+    stop: int | None = HISTORY_STOP_EXCEEDANCES,
+    stop_on_ties: bool = False,
+) -> SequentialPvalue:
+    """The p-value of a redraw stream, stopped at ``stop`` strict exceedances.
+
+    The stream is read in order. Once ``stop`` redraws strictly exceed ``observed`` after
+    ``L`` redraws with ``E_L`` ties, the p-value is ``(stop + E_L) / L``, which counts the ties
+    as losses (Fischer and Ramdas, Remark 1). A stream that reaches ``draws`` gets the fixed
+    p-value ``(1 + G + V E) / (M + 1)``. ``stop=None`` always reads the fixed p-value.
+
+    Parameters
+    ----------
+    observed : float
+        The statistic.
+    null : array_like
+        At least ``min(draws, L)`` redraws of it, in draw order.
+    uniform : float
+        ``V``, the tie break of the fixed p-value.
+    draws : int
+        ``M``.
+    stop : int or None
+        ``h``, or ``None`` for the fixed-``M`` test.
+    stop_on_ties : bool
+        Count ties toward ``h``. Only a deliberate-mutation test sets it: with ties it breaks
+        the agreement of the sequential and fixed-``M`` flags.
+
+    Returns
+    -------
+    SequentialPvalue
+        The p-value and its counts.
+    """
+    stream = np.asarray(null, dtype=float).reshape(-1)[:draws]
+    above, tie = _ties_and_exceedances(observed, stream)
+    if stop is not None:
+        counted = np.cumsum(above | tie) if stop_on_ties else np.cumsum(above)
+        reached = np.flatnonzero(counted >= stop)
+        if reached.size and reached[0] + 1 < draws:
+            length = int(reached[0]) + 1
+            ties = int(tie[:length].sum())
+            wins = int(above[:length].sum())
+            numerator = stop + (0 if stop_on_ties else ties)
+            return SequentialPvalue(
+                pvalue=float(numerator / length),
+                draws=length,
+                exceedances=wins,
+                ties=ties,
+                stopped=True,
+            )
+    if stream.size < draws:
+        raise ValueError(f"the stream holds {stream.size} redraws; the fixed test reads {draws}")
+    return SequentialPvalue(
+        pvalue=float((1.0 + above.sum() + uniform * tie.sum()) / (draws + 1.0)),
+        draws=int(draws),
+        exceedances=int(above.sum()),
+        ties=int(tie.sum()),
+        stopped=False,
+    )
+
+
+@dataclass(frozen=True)
+class HistoryTest:
+    """The history test of one node mechanism.
+
+    Parameters
+    ----------
+    statistic : float
+        ``S``.
+    pvalue : float
+        Its p-value: sequential when ``stopped``, else the fixed-``M`` tie-broken one.
+    rows : int
+        The rows tested.
+    basis : str
+        The basis form.
+    columns : int
+        The basis's columns after collinear ones were dropped.
+    levels : int
+        The residual blocks summed (one at a binary node, ``K - 1`` at a categorical one).
+    draws : int
+        The redraws read.
+    max_draws : int
+        ``M``.
+    stopped : bool
+        Whether the node stopped before ``M`` (its p-value is then a sequential estimate).
+    ties : int
+        Ties ``S* = S`` among the redraws read.
+    null_mean : float
+        The mean of the redraws read, so ``statistic / null_mean`` is the reading of 2.4's
+        conservative direction.
+    """
+
+    statistic: float
+    pvalue: float
+    rows: int
+    basis: str
+    columns: int
+    levels: int
+    draws: int
+    max_draws: int
+    stopped: bool
+    ties: int
+    null_mean: float
+
+
+def _history_design(
+    x: np.ndarray, indicator: Sequence[bool], basis: Callable[[np.ndarray], np.ndarray] | None
+) -> tuple[np.ndarray, str]:
+    if basis is None:
+        built = coverage_basis(x, indicator)
+        return built.design, built.form
+    design = np.asarray(basis(x), dtype=float)
+    return (design.reshape(-1, 1) if design.ndim == 1 else design), "user basis (history_basis=)"
+
+
+def _redraw_labels(cumulative: np.ndarray, rng: np.random.Generator, count: int) -> np.ndarray:
+    """``(n, count)`` level codes drawn row by row from the cumulative probabilities."""
+    u = rng.random((cumulative.shape[0], count))
+    codes = np.zeros(u.shape, dtype=np.int64)
+    for k in range(cumulative.shape[1] - 1):
+        codes += u >= cumulative[:, [k]]
+    return codes
+
+
+def history_test(
+    labels: Any,
+    probabilities: Any,
+    x: Any,
+    indicator: Sequence[bool],
+    rng: np.random.Generator,
+    *,
+    draws: int,
+    basis: Callable[[np.ndarray], np.ndarray] | None = None,
+    sequential: bool = True,
+    stop: int = HISTORY_STOP_EXCEEDANCES,
+    chunk: int = HISTORY_CHUNK,
+) -> HistoryTest:
+    """The history test of one binary or categorical node mechanism (module docstring).
+
+    Parameters
+    ----------
+    labels : array_like
+        ``(n,)`` the observed level codes ``0, ..., K - 1`` on the rows at risk.
+    probabilities : array_like
+        ``(n, K)`` the mechanism's probabilities of each level at those rows. The redraws come
+        from them, held fixed.
+    x : array_like
+        ``(n, p)`` the history window.
+    indicator : sequence of bool
+        Which columns of ``x`` are indicators.
+    rng : numpy.random.Generator
+        The tie break, then the redraws, in that order, so the fixed-``M`` and sequential tests
+        read one stream.
+    draws : int
+        ``M`` (:func:`family_draws`).
+    basis : callable or None
+        A basis ``x -> B(x)`` fixed before the residuals are seen, in place of
+        :func:`coverage_basis`.
+    sequential : bool
+        Stop at ``stop`` strict exceedances.
+    stop : int
+        ``h``.
+    chunk : int
+        Redraws per projection block.
+
+    Returns
+    -------
+    HistoryTest
+        The statistic, the p-value and its redraw counts.
+    """
+    codes = np.asarray(labels, dtype=np.int64).reshape(-1)
+    p = np.clip(np.asarray(probabilities, dtype=float), 0.0, 1.0)
+    if p.ndim == 1:
+        p = np.column_stack([1.0 - p, p])
+    p = p / p.sum(axis=1, keepdims=True)
+    matrix = np.asarray(x, dtype=float)
+    if matrix.ndim == 1:
+        matrix = matrix.reshape(-1, 1)
+    design, form = _history_design(matrix, indicator, basis)
+    q = _orthonormal(design)
+    n, levels = codes.size, p.shape[1]
+
+    def statistic(sample: np.ndarray) -> np.ndarray:
+        """``S`` of each column of ``(n, m)`` level codes."""
+        total = np.zeros(sample.shape[1])
+        for k in range(1, levels):
+            residual = (sample == k).astype(float) - p[:, [k]]
+            total += np.sum((q.T @ residual) ** 2, axis=0)
+        return total / max(n, 1)
+
+    observed = float(statistic(codes[:, None])[0])
+    uniform = float(rng.random())
+    cumulative = np.cumsum(p, axis=1)
+    stream: list[np.ndarray] = []
+    strict = 0
+    produced = 0
+    while produced < draws:
+        size = min(chunk, draws - produced)
+        block = statistic(_redraw_labels(cumulative, rng, size))
+        stream.append(block)
+        produced += size
+        if sequential:
+            above, _ = _ties_and_exceedances(observed, block)
+            strict += int(above.sum())
+            if strict >= stop:
+                break
+    null = np.concatenate(stream) if stream else np.zeros(0)
+    found = sequential_pvalue(
+        observed, null, uniform, draws=draws, stop=stop if sequential else None
+    )
+    read = null[: found.draws]
+    return HistoryTest(
+        statistic=observed,
+        pvalue=found.pvalue,
+        rows=int(n),
+        basis=form,
+        columns=int(q.shape[1]),
+        levels=int(levels - 1),
+        draws=found.draws,
+        max_draws=int(draws),
+        stopped=found.stopped,
+        ties=found.ties,
+        null_mean=float(read.mean()) if read.size else float("nan"),
     )

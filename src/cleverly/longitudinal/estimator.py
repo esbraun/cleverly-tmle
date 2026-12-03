@@ -6948,6 +6948,30 @@ class _SequentialEstimator:
         """
         return True
 
+    def _fits_pseudo_regression(self, data: LongitudinalData) -> bool:
+        """Whether a fit of ``data`` regresses a pseudo-outcome before the horizon.
+
+        The predicate :func:`~cleverly.longitudinal.hazard.refuse_hazard_design` reads (H6): a
+        ``survival_model="hazard"`` fit of a design without covariates measured after baseline
+        regresses only the event indicator at each node, so it fits no pseudo regression and
+        refuses an explicit ``pseudo_learner``. Every other fit regresses one.
+
+        Parameters
+        ----------
+        data : LongitudinalData
+            The prepared panel.
+
+        Returns
+        -------
+        bool
+            Whether the pseudo learner is fitted.
+        """
+        if getattr(self, "survival_model", None) != "hazard":
+            return True
+        from .hazard_backward import later_covariates
+
+        return bool(later_covariates(data))
+
     def _pseudo_learner(self, seed: int | None) -> Learner:
         """The learner of every node before the horizon, resolved at ``seed``."""
         return resolve_learner(

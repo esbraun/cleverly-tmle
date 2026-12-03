@@ -1578,6 +1578,11 @@ def _longitudinal_nuisances(result: Any) -> LongitudinalNuisanceDiagnostics:
                     result.data.weights,
                     step.learner_diagnostics,
                     mask=mask,
+                    # A cross-fitted regression is tested against its fold's own composed
+                    # target, with one intercept per fold (X130 Part C plan, sec. 2.3); an
+                    # in-sample one keeps the untested slope alone.
+                    folds=result.folds.assignment if evaluation == "out_of_fold" else None,
+                    cluster=result.data.cluster,
                 )
             )
             rows.append(
