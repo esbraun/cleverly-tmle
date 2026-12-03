@@ -243,7 +243,6 @@ class ContinuousLongitudinalData:  # numpydoc ignore=PR01
         unit_of_row, starts, stops = unit_of_row[order], starts[order], stops[order]
         codes, levels, W, L, marks = codes[order], levels[order], W[order], L[order], marks[order]
         ids_sorted = np.asarray(ids_raw)[order]
-        n = int(first.size)
         boundaries = np.flatnonzero(np.diff(unit_of_row)) + 1
         heads = np.concatenate([[0], boundaries])
         tails = np.concatenate([boundaries - 1, [unit_of_row.size - 1]])

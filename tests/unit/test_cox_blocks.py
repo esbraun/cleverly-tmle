@@ -396,7 +396,6 @@ def test_the_information_needs_no_n_by_q_by_q_array_and_no_n_by_q_product(
     Z = cox._design(X, "interaction")  # q = 39
     sets = _risk_sets(time, event)
     beta = np.zeros(Z.shape[1])
-    full = 8 * Z.shape[0] * Z.shape[1] ** 2  # one (n, q, q) array: 61 MB
     monkeypatch.setattr(cox, "_BLOCK_BYTES", 2**20)
 
     def peak(parts: Callable[..., Parts]) -> int:

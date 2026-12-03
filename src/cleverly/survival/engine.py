@@ -514,13 +514,15 @@ class ContinuousSurvivalTMLE:
         not report it.  A value overrides the reading either way.  Every refit of a result, and
         so every refutation and truncation curve, uses the value of the fit.
     n_jobs : int or None
-        The threads the nuisance fits (one per fold and model: each cause's hazard, the
-        censoring hazard and the treatment model, each under the package's native thread limit, :func:`cleverly.learners.set_thread_limit`) and the targeting
-        walk's blocks of units run on.  ``-1`` takes the CPUs the process may use (its affinity,
-        capped by a control group quota) and ``None`` one.  The result is bit for bit the same
-        at any value for the shipped learners and for seeded scikit-learn learners; a learner
-        that draws from NumPy's global generator or is not thread-safe is not covered.  Each
-        thread holds one fit's or one block's working arrays, which the memory budget counts.  With ``n_bootstrap``, the bootstrap refits run
+        The threads the nuisance fits and the targeting walk's blocks of units run on.  The
+        nuisance phase runs one job per fold and model (each cause's hazard, the censoring
+        hazard, the treatment model), each under the package's native thread limit
+        (:func:`cleverly.learners.set_thread_limit`, one thread by default).  ``-1`` takes the
+        CPUs the process may use (its affinity, capped by a control group quota) and ``None``
+        one.  The result is bit for bit the same at any value for the shipped learners and for
+        seeded scikit-learn learners; a learner that draws from NumPy's global generator or is
+        not thread-safe is not covered.  Each thread holds one fit's or one block's working
+        arrays, which the memory budget counts.  With ``n_bootstrap``, the bootstrap refits run
         on this many worker processes, each walking on one thread.
     n_bootstrap : int
         Full-refit bootstrap replicates, ``0`` for none and otherwise at least 2.  Each replicate
