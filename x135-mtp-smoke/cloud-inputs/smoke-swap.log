@@ -1,0 +1,220 @@
+reference-only run of lmtp: 8 paired samples
+run scratch: C:\Users\erics\x135-mtp2\cache-swap_censoring_factors
+regenerating censored continuous-treatment modified policies: 1000 x n=2400
+reusing the committed cleverly-mtp-pricing-censored rows in C:\Users\erics\x135-queue\tests\canonical\mtp_pricing_censored
+reusing the reference inputs in C:\Users\erics\x135-mtp2\cache-swap_censoring_factors
+reference run of censored_ltmle_tau3
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 1.12kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c
+#2 DONE 0.0s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 2B done
+#3 DONE 0.0s
+
+#4 [1/3] FROM docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c
+#4 resolve docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c 0.0s done
+#4 DONE 0.0s
+
+#5 [2/3] RUN install2.r --error --skipinstalled       nnls cli R6 generics future progressr data.table checkmate SuperLearner isotone lifecycle       collapse S7     && Rscript -e "download.file('https://cran.r-project.org/src/contrib/Archive/ife/ife_0.2.3.tar.gz', '/tmp/ife.tar.gz', mode = 'wb')"     && echo "b6be1e9ba514db95118e425d2f78deabb2c9f745f44f35a301ff9b5f266d5ed2  /tmp/ife.tar.gz" | sha256sum -c -     && R CMD INSTALL /tmp/ife.tar.gz     && Rscript -e "download.file('https://github.com/nt-williams/lmtp/archive/f04a2b47f46debc515ce4ae778e05ebfde922c44.tar.gz', '/tmp/lmtp.tar.gz', mode = 'wb')"     && echo "fd49d9f291d4ddabb78c36d152b25aaa234a7204b645b9921f998c152e3d2ba5  /tmp/lmtp.tar.gz" | sha256sum -c -     && R CMD INSTALL /tmp/lmtp.tar.gz     && Rscript -e "stopifnot(as.character(packageVersion('ife')) == '0.2.3', as.character(packageVersion('lmtp')) == '1.5.4')"     && rm /tmp/ife.tar.gz /tmp/lmtp.tar.gz
+#5 CACHED
+
+#6 [3/3] WORKDIR /work
+#6 CACHED
+
+#7 exporting to image
+#7 exporting layers done
+#7 exporting manifest sha256:aeb946135a15b9036d4893d902c543978724efae065e04d61af545a613025814 done
+#7 exporting config sha256:13be9f69c27e31d6fd047bc2521d2565d4b446f24fbfbb64161015db0c0ca004 done
+#7 naming to docker.io/library/cleverly-lmtp-crossfit:1.5.4 done
+#7 unpacking to docker.io/library/cleverly-lmtp-crossfit:1.5.4 done
+#7 DONE 0.0s
+
+View build details: docker-desktop://dashboard/build/desktop-linux/desktop-linux/uu17cn3370fogxojpevmsf09d
+Loading required package: nnls
+calibration r000000000: peak_growth 82 MB, private_after_gc 139 MB, per_worker 221 MB
+calibration: parent private 92 MB; MemTotal 24032 MB, MemAvailable 22231 MB, cgroup limit none
+cleared 0 stale start markers without counting them as kills
+resumed: reused 0 groups, fitting the rest
+MemTotal 24032 MB, MemAvailable 22184 MB, cgroup limit none
+calibration: group r000000000: peak_growth 82 MB, private_after_gc 139 MB, per_worker 221 MB; planned 817 MB per worker for a read of 14 replicates
+declared per-worker MB: none
+parent private MB: 77
+worker plan: granted 14, worker cap none, per-worker 817 MB, factor 1.25, share 0.84999999999999998, available 22184 MB, workers 14, binding cores
+fitting 4 samples on 14 cores
+retry loop: 3 groups, workers 14, chunk 1
+pass: 3 pending, 0 killed, MemAvailable 22153 MB, workers 14, chunk 1
+Loading required package: nnls
+Loading required package: nnls
+Loading required package: nnls
+completed 3/4 samples
+retry loop: 1 groups, workers 14, chunk 1
+pass: 1 pending, 0 killed, MemAvailable 22211 MB, workers 14, chunk 1
+Loading required package: nnls
+completed 4/4 samples
+lmtp 1.5.4
+R R version 4.5.2 (2025-10-31)
+reference run of censored_sdr_tau3
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 1.12kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c
+#2 DONE 0.0s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 2B done
+#3 DONE 0.0s
+
+#4 [1/3] FROM docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c
+#4 resolve docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c 0.0s done
+#4 DONE 0.0s
+
+#5 [2/3] RUN install2.r --error --skipinstalled       nnls cli R6 generics future progressr data.table checkmate SuperLearner isotone lifecycle       collapse S7     && Rscript -e "download.file('https://cran.r-project.org/src/contrib/Archive/ife/ife_0.2.3.tar.gz', '/tmp/ife.tar.gz', mode = 'wb')"     && echo "b6be1e9ba514db95118e425d2f78deabb2c9f745f44f35a301ff9b5f266d5ed2  /tmp/ife.tar.gz" | sha256sum -c -     && R CMD INSTALL /tmp/ife.tar.gz     && Rscript -e "download.file('https://github.com/nt-williams/lmtp/archive/f04a2b47f46debc515ce4ae778e05ebfde922c44.tar.gz', '/tmp/lmtp.tar.gz', mode = 'wb')"     && echo "fd49d9f291d4ddabb78c36d152b25aaa234a7204b645b9921f998c152e3d2ba5  /tmp/lmtp.tar.gz" | sha256sum -c -     && R CMD INSTALL /tmp/lmtp.tar.gz     && Rscript -e "stopifnot(as.character(packageVersion('ife')) == '0.2.3', as.character(packageVersion('lmtp')) == '1.5.4')"     && rm /tmp/ife.tar.gz /tmp/lmtp.tar.gz
+#5 CACHED
+
+#6 [3/3] WORKDIR /work
+#6 CACHED
+
+#7 exporting to image
+#7 exporting layers done
+#7 exporting manifest sha256:aeb946135a15b9036d4893d902c543978724efae065e04d61af545a613025814 done
+#7 exporting config sha256:13be9f69c27e31d6fd047bc2521d2565d4b446f24fbfbb64161015db0c0ca004 done
+#7 naming to docker.io/library/cleverly-lmtp-crossfit:1.5.4 done
+#7 unpacking to docker.io/library/cleverly-lmtp-crossfit:1.5.4 done
+#7 DONE 0.0s
+
+View build details: docker-desktop://dashboard/build/desktop-linux/desktop-linux/rto3a9iwy7mqnbnwqi9oukcfn
+Loading required package: nnls
+calibration r000000000: peak_growth 78 MB, private_after_gc 134 MB, per_worker 212 MB
+calibration: parent private 92 MB; MemTotal 24032 MB, MemAvailable 22235 MB, cgroup limit none
+cleared 0 stale start markers without counting them as kills
+resumed: reused 0 groups, fitting the rest
+MemTotal 24032 MB, MemAvailable 22218 MB, cgroup limit none
+calibration: group r000000000: peak_growth 78 MB, private_after_gc 134 MB, per_worker 212 MB; planned 808 MB per worker for a read of 14 replicates
+declared per-worker MB: none
+parent private MB: 77
+worker plan: granted 14, worker cap none, per-worker 808 MB, factor 1.25, share 0.84999999999999998, available 22218 MB, workers 14, binding cores
+fitting 4 samples on 14 cores
+retry loop: 3 groups, workers 14, chunk 1
+pass: 3 pending, 0 killed, MemAvailable 22188 MB, workers 14, chunk 1
+Loading required package: nnls
+Loading required package: nnls
+Loading required package: nnls
+completed 3/4 samples
+retry loop: 1 groups, workers 14, chunk 1
+pass: 1 pending, 0 killed, MemAvailable 22155 MB, workers 14, chunk 1
+Loading required package: nnls
+completed 4/4 samples
+lmtp 1.5.4
+R R version 4.5.2 (2025-10-31)
+C:\Users\erics\x135-queue\tests\studies\evidence\performance.py:162: RuntimeWarning: divide by zero encountered in divide
+  draw["std_error"].mean(axis=1) / draw["inference"].std(axis=1, ddof=1)
+C:\Users\erics\x135-queue\tests\studies\evidence\performance.py:162: RuntimeWarning: divide by zero encountered in divide
+  draw["std_error"].mean(axis=1) / draw["inference"].std(axis=1, ddof=1)
+C:\Users\erics\x135-queue\.venv\Lib\site-packages\numpy\lib\_function_base_impl.py:4609: RuntimeWarning: invalid value encountered in subtract
+  diff_b_a = b - a
+C:\Users\erics\x135-queue\.venv\Lib\site-packages\numpy\lib\_function_base_impl.py:4609: RuntimeWarning: invalid value encountered in subtract
+  diff_b_a = b - a
+C:\Users\erics\x135-queue\tests\studies\evidence\performance.py:162: RuntimeWarning: divide by zero encountered in divide
+  draw["std_error"].mean(axis=1) / draw["inference"].std(axis=1, ddof=1)
+C:\Users\erics\x135-queue\.venv\Lib\site-packages\numpy\lib\_function_base_impl.py:4609: RuntimeWarning: invalid value encountered in subtract
+  diff_b_a = b - a
+C:\Users\erics\x135-queue\tests\studies\evidence\performance.py:162: RuntimeWarning: divide by zero encountered in divide
+  draw["std_error"].mean(axis=1) / draw["inference"].std(axis=1, ddof=1)
+C:\Users\erics\x135-queue\tests\studies\evidence\performance.py:162: RuntimeWarning: divide by zero encountered in divide
+  draw["std_error"].mean(axis=1) / draw["inference"].std(axis=1, ddof=1)
+C:\Users\erics\x135-queue\.venv\Lib\site-packages\numpy\lib\_function_base_impl.py:4609: RuntimeWarning: invalid value encountered in subtract
+  diff_b_a = b - a
+C:\Users\erics\x135-queue\.venv\Lib\site-packages\numpy\lib\_function_base_impl.py:4609: RuntimeWarning: invalid value encountered in subtract
+  diff_b_a = b - a
+C:\Users\erics\x135-queue\tests\studies\evidence\performance.py:162: RuntimeWarning: divide by zero encountered in divide
+  draw["std_error"].mean(axis=1) / draw["inference"].std(axis=1, ddof=1)
+C:\Users\erics\x135-queue\.venv\Lib\site-packages\numpy\lib\_function_base_impl.py:4609: RuntimeWarning: invalid value encountered in subtract
+  diff_b_a = b - a
+C:\Users\erics\x135-queue\tests\studies\evidence\comparison.py:267: RuntimeWarning: divide by zero encountered in divide
+  subject_ratio = draw[f"std_error_{subject}"].mean(axis=1) / draw[
+C:\Users\erics\x135-queue\tests\studies\evidence\comparison.py:270: RuntimeWarning: divide by zero encountered in divide
+  reference_ratio = draw[f"std_error_{reference}"].mean(axis=1) / draw[
+C:\Users\erics\x135-queue\tests\studies\evidence\comparison.py:273: RuntimeWarning: invalid value encountered in subtract
+  return np.abs(subject_ratio - 1.0) - np.abs(reference_ratio - 1.0)
+C:\Users\erics\x135-queue\tests\studies\evidence\comparison.py:267: RuntimeWarning: divide by zero encountered in divide
+  subject_ratio = draw[f"std_error_{subject}"].mean(axis=1) / draw[
+C:\Users\erics\x135-queue\tests\studies\evidence\comparison.py:267: RuntimeWarning: divide by zero encountered in divide
+  subject_ratio = draw[f"std_error_{subject}"].mean(axis=1) / draw[
+C:\Users\erics\x135-queue\tests\studies\evidence\comparison.py:270: RuntimeWarning: divide by zero encountered in divide
+  reference_ratio = draw[f"std_error_{reference}"].mean(axis=1) / draw[
+C:\Users\erics\x135-queue\tests\studies\evidence\comparison.py:273: RuntimeWarning: invalid value encountered in subtract
+  return np.abs(subject_ratio - 1.0) - np.abs(reference_ratio - 1.0)
+C:\Users\erics\x135-queue\tests\studies\evidence\comparison.py:270: RuntimeWarning: divide by zero encountered in divide
+  reference_ratio = draw[f"std_error_{reference}"].mean(axis=1) / draw[
+C:\Users\erics\x135-queue\tests\studies\evidence\comparison.py:273: RuntimeWarning: invalid value encountered in subtract
+  return np.abs(subject_ratio - 1.0) - np.abs(reference_ratio - 1.0)
+C:\Users\erics\x135-queue\tests\studies\evidence\comparison.py:267: RuntimeWarning: divide by zero encountered in divide
+  subject_ratio = draw[f"std_error_{subject}"].mean(axis=1) / draw[
+C:\Users\erics\x135-queue\tests\studies\evidence\comparison.py:270: RuntimeWarning: divide by zero encountered in divide
+  reference_ratio = draw[f"std_error_{reference}"].mean(axis=1) / draw[
+C:\Users\erics\x135-queue\tests\studies\evidence\comparison.py:273: RuntimeWarning: invalid value encountered in subtract
+  return np.abs(subject_ratio - 1.0) - np.abs(reference_ratio - 1.0)
+C:\Users\erics\x135-queue\tests\studies\evidence\comparison.py:267: RuntimeWarning: divide by zero encountered in divide
+  subject_ratio = draw[f"std_error_{subject}"].mean(axis=1) / draw[
+C:\Users\erics\x135-queue\tests\studies\evidence\comparison.py:270: RuntimeWarning: divide by zero encountered in divide
+  reference_ratio = draw[f"std_error_{reference}"].mean(axis=1) / draw[
+C:\Users\erics\x135-queue\tests\studies\evidence\comparison.py:273: RuntimeWarning: invalid value encountered in subtract
+  return np.abs(subject_ratio - 1.0) - np.abs(reference_ratio - 1.0)
+C:\Users\erics\x135-queue\tests\studies\evidence\comparison.py:267: RuntimeWarning: divide by zero encountered in divide
+  subject_ratio = draw[f"std_error_{subject}"].mean(axis=1) / draw[
+C:\Users\erics\x135-queue\tests\studies\evidence\comparison.py:270: RuntimeWarning: divide by zero encountered in divide
+  reference_ratio = draw[f"std_error_{reference}"].mean(axis=1) / draw[
+C:\Users\erics\x135-queue\tests\studies\evidence\comparison.py:273: RuntimeWarning: invalid value encountered in subtract
+  return np.abs(subject_ratio - 1.0) - np.abs(reference_ratio - 1.0)
+reporting policy: published scientific failures:
+independent performance:
+implementation            scenario                                estimand  replicates  confidence_level inference_scale      bias  bias_ci_lower  bias_ci_upper  bias_margin  standardized_bias  bias_equivalent  coverage  coverage_ci_lower  coverage_ci_upper  coverage_floor  coverage_valid  over_covered  se_ratio  se_ratio_ci_lower  se_ratio_ci_upper  se_ratio_resolution  se_ratio_margin_lower  se_ratio_margin_upper  se_calibrated  passed
+          lmtp censored_ltmle_tau3 ate_regimen[price_up vs natural_prices]           4              0.99        identity -0.007296      -0.113541       0.098950     0.009095          -0.200542            False      0.50           0.029445           0.970555             0.9           False         False  0.459260           0.336144                NaN             0.663856                    0.8                    1.2          False   False
+          lmtp censored_ltmle_tau3              ey_regimen[natural_prices]           4              0.99        identity -0.012373      -0.027802       0.003055     0.001321          -2.342124            False      1.00           0.265915           1.000000             0.9           False         False  1.889492           1.480630                NaN             0.480630                    0.8                    1.2          False   False
+          lmtp censored_ltmle_tau3                    ey_regimen[price_up]           4              0.99        identity -0.019669      -0.134018       0.094680     0.009789          -0.502341            False      0.75           0.110885           0.998748             0.9           False         False  0.526527           0.373132                NaN             0.626868                    0.8                    1.2          False   False
+          lmtp   censored_sdr_tau3 ate_regimen[price_up vs natural_prices]           4              0.99        identity -0.007015      -0.113808       0.099779     0.009142          -0.191827            False      0.50           0.029445           0.970555             0.9           False         False  0.457485           0.333491                NaN             0.666509                    0.8                    1.2          False   False
+          lmtp   censored_sdr_tau3              ey_regimen[natural_prices]           4              0.99        identity -0.012359      -0.027758       0.003040     0.001318          -2.343921            False      1.00           0.265915           1.000000             0.9           False         False  1.893185           1.481449                NaN             0.481449                    0.8                    1.2          False   False
+          lmtp   censored_sdr_tau3                    ey_regimen[price_up]           4              0.99        identity -0.019374      -0.134410       0.095663     0.009847          -0.491846            False      0.75           0.110885           0.998748             0.9           False         False  0.524388           0.370653                NaN             0.629347                    0.8                    1.2          False   False
+
+paired similarity and non-inferiority:
+           scenario                                estimand                       subject reference  paired_replicates  dropped_replications  confidence_level  mean_difference  paired_se  paired_ci_lower  paired_ci_upper  mean_margin  margin_utilization  paired_similarity  rmse_ratio  rmse_ratio_upper  rmse_noninferiority_margin  coverage_difference  subject_coverage_shortfall  coverage_difference_lower  coverage_noninferiority_margin  se_comparable  se_ratio_difference  subject_calibration_excess  calibration_excess_upper  calibration_excess_resolution  calibration_resolved  calibration_noninferiority_margin  rmse_screen  coverage_shortfall_screen  subject_valid  reference_valid  coverage_superior  subject_not_inferior comparison_conclusion  passed
+censored_ltmle_tau3 ate_regimen[price_up vs natural_prices] cleverly-mtp-pricing-censored      lmtp                  4                     0              0.99        -0.000113   0.000111        -0.000764         0.000538     0.005451            0.020742               True    0.998571          1.010067                         1.1                  0.0                         0.0                        0.0                          -0.025           True             0.001550                    0.000000                       NaN                            NaN                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+censored_ltmle_tau3              ey_regimen[natural_prices] cleverly-mtp-pricing-censored      lmtp                  4                     0              0.99         0.003529   0.000200         0.002363         0.004695     0.000820            4.304319              False    0.765954          0.828075                         1.1                  0.0                         0.0                        0.0                          -0.025           True             0.123550                    0.000000                       NaN                            NaN                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+censored_ltmle_tau3                    ey_regimen[price_up] cleverly-mtp-pricing-censored      lmtp                  4                     0              0.99         0.003416   0.000123         0.002700         0.004131     0.005891            0.579851               True    0.963915          1.085996                         1.1                  0.0                         0.0                        0.0                          -0.025           True             0.002612                    0.002612                       NaN                            NaN                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+  censored_sdr_tau3 ate_regimen[price_up vs natural_prices] cleverly-mtp-pricing-censored      lmtp                  4                     0              0.99        -0.000215   0.000233        -0.001576         0.001147     0.005451            0.039404               True    0.989544          1.005800                         1.1                  0.0                         0.0                        0.0                          -0.025           True             0.006300                    0.000000                       NaN                            NaN                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+  censored_sdr_tau3              ey_regimen[natural_prices] cleverly-mtp-pricing-censored      lmtp                  4                     0              0.99         0.003514   0.000207         0.002303         0.004725     0.000819            4.290656              False    0.766903          0.828610                         1.1                  0.0                         0.0                        0.0                          -0.025           True             0.126904                    0.000000                       NaN                            NaN                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+  censored_sdr_tau3                    ey_regimen[price_up] cleverly-mtp-pricing-censored      lmtp                  4                     0              0.99         0.003299   0.000149         0.002432         0.004167     0.005900            0.559246               True    0.958895          1.073325                         1.1                  0.0                         0.0                        0.0                          -0.025           True             0.002072                    0.000000                       NaN                            NaN                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+
+reference validity:
+           scenario                                estimand                       subject reference  paired_replicates  dropped_replications  confidence_level  mean_difference  paired_se  paired_ci_lower  paired_ci_upper  mean_margin  margin_utilization  paired_similarity  rmse_ratio  rmse_ratio_upper  rmse_noninferiority_margin  coverage_difference  subject_coverage_shortfall  coverage_difference_lower  coverage_noninferiority_margin  se_comparable  se_ratio_difference  subject_calibration_excess  calibration_excess_upper  calibration_excess_resolution  calibration_resolved  calibration_noninferiority_margin  rmse_screen  coverage_shortfall_screen  subject_valid  reference_valid  coverage_superior  subject_not_inferior comparison_conclusion  passed
+censored_ltmle_tau3 ate_regimen[price_up vs natural_prices] cleverly-mtp-pricing-censored      lmtp                  4                     0              0.99        -0.000113   0.000111        -0.000764         0.000538     0.005451            0.020742               True    0.998571          1.010067                         1.1                  0.0                         0.0                        0.0                          -0.025           True             0.001550                    0.000000                       NaN                            NaN                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+censored_ltmle_tau3              ey_regimen[natural_prices] cleverly-mtp-pricing-censored      lmtp                  4                     0              0.99         0.003529   0.000200         0.002363         0.004695     0.000820            4.304319              False    0.765954          0.828075                         1.1                  0.0                         0.0                        0.0                          -0.025           True             0.123550                    0.000000                       NaN                            NaN                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+censored_ltmle_tau3                    ey_regimen[price_up] cleverly-mtp-pricing-censored      lmtp                  4                     0              0.99         0.003416   0.000123         0.002700         0.004131     0.005891            0.579851               True    0.963915          1.085996                         1.1                  0.0                         0.0                        0.0                          -0.025           True             0.002612                    0.002612                       NaN                            NaN                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+  censored_sdr_tau3 ate_regimen[price_up vs natural_prices] cleverly-mtp-pricing-censored      lmtp                  4                     0              0.99        -0.000215   0.000233        -0.001576         0.001147     0.005451            0.039404               True    0.989544          1.005800                         1.1                  0.0                         0.0                        0.0                          -0.025           True             0.006300                    0.000000                       NaN                            NaN                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+  censored_sdr_tau3              ey_regimen[natural_prices] cleverly-mtp-pricing-censored      lmtp                  4                     0              0.99         0.003514   0.000207         0.002303         0.004725     0.000819            4.290656              False    0.766903          0.828610                         1.1                  0.0                         0.0                        0.0                          -0.025           True             0.126904                    0.000000                       NaN                            NaN                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+  censored_sdr_tau3                    ey_regimen[price_up] cleverly-mtp-pricing-censored      lmtp                  4                     0              0.99         0.003299   0.000149         0.002432         0.004167     0.005900            0.559246               True    0.958895          1.073325                         1.1                  0.0                         0.0                        0.0                          -0.025           True             0.002072                    0.000000                       NaN                            NaN                 False                               0.05         True                       True           True            False              False                 False          underpowered   False
+
+exact parity:
+gate            scenario                                estimand  quantity  paired_replicates  max_abs_difference  max_replicate      rms  tolerance  passed  graded
+  G1 censored_ltmle_tau3              ey_regimen[natural_prices]  estimate                  4            0.004001              2 0.003546   0.000001   False    True
+  G1 censored_ltmle_tau3              ey_regimen[natural_prices] std_error                  4            0.000024              2 0.000018   0.000001   False    True
+  G1 censored_ltmle_tau3                    ey_regimen[price_up]  estimate                  4            0.003696              2 0.003422   0.000001   False    True
+  G1 censored_ltmle_tau3                    ey_regimen[price_up] std_error                  4            0.000057              2 0.000031   0.000001   False    True
+  G1 censored_ltmle_tau3 ate_regimen[price_up vs natural_prices]  estimate                  4            0.000305              2 0.000224   0.000001   False    True
+  G1 censored_ltmle_tau3 ate_regimen[price_up vs natural_prices] std_error                  4            0.000049              2 0.000026   0.000001   False    True
+  G1   censored_sdr_tau3              ey_regimen[natural_prices]  estimate                  4            0.004010              2 0.003532   0.000001   False    True
+  G1   censored_sdr_tau3              ey_regimen[natural_prices] std_error                  4            0.000025              2 0.000019   0.000001   False    True
+  G1   censored_sdr_tau3                    ey_regimen[price_up]  estimate                  4            0.003669              0 0.003309   0.000001   False    True
+  G1   censored_sdr_tau3                    ey_regimen[price_up] std_error                  4            0.000062              2 0.000032   0.000001   False    True
+  G1   censored_sdr_tau3 ate_regimen[price_up vs natural_prices]  estimate                  4            0.000806              2 0.000457   0.000001   False    True
+  G1   censored_sdr_tau3 ate_regimen[price_up vs natural_prices] std_error                  4            0.000054              2 0.000028   0.000001   False    True
+wrote 8 artefacts and a manifest to C:\Users\erics\x135-mtp2\smoke-swap
