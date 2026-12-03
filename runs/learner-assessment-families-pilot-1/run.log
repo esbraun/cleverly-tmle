@@ -1,0 +1,15 @@
+=== learner-assessment-families pilot 1/2
+command: /root/laf/.venv/bin/python /root/laf/tests/canonical/learner_assessment_families/regenerate.py --pilot --shard 1/2 --output /tmp/laf-pilot-1 --jobs 4
+commit: 1f2cac598c2f6bd9176d71c8da1ff8e92be38c65; upstream 1f2cac598c2f6bd9176d71c8da1ff8e92be38c65
+clean tree: True
+cleverly 0.2.10 from /root/laf/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.5; scipy 1.18.1; pandas 3.1.2; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 117, sha256 2814b43aaf9cf339ecd6561d45dd447151bbd11d9ef20284e805573604e2ad5a
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-12-03T16:30:52+00:00
+finished: 2026-12-03T17:15:21+00:00
+wall seconds: 2668.8
+exit code: 0
+sha256 pilot.json: 740a12b236175a453a09eafe8fc6a68eade536206616b3484326a7a0c58921f5
+

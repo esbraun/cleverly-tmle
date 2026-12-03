@@ -1,9 +1,10 @@
 {
- "complete": false,
+ "complete": true,
  "head": "1f2cac598c2f6bd9176d71c8da1ff8e92be38c65",
  "index": 1,
  "key": "3db8c05d8f3bfe075d4668453876416403b6d00991c567619d2723a6f5acedaf",
  "keys": 1560,
+ "lost_keys": 0,
  "machine": {
   "blas": [
    "openblas 0.3.31.dev SkylakeX",
@@ -30,7 +31,12 @@
    "scipy": "1.18.1"
   }
  },
- "runs": [],
+ "runs": [
+  {
+   "seconds": 2668.9,
+   "started": "2026-12-03T16:30:52+00:00"
+  }
+ ],
  "scale": 1.0,
  "shard": "1/2",
  "slug": "learner-assessment-families",
