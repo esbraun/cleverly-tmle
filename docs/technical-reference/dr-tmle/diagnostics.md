@@ -8,7 +8,7 @@ In cost order. The first two are free.
 | `res.diagnostics.score_equations()` | the same score object, asked for directly |
 | `res.validate()` | the default assessment; reports `warning` when equation (10) had numerically difficult inner solves even if the returned score equations pass, with the affected round count and fraction |
 | `res.diagnostics.corrections()` | the low-level doubly-robust rows: per arm, per equation. The method requires a guarded `DRTMLE` fit. Other fits raise `CapabilityError`. |
-| `res.diagnostics.nuisance_models()` | the primary fits' held-out risk and diagnostics |
+| `res.diagnostics.nuisance_models()` | the primary fits' held-out risk and diagnostics. Its [inverse-weight calibration](../validation-methods.md#inverse-weight-calibration) reads the initial out-of-fold treatment mechanism, the user's learner, which a guard containing `"Q"` then fluctuates; the reading prints that sentence |
 | `res.diagnostics.support()` | the overlap report. Its group score-load row `mean` gives the Kish concentration of `abs(w_i h_ij)` for the most concentrated outcome score equation of the last fluctuation. It is descriptive and ungraded. `tests/unit/test_drtmle_score_loads.py` pins one load column per equation for each `guard`, for a fitted and a declared mechanism, and for missing outcomes |
 | `res.diagnostics.refute()` | negative controls; costs refits |
 

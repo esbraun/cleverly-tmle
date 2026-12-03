@@ -314,12 +314,15 @@ rule](../technical-reference/validation-methods.md#calibration-slope-rule) gives
 its standard error.
 
 The report warns only when the slope's interval lies above 0 and excludes 1. The interval's level is
-corrected for testing several models at once: it splits a level of 0.05 over the tested models. A
-finding reads like this line, from a learner whose predictions on the log-odds scale are doubled:
+corrected for testing several models at once: it splits a level of 0.05 over the tested slopes and
+the [inverse-weight tests](#read-an-inverse-weight-finding) together. A yes/no treatment with an
+outcome model gives four tested models, two slopes and one inverse-weight test per arm, so the
+interval is 98.8%. A finding reads like this line, from a cross-fitted learner whose predictions on
+the log-odds scale are doubled:
 
 ```text
 propensity: the out-of-fold predictions are more extreme than the observed rates (calibration
-slope 0.50, 97.5% interval 0.44 to 0.56, AUC 0.756, largest untruncated inverse weight 220).
+slope 0.46, 98.8% interval 0.29 to 0.64, AUC 0.585, largest untruncated inverse weight 10.5).
 Estimation noise can cause this even in a correctly specified model when the signal is weak or
 the model has many covariates. Review the learner before you change the model
 ```
@@ -352,6 +355,41 @@ density, the report adds one yes/no model per observed level of the categorical 
 named after the density fit that holds it, like `density[cells: F=1]`: the chance of that level
 given the covariates, with its calibration slope read as above. With two levels it reports the second only, because the first level's model
 is its complement and has the same slope.
+
+### Read an inverse-weight finding
+
+TMLE divides by each row's predicted chance of the treatment it got, so a model whose small
+predictions are off gives the wrong weights where they are largest. The same report tests this
+directly. It sorts the rows into about ten groups by their predicted chance, and in each group
+compares how many rows got the treatment with how many the predictions expect, each row counted by
+one over its prediction. A model is calibrated when those counts agree in every group. The test is
+a chi-square test across the groups, run once for each treatment arm, for the model of whether the
+outcome was recorded, and for the model of a targeted intermediate.
+
+The same doubled learner gives these findings, one per arm:
+
+```text
+propensity[0]: the inverse weights are not calibrated within groups of the score (chi-square
+65.2 on 10 df, p 3.7e-10, below the family level 0.0125); the largest departure, z 4.93, is in
+the scores 0.0876 to 0.289. Review the learner before you change the model
+propensity[1]: the inverse weights are not calibrated within groups of the score (chi-square
+66.3 on 10 df, p 2.3e-10, below the family level 0.0125); the largest departure, z 4.59, is in
+the scores 0.115 to 0.307. Review the learner before you change the model
+```
+
+The family level is 0.05 split over the four tested models, and the score range names the group
+that moved the statistic most. The test catches what the slope cannot: a logistic model that leaves
+out an interaction has a slope of 1 at any sample size, yet its weights can be wrong in the groups
+where the predictions are smallest. Read `nuisance.weight_calibration_frame()` for one row per
+test and `nuisance.weight_groups_frame("propensity[1]")` for its groups, or call
+`cleverly.validation.inverse_weight_calibration(result)`.
+
+No result says a model passed: agreement within groups is necessary for correct weights, not
+enough. A fit without cross-fitting reads its fitted models without a test, because a model read on
+the rows it was fitted to looks better than it is. The test reads the predictions before the cap
+on extreme weights, and says so when the cap moved any row. The [inverse-weight
+calibration](../technical-reference/validation-methods.md#inverse-weight-calibration) gives the
+statistic, its null and the fits it refuses.
 
 ### Other single checks
 

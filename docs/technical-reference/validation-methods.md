@@ -442,7 +442,9 @@ Point-treatment results return `NuisanceDiagnostics` from
 That report contains propensity AUC, the calibration slope and its standard error, outcome fit
 metrics, and Super Learner candidate details. The metrics are out-of-fold when the fit cross-fitted
 its nuisances. They are in-sample when it used one fold, and `evaluation` records which. The
-[calibration-slope rule](#calibration-slope-rule) below reads the slope.
+[calibration-slope rule](#calibration-slope-rule) below reads the slope, and the
+[inverse-weight calibration](#inverse-weight-calibration) after it tests each treatment, response
+and intermediate score on the scale of the weights the estimator divided by.
 
 Longitudinal results return `LongitudinalNuisanceDiagnostics`. The report includes only models the
 estimator fitted. Treatment and censoring models appear once per node because each model serves all
@@ -604,8 +606,8 @@ learner. It is not evidence that the estimate is biased.
 | calibration slope | the last coefficient of a weighted logistic regression of the label on one indicator for each validation fold and on $\operatorname{logit} \hat p$, with no other intercept. A slope below 1 means the predictions are more extreme than the observed rates. A slope above 1 means they are more moderate. An in-sample fit has one fold, which gives the pooled recalibration of Cox (1958). For the conditional-mean report of a continuous or bounded outcome the regression is weighted least squares of the outcome on the fold indicators and the out-of-fold prediction, and the slope reads the same way (`_linear_recalibration`) |
 | standard error | the sandwich. With $B = X^\top \operatorname{diag}(w \mu (1 - \mu)) X$ ($B = X^\top \operatorname{diag}(w) X$ for the least-squares slope) and the score $s_i = w_i (y_i - \mu_i) x_i$, the curve of the slope is $n (B^{-1} s_i)_{\mathrm{slope}}$. `influence_variance` reads the curve with the fit's cluster codes |
 | omission | `NuisanceModelReport.calibration_omission` names why a report has no slope, and `summary()` prints it under the table. `to_frame()` has no column for it. `CALIBRATION_CONSTANT_WITHIN_FOLDS` is the state of a mean-only learner or an intercept-only mechanism. `CALIBRATION_SEPARATED` means that in every fold one threshold on $\operatorname{logit} \hat p$ splits the labels, the same way in each fold. The likelihood then rises without bound in the slope. A Newton fit that does not converge, a singular information matrix, or a standard error that is not finite also removes the slope |
-| tested models | every probability report and every conditional-mean report of the outcome with a finite slope and standard error, except a C-TMLE working mechanism, on an out-of-fold fit, so $K$ counts the outcome regression. An in-sample fit tests none |
-| level | with $K$ tested models, the interval is the slope plus or minus $z_{1 - 0.05 / (2K)}$ standard errors. That is a Bonferroni split of `CALIBRATION_FAMILY_ALPHA` over the report |
+| tested models | every probability report and every conditional-mean report of the outcome with a finite slope and standard error, except a C-TMLE working mechanism, on an out-of-fold fit, so the outcome regression counts. An in-sample fit tests no slope. $K$ adds to these slopes the tested members of the [inverse-weight calibration](#inverse-weight-calibration), so a binary-treatment fit with an outcome model has $K = 4$ |
+| level | with $K$ tested models, the interval is the slope plus or minus $z_{1 - 0.05 / (2K)}$ standard errors. That is a Bonferroni split of `CALIBRATION_FAMILY_ALPHA` over the slopes and the inverse-weight members together (`NuisanceDiagnostics._family_size`) |
 | finding | the interval lies above 0 and excludes 1 |
 | no finding | the interval contains 1, reaches 0, or lies below 0 |
 | message | the model, the direction, the slope, the interval, the AUC, and for `propensity`, `propensity[<arm>]` and `missingness` the largest untruncated inverse weight. That weight is the largest $1 / \hat p$ of the observed label over the rows whose weight uses it, before any truncation bound applies |
@@ -637,6 +639,83 @@ calibration table and the AUC beside the slope.
 | --- | --- |
 | `tests/unit/test_calibration_slope_rule.py` | the slope and its standard error on weighted data with three folds equal an independent fit to 1e-10. The weights, the clusters and the fold intercepts each move the result. The file also checks the truth table of the rule, the Bonferroni divisor, the gate at 0 and the in-sample gate. A correct weak-signal fit at a seed where the old band fired gives no finding, and a doubled or halved logit gives one |
 | [calibration-slope warning](method-evidence/calibration-slope-warning.md) | the standard error of the slope for a known propensity, the rule's false-warning rate on five laws with a binary outcome (a continuous-outcome fit adds its outcome regression to $K$, which no measured law had), the old band's rate on the same fits, and detection on two tempered learners, over 10,000 samples each |
+
+### Inverse-weight calibration
+
+**Why.** The clever covariate divides by the fitted score, so the estimate depends on the score's
+calibration where the score is small. The calibration slope cannot see one common failure there.
+For a logistic maximum-likelihood limit $\bar\pi$ with an intercept, the score equations give
+$E[(\pi_0 - \bar\pi)(1, \operatorname{logit} \bar\pi)] = 0$, so the population slope is exactly 1
+however wrong the model is. A binned moment on the inverse-weight scale is not blind to it.
+
+**What it tells you.** For each mechanism level it tests whether the fitted score is calibrated
+within groups of that score, on the scale of the inverse weight. The null is calibration, not
+correctness: a score that coarsens the propensity is calibrated and passes. A finding asks the
+analyst to review the learner. A pass is never reported (`passed` is `False` or `None`), because
+calibration within groups is a necessary condition only.
+
+**How.** `cleverly.validation.inverse_weight_calibration(result)` returns the
+`InverseWeightCalibration` that `result.diagnostics.nuisance_models()` also carries as
+`weight_calibration`
+([`validation/_weight_calibration.py`](https://github.com/esbraun/cleverly-tmle/blob/main/src/cleverly/validation/_weight_calibration.py)).
+On a refused fit the report's `weight_calibration` is `None` and `weight_calibration_omission`
+holds the refusal. `to_frame()` gives one row per member with its `contradictions`, `boundary`
+and omission, `groups_frame(name)` gives a member's groups, and `family_size` records $K$.
+Fix a level with indicator $D_i$ and score $s_i$: arm $a$ of the treatment with
+$s_i = \hat\pi(a \mid W_i)$, the observed level of the response mechanism read at the row's own
+arm, or a targeted level $z$ of an intermediate. For a group $g$ of score values the moment is
+
+$$M_g = \sum_i w_i (D_i / s_i - 1)\, 1\{s_i \in g\},$$
+
+whose mean is zero for every group when the score is calibrated
+([van der Laan, Lin, Carone and Luedtke 2025](../references.md#calibration-of-prediction-models), Section 2.2,
+with $h = 1\{\cdot \in g\}$).
+
+| term | definition |
+| --- | --- |
+| members | one per level: `propensity[<arm>]` for each arm of an arm-coded treatment (the two arms of a binary treatment weigh the same residuals by $1/s$ and $1/(1 - s)$, so both enter), `treatment_observation`, `missingness`, and `intermediate[<level>]` for each targeted level |
+| groups | ten equal-count bins at the distinct deciles of the score, right-closed, so ties never split. Walking up from the lowest score, bins merge until both effective expected counts $(\sum_g w s)^2 / \sum_g w^2 s$ and $(\sum_g w (1 - s))^2 / \sum_g w^2 (1 - s)$ reach the floor `IW_FLOOR` $= 10$; a final short run joins the group below. The rule reads scores and weights, never labels |
+| rows at 0 or 1 | removed from the statistic and counted. One row at $s = 0$ that received the level, or at $s = 1$ that did not, contradicts the null, and the member is a finding with $p = 0$ |
+| null variance | $V = \sum_i w_i^2 (1 - s_i)/s_i\, e_i e_i^\top$ plus, with clusters, the within-cluster cross-products $\sum_c \sum_{i \neq k \in c} w_i w_k x_i x_k e_i e_k^\top$, with $x_i = D_i/s_i - 1$. The diagonal is the exact variance under $D_i \mid s_i \sim \operatorname{Bernoulli}(s_i)$. The empirical sandwich was rejected because it estimates a low-score group's variance by its few observed rows and over-rejects in the strata the test is for |
+| statistic | $M^\top V^{+} M$ on $r$ degrees of freedom. Unclustered, $V$ is diagonal and $r$ is the number of groups. Clustered, eigenvalues below $10^{-10}$ times the largest leave the rank, and one below $-10^{-10}$ times the largest gives `IW_NOT_PSD` |
+| descriptive size | `chi_square_error` is $\sum_g p_g \bar r_g^2$ with $\bar r_g$ the weighted mean of $D/s - 1$ in group $g$, a coarsening of the source's eq. (1). `chi_square_error_null` is its expectation under the null. Neither is tested |
+| family | the slopes and the tested members share one Bonferroni family of size $K$ (the [calibration-slope rule](#calibration-slope-rule)). A member is a finding when $p < 0.05 / K$. The count reads no labels, so a member that turns out `IW_NOT_PSD` stays counted, with no finding |
+| omissions | `IW_IN_SAMPLE` (a fitted score read on its own training rows), `IW_SELECTED` (a C-TMLE working mechanism, a tilted response mechanism, or the per-arm design factor of an outcome-adaptive treatment fit), `IW_FEW_CLUSTERS` (fewer than 40 clusters), `IW_TOO_FEW` (no group reaches the floor) and `IW_NOT_PSD`. An in-sample or selected member keeps its numbers as description; a declared mechanism is tested on an in-sample fit |
+
+Under cross-fitting the rows of fold $k$ are independent of that fold's score given its training
+rows, so the moment is a sum of independent terms. If each fold's score converges in $L^2$ to a
+limit bounded away from 0 and 1, $n^{-1/2} M$ is asymptotically normal around
+$n^{1/2} \bar m_n$, with $V/n$ consistent for its variance. The test therefore reads the
+calibration of the scores the fit divided by. An estimated score is never exactly calibrated, so
+the false-alarm rate on a correct learner is not the nominal level. For an efficient fit in a
+correctly specified parametric model the deviation has variance at most the null variance, and the
+test is conservative. A correct learner with many covariates relative to $n$ moves the other way:
+its out-of-fold predictions are more extreme than the law, which the test correctly reports about
+the fitted weights.
+
+Three rules fix what is read. The member reads the unclipped stored score, because under
+calibration of $s$ a clipped denominator $l$ gives $E[D/l - 1 \mid s] = s/l - 1 \neq 0$ and the
+test would flag the clip. Each member prints the bound the estimator applied (`bound`) and the share
+of rows it moved (`clipped_share`), also per group. A repeated cross-fit is read on its first draw,
+which is fixed before the data are seen; `n_repeats` records the number of draws. On `DRTMLE` the
+reading is of the initial out-of-fold mechanism, which the default `"Q"` guard then fluctuates.
+
+**Refusals.** The test covers TMLE estimators only. A non-TMLE fit is redirected to its TMLE
+counterpart, a dose-response or g-computation fit refuses as an invalid declaration, and the
+families and designs that later parts of X132 reach refuse as an implementation gap.
+[Scope and refusals](scope-and-refusals.md#not-written-yet) lists the records.
+
+**What it does not tell you.** Every reading prints `IW_CANNOT_SHOW`. Calibration on finitely many
+groups is a necessary condition only, and a calibrated weight can still be the wrong function of
+$W$. Groups sum over folds, so opposite miscalibrations in two folds can cancel. A flexible
+learner's out-of-fold weights can fail the test on most fits of a law it could represent; that
+describes those weights, not the law. With weights, the null variance is exact when the score is
+the propensity and approximate when the weights carry information about its error. No measured
+size or power is quoted yet: the registered study of X132 Part A is pending.
+
+| witness | what it checks |
+| --- | --- |
+| `tests/unit/test_weight_calibration.py` | the moments, the null variance with and without clusters and the statistic against a hand computation; a calibrated but wrong score with zero moments; the inverse scale against an absolute residual, which misses the witness; the coarsened eq. (1); each arm's own column and the response member at the realised arm, each with a mutation that fails; the recorded-treatment mask; the cluster cross term on duplicated pairs; the grouping rule; contradicting rows; the unclipped score; the first draw; the family counts and the printed level; every omission and refusal |
 
 ### Score equations
 

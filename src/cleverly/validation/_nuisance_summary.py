@@ -275,7 +275,7 @@ def _notes(check: NuisanceDiagnostics) -> list[Note]:
         notes.append(note("classifier_ratio", texts["classifier_ratio"]))
     notes.extend(representer_notes(check.representers))
     if check.weight_calibration is not None:
-        notes.extend(_weight_notes(check.weight_calibration))
+        notes.extend(_weight_notes(check.weight_calibration, findings=False))
     if is_labelled(check.inference):
         sentences = status_record(check.inference).plain_reason
         if not supplies_inference(check.inference):
@@ -547,7 +547,7 @@ def _weight_finding_text(test: InverseWeightTest, level: float) -> str:
     )
 
 
-def _weight_notes(reading: InverseWeightCalibration) -> list[Note]:
+def _weight_notes(reading: InverseWeightCalibration, *, findings: bool = True) -> list[Note]:
     from ._weight_calibration import IW_NOT_PSD
 
     texts = vocabulary.NOTE_TEXTS
@@ -566,9 +566,7 @@ def _weight_notes(reading: InverseWeightCalibration) -> list[Note]:
         if test.omission is None:
             continue
         template = (
-            vocabulary.WEIGHT_NOT_PSD
-            if test.omission == IW_NOT_PSD
-            else (vocabulary.WEIGHT_UNTESTED)
+            vocabulary.WEIGHT_NOT_PSD if test.omission == IW_NOT_PSD else vocabulary.WEIGHT_UNTESTED
         )
         sentences.append(template.format(model=model_words(test.name), reason=test.omission))
     for test in reading.tests:
@@ -588,7 +586,7 @@ def _weight_notes(reading: InverseWeightCalibration) -> list[Note]:
     found = [
         note("inverse_weight_finding", _weight_finding_text(test, reading.level))
         for test in reading.tests
-        if test.finding
+        if findings and test.finding
     ]
     return [
         *found,
@@ -656,7 +654,7 @@ def weight_calibration_summary(reading: InverseWeightCalibration, detail: Detail
         for group in test.groups
     ]
     return Summary.build(
-        title=vocabulary.WEIGHT_TITLE,
+        title=vocabulary.INVERSE_WEIGHT_TITLE,
         header=header,
         tables=[
             table

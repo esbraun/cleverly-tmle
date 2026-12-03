@@ -1713,7 +1713,7 @@ WEIGHT_COLUMNS: Final[Mapping[str, str]] = MappingProxyType(
 )
 
 #: The standalone reading's title, header labels and group lines.
-WEIGHT_TITLE: Final = "Inverse-weight calibration"
+INVERSE_WEIGHT_TITLE: Final = "Inverse-weight calibration"
 FAMILY_LEVEL: Final = "Family level"
 HEADER_LABELS = HEADER_LABELS | {FAMILY_LEVEL}
 WEIGHT_GROUPS: Final = "Groups of the score"

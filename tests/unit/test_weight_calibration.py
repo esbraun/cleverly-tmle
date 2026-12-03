@@ -1104,7 +1104,11 @@ def test_a_finding_reaches_the_findings_and_the_learner_check() -> None:
     report = planted_weight_finding(_binary_fit().diagnostics.nuisance_models())
     texts = [text for text in report.findings if "inverse weights" in text]
     assert len(texts) == 1 and "calibration slope" not in texts[0]
-    assert "inverse_weight_finding" in report.summary().note_codes
+    summary = report.summary()
+    assert "inverse_weight_finding" in summary.note_codes
+    # The model check lists the finding once: its findings list carries it, and the reading's
+    # own notes leave it out there.
+    assert str(summary).count("inverse weights are not calibrated") == 1
 
     check = _binary_fit().diagnostics.learners(checks=("calibration",))["calibration"]
     assert check.reading.startswith("4 tested model(s)")

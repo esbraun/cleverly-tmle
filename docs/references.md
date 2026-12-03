@@ -2644,6 +2644,15 @@ predictions, so the rule is a design decision built from these parts.
   regression*](https://doi.org/10.1093/biomet/45.3-4.562), *Biometrika* 45(3–4):562–565. The
   logistic regression of observed outcomes on the logit of stated probabilities. Not read
   first-hand here. Stevens & Poppe (2020), Section 2, report its content.
+- van der Laan, Lin, Carone & Luedtke (2025), [*Stabilized inverse probability weighting via
+  isotonic calibration*](https://arxiv.org/abs/2411.06342), *Proceedings of the 4th Conference on
+  Causal Learning and Reasoning*, PMLR 275:1–35, arXiv:2411.06342 (read as v3, which carries the
+  PMLR numbering). Section 2.2 defines an inverse weight as calibrated for covariate balance when
+  the weighted residual $\pi_0 / \pi_n - 1$ has mean zero against every function of the fitted
+  score, which holds exactly when the score is calibrated, and eq. (1) gives the chi-square
+  calibration error. The [inverse-weight
+  calibration](technical-reference/validation-methods.md#inverse-weight-calibration) tests that
+  definition on groups of the score and prints a coarsening of eq. (1).
 
 ## Doubly-robust inference (`DRTMLE`)
 

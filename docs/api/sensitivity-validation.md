@@ -73,6 +73,10 @@ measures bias and coverage over repeated draws from a law you declare.
    cleverly.validation.ScoreCheckRow
    cleverly.validation.NuisanceDiagnostics
    cleverly.validation.NuisanceModelReport
+   cleverly.validation.inverse_weight_calibration
+   cleverly.validation.InverseWeightCalibration
+   cleverly.validation.InverseWeightTest
+   cleverly.validation.WeightGroup
    cleverly.validation.RepeatSpreadRow
    cleverly.validation.GaussianNoise
    cleverly.validation.GaussianIndependentOutcome
