@@ -682,8 +682,8 @@ covered yet, because a working pipeline's small errors can weigh more as the sam
 Elsewhere it prints its readings and says no calibration covers the fit.
 
 `refute(tests=("reassignment",))` runs the same test directly, and `ReassignmentLaw` changes the
-treatment models it chooses from. In that study, whose results are in
-`tests/canonical/learner_assessment_reassignment`, the check failed none of the 80 to 120 samples
+treatment models it chooses from. In
+[that study](../technical-reference/method-evidence/learner-assessment-reassignment.md), the check failed none of the 80 to 120 samples
 of each working pipeline it was checked on, and failed a pipeline with a wrong outcome model in 27
 to 30 of 30 samples
 ([refutation operations](../technical-reference/validation-methods.md#refutation-operations), "The reassignment plasmode").

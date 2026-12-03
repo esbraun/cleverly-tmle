@@ -3787,9 +3787,9 @@ P-ins read a standard-error ratio below its band in 30 of 30.
 
 The two controls failed as declared.
 Forcing P-mis's propensity to main terms removed its detection, and the plain readings, without
-`U_n` and the jitter, failed 22 and 17 of 120 quadratic-propensity samples. The framework artifacts
-beside the run, whose primary phase is declared and has not run, are described in the directory's
-`README.md`.
+`U_n` and the jitter, failed 22 and 17 of 120 quadratic-propensity samples. The
+[registered study's page](method-evidence/learner-assessment-reassignment.md) publishes the
+property rows mapped from the run and its primary phase, whose two rows held their margins.
 
 #### The dose checks
 

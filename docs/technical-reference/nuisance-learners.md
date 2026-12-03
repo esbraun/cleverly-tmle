@@ -412,7 +412,7 @@ pilot read a misspecified pipeline as adequate on a binary-outcome law. The reas
 keeps the real outcomes so that a misspecified outcome model keeps its error where the generated
 propensity has structure the fit's propensity model misses. A pilot separated a misspecified
 pipeline from valid ones for both outcome types (`tests/canonical/reassignment_pilot`). The
-registered study (`tests/canonical/learner_assessment_reassignment`) gave no false fail in any
+[registered study](method-evidence/learner-assessment-reassignment.md) gave no false fail in any
 valid pipeline's gated arm and detected the misspecified one in 27 to 30 of 30 samples. Its arms
 license a verdict for the ATE of a cross-fitted TMLE fit only; any other fit gets readings, so
 `flagged` is `None`.

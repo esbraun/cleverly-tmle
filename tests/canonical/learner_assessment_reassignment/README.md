@@ -19,9 +19,12 @@ The framework artifacts beside `run/` follow from it. `property-replicates.parqu
 `properties.csv` map the committed rows onto the framework's property rows without refitting
 (`tests/studies/learner_assessment_reassignment_properties.py`). The primary phase, the
 pipeline each family's claim centres on fitted on 1,000 draws of its law against the exact ATE,
-is declared in `tests/studies/learner_assessment_reassignment_record.py` and has not run.
+is declared in `tests/studies/learner_assessment_reassignment_record.py`. Its declared run at
+`d8ec2236` wrote `replicates.parquet`, `summary.csv`, `equivalence.csv` (header only, no
+comparator), `performance-tests.csv`, `manifest.json` and `run.log`; both rows held their
+margins.
 
-The record declares the expected primary readings and the route of a red row before the run:
+The record declared the expected primary readings and the route of a red row before the run:
 
 - **L1, P-ok2 at n = 1000:** coverage about 0.94 and SE ratio about 0.97. The row is expected
   to hold every margin.
