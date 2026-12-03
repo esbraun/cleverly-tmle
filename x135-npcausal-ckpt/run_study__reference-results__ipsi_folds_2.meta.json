@@ -1,0 +1,29 @@
+{
+ "declaration": "2326960e6c8abf2ed147a368fb972fe583c8aa5ee8a0df93ab24fdfa3de4da49",
+ "git": {
+  "clean": true,
+  "head": "01efdac5c4e7b63b78eada3c56c03a2f56f7235c"
+ },
+ "image": "content:4e34f9bc35687e6934fe9caa0f1e70ea9920665a9d100bb5f1497547b18f072f",
+ "leaf": "run_study__reference-results__ipsi_folds_2",
+ "n": 96000,
+ "reference": {
+  "tests/canonical/npcausal_incremental/Dockerfile": "f790996d3833b584d564202862591e9e66ad340b3639380fe964a6c8195cdc43",
+  "tests/canonical/npcausal_ipsi_adapter.R": "c49f04c6e071da499e3523c8223721d3c6328f9a63bb75468c3836510646c9ea",
+  "tests/canonical/npcausal_longitudinal_incremental/run_study.R": "c97f3ead1ebd763892752873f42d0433cf4f385d20cd3bc732e5c20b5ded541b",
+  "tests/canonical/study_harness.R": "ef78795459f0d41a7e112435bee900b1a982b39044a6d44b66be0fb599664b51"
+ },
+ "reference_environment": {
+  "CLEVERLY_X19_MUTATION": "none"
+ },
+ "replicates": 1000,
+ "samples": "450c4c737a2b4bc126f89cbdb13768b4ee4aeccd1f279c3edacb1ff6f4a2a8b9",
+ "truth": "04a5ce018ecea5dfa8d668549e71fe4c3777235cfee830a1354690208206120b",
+ "versions": {
+  "numpy": "2.5.5",
+  "pandas": "3.1.2",
+  "python": "3.13.16",
+  "scikit_learn": "1.9.1",
+  "scipy": "1.18.1"
+ }
+}
