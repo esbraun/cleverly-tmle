@@ -1,0 +1,474 @@
+"""The design of the X132 study (``inverse-weight-calibration``), before any run.
+
+Checks the fit groups, cells, counts and gates against X132 plan rev 8, section 5; recomputes the
+plan's exact Clopper-Pearson pass probabilities at its reference rates; checks the laws, the
+oracle learner, the deliberate mutation and the large-call threshold; holds the seeds, streams,
+shards and chunks of the run and of the pilot P0 disjoint; and, once P0's summary is committed
+(:data:`tests.studies.inverse_weight_calibration_pilot.SUMMARY`), recomputes every gated cell's
+pass probability at P0's measured rates and holds the declared constants to P0's decisions.
+Until then it holds the declared run refused.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from types import SimpleNamespace
+
+import numpy as np
+import pandas as pd
+import pytest
+from scipy import stats
+
+from cleverly.sensitivity import _balance_bands as bands
+from cleverly.validation import _weight_calibration as iw
+from tests.studies import _inverse_weight_laws as laws
+from tests.studies import inverse_weight_calibration as study
+from tests.studies import inverse_weight_calibration_pilot as pilot
+from tests.studies import inverse_weight_calibration_properties as properties
+from tests.studies.evidence.seeds import replicate_seed
+
+# ---- groups, cells, counts and gates ------------------------------------------------------------
+
+
+def test_the_groups_are_the_plans() -> None:
+    expected = {
+        "L0_oracle": ("L0", "oracle", 3_200),
+        "LC_oracle": ("LC", "oracle", 3_200),
+        "LW_oracle": ("LW", "oracle", 3_200),
+        "L0_logit": ("L0", "logistic", 2_000),
+        "L1_logit": ("L1", "logistic", 1_000),
+        "L2_logit": ("L2", "logistic", 1_000),
+        "LH_logit": ("LH", "logistic", 1_000),
+        "L0_flex": ("L0", "library", 300),
+        "large": ("L0H", "oracle", 5_000),
+    }
+    assert {n: (g.law, g.learner, g.replicates) for n, g in study.GROUPS.items()} == expected
+    assert study.GROUPS["large"].n == 100_000
+    assert all(g.n == 2_000 for n, g in study.GROUPS.items() if n != "large")
+    # 14,600 fits at n = 2000 besides C5, plus C5's 300 and B2N's 15,000 (plan 5.3, budget).
+    assert study.fits() == 14_600 + 300 + 15_000
+    assert (study.N_FOLDS, study.LEVEL, study.FAMILY_SIZE) == (10, 0.05, 4)
+
+
+def test_the_cells_are_the_plans() -> None:
+    expected = {
+        "S1": ("L0_oracle", "ceiling", 0.075),
+        "S2": ("L0_oracle", "ceiling", 0.05),
+        "S3": ("LC_oracle", "ceiling", 0.075),
+        "S3c": ("LC_oracle", "above", 0.075),
+        "S4": ("LW_oracle", "ceiling", 0.075),
+        "F1": ("L0_logit", "ceiling", 0.05),
+        "M1": ("L0_logit", "floor", 0.80),
+        "D1": ("L1_logit", "floor", 0.80),
+        "B1": ("L0_oracle", "ratio", 0.93),
+        "B2": ("L0_oracle", "ceiling", 0.075),
+        "B2C__m2": ("LC_oracle", "ceiling", 0.075),
+        "B2C__m4": ("LC_oracle", "ceiling", 0.075),
+        "B2N__m4": ("large", "ceiling", 0.075),
+        "B2N__m20": ("large", "ceiling", 0.075),
+        "B2N__bound": ("large", "ceiling", 0.075),
+        "B2N__control": ("large", "floor", 0.50),
+        "B2L": ("L0_logit", "ceiling", 0.075),
+        "B3": ("L2_logit", "floor", 0.80),
+    }
+    gated = {n: (c.group, c.rule, c.bound) for n, c in study.CELLS.items() if c.gated}
+    assert gated == expected
+    readings = {n for n, c in study.CELLS.items() if not c.gated}
+    assert readings == {
+        "C1",
+        "C2",
+        "C3__member",
+        "C3__rule",
+        "C3__slope",
+        "C3b",
+        "C4",
+        "C5__rule",
+        "C5__balance2",
+        "C5__balance4",
+    }
+    assert study.RATIO_BAND == (0.93, 1.07)
+    grid = {cell for cells in study.GRID_ROWS.values() for cell in cells}
+    assert grid == set(expected)
+
+
+def test_each_cell_reads_a_column_its_group_records() -> None:
+    for name, cell in study.CELLS.items():
+        group = study.GROUPS[cell.group]
+        assert cell.column in study.RECORD_COLUMNS, name
+        if cell.column in study.IW_FIELDS:
+            assert group.inverse_weight, name
+        if cell.column.startswith(("bal", "w1_", "b3_")):
+            call = {"w1_smd": "bal2", "b3_finding": "bal3"}.get(cell.column, cell.column[:-4])
+            assert call in group.balance, name
+        if cell.column.startswith("lg"):
+            assert group.large, name
+
+
+@pytest.mark.parametrize(
+    ("cell", "rate", "plan", "places"),
+    [
+        ("S1", 0.05, 0.9998, 4),
+        ("S1", 0.055, 0.9875, 4),
+        ("S2", 0.025, 1.000, 3),
+        ("S2", 0.03, 0.9998, 4),
+        ("F1", 0.01, 1.000, 3),
+        ("F1", 0.03, 0.987, 3),
+        ("D1", 0.88, 1.000, 3),
+        ("D1", 0.85, 0.964, 3),
+        ("B2N__m4", 0.054, 0.9999, 4),
+        ("B2N__m4", 0.057, 0.997, 3),
+        ("B2N__m4", 0.040, 1.000, 3),
+        ("B2N__control", 0.99, 1.000, 3),
+        ("B2L", 0.05, 0.9877, 4),
+        ("B2C__m2", 0.05, 0.9998, 4),
+        ("M1", 1.0, 1.000, 3),
+        ("S3c", 0.15, 1.000, 3),
+    ],
+)
+def test_the_pass_probabilities_are_the_plans(
+    cell: str, rate: float, plan: float, places: int
+) -> None:
+    assert round(study.pass_probability(study.CELLS[cell], rate), places) == plan
+
+
+def test_the_bounds_are_one_sided_99_percent_clopper_pearson() -> None:
+    assert float(study.upper_bound(160, 3200)) == pytest.approx(stats.beta.ppf(0.99, 161, 3040))
+    assert float(study.lower_bound(480, 3200)) == pytest.approx(stats.beta.ppf(0.01, 480, 2721))
+    assert float(study.lower_bound(0, 100)) == 0.0 and float(study.upper_bound(100, 100)) == 1.0
+    # S3c's floor at P0-e's 0.15 reads about 0.134 (plan 5.3).
+    assert float(study.lower_bound(480, 3200)) == pytest.approx(0.1356, abs=1e-3)
+    assert study.passes(study.CELLS["S1"], 160, 3200)
+    assert not study.passes(study.CELLS["S1"], 220, 3200)
+    # S3c needs a lower bound strictly above its floor.
+    s3c = study.CELLS["S3c"]
+    k = next(k for k in range(3200) if float(study.lower_bound(k, 3200)) > 0.075)
+    assert study.passes(s3c, k, 3200) and not study.passes(s3c, k - 1, 3200)
+
+
+def test_an_unreadable_fit_counts_on_the_unfavourable_side() -> None:
+    values = np.array([1.0, 0.0, np.nan, 0.0])
+    assert study.counts(study.CELLS["S1"], values) == (2, 4)
+    assert study.counts(study.CELLS["D1"], values) == (1, 4)
+
+
+def test_the_ratio_pass_probability_reads_the_band() -> None:
+    """At a true ratio 1 and P0-g's prototype SD the 3,200-fit B1 passes almost surely; at 0.93
+    it passes with probability below a half."""
+    assert study.ratio_pass_probability(1.0, 0.022, 1000, 3200) > 0.99
+    assert study.ratio_pass_probability(0.93, 0.022, 1000, 3200) < 0.5
+    assert study.ratio_pass_probability(1.0, 0.022, 1000, 3200) > study.ratio_pass_probability(
+        1.0, 0.022, 1000, 1000
+    )
+
+
+def test_gate_verdicts_read_each_rule() -> None:
+    rng = np.random.default_rng(0)
+    rows = []
+    for index in range(3200):
+        rows.append(
+            {
+                "group": "L0_oracle",
+                "replicate": index,
+                "p1_rej": float(index < 150),
+                "iw_any": float(index < 300),  # 0.094 > 0.05: red
+                "p1_rej_member": 0.0,
+                "bal2_any": float(index < 100),
+                "w1_smd": rng.normal(0.0, 0.08),
+                "w1_se": 0.08,
+            }
+        )
+    verdicts = study.gate_verdicts(pd.DataFrame(rows)).set_index("cell")
+    assert verdicts.loc["S1", "verdict"] == "pass"
+    assert verdicts.loc["S2", "verdict"] == "red"
+    assert verdicts.loc["B2", "verdict"] == "pass"
+    assert verdicts.loc["B1", "verdict"] == "pass"
+    assert verdicts.loc["C4", "verdict"] == "reading"
+
+
+# ---- laws and learners --------------------------------------------------------------------------
+
+
+def test_the_laws_are_the_plans() -> None:
+    l0, l1, l2 = laws.LAWS["L0"], laws.LAWS["L1"], laws.LAWS["L2"]
+    assert (l0.intercept, l0.slope, l0.interaction_key) == (-1.0, 0.8, None)
+    assert (l1.intercept, l1.slope, l1.interaction_key) == (-1.0, 0.8, "L1_interaction")
+    assert (l2.intercept, l2.slope, l2.interaction_key) == (0.0, 0.3, "L2_interaction")
+    assert laws.LAWS["LC"].clustered and laws.LAWS["LW"].weighted
+    assert len(laws.LAWS["LH"].covariates) == len(laws.LAWS["L0H"].covariates) == 18
+    assert dict(laws.PROVISIONAL) == {
+        "L1_interaction": 0.8,
+        "LC_sigma_b": 2.0,
+        "L2_interaction": 0.2,
+    }
+    assert laws.L1_LADDER == (0.8, 1.0, 1.2) and laws.SIGMA_LADDER == (2.0, 2.5, 3.0)
+    assert (laws.CLUSTERS, laws.CLUSTER_SIZE, laws.HERMITE_NODES) == (200, 10, 40)
+
+
+def test_the_cluster_oracle_integrates_the_intercept() -> None:
+    """``pi0(W)`` of LC is ``E_b[expit(lp + b)]``: Gauss-Hermite against Monte Carlo."""
+    law = laws.LAWS["LC"]
+    w = np.array([-1.5, 0.0, 1.2])
+    exact = laws.oracle_score(law, w, w[::-1], 2.0)
+    b = 2.0 * np.random.default_rng(1).standard_normal(400_000)
+    lp = laws.linear_predictor(law, w, w[::-1], 2.0)
+    monte_carlo = np.array([np.mean(1.0 / (1.0 + np.exp(-(v + b)))) for v in lp])
+    assert np.max(np.abs(exact - monte_carlo)) < 3e-3
+    # The cluster intercept moves the oracle toward 1/2.
+    assert np.all(np.abs(exact - 0.5) < np.abs(1.0 / (1.0 + np.exp(-lp)) - 0.5))
+
+
+def test_a_draw_follows_its_law() -> None:
+    frame = laws.draw("L1", 200_000, 7, 0.8)
+    score = laws.oracle_score(laws.LAWS["L1"], frame["W1"].to_numpy(), frame["W2"].to_numpy(), 0.8)
+    assert frame["A"].mean() == pytest.approx(score.mean(), abs=4e-3)
+    clustered = laws.draw("LC", 2_000, 3, 2.0)
+    assert clustered[laws.CLUSTER].nunique() == 200
+    weighted = laws.draw("LW", 2_000, 3, 0.0)
+    assert set(weighted[laws.WEIGHT]) == {1.0, 2.0}
+
+
+def test_the_oracle_learner_ignores_its_training_rows() -> None:
+    design = np.random.default_rng(2).standard_normal((50, 2))
+    learner = laws.OracleTreatment("L1", 0.8).fit(design, np.ones(50))
+    expected = laws.oracle_score(laws.LAWS["L1"], design[:, 0], design[:, 1], 0.8)
+    assert np.array_equal(learner.predict_proba(design)[:, 1], expected)
+
+
+def test_the_mutation_fails_where_the_shipped_statistic_holds() -> None:
+    """M1's arm-1 weight ``1/(1 - s)`` rejects on an oracle draw the shipped member accepts."""
+    frame = laws.draw("L0", 2_000, 11, 0.0)
+    score = laws.oracle_score(laws.LAWS["L0"], frame["W1"].to_numpy(), frame["W2"].to_numpy(), 0)
+    d = frame["A"].to_numpy(dtype=float)
+    shipped = laws.member_reading(d, score, np.ones_like(d), None, iw.IW_FLOOR)
+    assert shipped.p_value > 0.05
+    assert laws.mutated_p(d, score, iw.IW_FLOOR) < 1e-6
+
+
+def test_the_statistic_alone_is_the_shipped_member() -> None:
+    frame = laws.draw("L0", 2_000, 5, 0.0)
+    score = laws.oracle_score(laws.LAWS["L0"], frame["W1"].to_numpy(), frame["W2"].to_numpy(), 0)
+    d = frame["A"].to_numpy(dtype=float)
+    alone = laws.member_reading(d, score, np.ones_like(d), None, 10.0)
+    shipped = iw.member(
+        "x",
+        "propensity",
+        "1",
+        "estimated",
+        d,
+        score,
+        np.ones_like(d),
+        None,
+        bound=(0.01, 0.99),
+        clipped=np.zeros_like(d, dtype=bool),
+    )
+    assert alone.p_value == shipped.p_value and alone.df == shipped.df
+
+
+def test_the_large_cells_need_the_patched_cap() -> None:
+    """B2N sits below the shipped threshold (``n m^2`` of 1.6e6 and 4e7), so it reaches the
+    fallback only through the patched work cap, as the plan declares."""
+    for m in (4, 20):
+        fake = SimpleNamespace(n=laws.LARGE_N, rows=m)
+        assert bands.default_draws(fake, m) is not None  # type: ignore[arg-type]
+    assert laws.LARGE_N * 4**2 == 1.6e6 and laws.LARGE_N * 20**2 == 4e7
+    assert [len(c) + 2 for _, c, _ in study.LARGE_FITS] == [4, 20, 4]
+    assert [b for _, _, b in study.LARGE_FITS] == ["auto", "auto", study.FIXED_BOUND]
+
+
+def test_the_primary_truth_is_the_laws_ate() -> None:
+    w1 = np.random.default_rng(4).standard_normal(2_000_000)
+    monte_carlo = float(np.mean(laws.qbar(np.ones_like(w1), w1) - laws.qbar(0 * w1, w1)))
+    assert study.primary_truth() == pytest.approx(monte_carlo, abs=1e-3)
+
+
+def test_the_power_computation_reproduces_the_prototype() -> None:
+    """P0-f's computed shift at ``c = 0.6`` is the prototype's ``z = 10.7`` (plan 5.2)."""
+    row = pilot.l2_power(0.6, 20261203, size=200_000)
+    assert row["delta"] / row["se"] == pytest.approx(10.7, rel=0.08)
+    assert row["power"] > 0.999
+    small = pilot.l2_power(0.05, 20261203, size=200_000)
+    assert small["power"] < 0.2
+    assert pilot.L2_GRID[0] == 0.05 and pilot.L2_GRID[-1] == 0.6
+
+
+# ---- seeds, streams, keys and shards ------------------------------------------------------------
+
+
+def test_every_sample_seed_of_the_run_and_the_pilot_is_distinct() -> None:
+    seeds = [study.sample_seed(stream, group, i) for group, i, _, stream in properties.payloads()]
+    for name, group in pilot.GROUPS.items():
+        seeds += [study.sample_seed(study.PILOT_STREAM, name, i) for i in range(group.keys)]
+    seeds += [study.sample_seed(study.SMOKE_STREAM, g, i) for g in study.GROUPS for i in range(20)]
+    seeds += [
+        replicate_seed(study.STUDY, study.PRIMARY_SCENARIO, i)
+        for i in range(study.PRIMARY_REPLICATES)
+    ]
+    declared = sum(g.replicates for g in study.GROUPS.values())
+    pilot_keys = sum(g.keys for g in pilot.GROUPS.values())
+    assert len(seeds) == declared + pilot_keys + 20 * len(study.GROUPS) + 1_000
+    assert len(set(seeds)) == len(seeds)
+
+
+def test_the_streams_are_named_and_distinct() -> None:
+    streams = [*study.STREAMS.values(), study.PILOT_STREAM, study.SMOKE_STREAM]
+    assert len(set(streams)) == len(streams)
+    assert not set(pilot.GROUPS) & set(study.GROUPS)
+    assert study.fit_seed("a", "g", 0) != study.balance_seed("a", "g", 0)
+
+
+def test_every_key_writes_declared_cells_and_every_cell_is_written() -> None:
+    keys = properties.payloads()
+    written = {cell for key in keys for cell in properties._cells_of(key)}
+    declared = {f"{f}/{c}" for f, cells in study.PROPERTY_CELLS.items() for c in cells}
+    assert written == declared
+    assert len(keys) == sum(g.replicates for g in study.GROUPS.values())
+
+
+def test_the_shards_are_disjoint_and_cover_the_run() -> None:
+    every = properties.payloads()
+    shards = [properties.shard_payloads((i, 4)) for i in range(1, 5)]
+    joined = [key for shard in shards for key in shard]
+    assert sorted(joined) == sorted(every) and len(set(joined)) == len(joined)
+    with pytest.raises(ValueError):
+        properties.shard_payloads((5, 4))
+
+
+def test_a_smoke_never_draws_a_declared_key() -> None:
+    smoke = properties.payloads(3)
+    assert {key[3] for key in smoke} == {study.SMOKE_STREAM}
+    assert len(smoke) == 3 * len(study.GROUPS)
+    assert {key[3] for key in properties.payloads()} == set(study.STREAMS.values())
+
+
+def test_the_pilot_chunks_are_disjoint_and_cover_each_part() -> None:
+    for part, groups in pilot.PARTS.items():
+        every = pilot.shard_chunks(groups, None)
+        shards = [pilot.shard_chunks(groups, (i, 3)) for i in range(1, 4)]
+        assert sorted(c for s in shards for c in s) == sorted(every), part
+        assert sum(stop - first for _, first, stop in every) == sum(
+            pilot.GROUPS[g].keys for g in groups
+        )
+    assert set().union(*pilot.PARTS.values()) == set(pilot.GROUPS)
+
+
+def test_the_pilot_groups_are_the_plans() -> None:
+    keys = {name: group.keys for name, group in pilot.GROUPS.items()}
+    assert keys["iw-L0"] == keys["iw-L1"] == 10_000  # P0-d
+    assert all(keys[f"iw-LC-{s:g}"] == 2_000 for s in laws.SIGMA_LADDER)  # P0-e
+    assert all(keys[f"fit-L1-{c:g}"] == 500 for c in laws.L1_LADDER)  # P0-a to P0-c
+    assert keys["fit-L0-oracle"] == 1_000  # P0-g
+    assert keys["bal-L0"] == 2_000 and keys["fit-L0-logit"] == 500  # P0-h
+    assert keys["fit-large"] == 2_000 and keys["fit-L2"] == 300  # P0-h, P0-f
+    assert pilot.GROUPS["iw-L1"].value == 0.8
+    assert pilot.POPULATION == 1_000_000
+
+
+def test_the_sharded_run_holds_every_checkpoint_once() -> None:
+    from tests.canonical.inverse_weight_calibration.regenerate import RUN
+
+    every = RUN.checkpoint_files(study.PRIMARY_REPLICATES, None)
+    keys = sum(g.replicates for g in study.GROUPS.values())
+    assert len(every) == len(set(every)) == keys + study.PRIMARY_REPLICATES
+    shards = [RUN.checkpoint_files(study.PRIMARY_REPLICATES, (i, 4)) for i in range(1, 5)]
+    assert sorted(p for s in shards for p in s) == sorted(every)
+
+
+def test_the_module_list_holds_every_study_specific_import() -> None:
+    from tests.unit.test_study_provenance import _required_from
+
+    required = _required_from(study.STUDY.runner_module, study.STUDY.properties_module)
+    assert required <= set(study.STUDY.modules), sorted(required - set(study.STUDY.modules))
+    assert len(set(study.STUDY.modules)) == len(study.STUDY.modules)
+
+
+def test_each_gated_cell_has_exactly_its_clause() -> None:
+    (rule,) = properties.PROPERTY_RULES
+    assert rule.families == frozenset(study.PROPERTY_CELLS)
+    for name, cell in study.CELLS.items():
+        row = pd.Series({"cell": name})
+        applying = [c.name for c in rule.clauses if c.applies(None, row)]
+        assert len(applying) == (1 if cell.gated else 0), (name, applying)
+
+
+# ---- P0's gates on synthetic records ------------------------------------------------------------
+
+
+def _iw_records(group: str, p: float, count: int) -> pd.DataFrame:
+    rejections = round(p * count)
+    values = np.where(np.arange(count) < rejections, 0.001, 0.5)
+    return pd.DataFrame({"group": group, "p1_f5": values, "p1_f10": values / 2 + 0.25})
+
+
+def test_the_floor_gate_chooses_five_only_below_its_ceiling() -> None:
+    passing = pd.concat([_iw_records(g, 0.0125, 10_000) for g in ("iw-L0", "iw-L1")])
+    assert pilot.gate_floor(passing)["chosen"] == 5.0
+    failing = pd.concat([_iw_records(g, 0.017, 10_000) for g in ("iw-L0", "iw-L1")])
+    assert pilot.gate_floor(failing)["chosen"] == 10.0
+
+
+def test_the_summary_is_json_clean() -> None:
+    assert pilot.clean({"a": float("nan"), "b": [np.float64(1.5), np.int64(2)], "c": np.True_}) == {
+        "a": None,
+        "b": [1.5, 2],
+        "c": True,
+    }
+
+
+# ---- the declaration waits for P0 ---------------------------------------------------------------
+
+
+def _summary() -> dict | None:
+    return json.loads(pilot.SUMMARY.read_text()) if pilot.SUMMARY.exists() else None
+
+
+def test_the_declaration_waits_for_p0() -> None:
+    """Without P0's committed summary the declared run stays refused, on the plan's starts."""
+    if _summary() is not None:
+        pytest.skip("P0's summary is committed; the recomputation below governs")
+    assert study.DECLARATION_PENDING
+    assert dict(study.DECLARED) == dict(laws.PROVISIONAL)
+
+
+def _measured_pass_probabilities(summary: dict) -> dict[str, float]:
+    rates = summary["measured_rates"]
+    out = {}
+    for name, cell in study.CELLS.items():
+        if not cell.gated or cell.rule == study.RATIO:
+            continue
+        rate = rates.get(name)
+        assert rate is not None, f"P0 recorded no rate for {name}"
+        out[name] = study.pass_probability(cell, float(rate))
+    ratio = summary["P0-g"]
+    out["B1"] = study.ratio_pass_probability(
+        float(ratio["ratio"]),
+        float(ratio["bootstrap_sd"]),
+        int(ratio["fits"]),
+        study.CELLS["B1"].replicates,
+    )
+    return out
+
+
+def test_every_gated_cell_passes_with_probability_090_at_p0s_rates() -> None:
+    """Plan 5.3: each gated cell's pass probability at P0's measured rate, from the declared R,
+    ceilings and floors; any cell below 0.90 has its R raised or its design diagnosed before
+    the declaration. The product is printed for the declaration."""
+    summary = _summary()
+    if summary is None:
+        pytest.skip("P0 has not run")
+    probabilities = _measured_pass_probabilities(summary)
+    low = {name: p for name, p in probabilities.items() if p < 0.90}
+    assert not low, low
+    assert math.prod(probabilities.values()) > 0.0
+
+
+def test_the_declared_constants_are_p0s_decisions() -> None:
+    summary = _summary()
+    if summary is None:
+        pytest.skip("P0 has not run")
+    decisions = summary["decisions"]
+    assert not summary["stop"], summary["stop"]
+    assert decisions["floor"] == iw.IW_FLOOR
+    assert study.DECLARED["L1_interaction"] == decisions["L1_interaction"]
+    assert study.DECLARED["LC_sigma_b"] == decisions["LC_sigma_b"]
+    assert study.DECLARED["L2_interaction"] == decisions["L2_interaction"]
