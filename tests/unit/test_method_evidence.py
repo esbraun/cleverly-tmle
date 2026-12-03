@@ -508,11 +508,13 @@ class TestArtifacts:
             ), "the rerun record changed after the plan"
             for cell, replicate, refit in underflow_rerun.replacements(record, study.slug):
                 mine = rows.loc[underflow_rerun.key_mask(entry["kind"], rows, [(cell, replicate)])]
-                expected = refit.loc[:, list(mine.columns)].reset_index(drop=True)
+                order = ["cell"] if entry["kind"] == "property" else ["estimand"]
+                expected = refit.loc[:, list(mine.columns)].sort_values(order, ignore_index=True)
+                mine = mine.sort_values(order, ignore_index=True).astype(expected.dtypes)
                 # A refit's rows enter as the record holds them, every column, bit for bit.
-                assert csv_text(mine.reset_index(drop=True).astype(expected.dtypes)) == csv_text(
-                    expected
-                ), f"{cell}/{replicate}: the installed rows are not the recorded refit"
+                assert csv_text(mine) == csv_text(expected), (
+                    f"{cell}/{replicate}: the installed rows are not the recorded refit"
+                )
             return
         plan_raw = PLAN_PATH.read_bytes()
         validate_composite_manifest(manifest, plan_raw)

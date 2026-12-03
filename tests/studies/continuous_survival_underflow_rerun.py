@@ -696,8 +696,10 @@ def _rebuild_reported(added: list[tuple[str, int, pd.DataFrame]]) -> dict[str, A
     rows = read_row_file("reported", here / properties.REPLICATES_FILE)
     for cell, replicate, new in added:
         mask = key_mask("reported", rows, [(cell, replicate)])
-        if list(rows.loc[mask, "estimand"]) != list(new["estimand"]):
+        if sorted(rows.loc[mask, "estimand"]) != sorted(new["estimand"]):
             raise RuntimeError(f"{cell}/{replicate}: the refit returned other estimands")
+        # The committed rows hold a key's estimands in their own order; the refit's follow it.
+        new = new.set_index("estimand").loc[rows.loc[mask, "estimand"]].reset_index()
         for column in rows.columns:
             rows.loc[mask, column] = new[column].to_numpy()
     return {
