@@ -3,55 +3,55 @@ drtmle_known,arm_mean,equal10,ey0,1.0082713631759281,False,False,equal
 drtmle_known,arm_mean,equal10,ey1,0.5478531884584296,True,False,equal
 drtmle_known,arm_mean,equal10_arms,ey0,0.6130558859073455,True,False,equal
 drtmle_known,arm_mean,equal10_arms,ey1,0.6137599710873505,True,False,equal
-drtmle_known,arm_mean,equal10_crd,ey0,0.5403500531495702,True,False,equal
-drtmle_known,arm_mean,equal10_crd,ey1,2.9532556017915974,False,True,equal
-drtmle_known,arm_mean,equal10_share,ey0,0.8879693383990411,False,False,equal
-drtmle_known,arm_mean,equal10_share,ey1,1.104543450068589,False,False,equal
+drtmle_known,arm_mean,equal10_crd,ey0,0.5403499527868225,True,False,equal
+drtmle_known,arm_mean,equal10_crd,ey1,0.678865658841678,True,False,equal
+drtmle_known,arm_mean,equal10_share,ey0,0.6474734488238325,True,False,equal
+drtmle_known,arm_mean,equal10_share,ey1,0.6405108206528786,True,False,equal
 drtmle_known,arm_mean,unequal_arms,ey0,0.6259079674986927,True,False,unequal
 drtmle_known,arm_mean,unequal_arms,ey1,0.6052298362748751,True,False,unequal
 drtmle_known,arm_mean,unequal_informative,ey0,0.8703814976204503,False,False,unequal
 drtmle_known,arm_mean,unequal_informative,ey1,0.7182094998469111,False,False,unequal
-drtmle_known,arm_mean,unequal_share,ey0,1.3825792098189662,False,False,unequal
-drtmle_known,arm_mean,unequal_share,ey1,0.9145943515054085,False,False,unequal
-drtmle_known,arms3_contrast,equal10_share3,ate[1.0 vs 0.0],0.9633839512188247,False,False,equal
-drtmle_known,arms3_contrast,equal10_share3,ate[2.0 vs 0.0],0.772904000798559,False,False,equal
-drtmle_known,arms3_contrast,unequal_share3,ate[1.0 vs 0.0],0.9537921791162892,False,False,unequal
-drtmle_known,arms3_contrast,unequal_share3,ate[2.0 vs 0.0],0.8558701592836278,False,False,unequal
-drtmle_known,arms3_mean,equal10_share3,ey[0.0],0.8125123772166081,False,False,equal
-drtmle_known,arms3_mean,equal10_share3,ey[1.0],1.124105124916369,False,False,equal
-drtmle_known,arms3_mean,equal10_share3,ey[2.0],0.8508959070047527,False,False,equal
-drtmle_known,arms3_mean,unequal_share3,ey[0.0],0.9225288013557308,False,False,unequal
-drtmle_known,arms3_mean,unequal_share3,ey[1.0],0.9565924713154065,False,False,unequal
-drtmle_known,arms3_mean,unequal_share3,ey[2.0],0.8309171102174263,False,False,unequal
-drtmle_known,arms3_or,equal10_share3,or[1.0 vs 0.0],0.9628453215787042,False,False,equal
-drtmle_known,arms3_or,equal10_share3,or[2.0 vs 0.0],0.8464239982606736,False,False,equal
-drtmle_known,arms3_or,unequal_share3,or[1.0 vs 0.0],0.928571302669391,False,False,unequal
-drtmle_known,arms3_or,unequal_share3,or[2.0 vs 0.0],0.8491075659056828,False,False,unequal
-drtmle_known,arms3_rr,equal10_share3,rr[1.0 vs 0.0],0.9424289700536049,False,False,equal
-drtmle_known,arms3_rr,equal10_share3,rr[2.0 vs 0.0],0.7863600650157825,False,False,equal
-drtmle_known,arms3_rr,unequal_share3,rr[1.0 vs 0.0],1.0230477177127664,False,False,unequal
-drtmle_known,arms3_rr,unequal_share3,rr[2.0 vs 0.0],0.8923637668774944,False,False,unequal
+drtmle_known,arm_mean,unequal_share,ey0,0.6777468397469266,True,False,unequal
+drtmle_known,arm_mean,unequal_share,ey1,0.6144336004950981,True,False,unequal
+drtmle_known,arms3_contrast,equal10_share3,ate[1.0 vs 0.0],0.8361235261262819,False,False,equal
+drtmle_known,arms3_contrast,equal10_share3,ate[2.0 vs 0.0],0.6176217612833395,True,False,equal
+drtmle_known,arms3_contrast,unequal_share3,ate[1.0 vs 0.0],0.7681823247997444,False,False,unequal
+drtmle_known,arms3_contrast,unequal_share3,ate[2.0 vs 0.0],0.6198268957496819,True,False,unequal
+drtmle_known,arms3_mean,equal10_share3,ey[0.0],0.7136997515432695,False,False,equal
+drtmle_known,arms3_mean,equal10_share3,ey[1.0],0.9856743690802743,False,False,equal
+drtmle_known,arms3_mean,equal10_share3,ey[2.0],0.7238209177447432,False,False,equal
+drtmle_known,arms3_mean,unequal_share3,ey[0.0],0.7426396998707694,False,False,unequal
+drtmle_known,arms3_mean,unequal_share3,ey[1.0],0.7992031379864303,False,False,unequal
+drtmle_known,arms3_mean,unequal_share3,ey[2.0],0.6785084797802007,True,False,unequal
+drtmle_known,arms3_or,equal10_share3,or[1.0 vs 0.0],0.8261251009099441,False,False,equal
+drtmle_known,arms3_or,equal10_share3,or[2.0 vs 0.0],0.643641701795432,True,False,equal
+drtmle_known,arms3_or,unequal_share3,or[1.0 vs 0.0],0.7873277903255148,False,False,unequal
+drtmle_known,arms3_or,unequal_share3,or[2.0 vs 0.0],0.6361685635504117,True,False,unequal
+drtmle_known,arms3_rr,equal10_share3,rr[1.0 vs 0.0],0.8050468873177318,False,False,equal
+drtmle_known,arms3_rr,equal10_share3,rr[2.0 vs 0.0],0.6272552837076176,True,False,equal
+drtmle_known,arms3_rr,unequal_share3,rr[1.0 vs 0.0],0.8082023050922583,False,False,unequal
+drtmle_known,arms3_rr,unequal_share3,rr[2.0 vs 0.0],0.6447817392728296,True,False,unequal
 drtmle_known,ate,equal10,ate,0.7855099378256466,False,False,equal
 drtmle_known,ate,equal10_arms,ate,0.4858922302316409,True,False,equal
-drtmle_known,ate,equal10_crd,ate,1.6897749435829563,False,False,equal
-drtmle_known,ate,equal10_share,ate,0.9412038714271159,False,False,equal
+drtmle_known,ate,equal10_crd,ate,0.473989209028951,True,False,equal
+drtmle_known,ate,equal10_share,ate,0.5372756801321501,True,False,equal
 drtmle_known,ate,unequal_arms,ate,0.8053449098755966,False,False,unequal
 drtmle_known,ate,unequal_informative,ate,0.713230753926874,False,False,unequal
-drtmle_known,ate,unequal_share,ate,1.1090812089522795,False,False,unequal
+drtmle_known,ate,unequal_share,ate,0.5453077724516581,True,False,unequal
 drtmle_known,cate_projection,equal10,cate_projection[(intercept)],0.8178804233297348,False,False,equal
 drtmle_known,cate_projection,equal10,cate_projection[W1],1.0260658699327474,False,False,equal
 drtmle_known,cate_projection,equal10_arms,cate_projection[(intercept)],0.5574181167265726,True,False,equal
 drtmle_known,cate_projection,equal10_arms,cate_projection[W1],1.0029836232755684,False,False,equal
-drtmle_known,cate_projection,equal10_crd,cate_projection[(intercept)],0.40345284842566487,True,False,equal
-drtmle_known,cate_projection,equal10_crd,cate_projection[W1],1.0644313877320082,False,False,equal
-drtmle_known,cate_projection,equal10_share,cate_projection[(intercept)],1.0133007593889363,False,False,equal
-drtmle_known,cate_projection,equal10_share,cate_projection[W1],1.0980004833550319,False,False,equal
+drtmle_known,cate_projection,equal10_crd,cate_projection[(intercept)],0.41832476231103344,True,False,equal
+drtmle_known,cate_projection,equal10_crd,cate_projection[W1],1.1950352402698026,False,False,equal
+drtmle_known,cate_projection,equal10_share,cate_projection[(intercept)],0.7201829946589586,False,False,equal
+drtmle_known,cate_projection,equal10_share,cate_projection[W1],1.087575846887462,False,False,equal
 drtmle_known,cate_projection,unequal_arms,cate_projection[(intercept)],0.8409117116231146,False,False,unequal
 drtmle_known,cate_projection,unequal_arms,cate_projection[W1],1.0251334193455817,False,False,unequal
 drtmle_known,cate_projection,unequal_informative,cate_projection[(intercept)],0.811233948239477,False,False,unequal
 drtmle_known,cate_projection,unequal_informative,cate_projection[W1],1.113703432768221,False,False,unequal
-drtmle_known,cate_projection,unequal_share,cate_projection[(intercept)],0.9944481136083685,False,False,unequal
-drtmle_known,cate_projection,unequal_share,cate_projection[W1],1.0684088753675687,False,False,unequal
+drtmle_known,cate_projection,unequal_share,cate_projection[(intercept)],0.6298950010721777,True,False,unequal
+drtmle_known,cate_projection,unequal_share,cate_projection[W1],1.0616891938307753,False,False,unequal
 drtmle_known,ey_obs,equal10,ey_obs,0.5125795912330368,True,False,equal
 drtmle_known,ey_obs,equal10_arms,ey_obs,1.0474285726633281,False,False,equal
 drtmle_known,ey_obs,equal10_crd,ey_obs,1.222821545337075,False,False,equal
@@ -61,56 +61,56 @@ drtmle_known,ey_obs,unequal_informative,ey_obs,0.8330438748306872,False,False,un
 drtmle_known,ey_obs,unequal_share,ey_obs,0.7238029623960623,False,False,unequal
 drtmle_known,or,equal10,or,0.7758983225356859,False,False,equal
 drtmle_known,or,equal10_arms,or,0.4907480434555801,True,False,equal
-drtmle_known,or,equal10_crd,or,1.9809607888487992,False,False,equal
-drtmle_known,or,equal10_share,or,0.9469523455751719,False,False,equal
+drtmle_known,or,equal10_crd,or,0.49449922820259545,True,False,equal
+drtmle_known,or,equal10_share,or,0.5402371554090343,True,False,equal
 drtmle_known,or,unequal_arms,or,0.8115966983125229,False,False,unequal
 drtmle_known,or,unequal_informative,or,0.7167216212147304,False,False,unequal
-drtmle_known,or,unequal_share,or,1.2059911043422926,False,False,unequal
+drtmle_known,or,unequal_share,or,0.5550595785855109,True,False,unequal
 drtmle_known,paf,equal10,paf,0.876401840497278,False,False,equal
 drtmle_known,paf,equal10_arms,paf,0.5480877549287457,True,False,equal
-drtmle_known,paf,equal10_crd,paf,0.43805131141587605,True,False,equal
-drtmle_known,paf,equal10_share,paf,0.8765423939858289,False,False,equal
+drtmle_known,paf,equal10_crd,paf,0.438051400577859,True,False,equal
+drtmle_known,paf,equal10_share,paf,0.5993083190191646,True,False,equal
 drtmle_known,paf,unequal_arms,paf,0.8307714843340446,False,False,unequal
 drtmle_known,paf,unequal_informative,paf,0.7838271598492009,False,False,unequal
-drtmle_known,paf,unequal_share,paf,1.2748280175199092,False,False,unequal
+drtmle_known,paf,unequal_share,paf,0.627960088743923,True,False,unequal
 drtmle_known,par,equal10,par,0.8691147793495649,False,False,equal
 drtmle_known,par,equal10_arms,par,0.5422309023734994,True,False,equal
-drtmle_known,par,equal10_crd,par,0.43044259219677095,True,False,equal
-drtmle_known,par,equal10_share,par,0.8588424076249924,False,False,equal
+drtmle_known,par,equal10_crd,par,0.4304426726095103,True,False,equal
+drtmle_known,par,equal10_share,par,0.5890228539787876,True,False,equal
 drtmle_known,par,unequal_arms,par,0.846453283808473,False,False,unequal
 drtmle_known,par,unequal_informative,par,0.787005378274222,False,False,unequal
-drtmle_known,par,unequal_share,par,1.3573921287694162,False,False,unequal
+drtmle_known,par,unequal_share,par,0.6272816448888269,True,False,unequal
 drtmle_known,rr,equal10,rr,0.8259494031046598,False,False,equal
 drtmle_known,rr,equal10_arms,rr,0.5003998841837679,True,False,equal
-drtmle_known,rr,equal10_crd,rr,1.1780016819062322,False,False,equal
-drtmle_known,rr,equal10_share,rr,0.9306073983239387,False,False,equal
+drtmle_known,rr,equal10_crd,rr,0.4598206873505471,True,False,equal
+drtmle_known,rr,equal10_share,rr,0.5493104853065318,True,False,equal
 drtmle_known,rr,unequal_arms,rr,0.8023382568610993,False,False,unequal
 drtmle_known,rr,unequal_informative,rr,0.7193422256576243,False,False,unequal
-drtmle_known,rr,unequal_share,rr,1.4381382950307582,False,False,unequal
-drtmle_known,stratum_arm_mean,equal10_strata,ey0[S_cluster=0.0],4.28017908484791,False,True,equal
-drtmle_known,stratum_arm_mean,equal10_strata,ey0[S_cluster=1.0],0.8549392526603856,False,False,equal
-drtmle_known,stratum_arm_mean,equal10_strata,ey0[S_row=0.0],0.9928583573999,False,False,equal
-drtmle_known,stratum_arm_mean,equal10_strata,ey0[S_row=1.0],0.9416076752730558,False,False,equal
-drtmle_known,stratum_arm_mean,equal10_strata,ey1[S_cluster=0.0],0.8567635431625937,False,False,equal
-drtmle_known,stratum_arm_mean,equal10_strata,ey1[S_cluster=1.0],0.7252165896159654,False,False,equal
-drtmle_known,stratum_arm_mean,equal10_strata,ey1[S_row=0.0],1.1450217435463104,False,False,equal
-drtmle_known,stratum_arm_mean,equal10_strata,ey1[S_row=1.0],1.219557381297097,False,False,equal
-drtmle_known,stratum_arm_mean,unequal_strata,ey0[S_cluster=0.0],0.7712935722103874,False,False,unequal
-drtmle_known,stratum_arm_mean,unequal_strata,ey0[S_cluster=1.0],0.8163701392467417,False,False,unequal
-drtmle_known,stratum_arm_mean,unequal_strata,ey0[S_row=0.0],1.7351158714542263,False,False,unequal
-drtmle_known,stratum_arm_mean,unequal_strata,ey0[S_row=1.0],1.2659254686379073,False,False,unequal
-drtmle_known,stratum_arm_mean,unequal_strata,ey1[S_cluster=0.0],0.9637229230611345,False,False,unequal
-drtmle_known,stratum_arm_mean,unequal_strata,ey1[S_cluster=1.0],0.8028771917980138,False,False,unequal
-drtmle_known,stratum_arm_mean,unequal_strata,ey1[S_row=0.0],0.9842442880451167,False,False,unequal
-drtmle_known,stratum_arm_mean,unequal_strata,ey1[S_row=1.0],0.9194510976180943,False,False,unequal
-drtmle_known,stratum_ate,equal10_strata,ate[S_cluster=0.0],2.670746589339103,False,True,equal
-drtmle_known,stratum_ate,equal10_strata,ate[S_cluster=1.0],0.7456469645377238,False,False,equal
-drtmle_known,stratum_ate,equal10_strata,ate[S_row=0.0],0.996614280958716,False,False,equal
-drtmle_known,stratum_ate,equal10_strata,ate[S_row=1.0],0.9397789267349665,False,False,equal
-drtmle_known,stratum_ate,unequal_strata,ate[S_cluster=0.0],0.7972323679437155,False,False,unequal
-drtmle_known,stratum_ate,unequal_strata,ate[S_cluster=1.0],0.7285839098253051,False,False,unequal
-drtmle_known,stratum_ate,unequal_strata,ate[S_row=0.0],1.3580413402466702,False,False,unequal
-drtmle_known,stratum_ate,unequal_strata,ate[S_row=1.0],0.9369298430473565,False,False,unequal
+drtmle_known,rr,unequal_share,rr,0.5593132654864185,True,False,unequal
+drtmle_known,stratum_arm_mean,equal10_strata,ey0[S_cluster=0.0],0.893979334487996,False,False,equal
+drtmle_known,stratum_arm_mean,equal10_strata,ey0[S_cluster=1.0],6.834855853809857,False,True,equal
+drtmle_known,stratum_arm_mean,equal10_strata,ey0[S_row=0.0],0.7914087780106202,False,False,equal
+drtmle_known,stratum_arm_mean,equal10_strata,ey0[S_row=1.0],1.0137652313975378,False,False,equal
+drtmle_known,stratum_arm_mean,equal10_strata,ey1[S_cluster=0.0],0.7312613279352901,False,False,equal
+drtmle_known,stratum_arm_mean,equal10_strata,ey1[S_cluster=1.0],0.6777899471578815,True,False,equal
+drtmle_known,stratum_arm_mean,equal10_strata,ey1[S_row=0.0],0.8570998985416862,False,False,equal
+drtmle_known,stratum_arm_mean,equal10_strata,ey1[S_row=1.0],0.9195588371360867,False,False,equal
+drtmle_known,stratum_arm_mean,unequal_strata,ey0[S_cluster=0.0],0.5774208794915785,True,False,unequal
+drtmle_known,stratum_arm_mean,unequal_strata,ey0[S_cluster=1.0],0.7183299502343347,False,False,unequal
+drtmle_known,stratum_arm_mean,unequal_strata,ey0[S_row=0.0],0.9783001846939101,False,False,unequal
+drtmle_known,stratum_arm_mean,unequal_strata,ey0[S_row=1.0],0.9323972779495422,False,False,unequal
+drtmle_known,stratum_arm_mean,unequal_strata,ey1[S_cluster=0.0],0.7219715984704245,False,False,unequal
+drtmle_known,stratum_arm_mean,unequal_strata,ey1[S_cluster=1.0],0.526395435875102,True,False,unequal
+drtmle_known,stratum_arm_mean,unequal_strata,ey1[S_row=0.0],0.8524813101046066,False,False,unequal
+drtmle_known,stratum_arm_mean,unequal_strata,ey1[S_row=1.0],0.7996849912478177,False,False,unequal
+drtmle_known,stratum_ate,equal10_strata,ate[S_cluster=0.0],0.7129892291026217,False,False,equal
+drtmle_known,stratum_ate,equal10_strata,ate[S_cluster=1.0],4.747127585404508,False,True,equal
+drtmle_known,stratum_ate,equal10_strata,ate[S_row=0.0],0.7526065614739263,False,False,equal
+drtmle_known,stratum_ate,equal10_strata,ate[S_row=1.0],0.8636634024620106,False,False,equal
+drtmle_known,stratum_ate,unequal_strata,ate[S_cluster=0.0],0.5384680973849969,True,False,unequal
+drtmle_known,stratum_ate,unequal_strata,ate[S_cluster=1.0],0.5365661288183415,True,False,unequal
+drtmle_known,stratum_ate,unequal_strata,ate[S_row=0.0],0.8715421011450916,False,False,unequal
+drtmle_known,stratum_ate,unequal_strata,ate[S_row=1.0],0.7436391044396689,False,False,unequal
 drtmle_known,stratum_ey_obs,equal10_strata,ey_obs[S_cluster=0.0],0.7881683302736897,False,False,equal
 drtmle_known,stratum_ey_obs,equal10_strata,ey_obs[S_cluster=1.0],0.8067111930509379,False,False,equal
 drtmle_known,stratum_ey_obs,equal10_strata,ey_obs[S_row=0.0],0.8494871484524227,False,False,equal
@@ -119,38 +119,38 @@ drtmle_known,stratum_ey_obs,unequal_strata,ey_obs[S_cluster=0.0],0.7545248959535
 drtmle_known,stratum_ey_obs,unequal_strata,ey_obs[S_cluster=1.0],0.7680426259381029,False,False,unequal
 drtmle_known,stratum_ey_obs,unequal_strata,ey_obs[S_row=0.0],0.8255404781211064,False,False,unequal
 drtmle_known,stratum_ey_obs,unequal_strata,ey_obs[S_row=1.0],0.8598649421717951,False,False,unequal
-drtmle_known,stratum_or,equal10_strata,or[S_cluster=0.0],2.416114246070302,False,True,equal
-drtmle_known,stratum_or,equal10_strata,or[S_cluster=1.0],0.7476738329948768,False,False,equal
-drtmle_known,stratum_or,equal10_strata,or[S_row=0.0],1.037226101416446,False,False,equal
-drtmle_known,stratum_or,equal10_strata,or[S_row=1.0],0.9389978520882082,False,False,equal
-drtmle_known,stratum_or,unequal_strata,or[S_cluster=0.0],0.8155284632808617,False,False,unequal
-drtmle_known,stratum_or,unequal_strata,or[S_cluster=1.0],0.725406901189964,False,False,unequal
-drtmle_known,stratum_or,unequal_strata,or[S_row=0.0],1.4718073019378568,False,False,unequal
-drtmle_known,stratum_or,unequal_strata,or[S_row=1.0],0.8925575414151924,False,False,unequal
-drtmle_known,stratum_paf,equal10_strata,paf[S_cluster=0.0],6.252272649445544,False,True,equal
-drtmle_known,stratum_paf,equal10_strata,paf[S_cluster=1.0],0.7948022138755129,False,False,equal
-drtmle_known,stratum_paf,equal10_strata,paf[S_row=0.0],0.9767682470689186,False,False,equal
-drtmle_known,stratum_paf,equal10_strata,paf[S_row=1.0],0.9407833518752857,False,False,equal
-drtmle_known,stratum_paf,unequal_strata,paf[S_cluster=0.0],0.886489814757527,False,False,unequal
-drtmle_known,stratum_paf,unequal_strata,paf[S_cluster=1.0],0.7253283888809109,False,False,unequal
-drtmle_known,stratum_paf,unequal_strata,paf[S_row=0.0],1.8872247670102562,False,False,unequal
-drtmle_known,stratum_paf,unequal_strata,paf[S_row=1.0],1.266482257091087,False,False,unequal
-drtmle_known,stratum_par,equal10_strata,par[S_cluster=0.0],5.042151205113758,False,True,equal
-drtmle_known,stratum_par,equal10_strata,par[S_cluster=1.0],0.7839694476127029,False,False,equal
-drtmle_known,stratum_par,equal10_strata,par[S_row=0.0],0.9929571247778125,False,False,equal
-drtmle_known,stratum_par,equal10_strata,par[S_row=1.0],0.9411410471910615,False,False,equal
-drtmle_known,stratum_par,unequal_strata,par[S_cluster=0.0],0.8431929676393658,False,False,unequal
-drtmle_known,stratum_par,unequal_strata,par[S_cluster=1.0],0.7168818082795761,False,False,unequal
-drtmle_known,stratum_par,unequal_strata,par[S_row=0.0],1.7654618164996918,False,False,unequal
-drtmle_known,stratum_par,unequal_strata,par[S_row=1.0],1.2425993067732704,False,False,unequal
-drtmle_known,stratum_rr,equal10_strata,rr[S_cluster=0.0],2.3452911276657624,False,True,equal
-drtmle_known,stratum_rr,equal10_strata,rr[S_cluster=1.0],0.7591490327431917,False,False,equal
-drtmle_known,stratum_rr,equal10_strata,rr[S_row=0.0],1.0804038279882637,False,False,equal
-drtmle_known,stratum_rr,equal10_strata,rr[S_row=1.0],0.9396701552564419,False,False,equal
-drtmle_known,stratum_rr,unequal_strata,rr[S_cluster=0.0],0.8631001084874446,False,False,unequal
-drtmle_known,stratum_rr,unequal_strata,rr[S_cluster=1.0],0.8003507020168227,False,False,unequal
-drtmle_known,stratum_rr,unequal_strata,rr[S_row=0.0],1.7540602702288173,False,False,unequal
-drtmle_known,stratum_rr,unequal_strata,rr[S_row=1.0],0.8613998157889742,False,False,unequal
+drtmle_known,stratum_or,equal10_strata,or[S_cluster=0.0],0.695234975155453,True,False,equal
+drtmle_known,stratum_or,equal10_strata,or[S_cluster=1.0],4.475138230064254,False,True,equal
+drtmle_known,stratum_or,equal10_strata,or[S_row=0.0],0.7578784689200042,False,False,equal
+drtmle_known,stratum_or,equal10_strata,or[S_row=1.0],1.2032106476553144,False,False,equal
+drtmle_known,stratum_or,unequal_strata,or[S_cluster=0.0],0.5557093638021892,True,False,unequal
+drtmle_known,stratum_or,unequal_strata,or[S_cluster=1.0],0.5454692758674903,True,False,unequal
+drtmle_known,stratum_or,unequal_strata,or[S_row=0.0],0.8926550376730911,False,False,unequal
+drtmle_known,stratum_or,unequal_strata,or[S_row=1.0],0.7557346628681855,False,False,unequal
+drtmle_known,stratum_paf,equal10_strata,paf[S_cluster=0.0],1.119519929559796,False,False,equal
+drtmle_known,stratum_paf,equal10_strata,paf[S_cluster=1.0],5.362356936146967,False,True,equal
+drtmle_known,stratum_paf,equal10_strata,paf[S_row=0.0],0.7801874012649189,False,False,equal
+drtmle_known,stratum_paf,equal10_strata,paf[S_row=1.0],0.9366647735936493,False,False,equal
+drtmle_known,stratum_paf,unequal_strata,paf[S_cluster=0.0],0.6196856396076929,True,False,unequal
+drtmle_known,stratum_paf,unequal_strata,paf[S_cluster=1.0],0.5999744554161942,True,False,unequal
+drtmle_known,stratum_paf,unequal_strata,paf[S_row=0.0],1.0247755573756099,False,False,unequal
+drtmle_known,stratum_paf,unequal_strata,paf[S_row=1.0],0.8800158119535106,False,False,unequal
+drtmle_known,stratum_par,equal10_strata,par[S_cluster=0.0],0.9982842095191405,False,False,equal
+drtmle_known,stratum_par,equal10_strata,par[S_cluster=1.0],6.410473086407699,False,True,equal
+drtmle_known,stratum_par,equal10_strata,par[S_row=0.0],0.7709956052676014,False,False,equal
+drtmle_known,stratum_par,equal10_strata,par[S_row=1.0],0.9743248645675398,False,False,equal
+drtmle_known,stratum_par,unequal_strata,par[S_cluster=0.0],0.6002089745404627,True,False,unequal
+drtmle_known,stratum_par,unequal_strata,par[S_cluster=1.0],0.6008028505434675,True,False,unequal
+drtmle_known,stratum_par,unequal_strata,par[S_row=0.0],1.0059492099016165,False,False,unequal
+drtmle_known,stratum_par,unequal_strata,par[S_row=1.0],0.8860401383928685,False,False,unequal
+drtmle_known,stratum_rr,equal10_strata,rr[S_cluster=0.0],0.6982134425729896,True,False,equal
+drtmle_known,stratum_rr,equal10_strata,rr[S_cluster=1.0],4.103676635557806,False,True,equal
+drtmle_known,stratum_rr,equal10_strata,rr[S_row=0.0],0.7510706534331191,False,False,equal
+drtmle_known,stratum_rr,equal10_strata,rr[S_row=1.0],0.841312987453153,False,False,equal
+drtmle_known,stratum_rr,unequal_strata,rr[S_cluster=0.0],0.5905326937222944,True,False,unequal
+drtmle_known,stratum_rr,unequal_strata,rr[S_cluster=1.0],0.5659705329686846,True,False,unequal
+drtmle_known,stratum_rr,unequal_strata,rr[S_row=0.0],0.9188039182647394,False,False,unequal
+drtmle_known,stratum_rr,unequal_strata,rr[S_row=1.0],0.7546168902643327,False,False,unequal
 tmle_fold_evaluated,arm_mean,equal10,ey0,0.9916501451117131,False,False,equal
 tmle_fold_evaluated,arm_mean,equal10,ey1,0.5578202858960526,True,False,equal
 tmle_fold_evaluated,arm_mean,equal10_arms,ey0,0.6157163699871833,True,False,equal

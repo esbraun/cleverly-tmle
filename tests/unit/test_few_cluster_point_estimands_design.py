@@ -27,7 +27,7 @@ def test_declared_cells_cover_every_fit_of_the_grid():
     }
     assert fits == set(study.grid())
     assert not cells.duplicated(["fit", "option", "law", "clusters", "estimand"]).any()
-    assert len(cells) == 22_673
+    assert len(cells) == 22_680
 
 
 def test_the_property_run_packs_every_key_by_its_pilot_timing():

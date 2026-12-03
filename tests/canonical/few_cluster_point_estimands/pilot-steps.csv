@@ -1,205 +1,205 @@
 estimate_cell,kind,draws,hits,shown,paired_ratio,fit,option,law,clusters,family,base,step
-drtmle_known-plain-ate__unequal_share_step1__j10,ate,400,377,400,0.7143097316815306,drtmle_known,plain,unequal_share_step1,10,drtmle_known,unequal_share,1
-drtmle_known-plain-ate__unequal_share_step1__j15,ate,400,377,400,0.6018201189697482,drtmle_known,plain,unequal_share_step1,15,drtmle_known,unequal_share,1
-drtmle_known-plain-ate__unequal_share_step1__j20,ate,400,372,400,0.5327790989493535,drtmle_known,plain,unequal_share_step1,20,drtmle_known,unequal_share,1
-drtmle_known-plain-ate__unequal_share_step1__j30,ate,400,377,400,0.5046110739398428,drtmle_known,plain,unequal_share_step1,30,drtmle_known,unequal_share,1
-drtmle_known-plain-ate__unequal_share_step1__j39,ate,400,388,400,0.4941675804156107,drtmle_known,plain,unequal_share_step1,39,drtmle_known,unequal_share,1
-drtmle_known-plain-ate__unequal_share_step1__j8,ate,400,358,400,0.7831882603793334,drtmle_known,plain,unequal_share_step1,8,drtmle_known,unequal_share,1
-drtmle_known-plain-ate__unequal_share_step1__j9,ate,400,367,399,0.8346314813236658,drtmle_known,plain,unequal_share_step1,9,drtmle_known,unequal_share,1
-drtmle_known-plain-ate__unequal_share_step2__j10,ate,400,376,399,2.5285727240925375,drtmle_known,plain,unequal_share_step2,10,drtmle_known,unequal_share,2
-drtmle_known-plain-ate__unequal_share_step2__j15,ate,400,383,400,0.5211353777362786,drtmle_known,plain,unequal_share_step2,15,drtmle_known,unequal_share,2
-drtmle_known-plain-ate__unequal_share_step2__j20,ate,400,376,400,0.522914870800525,drtmle_known,plain,unequal_share_step2,20,drtmle_known,unequal_share,2
-drtmle_known-plain-ate__unequal_share_step2__j30,ate,400,380,400,0.4995687328494361,drtmle_known,plain,unequal_share_step2,30,drtmle_known,unequal_share,2
-drtmle_known-plain-ate__unequal_share_step2__j39,ate,400,374,400,0.46809960863676614,drtmle_known,plain,unequal_share_step2,39,drtmle_known,unequal_share,2
-drtmle_known-plain-ate__unequal_share_step2__j8,ate,400,356,397,0.7856408651581486,drtmle_known,plain,unequal_share_step2,8,drtmle_known,unequal_share,2
-drtmle_known-plain-ate__unequal_share_step2__j9,ate,400,378,400,0.7766009864345594,drtmle_known,plain,unequal_share_step2,9,drtmle_known,unequal_share,2
-drtmle_known-plain-ey0__unequal_share_step1__j10,arm_mean,400,373,400,0.7286015777108032,drtmle_known,plain,unequal_share_step1,10,drtmle_known,unequal_share,1
-drtmle_known-plain-ey0__unequal_share_step1__j15,arm_mean,400,377,400,0.6488357916342818,drtmle_known,plain,unequal_share_step1,15,drtmle_known,unequal_share,1
-drtmle_known-plain-ey0__unequal_share_step1__j20,arm_mean,400,374,400,0.5866487350894041,drtmle_known,plain,unequal_share_step1,20,drtmle_known,unequal_share,1
-drtmle_known-plain-ey0__unequal_share_step1__j30,arm_mean,400,371,400,0.5812969665319537,drtmle_known,plain,unequal_share_step1,30,drtmle_known,unequal_share,1
-drtmle_known-plain-ey0__unequal_share_step1__j39,arm_mean,400,380,400,0.5693552420814879,drtmle_known,plain,unequal_share_step1,39,drtmle_known,unequal_share,1
-drtmle_known-plain-ey0__unequal_share_step1__j8,arm_mean,400,358,400,0.9126327856584486,drtmle_known,plain,unequal_share_step1,8,drtmle_known,unequal_share,1
-drtmle_known-plain-ey0__unequal_share_step1__j9,arm_mean,400,367,399,0.7200861947567622,drtmle_known,plain,unequal_share_step1,9,drtmle_known,unequal_share,1
-drtmle_known-plain-ey0__unequal_share_step2__j10,arm_mean,400,367,400,4.992265321539215,drtmle_known,plain,unequal_share_step2,10,drtmle_known,unequal_share,2
-drtmle_known-plain-ey0__unequal_share_step2__j15,arm_mean,400,378,400,0.5569231708801577,drtmle_known,plain,unequal_share_step2,15,drtmle_known,unequal_share,2
-drtmle_known-plain-ey0__unequal_share_step2__j20,arm_mean,400,376,400,0.5885823422006264,drtmle_known,plain,unequal_share_step2,20,drtmle_known,unequal_share,2
-drtmle_known-plain-ey0__unequal_share_step2__j30,arm_mean,400,378,400,0.5505374751144406,drtmle_known,plain,unequal_share_step2,30,drtmle_known,unequal_share,2
-drtmle_known-plain-ey0__unequal_share_step2__j39,arm_mean,400,380,400,0.5484334068942831,drtmle_known,plain,unequal_share_step2,39,drtmle_known,unequal_share,2
-drtmle_known-plain-ey0__unequal_share_step2__j8,arm_mean,400,358,399,0.8199496297898243,drtmle_known,plain,unequal_share_step2,8,drtmle_known,unequal_share,2
-drtmle_known-plain-ey0__unequal_share_step2__j9,arm_mean,400,371,400,0.6739135734111878,drtmle_known,plain,unequal_share_step2,9,drtmle_known,unequal_share,2
-drtmle_known-plain-ey1__unequal_share_step1__j10,arm_mean,400,376,400,0.779464615769365,drtmle_known,plain,unequal_share_step1,10,drtmle_known,unequal_share,1
-drtmle_known-plain-ey1__unequal_share_step1__j15,arm_mean,400,369,400,0.6601689259304172,drtmle_known,plain,unequal_share_step1,15,drtmle_known,unequal_share,1
-drtmle_known-plain-ey1__unequal_share_step1__j20,arm_mean,400,376,400,0.6045829020269791,drtmle_known,plain,unequal_share_step1,20,drtmle_known,unequal_share,1
-drtmle_known-plain-ey1__unequal_share_step1__j30,arm_mean,400,377,400,0.5567335902582291,drtmle_known,plain,unequal_share_step1,30,drtmle_known,unequal_share,1
-drtmle_known-plain-ey1__unequal_share_step1__j39,arm_mean,400,386,400,0.5671731747947427,drtmle_known,plain,unequal_share_step1,39,drtmle_known,unequal_share,1
-drtmle_known-plain-ey1__unequal_share_step1__j8,arm_mean,400,358,400,0.7356874358125939,drtmle_known,plain,unequal_share_step1,8,drtmle_known,unequal_share,1
-drtmle_known-plain-ey1__unequal_share_step1__j9,arm_mean,400,363,400,0.9793954239619642,drtmle_known,plain,unequal_share_step1,9,drtmle_known,unequal_share,1
-drtmle_known-plain-ey1__unequal_share_step2__j10,arm_mean,400,375,399,0.6317830933669489,drtmle_known,plain,unequal_share_step2,10,drtmle_known,unequal_share,2
-drtmle_known-plain-ey1__unequal_share_step2__j15,arm_mean,400,381,400,0.6041188092130644,drtmle_known,plain,unequal_share_step2,15,drtmle_known,unequal_share,2
-drtmle_known-plain-ey1__unequal_share_step2__j20,arm_mean,400,375,400,0.5689477160415198,drtmle_known,plain,unequal_share_step2,20,drtmle_known,unequal_share,2
-drtmle_known-plain-ey1__unequal_share_step2__j30,arm_mean,400,383,400,0.5744494249310668,drtmle_known,plain,unequal_share_step2,30,drtmle_known,unequal_share,2
-drtmle_known-plain-ey1__unequal_share_step2__j39,arm_mean,400,371,400,0.5353763247820659,drtmle_known,plain,unequal_share_step2,39,drtmle_known,unequal_share,2
-drtmle_known-plain-ey1__unequal_share_step2__j8,arm_mean,400,358,398,0.79998516848828,drtmle_known,plain,unequal_share_step2,8,drtmle_known,unequal_share,2
-drtmle_known-plain-ey1__unequal_share_step2__j9,arm_mean,400,375,400,0.7841181266756401,drtmle_known,plain,unequal_share_step2,9,drtmle_known,unequal_share,2
+drtmle_known-plain-ate__unequal_share_step1__j10,ate,400,374,400,0.48260652611257593,drtmle_known,plain,unequal_share_step1,10,drtmle_known,unequal_share,1
+drtmle_known-plain-ate__unequal_share_step1__j15,ate,400,369,400,0.4479114106565392,drtmle_known,plain,unequal_share_step1,15,drtmle_known,unequal_share,1
+drtmle_known-plain-ate__unequal_share_step1__j20,ate,400,370,400,0.42573609693733355,drtmle_known,plain,unequal_share_step1,20,drtmle_known,unequal_share,1
+drtmle_known-plain-ate__unequal_share_step1__j30,ate,400,373,400,0.41400876313611007,drtmle_known,plain,unequal_share_step1,30,drtmle_known,unequal_share,1
+drtmle_known-plain-ate__unequal_share_step1__j39,ate,400,384,400,0.40550133167124935,drtmle_known,plain,unequal_share_step1,39,drtmle_known,unequal_share,1
+drtmle_known-plain-ate__unequal_share_step1__j8,ate,400,354,400,0.5550587741683202,drtmle_known,plain,unequal_share_step1,8,drtmle_known,unequal_share,1
+drtmle_known-plain-ate__unequal_share_step1__j9,ate,400,363,399,0.5299388258273103,drtmle_known,plain,unequal_share_step1,9,drtmle_known,unequal_share,1
+drtmle_known-plain-ate__unequal_share_step2__j10,ate,400,375,399,0.8404118599177586,drtmle_known,plain,unequal_share_step2,10,drtmle_known,unequal_share,2
+drtmle_known-plain-ate__unequal_share_step2__j15,ate,400,378,400,0.4505592760385599,drtmle_known,plain,unequal_share_step2,15,drtmle_known,unequal_share,2
+drtmle_known-plain-ate__unequal_share_step2__j20,ate,400,372,400,0.40693488878013706,drtmle_known,plain,unequal_share_step2,20,drtmle_known,unequal_share,2
+drtmle_known-plain-ate__unequal_share_step2__j30,ate,400,380,400,0.39887180431457797,drtmle_known,plain,unequal_share_step2,30,drtmle_known,unequal_share,2
+drtmle_known-plain-ate__unequal_share_step2__j39,ate,400,371,400,0.3944301992759771,drtmle_known,plain,unequal_share_step2,39,drtmle_known,unequal_share,2
+drtmle_known-plain-ate__unequal_share_step2__j8,ate,400,348,397,0.5119925383017323,drtmle_known,plain,unequal_share_step2,8,drtmle_known,unequal_share,2
+drtmle_known-plain-ate__unequal_share_step2__j9,ate,400,374,400,0.6943505223773558,drtmle_known,plain,unequal_share_step2,9,drtmle_known,unequal_share,2
+drtmle_known-plain-ey0__unequal_share_step1__j10,arm_mean,400,373,400,0.5987726124004652,drtmle_known,plain,unequal_share_step1,10,drtmle_known,unequal_share,1
+drtmle_known-plain-ey0__unequal_share_step1__j15,arm_mean,400,372,400,0.5559998863022769,drtmle_known,plain,unequal_share_step1,15,drtmle_known,unequal_share,1
+drtmle_known-plain-ey0__unequal_share_step1__j20,arm_mean,400,372,400,0.5430180522058977,drtmle_known,plain,unequal_share_step1,20,drtmle_known,unequal_share,1
+drtmle_known-plain-ey0__unequal_share_step1__j30,arm_mean,400,368,400,0.528274108941327,drtmle_known,plain,unequal_share_step1,30,drtmle_known,unequal_share,1
+drtmle_known-plain-ey0__unequal_share_step1__j39,arm_mean,400,375,400,0.5244626531619152,drtmle_known,plain,unequal_share_step1,39,drtmle_known,unequal_share,1
+drtmle_known-plain-ey0__unequal_share_step1__j8,arm_mean,400,352,400,0.6998564818167003,drtmle_known,plain,unequal_share_step1,8,drtmle_known,unequal_share,1
+drtmle_known-plain-ey0__unequal_share_step1__j9,arm_mean,400,366,399,0.5915516000864269,drtmle_known,plain,unequal_share_step1,9,drtmle_known,unequal_share,1
+drtmle_known-plain-ey0__unequal_share_step2__j10,arm_mean,400,365,400,1.2376093051606982,drtmle_known,plain,unequal_share_step2,10,drtmle_known,unequal_share,2
+drtmle_known-plain-ey0__unequal_share_step2__j15,arm_mean,400,375,400,0.5305565188581802,drtmle_known,plain,unequal_share_step2,15,drtmle_known,unequal_share,2
+drtmle_known-plain-ey0__unequal_share_step2__j20,arm_mean,400,371,400,0.5272108597735151,drtmle_known,plain,unequal_share_step2,20,drtmle_known,unequal_share,2
+drtmle_known-plain-ey0__unequal_share_step2__j30,arm_mean,400,376,400,0.516107112807526,drtmle_known,plain,unequal_share_step2,30,drtmle_known,unequal_share,2
+drtmle_known-plain-ey0__unequal_share_step2__j39,arm_mean,400,375,400,0.5118379356976189,drtmle_known,plain,unequal_share_step2,39,drtmle_known,unequal_share,2
+drtmle_known-plain-ey0__unequal_share_step2__j8,arm_mean,400,350,399,0.6345011522952947,drtmle_known,plain,unequal_share_step2,8,drtmle_known,unequal_share,2
+drtmle_known-plain-ey0__unequal_share_step2__j9,arm_mean,400,366,400,0.5897681582937162,drtmle_known,plain,unequal_share_step2,9,drtmle_known,unequal_share,2
+drtmle_known-plain-ey1__unequal_share_step1__j10,arm_mean,400,370,400,0.5745984554631646,drtmle_known,plain,unequal_share_step1,10,drtmle_known,unequal_share,1
+drtmle_known-plain-ey1__unequal_share_step1__j15,arm_mean,400,365,400,0.5540247098424887,drtmle_known,plain,unequal_share_step1,15,drtmle_known,unequal_share,1
+drtmle_known-plain-ey1__unequal_share_step1__j20,arm_mean,400,370,400,0.5342767696388034,drtmle_known,plain,unequal_share_step1,20,drtmle_known,unequal_share,1
+drtmle_known-plain-ey1__unequal_share_step1__j30,arm_mean,400,378,400,0.5254836424463827,drtmle_known,plain,unequal_share_step1,30,drtmle_known,unequal_share,1
+drtmle_known-plain-ey1__unequal_share_step1__j39,arm_mean,400,385,400,0.5155394906651553,drtmle_known,plain,unequal_share_step1,39,drtmle_known,unequal_share,1
+drtmle_known-plain-ey1__unequal_share_step1__j8,arm_mean,400,353,400,0.5947275293850974,drtmle_known,plain,unequal_share_step1,8,drtmle_known,unequal_share,1
+drtmle_known-plain-ey1__unequal_share_step1__j9,arm_mean,400,358,400,0.6772043099524253,drtmle_known,plain,unequal_share_step1,9,drtmle_known,unequal_share,1
+drtmle_known-plain-ey1__unequal_share_step2__j10,arm_mean,400,374,399,0.5710341846558347,drtmle_known,plain,unequal_share_step2,10,drtmle_known,unequal_share,2
+drtmle_known-plain-ey1__unequal_share_step2__j15,arm_mean,400,377,400,0.5690573658723678,drtmle_known,plain,unequal_share_step2,15,drtmle_known,unequal_share,2
+drtmle_known-plain-ey1__unequal_share_step2__j20,arm_mean,400,374,400,0.5134697124231248,drtmle_known,plain,unequal_share_step2,20,drtmle_known,unequal_share,2
+drtmle_known-plain-ey1__unequal_share_step2__j30,arm_mean,400,380,400,0.5086283498456419,drtmle_known,plain,unequal_share_step2,30,drtmle_known,unequal_share,2
+drtmle_known-plain-ey1__unequal_share_step2__j39,arm_mean,400,369,400,0.5039625951299009,drtmle_known,plain,unequal_share_step2,39,drtmle_known,unequal_share,2
+drtmle_known-plain-ey1__unequal_share_step2__j8,arm_mean,400,354,398,0.5930129811865281,drtmle_known,plain,unequal_share_step2,8,drtmle_known,unequal_share,2
+drtmle_known-plain-ey1__unequal_share_step2__j9,arm_mean,400,376,400,0.7474421600432961,drtmle_known,plain,unequal_share_step2,9,drtmle_known,unequal_share,2
 drtmle_known-plain-ey_obs__unequal_share_step1__j10,ey_obs,400,374,400,0.7133135667770903,drtmle_known,plain,unequal_share_step1,10,drtmle_known,unequal_share,1
 drtmle_known-plain-ey_obs__unequal_share_step1__j15,ey_obs,400,373,400,0.701319912249478,drtmle_known,plain,unequal_share_step1,15,drtmle_known,unequal_share,1
-drtmle_known-plain-ey_obs__unequal_share_step1__j20,ey_obs,400,372,400,0.7005359547580243,drtmle_known,plain,unequal_share_step1,20,drtmle_known,unequal_share,1
-drtmle_known-plain-ey_obs__unequal_share_step1__j30,ey_obs,400,383,400,0.6867911437550567,drtmle_known,plain,unequal_share_step1,30,drtmle_known,unequal_share,1
-drtmle_known-plain-ey_obs__unequal_share_step1__j39,ey_obs,400,384,400,0.6809163584319776,drtmle_known,plain,unequal_share_step1,39,drtmle_known,unequal_share,1
+drtmle_known-plain-ey_obs__unequal_share_step1__j20,ey_obs,400,372,400,0.7018587320905783,drtmle_known,plain,unequal_share_step1,20,drtmle_known,unequal_share,1
+drtmle_known-plain-ey_obs__unequal_share_step1__j30,ey_obs,400,383,400,0.6871314850873961,drtmle_known,plain,unequal_share_step1,30,drtmle_known,unequal_share,1
+drtmle_known-plain-ey_obs__unequal_share_step1__j39,ey_obs,400,384,400,0.680957962847263,drtmle_known,plain,unequal_share_step1,39,drtmle_known,unequal_share,1
 drtmle_known-plain-ey_obs__unequal_share_step1__j8,ey_obs,400,382,400,0.7204856091480729,drtmle_known,plain,unequal_share_step1,8,drtmle_known,unequal_share,1
 drtmle_known-plain-ey_obs__unequal_share_step1__j9,ey_obs,400,379,400,0.7142833574120103,drtmle_known,plain,unequal_share_step1,9,drtmle_known,unequal_share,1
 drtmle_known-plain-ey_obs__unequal_share_step2__j10,ey_obs,400,378,400,0.7142785766160763,drtmle_known,plain,unequal_share_step2,10,drtmle_known,unequal_share,2
 drtmle_known-plain-ey_obs__unequal_share_step2__j15,ey_obs,400,377,400,0.6942414272414563,drtmle_known,plain,unequal_share_step2,15,drtmle_known,unequal_share,2
 drtmle_known-plain-ey_obs__unequal_share_step2__j20,ey_obs,400,381,400,0.7047351403248601,drtmle_known,plain,unequal_share_step2,20,drtmle_known,unequal_share,2
-drtmle_known-plain-ey_obs__unequal_share_step2__j30,ey_obs,400,380,400,0.6928652799380761,drtmle_known,plain,unequal_share_step2,30,drtmle_known,unequal_share,2
-drtmle_known-plain-ey_obs__unequal_share_step2__j39,ey_obs,400,377,400,0.6803670503346935,drtmle_known,plain,unequal_share_step2,39,drtmle_known,unequal_share,2
-drtmle_known-plain-ey_obs__unequal_share_step2__j8,ey_obs,400,370,400,0.7324505390648408,drtmle_known,plain,unequal_share_step2,8,drtmle_known,unequal_share,2
-drtmle_known-plain-ey_obs__unequal_share_step2__j9,ey_obs,400,377,400,0.7152671760616226,drtmle_known,plain,unequal_share_step2,9,drtmle_known,unequal_share,2
-drtmle_known-plain-or__unequal_share_step1__j10,or,400,386,400,0.7187692639196872,drtmle_known,plain,unequal_share_step1,10,drtmle_known,unequal_share,1
-drtmle_known-plain-or__unequal_share_step1__j15,or,400,387,400,0.6038859987180619,drtmle_known,plain,unequal_share_step1,15,drtmle_known,unequal_share,1
-drtmle_known-plain-or__unequal_share_step1__j20,or,400,388,400,0.5337305118169976,drtmle_known,plain,unequal_share_step1,20,drtmle_known,unequal_share,1
-drtmle_known-plain-or__unequal_share_step1__j30,or,400,382,400,0.5040484765189941,drtmle_known,plain,unequal_share_step1,30,drtmle_known,unequal_share,1
-drtmle_known-plain-or__unequal_share_step1__j39,or,400,394,400,0.49453598863820364,drtmle_known,plain,unequal_share_step1,39,drtmle_known,unequal_share,1
-drtmle_known-plain-or__unequal_share_step1__j8,or,400,388,400,0.855770283903668,drtmle_known,plain,unequal_share_step1,8,drtmle_known,unequal_share,1
-drtmle_known-plain-or__unequal_share_step1__j9,or,400,383,399,0.8388663582539635,drtmle_known,plain,unequal_share_step1,9,drtmle_known,unequal_share,1
-drtmle_known-plain-or__unequal_share_step2__j10,or,400,387,399,2.977976135938973,drtmle_known,plain,unequal_share_step2,10,drtmle_known,unequal_share,2
-drtmle_known-plain-or__unequal_share_step2__j15,or,400,389,400,0.53013657319406,drtmle_known,plain,unequal_share_step2,15,drtmle_known,unequal_share,2
-drtmle_known-plain-or__unequal_share_step2__j20,or,400,384,400,0.5223635184242171,drtmle_known,plain,unequal_share_step2,20,drtmle_known,unequal_share,2
-drtmle_known-plain-or__unequal_share_step2__j30,or,400,386,400,0.5010185387188675,drtmle_known,plain,unequal_share_step2,30,drtmle_known,unequal_share,2
-drtmle_known-plain-or__unequal_share_step2__j39,or,400,378,400,0.46839843430857225,drtmle_known,plain,unequal_share_step2,39,drtmle_known,unequal_share,2
-drtmle_known-plain-or__unequal_share_step2__j8,or,400,374,397,0.8183556805321528,drtmle_known,plain,unequal_share_step2,8,drtmle_known,unequal_share,2
-drtmle_known-plain-or__unequal_share_step2__j9,or,400,394,400,0.7764223038475206,drtmle_known,plain,unequal_share_step2,9,drtmle_known,unequal_share,2
-drtmle_known-plain-paf__unequal_share_step1__j10,paf,400,384,400,0.7001139078339044,drtmle_known,plain,unequal_share_step1,10,drtmle_known,unequal_share,1
-drtmle_known-plain-paf__unequal_share_step1__j15,paf,400,379,400,0.6207977595568435,drtmle_known,plain,unequal_share_step1,15,drtmle_known,unequal_share,1
-drtmle_known-plain-paf__unequal_share_step1__j20,paf,400,376,400,0.5505940059910688,drtmle_known,plain,unequal_share_step1,20,drtmle_known,unequal_share,1
-drtmle_known-plain-paf__unequal_share_step1__j30,paf,400,377,400,0.5335955724257577,drtmle_known,plain,unequal_share_step1,30,drtmle_known,unequal_share,1
-drtmle_known-plain-paf__unequal_share_step1__j39,paf,400,386,400,0.512965320943282,drtmle_known,plain,unequal_share_step1,39,drtmle_known,unequal_share,1
-drtmle_known-plain-paf__unequal_share_step1__j8,paf,400,373,400,0.8995888158070172,drtmle_known,plain,unequal_share_step1,8,drtmle_known,unequal_share,1
-drtmle_known-plain-paf__unequal_share_step1__j9,paf,400,374,399,0.7029202736432378,drtmle_known,plain,unequal_share_step1,9,drtmle_known,unequal_share,1
-drtmle_known-plain-paf__unequal_share_step2__j10,paf,400,375,400,6.08095753946602,drtmle_known,plain,unequal_share_step2,10,drtmle_known,unequal_share,2
-drtmle_known-plain-paf__unequal_share_step2__j15,paf,400,381,400,0.5228758175428522,drtmle_known,plain,unequal_share_step2,15,drtmle_known,unequal_share,2
-drtmle_known-plain-paf__unequal_share_step2__j20,paf,400,374,400,0.5442123895871763,drtmle_known,plain,unequal_share_step2,20,drtmle_known,unequal_share,2
-drtmle_known-plain-paf__unequal_share_step2__j30,paf,400,380,400,0.497412264287601,drtmle_known,plain,unequal_share_step2,30,drtmle_known,unequal_share,2
-drtmle_known-plain-paf__unequal_share_step2__j39,paf,400,380,400,0.4990161600601143,drtmle_known,plain,unequal_share_step2,39,drtmle_known,unequal_share,2
-drtmle_known-plain-paf__unequal_share_step2__j8,paf,400,365,399,0.8109208708001947,drtmle_known,plain,unequal_share_step2,8,drtmle_known,unequal_share,2
-drtmle_known-plain-paf__unequal_share_step2__j9,paf,400,380,400,0.6687838131477483,drtmle_known,plain,unequal_share_step2,9,drtmle_known,unequal_share,2
-drtmle_known-plain-par__unequal_share_step1__j10,par,400,382,400,0.7038528644723152,drtmle_known,plain,unequal_share_step1,10,drtmle_known,unequal_share,1
-drtmle_known-plain-par__unequal_share_step1__j15,par,400,378,400,0.6164714733452246,drtmle_known,plain,unequal_share_step1,15,drtmle_known,unequal_share,1
-drtmle_known-plain-par__unequal_share_step1__j20,par,400,372,400,0.547296762124428,drtmle_known,plain,unequal_share_step1,20,drtmle_known,unequal_share,1
-drtmle_known-plain-par__unequal_share_step1__j30,par,400,380,400,0.529266738330143,drtmle_known,plain,unequal_share_step1,30,drtmle_known,unequal_share,1
-drtmle_known-plain-par__unequal_share_step1__j39,par,400,386,400,0.5085661789981559,drtmle_known,plain,unequal_share_step1,39,drtmle_known,unequal_share,1
-drtmle_known-plain-par__unequal_share_step1__j8,par,400,375,400,0.885793026076004,drtmle_known,plain,unequal_share_step1,8,drtmle_known,unequal_share,1
-drtmle_known-plain-par__unequal_share_step1__j9,par,400,374,399,0.695006585131065,drtmle_known,plain,unequal_share_step1,9,drtmle_known,unequal_share,1
-drtmle_known-plain-par__unequal_share_step2__j10,par,400,374,400,5.091181919880966,drtmle_known,plain,unequal_share_step2,10,drtmle_known,unequal_share,2
-drtmle_known-plain-par__unequal_share_step2__j15,par,400,379,400,0.5218444477431103,drtmle_known,plain,unequal_share_step2,15,drtmle_known,unequal_share,2
-drtmle_known-plain-par__unequal_share_step2__j20,par,400,374,400,0.5410116327058527,drtmle_known,plain,unequal_share_step2,20,drtmle_known,unequal_share,2
-drtmle_known-plain-par__unequal_share_step2__j30,par,400,378,400,0.4944914404093376,drtmle_known,plain,unequal_share_step2,30,drtmle_known,unequal_share,2
-drtmle_known-plain-par__unequal_share_step2__j39,par,400,380,400,0.497489138282904,drtmle_known,plain,unequal_share_step2,39,drtmle_known,unequal_share,2
-drtmle_known-plain-par__unequal_share_step2__j8,par,400,363,399,0.7966116169684638,drtmle_known,plain,unequal_share_step2,8,drtmle_known,unequal_share,2
-drtmle_known-plain-par__unequal_share_step2__j9,par,400,375,400,0.6529160897065589,drtmle_known,plain,unequal_share_step2,9,drtmle_known,unequal_share,2
-drtmle_known-plain-rr__unequal_share_step1__j10,rr,400,391,400,0.7126821937940139,drtmle_known,plain,unequal_share_step1,10,drtmle_known,unequal_share,1
-drtmle_known-plain-rr__unequal_share_step1__j15,rr,400,387,400,0.6054564748855956,drtmle_known,plain,unequal_share_step1,15,drtmle_known,unequal_share,1
-drtmle_known-plain-rr__unequal_share_step1__j20,rr,400,387,400,0.5397352581546266,drtmle_known,plain,unequal_share_step1,20,drtmle_known,unequal_share,1
-drtmle_known-plain-rr__unequal_share_step1__j30,rr,400,382,400,0.5042188234604588,drtmle_known,plain,unequal_share_step1,30,drtmle_known,unequal_share,1
-drtmle_known-plain-rr__unequal_share_step1__j39,rr,400,393,400,0.49991389458725455,drtmle_known,plain,unequal_share_step1,39,drtmle_known,unequal_share,1
-drtmle_known-plain-rr__unequal_share_step1__j8,rr,400,387,400,0.8767058523700344,drtmle_known,plain,unequal_share_step1,8,drtmle_known,unequal_share,1
-drtmle_known-plain-rr__unequal_share_step1__j9,rr,400,386,399,0.8328153397219503,drtmle_known,plain,unequal_share_step1,9,drtmle_known,unequal_share,1
-drtmle_known-plain-rr__unequal_share_step2__j10,rr,400,389,399,4.071747761271792,drtmle_known,plain,unequal_share_step2,10,drtmle_known,unequal_share,2
-drtmle_known-plain-rr__unequal_share_step2__j15,rr,400,391,400,0.5428991202136555,drtmle_known,plain,unequal_share_step2,15,drtmle_known,unequal_share,2
-drtmle_known-plain-rr__unequal_share_step2__j20,rr,400,382,400,0.5265506184372014,drtmle_known,plain,unequal_share_step2,20,drtmle_known,unequal_share,2
-drtmle_known-plain-rr__unequal_share_step2__j30,rr,400,386,400,0.5068845020637958,drtmle_known,plain,unequal_share_step2,30,drtmle_known,unequal_share,2
-drtmle_known-plain-rr__unequal_share_step2__j39,rr,400,378,400,0.47002133003626206,drtmle_known,plain,unequal_share_step2,39,drtmle_known,unequal_share,2
-drtmle_known-plain-rr__unequal_share_step2__j8,rr,400,379,397,0.8208137993836905,drtmle_known,plain,unequal_share_step2,8,drtmle_known,unequal_share,2
-drtmle_known-plain-rr__unequal_share_step2__j9,rr,400,392,400,0.7750981774586245,drtmle_known,plain,unequal_share_step2,9,drtmle_known,unequal_share,2
-drtmle_known-stratum_row-ate[S_row=0.0]__equal10_strata_step1__j10,stratum_ate,400,378,400,0.8276510445336487,drtmle_known,stratum_row,equal10_strata_step1,10,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-ate[S_row=0.0]__equal10_strata_step1__j15,stratum_ate,400,379,400,0.8272623908226224,drtmle_known,stratum_row,equal10_strata_step1,15,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-ate[S_row=0.0]__equal10_strata_step1__j20,stratum_ate,400,378,400,0.7717780449210605,drtmle_known,stratum_row,equal10_strata_step1,20,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-ate[S_row=0.0]__equal10_strata_step1__j30,stratum_ate,400,384,400,0.7396618136934353,drtmle_known,stratum_row,equal10_strata_step1,30,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-ate[S_row=0.0]__equal10_strata_step1__j39,stratum_ate,400,382,400,0.7298115538077155,drtmle_known,stratum_row,equal10_strata_step1,39,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-ate[S_row=0.0]__equal10_strata_step1__j8,stratum_ate,400,381,397,11.22849321533341,drtmle_known,stratum_row,equal10_strata_step1,8,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-ate[S_row=0.0]__equal10_strata_step1__j9,stratum_ate,400,373,399,0.8741671160705149,drtmle_known,stratum_row,equal10_strata_step1,9,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-ate[S_row=0.0]__equal10_strata_step2__j10,stratum_ate,400,384,399,0.7783773861107974,drtmle_known,stratum_row,equal10_strata_step2,10,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-ate[S_row=0.0]__equal10_strata_step2__j15,stratum_ate,400,388,400,0.8626881319556572,drtmle_known,stratum_row,equal10_strata_step2,15,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-ate[S_row=0.0]__equal10_strata_step2__j20,stratum_ate,400,383,400,0.7482314918445256,drtmle_known,stratum_row,equal10_strata_step2,20,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-ate[S_row=0.0]__equal10_strata_step2__j30,stratum_ate,400,380,400,0.7191254467956326,drtmle_known,stratum_row,equal10_strata_step2,30,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-ate[S_row=0.0]__equal10_strata_step2__j39,stratum_ate,400,383,400,0.6889404037786019,drtmle_known,stratum_row,equal10_strata_step2,39,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-ate[S_row=0.0]__equal10_strata_step2__j8,stratum_ate,400,370,396,0.9161450778002964,drtmle_known,stratum_row,equal10_strata_step2,8,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-ate[S_row=0.0]__equal10_strata_step2__j9,stratum_ate,400,384,398,0.8447953432286462,drtmle_known,stratum_row,equal10_strata_step2,9,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-ate[S_row=1.0]__equal10_strata_step1__j10,stratum_ate,400,378,400,61.58827326309963,drtmle_known,stratum_row,equal10_strata_step1,10,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-ate[S_row=1.0]__equal10_strata_step1__j15,stratum_ate,400,381,400,0.8050856561529508,drtmle_known,stratum_row,equal10_strata_step1,15,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-ate[S_row=1.0]__equal10_strata_step1__j20,stratum_ate,400,390,400,0.8151813399406231,drtmle_known,stratum_row,equal10_strata_step1,20,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-ate[S_row=1.0]__equal10_strata_step1__j30,stratum_ate,400,379,400,0.7471774350229984,drtmle_known,stratum_row,equal10_strata_step1,30,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-ate[S_row=1.0]__equal10_strata_step1__j39,stratum_ate,400,382,400,0.7185491033101894,drtmle_known,stratum_row,equal10_strata_step1,39,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-ate[S_row=1.0]__equal10_strata_step1__j8,stratum_ate,400,375,397,0.9424605453912996,drtmle_known,stratum_row,equal10_strata_step1,8,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-ate[S_row=1.0]__equal10_strata_step1__j9,stratum_ate,400,379,397,0.8891281290058891,drtmle_known,stratum_row,equal10_strata_step1,9,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-ate[S_row=1.0]__equal10_strata_step2__j10,stratum_ate,400,378,397,0.7789855023054156,drtmle_known,stratum_row,equal10_strata_step2,10,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-ate[S_row=1.0]__equal10_strata_step2__j15,stratum_ate,400,382,400,0.7513956943781823,drtmle_known,stratum_row,equal10_strata_step2,15,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-ate[S_row=1.0]__equal10_strata_step2__j20,stratum_ate,400,386,400,0.7311932608664002,drtmle_known,stratum_row,equal10_strata_step2,20,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-ate[S_row=1.0]__equal10_strata_step2__j30,stratum_ate,400,383,400,0.7176070064845959,drtmle_known,stratum_row,equal10_strata_step2,30,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-ate[S_row=1.0]__equal10_strata_step2__j39,stratum_ate,400,376,400,0.6952144532251786,drtmle_known,stratum_row,equal10_strata_step2,39,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-ate[S_row=1.0]__equal10_strata_step2__j8,stratum_ate,400,377,397,1.089034272792402,drtmle_known,stratum_row,equal10_strata_step2,8,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-ate[S_row=1.0]__equal10_strata_step2__j9,stratum_ate,400,381,400,0.8478205557707815,drtmle_known,stratum_row,equal10_strata_step2,9,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-ey0[S_row=0.0]__equal10_strata_step1__j10,stratum_arm_mean,400,375,400,0.8249197554252152,drtmle_known,stratum_row,equal10_strata_step1,10,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-ey0[S_row=0.0]__equal10_strata_step1__j15,stratum_arm_mean,400,373,400,0.7967529255430178,drtmle_known,stratum_row,equal10_strata_step1,15,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-ey0[S_row=0.0]__equal10_strata_step1__j20,stratum_arm_mean,400,383,400,0.806162153668333,drtmle_known,stratum_row,equal10_strata_step1,20,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-ey0[S_row=0.0]__equal10_strata_step1__j30,stratum_arm_mean,400,375,400,0.7445364837737708,drtmle_known,stratum_row,equal10_strata_step1,30,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-ey0[S_row=0.0]__equal10_strata_step1__j39,stratum_arm_mean,400,375,400,0.7745632171371586,drtmle_known,stratum_row,equal10_strata_step1,39,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-ey0[S_row=0.0]__equal10_strata_step1__j8,stratum_arm_mean,400,373,399,0.9013322615675208,drtmle_known,stratum_row,equal10_strata_step1,8,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-ey0[S_row=0.0]__equal10_strata_step1__j9,stratum_arm_mean,400,378,400,0.9442801679801442,drtmle_known,stratum_row,equal10_strata_step1,9,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-ey0[S_row=0.0]__equal10_strata_step2__j10,stratum_arm_mean,400,373,399,0.932534971182575,drtmle_known,stratum_row,equal10_strata_step2,10,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-ey0[S_row=0.0]__equal10_strata_step2__j15,stratum_arm_mean,400,385,400,0.8990968309882001,drtmle_known,stratum_row,equal10_strata_step2,15,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-ey0[S_row=0.0]__equal10_strata_step2__j20,stratum_arm_mean,400,387,400,0.7547399093861553,drtmle_known,stratum_row,equal10_strata_step2,20,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-ey0[S_row=0.0]__equal10_strata_step2__j30,stratum_arm_mean,400,383,400,0.717694332511667,drtmle_known,stratum_row,equal10_strata_step2,30,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-ey0[S_row=0.0]__equal10_strata_step2__j39,stratum_arm_mean,400,374,400,0.713002175315313,drtmle_known,stratum_row,equal10_strata_step2,39,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-ey0[S_row=0.0]__equal10_strata_step2__j8,stratum_arm_mean,400,377,396,0.9138582378492015,drtmle_known,stratum_row,equal10_strata_step2,8,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-ey0[S_row=0.0]__equal10_strata_step2__j9,stratum_arm_mean,400,373,398,0.8445411971007455,drtmle_known,stratum_row,equal10_strata_step2,9,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-ey0[S_row=1.0]__equal10_strata_step1__j10,stratum_arm_mean,400,378,400,0.8911306827460178,drtmle_known,stratum_row,equal10_strata_step1,10,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-ey0[S_row=1.0]__equal10_strata_step1__j15,stratum_arm_mean,400,380,400,0.8642091101111841,drtmle_known,stratum_row,equal10_strata_step1,15,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-ey0[S_row=1.0]__equal10_strata_step1__j20,stratum_arm_mean,400,390,400,0.8433111013503516,drtmle_known,stratum_row,equal10_strata_step1,20,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-ey0[S_row=1.0]__equal10_strata_step1__j30,stratum_arm_mean,400,374,400,0.8034538305916097,drtmle_known,stratum_row,equal10_strata_step1,30,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-ey0[S_row=1.0]__equal10_strata_step1__j39,stratum_arm_mean,400,380,400,0.7734653191689804,drtmle_known,stratum_row,equal10_strata_step1,39,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-ey0[S_row=1.0]__equal10_strata_step1__j8,stratum_arm_mean,400,364,398,0.9508468504707536,drtmle_known,stratum_row,equal10_strata_step1,8,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-ey0[S_row=1.0]__equal10_strata_step1__j9,stratum_arm_mean,400,365,398,0.9571930273115102,drtmle_known,stratum_row,equal10_strata_step1,9,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-ey0[S_row=1.0]__equal10_strata_step2__j10,stratum_arm_mean,400,363,398,0.8246991918139273,drtmle_known,stratum_row,equal10_strata_step2,10,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-ey0[S_row=1.0]__equal10_strata_step2__j15,stratum_arm_mean,400,379,400,0.8005056202086444,drtmle_known,stratum_row,equal10_strata_step2,15,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-ey0[S_row=1.0]__equal10_strata_step2__j20,stratum_arm_mean,400,387,400,0.8019384526559651,drtmle_known,stratum_row,equal10_strata_step2,20,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-ey0[S_row=1.0]__equal10_strata_step2__j30,stratum_arm_mean,400,369,400,0.7706017923182557,drtmle_known,stratum_row,equal10_strata_step2,30,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-ey0[S_row=1.0]__equal10_strata_step2__j39,stratum_arm_mean,400,378,400,0.744754706667352,drtmle_known,stratum_row,equal10_strata_step2,39,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-ey0[S_row=1.0]__equal10_strata_step2__j8,stratum_arm_mean,400,362,398,0.9546122732065631,drtmle_known,stratum_row,equal10_strata_step2,8,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-ey0[S_row=1.0]__equal10_strata_step2__j9,stratum_arm_mean,400,378,400,0.967548894900683,drtmle_known,stratum_row,equal10_strata_step2,9,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-ey1[S_row=0.0]__equal10_strata_step1__j10,stratum_arm_mean,400,369,400,0.8670280796050798,drtmle_known,stratum_row,equal10_strata_step1,10,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-ey1[S_row=0.0]__equal10_strata_step1__j15,stratum_arm_mean,400,372,400,0.8898356292974875,drtmle_known,stratum_row,equal10_strata_step1,15,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-ey1[S_row=0.0]__equal10_strata_step1__j20,stratum_arm_mean,400,380,400,0.7737820823320594,drtmle_known,stratum_row,equal10_strata_step1,20,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-ey1[S_row=0.0]__equal10_strata_step1__j30,stratum_arm_mean,400,376,400,0.7885319530038636,drtmle_known,stratum_row,equal10_strata_step1,30,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-ey1[S_row=0.0]__equal10_strata_step1__j39,stratum_arm_mean,400,382,400,0.7549157644524022,drtmle_known,stratum_row,equal10_strata_step1,39,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-ey1[S_row=0.0]__equal10_strata_step1__j8,stratum_arm_mean,400,378,398,15.940501179077353,drtmle_known,stratum_row,equal10_strata_step1,8,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-ey1[S_row=0.0]__equal10_strata_step1__j9,stratum_arm_mean,400,362,399,0.8527542033141955,drtmle_known,stratum_row,equal10_strata_step1,9,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-ey1[S_row=0.0]__equal10_strata_step2__j10,stratum_arm_mean,400,379,400,0.7726004650124166,drtmle_known,stratum_row,equal10_strata_step2,10,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-ey1[S_row=0.0]__equal10_strata_step2__j15,stratum_arm_mean,400,379,400,0.8784475092528748,drtmle_known,stratum_row,equal10_strata_step2,15,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-ey1[S_row=0.0]__equal10_strata_step2__j20,stratum_arm_mean,400,375,400,0.8122076677770392,drtmle_known,stratum_row,equal10_strata_step2,20,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-ey1[S_row=0.0]__equal10_strata_step2__j30,stratum_arm_mean,400,371,400,0.7897550785401074,drtmle_known,stratum_row,equal10_strata_step2,30,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-ey1[S_row=0.0]__equal10_strata_step2__j39,stratum_arm_mean,400,385,400,0.7521051455968532,drtmle_known,stratum_row,equal10_strata_step2,39,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-ey1[S_row=0.0]__equal10_strata_step2__j8,stratum_arm_mean,400,375,400,0.9593872198261225,drtmle_known,stratum_row,equal10_strata_step2,8,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-ey1[S_row=0.0]__equal10_strata_step2__j9,stratum_arm_mean,400,378,400,0.8856866655825074,drtmle_known,stratum_row,equal10_strata_step2,9,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-ey1[S_row=1.0]__equal10_strata_step1__j10,stratum_arm_mean,400,377,400,110.0269048402288,drtmle_known,stratum_row,equal10_strata_step1,10,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-ey1[S_row=1.0]__equal10_strata_step1__j15,stratum_arm_mean,400,379,400,0.8030368735259739,drtmle_known,stratum_row,equal10_strata_step1,15,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-ey1[S_row=1.0]__equal10_strata_step1__j20,stratum_arm_mean,400,387,400,0.8217192944477242,drtmle_known,stratum_row,equal10_strata_step1,20,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-ey1[S_row=1.0]__equal10_strata_step1__j30,stratum_arm_mean,400,383,400,0.7385047809510468,drtmle_known,stratum_row,equal10_strata_step1,30,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-ey1[S_row=1.0]__equal10_strata_step1__j39,stratum_arm_mean,400,379,400,0.7509070151626368,drtmle_known,stratum_row,equal10_strata_step1,39,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-ey1[S_row=1.0]__equal10_strata_step1__j8,stratum_arm_mean,400,369,399,0.9586699825555973,drtmle_known,stratum_row,equal10_strata_step1,8,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-ey1[S_row=1.0]__equal10_strata_step1__j9,stratum_arm_mean,400,376,399,0.9109249705336157,drtmle_known,stratum_row,equal10_strata_step1,9,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-ey1[S_row=1.0]__equal10_strata_step2__j10,stratum_arm_mean,400,382,399,0.7677802436562295,drtmle_known,stratum_row,equal10_strata_step2,10,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-ey1[S_row=1.0]__equal10_strata_step2__j15,stratum_arm_mean,400,379,400,0.7730702418604638,drtmle_known,stratum_row,equal10_strata_step2,15,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-ey1[S_row=1.0]__equal10_strata_step2__j20,stratum_arm_mean,400,384,400,0.72020850450779,drtmle_known,stratum_row,equal10_strata_step2,20,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-ey1[S_row=1.0]__equal10_strata_step2__j30,stratum_arm_mean,400,388,400,0.7408084497331898,drtmle_known,stratum_row,equal10_strata_step2,30,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-ey1[S_row=1.0]__equal10_strata_step2__j39,stratum_arm_mean,400,383,400,0.7384643732460856,drtmle_known,stratum_row,equal10_strata_step2,39,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-ey1[S_row=1.0]__equal10_strata_step2__j8,stratum_arm_mean,400,376,398,1.263858325221207,drtmle_known,stratum_row,equal10_strata_step2,8,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-ey1[S_row=1.0]__equal10_strata_step2__j9,stratum_arm_mean,400,374,400,0.82020848915876,drtmle_known,stratum_row,equal10_strata_step2,9,drtmle_known,equal10_strata,2
+drtmle_known-plain-ey_obs__unequal_share_step2__j30,ey_obs,400,380,400,0.6929610119024018,drtmle_known,plain,unequal_share_step2,30,drtmle_known,unequal_share,2
+drtmle_known-plain-ey_obs__unequal_share_step2__j39,ey_obs,400,377,400,0.6804621638570629,drtmle_known,plain,unequal_share_step2,39,drtmle_known,unequal_share,2
+drtmle_known-plain-ey_obs__unequal_share_step2__j8,ey_obs,400,369,400,0.7335931064200993,drtmle_known,plain,unequal_share_step2,8,drtmle_known,unequal_share,2
+drtmle_known-plain-ey_obs__unequal_share_step2__j9,ey_obs,400,377,400,0.7151254383247678,drtmle_known,plain,unequal_share_step2,9,drtmle_known,unequal_share,2
+drtmle_known-plain-or__unequal_share_step1__j10,or,400,382,400,0.5007260635485882,drtmle_known,plain,unequal_share_step1,10,drtmle_known,unequal_share,1
+drtmle_known-plain-or__unequal_share_step1__j15,or,400,379,400,0.4506265807123569,drtmle_known,plain,unequal_share_step1,15,drtmle_known,unequal_share,1
+drtmle_known-plain-or__unequal_share_step1__j20,or,400,386,400,0.42660296891439464,drtmle_known,plain,unequal_share_step1,20,drtmle_known,unequal_share,1
+drtmle_known-plain-or__unequal_share_step1__j30,or,400,382,400,0.41421511704313246,drtmle_known,plain,unequal_share_step1,30,drtmle_known,unequal_share,1
+drtmle_known-plain-or__unequal_share_step1__j39,or,400,392,400,0.40554305305218935,drtmle_known,plain,unequal_share_step1,39,drtmle_known,unequal_share,1
+drtmle_known-plain-or__unequal_share_step1__j8,or,400,385,400,0.6007306527354023,drtmle_known,plain,unequal_share_step1,8,drtmle_known,unequal_share,1
+drtmle_known-plain-or__unequal_share_step1__j9,or,400,380,399,0.5355877513639665,drtmle_known,plain,unequal_share_step1,9,drtmle_known,unequal_share,1
+drtmle_known-plain-or__unequal_share_step2__j10,or,400,388,399,0.9314179108272955,drtmle_known,plain,unequal_share_step2,10,drtmle_known,unequal_share,2
+drtmle_known-plain-or__unequal_share_step2__j15,or,400,385,400,0.4528723817458695,drtmle_known,plain,unequal_share_step2,15,drtmle_known,unequal_share,2
+drtmle_known-plain-or__unequal_share_step2__j20,or,400,382,400,0.40849933650248177,drtmle_known,plain,unequal_share_step2,20,drtmle_known,unequal_share,2
+drtmle_known-plain-or__unequal_share_step2__j30,or,400,385,400,0.3993339950052215,drtmle_known,plain,unequal_share_step2,30,drtmle_known,unequal_share,2
+drtmle_known-plain-or__unequal_share_step2__j39,or,400,373,400,0.3947966080572444,drtmle_known,plain,unequal_share_step2,39,drtmle_known,unequal_share,2
+drtmle_known-plain-or__unequal_share_step2__j8,or,400,371,397,0.5234582270922191,drtmle_known,plain,unequal_share_step2,8,drtmle_known,unequal_share,2
+drtmle_known-plain-or__unequal_share_step2__j9,or,400,392,400,0.6899819826649115,drtmle_known,plain,unequal_share_step2,9,drtmle_known,unequal_share,2
+drtmle_known-plain-paf__unequal_share_step1__j10,paf,400,382,400,0.5418384827045175,drtmle_known,plain,unequal_share_step1,10,drtmle_known,unequal_share,1
+drtmle_known-plain-paf__unequal_share_step1__j15,paf,400,374,400,0.5001118126006416,drtmle_known,plain,unequal_share_step1,15,drtmle_known,unequal_share,1
+drtmle_known-plain-paf__unequal_share_step1__j20,paf,400,376,400,0.47363800669496453,drtmle_known,plain,unequal_share_step1,20,drtmle_known,unequal_share,1
+drtmle_known-plain-paf__unequal_share_step1__j30,paf,400,376,400,0.44880153678030754,drtmle_known,plain,unequal_share_step1,30,drtmle_known,unequal_share,1
+drtmle_known-plain-paf__unequal_share_step1__j39,paf,400,384,400,0.43805112898420095,drtmle_known,plain,unequal_share_step1,39,drtmle_known,unequal_share,1
+drtmle_known-plain-paf__unequal_share_step1__j8,paf,400,371,400,0.6492971628861404,drtmle_known,plain,unequal_share_step1,8,drtmle_known,unequal_share,1
+drtmle_known-plain-paf__unequal_share_step1__j9,paf,400,373,399,0.548790551560548,drtmle_known,plain,unequal_share_step1,9,drtmle_known,unequal_share,1
+drtmle_known-plain-paf__unequal_share_step2__j10,paf,400,374,400,1.3664787663730913,drtmle_known,plain,unequal_share_step2,10,drtmle_known,unequal_share,2
+drtmle_known-plain-paf__unequal_share_step2__j15,paf,400,380,400,0.46251863778505825,drtmle_known,plain,unequal_share_step2,15,drtmle_known,unequal_share,2
+drtmle_known-plain-paf__unequal_share_step2__j20,paf,400,372,400,0.4481221343989061,drtmle_known,plain,unequal_share_step2,20,drtmle_known,unequal_share,2
+drtmle_known-plain-paf__unequal_share_step2__j30,paf,400,378,400,0.43559680733475026,drtmle_known,plain,unequal_share_step2,30,drtmle_known,unequal_share,2
+drtmle_known-plain-paf__unequal_share_step2__j39,paf,400,377,400,0.42981816854495075,drtmle_known,plain,unequal_share_step2,39,drtmle_known,unequal_share,2
+drtmle_known-plain-paf__unequal_share_step2__j8,paf,400,366,399,0.59520465101893,drtmle_known,plain,unequal_share_step2,8,drtmle_known,unequal_share,2
+drtmle_known-plain-paf__unequal_share_step2__j9,paf,400,379,400,0.5409112318644,drtmle_known,plain,unequal_share_step2,9,drtmle_known,unequal_share,2
+drtmle_known-plain-par__unequal_share_step1__j10,par,400,378,400,0.54247705720784,drtmle_known,plain,unequal_share_step1,10,drtmle_known,unequal_share,1
+drtmle_known-plain-par__unequal_share_step1__j15,par,400,374,400,0.4920190314779466,drtmle_known,plain,unequal_share_step1,15,drtmle_known,unequal_share,1
+drtmle_known-plain-par__unequal_share_step1__j20,par,400,374,400,0.4694844525302045,drtmle_known,plain,unequal_share_step1,20,drtmle_known,unequal_share,1
+drtmle_known-plain-par__unequal_share_step1__j30,par,400,379,400,0.4449542426008037,drtmle_known,plain,unequal_share_step1,30,drtmle_known,unequal_share,1
+drtmle_known-plain-par__unequal_share_step1__j39,par,400,385,400,0.43595808566604033,drtmle_known,plain,unequal_share_step1,39,drtmle_known,unequal_share,1
+drtmle_known-plain-par__unequal_share_step1__j8,par,400,369,400,0.649720362900525,drtmle_known,plain,unequal_share_step1,8,drtmle_known,unequal_share,1
+drtmle_known-plain-par__unequal_share_step1__j9,par,400,371,399,0.5391771309508921,drtmle_known,plain,unequal_share_step1,9,drtmle_known,unequal_share,1
+drtmle_known-plain-par__unequal_share_step2__j10,par,400,369,400,1.2096277510009041,drtmle_known,plain,unequal_share_step2,10,drtmle_known,unequal_share,2
+drtmle_known-plain-par__unequal_share_step2__j15,par,400,380,400,0.4577058546598973,drtmle_known,plain,unequal_share_step2,15,drtmle_known,unequal_share,2
+drtmle_known-plain-par__unequal_share_step2__j20,par,400,370,400,0.4440559930424014,drtmle_known,plain,unequal_share_step2,20,drtmle_known,unequal_share,2
+drtmle_known-plain-par__unequal_share_step2__j30,par,400,379,400,0.4325188684152357,drtmle_known,plain,unequal_share_step2,30,drtmle_known,unequal_share,2
+drtmle_known-plain-par__unequal_share_step2__j39,par,400,377,400,0.42777168491551487,drtmle_known,plain,unequal_share_step2,39,drtmle_known,unequal_share,2
+drtmle_known-plain-par__unequal_share_step2__j8,par,400,361,399,0.5870255447859011,drtmle_known,plain,unequal_share_step2,8,drtmle_known,unequal_share,2
+drtmle_known-plain-par__unequal_share_step2__j9,par,400,375,400,0.5348950344541931,drtmle_known,plain,unequal_share_step2,9,drtmle_known,unequal_share,2
+drtmle_known-plain-rr__unequal_share_step1__j10,rr,400,389,400,0.489248872575783,drtmle_known,plain,unequal_share_step1,10,drtmle_known,unequal_share,1
+drtmle_known-plain-rr__unequal_share_step1__j15,rr,400,382,400,0.46237188244179706,drtmle_known,plain,unequal_share_step1,15,drtmle_known,unequal_share,1
+drtmle_known-plain-rr__unequal_share_step1__j20,rr,400,386,400,0.43324742339258443,drtmle_known,plain,unequal_share_step1,20,drtmle_known,unequal_share,1
+drtmle_known-plain-rr__unequal_share_step1__j30,rr,400,382,400,0.4180675651598588,drtmle_known,plain,unequal_share_step1,30,drtmle_known,unequal_share,1
+drtmle_known-plain-rr__unequal_share_step1__j39,rr,400,391,400,0.4085100353266822,drtmle_known,plain,unequal_share_step1,39,drtmle_known,unequal_share,1
+drtmle_known-plain-rr__unequal_share_step1__j8,rr,400,387,400,0.6425791338708123,drtmle_known,plain,unequal_share_step1,8,drtmle_known,unequal_share,1
+drtmle_known-plain-rr__unequal_share_step1__j9,rr,400,384,399,0.548731160078726,drtmle_known,plain,unequal_share_step1,9,drtmle_known,unequal_share,1
+drtmle_known-plain-rr__unequal_share_step2__j10,rr,400,388,399,1.1641130507699389,drtmle_known,plain,unequal_share_step2,10,drtmle_known,unequal_share,2
+drtmle_known-plain-rr__unequal_share_step2__j15,rr,400,389,400,0.46349332709300833,drtmle_known,plain,unequal_share_step2,15,drtmle_known,unequal_share,2
+drtmle_known-plain-rr__unequal_share_step2__j20,rr,400,380,400,0.417415078923863,drtmle_known,plain,unequal_share_step2,20,drtmle_known,unequal_share,2
+drtmle_known-plain-rr__unequal_share_step2__j30,rr,400,385,400,0.4044618154067019,drtmle_known,plain,unequal_share_step2,30,drtmle_known,unequal_share,2
+drtmle_known-plain-rr__unequal_share_step2__j39,rr,400,375,400,0.39906460215314093,drtmle_known,plain,unequal_share_step2,39,drtmle_known,unequal_share,2
+drtmle_known-plain-rr__unequal_share_step2__j8,rr,400,378,397,0.5525131587723497,drtmle_known,plain,unequal_share_step2,8,drtmle_known,unequal_share,2
+drtmle_known-plain-rr__unequal_share_step2__j9,rr,400,392,400,0.6793305475081622,drtmle_known,plain,unequal_share_step2,9,drtmle_known,unequal_share,2
+drtmle_known-stratum_row-ate[S_row=0.0]__equal10_strata_step1__j10,stratum_ate,400,369,400,0.7059340563235834,drtmle_known,stratum_row,equal10_strata_step1,10,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-ate[S_row=0.0]__equal10_strata_step1__j15,stratum_ate,400,372,400,0.6529660237492155,drtmle_known,stratum_row,equal10_strata_step1,15,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-ate[S_row=0.0]__equal10_strata_step1__j20,stratum_ate,400,373,400,0.6414830666108268,drtmle_known,stratum_row,equal10_strata_step1,20,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-ate[S_row=0.0]__equal10_strata_step1__j30,stratum_ate,400,378,400,0.6175043135141879,drtmle_known,stratum_row,equal10_strata_step1,30,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-ate[S_row=0.0]__equal10_strata_step1__j39,stratum_ate,400,378,400,0.6128973109364406,drtmle_known,stratum_row,equal10_strata_step1,39,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-ate[S_row=0.0]__equal10_strata_step1__j8,stratum_ate,400,378,397,0.7608803915624225,drtmle_known,stratum_row,equal10_strata_step1,8,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-ate[S_row=0.0]__equal10_strata_step1__j9,stratum_ate,400,370,399,0.7783118606557599,drtmle_known,stratum_row,equal10_strata_step1,9,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-ate[S_row=0.0]__equal10_strata_step2__j10,stratum_ate,400,380,399,0.6903618032872285,drtmle_known,stratum_row,equal10_strata_step2,10,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-ate[S_row=0.0]__equal10_strata_step2__j15,stratum_ate,400,381,400,0.661506079819392,drtmle_known,stratum_row,equal10_strata_step2,15,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-ate[S_row=0.0]__equal10_strata_step2__j20,stratum_ate,400,377,400,0.620207198383612,drtmle_known,stratum_row,equal10_strata_step2,20,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-ate[S_row=0.0]__equal10_strata_step2__j30,stratum_ate,400,374,400,0.598185409672627,drtmle_known,stratum_row,equal10_strata_step2,30,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-ate[S_row=0.0]__equal10_strata_step2__j39,stratum_ate,400,377,400,0.5968476163839002,drtmle_known,stratum_row,equal10_strata_step2,39,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-ate[S_row=0.0]__equal10_strata_step2__j8,stratum_ate,400,370,396,0.7306221648973322,drtmle_known,stratum_row,equal10_strata_step2,8,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-ate[S_row=0.0]__equal10_strata_step2__j9,stratum_ate,400,373,398,0.6978956107140362,drtmle_known,stratum_row,equal10_strata_step2,9,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-ate[S_row=1.0]__equal10_strata_step1__j10,stratum_ate,400,375,400,0.7067638354057472,drtmle_known,stratum_row,equal10_strata_step1,10,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-ate[S_row=1.0]__equal10_strata_step1__j15,stratum_ate,400,381,400,0.6529249184432204,drtmle_known,stratum_row,equal10_strata_step1,15,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-ate[S_row=1.0]__equal10_strata_step1__j20,stratum_ate,400,383,400,0.6442153859497257,drtmle_known,stratum_row,equal10_strata_step1,20,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-ate[S_row=1.0]__equal10_strata_step1__j30,stratum_ate,400,367,400,0.6230356704596766,drtmle_known,stratum_row,equal10_strata_step1,30,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-ate[S_row=1.0]__equal10_strata_step1__j39,stratum_ate,400,380,400,0.6074629117498892,drtmle_known,stratum_row,equal10_strata_step1,39,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-ate[S_row=1.0]__equal10_strata_step1__j8,stratum_ate,400,372,397,0.734354007768791,drtmle_known,stratum_row,equal10_strata_step1,8,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-ate[S_row=1.0]__equal10_strata_step1__j9,stratum_ate,400,372,397,0.727928159944614,drtmle_known,stratum_row,equal10_strata_step1,9,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-ate[S_row=1.0]__equal10_strata_step2__j10,stratum_ate,400,371,397,0.6570421080565835,drtmle_known,stratum_row,equal10_strata_step2,10,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-ate[S_row=1.0]__equal10_strata_step2__j15,stratum_ate,400,375,400,0.6364584071851528,drtmle_known,stratum_row,equal10_strata_step2,15,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-ate[S_row=1.0]__equal10_strata_step2__j20,stratum_ate,400,377,400,0.6281888251900083,drtmle_known,stratum_row,equal10_strata_step2,20,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-ate[S_row=1.0]__equal10_strata_step2__j30,stratum_ate,400,375,400,0.5985236924943446,drtmle_known,stratum_row,equal10_strata_step2,30,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-ate[S_row=1.0]__equal10_strata_step2__j39,stratum_ate,400,369,400,0.593886035829016,drtmle_known,stratum_row,equal10_strata_step2,39,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-ate[S_row=1.0]__equal10_strata_step2__j8,stratum_ate,400,377,397,0.7118737898706773,drtmle_known,stratum_row,equal10_strata_step2,8,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-ate[S_row=1.0]__equal10_strata_step2__j9,stratum_ate,400,373,400,0.6951681660175941,drtmle_known,stratum_row,equal10_strata_step2,9,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-ey0[S_row=0.0]__equal10_strata_step1__j10,stratum_arm_mean,400,372,400,0.7657609241427994,drtmle_known,stratum_row,equal10_strata_step1,10,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-ey0[S_row=0.0]__equal10_strata_step1__j15,stratum_arm_mean,400,373,400,0.7116514771375012,drtmle_known,stratum_row,equal10_strata_step1,15,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-ey0[S_row=0.0]__equal10_strata_step1__j20,stratum_arm_mean,400,378,400,0.7174293843238091,drtmle_known,stratum_row,equal10_strata_step1,20,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-ey0[S_row=0.0]__equal10_strata_step1__j30,stratum_arm_mean,400,375,400,0.6950610581113491,drtmle_known,stratum_row,equal10_strata_step1,30,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-ey0[S_row=0.0]__equal10_strata_step1__j39,stratum_arm_mean,400,369,400,0.6960495053022286,drtmle_known,stratum_row,equal10_strata_step1,39,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-ey0[S_row=0.0]__equal10_strata_step1__j8,stratum_arm_mean,400,376,399,0.755807753151657,drtmle_known,stratum_row,equal10_strata_step1,8,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-ey0[S_row=0.0]__equal10_strata_step1__j9,stratum_arm_mean,400,373,400,0.848434042274214,drtmle_known,stratum_row,equal10_strata_step1,9,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-ey0[S_row=0.0]__equal10_strata_step2__j10,stratum_arm_mean,400,368,399,0.7479805622862371,drtmle_known,stratum_row,equal10_strata_step2,10,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-ey0[S_row=0.0]__equal10_strata_step2__j15,stratum_arm_mean,400,384,400,0.7174167873893101,drtmle_known,stratum_row,equal10_strata_step2,15,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-ey0[S_row=0.0]__equal10_strata_step2__j20,stratum_arm_mean,400,382,400,0.6965479376572824,drtmle_known,stratum_row,equal10_strata_step2,20,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-ey0[S_row=0.0]__equal10_strata_step2__j30,stratum_arm_mean,400,382,400,0.681061160192166,drtmle_known,stratum_row,equal10_strata_step2,30,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-ey0[S_row=0.0]__equal10_strata_step2__j39,stratum_arm_mean,400,367,400,0.6801035573081546,drtmle_known,stratum_row,equal10_strata_step2,39,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-ey0[S_row=0.0]__equal10_strata_step2__j8,stratum_arm_mean,400,379,396,0.8045408629157577,drtmle_known,stratum_row,equal10_strata_step2,8,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-ey0[S_row=0.0]__equal10_strata_step2__j9,stratum_arm_mean,400,365,398,0.7440190138214633,drtmle_known,stratum_row,equal10_strata_step2,9,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-ey0[S_row=1.0]__equal10_strata_step1__j10,stratum_arm_mean,400,377,400,0.8593019973828991,drtmle_known,stratum_row,equal10_strata_step1,10,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-ey0[S_row=1.0]__equal10_strata_step1__j15,stratum_arm_mean,400,373,400,0.7654166780159851,drtmle_known,stratum_row,equal10_strata_step1,15,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-ey0[S_row=1.0]__equal10_strata_step1__j20,stratum_arm_mean,400,383,400,0.7571485851437928,drtmle_known,stratum_row,equal10_strata_step1,20,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-ey0[S_row=1.0]__equal10_strata_step1__j30,stratum_arm_mean,400,366,400,0.7459281823333916,drtmle_known,stratum_row,equal10_strata_step1,30,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-ey0[S_row=1.0]__equal10_strata_step1__j39,stratum_arm_mean,400,378,400,0.7406269563972637,drtmle_known,stratum_row,equal10_strata_step1,39,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-ey0[S_row=1.0]__equal10_strata_step1__j8,stratum_arm_mean,400,365,398,0.8090077401738144,drtmle_known,stratum_row,equal10_strata_step1,8,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-ey0[S_row=1.0]__equal10_strata_step1__j9,stratum_arm_mean,400,366,398,0.8149996452089863,drtmle_known,stratum_row,equal10_strata_step1,9,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-ey0[S_row=1.0]__equal10_strata_step2__j10,stratum_arm_mean,400,363,398,0.7707147606377102,drtmle_known,stratum_row,equal10_strata_step2,10,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-ey0[S_row=1.0]__equal10_strata_step2__j15,stratum_arm_mean,400,373,400,0.7545080784524472,drtmle_known,stratum_row,equal10_strata_step2,15,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-ey0[S_row=1.0]__equal10_strata_step2__j20,stratum_arm_mean,400,379,400,0.7515793385637628,drtmle_known,stratum_row,equal10_strata_step2,20,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-ey0[S_row=1.0]__equal10_strata_step2__j30,stratum_arm_mean,400,367,400,0.7323125591892254,drtmle_known,stratum_row,equal10_strata_step2,30,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-ey0[S_row=1.0]__equal10_strata_step2__j39,stratum_arm_mean,400,372,400,0.7290707738945204,drtmle_known,stratum_row,equal10_strata_step2,39,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-ey0[S_row=1.0]__equal10_strata_step2__j8,stratum_arm_mean,400,361,398,0.8002273214834305,drtmle_known,stratum_row,equal10_strata_step2,8,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-ey0[S_row=1.0]__equal10_strata_step2__j9,stratum_arm_mean,400,372,400,0.7927191004420853,drtmle_known,stratum_row,equal10_strata_step2,9,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-ey1[S_row=0.0]__equal10_strata_step1__j10,stratum_arm_mean,400,371,400,0.7839180918206847,drtmle_known,stratum_row,equal10_strata_step1,10,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-ey1[S_row=0.0]__equal10_strata_step1__j15,stratum_arm_mean,400,367,400,0.7631999776679526,drtmle_known,stratum_row,equal10_strata_step1,15,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-ey1[S_row=0.0]__equal10_strata_step1__j20,stratum_arm_mean,400,377,400,0.7427033883769713,drtmle_known,stratum_row,equal10_strata_step1,20,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-ey1[S_row=0.0]__equal10_strata_step1__j30,stratum_arm_mean,400,372,400,0.7429048407206948,drtmle_known,stratum_row,equal10_strata_step1,30,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-ey1[S_row=0.0]__equal10_strata_step1__j39,stratum_arm_mean,400,378,400,0.7330752308939379,drtmle_known,stratum_row,equal10_strata_step1,39,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-ey1[S_row=0.0]__equal10_strata_step1__j8,stratum_arm_mean,400,380,398,0.8836303056868051,drtmle_known,stratum_row,equal10_strata_step1,8,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-ey1[S_row=0.0]__equal10_strata_step1__j9,stratum_arm_mean,400,365,399,0.8348657858628511,drtmle_known,stratum_row,equal10_strata_step1,9,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-ey1[S_row=0.0]__equal10_strata_step2__j10,stratum_arm_mean,400,379,400,0.7982779167881012,drtmle_known,stratum_row,equal10_strata_step2,10,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-ey1[S_row=0.0]__equal10_strata_step2__j15,stratum_arm_mean,400,377,400,0.7702880162807193,drtmle_known,stratum_row,equal10_strata_step2,15,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-ey1[S_row=0.0]__equal10_strata_step2__j20,stratum_arm_mean,400,372,400,0.7458099099208537,drtmle_known,stratum_row,equal10_strata_step2,20,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-ey1[S_row=0.0]__equal10_strata_step2__j30,stratum_arm_mean,400,366,400,0.7250432313482179,drtmle_known,stratum_row,equal10_strata_step2,30,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-ey1[S_row=0.0]__equal10_strata_step2__j39,stratum_arm_mean,400,383,400,0.7308150463456834,drtmle_known,stratum_row,equal10_strata_step2,39,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-ey1[S_row=0.0]__equal10_strata_step2__j8,stratum_arm_mean,400,370,400,2.135497054584094,drtmle_known,stratum_row,equal10_strata_step2,8,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-ey1[S_row=0.0]__equal10_strata_step2__j9,stratum_arm_mean,400,381,400,0.7920308387383271,drtmle_known,stratum_row,equal10_strata_step2,9,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-ey1[S_row=1.0]__equal10_strata_step1__j10,stratum_arm_mean,400,372,400,0.7324443860954237,drtmle_known,stratum_row,equal10_strata_step1,10,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-ey1[S_row=1.0]__equal10_strata_step1__j15,stratum_arm_mean,400,375,400,0.7343473843029363,drtmle_known,stratum_row,equal10_strata_step1,15,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-ey1[S_row=1.0]__equal10_strata_step1__j20,stratum_arm_mean,400,384,400,0.7136485503058115,drtmle_known,stratum_row,equal10_strata_step1,20,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-ey1[S_row=1.0]__equal10_strata_step1__j30,stratum_arm_mean,400,381,400,0.6924168038776017,drtmle_known,stratum_row,equal10_strata_step1,30,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-ey1[S_row=1.0]__equal10_strata_step1__j39,stratum_arm_mean,400,374,400,0.6897378662891946,drtmle_known,stratum_row,equal10_strata_step1,39,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-ey1[S_row=1.0]__equal10_strata_step1__j8,stratum_arm_mean,400,369,399,0.7849546764533357,drtmle_known,stratum_row,equal10_strata_step1,8,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-ey1[S_row=1.0]__equal10_strata_step1__j9,stratum_arm_mean,400,377,399,0.7636417910085971,drtmle_known,stratum_row,equal10_strata_step1,9,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-ey1[S_row=1.0]__equal10_strata_step2__j10,stratum_arm_mean,400,376,399,0.7188509533797439,drtmle_known,stratum_row,equal10_strata_step2,10,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-ey1[S_row=1.0]__equal10_strata_step2__j15,stratum_arm_mean,400,375,400,0.7069709187347655,drtmle_known,stratum_row,equal10_strata_step2,15,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-ey1[S_row=1.0]__equal10_strata_step2__j20,stratum_arm_mean,400,380,400,0.6921684409294072,drtmle_known,stratum_row,equal10_strata_step2,20,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-ey1[S_row=1.0]__equal10_strata_step2__j30,stratum_arm_mean,400,383,400,0.6791518795504656,drtmle_known,stratum_row,equal10_strata_step2,30,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-ey1[S_row=1.0]__equal10_strata_step2__j39,stratum_arm_mean,400,375,400,0.6839559408701735,drtmle_known,stratum_row,equal10_strata_step2,39,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-ey1[S_row=1.0]__equal10_strata_step2__j8,stratum_arm_mean,400,371,398,0.7761562760473351,drtmle_known,stratum_row,equal10_strata_step2,8,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-ey1[S_row=1.0]__equal10_strata_step2__j9,stratum_arm_mean,400,363,400,0.7729448505828198,drtmle_known,stratum_row,equal10_strata_step2,9,drtmle_known,equal10_strata,2
 drtmle_known-stratum_row-ey_obs[S_row=0.0]__equal10_strata_step1__j10,stratum_ey_obs,400,382,400,0.8384788055574403,drtmle_known,stratum_row,equal10_strata_step1,10,drtmle_known,equal10_strata,1
 drtmle_known-stratum_row-ey_obs[S_row=0.0]__equal10_strata_step1__j15,stratum_ey_obs,400,381,400,0.8234203591635804,drtmle_known,stratum_row,equal10_strata_step1,15,drtmle_known,equal10_strata,1
 drtmle_known-stratum_row-ey_obs[S_row=0.0]__equal10_strata_step1__j20,stratum_ey_obs,400,386,400,0.8287364945128073,drtmle_known,stratum_row,equal10_strata_step1,20,drtmle_known,equal10_strata,1
 drtmle_known-stratum_row-ey_obs[S_row=0.0]__equal10_strata_step1__j30,stratum_ey_obs,400,383,400,0.8245661852805156,drtmle_known,stratum_row,equal10_strata_step1,30,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-ey_obs[S_row=0.0]__equal10_strata_step1__j39,stratum_ey_obs,400,381,400,0.8268945094265934,drtmle_known,stratum_row,equal10_strata_step1,39,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-ey_obs[S_row=0.0]__equal10_strata_step1__j39,stratum_ey_obs,400,381,400,0.8265879877939322,drtmle_known,stratum_row,equal10_strata_step1,39,drtmle_known,equal10_strata,1
 drtmle_known-stratum_row-ey_obs[S_row=0.0]__equal10_strata_step1__j8,stratum_ey_obs,400,390,400,0.8356540507031863,drtmle_known,stratum_row,equal10_strata_step1,8,drtmle_known,equal10_strata,1
 drtmle_known-stratum_row-ey_obs[S_row=0.0]__equal10_strata_step1__j9,stratum_ey_obs,400,379,400,0.8202490964936925,drtmle_known,stratum_row,equal10_strata_step1,9,drtmle_known,equal10_strata,1
 drtmle_known-stratum_row-ey_obs[S_row=0.0]__equal10_strata_step2__j10,stratum_ey_obs,400,381,400,0.8353361949767791,drtmle_known,stratum_row,equal10_strata_step2,10,drtmle_known,equal10_strata,2
@@ -213,7 +213,7 @@ drtmle_known-stratum_row-ey_obs[S_row=1.0]__equal10_strata_step1__j10,stratum_ey
 drtmle_known-stratum_row-ey_obs[S_row=1.0]__equal10_strata_step1__j15,stratum_ey_obs,400,385,400,0.8445623337962941,drtmle_known,stratum_row,equal10_strata_step1,15,drtmle_known,equal10_strata,1
 drtmle_known-stratum_row-ey_obs[S_row=1.0]__equal10_strata_step1__j20,stratum_ey_obs,400,390,400,0.8283708268553259,drtmle_known,stratum_row,equal10_strata_step1,20,drtmle_known,equal10_strata,1
 drtmle_known-stratum_row-ey_obs[S_row=1.0]__equal10_strata_step1__j30,stratum_ey_obs,400,380,400,0.8354379861041241,drtmle_known,stratum_row,equal10_strata_step1,30,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-ey_obs[S_row=1.0]__equal10_strata_step1__j39,stratum_ey_obs,400,379,400,0.8387688633210918,drtmle_known,stratum_row,equal10_strata_step1,39,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-ey_obs[S_row=1.0]__equal10_strata_step1__j39,stratum_ey_obs,400,379,400,0.8384675148725985,drtmle_known,stratum_row,equal10_strata_step1,39,drtmle_known,equal10_strata,1
 drtmle_known-stratum_row-ey_obs[S_row=1.0]__equal10_strata_step1__j8,stratum_ey_obs,400,384,400,0.8450362701244568,drtmle_known,stratum_row,equal10_strata_step1,8,drtmle_known,equal10_strata,1
 drtmle_known-stratum_row-ey_obs[S_row=1.0]__equal10_strata_step1__j9,stratum_ey_obs,400,384,400,0.8464844124458157,drtmle_known,stratum_row,equal10_strata_step1,9,drtmle_known,equal10_strata,1
 drtmle_known-stratum_row-ey_obs[S_row=1.0]__equal10_strata_step2__j10,stratum_ey_obs,400,383,400,0.829102098623316,drtmle_known,stratum_row,equal10_strata_step2,10,drtmle_known,equal10_strata,2
@@ -223,244 +223,244 @@ drtmle_known-stratum_row-ey_obs[S_row=1.0]__equal10_strata_step2__j30,stratum_ey
 drtmle_known-stratum_row-ey_obs[S_row=1.0]__equal10_strata_step2__j39,stratum_ey_obs,400,383,400,0.840943791685327,drtmle_known,stratum_row,equal10_strata_step2,39,drtmle_known,equal10_strata,2
 drtmle_known-stratum_row-ey_obs[S_row=1.0]__equal10_strata_step2__j8,stratum_ey_obs,400,381,400,0.8501529550040602,drtmle_known,stratum_row,equal10_strata_step2,8,drtmle_known,equal10_strata,2
 drtmle_known-stratum_row-ey_obs[S_row=1.0]__equal10_strata_step2__j9,stratum_ey_obs,400,384,400,0.8337241519385505,drtmle_known,stratum_row,equal10_strata_step2,9,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-or[S_row=0.0]__equal10_strata_step1__j10,stratum_or,400,395,400,0.8333857660739713,drtmle_known,stratum_row,equal10_strata_step1,10,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-or[S_row=0.0]__equal10_strata_step1__j15,stratum_or,400,389,400,0.8246899755499644,drtmle_known,stratum_row,equal10_strata_step1,15,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-or[S_row=0.0]__equal10_strata_step1__j20,stratum_or,400,391,400,0.7721973998083494,drtmle_known,stratum_row,equal10_strata_step1,20,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-or[S_row=0.0]__equal10_strata_step1__j30,stratum_or,400,390,400,0.739546907502604,drtmle_known,stratum_row,equal10_strata_step1,30,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-or[S_row=0.0]__equal10_strata_step1__j39,stratum_or,400,388,400,0.7302760286836638,drtmle_known,stratum_row,equal10_strata_step1,39,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-or[S_row=0.0]__equal10_strata_step1__j8,stratum_or,400,391,397,9.886338979022376,drtmle_known,stratum_row,equal10_strata_step1,8,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-or[S_row=0.0]__equal10_strata_step1__j9,stratum_or,400,393,399,0.8827400561067389,drtmle_known,stratum_row,equal10_strata_step1,9,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-or[S_row=0.0]__equal10_strata_step2__j10,stratum_or,400,398,399,0.7842778676129937,drtmle_known,stratum_row,equal10_strata_step2,10,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-or[S_row=0.0]__equal10_strata_step2__j15,stratum_or,400,397,400,0.8580822450909269,drtmle_known,stratum_row,equal10_strata_step2,15,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-or[S_row=0.0]__equal10_strata_step2__j20,stratum_or,400,390,400,0.7476964214586548,drtmle_known,stratum_row,equal10_strata_step2,20,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-or[S_row=0.0]__equal10_strata_step2__j30,stratum_or,400,384,400,0.720572977053884,drtmle_known,stratum_row,equal10_strata_step2,30,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-or[S_row=0.0]__equal10_strata_step2__j39,stratum_or,400,388,400,0.6894006055591467,drtmle_known,stratum_row,equal10_strata_step2,39,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-or[S_row=0.0]__equal10_strata_step2__j8,stratum_or,400,390,396,0.9049214119779939,drtmle_known,stratum_row,equal10_strata_step2,8,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-or[S_row=0.0]__equal10_strata_step2__j9,stratum_or,400,396,398,0.8616487171588495,drtmle_known,stratum_row,equal10_strata_step2,9,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-or[S_row=1.0]__equal10_strata_step1__j10,stratum_or,400,390,400,61.50334741856112,drtmle_known,stratum_row,equal10_strata_step1,10,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-or[S_row=1.0]__equal10_strata_step1__j15,stratum_or,400,392,400,0.8046612651900279,drtmle_known,stratum_row,equal10_strata_step1,15,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-or[S_row=1.0]__equal10_strata_step1__j20,stratum_or,400,396,400,0.8171641790057698,drtmle_known,stratum_row,equal10_strata_step1,20,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-or[S_row=1.0]__equal10_strata_step1__j30,stratum_or,400,387,400,0.7469244779395293,drtmle_known,stratum_row,equal10_strata_step1,30,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-or[S_row=1.0]__equal10_strata_step1__j39,stratum_or,400,385,400,0.7184461487338745,drtmle_known,stratum_row,equal10_strata_step1,39,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-or[S_row=1.0]__equal10_strata_step1__j8,stratum_or,400,391,397,0.9405646072809107,drtmle_known,stratum_row,equal10_strata_step1,8,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-or[S_row=1.0]__equal10_strata_step1__j9,stratum_or,400,387,397,0.9260869483295566,drtmle_known,stratum_row,equal10_strata_step1,9,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-or[S_row=1.0]__equal10_strata_step2__j10,stratum_or,400,389,397,0.7855094184648568,drtmle_known,stratum_row,equal10_strata_step2,10,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-or[S_row=1.0]__equal10_strata_step2__j15,stratum_or,400,392,400,0.7527619642404288,drtmle_known,stratum_row,equal10_strata_step2,15,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-or[S_row=1.0]__equal10_strata_step2__j20,stratum_or,400,394,400,0.7352609098025655,drtmle_known,stratum_row,equal10_strata_step2,20,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-or[S_row=1.0]__equal10_strata_step2__j30,stratum_or,400,386,400,0.7191999103818608,drtmle_known,stratum_row,equal10_strata_step2,30,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-or[S_row=1.0]__equal10_strata_step2__j39,stratum_or,400,384,400,0.6955523226625167,drtmle_known,stratum_row,equal10_strata_step2,39,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-or[S_row=1.0]__equal10_strata_step2__j8,stratum_or,400,387,397,1.0902371296394435,drtmle_known,stratum_row,equal10_strata_step2,8,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-or[S_row=1.0]__equal10_strata_step2__j9,stratum_or,400,393,400,0.8673893863124599,drtmle_known,stratum_row,equal10_strata_step2,9,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-paf[S_row=0.0]__equal10_strata_step1__j10,stratum_paf,400,377,400,0.8325402521215243,drtmle_known,stratum_row,equal10_strata_step1,10,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-paf[S_row=0.0]__equal10_strata_step1__j15,stratum_paf,400,378,400,0.7923821132679911,drtmle_known,stratum_row,equal10_strata_step1,15,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-paf[S_row=0.0]__equal10_strata_step1__j20,stratum_paf,400,391,400,0.8008750249886153,drtmle_known,stratum_row,equal10_strata_step1,20,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-paf[S_row=0.0]__equal10_strata_step1__j30,stratum_paf,400,378,400,0.7239312939476128,drtmle_known,stratum_row,equal10_strata_step1,30,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-paf[S_row=0.0]__equal10_strata_step1__j39,stratum_paf,400,379,400,0.7548133717472011,drtmle_known,stratum_row,equal10_strata_step1,39,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-paf[S_row=0.0]__equal10_strata_step1__j8,stratum_paf,400,380,399,0.9122173095225296,drtmle_known,stratum_row,equal10_strata_step1,8,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-paf[S_row=0.0]__equal10_strata_step1__j9,stratum_paf,400,387,400,0.9439184305445762,drtmle_known,stratum_row,equal10_strata_step1,9,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-paf[S_row=0.0]__equal10_strata_step2__j10,stratum_paf,400,389,399,0.9379039751748548,drtmle_known,stratum_row,equal10_strata_step2,10,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-paf[S_row=0.0]__equal10_strata_step2__j15,stratum_paf,400,391,400,0.8940022728455499,drtmle_known,stratum_row,equal10_strata_step2,15,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-paf[S_row=0.0]__equal10_strata_step2__j20,stratum_paf,400,386,400,0.7398895044663203,drtmle_known,stratum_row,equal10_strata_step2,20,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-paf[S_row=0.0]__equal10_strata_step2__j30,stratum_paf,400,375,400,0.6889028515154327,drtmle_known,stratum_row,equal10_strata_step2,30,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-paf[S_row=0.0]__equal10_strata_step2__j39,stratum_paf,400,377,400,0.6891334828884783,drtmle_known,stratum_row,equal10_strata_step2,39,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-paf[S_row=0.0]__equal10_strata_step2__j8,stratum_paf,400,382,396,0.9480674316432905,drtmle_known,stratum_row,equal10_strata_step2,8,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-paf[S_row=0.0]__equal10_strata_step2__j9,stratum_paf,400,387,398,0.8526688800103955,drtmle_known,stratum_row,equal10_strata_step2,9,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-paf[S_row=1.0]__equal10_strata_step1__j10,stratum_paf,400,381,400,0.8691410172381308,drtmle_known,stratum_row,equal10_strata_step1,10,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-paf[S_row=1.0]__equal10_strata_step1__j15,stratum_paf,400,382,400,0.8349902435348862,drtmle_known,stratum_row,equal10_strata_step1,15,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-paf[S_row=1.0]__equal10_strata_step1__j20,stratum_paf,400,394,400,0.8199106156094987,drtmle_known,stratum_row,equal10_strata_step1,20,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-paf[S_row=1.0]__equal10_strata_step1__j30,stratum_paf,400,373,400,0.7765458321361498,drtmle_known,stratum_row,equal10_strata_step1,30,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-paf[S_row=1.0]__equal10_strata_step1__j39,stratum_paf,400,378,400,0.7367745313365163,drtmle_known,stratum_row,equal10_strata_step1,39,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-paf[S_row=1.0]__equal10_strata_step1__j8,stratum_paf,400,378,398,0.9379078486076575,drtmle_known,stratum_row,equal10_strata_step1,8,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-paf[S_row=1.0]__equal10_strata_step1__j9,stratum_paf,400,380,398,0.9723797790657916,drtmle_known,stratum_row,equal10_strata_step1,9,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-paf[S_row=1.0]__equal10_strata_step2__j10,stratum_paf,400,374,398,0.8168383482379988,drtmle_known,stratum_row,equal10_strata_step2,10,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-paf[S_row=1.0]__equal10_strata_step2__j15,stratum_paf,400,385,400,0.7730578899842528,drtmle_known,stratum_row,equal10_strata_step2,15,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-paf[S_row=1.0]__equal10_strata_step2__j20,stratum_paf,400,387,400,0.7747617535533003,drtmle_known,stratum_row,equal10_strata_step2,20,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-paf[S_row=1.0]__equal10_strata_step2__j30,stratum_paf,400,376,400,0.7246237622196117,drtmle_known,stratum_row,equal10_strata_step2,30,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-paf[S_row=1.0]__equal10_strata_step2__j39,stratum_paf,400,378,400,0.6991954597662458,drtmle_known,stratum_row,equal10_strata_step2,39,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-paf[S_row=1.0]__equal10_strata_step2__j8,stratum_paf,400,378,398,0.9272245956525215,drtmle_known,stratum_row,equal10_strata_step2,8,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-paf[S_row=1.0]__equal10_strata_step2__j9,stratum_paf,400,374,400,0.9670584689997181,drtmle_known,stratum_row,equal10_strata_step2,9,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-par[S_row=0.0]__equal10_strata_step1__j10,stratum_par,400,376,400,0.8190902689174752,drtmle_known,stratum_row,equal10_strata_step1,10,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-par[S_row=0.0]__equal10_strata_step1__j15,stratum_par,400,380,400,0.7889802187157721,drtmle_known,stratum_row,equal10_strata_step1,15,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-par[S_row=0.0]__equal10_strata_step1__j20,stratum_par,400,389,400,0.793532218712937,drtmle_known,stratum_row,equal10_strata_step1,20,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-par[S_row=0.0]__equal10_strata_step1__j30,stratum_par,400,380,400,0.720711245733706,drtmle_known,stratum_row,equal10_strata_step1,30,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-par[S_row=0.0]__equal10_strata_step1__j39,stratum_par,400,379,400,0.755337008045395,drtmle_known,stratum_row,equal10_strata_step1,39,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-par[S_row=0.0]__equal10_strata_step1__j8,stratum_par,400,379,399,0.9046875103644147,drtmle_known,stratum_row,equal10_strata_step1,8,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-par[S_row=0.0]__equal10_strata_step1__j9,stratum_par,400,385,400,0.9449045266539982,drtmle_known,stratum_row,equal10_strata_step1,9,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-par[S_row=0.0]__equal10_strata_step2__j10,stratum_par,400,385,399,0.9277546566813464,drtmle_known,stratum_row,equal10_strata_step2,10,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-par[S_row=0.0]__equal10_strata_step2__j15,stratum_par,400,388,400,0.8970648295528172,drtmle_known,stratum_row,equal10_strata_step2,15,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-par[S_row=0.0]__equal10_strata_step2__j20,stratum_par,400,383,400,0.7397298942632974,drtmle_known,stratum_row,equal10_strata_step2,20,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-par[S_row=0.0]__equal10_strata_step2__j30,stratum_par,400,372,400,0.6888600485238412,drtmle_known,stratum_row,equal10_strata_step2,30,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-par[S_row=0.0]__equal10_strata_step2__j39,stratum_par,400,377,400,0.6863022191423477,drtmle_known,stratum_row,equal10_strata_step2,39,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-par[S_row=0.0]__equal10_strata_step2__j8,stratum_par,400,381,396,0.9171945025215159,drtmle_known,stratum_row,equal10_strata_step2,8,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-par[S_row=0.0]__equal10_strata_step2__j9,stratum_par,400,385,398,0.8456555850735616,drtmle_known,stratum_row,equal10_strata_step2,9,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-par[S_row=1.0]__equal10_strata_step1__j10,stratum_par,400,382,400,0.8669568164867443,drtmle_known,stratum_row,equal10_strata_step1,10,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-par[S_row=1.0]__equal10_strata_step1__j15,stratum_par,400,386,400,0.8339450750435112,drtmle_known,stratum_row,equal10_strata_step1,15,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-par[S_row=1.0]__equal10_strata_step1__j20,stratum_par,400,391,400,0.8185717638796658,drtmle_known,stratum_row,equal10_strata_step1,20,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-par[S_row=1.0]__equal10_strata_step1__j30,stratum_par,400,375,400,0.7733018827145682,drtmle_known,stratum_row,equal10_strata_step1,30,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-par[S_row=1.0]__equal10_strata_step1__j39,stratum_par,400,379,400,0.733057123634497,drtmle_known,stratum_row,equal10_strata_step1,39,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-par[S_row=1.0]__equal10_strata_step1__j8,stratum_par,400,379,398,0.9416518418342793,drtmle_known,stratum_row,equal10_strata_step1,8,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-par[S_row=1.0]__equal10_strata_step1__j9,stratum_par,400,376,398,0.9490902083214365,drtmle_known,stratum_row,equal10_strata_step1,9,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-par[S_row=1.0]__equal10_strata_step2__j10,stratum_par,400,370,398,0.8095118847471291,drtmle_known,stratum_row,equal10_strata_step2,10,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-par[S_row=1.0]__equal10_strata_step2__j15,stratum_par,400,385,400,0.7699320289646471,drtmle_known,stratum_row,equal10_strata_step2,15,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-par[S_row=1.0]__equal10_strata_step2__j20,stratum_par,400,383,400,0.7705152424869456,drtmle_known,stratum_row,equal10_strata_step2,20,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-par[S_row=1.0]__equal10_strata_step2__j30,stratum_par,400,379,400,0.7210665496125389,drtmle_known,stratum_row,equal10_strata_step2,30,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-par[S_row=1.0]__equal10_strata_step2__j39,stratum_par,400,375,400,0.695920194344607,drtmle_known,stratum_row,equal10_strata_step2,39,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-par[S_row=1.0]__equal10_strata_step2__j8,stratum_par,400,375,398,0.9358515861803745,drtmle_known,stratum_row,equal10_strata_step2,8,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-par[S_row=1.0]__equal10_strata_step2__j9,stratum_par,400,380,400,0.9533931504783622,drtmle_known,stratum_row,equal10_strata_step2,9,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-rr[S_row=0.0]__equal10_strata_step1__j10,stratum_rr,400,393,400,0.8765833593221111,drtmle_known,stratum_row,equal10_strata_step1,10,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-rr[S_row=0.0]__equal10_strata_step1__j15,stratum_rr,400,392,400,0.8097963312358036,drtmle_known,stratum_row,equal10_strata_step1,15,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-rr[S_row=0.0]__equal10_strata_step1__j20,stratum_rr,400,390,400,0.7783911634232673,drtmle_known,stratum_row,equal10_strata_step1,20,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-rr[S_row=0.0]__equal10_strata_step1__j30,stratum_rr,400,392,400,0.7385106140109946,drtmle_known,stratum_row,equal10_strata_step1,30,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-rr[S_row=0.0]__equal10_strata_step1__j39,stratum_rr,400,387,400,0.727006697609978,drtmle_known,stratum_row,equal10_strata_step1,39,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-rr[S_row=0.0]__equal10_strata_step1__j8,stratum_rr,400,395,397,7.098048403690059,drtmle_known,stratum_row,equal10_strata_step1,8,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-rr[S_row=0.0]__equal10_strata_step1__j9,stratum_rr,400,395,399,0.8758794394590965,drtmle_known,stratum_row,equal10_strata_step1,9,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-rr[S_row=0.0]__equal10_strata_step2__j10,stratum_rr,400,397,399,0.7822465528309898,drtmle_known,stratum_row,equal10_strata_step2,10,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-rr[S_row=0.0]__equal10_strata_step2__j15,stratum_rr,400,398,400,0.8482254778934926,drtmle_known,stratum_row,equal10_strata_step2,15,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-rr[S_row=0.0]__equal10_strata_step2__j20,stratum_rr,400,390,400,0.7496036392526061,drtmle_known,stratum_row,equal10_strata_step2,20,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-rr[S_row=0.0]__equal10_strata_step2__j30,stratum_rr,400,386,400,0.7188129568600593,drtmle_known,stratum_row,equal10_strata_step2,30,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-rr[S_row=0.0]__equal10_strata_step2__j39,stratum_rr,400,390,400,0.6910692145976416,drtmle_known,stratum_row,equal10_strata_step2,39,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-rr[S_row=0.0]__equal10_strata_step2__j8,stratum_rr,400,392,396,0.9098452519722028,drtmle_known,stratum_row,equal10_strata_step2,8,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-rr[S_row=0.0]__equal10_strata_step2__j9,stratum_rr,400,396,398,0.8854229850590796,drtmle_known,stratum_row,equal10_strata_step2,9,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-rr[S_row=1.0]__equal10_strata_step1__j10,stratum_rr,400,393,400,41.74280326628193,drtmle_known,stratum_row,equal10_strata_step1,10,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-rr[S_row=1.0]__equal10_strata_step1__j15,stratum_rr,400,392,400,0.8160411152143201,drtmle_known,stratum_row,equal10_strata_step1,15,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-rr[S_row=1.0]__equal10_strata_step1__j20,stratum_rr,400,397,400,0.8238378932514737,drtmle_known,stratum_row,equal10_strata_step1,20,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-rr[S_row=1.0]__equal10_strata_step1__j30,stratum_rr,400,388,400,0.7554471933546455,drtmle_known,stratum_row,equal10_strata_step1,30,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-rr[S_row=1.0]__equal10_strata_step1__j39,stratum_rr,400,384,400,0.7213607371973507,drtmle_known,stratum_row,equal10_strata_step1,39,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-rr[S_row=1.0]__equal10_strata_step1__j8,stratum_rr,400,392,397,0.9197544832186325,drtmle_known,stratum_row,equal10_strata_step1,8,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-rr[S_row=1.0]__equal10_strata_step1__j9,stratum_rr,400,388,397,1.1377413350194059,drtmle_known,stratum_row,equal10_strata_step1,9,drtmle_known,equal10_strata,1
-drtmle_known-stratum_row-rr[S_row=1.0]__equal10_strata_step2__j10,stratum_rr,400,392,397,0.7909039671382716,drtmle_known,stratum_row,equal10_strata_step2,10,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-rr[S_row=1.0]__equal10_strata_step2__j15,stratum_rr,400,392,400,0.7590845645113284,drtmle_known,stratum_row,equal10_strata_step2,15,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-rr[S_row=1.0]__equal10_strata_step2__j20,stratum_rr,400,396,400,0.7347316157073166,drtmle_known,stratum_row,equal10_strata_step2,20,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-rr[S_row=1.0]__equal10_strata_step2__j30,stratum_rr,400,386,400,0.7191561107176441,drtmle_known,stratum_row,equal10_strata_step2,30,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-rr[S_row=1.0]__equal10_strata_step2__j39,stratum_rr,400,385,400,0.6987322786220103,drtmle_known,stratum_row,equal10_strata_step2,39,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-rr[S_row=1.0]__equal10_strata_step2__j8,stratum_rr,400,390,397,1.066731732000739,drtmle_known,stratum_row,equal10_strata_step2,8,drtmle_known,equal10_strata,2
-drtmle_known-stratum_row-rr[S_row=1.0]__equal10_strata_step2__j9,stratum_rr,400,396,400,0.8187809880307996,drtmle_known,stratum_row,equal10_strata_step2,9,drtmle_known,equal10_strata,2
-drtmle_known-three_arm-ate[1.0 vs 0.0]__equal10_share3_step1__j10,arms3_contrast,400,382,400,34.389806711575574,drtmle_known,three_arm,equal10_share3_step1,10,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-ate[1.0 vs 0.0]__equal10_share3_step1__j15,arms3_contrast,400,385,400,0.7973913830600866,drtmle_known,three_arm,equal10_share3_step1,15,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-ate[1.0 vs 0.0]__equal10_share3_step1__j20,arms3_contrast,400,379,400,0.8490313568606168,drtmle_known,three_arm,equal10_share3_step1,20,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-ate[1.0 vs 0.0]__equal10_share3_step1__j30,arms3_contrast,400,380,400,0.7600148049035448,drtmle_known,three_arm,equal10_share3_step1,30,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-ate[1.0 vs 0.0]__equal10_share3_step1__j39,arms3_contrast,400,371,400,0.7290147278603402,drtmle_known,three_arm,equal10_share3_step1,39,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-ate[1.0 vs 0.0]__equal10_share3_step1__j8,arms3_contrast,400,382,399,1.3188308406064402,drtmle_known,three_arm,equal10_share3_step1,8,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-ate[1.0 vs 0.0]__equal10_share3_step1__j9,arms3_contrast,400,383,400,1.147082876702073,drtmle_known,three_arm,equal10_share3_step1,9,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-ate[1.0 vs 0.0]__equal10_share3_step2__j10,arms3_contrast,400,387,399,2.3381833099321634,drtmle_known,three_arm,equal10_share3_step2,10,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-ate[1.0 vs 0.0]__equal10_share3_step2__j15,arms3_contrast,400,382,400,0.8241264085784008,drtmle_known,three_arm,equal10_share3_step2,15,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-ate[1.0 vs 0.0]__equal10_share3_step2__j20,arms3_contrast,400,383,400,0.7921709229534203,drtmle_known,three_arm,equal10_share3_step2,20,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-ate[1.0 vs 0.0]__equal10_share3_step2__j30,arms3_contrast,400,380,400,0.7585949617150315,drtmle_known,three_arm,equal10_share3_step2,30,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-ate[1.0 vs 0.0]__equal10_share3_step2__j39,arms3_contrast,400,384,400,0.7173105220565947,drtmle_known,three_arm,equal10_share3_step2,39,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-ate[1.0 vs 0.0]__equal10_share3_step2__j8,arms3_contrast,400,385,398,0.9261332773196219,drtmle_known,three_arm,equal10_share3_step2,8,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-ate[1.0 vs 0.0]__equal10_share3_step2__j9,arms3_contrast,400,379,400,0.9388868872261473,drtmle_known,three_arm,equal10_share3_step2,9,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-ate[2.0 vs 0.0]__equal10_share3_step1__j10,arms3_contrast,400,385,400,24.19138377776114,drtmle_known,three_arm,equal10_share3_step1,10,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-ate[2.0 vs 0.0]__equal10_share3_step1__j15,arms3_contrast,400,372,400,0.6393772861005648,drtmle_known,three_arm,equal10_share3_step1,15,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-ate[2.0 vs 0.0]__equal10_share3_step1__j20,arms3_contrast,400,377,400,0.6305156128356093,drtmle_known,three_arm,equal10_share3_step1,20,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-ate[2.0 vs 0.0]__equal10_share3_step1__j30,arms3_contrast,400,381,400,0.5954131797054092,drtmle_known,three_arm,equal10_share3_step1,30,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-ate[2.0 vs 0.0]__equal10_share3_step1__j39,arms3_contrast,400,374,400,0.5560940716707244,drtmle_known,three_arm,equal10_share3_step1,39,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-ate[2.0 vs 0.0]__equal10_share3_step1__j8,arms3_contrast,400,381,399,0.7474829716960032,drtmle_known,three_arm,equal10_share3_step1,8,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-ate[2.0 vs 0.0]__equal10_share3_step1__j9,arms3_contrast,400,379,400,0.7197720526725706,drtmle_known,three_arm,equal10_share3_step1,9,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-ate[2.0 vs 0.0]__equal10_share3_step2__j10,arms3_contrast,400,381,399,0.6695762181207997,drtmle_known,three_arm,equal10_share3_step2,10,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-ate[2.0 vs 0.0]__equal10_share3_step2__j15,arms3_contrast,400,384,400,0.6006077774021922,drtmle_known,three_arm,equal10_share3_step2,15,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-ate[2.0 vs 0.0]__equal10_share3_step2__j20,arms3_contrast,400,385,400,0.6315230082554025,drtmle_known,three_arm,equal10_share3_step2,20,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-ate[2.0 vs 0.0]__equal10_share3_step2__j30,arms3_contrast,400,378,400,0.5579234578584328,drtmle_known,three_arm,equal10_share3_step2,30,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-ate[2.0 vs 0.0]__equal10_share3_step2__j39,arms3_contrast,400,384,400,0.543826563786156,drtmle_known,three_arm,equal10_share3_step2,39,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-ate[2.0 vs 0.0]__equal10_share3_step2__j8,arms3_contrast,400,380,398,0.6939172760969853,drtmle_known,three_arm,equal10_share3_step2,8,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-ate[2.0 vs 0.0]__equal10_share3_step2__j9,arms3_contrast,400,382,399,0.6862574181709281,drtmle_known,three_arm,equal10_share3_step2,9,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-ey[0.0]__equal10_share3_step1__j10,arms3_mean,400,380,400,43.24656288293818,drtmle_known,three_arm,equal10_share3_step1,10,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-ey[0.0]__equal10_share3_step1__j15,arms3_mean,400,377,400,0.710067710180195,drtmle_known,three_arm,equal10_share3_step1,15,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-ey[0.0]__equal10_share3_step1__j20,arms3_mean,400,380,400,0.7316786584818741,drtmle_known,three_arm,equal10_share3_step1,20,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-ey[0.0]__equal10_share3_step1__j30,arms3_mean,400,376,400,0.6779583805804898,drtmle_known,three_arm,equal10_share3_step1,30,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-ey[0.0]__equal10_share3_step1__j39,arms3_mean,400,380,400,0.6496618073975351,drtmle_known,three_arm,equal10_share3_step1,39,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-ey[0.0]__equal10_share3_step1__j8,arms3_mean,400,377,399,0.7509304355654174,drtmle_known,three_arm,equal10_share3_step1,8,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-ey[0.0]__equal10_share3_step1__j9,arms3_mean,400,370,400,0.8100952146523005,drtmle_known,three_arm,equal10_share3_step1,9,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-ey[0.0]__equal10_share3_step2__j10,arms3_mean,400,380,399,0.7112446552824343,drtmle_known,three_arm,equal10_share3_step2,10,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-ey[0.0]__equal10_share3_step2__j15,arms3_mean,400,383,400,0.6807386785419919,drtmle_known,three_arm,equal10_share3_step2,15,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-ey[0.0]__equal10_share3_step2__j20,arms3_mean,400,373,400,0.718643817338453,drtmle_known,three_arm,equal10_share3_step2,20,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-ey[0.0]__equal10_share3_step2__j30,arms3_mean,400,378,400,0.6524676471356726,drtmle_known,three_arm,equal10_share3_step2,30,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-ey[0.0]__equal10_share3_step2__j39,arms3_mean,400,380,400,0.6292226193118963,drtmle_known,three_arm,equal10_share3_step2,39,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-ey[0.0]__equal10_share3_step2__j8,arms3_mean,400,369,398,0.78591331227886,drtmle_known,three_arm,equal10_share3_step2,8,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-ey[0.0]__equal10_share3_step2__j9,arms3_mean,400,378,400,0.7234586455299572,drtmle_known,three_arm,equal10_share3_step2,9,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-ey[1.0]__equal10_share3_step1__j10,arms3_mean,400,376,400,1.0898360306824,drtmle_known,three_arm,equal10_share3_step1,10,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-ey[1.0]__equal10_share3_step1__j15,arms3_mean,400,374,400,0.9225654202522773,drtmle_known,three_arm,equal10_share3_step1,15,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-ey[1.0]__equal10_share3_step1__j20,arms3_mean,400,377,400,0.9854364539417703,drtmle_known,three_arm,equal10_share3_step1,20,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-ey[1.0]__equal10_share3_step1__j30,arms3_mean,400,381,400,0.8934831817721024,drtmle_known,three_arm,equal10_share3_step1,30,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-ey[1.0]__equal10_share3_step1__j39,arms3_mean,400,382,400,0.8652094429412343,drtmle_known,three_arm,equal10_share3_step1,39,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-ey[1.0]__equal10_share3_step1__j8,arms3_mean,400,375,400,2.932605855961716,drtmle_known,three_arm,equal10_share3_step1,8,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-ey[1.0]__equal10_share3_step1__j9,arms3_mean,400,376,400,1.334853623327543,drtmle_known,three_arm,equal10_share3_step1,9,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-ey[1.0]__equal10_share3_step2__j10,arms3_mean,400,382,400,4.342180052792804,drtmle_known,three_arm,equal10_share3_step2,10,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-ey[1.0]__equal10_share3_step2__j15,arms3_mean,400,387,400,0.9816500512367257,drtmle_known,three_arm,equal10_share3_step2,15,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-ey[1.0]__equal10_share3_step2__j20,arms3_mean,400,383,400,0.8981546901728853,drtmle_known,three_arm,equal10_share3_step2,20,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-ey[1.0]__equal10_share3_step2__j30,arms3_mean,400,381,400,0.9000990183971264,drtmle_known,three_arm,equal10_share3_step2,30,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-ey[1.0]__equal10_share3_step2__j39,arms3_mean,400,370,400,0.8609853805602006,drtmle_known,three_arm,equal10_share3_step2,39,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-ey[1.0]__equal10_share3_step2__j8,arms3_mean,400,378,400,1.0401895270631665,drtmle_known,three_arm,equal10_share3_step2,8,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-ey[1.0]__equal10_share3_step2__j9,arms3_mean,400,369,400,1.1966245636294377,drtmle_known,three_arm,equal10_share3_step2,9,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-ey[2.0]__equal10_share3_step1__j10,arms3_mean,400,378,400,0.7672227125568062,drtmle_known,three_arm,equal10_share3_step1,10,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-ey[2.0]__equal10_share3_step1__j15,arms3_mean,400,375,400,0.6966347822457907,drtmle_known,three_arm,equal10_share3_step1,15,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-ey[2.0]__equal10_share3_step1__j20,arms3_mean,400,372,400,0.67885386291278,drtmle_known,three_arm,equal10_share3_step1,20,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-ey[2.0]__equal10_share3_step1__j30,arms3_mean,400,381,400,0.6649349506955483,drtmle_known,three_arm,equal10_share3_step1,30,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-ey[2.0]__equal10_share3_step1__j39,arms3_mean,400,381,400,0.6470271363837128,drtmle_known,three_arm,equal10_share3_step1,39,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-ey[2.0]__equal10_share3_step1__j8,arms3_mean,400,367,400,0.8460003458152502,drtmle_known,three_arm,equal10_share3_step1,8,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-ey[2.0]__equal10_share3_step1__j9,arms3_mean,400,378,400,0.773658369441944,drtmle_known,three_arm,equal10_share3_step1,9,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-ey[2.0]__equal10_share3_step2__j10,arms3_mean,400,374,400,0.7463188458075931,drtmle_known,three_arm,equal10_share3_step2,10,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-ey[2.0]__equal10_share3_step2__j15,arms3_mean,400,379,400,0.6716573027810636,drtmle_known,three_arm,equal10_share3_step2,15,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-ey[2.0]__equal10_share3_step2__j20,arms3_mean,400,376,400,0.6890171786928503,drtmle_known,three_arm,equal10_share3_step2,20,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-ey[2.0]__equal10_share3_step2__j30,arms3_mean,400,379,400,0.6471499468147527,drtmle_known,three_arm,equal10_share3_step2,30,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-ey[2.0]__equal10_share3_step2__j39,arms3_mean,400,384,400,0.6426281633701847,drtmle_known,three_arm,equal10_share3_step2,39,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-ey[2.0]__equal10_share3_step2__j8,arms3_mean,400,377,399,0.7551124695275226,drtmle_known,three_arm,equal10_share3_step2,8,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-ey[2.0]__equal10_share3_step2__j9,arms3_mean,400,381,399,0.7711479040545082,drtmle_known,three_arm,equal10_share3_step2,9,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-or[1.0 vs 0.0]__equal10_share3_step1__j10,arms3_or,400,388,400,48.245931382946964,drtmle_known,three_arm,equal10_share3_step1,10,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-or[1.0 vs 0.0]__equal10_share3_step1__j15,arms3_or,400,390,400,0.7933198843645092,drtmle_known,three_arm,equal10_share3_step1,15,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-or[1.0 vs 0.0]__equal10_share3_step1__j20,arms3_or,400,388,400,0.8406736482776621,drtmle_known,three_arm,equal10_share3_step1,20,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-or[1.0 vs 0.0]__equal10_share3_step1__j30,arms3_or,400,383,400,0.7579628370574966,drtmle_known,three_arm,equal10_share3_step1,30,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-or[1.0 vs 0.0]__equal10_share3_step1__j39,arms3_or,400,376,400,0.7280457772494343,drtmle_known,three_arm,equal10_share3_step1,39,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-or[1.0 vs 0.0]__equal10_share3_step1__j8,arms3_or,400,390,399,1.116259301213986,drtmle_known,three_arm,equal10_share3_step1,8,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-or[1.0 vs 0.0]__equal10_share3_step1__j9,arms3_or,400,393,400,1.1699698137949985,drtmle_known,three_arm,equal10_share3_step1,9,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-or[1.0 vs 0.0]__equal10_share3_step2__j10,arms3_or,400,394,399,2.204578334633563,drtmle_known,three_arm,equal10_share3_step2,10,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-or[1.0 vs 0.0]__equal10_share3_step2__j15,arms3_or,400,387,400,0.8184630840101964,drtmle_known,three_arm,equal10_share3_step2,15,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-or[1.0 vs 0.0]__equal10_share3_step2__j20,arms3_or,400,390,400,0.786689459809143,drtmle_known,three_arm,equal10_share3_step2,20,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-or[1.0 vs 0.0]__equal10_share3_step2__j30,arms3_or,400,382,400,0.7568846819138856,drtmle_known,three_arm,equal10_share3_step2,30,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-or[1.0 vs 0.0]__equal10_share3_step2__j39,arms3_or,400,387,400,0.7162252804604218,drtmle_known,three_arm,equal10_share3_step2,39,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-or[1.0 vs 0.0]__equal10_share3_step2__j8,arms3_or,400,388,398,0.9331927954306048,drtmle_known,three_arm,equal10_share3_step2,8,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-or[1.0 vs 0.0]__equal10_share3_step2__j9,arms3_or,400,387,400,0.9403968447647626,drtmle_known,three_arm,equal10_share3_step2,9,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-or[2.0 vs 0.0]__equal10_share3_step1__j10,arms3_or,400,395,400,33.58202419880678,drtmle_known,three_arm,equal10_share3_step1,10,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-or[2.0 vs 0.0]__equal10_share3_step1__j15,arms3_or,400,388,400,0.6394528535768816,drtmle_known,three_arm,equal10_share3_step1,15,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-or[2.0 vs 0.0]__equal10_share3_step1__j20,arms3_or,400,386,400,0.6294873781864668,drtmle_known,three_arm,equal10_share3_step1,20,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-or[2.0 vs 0.0]__equal10_share3_step1__j30,arms3_or,400,387,400,0.5951427620958162,drtmle_known,three_arm,equal10_share3_step1,30,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-or[2.0 vs 0.0]__equal10_share3_step1__j39,arms3_or,400,376,400,0.5576017973924939,drtmle_known,three_arm,equal10_share3_step1,39,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-or[2.0 vs 0.0]__equal10_share3_step1__j8,arms3_or,400,392,399,0.7479419378987741,drtmle_known,three_arm,equal10_share3_step1,8,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-or[2.0 vs 0.0]__equal10_share3_step1__j9,arms3_or,400,391,400,0.7232229688408712,drtmle_known,three_arm,equal10_share3_step1,9,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-or[2.0 vs 0.0]__equal10_share3_step2__j10,arms3_or,400,394,399,0.6708671222469891,drtmle_known,three_arm,equal10_share3_step2,10,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-or[2.0 vs 0.0]__equal10_share3_step2__j15,arms3_or,400,388,400,0.602166295581402,drtmle_known,three_arm,equal10_share3_step2,15,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-or[2.0 vs 0.0]__equal10_share3_step2__j20,arms3_or,400,392,400,0.626645056130739,drtmle_known,three_arm,equal10_share3_step2,20,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-or[2.0 vs 0.0]__equal10_share3_step2__j30,arms3_or,400,385,400,0.5583303798667644,drtmle_known,three_arm,equal10_share3_step2,30,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-or[2.0 vs 0.0]__equal10_share3_step2__j39,arms3_or,400,389,400,0.5440238623814819,drtmle_known,three_arm,equal10_share3_step2,39,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-or[2.0 vs 0.0]__equal10_share3_step2__j8,arms3_or,400,392,398,0.706910333153605,drtmle_known,three_arm,equal10_share3_step2,8,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-or[2.0 vs 0.0]__equal10_share3_step2__j9,arms3_or,400,394,399,0.6971444475260093,drtmle_known,three_arm,equal10_share3_step2,9,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-rr[1.0 vs 0.0]__equal10_share3_step1__j10,arms3_rr,400,389,400,74.32273816976634,drtmle_known,three_arm,equal10_share3_step1,10,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-rr[1.0 vs 0.0]__equal10_share3_step1__j15,arms3_rr,400,393,400,0.7753412017123819,drtmle_known,three_arm,equal10_share3_step1,15,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-rr[1.0 vs 0.0]__equal10_share3_step1__j20,arms3_rr,400,390,400,0.8232158395506193,drtmle_known,three_arm,equal10_share3_step1,20,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-rr[1.0 vs 0.0]__equal10_share3_step1__j30,arms3_rr,400,379,400,0.7466843247588629,drtmle_known,three_arm,equal10_share3_step1,30,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-rr[1.0 vs 0.0]__equal10_share3_step1__j39,arms3_rr,400,378,400,0.7202100718810484,drtmle_known,three_arm,equal10_share3_step1,39,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-rr[1.0 vs 0.0]__equal10_share3_step1__j8,arms3_rr,400,388,399,0.9933889065070374,drtmle_known,three_arm,equal10_share3_step1,8,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-rr[1.0 vs 0.0]__equal10_share3_step1__j9,arms3_rr,400,390,400,1.23754563120638,drtmle_known,three_arm,equal10_share3_step1,9,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-rr[1.0 vs 0.0]__equal10_share3_step2__j10,arms3_rr,400,394,399,2.2555442222825643,drtmle_known,three_arm,equal10_share3_step2,10,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-rr[1.0 vs 0.0]__equal10_share3_step2__j15,arms3_rr,400,383,400,0.8116725424438646,drtmle_known,three_arm,equal10_share3_step2,15,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-rr[1.0 vs 0.0]__equal10_share3_step2__j20,arms3_rr,400,383,400,0.7770198335634829,drtmle_known,three_arm,equal10_share3_step2,20,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-rr[1.0 vs 0.0]__equal10_share3_step2__j30,arms3_rr,400,381,400,0.7520871150216243,drtmle_known,three_arm,equal10_share3_step2,30,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-rr[1.0 vs 0.0]__equal10_share3_step2__j39,arms3_rr,400,389,400,0.7072409979998545,drtmle_known,three_arm,equal10_share3_step2,39,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-rr[1.0 vs 0.0]__equal10_share3_step2__j8,arms3_rr,400,388,398,0.9138445471161181,drtmle_known,three_arm,equal10_share3_step2,8,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-rr[1.0 vs 0.0]__equal10_share3_step2__j9,arms3_rr,400,385,400,0.9602622404003592,drtmle_known,three_arm,equal10_share3_step2,9,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-rr[2.0 vs 0.0]__equal10_share3_step1__j10,arms3_rr,400,397,400,52.3940163840137,drtmle_known,three_arm,equal10_share3_step1,10,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-rr[2.0 vs 0.0]__equal10_share3_step1__j15,arms3_rr,400,389,400,0.6429139851011997,drtmle_known,three_arm,equal10_share3_step1,15,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-rr[2.0 vs 0.0]__equal10_share3_step1__j20,arms3_rr,400,386,400,0.6404254546365853,drtmle_known,three_arm,equal10_share3_step1,20,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-rr[2.0 vs 0.0]__equal10_share3_step1__j30,arms3_rr,400,387,400,0.6026431868064157,drtmle_known,three_arm,equal10_share3_step1,30,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-rr[2.0 vs 0.0]__equal10_share3_step1__j39,arms3_rr,400,376,400,0.5602210356183929,drtmle_known,three_arm,equal10_share3_step1,39,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-rr[2.0 vs 0.0]__equal10_share3_step1__j8,arms3_rr,400,393,399,0.740164440382823,drtmle_known,three_arm,equal10_share3_step1,8,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-rr[2.0 vs 0.0]__equal10_share3_step1__j9,arms3_rr,400,391,400,0.7462113809837856,drtmle_known,three_arm,equal10_share3_step1,9,drtmle_known,equal10_share3,1
-drtmle_known-three_arm-rr[2.0 vs 0.0]__equal10_share3_step2__j10,arms3_rr,400,393,399,0.6692588239857642,drtmle_known,three_arm,equal10_share3_step2,10,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-rr[2.0 vs 0.0]__equal10_share3_step2__j15,arms3_rr,400,390,400,0.6017012329428463,drtmle_known,three_arm,equal10_share3_step2,15,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-rr[2.0 vs 0.0]__equal10_share3_step2__j20,arms3_rr,400,393,400,0.6396217521876839,drtmle_known,three_arm,equal10_share3_step2,20,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-rr[2.0 vs 0.0]__equal10_share3_step2__j30,arms3_rr,400,385,400,0.5650991069689179,drtmle_known,three_arm,equal10_share3_step2,30,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-rr[2.0 vs 0.0]__equal10_share3_step2__j39,arms3_rr,400,388,400,0.5456774301124018,drtmle_known,three_arm,equal10_share3_step2,39,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-rr[2.0 vs 0.0]__equal10_share3_step2__j8,arms3_rr,400,392,398,0.7217365292460264,drtmle_known,three_arm,equal10_share3_step2,8,drtmle_known,equal10_share3,2
-drtmle_known-three_arm-rr[2.0 vs 0.0]__equal10_share3_step2__j9,arms3_rr,400,395,399,0.7042658472115175,drtmle_known,three_arm,equal10_share3_step2,9,drtmle_known,equal10_share3,2
+drtmle_known-stratum_row-or[S_row=0.0]__equal10_strata_step1__j10,stratum_or,400,390,400,0.7109803592781132,drtmle_known,stratum_row,equal10_strata_step1,10,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-or[S_row=0.0]__equal10_strata_step1__j15,stratum_or,400,390,400,0.6535176923318814,drtmle_known,stratum_row,equal10_strata_step1,15,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-or[S_row=0.0]__equal10_strata_step1__j20,stratum_or,400,391,400,0.642038064011452,drtmle_known,stratum_row,equal10_strata_step1,20,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-or[S_row=0.0]__equal10_strata_step1__j30,stratum_or,400,386,400,0.6173999156588128,drtmle_known,stratum_row,equal10_strata_step1,30,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-or[S_row=0.0]__equal10_strata_step1__j39,stratum_or,400,384,400,0.6127596319776968,drtmle_known,stratum_row,equal10_strata_step1,39,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-or[S_row=0.0]__equal10_strata_step1__j8,stratum_or,400,389,397,0.7758294782862792,drtmle_known,stratum_row,equal10_strata_step1,8,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-or[S_row=0.0]__equal10_strata_step1__j9,stratum_or,400,387,399,0.8025037787827026,drtmle_known,stratum_row,equal10_strata_step1,9,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-or[S_row=0.0]__equal10_strata_step2__j10,stratum_or,400,394,399,0.6953091277348915,drtmle_known,stratum_row,equal10_strata_step2,10,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-or[S_row=0.0]__equal10_strata_step2__j15,stratum_or,400,396,400,0.6647862785679242,drtmle_known,stratum_row,equal10_strata_step2,15,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-or[S_row=0.0]__equal10_strata_step2__j20,stratum_or,400,389,400,0.6197046892015379,drtmle_known,stratum_row,equal10_strata_step2,20,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-or[S_row=0.0]__equal10_strata_step2__j30,stratum_or,400,381,400,0.5986789534649773,drtmle_known,stratum_row,equal10_strata_step2,30,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-or[S_row=0.0]__equal10_strata_step2__j39,stratum_or,400,383,400,0.5969230015143846,drtmle_known,stratum_row,equal10_strata_step2,39,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-or[S_row=0.0]__equal10_strata_step2__j8,stratum_or,400,389,396,0.7398204163917309,drtmle_known,stratum_row,equal10_strata_step2,8,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-or[S_row=0.0]__equal10_strata_step2__j9,stratum_or,400,390,398,0.7136533386385865,drtmle_known,stratum_row,equal10_strata_step2,9,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-or[S_row=1.0]__equal10_strata_step1__j10,stratum_or,400,385,400,0.7226743502946616,drtmle_known,stratum_row,equal10_strata_step1,10,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-or[S_row=1.0]__equal10_strata_step1__j15,stratum_or,400,392,400,0.6562292551316784,drtmle_known,stratum_row,equal10_strata_step1,15,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-or[S_row=1.0]__equal10_strata_step1__j20,stratum_or,400,390,400,0.644587314016513,drtmle_known,stratum_row,equal10_strata_step1,20,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-or[S_row=1.0]__equal10_strata_step1__j30,stratum_or,400,379,400,0.6235466290187023,drtmle_known,stratum_row,equal10_strata_step1,30,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-or[S_row=1.0]__equal10_strata_step1__j39,stratum_or,400,383,400,0.6075237061683751,drtmle_known,stratum_row,equal10_strata_step1,39,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-or[S_row=1.0]__equal10_strata_step1__j8,stratum_or,400,387,397,0.7559309388509248,drtmle_known,stratum_row,equal10_strata_step1,8,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-or[S_row=1.0]__equal10_strata_step1__j9,stratum_or,400,383,397,0.7482945921531573,drtmle_known,stratum_row,equal10_strata_step1,9,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-or[S_row=1.0]__equal10_strata_step2__j10,stratum_or,400,386,397,0.6658833136579247,drtmle_known,stratum_row,equal10_strata_step2,10,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-or[S_row=1.0]__equal10_strata_step2__j15,stratum_or,400,387,400,0.6389061977169531,drtmle_known,stratum_row,equal10_strata_step2,15,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-or[S_row=1.0]__equal10_strata_step2__j20,stratum_or,400,390,400,0.629310217056495,drtmle_known,stratum_row,equal10_strata_step2,20,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-or[S_row=1.0]__equal10_strata_step2__j30,stratum_or,400,381,400,0.5990015871438475,drtmle_known,stratum_row,equal10_strata_step2,30,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-or[S_row=1.0]__equal10_strata_step2__j39,stratum_or,400,379,400,0.5939221618963176,drtmle_known,stratum_row,equal10_strata_step2,39,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-or[S_row=1.0]__equal10_strata_step2__j8,stratum_or,400,388,397,0.7235465432961119,drtmle_known,stratum_row,equal10_strata_step2,8,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-or[S_row=1.0]__equal10_strata_step2__j9,stratum_or,400,393,400,0.7010742217994793,drtmle_known,stratum_row,equal10_strata_step2,9,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-paf[S_row=0.0]__equal10_strata_step1__j10,stratum_paf,400,376,400,0.7483101535254845,drtmle_known,stratum_row,equal10_strata_step1,10,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-paf[S_row=0.0]__equal10_strata_step1__j15,stratum_paf,400,378,400,0.6877909978373287,drtmle_known,stratum_row,equal10_strata_step1,15,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-paf[S_row=0.0]__equal10_strata_step1__j20,stratum_paf,400,388,400,0.6723403088545667,drtmle_known,stratum_row,equal10_strata_step1,20,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-paf[S_row=0.0]__equal10_strata_step1__j30,stratum_paf,400,378,400,0.6415096914331686,drtmle_known,stratum_row,equal10_strata_step1,30,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-paf[S_row=0.0]__equal10_strata_step1__j39,stratum_paf,400,374,400,0.6419652968287151,drtmle_known,stratum_row,equal10_strata_step1,39,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-paf[S_row=0.0]__equal10_strata_step1__j8,stratum_paf,400,379,399,0.7417873200770906,drtmle_known,stratum_row,equal10_strata_step1,8,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-paf[S_row=0.0]__equal10_strata_step1__j9,stratum_paf,400,381,400,0.8333865727448576,drtmle_known,stratum_row,equal10_strata_step1,9,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-paf[S_row=0.0]__equal10_strata_step2__j10,stratum_paf,400,382,399,0.7330720617315192,drtmle_known,stratum_row,equal10_strata_step2,10,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-paf[S_row=0.0]__equal10_strata_step2__j15,stratum_paf,400,388,400,0.6869465152592896,drtmle_known,stratum_row,equal10_strata_step2,15,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-paf[S_row=0.0]__equal10_strata_step2__j20,stratum_paf,400,381,400,0.6497160495440216,drtmle_known,stratum_row,equal10_strata_step2,20,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-paf[S_row=0.0]__equal10_strata_step2__j30,stratum_paf,400,376,400,0.6222927922510956,drtmle_known,stratum_row,equal10_strata_step2,30,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-paf[S_row=0.0]__equal10_strata_step2__j39,stratum_paf,400,372,400,0.6217065656751379,drtmle_known,stratum_row,equal10_strata_step2,39,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-paf[S_row=0.0]__equal10_strata_step2__j8,stratum_paf,400,382,396,0.7914758561667341,drtmle_known,stratum_row,equal10_strata_step2,8,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-paf[S_row=0.0]__equal10_strata_step2__j9,stratum_paf,400,383,398,0.7360531747420543,drtmle_known,stratum_row,equal10_strata_step2,9,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-paf[S_row=1.0]__equal10_strata_step1__j10,stratum_paf,400,380,400,0.8195453296303945,drtmle_known,stratum_row,equal10_strata_step1,10,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-paf[S_row=1.0]__equal10_strata_step1__j15,stratum_paf,400,383,400,0.7015679873605268,drtmle_known,stratum_row,equal10_strata_step1,15,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-paf[S_row=1.0]__equal10_strata_step1__j20,stratum_paf,400,389,400,0.6892972739432038,drtmle_known,stratum_row,equal10_strata_step1,20,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-paf[S_row=1.0]__equal10_strata_step1__j30,stratum_paf,400,365,400,0.6741265774470698,drtmle_known,stratum_row,equal10_strata_step1,30,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-paf[S_row=1.0]__equal10_strata_step1__j39,stratum_paf,400,377,400,0.6549671011165512,drtmle_known,stratum_row,equal10_strata_step1,39,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-paf[S_row=1.0]__equal10_strata_step1__j8,stratum_paf,400,377,398,0.7687422077225639,drtmle_known,stratum_row,equal10_strata_step1,8,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-paf[S_row=1.0]__equal10_strata_step1__j9,stratum_paf,400,377,398,0.7845951574557821,drtmle_known,stratum_row,equal10_strata_step1,9,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-paf[S_row=1.0]__equal10_strata_step2__j10,stratum_paf,400,371,398,0.7142953780291176,drtmle_known,stratum_row,equal10_strata_step2,10,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-paf[S_row=1.0]__equal10_strata_step2__j15,stratum_paf,400,380,400,0.6928916416105929,drtmle_known,stratum_row,equal10_strata_step2,15,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-paf[S_row=1.0]__equal10_strata_step2__j20,stratum_paf,400,380,400,0.6821301720858992,drtmle_known,stratum_row,equal10_strata_step2,20,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-paf[S_row=1.0]__equal10_strata_step2__j30,stratum_paf,400,375,400,0.6450502228625157,drtmle_known,stratum_row,equal10_strata_step2,30,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-paf[S_row=1.0]__equal10_strata_step2__j39,stratum_paf,400,373,400,0.6394264538871097,drtmle_known,stratum_row,equal10_strata_step2,39,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-paf[S_row=1.0]__equal10_strata_step2__j8,stratum_paf,400,377,398,0.7764763706013376,drtmle_known,stratum_row,equal10_strata_step2,8,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-paf[S_row=1.0]__equal10_strata_step2__j9,stratum_paf,400,379,400,0.7441115439273875,drtmle_known,stratum_row,equal10_strata_step2,9,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-par[S_row=0.0]__equal10_strata_step1__j10,stratum_par,400,375,400,0.73463659367789,drtmle_known,stratum_row,equal10_strata_step1,10,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-par[S_row=0.0]__equal10_strata_step1__j15,stratum_par,400,377,400,0.6827136151642246,drtmle_known,stratum_row,equal10_strata_step1,15,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-par[S_row=0.0]__equal10_strata_step1__j20,stratum_par,400,386,400,0.6688392397599998,drtmle_known,stratum_row,equal10_strata_step1,20,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-par[S_row=0.0]__equal10_strata_step1__j30,stratum_par,400,375,400,0.6379975137413882,drtmle_known,stratum_row,equal10_strata_step1,30,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-par[S_row=0.0]__equal10_strata_step1__j39,stratum_par,400,374,400,0.6392626021704698,drtmle_known,stratum_row,equal10_strata_step1,39,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-par[S_row=0.0]__equal10_strata_step1__j8,stratum_par,400,377,399,0.7401149179158701,drtmle_known,stratum_row,equal10_strata_step1,8,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-par[S_row=0.0]__equal10_strata_step1__j9,stratum_par,400,381,400,0.8396107484491847,drtmle_known,stratum_row,equal10_strata_step1,9,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-par[S_row=0.0]__equal10_strata_step2__j10,stratum_par,400,381,399,0.7252410466317765,drtmle_known,stratum_row,equal10_strata_step2,10,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-par[S_row=0.0]__equal10_strata_step2__j15,stratum_par,400,390,400,0.6846734844983962,drtmle_known,stratum_row,equal10_strata_step2,15,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-par[S_row=0.0]__equal10_strata_step2__j20,stratum_par,400,376,400,0.6462687330629547,drtmle_known,stratum_row,equal10_strata_step2,20,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-par[S_row=0.0]__equal10_strata_step2__j30,stratum_par,400,373,400,0.6197848672217987,drtmle_known,stratum_row,equal10_strata_step2,30,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-par[S_row=0.0]__equal10_strata_step2__j39,stratum_par,400,371,400,0.6186217125697895,drtmle_known,stratum_row,equal10_strata_step2,39,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-par[S_row=0.0]__equal10_strata_step2__j8,stratum_par,400,380,396,0.8024518977994674,drtmle_known,stratum_row,equal10_strata_step2,8,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-par[S_row=0.0]__equal10_strata_step2__j9,stratum_par,400,385,398,0.7318337051533961,drtmle_known,stratum_row,equal10_strata_step2,9,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-par[S_row=1.0]__equal10_strata_step1__j10,stratum_par,400,377,400,0.804010040449513,drtmle_known,stratum_row,equal10_strata_step1,10,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-par[S_row=1.0]__equal10_strata_step1__j15,stratum_par,400,386,400,0.6942536993484509,drtmle_known,stratum_row,equal10_strata_step1,15,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-par[S_row=1.0]__equal10_strata_step1__j20,stratum_par,400,387,400,0.6871911300344091,drtmle_known,stratum_row,equal10_strata_step1,20,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-par[S_row=1.0]__equal10_strata_step1__j30,stratum_par,400,367,400,0.6692501804646328,drtmle_known,stratum_row,equal10_strata_step1,30,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-par[S_row=1.0]__equal10_strata_step1__j39,stratum_par,400,378,400,0.6488566267114068,drtmle_known,stratum_row,equal10_strata_step1,39,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-par[S_row=1.0]__equal10_strata_step1__j8,stratum_par,400,376,398,0.7663056177824314,drtmle_known,stratum_row,equal10_strata_step1,8,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-par[S_row=1.0]__equal10_strata_step1__j9,stratum_par,400,376,398,0.7809626536803493,drtmle_known,stratum_row,equal10_strata_step1,9,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-par[S_row=1.0]__equal10_strata_step2__j10,stratum_par,400,365,398,0.7067760037367823,drtmle_known,stratum_row,equal10_strata_step2,10,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-par[S_row=1.0]__equal10_strata_step2__j15,stratum_par,400,379,400,0.6861109327848224,drtmle_known,stratum_row,equal10_strata_step2,15,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-par[S_row=1.0]__equal10_strata_step2__j20,stratum_par,400,376,400,0.6766936683407242,drtmle_known,stratum_row,equal10_strata_step2,20,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-par[S_row=1.0]__equal10_strata_step2__j30,stratum_par,400,375,400,0.6382126477307782,drtmle_known,stratum_row,equal10_strata_step2,30,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-par[S_row=1.0]__equal10_strata_step2__j39,stratum_par,400,368,400,0.6334774576883497,drtmle_known,stratum_row,equal10_strata_step2,39,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-par[S_row=1.0]__equal10_strata_step2__j8,stratum_par,400,377,398,0.7603619025055872,drtmle_known,stratum_row,equal10_strata_step2,8,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-par[S_row=1.0]__equal10_strata_step2__j9,stratum_par,400,379,400,0.7399606948354782,drtmle_known,stratum_row,equal10_strata_step2,9,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-rr[S_row=0.0]__equal10_strata_step1__j10,stratum_rr,400,393,400,0.7209324040916815,drtmle_known,stratum_row,equal10_strata_step1,10,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-rr[S_row=0.0]__equal10_strata_step1__j15,stratum_rr,400,390,400,0.6567462176276454,drtmle_known,stratum_row,equal10_strata_step1,15,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-rr[S_row=0.0]__equal10_strata_step1__j20,stratum_rr,400,392,400,0.6451774709990027,drtmle_known,stratum_row,equal10_strata_step1,20,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-rr[S_row=0.0]__equal10_strata_step1__j30,stratum_rr,400,388,400,0.6176742074870953,drtmle_known,stratum_row,equal10_strata_step1,30,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-rr[S_row=0.0]__equal10_strata_step1__j39,stratum_rr,400,383,400,0.6135099955291182,drtmle_known,stratum_row,equal10_strata_step1,39,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-rr[S_row=0.0]__equal10_strata_step1__j8,stratum_rr,400,395,397,0.7625317849031711,drtmle_known,stratum_row,equal10_strata_step1,8,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-rr[S_row=0.0]__equal10_strata_step1__j9,stratum_rr,400,393,399,0.8126106419965156,drtmle_known,stratum_row,equal10_strata_step1,9,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-rr[S_row=0.0]__equal10_strata_step2__j10,stratum_rr,400,398,399,0.7005767546884087,drtmle_known,stratum_row,equal10_strata_step2,10,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-rr[S_row=0.0]__equal10_strata_step2__j15,stratum_rr,400,395,400,0.6713008495615105,drtmle_known,stratum_row,equal10_strata_step2,15,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-rr[S_row=0.0]__equal10_strata_step2__j20,stratum_rr,400,390,400,0.6224481073815494,drtmle_known,stratum_row,equal10_strata_step2,20,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-rr[S_row=0.0]__equal10_strata_step2__j30,stratum_rr,400,381,400,0.6000428058169806,drtmle_known,stratum_row,equal10_strata_step2,30,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-rr[S_row=0.0]__equal10_strata_step2__j39,stratum_rr,400,385,400,0.5982210915004118,drtmle_known,stratum_row,equal10_strata_step2,39,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-rr[S_row=0.0]__equal10_strata_step2__j8,stratum_rr,400,393,396,0.7477876405511295,drtmle_known,stratum_row,equal10_strata_step2,8,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-rr[S_row=0.0]__equal10_strata_step2__j9,stratum_rr,400,390,398,0.7196837019680106,drtmle_known,stratum_row,equal10_strata_step2,9,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-rr[S_row=1.0]__equal10_strata_step1__j10,stratum_rr,400,391,400,0.7362290020828348,drtmle_known,stratum_row,equal10_strata_step1,10,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-rr[S_row=1.0]__equal10_strata_step1__j15,stratum_rr,400,394,400,0.6645928234270684,drtmle_known,stratum_row,equal10_strata_step1,15,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-rr[S_row=1.0]__equal10_strata_step1__j20,stratum_rr,400,394,400,0.6498095458541454,drtmle_known,stratum_row,equal10_strata_step1,20,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-rr[S_row=1.0]__equal10_strata_step1__j30,stratum_rr,400,378,400,0.6339060673982552,drtmle_known,stratum_row,equal10_strata_step1,30,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-rr[S_row=1.0]__equal10_strata_step1__j39,stratum_rr,400,383,400,0.6138717621375827,drtmle_known,stratum_row,equal10_strata_step1,39,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-rr[S_row=1.0]__equal10_strata_step1__j8,stratum_rr,400,387,397,0.7411576521757627,drtmle_known,stratum_row,equal10_strata_step1,8,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-rr[S_row=1.0]__equal10_strata_step1__j9,stratum_rr,400,384,397,0.7591855810216678,drtmle_known,stratum_row,equal10_strata_step1,9,drtmle_known,equal10_strata,1
+drtmle_known-stratum_row-rr[S_row=1.0]__equal10_strata_step2__j10,stratum_rr,400,386,397,0.680346198116279,drtmle_known,stratum_row,equal10_strata_step2,10,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-rr[S_row=1.0]__equal10_strata_step2__j15,stratum_rr,400,390,400,0.6498835022911976,drtmle_known,stratum_row,equal10_strata_step2,15,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-rr[S_row=1.0]__equal10_strata_step2__j20,stratum_rr,400,390,400,0.6382752649580569,drtmle_known,stratum_row,equal10_strata_step2,20,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-rr[S_row=1.0]__equal10_strata_step2__j30,stratum_rr,400,383,400,0.6088100497396759,drtmle_known,stratum_row,equal10_strata_step2,30,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-rr[S_row=1.0]__equal10_strata_step2__j39,stratum_rr,400,381,400,0.6026329728614553,drtmle_known,stratum_row,equal10_strata_step2,39,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-rr[S_row=1.0]__equal10_strata_step2__j8,stratum_rr,400,389,397,0.7291850760552201,drtmle_known,stratum_row,equal10_strata_step2,8,drtmle_known,equal10_strata,2
+drtmle_known-stratum_row-rr[S_row=1.0]__equal10_strata_step2__j9,stratum_rr,400,397,400,0.7095120303777884,drtmle_known,stratum_row,equal10_strata_step2,9,drtmle_known,equal10_strata,2
+drtmle_known-three_arm-ate[1.0 vs 0.0]__equal10_share3_step1__j10,arms3_contrast,400,382,400,4.067528027381038,drtmle_known,three_arm,equal10_share3_step1,10,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-ate[1.0 vs 0.0]__equal10_share3_step1__j15,arms3_contrast,400,381,400,0.7535463144032569,drtmle_known,three_arm,equal10_share3_step1,15,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-ate[1.0 vs 0.0]__equal10_share3_step1__j20,arms3_contrast,400,376,400,0.7456983542767481,drtmle_known,three_arm,equal10_share3_step1,20,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-ate[1.0 vs 0.0]__equal10_share3_step1__j30,arms3_contrast,400,375,400,0.7333411888224806,drtmle_known,three_arm,equal10_share3_step1,30,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-ate[1.0 vs 0.0]__equal10_share3_step1__j39,arms3_contrast,400,371,400,0.7193073975792887,drtmle_known,three_arm,equal10_share3_step1,39,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-ate[1.0 vs 0.0]__equal10_share3_step1__j8,arms3_contrast,400,380,399,0.8498767108432457,drtmle_known,three_arm,equal10_share3_step1,8,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-ate[1.0 vs 0.0]__equal10_share3_step1__j9,arms3_contrast,400,383,400,0.8173235329493863,drtmle_known,three_arm,equal10_share3_step1,9,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-ate[1.0 vs 0.0]__equal10_share3_step2__j10,arms3_contrast,400,386,399,1.0948373511512866,drtmle_known,three_arm,equal10_share3_step2,10,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-ate[1.0 vs 0.0]__equal10_share3_step2__j15,arms3_contrast,400,382,400,0.7253935627908285,drtmle_known,three_arm,equal10_share3_step2,15,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-ate[1.0 vs 0.0]__equal10_share3_step2__j20,arms3_contrast,400,381,400,0.7277560037394322,drtmle_known,three_arm,equal10_share3_step2,20,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-ate[1.0 vs 0.0]__equal10_share3_step2__j30,arms3_contrast,400,377,400,0.7189735583691079,drtmle_known,three_arm,equal10_share3_step2,30,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-ate[1.0 vs 0.0]__equal10_share3_step2__j39,arms3_contrast,400,384,400,0.7051091616653338,drtmle_known,three_arm,equal10_share3_step2,39,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-ate[1.0 vs 0.0]__equal10_share3_step2__j8,arms3_contrast,400,381,398,0.8135182696817331,drtmle_known,three_arm,equal10_share3_step2,8,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-ate[1.0 vs 0.0]__equal10_share3_step2__j9,arms3_contrast,400,379,400,0.8049013184698385,drtmle_known,three_arm,equal10_share3_step2,9,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-ate[2.0 vs 0.0]__equal10_share3_step1__j10,arms3_contrast,400,377,400,2.8760895663646218,drtmle_known,three_arm,equal10_share3_step1,10,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-ate[2.0 vs 0.0]__equal10_share3_step1__j15,arms3_contrast,400,371,400,0.543759161894615,drtmle_known,three_arm,equal10_share3_step1,15,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-ate[2.0 vs 0.0]__equal10_share3_step1__j20,arms3_contrast,400,376,400,0.5332810028345554,drtmle_known,three_arm,equal10_share3_step1,20,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-ate[2.0 vs 0.0]__equal10_share3_step1__j30,arms3_contrast,400,378,400,0.5184939281370031,drtmle_known,three_arm,equal10_share3_step1,30,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-ate[2.0 vs 0.0]__equal10_share3_step1__j39,arms3_contrast,400,370,400,0.5091207753139875,drtmle_known,three_arm,equal10_share3_step1,39,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-ate[2.0 vs 0.0]__equal10_share3_step1__j8,arms3_contrast,400,375,399,0.5942270965513332,drtmle_known,three_arm,equal10_share3_step1,8,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-ate[2.0 vs 0.0]__equal10_share3_step1__j9,arms3_contrast,400,376,400,0.5776713543673507,drtmle_known,three_arm,equal10_share3_step1,9,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-ate[2.0 vs 0.0]__equal10_share3_step2__j10,arms3_contrast,400,378,399,0.5663615301758215,drtmle_known,three_arm,equal10_share3_step2,10,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-ate[2.0 vs 0.0]__equal10_share3_step2__j15,arms3_contrast,400,381,400,0.5255993212304615,drtmle_known,three_arm,equal10_share3_step2,15,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-ate[2.0 vs 0.0]__equal10_share3_step2__j20,arms3_contrast,400,382,400,0.5138412338112249,drtmle_known,three_arm,equal10_share3_step2,20,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-ate[2.0 vs 0.0]__equal10_share3_step2__j30,arms3_contrast,400,373,400,0.5000292792318358,drtmle_known,three_arm,equal10_share3_step2,30,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-ate[2.0 vs 0.0]__equal10_share3_step2__j39,arms3_contrast,400,383,400,0.4964973283993749,drtmle_known,three_arm,equal10_share3_step2,39,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-ate[2.0 vs 0.0]__equal10_share3_step2__j8,arms3_contrast,400,379,398,0.5743988586158907,drtmle_known,three_arm,equal10_share3_step2,8,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-ate[2.0 vs 0.0]__equal10_share3_step2__j9,arms3_contrast,400,382,399,0.5589265881235457,drtmle_known,three_arm,equal10_share3_step2,9,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-ey[0.0]__equal10_share3_step1__j10,arms3_mean,400,379,400,4.625605376004055,drtmle_known,three_arm,equal10_share3_step1,10,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-ey[0.0]__equal10_share3_step1__j15,arms3_mean,400,375,400,0.658534888152551,drtmle_known,three_arm,equal10_share3_step1,15,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-ey[0.0]__equal10_share3_step1__j20,arms3_mean,400,378,400,0.6537122500530325,drtmle_known,three_arm,equal10_share3_step1,20,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-ey[0.0]__equal10_share3_step1__j30,arms3_mean,400,376,400,0.6427057749105161,drtmle_known,three_arm,equal10_share3_step1,30,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-ey[0.0]__equal10_share3_step1__j39,arms3_mean,400,379,400,0.6311667114755158,drtmle_known,three_arm,equal10_share3_step1,39,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-ey[0.0]__equal10_share3_step1__j8,arms3_mean,400,375,399,0.6933131418170987,drtmle_known,three_arm,equal10_share3_step1,8,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-ey[0.0]__equal10_share3_step1__j9,arms3_mean,400,370,400,0.7083023262747513,drtmle_known,three_arm,equal10_share3_step1,9,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-ey[0.0]__equal10_share3_step2__j10,arms3_mean,400,379,399,0.6754914423780898,drtmle_known,three_arm,equal10_share3_step2,10,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-ey[0.0]__equal10_share3_step2__j15,arms3_mean,400,384,400,0.6382991951018452,drtmle_known,three_arm,equal10_share3_step2,15,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-ey[0.0]__equal10_share3_step2__j20,arms3_mean,400,370,400,0.6378837597805516,drtmle_known,three_arm,equal10_share3_step2,20,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-ey[0.0]__equal10_share3_step2__j30,arms3_mean,400,377,400,0.623632090442217,drtmle_known,three_arm,equal10_share3_step2,30,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-ey[0.0]__equal10_share3_step2__j39,arms3_mean,400,380,400,0.6153014057972022,drtmle_known,three_arm,equal10_share3_step2,39,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-ey[0.0]__equal10_share3_step2__j8,arms3_mean,400,366,398,0.7039433573070389,drtmle_known,three_arm,equal10_share3_step2,8,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-ey[0.0]__equal10_share3_step2__j9,arms3_mean,400,374,400,0.6824385842496129,drtmle_known,three_arm,equal10_share3_step2,9,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-ey[1.0]__equal10_share3_step1__j10,arms3_mean,400,375,400,0.9268454531171201,drtmle_known,three_arm,equal10_share3_step1,10,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-ey[1.0]__equal10_share3_step1__j15,arms3_mean,400,371,400,0.8717080396365439,drtmle_known,three_arm,equal10_share3_step1,15,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-ey[1.0]__equal10_share3_step1__j20,arms3_mean,400,376,400,0.8881248928808047,drtmle_known,three_arm,equal10_share3_step1,20,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-ey[1.0]__equal10_share3_step1__j30,arms3_mean,400,380,400,0.8617755564167824,drtmle_known,three_arm,equal10_share3_step1,30,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-ey[1.0]__equal10_share3_step1__j39,arms3_mean,400,382,400,0.8559456389864052,drtmle_known,three_arm,equal10_share3_step1,39,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-ey[1.0]__equal10_share3_step1__j8,arms3_mean,400,375,400,1.0748713970177854,drtmle_known,three_arm,equal10_share3_step1,8,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-ey[1.0]__equal10_share3_step1__j9,arms3_mean,400,378,400,0.9503445655486943,drtmle_known,three_arm,equal10_share3_step1,9,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-ey[1.0]__equal10_share3_step2__j10,arms3_mean,400,381,400,1.4926729124079792,drtmle_known,three_arm,equal10_share3_step2,10,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-ey[1.0]__equal10_share3_step2__j15,arms3_mean,400,386,400,0.8831542735749983,drtmle_known,three_arm,equal10_share3_step2,15,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-ey[1.0]__equal10_share3_step2__j20,arms3_mean,400,382,400,0.8869176301715122,drtmle_known,three_arm,equal10_share3_step2,20,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-ey[1.0]__equal10_share3_step2__j30,arms3_mean,400,380,400,0.8573956340658078,drtmle_known,three_arm,equal10_share3_step2,30,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-ey[1.0]__equal10_share3_step2__j39,arms3_mean,400,370,400,0.8575192593456595,drtmle_known,three_arm,equal10_share3_step2,39,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-ey[1.0]__equal10_share3_step2__j8,arms3_mean,400,375,400,0.947868712225659,drtmle_known,three_arm,equal10_share3_step2,8,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-ey[1.0]__equal10_share3_step2__j9,arms3_mean,400,370,400,0.9427826326681632,drtmle_known,three_arm,equal10_share3_step2,9,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-ey[2.0]__equal10_share3_step1__j10,arms3_mean,400,373,400,0.678747835376838,drtmle_known,three_arm,equal10_share3_step1,10,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-ey[2.0]__equal10_share3_step1__j15,arms3_mean,400,374,400,0.6573864664570812,drtmle_known,three_arm,equal10_share3_step1,15,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-ey[2.0]__equal10_share3_step1__j20,arms3_mean,400,371,400,0.6401865368908249,drtmle_known,three_arm,equal10_share3_step1,20,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-ey[2.0]__equal10_share3_step1__j30,arms3_mean,400,377,400,0.6347914658476279,drtmle_known,three_arm,equal10_share3_step1,30,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-ey[2.0]__equal10_share3_step1__j39,arms3_mean,400,375,400,0.6295009804424966,drtmle_known,three_arm,equal10_share3_step1,39,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-ey[2.0]__equal10_share3_step1__j8,arms3_mean,400,360,400,0.7068887816121034,drtmle_known,three_arm,equal10_share3_step1,8,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-ey[2.0]__equal10_share3_step1__j9,arms3_mean,400,377,400,0.6734187317523553,drtmle_known,three_arm,equal10_share3_step1,9,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-ey[2.0]__equal10_share3_step2__j10,arms3_mean,400,370,400,0.6712683257398772,drtmle_known,three_arm,equal10_share3_step2,10,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-ey[2.0]__equal10_share3_step2__j15,arms3_mean,400,376,400,0.6446179076942025,drtmle_known,three_arm,equal10_share3_step2,15,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-ey[2.0]__equal10_share3_step2__j20,arms3_mean,400,374,400,0.6249081375275916,drtmle_known,three_arm,equal10_share3_step2,20,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-ey[2.0]__equal10_share3_step2__j30,arms3_mean,400,376,400,0.6244425572441367,drtmle_known,three_arm,equal10_share3_step2,30,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-ey[2.0]__equal10_share3_step2__j39,arms3_mean,400,382,400,0.6187858167033771,drtmle_known,three_arm,equal10_share3_step2,39,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-ey[2.0]__equal10_share3_step2__j8,arms3_mean,400,373,399,0.6723793316564581,drtmle_known,three_arm,equal10_share3_step2,8,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-ey[2.0]__equal10_share3_step2__j9,arms3_mean,400,378,399,0.66751486156311,drtmle_known,three_arm,equal10_share3_step2,9,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-or[1.0 vs 0.0]__equal10_share3_step1__j10,arms3_or,400,391,400,5.4218029616203145,drtmle_known,three_arm,equal10_share3_step1,10,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-or[1.0 vs 0.0]__equal10_share3_step1__j15,arms3_or,400,389,400,0.7530529921598713,drtmle_known,three_arm,equal10_share3_step1,15,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-or[1.0 vs 0.0]__equal10_share3_step1__j20,arms3_or,400,385,400,0.7415735735462724,drtmle_known,three_arm,equal10_share3_step1,20,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-or[1.0 vs 0.0]__equal10_share3_step1__j30,arms3_or,400,380,400,0.7312723223174387,drtmle_known,three_arm,equal10_share3_step1,30,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-or[1.0 vs 0.0]__equal10_share3_step1__j39,arms3_or,400,377,400,0.7177899022407628,drtmle_known,three_arm,equal10_share3_step1,39,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-or[1.0 vs 0.0]__equal10_share3_step1__j8,arms3_or,400,391,399,0.8281454294237771,drtmle_known,three_arm,equal10_share3_step1,8,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-or[1.0 vs 0.0]__equal10_share3_step1__j9,arms3_or,400,393,400,0.8189348808606067,drtmle_known,three_arm,equal10_share3_step1,9,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-or[1.0 vs 0.0]__equal10_share3_step2__j10,arms3_or,400,392,399,1.0682534845268674,drtmle_known,three_arm,equal10_share3_step2,10,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-or[1.0 vs 0.0]__equal10_share3_step2__j15,arms3_or,400,388,400,0.7200557086133549,drtmle_known,three_arm,equal10_share3_step2,15,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-or[1.0 vs 0.0]__equal10_share3_step2__j20,arms3_or,400,388,400,0.723867785534603,drtmle_known,three_arm,equal10_share3_step2,20,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-or[1.0 vs 0.0]__equal10_share3_step2__j30,arms3_or,400,380,400,0.7170134581553944,drtmle_known,three_arm,equal10_share3_step2,30,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-or[1.0 vs 0.0]__equal10_share3_step2__j39,arms3_or,400,387,400,0.7038873140846609,drtmle_known,three_arm,equal10_share3_step2,39,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-or[1.0 vs 0.0]__equal10_share3_step2__j8,arms3_or,400,385,398,0.8163533487254803,drtmle_known,three_arm,equal10_share3_step2,8,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-or[1.0 vs 0.0]__equal10_share3_step2__j9,arms3_or,400,384,400,0.8034125146136061,drtmle_known,three_arm,equal10_share3_step2,9,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-or[2.0 vs 0.0]__equal10_share3_step1__j10,arms3_or,400,393,400,3.767650508070717,drtmle_known,three_arm,equal10_share3_step1,10,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-or[2.0 vs 0.0]__equal10_share3_step1__j15,arms3_or,400,384,400,0.5466064659097075,drtmle_known,three_arm,equal10_share3_step1,15,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-or[2.0 vs 0.0]__equal10_share3_step1__j20,arms3_or,400,387,400,0.5337578242267786,drtmle_known,three_arm,equal10_share3_step1,20,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-or[2.0 vs 0.0]__equal10_share3_step1__j30,arms3_or,400,385,400,0.5186378855954389,drtmle_known,three_arm,equal10_share3_step1,30,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-or[2.0 vs 0.0]__equal10_share3_step1__j39,arms3_or,400,373,400,0.5094134420882038,drtmle_known,three_arm,equal10_share3_step1,39,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-or[2.0 vs 0.0]__equal10_share3_step1__j8,arms3_or,400,389,399,0.6050871944548738,drtmle_known,three_arm,equal10_share3_step1,8,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-or[2.0 vs 0.0]__equal10_share3_step1__j9,arms3_or,400,390,400,0.5863012154568481,drtmle_known,three_arm,equal10_share3_step1,9,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-or[2.0 vs 0.0]__equal10_share3_step2__j10,arms3_or,400,392,399,0.5712780001883108,drtmle_known,three_arm,equal10_share3_step2,10,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-or[2.0 vs 0.0]__equal10_share3_step2__j15,arms3_or,400,389,400,0.5268999217904227,drtmle_known,three_arm,equal10_share3_step2,15,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-or[2.0 vs 0.0]__equal10_share3_step2__j20,arms3_or,400,391,400,0.5145387593680807,drtmle_known,three_arm,equal10_share3_step2,20,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-or[2.0 vs 0.0]__equal10_share3_step2__j30,arms3_or,400,382,400,0.500501904378767,drtmle_known,three_arm,equal10_share3_step2,30,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-or[2.0 vs 0.0]__equal10_share3_step2__j39,arms3_or,400,388,400,0.49672179456124294,drtmle_known,three_arm,equal10_share3_step2,39,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-or[2.0 vs 0.0]__equal10_share3_step2__j8,arms3_or,400,394,398,0.5869014485897838,drtmle_known,three_arm,equal10_share3_step2,8,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-or[2.0 vs 0.0]__equal10_share3_step2__j9,arms3_or,400,391,399,0.5683445769041116,drtmle_known,three_arm,equal10_share3_step2,9,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-rr[1.0 vs 0.0]__equal10_share3_step1__j10,arms3_rr,400,388,400,7.7403030344309425,drtmle_known,three_arm,equal10_share3_step1,10,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-rr[1.0 vs 0.0]__equal10_share3_step1__j15,arms3_rr,400,391,400,0.7388807202454278,drtmle_known,three_arm,equal10_share3_step1,15,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-rr[1.0 vs 0.0]__equal10_share3_step1__j20,arms3_rr,400,387,400,0.7316192835563574,drtmle_known,three_arm,equal10_share3_step1,20,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-rr[1.0 vs 0.0]__equal10_share3_step1__j30,arms3_rr,400,378,400,0.7199362085758004,drtmle_known,three_arm,equal10_share3_step1,30,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-rr[1.0 vs 0.0]__equal10_share3_step1__j39,arms3_rr,400,377,400,0.7089148207779705,drtmle_known,three_arm,equal10_share3_step1,39,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-rr[1.0 vs 0.0]__equal10_share3_step1__j8,arms3_rr,400,388,399,0.8078523325159438,drtmle_known,three_arm,equal10_share3_step1,8,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-rr[1.0 vs 0.0]__equal10_share3_step1__j9,arms3_rr,400,389,400,0.8190067351233762,drtmle_known,three_arm,equal10_share3_step1,9,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-rr[1.0 vs 0.0]__equal10_share3_step2__j10,arms3_rr,400,392,399,1.0811509809410151,drtmle_known,three_arm,equal10_share3_step2,10,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-rr[1.0 vs 0.0]__equal10_share3_step2__j15,arms3_rr,400,383,400,0.716129709078455,drtmle_known,three_arm,equal10_share3_step2,15,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-rr[1.0 vs 0.0]__equal10_share3_step2__j20,arms3_rr,400,383,400,0.7145198835511893,drtmle_known,three_arm,equal10_share3_step2,20,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-rr[1.0 vs 0.0]__equal10_share3_step2__j30,arms3_rr,400,381,400,0.7099583879307525,drtmle_known,three_arm,equal10_share3_step2,30,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-rr[1.0 vs 0.0]__equal10_share3_step2__j39,arms3_rr,400,389,400,0.6944960884985787,drtmle_known,three_arm,equal10_share3_step2,39,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-rr[1.0 vs 0.0]__equal10_share3_step2__j8,arms3_rr,400,388,398,0.8198295833865482,drtmle_known,three_arm,equal10_share3_step2,8,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-rr[1.0 vs 0.0]__equal10_share3_step2__j9,arms3_rr,400,385,400,0.7901517430110957,drtmle_known,three_arm,equal10_share3_step2,9,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-rr[2.0 vs 0.0]__equal10_share3_step1__j10,arms3_rr,400,394,400,5.592573154397965,drtmle_known,three_arm,equal10_share3_step1,10,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-rr[2.0 vs 0.0]__equal10_share3_step1__j15,arms3_rr,400,388,400,0.5554917106979737,drtmle_known,three_arm,equal10_share3_step1,15,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-rr[2.0 vs 0.0]__equal10_share3_step1__j20,arms3_rr,400,387,400,0.5420107556306518,drtmle_known,three_arm,equal10_share3_step1,20,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-rr[2.0 vs 0.0]__equal10_share3_step1__j30,arms3_rr,400,386,400,0.5242985922787263,drtmle_known,three_arm,equal10_share3_step1,30,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-rr[2.0 vs 0.0]__equal10_share3_step1__j39,arms3_rr,400,373,400,0.5144453932154164,drtmle_known,three_arm,equal10_share3_step1,39,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-rr[2.0 vs 0.0]__equal10_share3_step1__j8,arms3_rr,400,390,399,0.6136769074696204,drtmle_known,three_arm,equal10_share3_step1,8,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-rr[2.0 vs 0.0]__equal10_share3_step1__j9,arms3_rr,400,391,400,0.6028088305045629,drtmle_known,three_arm,equal10_share3_step1,9,drtmle_known,equal10_share3,1
+drtmle_known-three_arm-rr[2.0 vs 0.0]__equal10_share3_step2__j10,arms3_rr,400,393,399,0.5846312513343741,drtmle_known,three_arm,equal10_share3_step2,10,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-rr[2.0 vs 0.0]__equal10_share3_step2__j15,arms3_rr,400,391,400,0.5338196469936377,drtmle_known,three_arm,equal10_share3_step2,15,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-rr[2.0 vs 0.0]__equal10_share3_step2__j20,arms3_rr,400,392,400,0.5207138938641461,drtmle_known,three_arm,equal10_share3_step2,20,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-rr[2.0 vs 0.0]__equal10_share3_step2__j30,arms3_rr,400,381,400,0.5050864406139063,drtmle_known,three_arm,equal10_share3_step2,30,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-rr[2.0 vs 0.0]__equal10_share3_step2__j39,arms3_rr,400,388,400,0.49952219152317295,drtmle_known,three_arm,equal10_share3_step2,39,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-rr[2.0 vs 0.0]__equal10_share3_step2__j8,arms3_rr,400,392,398,0.6115187447178217,drtmle_known,three_arm,equal10_share3_step2,8,drtmle_known,equal10_share3,2
+drtmle_known-three_arm-rr[2.0 vs 0.0]__equal10_share3_step2__j9,arms3_rr,400,393,399,0.5786074421274887,drtmle_known,three_arm,equal10_share3_step2,9,drtmle_known,equal10_share3,2
 tmle_fold_evaluated_estimated-learned_rule-ate_learned_rule[learned rule vs natural course]__equal10_rule_step1__j10,learned_rule_contrast_natural,400,355,400,0.6839077290607769,tmle_fold_evaluated_estimated,learned_rule,equal10_rule_step1,10,tmle_fold_evaluated,equal10_rule,1
 tmle_fold_evaluated_estimated-learned_rule-ate_learned_rule[learned rule vs natural course]__equal10_rule_step1__j15,learned_rule_contrast_natural,400,366,400,0.6660683240653364,tmle_fold_evaluated_estimated,learned_rule,equal10_rule_step1,15,tmle_fold_evaluated,equal10_rule,1
 tmle_fold_evaluated_estimated-learned_rule-ate_learned_rule[learned rule vs natural course]__equal10_rule_step1__j20,learned_rule_contrast_natural,400,357,400,0.6774157477169149,tmle_fold_evaluated_estimated,learned_rule,equal10_rule_step1,20,tmle_fold_evaluated,equal10_rule,1

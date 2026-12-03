@@ -22654,6 +22654,13 @@ tmle_fold_evaluated_estimated,learned_rule,equal10_ruleweak_step1,15,ey_learned_
 tmle_fold_evaluated_estimated,learned_rule,equal10_ruleweak_step1,20,ey_learned_rule[learned rule],learned_rule_mean
 tmle_fold_evaluated_estimated,learned_rule,equal10_ruleweak_step1,30,ey_learned_rule[learned rule],learned_rule_mean
 tmle_fold_evaluated_estimated,learned_rule,equal10_ruleweak_step1,39,ey_learned_rule[learned rule],learned_rule_mean
+drtmle_known,three_arm,equal10_share3_step2,8,ey[2.0],arms3_mean
+drtmle_known,three_arm,equal10_share3_step2,9,ey[2.0],arms3_mean
+drtmle_known,three_arm,equal10_share3_step2,10,ey[2.0],arms3_mean
+drtmle_known,three_arm,equal10_share3_step2,15,ey[2.0],arms3_mean
+drtmle_known,three_arm,equal10_share3_step2,20,ey[2.0],arms3_mean
+drtmle_known,three_arm,equal10_share3_step2,30,ey[2.0],arms3_mean
+drtmle_known,three_arm,equal10_share3_step2,39,ey[2.0],arms3_mean
 tmle_stacked_d5_known,plain,unequal_share_step1,6,att,att
 tmle_stacked_d5_known,plain,unequal_share_step1,7,att,att
 tmle_stacked_d5_known,plain,unequal_share_step1,8,att,att

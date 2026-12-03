@@ -375,32 +375,15 @@ def options_of(fit: str, name: str) -> tuple[str, ...]:
 
 #: How plan 5.0's clause-1 rule ends for each key that lacks a licensed estimate on a size type
 #: it has (design review M1), read off the step pilot (``pilot-steps.csv``; test 13 recomputes
-#: it): ``"step 1"`` when the first latent step licenses one there, :data:`CLAUSE_ONE_TERMINAL`
+#: it): ``"step N"`` when latent step N is the first that licenses one there, :data:`CLAUSE_ONE_TERMINAL`
 #: otherwise (the structural kinds, and keys no step licenses), when clause 1 is reported on the
 #: missing size type with its computed power and gates only where a law licenses it.
 CLAUSE_ONE_TERMINAL: Final[str] = "terminal"
 CLAUSE_ONE_DISPOSITIONS: Final[dict[tuple[str, str], str]] = {
+    ("drtmle_known", "arms3_mean"): "step 2",
     **{
         ("drtmle_known", kind): CLAUSE_ONE_TERMINAL
-        for kind in (
-            "arms3_contrast",
-            "arms3_mean",
-            "arms3_or",
-            "arms3_rr",
-            "ate",
-            "cate_projection",
-            "or",
-            "paf",
-            "par",
-            "rr",
-            "stratum_arm_mean",
-            "stratum_ate",
-            "stratum_ey_obs",
-            "stratum_or",
-            "stratum_paf",
-            "stratum_par",
-            "stratum_rr",
-        )
+        for kind in ("stratum_ate", "stratum_ey_obs", "stratum_paf", "stratum_par")
     },
     ("tmle_fold_evaluated", "known_regime_mean"): "step 1",
     ("tmle_fold_evaluated", "learned_rule_contrast_natural"): CLAUSE_ONE_TERMINAL,
@@ -421,6 +404,7 @@ CLAUSE_ONE_DISPOSITIONS: Final[dict[tuple[str, str], str]] = {
 #: missing size type (test 13 recomputes them). Only that key's estimate is declared on the
 #: step law, and only the key's family fits it.
 CLAUSE_ONE_STEP_CELLS: Final[dict[tuple[str, str], tuple[tuple[str, str], ...]]] = {
+    ("drtmle_known", "arms3_mean"): (("equal10_share3_step2", "ey[2.0]"),),
     ("tmle_fold_evaluated", "known_regime_mean"): (
         ("equal10_ruleanti_step1", "ey_known_regime[treat]"),
     ),
