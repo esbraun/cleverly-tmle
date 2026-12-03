@@ -275,10 +275,11 @@ def _trial(c: int, J: int, M: int, G: int, *, factual: bool, restricted: bool) -
     """One trial step on a block beside its state and direction, at its peak."""
     cM, cG = c * M, c * G
     # The score temporaries of evaluate_rows: one arm's weighted jumps, the summed ratio, the
-    # ratio cumulated before each time, the survival before each time, two causes' increments
-    # and one cause's cumulated sum beside the next, and on a reduced grid with a restricted
-    # mean one cumulated sum read at every full-grid time.
-    score = 8 * J * cG + 48 * cG + (16 * cM if restricted else 0)
+    # ratio cumulated before each time and the survival before each time, then a cause's
+    # increment and cumulated sum; with several causes the next cause's increment and sum are
+    # formed beside the last's, so two of each are alive at once.  On a reduced grid with a
+    # restricted mean one cumulated sum is also read at every full-grid time.
+    score = 8 * J * cG + (48 if J > 1 else 40) * cG + (16 * cM if restricted else 0)
     return max(
         _direction(c, J, M, G, factual=factual, restricted=restricted),
         # The direction beside the overflow bound's survival before each time, one cause's
