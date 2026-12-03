@@ -550,7 +550,12 @@ def test_a_large_fit_at_its_maximum_is_converged(monkeypatch: pytest.MonkeyPatch
     bound below the floor flagged the fit unconverged at its maximum. A fit that reaches the cap
     with its score below the tolerance per event is converged. Mutation: no per-event bound;
     the same data and coefficients are flagged unconverged again.
+
+    The whole-step rule (``_GAIN_ROUNDING``) now ends such fits first, at the step tolerance, so
+    it is switched off here: the per-event bound stays the backstop for a stall the rule does not
+    reach, such as a step above ``_WHOLE_STEP``.
     """
+    monkeypatch.setattr(cox, "_GAIN_ROUNDING", 0.0)
     X, time, event = _rounding_floor_data(1, 12000)
     with warnings.catch_warnings():
         warnings.simplefilter("error", ConvergenceWarning)

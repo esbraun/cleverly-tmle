@@ -158,8 +158,39 @@ def test_an_entry_fit_converges_below_the_likelihood_rounding(
         warnings.simplefilter("error", ConvergenceWarning)
         fit = CoxHazard("treatment").fit(X_ct, time, event, entry=entry)
     assert fit.converged_
-    monkeypatch.setattr(cox, "_ENTRY_ROUNDING", 0.0)
+    monkeypatch.setattr(cox, "_GAIN_ROUNDING", 0.0)
     with pytest.warns(ConvergenceWarning, match="did not reach a score"):
         stalled = CoxHazard("treatment").fit(X_ct, time, event, entry=entry)
     # Both stop at the maximum to rounding; only the convergence record differs.
+    np.testing.assert_allclose(stalled.coef_, fit.coef_, rtol=0.0, atol=1e-8)
+
+
+def test_a_fit_without_entry_converges_below_the_likelihood_rounding(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """X139: the whole-step rule holds without entry too.
+
+    On these 1,500 rows (about 1,000 events, one binary covariate) the absolute halving slack
+    sits below the likelihood's rounding, and the fit used to crawl by halved steps to the
+    iteration cap with a ``ConvergenceWarning``, as it did with entry before review S2. The
+    per-event score bound is switched off so it cannot hide the stall. Mutation: no rounding
+    allowance; the warning returns.
+    """
+    import warnings
+
+    from cleverly.exceptions import ConvergenceWarning
+
+    rng = np.random.default_rng(47)
+    a = rng.binomial(1, 0.5, 1500).astype(float)
+    T = rng.exponential(1 / np.exp(-1 - 0.4 * a))
+    C = rng.exponential(1 / 0.15, 1500)
+    time, event = np.minimum(T, C), (T <= C).astype(float)
+    monkeypatch.setattr(cox, "_SCORE_TOL_PER_EVENT", 0.0)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", ConvergenceWarning)
+        fit = CoxHazard("treatment").fit(a[:, None], time, event)
+    assert fit.converged_
+    monkeypatch.setattr(cox, "_GAIN_ROUNDING", 0.0)
+    with pytest.warns(ConvergenceWarning, match="did not reach a score"):
+        stalled = CoxHazard("treatment").fit(a[:, None], time, event)
     np.testing.assert_allclose(stalled.coef_, fit.coef_, rtol=0.0, atol=1e-8)

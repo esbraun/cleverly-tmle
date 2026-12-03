@@ -64,9 +64,12 @@ van Houwelingen (1993) and refits it, returning a `HazardSelection` with the los
 A library of more than one member holds `CoxHazard` models only, because the partial likelihoods
 compare only over the same risk sets; a one-member library may hold a `StratifiedNelsonAalen`.
 `CoxHazard` sets `converged_` when the largest score entry on the standardized scale falls below
-$10^{-10}$ or the Newton step falls below rounding. After the 100-step cap it also accepts a score
-below $10^{-10}$ per event, because the summed score's rounding floor grows with the events (about
-$10^{-8}$ at 5,000).
+$10^{-10}$ or the Newton step falls below rounding. Near the maximum a small Newton step whose
+predicted gain is below $10^{-13} |\ell|$, the likelihood's rounding level, is taken whole rather
+than halved, since the likelihood cannot check it; halving there crawled to the iteration cap at
+about a thousand events with a spurious `ConvergenceWarning`. After the 100-step cap it also
+accepts a score below $10^{-10}$ per event, because the summed score's rounding floor grows with
+the events (about $10^{-8}$ at 5,000).
 
 On separated data, such as a cause with no events in one arm or a covariate that orders the event
 times, the partial likelihood rises toward a limit it never reaches. `CoxHazard` then stops along
