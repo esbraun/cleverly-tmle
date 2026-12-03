@@ -1680,8 +1680,9 @@ def test_the_static_engine_still_reproduces_the_committed_primary_fits(scenario:
     shows the static fits did not move and ``mediation-static`` needs no rerun. The tolerance
     admits rounding from floating library versions only.
     """
-    committed = pd.read_parquet(study.STUDY.artifacts / "replicates.parquet")
     record = study.STUDY
+    committed = pd.read_parquet(record.artifacts / "replicates.parquet")
+    committed = committed[committed["implementation"] == record.implementation]
     columns = ["estimate", "std_error", "ci_lower", "ci_upper"]
     for replicate in range(3):
         key = (scenario, replicate, study.N)
