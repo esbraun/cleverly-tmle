@@ -1,4 +1,4 @@
-"""The property cells of ``inverse-weight-calibration`` (X132 plan rev 8, section 5.3).
+"""The property cells of ``inverse-weight-calibration`` (X132 plan rev 13, section 5.3).
 
 Two families, :data:`~tests.studies.inverse_weight_calibration.INVERSE_WEIGHT` and
 :data:`~tests.studies.inverse_weight_calibration.BALANCE`. A key is ``(group, index, requested,
@@ -319,21 +319,39 @@ def _bound_clause(
     return pf.Clause(name, "S3", applies, read, candidates, imputation=pf.SUPPORT)
 
 
-def _ratio_read(ctx: pf.Context, row: pd.Series) -> pf.Judged:
-    group = ctx.cell(row["property"], row["cell"])
+def _ratio_judged(frame: pd.DataFrame) -> pf.Judged:
+    """B1's verdict on one frame of SMDs and SEs: its 99% bootstrap interval in the band."""
     seed = stream_seed(study.STUDY, "B1", "bootstrap")
     _, low, high = study.ratio_interval(
-        group["estimate"].to_numpy(), group["std_error"].to_numpy(), seed
+        frame["estimate"].to_numpy(dtype=float), frame["std_error"].to_numpy(dtype=float), seed
     )
     lower, upper = study.RATIO_BAND
     return pf.Judged(min(low - lower, upper - high), bool(lower <= low and high <= upper))
+
+
+def _ratio_read(ctx: pf.Context, row: pd.Series) -> pf.Judged:
+    return _ratio_judged(ctx.cell(row["property"], row["cell"]))
+
+
+def _ratio_candidates(ctx: pf.Context, row: pd.Series) -> list[tuple[str, pf.Judged]]:
+    """B1's lost fits, filled by the shared SE-ratio set (RM39a2,
+    :func:`~tests.studies.evidence.property_failures.se_ratio_sets`): the SEs at the survivor
+    maximum with the SMDs at their mean, then the SEs at the survivor minimum with the SMDs at
+    each vertex split. The set holds both extremes of the point ratio; each candidate's interval
+    is B1's own bootstrap with its seed, so a lost fit passes only if every fill passes."""
+    group = ctx.cell(row["property"], row["cell"])
+    return [
+        (label, _ratio_judged(frame))
+        for label, frame in pf.se_ratio_sets(group, ctx.k(row), truth_varies=False)
+    ]
 
 
 def _rules() -> tuple[pf.FamilyRule, ...]:
     """The gates of :func:`~tests.studies.inverse_weight_calibration.gate_verdicts`, by row.
 
     The readings sit on diagnostic rows, which the accounting does not read. B1's bootstrap
-    ratio has no candidate set, so a lost fit there reads ``failures not accountable``.
+    ratio reads the shared SE-ratio candidate set (:func:`_ratio_candidates`): a lost fit is
+    filled at the extremes of the ratio, and B1 passes only if every fill passes.
     """
 
     def rule_is(*rules: str) -> pf.Applies:
@@ -358,11 +376,12 @@ def _rules() -> tuple[pf.FamilyRule, ...]:
             floor,
         ),
     )
-    ratio = pf.unaccountable_clause(
+    ratio = pf.Clause(
         "B1: 99% bootstrap interval of the SE ratio in [0.93, 1.07]",
-        statistic="S5",
-        read=_ratio_read,
-        applies=rule_is(study.RATIO),
+        "S5",
+        rule_is(study.RATIO),
+        _ratio_read,
+        _ratio_candidates,
     )
     return (
         pf.FamilyRule(

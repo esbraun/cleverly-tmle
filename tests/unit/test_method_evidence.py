@@ -5658,9 +5658,6 @@ NOT_ACCOUNTABLE_CLAUSES = frozenset(
         ("dose_ladder", "G5 on Q-ins__top"),
         ("dose_ladder", "G6 on Q-ins-C__top"),
         ("dose_ladder", "G9 on Q-ins-M__top"),
-        # inverse-weight-calibration: B1's bootstrap SE ratio reads every fit of a cell, and a
-        # lost fit has no candidate estimate and standard error to put in its place.
-        ("balance", "B1: 99% bootstrap interval of the SE ratio in [0.93, 1.07]"),
     }
 )
 

@@ -32,8 +32,8 @@ reads.
 =========  =====  =============================  ======  =========================================
 group      law    treatment learner              R       cells
 =========  =====  =============================  ======  =========================================
-L0_oracle  L0     oracle                         3,200   S1, S2, C4, B1, B2
-LC_oracle  LC     oracle, fitted with clusters   5,600   S3, S3c, B2C (m = 2 and m = 4)
+L0_oracle  L0     oracle                         16,000  S1, S2, C4, B1, B2
+LC_oracle  LC     oracle, fitted with clusters   40,000  S3, S3c, B2C (m = 2 and m = 4)
 LW_oracle  LW     oracle, fitted with weights    3,200   S4
 L0_logit   L0     main-terms logistic            2,000   F1, M1, B2L
 L1_logit   L1     main-terms logistic            1,000   D1, C1, C2
@@ -55,13 +55,28 @@ on the unfavourable side of its gate: a rejection under a ceiling, none under a 
 interaction 0.8, ``sigma_b`` 2, L2 interaction 0.18 (:data:`DECLARED`); the redraw reference's
 oracle size at ``0.0125`` was 0.0127 on L0 and 0.0144 on L1 (10,000 draws each, both within
 P0-d's 0.01875); the large-call fallback's member rate was 0.0128 (upper bound 0.0157,
-:data:`S1N_ADMISSION`), so S1N takes the gated form at R = 40,000. LC_oracle is raised from the
-plan's 3,200 to 5,600: the family-wise pass probability (the product over every gated cell at
-P0's rates) is 0.79 at the plan's counts, with B2C at ``m = 4`` (P0-h's LC rate 0.060) at 0.84,
-and 5,600 is the CPU-cheapest allocation of multiples of 400 that brings it to 0.95 or more
-(0.957); an LC key costs about a sixth of an L0 oracle key. The design test
-(``tests/unit/test_inverse_weight_calibration_design.py``) recomputes every gated cell's pass
-probability at P0's rates, holds their product at 0.95 or more, and checks the allocation.
+:data:`S1N_ADMISSION`), so S1N takes the gated form at R = 40,000. The sizing (plan 5.3, rev 13.3) averages each gated cell's pass probability over
+the pilot's uncertainty: the beta-binomial mass of its passing counts under the Jeffreys posterior
+of its P0 count, B1's over a normal law on its ratio with P0-g's bootstrap SD, and a cell exact on
+the oracle score (:data:`EXACT_LIMITS`) at ``min(P0 rate, limit)``. The product of those averages
+over every gated cell must reach :data:`FAMILY_PASS`. L0_oracle rises from the plan's 3,200 to
+16,000 (for B1) and LC_oracle to 40,000 (for B2C at ``m = 4``, P0-h's LC count 120 of 2,000):
+product 0.952. At the rev 13.2 counts (3,200 and 5,600, sized at P0's point rates) it is 0.68.
+The design test (``tests/unit/test_inverse_weight_calibration_design.py``) recomputes it.
+
+**M1** is a control of the seam between the observed statistic and its reference: the
+mutation changes only the observed moment (``_observed_moment``), so M1 shows that the reading
+routes its statistic through that seam and that the redraw reference is live and detects a
+mismatch. A wrong arm weight used consistently in both would not show in any cell here; the
+arm weight is witnessed by the unit tests in ``tests/unit/test_weight_calibration.py``
+(``test_the_arm_one_denominator_is_its_own_score``,
+``test_only_the_miscalibrated_arm_column_moves``,
+``test_reading_the_arm_column_off_by_one_fails_the_arm_witness`` and
+``test_the_report_reads_every_arms_own_column``).
+
+**Lost fits.** A rate cell imputes lost fits exactly (every split of rejections). B1 fills them
+with the shared SE-ratio candidate set (the SEs at the survivor extremes and the SMDs at their
+mean or vertex splits) and passes only if every fill passes.
 
 **The run** (``tests/canonical/inverse_weight_calibration/regenerate.py``, a
 :class:`~tests.canonical.sharded_run.ShardedRun`): ``python -m
@@ -78,6 +93,8 @@ be; no verdict of either reading reads it.
 
 from __future__ import annotations
 
+import contextlib
+import functools
 import hashlib
 import math
 import time
@@ -89,7 +106,8 @@ from unittest import mock
 
 import numpy as np
 import pandas as pd
-from scipy import stats
+from scipy import optimize, stats
+from threadpoolctl import threadpool_limits
 
 from cleverly.estimators import TMLE
 from cleverly.sensitivity import _balance_bands, covariate_balance
@@ -224,8 +242,8 @@ BALANCE_CALLS: Final[Mapping[str, Mapping[str, Callable[[Any], Any]]]] = {
 GROUPS: Final[Mapping[str, Group]] = {
     group.name: group
     for group in (
-        Group("L0_oracle", "L0", "oracle", 3_200, balance=("bal2",)),
-        Group("LC_oracle", "LC", "oracle", 5_600, balance=("balc2", "balc4")),
+        Group("L0_oracle", "L0", "oracle", 16_000, balance=("bal2",)),
+        Group("LC_oracle", "LC", "oracle", 40_000, balance=("balc2", "balc4")),
         Group("LW_oracle", "LW", "oracle", 3_200),
         Group("L0_logit", "L0", "logistic", 2_000, balance=("bal4",)),
         Group("L1_logit", "L1", "logistic", 1_000),
@@ -514,7 +532,11 @@ def fit(
         options["id"] = laws.CLUSTER
     if law.weighted:
         options["weights"] = laws.WEIGHT
-    with warnings.catch_warnings():
+    # The default library (C5) fits gradient boosting and forests; one thread per worker, so
+    # ``--jobs`` does not oversubscribe the cores (the declared run also holds every thread
+    # variable at 1).
+    threads = threadpool_limits(limits=1) if learner == "library" else contextlib.nullcontext()
+    with warnings.catch_warnings(), threads:
         warnings.simplefilter("ignore")
         result = (
             TMLE(
@@ -650,8 +672,10 @@ def read_inverse_weight(result: Any, *, mutation: bool = True) -> dict[str, floa
     score = np.asarray(result.nuisance.propensity.arm(1.0), dtype=float)
     indicator = (treatment == 1.0).astype(float)
     slopes = len(report._calibration_tested)
-    # M1: the observed statistic with arm 1's denominator 1/(1 - s), referred to the shipped
-    # redraws (same fit seed, so the same draws as the reading's).
+    # M1, a seam control: the observed statistic with arm 1's denominator 1/(1 - s), referred
+    # to the shipped redraws (same fit seed, so the same draws as the reading's). It shows the
+    # statistic goes through _observed_moment and the reference is live; the arm weight itself
+    # is witnessed by the unit tests in tests/unit/test_weight_calibration.py.
     mutated = None
     if mutation:
         with laws.arm_one_mutation():
@@ -950,19 +974,46 @@ def draw_and_fit(*, replicates: int, n: int, n_jobs: int = STUDY_JOBS) -> replic
 # ---- the gates ----------------------------------------------------------------------------------
 
 
+#: How far ``beta.cdf`` of a returned quantile may sit from its level before it is re-solved.
+_QUANTILE_CHECK: Final[float] = 1e-7
+
+
+def _beta_quantile(level: float, a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """``beta.ppf(level, a, b)``, re-solved by bracketing wherever ``beta.cdf`` disagrees.
+
+    SciPy's inverse incomplete beta returns isolated wrong values for some large arguments
+    (``beta.ppf(0.99, 1000, 20201)`` gives 0.125 against 0.0506 under scipy 1.18), which would
+    break a gate's monotone pass set and could flip a verdict. Each quantile is checked against
+    ``beta.cdf`` and re-solved by ``brentq`` where it misses.
+    """
+    a, b = np.broadcast_arrays(np.asarray(a, dtype=float), np.asarray(b, dtype=float))
+    shape = a.shape
+    a, b = a.reshape(-1), b.reshape(-1)
+    with np.errstate(invalid="ignore"):
+        value = np.asarray(stats.beta.ppf(level, a, b), dtype=float).copy()
+        valid = (a > 0) & (b > 0)
+        miss = valid & (np.abs(stats.beta.cdf(value, a, b) - level) > _QUANTILE_CHECK)
+    for index in np.flatnonzero(miss):
+        value[index] = optimize.brentq(
+            lambda x, p=float(a[index]), q=float(b[index]): stats.beta.cdf(x, p, q) - level,
+            0.0,
+            1.0,
+            xtol=1e-15,
+        )
+    return value.reshape(shape)
+
+
 def upper_bound(k: int | np.ndarray, r: int) -> Any:
     """The one-sided 99% Clopper-Pearson upper bound, ``beta.ppf(0.99, k + 1, R - k)`` (1 at k = R)."""
     k = np.asarray(k)
-    with np.errstate(invalid="ignore"):
-        value = stats.beta.ppf(0.99, k + 1, r - k)
+    value = _beta_quantile(0.99, k + 1, r - k)
     return np.where(k >= r, 1.0, value)
 
 
 def lower_bound(k: int | np.ndarray, r: int) -> Any:
     """The one-sided 99% Clopper-Pearson lower bound, ``beta.ppf(0.01, k, R - k + 1)`` (0 at k = 0)."""
     k = np.asarray(k)
-    with np.errstate(invalid="ignore"):
-        value = stats.beta.ppf(0.01, k, r - k + 1)
+    value = _beta_quantile(0.01, k, r - k + 1)
     return np.where(k <= 0, 0.0, value)
 
 
@@ -977,19 +1028,42 @@ def passes(cell: Cell, k: int, r: int) -> bool:
     raise ValueError(f"{cell.name} is not a rate gate")
 
 
-def pass_probability(cell: Cell, rate: float, r: int | None = None) -> float:
-    """``P(gate passes)`` of a rate cell at a true rate, exact binomial over every count."""
-    replicates = cell.replicates if r is None else r
+@functools.lru_cache(maxsize=256)
+def _passing(cell: Cell, replicates: int) -> np.ndarray:
+    """The counts ``0..R`` that pass a rate cell's gate."""
     k = np.arange(replicates + 1)
     if cell.rule == CEILING:
-        ok = upper_bound(k, replicates) <= cell.bound
-    elif cell.rule == FLOOR:
-        ok = lower_bound(k, replicates) >= cell.bound
-    elif cell.rule == ABOVE:
-        ok = lower_bound(k, replicates) > cell.bound
-    else:
-        raise ValueError(f"{cell.name} is not a rate gate")
-    return float(stats.binom.pmf(k[ok], replicates, rate).sum())
+        return np.asarray(upper_bound(k, replicates) <= cell.bound)
+    if cell.rule == FLOOR:
+        return np.asarray(lower_bound(k, replicates) >= cell.bound)
+    if cell.rule == ABOVE:
+        return np.asarray(lower_bound(k, replicates) > cell.bound)
+    raise ValueError(f"{cell.name} is not a rate gate")
+
+
+def pass_probabilities(cell: Cell, rates: Any, r: int | None = None) -> np.ndarray:
+    """``P(gate passes)`` of a rate cell at each true rate, exact binomial over every count.
+
+    The passing counts are contiguous (a ceiling's bound rises with ``k``, a floor's too), so
+    the probability is one binomial tail.
+    """
+    replicates = cell.replicates if r is None else r
+    ok = _passing(cell, replicates)
+    rates = np.asarray(rates, dtype=float)
+    if not ok.any():
+        return np.zeros_like(rates)
+    passing = np.flatnonzero(ok)
+    first, last = int(passing[0]), int(passing[-1])
+    if last - first + 1 != passing.size:
+        raise RuntimeError(f"{cell.name}: the passing counts are not contiguous")
+    return np.asarray(
+        stats.binom.cdf(last, replicates, rates) - stats.binom.cdf(first - 1, replicates, rates)
+    )
+
+
+def pass_probability(cell: Cell, rate: float, r: int | None = None) -> float:
+    """``P(gate passes)`` of a rate cell at a true rate, exact binomial over every count."""
+    return float(pass_probabilities(cell, rate, r))
 
 
 def ratio_pass_probability(ratio: float, sd_at_pilot: float, pilot: int, r: int) -> float:
@@ -1001,6 +1075,66 @@ def ratio_pass_probability(ratio: float, sd_at_pilot: float, pilot: int, r: int)
     top = (high - z * sd - ratio) / sd
     bottom = (low + z * sd - ratio) / sd
     return float(max(0.0, stats.norm.cdf(top) - stats.norm.cdf(bottom)))
+
+
+# ---- sizing -------------------------------------------------------------------------------------
+
+#: Theory limits on the true rate of the cells that are exact on the oracle score (plan 5.3,
+#: rev 13.3). A redraw member's p-value ``(1 + k)/(B + 1)`` counts ties against the finding, so
+#: at the default ``B = 2000`` its size at 0.05 is at most 100/2001 (S1 and S4) and at
+#: ``0.0125`` at most 25/2001; S2's two members give at most 50/2001 by Bonferroni. B2's
+#: randomization band is exact per row, at most 0.05 over its two rows. The sizing reads these
+#: cells at ``min(P0 rate, limit)``: the limit is a theorem, so no pilot error lies above it.
+EXACT_LIMITS: Final[Mapping[str, float]] = {
+    "S1": 100 / 2001,
+    "S2": 50 / 2001,
+    "S4": 100 / 2001,
+    "B2": 0.05,
+}
+#: The family-wise target: the product over every gated cell of its averaged pass probability.
+FAMILY_PASS: Final[float] = 0.95
+#: Counts are multiples of this, and never below the plan's.
+SIZING_STEP: Final[int] = 400
+#: Equal-mass quantile nodes of the normal law of B1's ratio in its average.
+RATIO_NODES: Final[int] = 4_000
+
+
+def predictive_pass_probability(cell: Cell, k: int, n: int, r: int | None = None) -> float:
+    """A rate cell's pass probability averaged over the Jeffreys posterior ``Beta(k + 1/2,
+    n - k + 1/2)`` of its pilot count ``k`` of ``n``: exactly, as the beta-binomial mass of the
+    gate's passing counts (no quadrature, whose error near the posterior's tail is about
+    0.003 on the family at 120 nodes)."""
+    replicates = cell.replicates if r is None else r
+    passing = np.flatnonzero(_passing(cell, replicates))
+    if passing.size == 0:
+        return 0.0
+    first, last = int(passing[0]), int(passing[-1])
+    a, b = k + 0.5, n - k + 0.5
+    law = stats.betabinom(replicates, a, b)
+    return float(law.cdf(last) - (law.cdf(first - 1) if first > 0 else 0.0))
+
+
+def ratio_predictive_pass_probability(
+    ratio: float, sd_at_pilot: float, pilot: int, r: int
+) -> float:
+    """B1's pass probability averaged over ``N(ratio, sd_at_pilot^2)``, the pilot's ratio and
+    its bootstrap SD, on :data:`RATIO_NODES` equal-mass quantile nodes."""
+    true = ratio + sd_at_pilot * stats.norm.ppf((np.arange(RATIO_NODES) + 0.5) / RATIO_NODES)
+    sd = sd_at_pilot * math.sqrt(pilot / r)
+    z = float(stats.norm.ppf(0.5 + RATIO_CONFIDENCE / 2))
+    low, high = RATIO_BAND
+    top = stats.norm.cdf((high - z * sd - true) / sd)
+    bottom = stats.norm.cdf((low + z * sd - true) / sd)
+    return float(np.mean(np.maximum(0.0, top - bottom)))
+
+
+def sizing_pass_probability(cell: Cell, k: int, n: int, r: int | None = None) -> float:
+    """The pass probability the sizing reads for a rate cell with pilot count ``k`` of ``n``:
+    at ``min(k / n, limit)`` for a cell in :data:`EXACT_LIMITS`, else
+    :func:`predictive_pass_probability`."""
+    if cell.name in EXACT_LIMITS:
+        return pass_probability(cell, min(k / n, EXACT_LIMITS[cell.name]), r)
+    return predictive_pass_probability(cell, k, n, r)
 
 
 def counts(cell: Cell, values: np.ndarray) -> tuple[int, int]:

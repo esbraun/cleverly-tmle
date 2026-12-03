@@ -5,14 +5,13 @@ plan's exact Clopper-Pearson pass probabilities at its reference rates; checks t
 oracle learner, the deliberate mutation and the large-call threshold; holds the seeds, streams,
 shards and chunks of the run and of the pilot P0 disjoint; and, from P0's committed summary
 (:data:`tests.studies.inverse_weight_calibration_pilot.SUMMARY`), recomputes every gated cell's
-pass probability at P0's measured rates, holds their product (the family-wise pass probability)
-at 0.95 or more with the CPU-cheapest counts in multiples of 400 that meet it, and holds the declared constants, S1N's
+pass probability averaged over the pilot's uncertainty, holds their product (the family-wise pass
+probability) at 0.95 or more with counts in multiples of 400, and holds the declared constants, S1N's
 form and the library's large-call form to P0's decisions.
 """
 
 from __future__ import annotations
 
-import itertools
 import json
 import math
 from types import SimpleNamespace
@@ -36,8 +35,8 @@ from tests.studies.evidence.seeds import replicate_seed
 
 def test_the_groups_are_the_plans() -> None:
     expected = {
-        "L0_oracle": ("L0", "oracle", 3_200),
-        "LC_oracle": ("LC", "oracle", 5_600),
+        "L0_oracle": ("L0", "oracle", 16_000),
+        "LC_oracle": ("LC", "oracle", 40_000),
         "LW_oracle": ("LW", "oracle", 3_200),
         "L0_logit": ("L0", "logistic", 2_000),
         "L1_logit": ("L1", "logistic", 1_000),
@@ -52,9 +51,10 @@ def test_the_groups_are_the_plans() -> None:
     assert study.GROUPS["L1_large"].alone and not study.GROUPS["L1_large"].inverse_weight
     big = ("large", "L1_large")
     assert all(g.n == 2_000 for n, g in study.GROUPS.items() if n not in big)
-    # 14,600 fits at n = 2000 besides C5 (plan 5.3, budget), plus LC_oracle's 2,400 raised at the
-    # declaration, C5's 300 and B2N's 15,000; S1N's keys are the statistic alone, no fit.
-    assert study.fits() == 14_600 + 2_400 + 300 + 15_000
+    # 14,600 fits at n = 2000 besides C5 (plan 5.3, budget), plus L0_oracle's 12,800 and
+    # LC_oracle's 36,800 raised at the declaration, C5's 300 and B2N's 15,000; S1N's keys are
+    # the statistic alone, no fit.
+    assert study.fits() == 14_600 + 12_800 + 36_800 + 300 + 15_000
     assert (study.N_FOLDS, study.LEVEL, study.FAMILY_SIZE) == (10, 0.05, 4)
 
 
@@ -118,10 +118,10 @@ def test_each_cell_reads_a_column_its_group_records() -> None:
 @pytest.mark.parametrize(
     ("cell", "rate", "plan", "places", "replicates"),
     [
-        ("S1", 0.05, 0.9998, 4, None),
-        ("S1", 0.055, 0.9875, 4, None),
-        ("S2", 0.025, 1.000, 3, None),
-        ("S2", 0.03, 0.9998, 4, None),
+        ("S1", 0.05, 0.9998, 4, 3_200),
+        ("S1", 0.055, 0.9875, 4, 3_200),
+        ("S2", 0.025, 1.000, 3, 3_200),
+        ("S2", 0.03, 0.9998, 4, 3_200),
         ("F1", 0.01, 1.000, 3, None),
         ("F1", 0.03, 0.987, 3, None),
         ("D1", 0.88, 1.000, 3, None),
@@ -133,7 +133,7 @@ def test_each_cell_reads_a_column_its_group_records() -> None:
         ("B2L", 0.05, 0.9877, 4, None),
         ("B2C__m2", 0.05, 0.9998, 4, 3_200),
         ("M1", 1.0, 1.000, 3, None),
-        ("S3c", 0.15, 1.000, 3, None),
+        ("S3c", 0.15, 1.000, 3, 3_200),
         ("S1N", 0.014, 1.000, 3, None),
         ("S1N", 0.016, 0.97, 2, None),
     ],
@@ -141,7 +141,7 @@ def test_each_cell_reads_a_column_its_group_records() -> None:
 def test_the_pass_probabilities_are_the_plans(
     cell: str, rate: float, plan: float, places: int, replicates: int | None
 ) -> None:
-    """At the plan's reference rates and its R (B2C at the plan's 3,200, before the raise)."""
+    """At the plan's reference rates and its R (L0 and LC cells at the plan's 3,200)."""
     assert round(study.pass_probability(study.CELLS[cell], rate, replicates), places) == plan
 
 
@@ -518,46 +518,69 @@ PLAN_REPLICATES = {
     "large": 5_000,
     "L1_large": 40_000,
 }
-#: The family-wise pass probability, the product over every gated cell of the study record
-#: at P0's measured rates, must reach this (the project's sizing rule).
-FAMILY_PASS = 0.95
-#: A group whose gated cells' product at the plan's R is below this is tight: the sizing may
-#: raise it. The others keep the plan's R.
-TIGHT = 0.995
-#: Counts are raised in steps of 400, at most this far above the plan's.
-STEP = 400
-REACH = 4_000
-#: Seconds per declared key on one thread, for the CPU-cheapest allocation: P0's timing block
-#: for L0_oracle (``fit-L0-oracle``), and 20 smoke keys each (single-threaded BLAS) for the
-#: clustered and weighted groups, which P0 did not time as declared keys (no redraws, and the
-#: clustered balance reference is a normal one).
-KEY_SECONDS = {"L0_oracle": 0.270, "LC_oracle": 0.041, "LW_oracle": 0.080}
-#: The allocation before the family-wise rule (LC_oracle raised alone for B2C at m = 4).
-PREVIOUS = {"L0_oracle": 3_200, "LC_oracle": 4_800}
+#: The allocations the sizing rule replaced: the point-rate rule's (rev 13.2) and the plan's.
+PREVIOUS = {"L0_oracle": 3_200, "LC_oracle": 5_600}
+#: The pilot group each gated rate cell's P0 rate was read on (``pilot.measured_rates``), whose
+#: key count is the ``n`` of its Jeffreys posterior.
+PILOT_SOURCE = {
+    "S1": "iw-L0",
+    "S2": "fit-L0-oracle",
+    "S3": "iw-LC-2",
+    "S3c": "iw-LC-2",
+    "S4": "iw-LW",
+    "F1": "fit-L0-logit",
+    "M1": "fit-L0-logit",
+    "D1": "fit-L1-0.8",
+    "B2": "bal-L0",
+    "B2C__m2": "bal-LC-2",
+    "B2C__m4": "bal-LC-2",
+    "B2N__m4": "fit-large",
+    "B2N__m20": "fit-large",
+    "B2N__bound": "fit-large",
+    "B2N__control": "fit-large",
+    "B2L": "fit-L0-logit",
+    "B3": "fit-L2",
+    "S1N": "iw-L1-large",
+}
 
 
 def _summary() -> dict:
     return json.loads(pilot.SUMMARY.read_text())
 
 
-def _cell_pass_probability(summary: dict, name: str, replicates: int) -> float:
+def _point_pass_probability(summary: dict, name: str, replicates: int) -> float:
+    """At P0's point rate (the rev 13.2 rule, reported beside the averaged one)."""
     cell = study.CELLS[name]
     if cell.rule == study.RATIO:
         ratio = summary["P0-g"]
         return study.ratio_pass_probability(
             float(ratio["ratio"]), float(ratio["bootstrap_sd"]), int(ratio["fits"]), replicates
         )
-    rate = summary["measured_rates"].get(name)
-    assert rate is not None, f"P0 recorded no rate for {name}"
-    return study.pass_probability(cell, float(rate), replicates)
+    return study.pass_probability(cell, float(summary["measured_rates"][name]), replicates)
 
 
-def _measured_pass_probabilities(summary: dict) -> dict[str, float]:
-    return {
-        name: _cell_pass_probability(summary, name, cell.replicates)
+def _sizing_pass_probability(summary: dict, name: str, replicates: int) -> float:
+    """The sizing rule's value: averaged over the pilot's uncertainty (a Jeffreys posterior
+    from the P0 count; B1 over a normal on its ratio with P0-g's bootstrap SD), and a cell
+    exact on the oracle score at ``min(P0 rate, its limit)``."""
+    cell = study.CELLS[name]
+    if cell.rule == study.RATIO:
+        ratio = summary["P0-g"]
+        return study.ratio_predictive_pass_probability(
+            float(ratio["ratio"]), float(ratio["bootstrap_sd"]), int(ratio["fits"]), replicates
+        )
+    n = pilot.GROUPS[PILOT_SOURCE[name]].keys
+    k = round(float(summary["measured_rates"][name]) * n)
+    return study.sizing_pass_probability(cell, k, n, replicates)
+
+
+def _family(summary: dict, counts: dict[str, int] | None = None) -> float:
+    counts = counts or {}
+    return math.prod(
+        _sizing_pass_probability(summary, name, counts.get(cell.group, cell.replicates))
         for name, cell in study.CELLS.items()
         if cell.gated
-    }
+    )
 
 
 def test_p0_did_not_stop_and_the_declaration_is_made() -> None:
@@ -568,64 +591,79 @@ def test_p0_did_not_stop_and_the_declaration_is_made() -> None:
     assert study.DECLARATION_PENDING == ""
 
 
-def _group_pass(summary: dict, group: str, replicates: int) -> float:
-    return math.prod(
-        _cell_pass_probability(summary, cell.name, replicates)
-        for cell in study.cells_of(group)
+def test_every_gated_cell_has_a_pilot_source_and_the_rates_are_p0s() -> None:
+    summary = _summary()
+    gated = {n for n, c in study.CELLS.items() if c.gated and c.rule != study.RATIO}
+    assert set(PILOT_SOURCE) == gated
+    sigma, l1 = summary["decisions"]["LC_sigma_b"], summary["decisions"]["L1_interaction"]
+    assert PILOT_SOURCE["S3"] == f"iw-LC-{sigma:g}" and PILOT_SOURCE["D1"] == f"fit-L1-{l1:g}"
+    for name, group in PILOT_SOURCE.items():
+        n = pilot.GROUPS[group].keys
+        k = float(summary["measured_rates"][name]) * n
+        assert abs(k - round(k)) < 1e-6, (name, k)
+
+
+def test_the_exact_limits_are_the_theory_bounds() -> None:
+    """The redraw member's size at 0.05 at ``B = 2000`` is at most 100/2001 (ties count against
+    the finding); S2's two members at ``0.0125`` give at most 2 x 25/2001; B2's band is exact."""
+    b = iw._IW_MIN_DRAWS
+    assert study.EXACT_LIMITS["S1"] == study.EXACT_LIMITS["S4"] == 100 / (b + 1)
+    assert study.EXACT_LIMITS["S2"] == 2 * 25 / (b + 1) and study.EXACT_LIMITS["B2"] == 0.05
+    for name in study.EXACT_LIMITS:
+        assert study.CELLS[name].rule == study.CEILING
+        assert study.GROUPS[study.CELLS[name].group].learner == "oracle"
+    # The limit binds S1: at P0's 0.0547 the sizing reads 100/2001 instead.
+    cell = study.CELLS["S1"]
+    assert study.sizing_pass_probability(cell, 547, 10_000) == study.pass_probability(
+        cell, 100 / 2001
+    )
+
+
+def test_the_predictive_pass_probability_is_the_posterior_average() -> None:
+    """The beta-binomial form equals a dense average of the exact pass probability over the
+    Jeffreys posterior, and lies below the point value when the point sits near the gate."""
+    cell = study.CELLS["B2C__m4"]
+    exact = study.predictive_pass_probability(cell, 120, 2_000, 5_600)
+    nodes = (np.arange(20_000) + 0.5) / 20_000
+    rates = stats.beta.ppf(nodes, 120.5, 1_880.5)
+    dense = float(np.mean(study.pass_probabilities(cell, rates, 5_600)))
+    assert exact == pytest.approx(dense, abs=2e-4)
+    assert exact < study.pass_probability(cell, 0.06, 5_600) - 0.1
+
+
+def test_the_family_wise_pass_probability_averaged_over_p0_is_095() -> None:
+    """Plan 5.3 (rev 13.3): the product over every gated cell of its pass probability averaged
+    over the pilot's uncertainty, from the declared R, ceilings and floors, is at least 0.95.
+    Mutation control: the rev 13.2 allocation, sized at P0's point rates, falls short (0.68)."""
+    summary = _summary()
+    family = _family(summary)
+    assert family >= study.FAMILY_PASS
+    point = math.prod(
+        _point_pass_probability(summary, name, cell.replicates)
+        for name, cell in study.CELLS.items()
         if cell.gated
     )
+    assert point > family
+    assert _family(summary, PREVIOUS) < 0.70
+    assert _family(summary, {g: PLAN_REPLICATES[g] for g in PREVIOUS}) < 0.70
 
 
-def test_the_family_wise_pass_probability_is_095_at_p0s_rates() -> None:
-    """Plan 5.3 at the declaration: the product of every gated cell's pass probability at P0's
-    measured rate, from the declared R, ceilings and floors, is at least 0.95."""
-    probabilities = _measured_pass_probabilities(_summary())
-    family = math.prod(probabilities.values())
-    assert family >= FAMILY_PASS, (
-        round(family, 4),
-        {k: round(v, 4) for k, v in probabilities.items()},
-    )
-
-
-def test_the_counts_are_the_cheapest_allocation_that_meets_the_family_rule() -> None:
-    """A group keeps the plan's R unless it is tight (its gated cells' product below 0.995 at
-    the plan's R). The tight groups take the CPU-cheapest allocation of multiples of 400, none
-    below the plan's, whose family-wise pass probability reaches 0.95; ties go to the larger
-    product. Mutation control: the plan's counts and the previous allocation (LC_oracle at
-    4,800 alone) fall short."""
+def test_each_count_is_a_multiple_of_400_never_below_the_plans() -> None:
+    """Only the two groups the averaged rule needs are raised: L0_oracle (for B1) and LC_oracle
+    (for B2C), each by multiples of 400. Every other group keeps the plan's R, and at those
+    counts each of its gated cells averages at least 0.99."""
     summary = _summary()
     assert set(PLAN_REPLICATES) == set(study.GROUPS)
-    tight = [g for g, r in PLAN_REPLICATES.items() if _group_pass(summary, g, r) < TIGHT]
-    assert set(tight) == {"L0_oracle", "LC_oracle"}, tight
-    rest = math.prod(
-        _group_pass(summary, g, r) for g, r in PLAN_REPLICATES.items() if g not in tight
-    )
+    raised = {"L0_oracle": 16_000, "LC_oracle": 40_000}
     for name, group in study.GROUPS.items():
-        if name not in tight:
-            assert group.replicates == PLAN_REPLICATES[name], name
-    grids = {
-        g: {
-            r: _group_pass(summary, g, r)
-            for r in range(PLAN_REPLICATES[g], PLAN_REPLICATES[g] + REACH + 1, STEP)
-        }
-        for g in tight
-    }
-    options = []
-    for counts in itertools.product(*(sorted(grids[g]) for g in tight)):
-        family = rest * math.prod(grids[g][r] for g, r in zip(tight, counts, strict=True))
-        if family >= FAMILY_PASS:
-            cost = sum(KEY_SECONDS[g] * r for g, r in zip(tight, counts, strict=True))
-            options.append((round(cost, 6), -family, counts))
-    assert options, "no allocation within reach meets the family rule"
-    cheapest = dict(zip(tight, min(options)[2], strict=True))
-    assert {g: study.GROUPS[g].replicates for g in tight} == cheapest
-    assert cheapest == {"L0_oracle": 3_200, "LC_oracle": 5_600}
-
-    def family_at(counts: dict[str, int]) -> float:
-        return rest * math.prod(_group_pass(summary, g, counts[g]) for g in tight)
-
-    assert family_at({g: PLAN_REPLICATES[g] for g in tight}) < 0.80
-    assert family_at(PREVIOUS) < FAMILY_PASS
+        assert group.replicates == raised.get(name, PLAN_REPLICATES[name]), name
+        assert group.replicates >= PLAN_REPLICATES[name]
+        if name in raised:
+            assert (group.replicates - PLAN_REPLICATES[name]) % study.SIZING_STEP == 0
+            continue
+        for cell in study.cells_of(name):
+            if cell.gated:
+                assert _sizing_pass_probability(summary, cell.name, group.replicates) >= 0.99
 
 
 def test_the_declared_constants_are_p0s_decisions() -> None:
@@ -715,3 +753,51 @@ def test_the_pilot_balance_key_reads_findings_from_the_bands(group: str) -> None
     record = pilot.balance_alone(pilot._groups()[group], 0, study.SMOKE_STREAM)
     for m in (2, 4):
         assert record[f"bal{m}_any"] in (0.0, 1.0)
+
+
+def test_the_bounds_survive_scipys_wrong_beta_quantiles() -> None:
+    """SciPy's ``beta.ppf(0.99, 1000, 20201)`` returns 0.125 (scipy 1.18) where the quantile is
+    0.0506; the bound re-solves it, so a ceiling's pass set stays contiguous at the declared
+    counts."""
+    k = np.array([998, 999, 1000])
+    high = study.upper_bound(k, 21_200)
+    assert np.all(np.diff(high) > 0) and float(high[1]) == pytest.approx(0.0506172, abs=1e-6)
+    assert stats.beta.cdf(float(high[1]), 1000, 20_201) == pytest.approx(0.99, abs=1e-9)
+    for name, cell in study.CELLS.items():
+        if cell.gated and cell.rule != study.RATIO:
+            passing = np.flatnonzero(study._passing(cell, cell.replicates))
+            assert passing.size and passing[-1] - passing[0] + 1 == passing.size, name
+
+
+def test_b1_accounts_a_lost_fit_by_the_se_ratio_set() -> None:
+    """B1 reads the shared SE-ratio candidate set: one lost fit of 2,000 leaves a clear pass
+    passing under every fill; a loss of 40 fits fails a fill."""
+    from tests.studies import inverse_weight_calibration_properties as props
+
+    clause = next(
+        c for rule in props.PROPERTY_RULES for c in rule.clauses if c.name.startswith("B1")
+    )
+    assert clause.accountable and clause.candidates is not None
+    rng = np.random.default_rng(5)
+
+    def context(ratio: float, lost: int) -> tuple[SimpleNamespace, pd.Series]:
+        smd = rng.normal(0.0, 0.08, 2_000)
+        frame = pd.DataFrame(
+            {
+                "property": study.BALANCE,
+                "cell": "B1",
+                "n": 2_000,
+                "truth": 0.0,
+                "estimate": smd,
+                "std_error": ratio * float(np.std(smd, ddof=1)) * rng.uniform(0.9, 1.1, 2_000),
+            }
+        )
+        ctx = SimpleNamespace(cell=lambda family, cell: frame, k=lambda row: lost)
+        return ctx, pd.Series({"property": study.BALANCE, "cell": "B1"})
+
+    ctx, row = context(1.0, 1)
+    assert clause.read(ctx, row).passed
+    assert all(judged.passed for _, judged in clause.candidates(ctx, row))
+    ctx, row = context(1.0, 40)
+    assert clause.read(ctx, row).passed
+    assert not all(judged.passed for _, judged in clause.candidates(ctx, row))
