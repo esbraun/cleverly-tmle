@@ -1,0 +1,417 @@
+reference-only run of medoutcon: 2400 paired samples
+run scratch: C:\Users\erics\x135-med\cache
+regenerating static and natural mediation effects: 1200 x n=2000
+reusing the committed cleverly-mediation-static rows in C:\Users\erics\x135-70\tests\canonical\mediation_static
+wrote 50/2400 paired samples
+wrote 100/2400 paired samples
+wrote 150/2400 paired samples
+wrote 200/2400 paired samples
+wrote 250/2400 paired samples
+wrote 300/2400 paired samples
+wrote 350/2400 paired samples
+wrote 400/2400 paired samples
+wrote 450/2400 paired samples
+wrote 500/2400 paired samples
+wrote 550/2400 paired samples
+wrote 600/2400 paired samples
+wrote 650/2400 paired samples
+wrote 700/2400 paired samples
+wrote 750/2400 paired samples
+wrote 800/2400 paired samples
+wrote 850/2400 paired samples
+wrote 900/2400 paired samples
+wrote 950/2400 paired samples
+wrote 1000/2400 paired samples
+wrote 1050/2400 paired samples
+wrote 1100/2400 paired samples
+wrote 1150/2400 paired samples
+wrote 1200/2400 paired samples
+wrote 1250/2400 paired samples
+wrote 1300/2400 paired samples
+wrote 1350/2400 paired samples
+wrote 1400/2400 paired samples
+wrote 1450/2400 paired samples
+wrote 1500/2400 paired samples
+wrote 1550/2400 paired samples
+wrote 1600/2400 paired samples
+wrote 1650/2400 paired samples
+wrote 1700/2400 paired samples
+wrote 1750/2400 paired samples
+wrote 1800/2400 paired samples
+wrote 1850/2400 paired samples
+wrote 1900/2400 paired samples
+wrote 1950/2400 paired samples
+wrote 2000/2400 paired samples
+wrote 2050/2400 paired samples
+wrote 2100/2400 paired samples
+wrote 2150/2400 paired samples
+wrote 2200/2400 paired samples
+wrote 2250/2400 paired samples
+wrote 2300/2400 paired samples
+wrote 2350/2400 paired samples
+wrote 2400/2400 paired samples
+reference run of S
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 2.10kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c
+#2 DONE 0.0s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 2B done
+#3 DONE 0.0s
+
+#4 [1/4] FROM docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c
+#4 resolve docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c 0.0s done
+#4 DONE 0.0s
+
+#5 [2/4] RUN apt-get update     && apt-get install -y --no-install-recommends libglpk40 libgmp10 libxml2     && rm -rf /var/lib/apt/lists/*
+#5 CACHED
+
+#6 [3/4] RUN install2.r --error --skipinstalled       R6 data.table assertthat tibble dplyr zeallot scales stringr origami glm2       uuid BBmisc delayed digest Rdpack ggplot2 caret ROCR speedglm     && Rscript -e "download.file('https://github.com/tlverse/sl3/archive/4bb008e655592123e11cc0135fa1c52d19d2e37a.tar.gz', '/tmp/sl3.tar.gz', mode = 'wb')"     && sha256sum /tmp/sl3.tar.gz     && R CMD INSTALL /tmp/sl3.tar.gz     && Rscript -e "download.file('https://github.com/nhejazi/medoutcon/archive/307b576790e52c70d05fef8af00e9a88a2147e06.tar.gz', '/tmp/medoutcon.tar.gz', mode = 'wb')"     && sha256sum /tmp/medoutcon.tar.gz     && R CMD INSTALL /tmp/medoutcon.tar.gz     && Rscript -e "stopifnot(as.character(packageVersion('sl3')) == '1.4.5', as.character(packageVersion('medoutcon')) == '0.2.5')"     && rm /tmp/sl3.tar.gz /tmp/medoutcon.tar.gz
+#6 CACHED
+
+#7 [4/4] WORKDIR /work
+#7 CACHED
+
+#8 exporting to image
+#8 exporting layers done
+#8 exporting manifest sha256:a7ff4a90d01a8fe6c465eb9a7d9e4cb58f4202dd27259414500f2d4273a88017 done
+#8 exporting config sha256:97c8ae48da1d97f9d8f516579380f8fa199bf08212839db1e7b97285ac0d7f7e done
+#8 naming to docker.io/library/cleverly-medoutcon:307b576 done
+#8 unpacking to docker.io/library/cleverly-medoutcon:307b576 0.0s done
+#8 DONE 0.0s
+
+View build details: docker-desktop://dashboard/build/desktop-linux/desktop-linux/m5rxzjqunwrlhyr40rjkxyxi5
+calibration r000000000: peak_growth 64 MB, private_after_gc 338 MB, per_worker 402 MB
+calibration: parent private 342 MB; MemTotal 24032 MB, MemAvailable 13945 MB, cgroup limit none
+cleared 0 stale start markers without counting them as kills
+resumed: reused 0 groups, fitting the rest
+MemTotal 24032 MB, MemAvailable 13917 MB, cgroup limit none
+calibration: group r000000000: peak_growth 64 MB, private_after_gc 338 MB, per_worker 402 MB; planned 915 MB per worker for a read of 4 replicates
+declared per-worker MB: none
+parent private MB: 321
+worker plan: granted 4, worker cap none, per-worker 915 MB, factor 1.25, share 0.84999999999999998, available 13917 MB, workers 4, binding cores
+fitting 1200 samples on 4 cores
+retry loop: 31 groups, workers 4, chunk 1
+pass: 31 pending, 0 killed, MemAvailable 13882 MB, workers 4, chunk 1
+completed 31/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 13255 MB, workers 4, chunk 1
+completed 63/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 13158 MB, workers 4, chunk 1
+completed 95/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 13758 MB, workers 4, chunk 1
+completed 127/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 13329 MB, workers 4, chunk 1
+completed 159/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 13334 MB, workers 4, chunk 1
+completed 191/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 15219 MB, workers 4, chunk 1
+completed 223/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 13074 MB, workers 4, chunk 1
+completed 255/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 13617 MB, workers 4, chunk 1
+completed 287/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 13187 MB, workers 4, chunk 1
+completed 319/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 13143 MB, workers 4, chunk 1
+completed 351/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 14581 MB, workers 4, chunk 1
+completed 383/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 12655 MB, workers 4, chunk 1
+completed 415/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 13369 MB, workers 4, chunk 1
+completed 447/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 13109 MB, workers 4, chunk 1
+completed 479/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 13062 MB, workers 4, chunk 1
+completed 511/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 13686 MB, workers 4, chunk 1
+completed 543/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 13148 MB, workers 4, chunk 1
+completed 575/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 12942 MB, workers 4, chunk 1
+completed 607/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 13818 MB, workers 4, chunk 1
+completed 639/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 12780 MB, workers 4, chunk 1
+completed 671/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 12819 MB, workers 4, chunk 1
+completed 703/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 13597 MB, workers 4, chunk 1
+completed 735/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 12747 MB, workers 4, chunk 1
+completed 767/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 13313 MB, workers 4, chunk 1
+completed 799/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 14634 MB, workers 4, chunk 1
+completed 831/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 13018 MB, workers 4, chunk 1
+completed 863/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 13443 MB, workers 4, chunk 1
+completed 895/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 13004 MB, workers 4, chunk 1
+completed 927/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 13028 MB, workers 4, chunk 1
+completed 959/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 13558 MB, workers 4, chunk 1
+completed 991/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 13168 MB, workers 4, chunk 1
+completed 1023/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 13089 MB, workers 4, chunk 1
+completed 1055/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 14684 MB, workers 4, chunk 1
+completed 1087/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 13026 MB, workers 4, chunk 1
+completed 1119/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 13302 MB, workers 4, chunk 1
+completed 1151/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 19752 MB, workers 4, chunk 1
+completed 1183/1200 samples
+retry loop: 16 groups, workers 4, chunk 1
+pass: 16 pending, 0 killed, MemAvailable 20763 MB, workers 4, chunk 1
+completed 1199/1200 samples
+retry loop: 1 groups, workers 4, chunk 1
+pass: 1 pending, 0 killed, MemAvailable 20291 MB, workers 4, chunk 1
+completed 1200/1200 samples
+medoutcon 0.2.5
+R R version 4.5.2 (2025-10-31)
+reference run of S0
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 DONE 0.0s
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 2.10kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c
+#2 DONE 0.0s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 2B done
+#3 DONE 0.0s
+
+#4 [1/4] FROM docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c
+#4 resolve docker.io/rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c 0.0s done
+#4 DONE 0.0s
+
+#5 [3/4] RUN install2.r --error --skipinstalled       R6 data.table assertthat tibble dplyr zeallot scales stringr origami glm2       uuid BBmisc delayed digest Rdpack ggplot2 caret ROCR speedglm     && Rscript -e "download.file('https://github.com/tlverse/sl3/archive/4bb008e655592123e11cc0135fa1c52d19d2e37a.tar.gz', '/tmp/sl3.tar.gz', mode = 'wb')"     && sha256sum /tmp/sl3.tar.gz     && R CMD INSTALL /tmp/sl3.tar.gz     && Rscript -e "download.file('https://github.com/nhejazi/medoutcon/archive/307b576790e52c70d05fef8af00e9a88a2147e06.tar.gz', '/tmp/medoutcon.tar.gz', mode = 'wb')"     && sha256sum /tmp/medoutcon.tar.gz     && R CMD INSTALL /tmp/medoutcon.tar.gz     && Rscript -e "stopifnot(as.character(packageVersion('sl3')) == '1.4.5', as.character(packageVersion('medoutcon')) == '0.2.5')"     && rm /tmp/sl3.tar.gz /tmp/medoutcon.tar.gz
+#5 CACHED
+
+#6 [2/4] RUN apt-get update     && apt-get install -y --no-install-recommends libglpk40 libgmp10 libxml2     && rm -rf /var/lib/apt/lists/*
+#6 CACHED
+
+#7 [4/4] WORKDIR /work
+#7 CACHED
+
+#8 exporting to image
+#8 exporting layers done
+#8 exporting manifest sha256:a7ff4a90d01a8fe6c465eb9a7d9e4cb58f4202dd27259414500f2d4273a88017 done
+#8 exporting config sha256:97c8ae48da1d97f9d8f516579380f8fa199bf08212839db1e7b97285ac0d7f7e done
+#8 naming to docker.io/library/cleverly-medoutcon:307b576 done
+#8 unpacking to docker.io/library/cleverly-medoutcon:307b576 0.0s done
+#8 DONE 0.0s
+
+View build details: docker-desktop://dashboard/build/desktop-linux/desktop-linux/3lmv9ugewxnabgr53emw8dmqf
+calibration r000000000: peak_growth 68 MB, private_after_gc 343 MB, per_worker 411 MB
+calibration: parent private 342 MB; MemTotal 24032 MB, MemAvailable 20814 MB, cgroup limit none
+cleared 0 stale start markers without counting them as kills
+resumed: reused 0 groups, fitting the rest
+MemTotal 24032 MB, MemAvailable 20873 MB, cgroup limit none
+calibration: group r000000000: peak_growth 68 MB, private_after_gc 343 MB, per_worker 411 MB; planned 924 MB per worker for a read of 4 replicates
+declared per-worker MB: none
+parent private MB: 321
+worker plan: granted 4, worker cap none, per-worker 924 MB, factor 1.25, share 0.84999999999999998, available 20873 MB, workers 4, binding cores
+fitting 1200 samples on 4 cores
+retry loop: 31 groups, workers 4, chunk 1
+pass: 31 pending, 0 killed, MemAvailable 20829 MB, workers 4, chunk 1
+completed 31/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 16122 MB, workers 4, chunk 1
+completed 63/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 14371 MB, workers 4, chunk 1
+completed 95/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 20074 MB, workers 4, chunk 1
+completed 127/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 14310 MB, workers 4, chunk 1
+completed 159/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 13962 MB, workers 4, chunk 1
+completed 191/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 15884 MB, workers 4, chunk 1
+completed 223/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 13866 MB, workers 4, chunk 1
+completed 255/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 13794 MB, workers 4, chunk 1
+completed 287/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 14520 MB, workers 4, chunk 1
+completed 319/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 13900 MB, workers 4, chunk 1
+completed 351/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 13983 MB, workers 4, chunk 1
+completed 383/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 13871 MB, workers 4, chunk 1
+completed 415/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 13558 MB, workers 4, chunk 1
+completed 447/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 13646 MB, workers 4, chunk 1
+completed 479/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 14166 MB, workers 4, chunk 1
+completed 511/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 13752 MB, workers 4, chunk 1
+completed 543/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 13538 MB, workers 4, chunk 1
+completed 575/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 13754 MB, workers 4, chunk 1
+completed 607/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 14979 MB, workers 4, chunk 1
+completed 639/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 13718 MB, workers 4, chunk 1
+completed 671/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 14051 MB, workers 4, chunk 1
+completed 703/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 14499 MB, workers 4, chunk 1
+completed 735/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 13290 MB, workers 4, chunk 1
+completed 767/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 13753 MB, workers 4, chunk 1
+completed 799/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 13985 MB, workers 4, chunk 1
+completed 831/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 13980 MB, workers 4, chunk 1
+completed 863/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 13541 MB, workers 4, chunk 1
+completed 895/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 13447 MB, workers 4, chunk 1
+completed 927/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 13598 MB, workers 4, chunk 1
+completed 959/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 13191 MB, workers 4, chunk 1
+completed 991/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 13599 MB, workers 4, chunk 1
+completed 1023/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 15541 MB, workers 4, chunk 1
+completed 1055/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 13331 MB, workers 4, chunk 1
+completed 1087/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 13773 MB, workers 4, chunk 1
+completed 1119/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 14999 MB, workers 4, chunk 1
+completed 1151/1200 samples
+retry loop: 32 groups, workers 4, chunk 1
+pass: 32 pending, 0 killed, MemAvailable 13591 MB, workers 4, chunk 1
+completed 1183/1200 samples
+retry loop: 16 groups, workers 4, chunk 1
+pass: 16 pending, 0 killed, MemAvailable 13708 MB, workers 4, chunk 1
+completed 1199/1200 samples
+retry loop: 1 groups, workers 4, chunk 1
+pass: 1 pending, 0 killed, MemAvailable 13468 MB, workers 4, chunk 1
+completed 1200/1200 samples
+medoutcon 0.2.5
+R R version 4.5.2 (2025-10-31)
+Traceback (most recent call last):
+  File "C:\Users\erics\x135-70\tests\canonical\mediation_static\regenerate.py", line 39, in <module>
+    entry(
+    ~~~~~^
+        mediation_static,
+        ^^^^^^^^^^^^^^^^^
+    ...<2 lines>...
+        reference=REFERENCE,
+        ^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "C:\Users\erics\x135-70\tests\canonical\regenerate.py", line 2395, in main
+    _regenerate(
+    ~~~~~~~~~~~^
+        study,
+        ^^^^^^
+    ...<6 lines>...
+        base_record=base,
+        ^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "C:\Users\erics\x135-70\tests\canonical\regenerate.py", line 2730, in _regenerate
+    raise RuntimeError(
+    ...<4 lines>...
+    )
+RuntimeError: independent performance gates failed:
+implementation scenario estimand  replicates  confidence_level inference_scale     bias  bias_ci_lower  bias_ci_upper  bias_margin  standardized_bias  bias_equivalent  coverage  coverage_ci_lower  coverage_ci_upper  coverage_floor  coverage_valid  over_covered  se_ratio  se_ratio_ci_lower  se_ratio_ci_upper  se_ratio_resolution  se_ratio_margin_lower  se_ratio_margin_upper  se_calibrated  passed
+     medoutcon        S      iie        1200              0.99        identity -0.00029      -0.001671       0.001091     0.004636           -0.01562             True    0.9175           0.894925           0.936681             0.9           False         False  0.933807           0.885968           0.989712             0.114032                    0.8                    1.2           True   False
+
+reference validity gates failed:
+scenario estimand                   subject reference  paired_replicates  dropped_replications  confidence_level  mean_difference  paired_se  paired_ci_lower  paired_ci_upper  mean_margin  margin_utilization  paired_similarity  rmse_ratio  rmse_ratio_upper  rmse_noninferiority_margin  coverage_difference  subject_coverage_shortfall  coverage_difference_lower  coverage_noninferiority_margin  se_comparable  se_ratio_difference  subject_calibration_excess  calibration_excess_upper  calibration_excess_resolution  calibration_resolved  calibration_noninferiority_margin  rmse_screen  coverage_shortfall_screen  subject_valid  reference_valid  coverage_superior  subject_not_inferior comparison_conclusion  passed
+       S      iie cleverly-mediation-static medoutcon               1200                     0              0.99         0.000194   0.000144        -0.000178         0.000567     0.002803            0.069344               True    1.015504          1.059645                         1.1             0.019167                         0.0                   0.009167                          -0.025           True             0.051138                         0.0                   0.02256                       0.073698                 False                               0.05         True                       True           True            False               True                  True              superior    True
