@@ -2,9 +2,9 @@
 
 A declared run passes ``--output`` (an empty scratch directory outside the repository) and
 optionally ``--jobs`` and ``--fresh``, and nothing else (:mod:`tests.canonical.declared_run`).
-The R ``lmtp`` comparator is pending: a declared run of the Python record starts no container.
-Its runs are a separate ``--reference-only`` run of the shared driver
-(:mod:`tests.canonical.regenerate`), on the committed subject rows, which this script routes
+A declared run also fits the R ``lmtp`` comparator.  ``--reference-only`` (with
+``--reference-prefix`` for a smoke) refits it alone through the shared driver
+(:mod:`tests.canonical.regenerate`) on the committed subject rows, which this script routes
 there unchanged; ``tests.studies.eliminated_competing_reference`` states what it pairs.  Laws, learners, sizes, margins
 and replicate counts are those of :mod:`tests.studies.eliminated_competing_events` and its
 properties module, fixed before any run from the committed pilot.

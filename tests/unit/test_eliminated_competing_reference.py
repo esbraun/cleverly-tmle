@@ -119,7 +119,10 @@ def _estimates(frame: pd.DataFrame, *, clip: bool = False) -> dict[str, tuple[fl
 @pytest.fixture(scope="module")
 def committed() -> pd.DataFrame:
     rows = pd.read_parquet(study.STUDY.artifact("replicates.parquet"))
-    return rows.loc[rows["scenario"] == SCENARIO].set_index(["replicate", "estimand"])
+    subject = (rows["scenario"] == SCENARIO) & (
+        rows["implementation"] == study.STUDY.implementation
+    )
+    return rows.loc[subject].set_index(["replicate", "estimand"])
 
 
 #: Replicates with a sparse node-2 cell whose relapse mean is exactly 0 or 1 (312 of the 2,800;
@@ -222,6 +225,6 @@ def test_dropping_the_death_factor_moves_the_standard_error_past_the_gate() -> N
 def test_only_the_one_fold_scenario_is_paired() -> None:
     with pytest.raises(KeyError):
         study.reference_sample(study.CROSSFIT_TV, N, 0)
-    assert set(study.COMPARATOR_DECLARATION["reference_replicates"]) == {SCENARIO}
+    assert set(study.STUDY.reference_replicates) == {SCENARIO}
     assert {cell.scenario for cell in study.PARITY.cells} == {SCENARIO}
     assert {cell.estimand for cell in study.PARITY.cells} == set(law.TV_ESTIMANDS)

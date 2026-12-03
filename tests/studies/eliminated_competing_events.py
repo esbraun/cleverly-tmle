@@ -49,9 +49,9 @@ implementation and X32b's clause shares (``PRIMARY_CLAUSE_SHARE`` for coverage a
 double-robustness family, which witnesses the prevented-cause factor and the targeting step,
 and the calibration family.
 
-**Comparator.** R ``lmtp`` 1.5.4 TMLE, pending (:attr:`StudyRecord.pending_reference`): its
-runs come reference-only on the committed subject rows, on the local queue (roadmap X91, TRACKER
-Study queue item 66).  ``lmtp`` has no ``eliminate=``; the prevented cause enters it as the
+**Comparator.** R ``lmtp`` 1.5.4 TMLE, run reference-only on the committed subject rows on the
+local queue (roadmap X91): all 2,800 replicates paired, every G1 row within ``1e-6`` (largest
+estimate difference 1.3e-9, standard error 3.4e-9).  ``lmtp`` has no ``eliminate=``; the prevented cause enters it as the
 composite censoring column (censoring or death), which under the order censoring, death,
 relapse is the same g-formula.  It pairs ``ltmle_time_varying`` alone, every replicate, under
 the exact parity gate G1 (estimate and standard error within ``1e-6``); the inputs, why the two
@@ -148,15 +148,13 @@ STUDY = StudyRecord(
     resampling_seed=RESAMPLING_SEED,
     margins=Margins(),
     implementation="cleverly-eliminated-ltmle",
-    reference=None,
-    pending_reference="lmtp",
-    pending_reason=(
-        "R lmtp 1.5.4 with the composite censoring column runs reference-only on the local "
-        "queue (roadmap X91, TRACKER Study queue item 66): R packages cannot be installed in "
-        "the cloud sessions, and the method merged on its Python evidence"
-    ),
+    reference="lmtp",
     comparison="matching implementation",
-    failure_bound={"cleverly-eliminated-ltmle": FAILURE_BOUND},
+    # Every replicate of the one-fold time-varying scenario is paired: the run is cheap
+    # (saturated cell means), and G1 reads each.
+    reference_replicates={LTMLE_TV: PRIMARY_REPLICATES},
+    reference_scenarios={LTMLE_TV: law.TV_ESTIMANDS},
+    failure_bound={"cleverly-eliminated-ltmle": FAILURE_BOUND, "lmtp": FAILURE_BOUND},
     efficiency_bounds=EFFICIENCY_SD,
     modules=(
         "tests/studies/eliminated_competing_events.py",
@@ -183,14 +181,6 @@ STUDY = StudyRecord(
     property_cells=PROPERTY_CELLS,
 )
 
-#: The record fields the comparator run declares (``regenerate.py --reference-only``); the
-#: registration commit moves them into :data:`STUDY`.  Every replicate of the one-fold
-#: time-varying scenario is paired: the run is cheap (saturated cell means), and G1 reads each.
-COMPARATOR_DECLARATION: dict[str, Any] = {
-    "reference_replicates": {LTMLE_TV: PRIMARY_REPLICATES},
-    "reference_scenarios": {LTMLE_TV: law.TV_ESTIMANDS},
-    "failure_bound": {"cleverly-eliminated-ltmle": FAILURE_BOUND, "lmtp": FAILURE_BOUND},
-}
 #: The comparator's declared environment: no mutation (the smoke's controls set one).
 REFERENCE_ENVIRONMENT = reference_.ENVIRONMENT
 #: The comparator's pins, for the manifest's ``generated_with.reference`` block.
