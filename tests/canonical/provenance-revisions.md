@@ -1377,11 +1377,13 @@ study was rerun in full at `3e63b5b1`, with the module that declares the rules, 
 the modules that ran, so this entry declares no current gap. Every key outside D4's 36 lost fits
 reproduced the void run's per-fit record exactly, and only D4's gate rows moved.
 
-The registration then edited the module after that run, and the edit is result-neutral. The
-rules' S3 clauses counted rejections from the summary's `rejection_rate`, which the row's
-`rejected` sets; they now count them from the run's p-value in the per-fit record, as
-`summarize_properties` does. On the committed rows the two counts are equal, because
-`rejected` is computed from that p-value. They part only under the property differential's Wald
-perturbations, which recompute `rejected` and leave the record alone. `summarize_properties`,
-`gate_verdicts`, every cell and every fit are unchanged, so the committed artifacts describe the
-edited module, and the manifest's `study_module_sha256` keeps the bytes that ran.
+The registration then edited two modules after that run, and the edits are result-neutral.
+`summarize_properties` counted each reading's rejections from the run's p-value in the per-fit
+record; it now counts the replication rows' `rejected`, which the fit sets from that p-value by
+the same rule (`rejects`), and applies the same gates, now `reading_verdict` in
+`tests/studies/survival_calibration_continuous.py`, which `gate_verdicts` calls. On the committed
+rows every `passed` equals `properties.csv` and `gates.csv`. The two counts part only under the
+property differential's perturbations, which move `rejected` and leave the record alone; reading
+the rows keeps the study's verdict on what the differential perturbs, as its rule reads it. No
+cell, seed, fit or published byte moved, so the manifest's `study_module_sha256` keeps the bytes
+that ran.

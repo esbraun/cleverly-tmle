@@ -828,6 +828,33 @@ def family_pass_probability(size: float, power: float, mutation: float = 0.999) 
     return total
 
 
+def reading_verdict(cell: Cell, reading: str, k: int, r: int) -> dict[str, Any]:
+    """One declared reading's count, rate, Wilson interval and verdict from ``k`` rejections
+    in ``r`` fits; :func:`gate_verdicts` and the property summary both read it."""
+    role = READING if reading == "either" else cell.role(reading)
+    low, high = (float(v) for v in wilson(k, r))
+    if role == SIZE:
+        verdict = "pass" if size_passes(k, r) else "red"
+    elif role == POWER:
+        floor = MUTATION_FLOOR if cell.mutation is not None else POWER_FLOOR
+        verdict = "pass" if power_passes(k, r, floor) else "red"
+    elif reading != "either" and cell.null(reading) and low > SIZE_CEILING:
+        verdict = "defect suspect"
+    else:
+        verdict = "reading"
+    return {
+        "cell": cell.name,
+        "reading": reading,
+        "role": role,
+        "replicates": r,
+        "rejections": k,
+        "rate": k / r,
+        "wilson_low": low,
+        "wilson_high": high,
+        "verdict": verdict,
+    }
+
+
 def gate_verdicts(records: pd.DataFrame) -> pd.DataFrame:
     """Each declared reading's count, rate, Wilson interval and verdict from the run's records.
 
@@ -842,33 +869,10 @@ def gate_verdicts(records: pd.DataFrame) -> pd.DataFrame:
         for reading in (*RUNS, "either"):
             if reading == "either":
                 k = int(rows["either_rejects"].sum())
-                role = READING
             else:
                 role = cell.role(reading)
                 k = int(sum(rejects(p, role) for p in rows[f"{reading}_p"]))
-            low, high = (float(v) for v in wilson(k, r))
-            if role == SIZE:
-                verdict = "pass" if size_passes(k, r) else "red"
-            elif role == POWER:
-                floor = MUTATION_FLOOR if cell.mutation is not None else POWER_FLOOR
-                verdict = "pass" if power_passes(k, r, floor) else "red"
-            elif reading != "either" and cell.null(reading) and low > SIZE_CEILING:
-                verdict = "defect suspect"
-            else:
-                verdict = "reading"
-            out.append(
-                {
-                    "cell": cell.name,
-                    "reading": reading,
-                    "role": role,
-                    "replicates": r,
-                    "rejections": k,
-                    "rate": k / r,
-                    "wilson_low": low,
-                    "wilson_high": high,
-                    "verdict": verdict,
-                }
-            )
+            out.append(reading_verdict(cell, reading, k, r))
     return pd.DataFrame(out)
 
 
@@ -895,5 +899,6 @@ __all__ = [
     "primary_truth",
     "read_fit",
     "read_oracle",
+    "reading_verdict",
     "sample_seed",
 ]

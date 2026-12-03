@@ -609,26 +609,7 @@ def test_the_module_list_holds_every_study_specific_import() -> None:
 
 
 def _rule_rows(rejections: dict[str, tuple[int, int, int]]) -> tuple[pd.DataFrame, pf.Context]:
-    """A summary of the given ``cell__reading: (survivors, rejections, lost)`` and its context.
-
-    The context's rows hold each cell's survival rows with the per-fit record the clauses count
-    from (:func:`~tests.studies.survival_calibration_continuous_properties.fit_records`): the
-    first ``rejections`` fits reject at p = 0.01 and the rest read p = 0.5, on both runs.
-    """
-    records = []
-    for name, (survivors, hits, _) in rejections.items():
-        cell = name.split("__", 1)[0]
-        for i in range(survivors):
-            record = dict.fromkeys(study.RECORD_COLUMNS, float("nan"))
-            p = 0.01 if i < hits else 0.5
-            record.update(group=cell, replicate=i, survival_p=p, censoring_p=p)
-            records.append(
-                {
-                    "property": properties.FAMILY,
-                    "cell": f"{cell}__survival",
-                    **{f"record_{key}": value for key, value in record.items()},
-                }
-            )
+    """A summary of the given ``cell__reading: (survivors, rejections, lost)`` and its context."""
     summary = pd.DataFrame(
         [
             {
@@ -642,7 +623,7 @@ def _rule_rows(rejections: dict[str, tuple[int, int, int]]) -> tuple[pd.DataFram
             for cell, (survivors, hits, lost) in rejections.items()
         ]
     )
-    return summary, pf.Context(study.STUDY, pd.DataFrame(records), summary)
+    return summary, pf.Context(study.STUDY, pd.DataFrame(), summary)
 
 
 def test_the_module_declares_its_rules() -> None:
@@ -708,3 +689,25 @@ def test_the_candidates_are_the_complete_case_at_no_loss_and_fill_every_split() 
     worst = min(candidates, key=lambda item: item[1].slack)
     assert worst[0] == "j=0 rejected"
     assert worst[1].slack == pytest.approx(float(study.wilson(907, 1000)[0]) - study.POWER_FLOOR)
+
+
+def test_the_summary_reads_the_rows_and_reproduces_the_gates() -> None:
+    """``summarize_properties`` counts the rows' ``rejected``: on the committed rows it gives
+    ``gates.csv``'s verdict on every reading, and a flipped ``rejected`` moves it while the
+    per-fit record stays put, as the property differential's perturbations do."""
+    from tests.canonical import property_differential as differential
+
+    rows = differential.subject_rows(study.STUDY.slug)
+    gates = study.gate_verdicts(properties.fit_records(rows))
+    expected = {
+        f"{gate.cell}__{gate.reading}": gate.verdict in ("pass", "reading")
+        for gate in gates.itertuples(index=False)
+    }
+    summary = properties.summarize_properties(rows)
+    assert dict(zip(summary["cell"], summary["passed"].astype(bool), strict=True)) == expected
+    # Mutation control: every F1 survival fit rejects in the rows, not in the record.
+    flipped = rows.copy()
+    flipped.loc[flipped["cell"] == "F1__survival", "rejected"] = 1
+    moved = properties.summarize_properties(flipped).set_index("cell")["passed"]
+    assert not bool(moved["F1__survival"])
+    assert study.gate_verdicts(properties.fit_records(flipped)).equals(gates)

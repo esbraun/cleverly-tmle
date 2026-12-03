@@ -16,10 +16,10 @@ the run's p-value and ``rejected`` the reading's rejection (a withheld test coun
 unfavourable side of its gate, :func:`~tests.studies.survival_calibration_continuous.rejects`),
 and ``<cell>__either``, whether either run rejects. The rows carry the per-fit record of
 :data:`~tests.studies.survival_calibration_continuous.RECORD_COLUMNS` as side columns, which
-:func:`fit_records` keeps for the published per-fit table; :func:`summarize_properties` reads
-the gates of :func:`~tests.studies.survival_calibration_continuous.gate_verdicts`, which
-:func:`generate_property_artifacts` also publishes as
-:data:`~tests.studies.survival_calibration_continuous.GATES_ARTIFACT`.
+:func:`fit_records` keeps for the published per-fit table. :func:`summarize_properties` applies
+the gates of :func:`~tests.studies.survival_calibration_continuous.reading_verdict` to the rows'
+``rejected``; :func:`generate_property_artifacts` publishes the same gates, read from the per-fit
+record, as :data:`~tests.studies.survival_calibration_continuous.GATES_ARTIFACT`.
 """
 
 from __future__ import annotations
@@ -198,17 +198,27 @@ def fit_records(rows: pd.DataFrame) -> pd.DataFrame:
 
 def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     """Each cell's verdict: the declared Wilson gates on the gated readings, recorded readings
-    elsewhere; a D cell's size reading above its ceiling is a defect suspect and fails."""
+    elsewhere; a D cell's size reading above its ceiling is a defect suspect and fails.
+
+    The count is each row's ``rejected``, which :func:`_fit_key` sets from the run's p-value
+    as :func:`~tests.studies.survival_calibration_continuous.gate_verdicts` counts it, so on the
+    run's rows the verdicts are ``gates.csv``'s. Reading the rows, not the per-fit record, keeps
+    the verdict on what the property differential perturbs.
+    """
     summary, rates = apply_shared_verdicts(
         rows.loc[:, list(REPLICATE_COLUMNS)], study.STUDY, rate_labels=()
     )
     summary["passed"] = True
-    verdicts = study.gate_verdicts(fit_records(rows))
-    for verdict in verdicts.itertuples(index=False):
-        where = (summary["property"] == FAMILY) & (
-            summary["cell"] == f"{verdict.cell}__{verdict.reading}"
-        )
-        summary.loc[where, "passed"] = verdict.verdict in ("pass", "reading")
+    for cell in study.CELLS.values():
+        for reading in READINGS:
+            name = f"{cell.name}__{reading}"
+            selected = rows.loc[(rows["property"] == FAMILY) & (rows["cell"] == name), "rejected"]
+            if selected.empty:
+                continue
+            k = int(selected.astype(int).sum())
+            verdict = study.reading_verdict(cell, reading, k, len(selected))["verdict"]
+            where = (summary["property"] == FAMILY) & (summary["cell"] == name)
+            summary.loc[where, "passed"] = verdict in ("pass", "reading")
     return finish(summary, rates)
 
 
@@ -231,30 +241,22 @@ def _wilson_clause(
     is the Wilson interval of the surviving rejections, and the candidates add ``j`` of the
     ``k`` lost fits to the rejections over ``replicates + k``, for every ``j``: a Wilson endpoint
     is monotone in the count and a rejection is ``{0, 1}``, so the set is exact (``support``).
-
-    The rejections are counted as :func:`summarize_properties` counts them: from the run's
-    p-value in the per-fit record (:func:`fit_records`), not from the row's ``rejected``. On the
-    study's rows the two agree, but a perturbation that recomputes ``rejected`` from a Wald test
-    leaves the record, and so the study's verdict, where it was.
     """
 
     def interval(rejections: int, replicates: int) -> tuple[float, float]:
         low, high = study.wilson(rejections, replicates)
         return float(low), float(high)
 
-    def counted(ctx: pf.Context, row: pd.Series) -> tuple[int, int]:
-        spec, reading, role = _reading(row)
-        records = fit_records(ctx.rows)
-        p = records.loc[records["group"] == spec.name, f"{reading}_p"].astype(float)
-        return sum(study.rejects(value, role) for value in p), len(p)
+    def hits(row: pd.Series) -> int:
+        return round(float(row["rejection_rate"]) * int(row["replicates"]))
 
     def read(ctx: pf.Context, row: pd.Series) -> pf.Judged:
-        return judge(_reading(row)[0], *interval(*counted(ctx, row)))
+        return judge(_reading(row)[0], *interval(hits(row), int(row["replicates"])))
 
     def candidates(ctx: pf.Context, row: pd.Series) -> list[tuple[str, pf.Judged]]:
-        (hits, survivors), k, spec = counted(ctx, row), ctx.k(row), _reading(row)[0]
+        k, survivors, spec = ctx.k(row), int(row["replicates"]), _reading(row)[0]
         return [
-            (f"j={j} rejected", judge(spec, *interval(hits + j, survivors + k)))
+            (f"j={j} rejected", judge(spec, *interval(hits(row) + j, survivors + k)))
             for j in range(k + 1)
         ]
 
