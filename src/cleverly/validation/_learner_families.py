@@ -824,38 +824,95 @@ LADDER_NOT_MEASURED: Final = (
 )
 
 
-def ladder_values(
-    result: Any,
-    estimand: str,
-    fraction: float,
-    draws: int,
-    rng: np.random.Generator,
-    refit: Any,
-) -> tuple[list[float], int, int]:
-    """Refit ``draws`` subsamples of ``int(fraction * n)`` rows; the values and the failures.
+def ladder_units(result: Any) -> tuple[np.ndarray | None, int]:
+    """The sampling units of the ladder: the cluster codes and their count, or rows.
 
-    Each drawn row keeps its original fold label, so no split is redrawn (as the subset test's
-    :func:`~cleverly.validation.refute._sliced_folds`).
+    A clustered fit draws whole clusters and counts ``n`` and ``m`` in clusters, as Part A's
+    ladder does (:func:`~cleverly.validation._subsample_ladder.ladder_fractions`).
+    """
+    cluster = getattr(result.data, "cluster", None)
+    if cluster is None:
+        return None, int(result.data.n)
+    codes = np.unique(np.asarray(cluster), return_inverse=True)[1].reshape(-1)
+    return codes, int(codes.max()) + 1
+
+
+def row_draw(result: Any, rng: np.random.Generator) -> Any:
+    """Draw ``int(fraction * n)`` units without replacement: rows, or whole clusters.
+
+    The callable returns the kept rows, the kept-unit count ``m`` and the kept-unit mask.
+    """
+    codes, n = ladder_units(result)
+
+    def draw(fraction: float) -> tuple[np.ndarray, int, np.ndarray]:
+        m = int(fraction * n)
+        kept = np.zeros(n, dtype=bool)
+        kept[rng.choice(n, size=m, replace=False)] = True
+        index = np.flatnonzero(kept if codes is None else kept[codes])
+        return index, m, kept
+
+    return draw
+
+
+def ladder_rungs(
+    estimand: str,
+    fractions: Sequence[float],
+    draw: Any,
+    refit: Any,
+    read: Any,
+    *,
+    unit: str = "",
+) -> tuple[list[str], dict[str, float]]:
+    """Run the ladder's rungs: the reading parts and the values of each rung.
+
+    ``draw(fraction)`` returns the kept rows, the kept-unit count and the kept-unit mask;
+    ``refit(index)`` refits on the kept rows; ``read(values, m, kept)`` gives the
+    :class:`~cleverly.validation._readings.SubsetReading` of a rung. Each rung draws
+    :data:`~cleverly.validation._subsample_ladder.LADDER_DRAWS` subsamples, and a failed or
+    non-finite refit is counted and reported, as Part A's ladder does.
     """
     from ._learner_assessment import _point
+    from ._subsample_ladder import LADDER_DRAWS
 
-    n = int(result.data.n)
-    m = int(fraction * n)
-    values: list[float] = []
-    failures = 0
-    for _ in range(draws):
-        index = np.sort(rng.choice(n, size=m, replace=False))
-        try:
-            refitted = refit(index)
-            value = _point(refitted[estimand])
-        except Exception:  # a failed refit is counted and reported, as Part A's ladder does
-            failures += 1
+    parts: list[str] = []
+    values_out: dict[str, float] = {}
+    label = f" {unit}" if unit else ""
+    for fraction in fractions:
+        values: list[float] = []
+        failures, m, kept = 0, 0, None
+        for _ in range(LADDER_DRAWS):
+            index, m, kept = draw(fraction)
+            try:
+                value = _point(refit(index)[estimand])
+            except Exception:  # a failed refit is counted and reported, as Part A's ladder does
+                failures += 1
+                continue
+            if np.isfinite(value):
+                values.append(value)
+            else:
+                failures += 1
+        key = f"rho at {fraction:.3g}"
+        values_out[f"failed at {fraction:.3g}"] = float(failures)
+        if len(values) < 2:
+            parts.append(f"fraction {fraction:.3g}: too few refits succeeded ({failures} failed).")
             continue
-        if np.isfinite(value):
-            values.append(value)
-        else:
-            failures += 1
-    return values, m, failures
+        reading = read(values, m, kept)
+        values_out[key] = reading.rho
+        values_out[key + ", 95% lower"] = reading.lower
+        values_out[key + ", 95% upper"] = reading.upper
+        values_out[key + ", p-value"] = reading.pvalue
+        parts.append(
+            f"rho at {fraction:.3g} (m = {m}{label}): {reading.rho:.3f} (95% interval "
+            f"{reading.lower:.3f} to {reading.upper:.3f}, p = {reading.pvalue:.3g}"
+            + (f"; {failures} refits failed" if failures else "")
+            + ")."
+        )
+    return parts, values_out
+
+
+def ladder_ran(values: dict[str, float]) -> str:
+    """The ladder's status: ``ran`` when some rung read, else ``failed``."""
+    return "ran" if any(key.startswith("rho at") for key in values) else "failed"
 
 
 def mediation_ladder_check(
@@ -864,7 +921,9 @@ def mediation_ladder_check(
     """The subsample ladder of a mediation, blip projection or ATMLE fit (plan 2.5).
 
     A mediation or ATMLE fit draws rows; a blip projection draws whole panel units (its
-    rows). Each drawn unit keeps its fold label; an ATMLE refit holds the working models.
+    rows). A clustered fit draws whole clusters, with ``n`` and ``m`` counted in clusters, as
+    Part A's ladder does. Each drawn row keeps its fold label; an ATMLE refit holds the working
+    models.
 
     Every rung is read against Part A's reference ``SE sqrt((n/m - 1) n/(n - 1))`` and sets
     no flag (``flagged=None``).
@@ -874,7 +933,7 @@ def mediation_ladder_check(
     from ._readings import subset_reading
     from ._subsample_ladder import LADDER_DRAWS, ladder_fractions
 
-    n = int(result.data.n)
+    codes, n = ladder_units(result)
     fractions = ladder_fractions(n)
     total = LADDER_DRAWS * len(fractions)
     base = planned(total, "")
@@ -899,30 +958,18 @@ def mediation_ladder_check(
         )
 
     se = float(result[estimand].plugin_std_error)
-    parts: list[str] = []
-    values_out: dict[str, float] = {}
-    failed = 0
-    for fraction in fractions:
-        values, m, failures = ladder_values(result, estimand, fraction, LADDER_DRAWS, rng, refit)
-        failed += failures
-        if len(values) < 2:
-            parts.append(f"fraction {fraction:.3g}: too few refits succeeded ({failures} failed).")
-            continue
-        reading = subset_reading(values, std_error=se, n=n, m=m)
-        values_out[f"rho at {fraction:.3g}"] = reading.rho
-        values_out[f"rho at {fraction:.3g}, 95% lower"] = reading.lower
-        values_out[f"rho at {fraction:.3g}, 95% upper"] = reading.upper
-        values_out[f"rho at {fraction:.3g}, p-value"] = reading.pvalue
-        parts.append(
-            f"rho at {fraction:.3g} (m = {m}): {reading.rho:.3f} (95% interval "
-            f"{reading.lower:.3f} to {reading.upper:.3f}, p = {reading.pvalue:.3g}"
-            + (f"; {failures} refits failed" if failures else "")
-            + ")."
-        )
+    parts, values_out = ladder_rungs(
+        estimand,
+        fractions,
+        row_draw(result, rng),
+        refit,
+        lambda values, m, kept: subset_reading(values, std_error=se, n=n, m=m),
+        unit="" if codes is None else "clusters",
+    )
     parts.append(LADDER_NOT_MEASURED)
     return LearnerCheck(
         name="subsample",
-        status="ran" if values_out else "failed",
+        status=ladder_ran(values_out),
         measured=base.measured,
         reading=" ".join(parts),
         would_show=base.would_show,
@@ -1132,32 +1179,19 @@ def cs_ladder_check(result: Any, estimand: str, seed: int, plan_only: bool, *, p
         )
 
     se = float(result[estimand].plugin_std_error)
-    parts: list[str] = []
-    values_out: dict[str, float] = {}
-    for fraction in fractions:
-        values, m, failures = ladder_values(result, estimand, fraction, LADDER_DRAWS, rng, refit)
-        if len(values) < 2:
-            parts.append(f"fraction {fraction:.3g}: too few refits succeeded ({failures} failed).")
-            continue
-        reading = subset_reading(values, std_error=se, n=n, m=m)
-        key = f"rho at {fraction:.3g}"
-        values_out[key] = reading.rho
-        values_out[key + ", 95% lower"] = reading.lower
-        values_out[key + ", 95% upper"] = reading.upper
-        values_out[key + ", p-value"] = reading.pvalue
-        values_out[f"failed at {fraction:.3g}"] = float(failures)
-        parts.append(
-            f"rho at {fraction:.3g} (m = {m}): {reading.rho:.3f} (95% interval "
-            f"{reading.lower:.3f} to {reading.upper:.3f}, p = {reading.pvalue:.3g}"
-            + (f"; {failures} refits failed" if failures else "")
-            + ")."
-        )
+    parts, values_out = ladder_rungs(
+        estimand,
+        fractions,
+        row_draw(result, rng),
+        refit,
+        lambda values, m, kept: subset_reading(values, std_error=se, n=n, m=m),
+    )
     parts.append(CS_LADDER_LINE)
     if result.estimator.n_bootstrap:
         parts.append("The refits run with no bootstrap, so the reference is the Wald SE.")
     return LearnerCheck(
         name="subsample",
-        status="ran" if values_out else "failed",
+        status=ladder_ran(values_out),
         measured=base.measured,
         reading=" ".join(parts),
         would_show=base.would_show,
@@ -2055,7 +2089,7 @@ def design_ladder_check(
     matched sets as units (design II). A fitted ``pi(V)`` refits on the subsample; a declared
     one is kept.
     """
-    from ._learner_assessment import LearnerCheck, _fit_seed, _point
+    from ._learner_assessment import LearnerCheck, _fit_seed
     from ._readings import subset_reading
     from ._subsample_ladder import LADDER_DRAWS, ladder_fractions
     from .refute import _bandless, _intermediate_option, _sliced_folds
@@ -2092,52 +2126,27 @@ def design_ladder_check(
     unit_influence = np.bincount(design.groups, weights=influence * scale) / np.bincount(
         design.groups
     )
-    parts: list[str] = []
-    values_out: dict[str, float] = {}
-    failed = 0
-    for fraction in fractions:
-        values: list[float] = []
-        failures = 0
-        kept = np.zeros(count, dtype=bool)
-        for _ in range(LADDER_DRAWS):
-            from ..learners._training_share import stratified_kept
+    from ..learners._training_share import stratified_kept
 
-            kept = stratified_kept(rng.random(count), design.strata, fraction)
-            index = np.flatnonzero(kept[design.groups])
-            try:
-                refitted = estimator.refit(
-                    result.data.subset(index),
-                    **_intermediate_option(result),
-                    random_state=refit_seed,
-                    frozen_folds=_sliced_folds(result, index),
-                )
-                value = _point(refitted[estimand])
-            except Exception:  # a failed refit is counted, as Part A's ladder counts it
-                failures += 1
-                continue
-            if np.isfinite(value):
-                values.append(value)
-            else:
-                failures += 1
-        failed += failures
-        if len(values) < 2:
-            parts.append(f"fraction {fraction:.3g}: too few refits succeeded ({failures} failed).")
-            continue
-        m = int(kept.sum())
-        if design.kind == "case_control_matched":
-            reading = subset_reading(values, std_error=se, n=count, m=m)
-        else:
-            reference = stratified_reference_sd(unit_influence, design.strata, kept)
-            reading = subset_reading(values, std_error=se, n=count, m=m, reference_sd=reference)
-        values_out[f"rho at {fraction:.3g}"] = reading.rho
-        values_out[f"rho at {fraction:.3g}, 95% lower"] = reading.lower
-        values_out[f"rho at {fraction:.3g}, 95% upper"] = reading.upper
-        parts.append(
-            f"rho at {fraction:.3g} (m = {m} {design.unit}s): {reading.rho:.3f} (95% interval "
-            f"{reading.lower:.3f} to {reading.upper:.3f}"
-            + (f"; {failures} refits failed" if failures else "")
-            + ")."
+    def draw(fraction: float) -> tuple[np.ndarray, int, np.ndarray]:
+        kept = stratified_kept(rng.random(count), design.strata, fraction)
+        return np.flatnonzero(kept[design.groups]), int(kept.sum()), kept
+
+    def refit(index: np.ndarray) -> Any:
+        return estimator.refit(
+            result.data.subset(index),
+            **_intermediate_option(result),
+            random_state=refit_seed,
+            frozen_folds=_sliced_folds(result, index),
         )
+
+    def read(values: list[float], m: int, kept: np.ndarray) -> Any:
+        if design.kind == "case_control_matched":
+            return subset_reading(values, std_error=se, n=count, m=m)
+        reference = stratified_reference_sd(unit_influence, design.strata, kept)
+        return subset_reading(values, std_error=se, n=count, m=m, reference_sd=reference)
+
+    parts, values_out = ladder_rungs(estimand, fractions, draw, refit, read, unit=design.unit + "s")
     parts.append(
         "The reference is Part A's with the matched sets as units."
         if design.kind == "case_control_matched"
@@ -2147,7 +2156,7 @@ def design_ladder_check(
     parts.append(LADDER_NOT_MEASURED)
     return LearnerCheck(
         name="subsample",
-        status="ran" if values_out else "failed",
+        status=ladder_ran(values_out),
         measured=base.measured,
         reading=" ".join(parts),
         would_show=base.would_show,

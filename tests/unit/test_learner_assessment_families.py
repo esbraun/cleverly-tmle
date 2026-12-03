@@ -825,12 +825,16 @@ def test_t10_cl_rows_survive_save_and_load(cl_fit: Any, tmp_path: Any) -> None:
 # ------------------------------------------------------------------------- blip (1.2.3)
 
 
-def _blip(n: int = 300, n_folds: int = 2) -> Any:
+def _blip(n: int = 300, n_folds: int = 2, *, clusters: int = 0) -> Any:
     from cleverly.datasets import make_longitudinal
     from cleverly.learners import GLM
     from cleverly.longitudinal import BlipProjection
 
     frame, _ = make_longitudinal(n=n, seed=0, censoring=False)
+    cluster: dict[str, str] = {}
+    if clusters:
+        frame = frame.assign(site=np.arange(n) % clusters)
+        cluster = {"id": "site"}
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return BlipProjection(
@@ -845,6 +849,7 @@ def _blip(n: int = 300, n_folds: int = 2) -> Any:
             treatment=["A1", "A2"],
             baseline=["W1", "W2"],
             time_varying=[[], ["L2"]],
+            **cluster,
         )
 
 
@@ -877,7 +882,10 @@ def test_t2_blip_share_one_refit_reproduces_the_fit(blip_fit: Any) -> None:
         assert isinstance(getattr(estimator, attr), _TrainingShare)
     refit = estimator.refit(blip_fit.data, **families.blip_frozen_options(blip_fit))
     for name in blip_fit:
-        assert refit[name].psi == pytest.approx(blip_fit[name].psi, rel=1e-9, abs=1e-12)
+        assert refit[name].psi == pytest.approx(blip_fit[name].psi, rel=0, abs=1e-12)
+        assert refit[name].plugin_std_error == pytest.approx(
+            blip_fit[name].plugin_std_error, rel=0, abs=1e-12
+        )
     # Mutation control: half the units moves the estimate.
     half = families.blip_shared_estimator(blip_fit, 0.5, 11).refit(
         blip_fit.data, **families.blip_frozen_options(blip_fit)
@@ -937,6 +945,43 @@ def test_t9_blip_ladder_reads_panel_units_without_a_verdict(
     assert check.flagged is None
     assert families.LADDER_NOT_MEASURED in check.reading
     assert "rho at" in check.reading
+
+
+@pytest.mark.filterwarnings("ignore::RuntimeWarning")
+def test_t1_blip_ladder_on_a_clustered_panel_draws_whole_clusters(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """T1 (clustered panel): the ladder keeps whole clusters and counts n and m in clusters.
+
+    A row draw splits clusters and reads ``m`` in rows; both assertions fail under it.
+    """
+    from cleverly.validation import _subsample_ladder
+
+    monkeypatch.setattr(_subsample_ladder, "LADDER_DRAWS", 2)
+    result = _blip(1000, clusters=100)
+    site = np.asarray(result.data.cluster)
+    drawn: list[np.ndarray] = []
+    rungs = families.ladder_rungs
+
+    def spy(estimand: str, fractions: Any, draw: Any, *args: Any, **kwargs: Any) -> Any:
+        def recording(fraction: float) -> Any:
+            index, m, kept = draw(fraction)
+            drawn.append(index)
+            assert m == int(fraction * 100)
+            return index, m, kept
+
+        return rungs(estimand, fractions, recording, *args, **kwargs)
+
+    monkeypatch.setattr(families, "ladder_rungs", spy)
+    check = learner_assessment(result, checks=("subsample",), random_state=0).checks[0]
+    assert check.flagged is None
+    assert check.status == "ran", check.reading
+    assert "clusters)" in check.reading, check.reading
+    assert drawn
+    for index in drawn:
+        kept = np.unique(site[index])
+        # Every row of every kept cluster is drawn.
+        assert np.isin(site, kept).sum() == index.size
 
 
 # --------------------------------------------------------------- augmented trial (1.2.5)

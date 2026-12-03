@@ -354,6 +354,7 @@ ONCE: frozenset[str] = frozenset(
 #: on every interpreter.
 EVERY_WITH_STUDY_IMPORTS: frozenset[str] = frozenset(
     {
+        "learner_assessment_families",
         "learner_assessment_longitudinal",
         "refusal_codes",
         "estimand_floors",
