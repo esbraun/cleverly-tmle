@@ -1,0 +1,37 @@
+{
+ "complete": false,
+ "declared": true,
+ "head": "b31ed81962b4768f24c2f6f9409c872517e3b11b",
+ "index": 2,
+ "key": "8155ccb705d55d8966ee1598ddc96d88c3a25c78d1f457e331024956832a1d95",
+ "keys": 13560,
+ "machine": {
+  "blas": [
+   "openblas 0.3.31.dev SkylakeX",
+   "openblas 0.3.34.237.2 SkylakeX"
+  ],
+  "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+ },
+ "replicates": 1000,
+ "run_key": {
+  "declaration": "b669d99a726db4e2c0cb008b027ee1e303fbb0f537276252c1c087e39002b926",
+  "git": {
+   "clean": true,
+   "head": "b31ed81962b4768f24c2f6f9409c872517e3b11b"
+  },
+  "n": 1000,
+  "replicates": 1000,
+  "versions": {
+   "numpy": "2.5.5",
+   "pandas": "3.1.2",
+   "python": "3.13.14",
+   "scikit_learn": "1.9.1",
+   "scipy": "1.18.1"
+  }
+ },
+ "runs": [],
+ "seconds": 0,
+ "shard": "2/4",
+ "slug": "learner-assessment-longitudinal",
+ "total": 4
+}
