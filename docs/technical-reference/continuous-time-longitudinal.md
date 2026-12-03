@@ -282,8 +282,9 @@ and are at risk at the last target time, and when the estimated share past the c
 A pass costs about one evaluation per row and grid time: about $1.65\,n M$ cells per regime,
 with $M$ the grid of distinct event, censoring and visit times, at a few microseconds per cell on
 one thread. On times recorded to the day $M$ is bounded by the follow-up in days, so the cost
-grows linearly in $n$; on continuous times $M$ grows with $n$ and the cost is quadratic. No exact walk over fewer cells is known: the product-limit survival does
-not separate over the grid and the tilt puts the clever covariate in the exponent.
+grows linearly in $n$; on continuous times $M$ grows with $n$ and the cost is quadratic. No
+exact walk over fewer cells is known: the product-limit survival does not separate over the grid
+and the tilt puts the clever covariate in the exponent.
 
 A pass builds and walks each node a block of rows at a time. The blocks depend on the node's sizes
 only (`node_bounds`), so the estimate, its record and its floor counts are bit for bit the same
@@ -305,8 +306,9 @@ censoring products, the walk's states and working arrays, the trial steps' score
 plug-in and influence rows. A stratified Nelson-Aalen learner is priced at one curve per row
 and hazard, its bound before the strata are known, so the guard can be pessimistic for it.
 `test_the_memory_guard_bounds_the_measured_peak` checks that the prediction bounds the traced
-peak within 1.5 times, walked whole and streamed, with 2 and 50 covariates, and `test_each_kept_block_costs_what_the_guard_prices` checks the price of a kept
-block. A learner's own working memory is not counted.
+peak within 1.5 times, walked whole and streamed, with 2 and 50 covariates, and
+`test_each_kept_block_costs_what_the_guard_prices` checks the price of a kept block. A learner's
+own working memory is not counted.
 
 ## Evidence
 
