@@ -2885,10 +2885,12 @@ person-node:
   replayed events; `None` when the cell has no event.
 
 The anchor cell reuses the fit and reports no shares. Each refit runs the engine's own guards. A
-cell with $\gamma > 0$ adds events and lowers late survival, so the engine's refusal "The initial
-survival falls below 1e-250 before the last time a target reads" (`SURVIVAL_UNDERFLOW` in
-`src/cleverly/survival/engine.py`, a `DataError`) becomes more frequent as $\gamma$ grows. Such a
-cell is a recorded failure. No roadmap item changes that floor.
+cell with $\gamma > 0$ adds events and lowers late survival, so the engine's refusal of a
+survival at a unit's received arm below $10^{-250}$ by its own observed time (`SURVIVAL_UNDERFLOW`
+in `src/cleverly/survival/_targeting.py`, a `DataError`) becomes more frequent as $\gamma$ grows.
+Such a cell is a recorded failure. A survival that underflows only at the counterfactual arm, or
+after the unit left follow-up, is computed rather than refused
+([Survivals that underflow](continuous-time-survival.md#survivals-that-underflow)).
 
 A replay model with a non-finite linear predictor, or a zero or non-finite
 jump at an observed unit's own time, fails every non-anchor cell with that reason, and

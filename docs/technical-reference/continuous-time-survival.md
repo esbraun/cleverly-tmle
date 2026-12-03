@@ -115,12 +115,12 @@ where the true law never is, so the bootstrap delta method's differentiability i
 a bound applied to the refits alone would bootstrap a different estimator.
 
 A NaN jump is walked as before, and an infinite one has no share to keep, so it is refused. A
-pair whose jumps reach
-the bound at $k$ grid times has survival near $\delta^k$, so a pair the model extrapolates at
-many times still meets the underflow refusal, whose message then names the bound and the
-extrapolation. Of the ten fits the registered studies had lost to the old refusal, seven fit
-under the bound and three, with one pair bounded at 27 to 1,141 times, raise on underflow; so
-does the refuter-calibration study's lost size trial
+pair whose jumps reach the bound at $k$ grid times has survival near $\delta^k$, which underflows
+double precision after about 40 such times. [Survivals that underflow](#survivals-that-underflow)
+says how the engine computes such a pair. Of the ten fits the registered studies had lost to the
+old combined-jump refusal, seven fit under the bound. The other three, with one pair bounded at
+27 to 1,141 times, then raised the survival-underflow refusal of that time, and so did the
+refuter-calibration study's lost size trial
 (`tests/canonical/continuous_survival_bootstrap/pilot-diagnosis.md`).
 
 A bounded pair's survival at the grid's end is $\delta$ or less, below the walk's floor of
@@ -136,6 +136,56 @@ bootstrap refit warns of nothing; `result.bootstrap_jump_bounded` counts the ref
 bound acted, and every bootstrap interval's reason names that count when it is nonzero. The
 witnesses are in `tests/unit/test_continuous_survival_jump_bound.py` and
 `tests/unit/test_continuous_survival_blocks.py`.
+
+### Survivals that underflow
+
+An extrapolating hazard fit can take a unit's product-limit survival below $10^{-308}$ at its
+counterfactual arm, or at its received arm after it left follow-up, where double precision
+holds zero. A Cox fit that reads a unit outside its counterfactual arm's covariate range does
+this through the jump bound's factors of $\delta$, though $e^{-\Lambda}$ stays far above the
+range. The survival values then read zero, which is the right value to double precision. The
+quotients of the walk would read $0/0$: the clever covariate's conditional risk
+$H_j(u_k) = \sum_{s > k} W(u_s)\, S(u_{s-1})\, d\Lambda_j(u_s) / S(u_k)$ and the residual
+ratio $\sum_l w\, (dN_l - Y d\Lambda_l) / S$.
+
+A pair whose survival at the grid's end is below $10^{-250}$
+(`cleverly.survival._targeting.SURVIVAL_UNDERFLOW`) is *deep*. On a deep pair the engine computes
+the conditional risk by the backward recurrence
+
+$$
+H_j(u_k) = W(u_{k+1})\, d\Lambda_j(u_{k+1}) + \{1 - d\Lambda(u_{k+1})\}\, H_j(u_{k+1}),
+\qquad H_j(u_M) = 0,
+$$
+
+with $d\Lambda$ the all-cause jump. It is the same sum, because
+$S(u_{s-1}) / S(u_k) = \{1 - d\Lambda(u_{k+1})\}\, S(u_{s-1}) / S(u_{k+1})$, and it holds no
+survival. The factors are the survival's own, so the recurrence and the product limit describe
+one curve. The residual ratio divides only its nonzero entries there: the other arm's unit, and a
+time after the unit left, give zero. Every other pair keeps the expressions above bit for bit, so
+a fit with no deep pair computes what it computed before. This is a change of numerical
+representation; the estimand, the score and the walk are unchanged.
+
+A deep pair takes its own walk floor on the log scale, $\sum_m \log\{1 - d\Lambda(u_m)\}$ at the
+grid's end, so it lowers no other pair's floor. `result.record.survival_underflow_share` is the
+share of (unit, arm) pairs that are deep; it is a reading, and no label depends on it.
+
+The score still divides a nonzero residual by the survival at the arm a unit received while the unit
+is followed, up to its own observed time. When that survival is below $10^{-250}$ the quotient
+cannot be held, and the fit raises a `DataError` that gives the number of such units. A step that
+would take such a survival, on a pair deep at its received arm, below the lower of $10^{-8}$ and its
+initial value holds the pair for that step. A fit that returns a non-finite initial influence curve
+with no NaN jump raises a `DataError` too, rather than walking NaN.
+
+Before this, the engine refused any fit with a deep pair, at either arm, though a counterfactual
+deep pair divides no nonzero residual. The witnesses, which compare each quotient with arithmetic
+in an unbounded exponent range, are in `tests/unit/test_continuous_survival_underflow.py`. Under
+the narrowed refusal every fit the registered studies had recorded as lost to it fits, the two
+withheld bootstrap fits included; a targeted rerun
+(`tests/studies/continuous_survival_underflow_rerun.py`) put their rows in the six records, and no
+verdict moved. A bootstrap fit the records kept may still have lost up to 1% of its refits to the
+old refusal. Its committed rows do not show which, so those refits stay unidentified until the
+screen of every bootstrap fit (`tests/studies/continuous_survival_bootstrap_screen.py`) runs, and
+the bootstrap records' accounting is complete for withheld fits only.
 
 ## The one-step walk
 
@@ -153,7 +203,8 @@ with $N_l$ the counting process of cause $l$ and $Y$ the at-risk indicator. The 
 is the conditional risk of a cause-$j$ event in $(u, t]$ given survival past $u$,
 $\sum_{u < s \le t} S(s^- \mid a, L)\, \Lambda_j(ds \mid a, L) / S(u \mid a, L)$. The engine
 computes it in that form: it sums the incidence increments after $u$, each no larger than
-$S(u)$, and divides by $S(u)$. The difference of two incidences near one loses every digit where
+$S(u)$, and divides by $S(u)$, except on a pair whose survival underflows
+([Survivals that underflow](#survivals-that-underflow)). The difference of two incidences near one loses every digit where
 an extrapolating hazard fit takes the survival to $10^{-20}$; the sum keeps them, which
 `test_the_conditional_risk_holds_every_digit_where_the_survival_is_tiny` in
 `tests/unit/test_continuous_survival.py` checks against exact rational arithmetic.
@@ -353,7 +404,7 @@ bootstrap](method-evidence/continuous-survival-bootstrap.md)
 (`tests/studies/continuous_survival_bootstrap.py`) gates the in-sample fit's percentile interval
 on the 12 risks and risk differences at the median and upper quartile, at 3,200 fits, by the
 primary rule: the lower 99% limit of coverage at least 0.90, the 99% interval of the SE ratio
-inside (0.80, 1.20), and bias within 0.2 empirical SDs. All 12 rows pass on 3,198 fits, with
+inside (0.80, 1.20), and bias within 0.2 empirical SDs. All 12 rows pass on 3,199 fits, with
 coverage 0.942 to 0.952 and SE ratio 0.975 to 1.006.
 
 The study reports, with no verdict that stops the run, the calibration rule on the bootstrap standard error (SE-ratio interval inside (0.93, 1.07),
@@ -363,17 +414,17 @@ The pilot had predicted 1.2 to 3.1 rows outside the coverage band, from the in-s
 Wald coverage of 0.937 to 0.951
 (`tests/canonical/continuous_survival_bootstrap/pilot-diagnosis.md`). On the same fits the mean
 bootstrap SE is 0.985 to 1.030 times the mean Wald SE, and the percentile interval covers within
--0.0034 to +0.0091 of the Wald interval. Two fits were lost to the 1% failure rule, inside the
-declared bound of 32. The study also reports the six first-quartile targets, as the registered
+-0.0034 to +0.0091 of the Wald interval, on the declared run's 3,198 fits. One fit is lost to the
+1% failure rule, inside the declared bound of 32. The study also reports the six first-quartile targets, as the registered
 `continuous-survival` study does.
 
 The registered record [continuous-time survival full-refit bootstrap,
 cross-fitted](method-evidence/continuous-survival-bootstrap-cross-fitted.md)
 (`tests/studies/continuous_survival_bootstrap_cross_fitted.py`) reports the default cross-fitted
-fit on all 18 targets, the first quartile included, at 1,000 fits and gates nothing. On 998 fits
-the percentile interval covers 0.927 to 0.960 with SE ratio 0.965 to 1.046, and every row meets
+fit on all 18 targets, the first quartile included, at 1,000 fits and gates nothing. On 999 fits
+the percentile interval covers 0.927 to 0.960 with SE ratio 0.965 to 1.044, and every row meets
 the primary rule as a reading. The SE half of the calibration rule is not powered at 1,000 fits,
-and both the percentile and Wald intervals mildly undercover the risks of cause 2. Two fits were
+and both the percentile and Wald intervals mildly undercover the risks of cause 2. One fit is
 lost to the 1% failure rule, inside the published bound of 10. Neither study sets a label alone:
 the in-sample label waits on the reading of the theorem's conditions, and the cross-fitted label
 on a theorem.
@@ -710,13 +761,16 @@ rebuilds the first four columns from the code.
 | a fit whose predicted peak memory with no block kept exceeds the memory available or `max_memory_bytes=` | the fit would not fit even rebuilding every block; see [Memory](#memory) |
 | a user hazard learner whose predictions change between calls | a block's hazards are rebuilt from the model on every pass; see [Memory](#memory) |
 | an initial hazard fit with an infinite cause jump | the product-limit survival is not defined there, and the [jump bound](#the-jump-bound) has no share of each cause to keep |
+| an initial hazard fit whose survival at a unit's received arm falls below $10^{-250}$ by the unit's own observed time | the score divides the unit's residual by that survival, which double precision cannot hold there; see [Survivals that underflow](#survivals-that-underflow) |
+| an initial fit whose efficient influence curve is not finite though no hazard jump is NaN | the walk has no score to start from |
 | the bootstrap intervals and band of a fit where more than 1% of the `n_bootstrap=` refits fail | the kept replicates would condition on the resamples that fit; the fit warns, keeps its Wald intervals and sets `bootstrap_status="bootstrap_unstable"`; see [The full-refit bootstrap](#the-full-refit-bootstrap) |
 | `bootstrap_interval="bca"` without `n_bootstrap=` | there are no replicates to read |
 | a hazard library of more than one member with a member that is not a `CoxHazard` | the cross-validated partial likelihood compares members over the same risk sets, which a stratified or nonparametric learner does not share ([X6](../roadmap.md#x6-continuous-time-survival-and-competing-risks)) |
 | a hazard library every member of which has a non-finite cross-validated loss | each member's coefficients run to a monotone-likelihood boundary on some training fold; add a penalized member |
 
-The rows on an arm's first event of a cause, on an arm's follow-up, on an infinite jump and on a
-library with no finite cross-validated loss read the drawn data, not the request, so they raise
+The rows on an arm's first event of a cause, on an arm's follow-up, on an infinite jump, on an
+underflowing received-arm survival, on a non-finite initial curve and on a library with no
+finite cross-validated loss read the drawn data, not the request, so they raise
 `DataError`, and a repeated-sampling study records such
 a draw as a lost replicate. The withheld bootstrap warns and returns the fit, and `n_bootstrap=` or
 `bootstrap_interval=` set wrongly raises `ValueError` at construction. The other rows raise
