@@ -440,6 +440,7 @@ class TestArtifacts:
         self, study: StudyRecord
     ) -> None:
         """A partial run may not overwrite a historical producer with its new source."""
+        from tests.studies import continuous_survival_underflow_rerun as underflow_rerun
         from tests.studies.evidence import band_rerun
         from tests.studies.evidence.seed_repair import (
             PLAN_PATH,
@@ -490,6 +491,28 @@ class TestArtifacts:
                 band_rerun.carried_digest(rows, moved)
                 == manifest["composite"]["carried_property_rows_sha256"]
             ), "a band rerun changed a row its band does not determine"
+            return
+        if manifest["generation_mode"] == underflow_rerun.MODE:
+            underflow_plan = underflow_rerun.PLAN_PATH.read_bytes()
+            underflow_rerun.validate_composite_manifest(manifest, underflow_plan)
+            entry = json.loads(underflow_plan)["studies"][study.slug]
+            rows = underflow_rerun.read_row_file(entry["kind"], study.artifact(entry["row_file"]))
+            assert (
+                underflow_rerun.carried_digest(entry["kind"], rows, entry["keys"])
+                == entry["carried_rows_sha256"]
+            ), "the underflow rerun changed a row outside its replaced keys"
+            record = json.loads(underflow_rerun.RECORD_PATH.read_bytes())
+            assert (
+                digest(underflow_rerun.RECORD_PATH.read_bytes())
+                == (json.loads(underflow_plan)["record"]["sha256"])
+            ), "the rerun record changed after the plan"
+            for cell, replicate, refit in underflow_rerun.replacements(record, study.slug):
+                mine = rows.loc[underflow_rerun.key_mask(entry["kind"], rows, [(cell, replicate)])]
+                expected = refit.loc[:, list(mine.columns)].reset_index(drop=True)
+                # A refit's rows enter as the record holds them, every column, bit for bit.
+                assert csv_text(mine.reset_index(drop=True).astype(expected.dtypes)) == csv_text(
+                    expected
+                ), f"{cell}/{replicate}: the installed rows are not the recorded refit"
             return
         plan_raw = PLAN_PATH.read_bytes()
         validate_composite_manifest(manifest, plan_raw)
