@@ -660,6 +660,10 @@ _DISPATCHING: dict[tuple[str, str], str] = {
 #: mixed node's entry.  The entry raises ``CapabilityError`` on any read, so a reader missed
 #: here fails closed; the list makes each one a reviewed decision (review LOW-6).
 _LEVEL_READERS: dict[tuple[str, str], str] = {
+    ("validation/_reassignment.py", "ReassignmentLaw.fit"): (
+        "names a binary point treatment's arm in a refusal message; the reassignment test "
+        "refuses every longitudinal fit, so no mixed node reaches it"
+    ),
     ("longitudinal/data.py", "LongitudinalData.full_history_names"): (
         "reads a node's levels only after the mixed and continuous branches"
     ),
