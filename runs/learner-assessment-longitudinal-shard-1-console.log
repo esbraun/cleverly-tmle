@@ -1,1 +1,101 @@
 shard 1/4: 13560 keys into /tmp/lal-shard-1
+joblib.externals.loky.process_executor._RemoteTraceback: 
+"""
+Traceback (most recent call last):
+  File "/root/lal/.venv/lib/python3.13/site-packages/joblib/externals/loky/process_executor.py", line 490, in _process_worker
+    r = call_item()
+  File "/root/lal/.venv/lib/python3.13/site-packages/joblib/externals/loky/process_executor.py", line 291, in __call__
+    return self.fn(*self.args, **self.kwargs)
+           ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/lal/.venv/lib/python3.13/site-packages/joblib/parallel.py", line 607, in __call__
+    return [func(*args, **kwargs) for func, args, kwargs in self.items]
+            ~~~~^^^^^^^^^^^^^^^^^
+  File "/root/lal/tests/studies/evidence/replication.py", line 428, in _work
+    outcome = _fit(plan, task)
+  File "/root/lal/tests/studies/evidence/replication.py", line 370, in _fit
+    value = plan.fit_one(task.key, drawn)
+  File "/root/lal/tests/studies/evidence/replication.py", line 1044, in __call__
+    value = self.fit_one(key, drawn)
+  File "/root/lal/tests/studies/learner_assessment_longitudinal_properties.py", line 216, in _fit_key
+    found = study.sample(stream, kind, pipeline, index)
+  File "/root/lal/tests/studies/learner_assessment_longitudinal.py", line 438, in sample
+    return cells.coverage_oracle(N, seed, tool_seed=tool)
+           ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/lal/tests/studies/_learner_assessment_longitudinal_cells.py", line 329, in coverage_oracle
+    frame = laws.draw("LM", n, seed)
+  File "/root/lal/tests/studies/_learner_assessment_longitudinal_laws.py", line 654, in draw
+    return draw_lc(n, seed) if law == "LC" else draw_lm(n, seed)
+                                                ~~~~~~~^^^^^^^^^
+  File "/root/lal/tests/studies/_learner_assessment_longitudinal_laws.py", line 251, in draw_lm
+    raise ValueError(f"LM seed {seed} drew an outcome outside q_bounds {LM_Q_BOUNDS}")
+ValueError: LM seed 1574336392 drew an outcome outside q_bounds (-15.0, 15.0)
+"""
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "<frozen runpy>", line 203, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/root/lal/tests/canonical/learner_assessment_longitudinal/regenerate.py", line 405, in <module>
+    main(sys.argv[1:])
+    ~~~~^^^^^^^^^^^^^^
+  File "/root/lal/tests/canonical/learner_assessment_longitudinal/regenerate.py", line 401, in main
+    RUN.main(rest)
+    ~~~~~~~~^^^^^^
+  File "/root/lal/tests/canonical/sharded_run.py", line 381, in main
+    self.shard_run(parse_shard(known.shard), rest, smoke=smoke)
+    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/lal/tests/canonical/sharded_run.py", line 249, in shard_run
+    self.properties.generate_shard_rows(
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^
+        shard, n_jobs=known.jobs, budget=self.budget(known.replicates)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/root/lal/tests/studies/learner_assessment_longitudinal_properties.py", line 351, in generate_shard_rows
+    return split(keys, fit(keys, n_jobs))[0]
+                       ~~~^^^^^^^^^^^^^^
+  File "/root/lal/tests/studies/learner_assessment_longitudinal_properties.py", line 244, in fit
+    return fit_properties(
+        keys,
+    ...<7 lines>...
+        checkpoint=checkpoint,
+    )
+  File "/root/lal/tests/studies/evidence/replication.py", line 1471, in fit_properties
+    return _property_loop(
+           ~~~~~~~~~~~~~~^
+        keys,
+        ^^^^^
+    ...<11 lines>...
+        checkpoint=checkpoint,
+        ^^^^^^^^^^^^^^^^^^^^^^
+    ).values
+    ^
+  File "/root/lal/tests/studies/evidence/replication.py", line 1599, in _property_loop
+    outcomes = fit_replicates(
+        keys,
+    ...<11 lines>...
+        collector=collector,
+    )
+  File "/root/lal/tests/studies/evidence/replication.py", line 634, in fit_replicates
+    done.update(_run(plan, rest, n_jobs, keep))
+                ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/lal/tests/studies/evidence/replication.py", line 530, in _run
+    for task, outcome in _pool(plan, remaining, jobs):
+                         ~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/lal/tests/studies/evidence/replication.py", line 462, in _pool
+    yield from zip(tasks, outcomes, strict=True)
+  File "/root/lal/.venv/lib/python3.13/site-packages/joblib/parallel.py", line 1704, in _get_outputs
+    yield from self._retrieve()
+  File "/root/lal/.venv/lib/python3.13/site-packages/joblib/parallel.py", line 1806, in _retrieve
+    self._raise_error_fast()
+    ~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/root/lal/.venv/lib/python3.13/site-packages/joblib/parallel.py", line 1885, in _raise_error_fast
+    error_job.get_result(self.timeout)
+    ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+  File "/root/lal/.venv/lib/python3.13/site-packages/joblib/parallel.py", line 780, in get_result
+    return self._return_or_raise()
+           ~~~~~~~~~~~~~~~~~~~~~^^
+  File "/root/lal/.venv/lib/python3.13/site-packages/joblib/parallel.py", line 795, in _return_or_raise
+    raise self._result
+ValueError: LM seed 1574336392 drew an outcome outside q_bounds (-15.0, 15.0)
