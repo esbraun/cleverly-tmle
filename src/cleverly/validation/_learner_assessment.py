@@ -459,8 +459,11 @@ _SECONDARY_ROLES: Final[tuple[tuple[str, _Task, str], ...]] = (
 
 
 def _base_estimator(result: Any) -> Any:
+    from . import _learner_families as families
     from .refute import _bandless
 
+    if families.is_continuous_survival(result):
+        return families.cs_estimator(result)
     return _bandless(result)
 
 
@@ -475,6 +478,8 @@ def _shared_estimator(result: Any, share: float, seed: int) -> Any:
 
     if families.is_mediation(result):
         return families.mediation_shared_estimator(result, share, seed)
+    if families.is_continuous_survival(result):
+        return families.cs_shared_estimator(result, share, seed)
 
     estimator = copy.copy(_base_estimator(result))
     outcome_task: _Task = "classification" if result.data.family == "binomial" else "regression"
@@ -588,6 +593,8 @@ def _frozen_options(result: Any) -> dict[str, Any]:
     if families.is_mediation(result):
         # One split, reused, so a refit on the fit's rows repeats the fit.
         return {"frozen_folds": result.nuisance.folds}
+    if families.is_continuous_survival(result):
+        return families.cs_frozen_options(result)
     repeats = getattr(result, "repeats", None) or ()
     if not repeats:
         return {}
@@ -656,6 +663,8 @@ def _predictions(refitted: Any) -> dict[str, np.ndarray]:
 
     if families.is_mediation(refitted):
         return families.mediation_predictions(refitted)
+    if families.is_continuous_survival(refitted):
+        return families.cs_predictions(refitted)
     nuisance = refitted.nuisance
     found: dict[str, np.ndarray] = {}
     outcome = getattr(nuisance, "outcome", None)
@@ -742,6 +751,8 @@ def _nuisance_report(result: Any) -> Any:
         from ..estimators._mediation_assessment import mediation_nuisance_report
 
         return mediation_nuisance_report(result)
+    if families.is_continuous_survival(result):
+        return families.cs_propensity_report(result)
     return nuisance_diagnostics(result)
 
 
@@ -769,6 +780,8 @@ def _calibration_check(result: Any, estimand: str | None = None) -> LearnerCheck
             # The static pseudo-regressions' tested slopes join the family (plan 2.3).
             pseudo, pseudo_lines = families.mediation_pseudo_reports(result)
             tested = (*tested, *(model for model in pseudo if _has_slope(model)))
+        elif families.is_continuous_survival(result):
+            pseudo_lines = [families.CS_HAZARD_OMISSION, families.CS_REMAINDER]
         names = [model.name for model in tested]
         evaluation = report.evaluation
     values: dict[str, float] = {}
@@ -950,8 +963,21 @@ def _overfit_gap_check(result: Any, estimand: str, seed: int, plan_only: bool) -
 
     if longitudinal.is_longitudinal(result):
         return _longitudinal_gap_check(result, estimand, seed, plan_only)
+    from . import _learner_families as families
+
+    if families.is_continuous_survival(result):
+        text = families.cs_gap_refusal(result)
+        if text is not None:
+            return LearnerCheck(
+                name="overfit_gap",
+                status="refused",
+                measured="One in-sample refit with the same learners.",
+                reading=text,
+                would_show="",
+                cannot_show="",
+            )
     estimator = copy.copy(_base_estimator(result))
-    in_sample = bool(result.nuisance.folds.is_single)
+    in_sample = _is_in_sample(result)
     if in_sample:
         estimator.cross_fit = True
         if getattr(estimator, "n_folds", None) is None:
@@ -1356,6 +1382,10 @@ def _is_in_sample(result: Any) -> bool:
 
     if longitudinal.is_longitudinal(result):
         return longitudinal.in_sample(result)
+    from . import _learner_families as families
+
+    if families.is_continuous_survival(result):
+        return not bool(result.record.cross_fitted)
     return bool(result.nuisance.folds.is_single)
 
 
@@ -1457,7 +1487,18 @@ def _route_sentences(result: Any, chosen: Mapping[str, Any]) -> list[str]:
 def _swaps_check(
     result: Any, estimand: str, seed: int, alternatives: Mapping[str, Any] | None, plan_only: bool
 ) -> LearnerCheck:
-    chosen = dict(_default_alternatives(result.estimator) if alternatives is None else alternatives)
+    from . import _learner_families as families
+
+    is_survival = families.is_continuous_survival(result)
+    chosen = dict(
+        (
+            families.cs_default_alternatives()
+            if is_survival
+            else _default_alternatives(result.estimator)
+        )
+        if alternatives is None
+        else alternatives
+    )
     refits_planned = SWAP_SEEDS * (len(chosen) + 1)
     measured = (
         f"Learner swaps: each alternative learner set refit at {SWAP_SEEDS} seeds, and the fit's "
@@ -1498,6 +1539,11 @@ def _swaps_check(
             # learner on a hazard fit without covariates after baseline) is reported with the
             # estimator's text, not refitted.
             text = longitudinal.preflight(sets[name], result.data)
+            if text is not None:
+                refused[name] = text
+    elif is_survival:
+        for name, learner in chosen.items():
+            sets[name], text = families.cs_swapped_estimator(result, learner)
             if text is not None:
                 refused[name] = text
     else:
@@ -2141,6 +2187,14 @@ _MEDIATION_HISTORY_MEASURED: Final = (
     "M + 1 = max(200, ceil(20 k / 0.05)) redraws for k mechanisms, stopped once 20 redraws "
     "strictly exceed S."
 )
+#: What the history test measures on a continuous-survival fit (X130 Part D plan, 1.2.2).
+_CS_HISTORY_MEASURED: Final = (
+    "History test of the treatment mechanism pi(1 | L): its out-of-fold residual, as fitted "
+    "(the engine never bounds pi alone), projected on a fixed spline basis of the baseline "
+    "covariates, against arms redrawn from the fitted mechanism held fixed, a plug-in redraw "
+    "null with no refit, a family of one (M + 1 = 400), stopped once 20 redraws strictly "
+    "exceed S."
+)
 _POINT_HISTORY_WOULD_SHOW: Final = (
     "An adjusted p-value at or below 0.05 says the mechanism is miscalibrated given its declared "
     "covariates by more than this n can hide, against a plug-in redraw reference, including a "
@@ -2362,6 +2416,7 @@ def learner_assessment(
         return replace(report, route=line.format(name=report.estimand))
     is_longitudinal = longitudinal.is_longitudinal(result)
     is_mediation = families.is_mediation(result)
+    is_survival = families.is_continuous_survival(result)
     applies = (
         (
             *longitudinal.dose_checks_apply(result),
@@ -2370,6 +2425,8 @@ def learner_assessment(
         if is_longitudinal
         else ((HISTORY_CHECK,) if families.mediation_history_applies(result) else ())
         if is_mediation
+        else ((HISTORY_CHECK,) if result.record.cross_fitted else ())
+        if is_survival
         else (
             *_dose_checks_apply(result),
             *((HISTORY_CHECK,) if families.point_history_applies(result) else ()),
@@ -2418,6 +2475,8 @@ def learner_assessment(
             if is_longitudinal
             else families.mediation_default_estimand(result)
             if is_mediation
+            else families.cs_default_estimand(result)
+            if is_survival
             else aliases[0]
         )
     elif estimand not in result.estimates:
@@ -2449,6 +2508,24 @@ def learner_assessment(
                     measured=_MEDIATION_HISTORY_MEASURED,
                     would_show=_POINT_HISTORY_WOULD_SHOW,
                     cannot_show=_POINT_HISTORY_CANNOT_SHOW,
+                )
+            )
+        elif name == HISTORY_CHECK and is_survival:
+            found.append(
+                families.cs_history_check(
+                    result,
+                    seed_of[name],
+                    plan_only,
+                    basis=history_basis,
+                    measured=_CS_HISTORY_MEASURED,
+                    would_show=_POINT_HISTORY_WOULD_SHOW,
+                    cannot_show=_POINT_HISTORY_CANNOT_SHOW,
+                )
+            )
+        elif name == "subsample" and is_survival:
+            found.append(
+                families.cs_ladder_check(
+                    result, estimand, seed_of[name], plan_only, planned=_subsample_planned
                 )
             )
         elif name == "subsample" and is_mediation:
@@ -2502,13 +2579,13 @@ def learner_assessment(
                     would_show=_BALANCE_WOULD_SHOW,
                 )
             )
-        elif name in DOSE_CHECKS and is_mediation:
+        elif name in DOSE_CHECKS and (is_mediation or is_survival):
             found.append(
                 LearnerCheck(
                     name=name,
                     status="refused",
                     measured="",
-                    reading="Refused: a mediation fit has no continuous dose.",
+                    reading="Refused: this fit has no continuous dose.",
                     would_show="",
                     cannot_show="",
                 )

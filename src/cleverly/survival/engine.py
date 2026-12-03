@@ -657,6 +657,10 @@ class ContinuousSurvivalTMLE:
         self._fold_plan: FoldPlan | None = None
         #: The plan a refit was given in place of its draws, so a replay passes it again.
         self._plan_override: FoldPlan | None = None
+        #: Private to the learner checks (X130 Part D plan, sec. 2.4): the units every
+        #: hazard, censoring and propensity fit trains on, as a mask over rows; the estimate
+        #: and its variance are computed on every row. ``None`` trains on every row.
+        self._training_units: Any = None
 
     # ------------------------------------------------------------------ inputs
 
@@ -965,6 +969,7 @@ class ContinuousSurvivalTMLE:
             )
             bands = replace(bands, support=BAND_SUPPORT)
         stored = self._copy(seed)
+        stored._training_units = None
         stored._outer_folds = initial.folds.copy()
         stored._fold_override = None if folds is None else initial.folds.copy()
         stored._fold_plan = initial.plan
@@ -1507,10 +1512,22 @@ class ContinuousSurvivalTMLE:
         censoring_record: HazardSelection | None = None
         propensity_record: PropensitySelection | None = None
         inner_labels: list[IntArray] = []
+        kept_units = self._training_units
+        if kept_units is not None:
+            kept_units = np.asarray(kept_units, dtype=bool)
+            if kept_units.shape != (n,):
+                raise ValueError(
+                    f"the learner checks' kept units cover {kept_units.size} rows; the data "
+                    f"hold {n}"
+                )
         for position, fold in enumerate(np.unique(folds)):
             predict = folds == fold
             train = ~predict if self.cross_fit else np.ones(n, dtype=bool)
             if plan is None:
+                if kept_units is not None:
+                    # The learner checks' share: every fit trains on the kept units of its
+                    # rows, and the selections' inner folds are drawn on those units.
+                    train = train & kept_units
                 inner = _stratified_folds(D[train], self.learner_folds, rng)
             else:
                 inner = plan.inner[position].copy()
@@ -1518,6 +1535,11 @@ class ContinuousSurvivalTMLE:
                     raise ValueError(
                         "a frozen fold plan's inner labels do not fit its outer labels"
                     )
+                if kept_units is not None:
+                    # The plan's inner labels restricted to the kept units: the selections'
+                    # inner folds on the kept units, and the plan itself at share 1.
+                    inner = inner[kept_units[train]]
+                    train = train & kept_units
             inner_labels.append(inner.copy())
             for j, code in enumerate(codes):
                 selection = select_hazard(

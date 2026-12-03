@@ -44,7 +44,6 @@ _REDIRECTS: Final = {
 #: The X130 part that reaches each family the first part does not.
 _LATER_PARTS: Final = {
     "augmented_trial": "D",
-    "continuous_survival": "D",
     "continuous_longitudinal": "D",
     "dose_response": "D",
     "blip": "D",

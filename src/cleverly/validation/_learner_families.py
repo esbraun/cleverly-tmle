@@ -23,6 +23,7 @@ from __future__ import annotations
 import copy
 import warnings
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from typing import Any, Final
 
 import numpy as np
@@ -920,3 +921,294 @@ def mediation_ladder_check(
         values=values_out,
         flagged=None,
     )
+
+
+# ------------------------------------------------------------------ continuous survival (1.2.2)
+
+#: The registered false-alarm rate of the continuous-survival subset verdict (plan sec. 1.2.2).
+CS_LADDER_LINE: Final = (
+    "Inside the scope that refuter-calibration-continuous-survival measured, the scalar "
+    "subset's verdict rejected 8.0% to 9.5% of fits with nothing wrong (nominal 5%), so no "
+    "rung here gives a verdict."
+)
+
+#: The hazard-calibration omission until X131 Part A ships its censored PIT (plan 1.2.2).
+CS_HAZARD_OMISSION: Final = (
+    "No hazard calibration: a calibration test of the cause-specific and censoring hazards "
+    "needs the censored probability integral transform of roadmap X131 Part A, which has not "
+    "shipped."
+)
+
+#: The remainder sentence of the continuous-survival readings (plan sec. 2.1, REvdL).
+CS_REMAINDER: Final = (
+    "The propensity and the censoring mechanism enter the estimate's remainder only multiplied "
+    "by the cause-specific hazards' errors (Rytgaard, Eriksson and van der Laan 2023, Lemma 1), "
+    "so a flag here shows a problem in the propensity, not a biased estimate."
+)
+
+#: R-D6: the overfit gap of a cross-fitted fit with a user treatment learner.
+CS_GAP_REFUSAL: Final = (
+    "Refused before any refit: the in-sample refit is refused by the estimator: A user "
+    "treatment learner needs cross_fit=True: without cross-fitting every nuisance is fitted and "
+    "predicted on the same rows, and the interval assumes a finite parametric model there (a "
+    "Donsker class), which the default main-terms and L1 logistic selection is."
+)
+
+
+def is_continuous_survival(result: Any) -> bool:
+    """Whether ``result`` is a continuous-time survival fit."""
+    return str(getattr(result, "assessment_family", "")) == "continuous_survival"
+
+
+def cs_folds(result: Any) -> np.ndarray:
+    """Each row's outer fold label (one label for an in-sample fit)."""
+    folds = getattr(result.estimator, "_outer_folds", None)
+    if folds is None:
+        return np.zeros(int(result.n), dtype=np.int64)
+    return np.asarray(folds, dtype=np.int64)
+
+
+def cs_propensity_report(result: Any) -> Any:
+    """The propensity's report on ``record.p1``, with one intercept per outer fold."""
+    from .nuisance import EvaluationBasis, NuisanceDiagnostics, _binary_report
+
+    record = result.record
+    arm = np.asarray(record.arm, dtype=float)
+    report = _binary_report(
+        "propensity",
+        np.asarray(record.p1, dtype=float),
+        arm,
+        np.ones(arm.size),
+        (),
+        folds=cs_folds(result),
+        cluster=None,
+    )
+    evaluation: EvaluationBasis = "out_of_fold" if record.cross_fitted else "in_sample"
+    return NuisanceDiagnostics(
+        models=(replace(report, evaluation=evaluation),),
+        evaluation=evaluation,
+        backend=result.backend,
+    )
+
+
+def cs_selection_line(result: Any) -> str:
+    """R-D11: the default propensity selection is a learner choice; name what it chose."""
+    selection = result.record.propensity
+    if selection is None:
+        return ""
+    return (
+        f"The default propensity selection chose {selection.names[selection.chosen]!r} on the "
+        "first fold; the test reads that choice as your learner."
+    )
+
+
+def cs_history_check(
+    result: Any,
+    seed: int,
+    plan_only: bool,
+    *,
+    basis: Any,
+    measured: str,
+    would_show: str,
+    cannot_show: str,
+) -> Any:
+    """The history test of the continuous-survival propensity on the baseline covariates."""
+    from ._learner_assessment import LearnerCheck
+
+    record = result.record
+    if not record.cross_fitted:
+        return LearnerCheck(
+            name="history",
+            status="refused",
+            measured=measured,
+            reading=IN_SAMPLE_HISTORY,
+            would_show=would_show,
+            cannot_show=cannot_show,
+        )
+    p1 = np.asarray(record.p1, dtype=float)
+    arm = np.asarray(record.arm, dtype=np.int64)
+    model = NodeModel(
+        "propensity",
+        "treatment",
+        0,
+        np.ones(arm.size, dtype=bool),
+        arm,
+        np.column_stack([1.0 - p1, p1]),
+        np.asarray(result.data.baseline, dtype=float).reshape(arm.size, -1),
+    )
+    if np.unique(arm).size < 2:
+        model = NodeModel("propensity", "treatment", 0, model.rows, omission="constant target")
+    line = cs_selection_line(result)
+    return run_history(
+        [model],
+        cluster=None,
+        seed=seed,
+        plan_only=plan_only,
+        basis=basis,
+        measured=measured,
+        would_show=would_show,
+        cannot_show=cannot_show,
+        unit="mechanism",
+        lines_after=tuple(item for item in (CS_REMAINDER, line) if item),
+    )
+
+
+def cs_estimator(result: Any) -> Any:
+    """The stored estimator, without a bootstrap: every refit reads the Wald SE."""
+    return result.estimator._for_estimate_refits()
+
+
+def cs_shared_estimator(result: Any, share: float, seed: int) -> Any:
+    """A copy whose every nuisance fit trains on one global fixed-size share of the units.
+
+    The share applies at the fit sites (every hazard, censoring and propensity fit), and the
+    selections' inner folds are drawn on the kept units, so the selections rerun on the thinned
+    data (plan sec. 2.4).
+    """
+    from ..learners._training_share import stratified_kept
+
+    estimator = cs_estimator(result)._copy(result.estimator.random_state)
+    n = int(result.n)
+    keys = np.random.default_rng(seed).random(n)
+    estimator._training_units = stratified_kept(keys, np.zeros(n, dtype=np.int64), share)
+    return estimator
+
+
+def cs_frozen_options(result: Any) -> dict[str, Any]:
+    """The fit's fold plan, so a refit on its rows repeats every fold draw."""
+    plan = getattr(result.estimator, "_fold_plan", None)
+    return {} if plan is None else {"_frozen_plan": plan}
+
+
+def cs_gap_refusal(result: Any) -> str | None:
+    """R-D6: a cross-fitted fit with a user treatment learner refuses the in-sample refit."""
+    if result.record.cross_fitted and result.estimator.treatment_learner is not None:
+        return CS_GAP_REFUSAL
+    return None
+
+
+def cs_ladder_check(result: Any, estimand: str, seed: int, plan_only: bool, *, planned: Any) -> Any:
+    """The subsample ladder of a continuous-survival fit: ``flagged=None`` at every rung (M3).
+
+    Units keep their outer folds; a draw the engine's event or follow-up guard refuses is a
+    failed refit, counted and reported.
+    """
+    from ..survival.engine import resample
+    from ._continuous_survival_refute import _frozen_folds, _subset_guard
+    from ._learner_assessment import LearnerCheck
+    from ._readings import subset_reading
+    from ._subsample_ladder import LADDER_DRAWS, ladder_fractions
+
+    n = int(result.n)
+    fractions = ladder_fractions(n)
+    total = LADDER_DRAWS * len(fractions)
+    base = planned(total, "")
+    if plan_only:
+        return planned(total, f"Plans {total} refits (fractions {fractions}).")
+    estimator = cs_estimator(result)
+    stored = result.estimator
+    guard = _subset_guard(stored, result.data, LADDER_DRAWS)
+    fit_seed = int(stored.random_state)
+    rng = np.random.default_rng(seed)
+
+    def refit(index: np.ndarray) -> Any:
+        refused = guard(0, index)
+        if refused is not None:
+            raise refused
+        return estimator.refit(
+            resample(result.data, index),
+            random_state=fit_seed,
+            _frozen_folds=_frozen_folds(stored, index),
+        )
+
+    se = float(result[estimand].plugin_std_error)
+    parts: list[str] = []
+    values_out: dict[str, float] = {}
+    for fraction in fractions:
+        values, m, failures = ladder_values(result, estimand, fraction, LADDER_DRAWS, rng, refit)
+        if len(values) < 2:
+            parts.append(f"fraction {fraction:.3g}: too few refits succeeded ({failures} failed).")
+            continue
+        reading = subset_reading(values, std_error=se, n=n, m=m)
+        key = f"rho at {fraction:.3g}"
+        values_out[key] = reading.rho
+        values_out[key + ", 95% lower"] = reading.lower
+        values_out[key + ", 95% upper"] = reading.upper
+        values_out[key + ", p-value"] = reading.pvalue
+        values_out[f"failed at {fraction:.3g}"] = float(failures)
+        parts.append(
+            f"rho at {fraction:.3g} (m = {m}): {reading.rho:.3f} (95% interval "
+            f"{reading.lower:.3f} to {reading.upper:.3f}, p = {reading.pvalue:.3g}"
+            + (f"; {failures} refits failed" if failures else "")
+            + ")."
+        )
+    parts.append(CS_LADDER_LINE)
+    if result.estimator.n_bootstrap:
+        parts.append("The refits run with no bootstrap, so the reference is the Wald SE.")
+    return LearnerCheck(
+        name="subsample",
+        status="ran" if values_out else "failed",
+        measured=base.measured,
+        reading=" ".join(parts),
+        would_show=base.would_show,
+        cannot_show=base.cannot_show,
+        refits=total,
+        values=values_out,
+        flagged=None,
+    )
+
+
+def cs_default_estimand(result: Any) -> str:
+    """The first risk difference at the first horizon (plan sec. 1.2.2)."""
+    for name in result.estimates:
+        if str(name).startswith("ate_regimen["):
+            return str(name)
+    return str(next(iter(result.estimates)))
+
+
+def cs_predictions(result: Any) -> dict[str, np.ndarray]:
+    """The out-of-fold propensity, whose movement a drift reads."""
+    return {"propensity": np.asarray(result.record.p1, dtype=float)}
+
+
+def cs_default_alternatives() -> dict[str, Any]:
+    """A main-terms Cox per hazard role and a main-terms GLM propensity (plan sec. 2.6)."""
+    from ..learners import GLM
+    from ..survival.cox import CoxHazard
+
+    return {
+        "main-terms": {
+            "hazard": CoxHazard("main"),
+            "censoring": CoxHazard("main"),
+            "treatment": GLM(),
+        }
+    }
+
+
+def cs_swapped_estimator(result: Any, learner: Any) -> tuple[Any, str | None]:
+    """The estimator with ``learner`` in its roles, and the estimator's refusal of it.
+
+    Roles: ``hazard`` (a one-member library for every cause), ``censoring`` and ``treatment``.
+    A single learner replaces the treatment learner only. A user treatment learner on an
+    in-sample fit is refused as the estimator refuses it.
+    """
+    estimator = cs_estimator(result)._copy(result.estimator.random_state)
+    choices = learner if isinstance(learner, Mapping) else {"treatment": learner}
+    for role, value in choices.items():
+        key = str(role).removesuffix("_learner").removesuffix("_library")
+        if key == "hazard":
+            estimator.hazard_library = (value,)
+        elif key == "censoring":
+            estimator.censoring_library = (value,)
+        elif key == "treatment":
+            estimator.treatment_learner = value
+        else:
+            raise ValueError(
+                f"a continuous-survival swap names hazard, censoring or treatment; got {role!r}"
+            )
+    if estimator.treatment_learner is not None and not estimator.cross_fit:
+        return estimator, (
+            "A user treatment learner needs cross_fit=True: without cross-fitting every "
+            "nuisance is fitted and predicted on the same rows."
+        )
+    return estimator, None

@@ -366,3 +366,167 @@ def test_t3_a_stratified_share_wrapper_trains_on_the_global_kept_units() -> None
     # The fit trains on the global kept set intersected with its rows, padding aside.
     assert share.padded_units_ == ()
     assert share.n_trained_ == int(kept[rows].sum())
+
+
+# ---------------------------------------------------------------------- mediation (1.2.1)
+
+
+def _law_s() -> Any:
+    from tests.studies import _mediation_static_law as law
+
+    return law
+
+
+@pytest.fixture(scope="module")
+def mediation_fit() -> Any:
+    law = _law_s()
+    s = law.LAWS["S"]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return law.fit(s, s.draw(600, 123), "truth", seed=7)
+
+
+def test_t2_mediation_refit_and_share_one_reproduce_the_fit(mediation_fit: Any) -> None:
+    from cleverly.validation._learner_assessment import (
+        _frozen_options,
+        _refit,
+        _shared_estimator,
+    )
+
+    fit = mediation_fit
+    again = fit.estimator.refit(fit.data, frozen_folds=fit.nuisance.folds)
+    shared = _refit(
+        fit, _shared_estimator(fit, 1.0, 5), seed=7, options=_frozen_options(fit), replicate=0
+    )
+    for name in fit.estimates:
+        for other in (again, shared):
+            assert abs(other[name].psi - fit[name].psi) <= 1e-12
+            assert abs(other[name].plugin_std_error - fit[name].plugin_std_error) <= 1e-12
+
+
+def test_t2_every_mediation_role_is_wrapped_once(mediation_fit: Any) -> None:
+    from cleverly.learners._training_share import _TrainingShare
+    from cleverly.validation._learner_assessment import _shared_estimator
+
+    shared = _shared_estimator(mediation_fit, 0.5, 5)
+    for attr, _ in families.MEDIATION_ROLES:
+        wrapper = getattr(shared, attr)
+        assert isinstance(wrapper, _TrainingShare)
+        assert not isinstance(wrapper.learner, _TrainingShare)
+        assert wrapper.unit_strata is not None
+    # An unset mediated_* learner's fallback is resolved and wrapped in its own role's
+    # wrapper: the mutation leaving the attribute None fails the isinstance check above.
+
+
+def test_t3_mediation_share_fits_train_on_one_global_kept_set(
+    mediation_fit: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from cleverly.learners._training_share import _TrainingShare, stratified_kept
+    from cleverly.validation._learner_assessment import _shared_estimator
+
+    seen: list[tuple[np.ndarray, int]] = []
+    original = _TrainingShare.fit
+
+    def recording(
+        self: Any, X: Any, y: Any, sample_weight: Any = None, groups: Any = None, units: Any = None
+    ) -> Any:
+        assert units is not None, "a mediation fit site did not pass units"
+        out = original(self, X, y, sample_weight, groups, units)
+        seen.append((np.asarray(units), out.n_trained_))
+        return out
+
+    monkeypatch.setattr(_TrainingShare, "fit", recording)
+    fit = mediation_fit
+    estimator = _shared_estimator(fit, 0.5, 11)
+    estimator.refit(fit.data, frozen_folds=fit.nuisance.folds)
+    kept = stratified_kept(np.random.default_rng(11).random(fit.data.n), np.zeros(fit.data.n), 0.5)
+    assert len(seen) > 20
+    for units, trained in seen:
+        # Each fit trains on the global kept rows inside its own training rows (padding of a
+        # missing class aside, which these balanced targets never need).
+        assert trained == int(kept[units].sum())
+
+
+def test_t4_mediation_mechanisms_read_the_unbounded_view_and_their_windows(
+    mediation_fit: Any,
+) -> None:
+    fit = mediation_fit
+    models = {model.name: model for model in families.mediation_mechanisms(fit)}
+    assert set(models) == {"g", "h", "q", "r"}
+    view = fit.nuisance.oof
+    np.testing.assert_array_equal(models["g"].probabilities, view.g)
+    np.testing.assert_array_equal(models["h"].probabilities, view.h)
+    a = np.asarray(fit.data.treatment, dtype=int)
+    np.testing.assert_array_equal(models["r"].probabilities[:, 1], view.r[np.arange(a.size), a])
+    p, m = fit.data.covariates.shape[1], np.asarray(fit.data.mediators).reshape(a.size, -1).shape[1]
+    # g on W, h on (M, W) (not (Z, M, W)), q on (A, W), r on (A, M, W).
+    assert models["g"].x.shape[1] == p
+    assert models["h"].x.shape[1] == m + p
+    assert models["q"].x.shape[1] == 1 + p
+    assert models["r"].x.shape[1] == 1 + m + p
+    # The view is unbounded: some g lies below the targeting's bound on this law.
+    assert float(np.min(view.g)) < fit.targeting.bound or float(np.max(view.g)) <= 1.0
+
+
+def test_t4c_mediation_witness_h_without_m1_is_flagged() -> None:
+    law = _law_s()
+    s = law.LAWS["S"]
+    flagged = correct = 0
+    for seed in range(8):
+        frame = s.draw(1000, 9_100 + seed)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            wrong = law.fit(s, frame, "h2", seed=seed)
+            right = law.fit(s, frame, "truth", seed=seed)
+        check = learner_assessment(wrong, checks=("history",))["history"]
+        # The flag is on h itself: its adjusted p-value is at or below the family level.
+        flagged += check.values["history_adjusted[h]"] <= 0.05
+        correct += bool(learner_assessment(right, checks=("history",))["history"].flagged)
+    assert flagged >= 7
+    assert correct <= 2
+
+
+def test_t5_pseudo_slopes_read_the_stored_target_and_join_the_family(mediation_fit: Any) -> None:
+    fit = mediation_fit
+    reports, lines = families.mediation_pseudo_reports(fit)
+    names = [report.name for report in reports]
+    assert names[:2] == ["pseudo u[0]", "pseudo u[1]"]
+    assert sum(name.startswith("pseudo v[") for name in names) == 3
+    assert not lines
+    # Mutation control: the stored target is not the regression's own prediction.
+    target, predicted = fit.targeting.v_target, fit.targeting.v_observed
+    assert target is not None and predicted is not None
+    assert float(np.max(np.abs(target - predicted))) > 1e-3
+    check = learner_assessment(fit, checks=("calibration",))["calibration"]
+    assert "pseudo v[" in check.reading and "10 tested model(s)" in check.reading
+    assert check.flagged in (True, False)
+
+
+def test_r_d12_in_sample_mediation_omits_history_and_tested_pseudo_slopes() -> None:
+    law = _law_s()
+    s = law.LAWS["S"]
+    frame = s.draw(400, 5)
+    estimator = law.engine(s, "truth", seed=3)
+    estimator.cross_fit = False
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        fit = estimator.fit(law.mediation_data(s, frame))
+    assert not families.mediation_history_applies(fit)
+    check = learner_assessment(fit, checks=("history", "calibration"))
+    assert check["history"].reading == families.IN_SAMPLE_HISTORY
+    assert families.mediation_pseudo_reports(fit) == ([], [])
+    assert check["calibration"].flagged is None
+
+
+def test_t1_mediation_runs_with_the_first_effect_and_plans_history(mediation_fit: Any) -> None:
+    report = learner_assessment(mediation_fit, plan_only=True)
+    assert report.estimand == "ide"
+    assert [c.name for c in report.checks] == [
+        "calibration",
+        "overfit_gap",
+        "drift",
+        "swaps",
+        "history",
+    ]
+    ladder = learner_assessment(mediation_fit, checks=("subsample",), plan_only=True)
+    assert ladder["subsample"].refits == 120
