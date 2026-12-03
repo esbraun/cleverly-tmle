@@ -795,6 +795,15 @@ CONFIGURATION = {
 COMPARATOR_DECLARATION: dict[str, Any] = {
     "reference_replicates": dict.fromkeys(SCENARIOS, PRIMARY_REPLICATES),
     "reference_scenarios": dict(SCENARIOS),
+    # The trigger declared before the run (module docstring) fired: the run at 6cc330f7
+    # refused only on medoutcon's own S iie coverage, with every paired row passing.
+    "accepted_reference_failure": (
+        "medoutcon's own S iie coverage is 0.9175 (99% interval 0.8949 to 0.9367, SE ratio "
+        "0.934) against the 0.90 floor, as the NumPy mirror predicted before the run (0.921): "
+        "law S's documented iie limitation at n = 2,000, compounded by medoutcon's variance "
+        "from the initial rather than the targeted EIF.  Its bias is equivalent (-2.9e-4), and "
+        "every paired row passes (S iie paired difference 6.9% of its margin)"
+    ),
 }
 #: The comparator's declared environment: no mutation (the smoke's controls set one).
 REFERENCE_ENVIRONMENT = reference_.ENVIRONMENT
