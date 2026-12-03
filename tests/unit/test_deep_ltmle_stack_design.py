@@ -379,3 +379,11 @@ class TestTheParts:
             pilot._check_span(400, 40, chunk=7)
         with pytest.raises(SystemExit, match="multiples of 4"):
             pilot._check_span(402, 40, chunk=4)
+
+
+def test_failed_fits_do_not_reopen_the_extension() -> None:
+    """At 1,600 draws run, a failed JS fit leaves 1,599 fitted; the rule still reads 1,600."""
+    rows = _synthetic_rows(study.EXTENSION_DRAWS, 0.05, 0.3, ratio=1.10)
+    failed = (rows["replicate"] == 7) & rows["arm"].isin(["JS", "KS"])
+    rows.loc[failed, ["estimate", "std_error", "covered"]] = np.nan
+    assert pilot.declare(rows)["status"] == "diagnose"

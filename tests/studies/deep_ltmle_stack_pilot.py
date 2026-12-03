@@ -454,6 +454,8 @@ def sizing(rows: pd.DataFrame) -> dict[str, Any]:
     ratios = se_ratios(rows)
     gated = ratios[ratios["arm"].isin(study.GATED_ARMS)].reset_index(drop=True)
     draws = int(gated["draws"].min())
+    # The extension rule counts the draws run, not the fits that succeeded on every gated cell.
+    run = int(rows["replicate"].max()) + 1
     values = gated["se_ratio"].to_numpy()
     pooled = tools.replicates_from_pilot(values, draws)
     first = se_ratios(rows[rows["replicate"] < study.PILOT_DRAWS])
@@ -526,7 +528,7 @@ def sizing(rows: pd.DataFrame) -> dict[str, Any]:
         "bias_confirmed": bias_confirmed,
     }
     if found is None:
-        status = "extend" if draws < study.EXTENSION_DRAWS else "diagnose"
+        status = "extend" if run < study.EXTENSION_DRAWS else "diagnose"
         return {**out, "status": status, "R": None}
     replicates, cells, calibration, family, chosen = found
     plug_in = tools.cell_pass(values, replicates, tools.C_FIT)
@@ -543,7 +545,7 @@ def sizing(rows: pd.DataFrame) -> dict[str, Any]:
     failing = [entry for entry in screen if entry["plug_in_pass"] < tools.CELL_TARGET]
     if (pooled_ok or not failing) and not bias_short:
         status = "declare"
-    elif draws < study.EXTENSION_DRAWS:
+    elif run < study.EXTENSION_DRAWS:
         status = "extend"
     else:
         confirmed = any(entry["confirmed"] for entry in failing) or bias_confirmed
