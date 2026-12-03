@@ -261,6 +261,7 @@ structural-nested-mean
 continuous-survival-bootstrap
 continuous-survival-bootstrap-cross-fitted
 continuous-survival-causes
+continuous-survival-early-interval
 continuous-survival-functionals
 continuous-survival-variance
 continuous-time-longitudinal
