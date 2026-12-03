@@ -2071,6 +2071,34 @@ _HISTORY_WOULD_SHOW: Final = (
     "a propensity fitted on fewer history columns than the treatment depends on, which the "
     "calibration slope cannot see."
 )
+#: What the history test measures on a point fit (X130 Part D plan, sec. 1.2.9 and 2.2).
+_POINT_HISTORY_MEASURED: Final = (
+    "History test of each estimated binary or categorical mechanism (propensity, missingness, "
+    "intermediate): the out-of-fold residual of each non-reference level, before any bound, "
+    "projected on a fixed spline basis of the mechanism's declared covariates (the propensity's "
+    "treatment covariates; (A, W) for missingness and the intermediate), against labels redrawn "
+    "from the fitted mechanism held fixed, a plug-in redraw null with no refit, exact only for a "
+    "true mechanism fixed apart from the labels. M + 1 = max(200, ceil(20 k / 0.05)) redraws for "
+    "k mechanisms, stopped once 20 redraws strictly exceed S."
+)
+_POINT_HISTORY_WOULD_SHOW: Final = (
+    "An adjusted p-value at or below 0.05 says the mechanism is miscalibrated given its declared "
+    "covariates by more than this n can hide, against a plug-in redraw reference, including a "
+    "propensity fitted on fewer covariates than the treatment depends on, which the calibration "
+    "slope cannot see."
+)
+#: What the history test cannot show on a point fit: Part C's text with "node" replaced by
+#: "mechanism" (plan sec. 2.2).
+_POINT_HISTORY_CANNOT_SHOW: Final = (
+    "A mechanism can go unflagged and still be wrong in a direction this basis cannot see, "
+    "such as an interaction of covariates. A cross-fitted parametric mechanism reads "
+    "conservatively here and cannot be flagged in the directions its own model spans. A "
+    "learned mechanism never meets the null exactly: at a large n almost any learned mechanism "
+    "is flagged, and at a small n a poor one may go unflagged. A flag says the mechanism is "
+    "miscalibrated given its covariates by more than this n can hide. Whether that moves the "
+    "estimate depends on the outcome regression as well; drift and the swaps read the "
+    "estimate's response."
+)
 _DENSITY_MEASURED_NODES: Final = (
     "Coverage tests of each continuous node's out-of-fold density (Zhao et al. 2021, Alg. 3) on "
     "its rows at risk: the probability integral transform regressed on a fixed spline basis of "
@@ -2211,7 +2239,9 @@ def learner_assessment(
     checks : sequence of str, str or None
         The checks, ``"all"``, or ``None`` for the cheap and moderate ones (on a continuous
         dose or node, with the dose checks that apply; on a longitudinal fit with an estimated
-        binary or categorical node mechanism, with ``"history"``). ``"all"`` is ``None``'s
+        binary or categorical node mechanism, and on a cross-fitted, unweighted arm-coded point
+        fit with an estimated propensity, missingness or intermediate mechanism, with
+        ``"history"``). ``"all"`` is ``None``'s
         checks and ``"subsample"``.
     estimand : str or None
         The reported alias the checks read. ``None`` reads the first; on an IPSI fit, the first
@@ -2246,6 +2276,7 @@ def learner_assessment(
     LearnerAssessment
         The checks.
     """
+    from . import _learner_families as families
     from . import _learner_longitudinal as longitudinal
     from ._learner_refusals import learner_tools_refusal
 
@@ -2259,7 +2290,10 @@ def learner_assessment(
             *((HISTORY_CHECK,) if longitudinal.history_applies(result) else ()),
         )
         if is_longitudinal
-        else _dose_checks_apply(result)
+        else (
+            *_dose_checks_apply(result),
+            *((HISTORY_CHECK,) if families.point_history_applies(result) else ()),
+        )
     )
     if checks is None:
         requested: tuple[str, ...] = (*DEFAULT_CHECKS, *applies)
@@ -2291,13 +2325,13 @@ def learner_assessment(
             "request an estimand the fit reports, for example the policy means of "
             "ModifiedTreatmentPolicy in place of a one-policy ModifiedTreatmentPolicyEffect"
         )
-    if HISTORY_CHECK in requested and not is_longitudinal:
-        raise ValueError(
-            "the 'history' check reads a longitudinal fit's node mechanisms; this fit is not "
-            "longitudinal, so the calibration check reads its propensity"
-        )
     if history_basis is not None and not (history_basis == "full" or callable(history_basis)):
         raise ValueError(f"history_basis must be 'full', a callable or None; got {history_basis!r}")
+    if history_basis == "full" and not is_longitudinal:
+        raise ValueError(
+            "history_basis='full' reads a longitudinal node's full history; a point fit's "
+            "mechanisms read their declared covariates, so pass a callable or None"
+        )
     if estimand is None:
         estimand = longitudinal.default_estimand(result) if is_longitudinal else aliases[0]
     elif estimand not in result.estimates:
@@ -2319,6 +2353,18 @@ def learner_assessment(
         )
         if name == "calibration":
             found.append(_calibration_check(result, estimand))
+        elif name == HISTORY_CHECK and not is_longitudinal:
+            found.append(
+                families.point_history_check(
+                    result,
+                    seed_of[name],
+                    plan_only,
+                    basis=history_basis,
+                    measured=_POINT_HISTORY_MEASURED,
+                    would_show=_POINT_HISTORY_WOULD_SHOW,
+                    cannot_show=_POINT_HISTORY_CANNOT_SHOW,
+                )
+            )
         elif name == HISTORY_CHECK:
             found.append(
                 longitudinal.history_check(

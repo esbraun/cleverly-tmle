@@ -1,0 +1,509 @@
+r"""The learner checks of the families X130 Part D adds, and the history test they share.
+
+:mod:`cleverly.validation._learner_assessment` runs the checks. This module holds what each
+Part D family needs on top of Parts A to C (X130 Part D plan, sec. 1.2 and 2.2):
+
+- :func:`run_history`, the history test of a list of binary or categorical mechanisms, which
+  Part C's per-node check and every Part D family call. The statistic, the plug-in redraw null,
+  ``M + 1 = max(200, ceil(20 k / 0.05))``, the sequential stop, the one-row-per-cluster rule and
+  the 100-cluster floor are Part C's (:func:`~cleverly.validation._density_checks.history_test`).
+  What a family adds is which stored array, which level column, which rows and which window
+  each mechanism reads.
+- :func:`point_mechanisms`, the mechanisms of a point ``TMLE``, ``CTMLE`` or ``DRTMLE`` fit
+  (plan sec. 1.2.9): the propensity on the mechanism's declared covariates, the missingness
+  mechanism on ``(A, W)``, the intermediate mechanism on ``(A, W)``. A collaborative fit's
+  selected propensity reads the outcome, so it is read with numbers only.
+
+Every mechanism is read before ``g_bounds``: a bounded probability is not the fitted
+mechanism, and its residuals are not the mechanism's. No check says that a learner is adequate.
+"""
+
+from __future__ import annotations
+
+import warnings
+from collections.abc import Mapping, Sequence
+from typing import Any, Final
+
+import numpy as np
+
+from ._learner_longitudinal import NodeModel
+
+__all__ = [
+    "CTMLE_HISTORY_LINE",
+    "POINT_HISTORY_REMAINDER",
+    "WEIGHTED_DESIGN_HISTORY",
+    "point_history_applies",
+    "point_mechanisms",
+    "run_history",
+]
+
+#: The line a collaborative fit's selected propensity carries (plan sec. 1.2.9, m11).
+CTMLE_HISTORY_LINE: Final = (
+    "the collaboratively selected propensity reads the outcome, so no level holds for this test"
+)
+
+#: The remainder sentence of the point history test (plan sec. 2.1, "Point").
+POINT_HISTORY_REMAINDER: Final = (
+    "A flag on a mechanism says it misses structure in its declared covariates. Its error "
+    "enters the estimate's remainder only multiplied by the outcome regression's error; drift "
+    "and the swaps read the estimate's response."
+)
+
+#: The history test on a weighted fit or a sampling design (plan R-D10, carrying R-C5).
+WEIGHTED_DESIGN_HISTORY: Final = (
+    "Refused: a weighted fit's mechanism describes the weighted law, and the test's null "
+    "redraws each row's label from its fitted probability as one draw from the law the "
+    "mechanism describes; no derivation here covers observation weights or a sampling design "
+    "(two-phase, case-control or replicate weights)."
+)
+
+
+def _plural(unit: str, count: int) -> str:
+    return f"{count} {unit} model(s)" if unit == "node" else f"{count} {unit}(s)"
+
+
+def run_history(
+    models: Sequence[NodeModel],
+    *,
+    cluster: Any,
+    seed: int,
+    plan_only: bool,
+    basis: Any,
+    measured: str,
+    would_show: str,
+    cannot_show: str,
+    unit: str = "node",
+    numbers_only: Mapping[str, str] | None = None,
+    lines_after: Sequence[str] = (),
+    refused_empty: str | None = None,
+) -> Any:
+    """The history test of every testable model in ``models`` (X130 Part C plan, sec. 2.4).
+
+    Parameters
+    ----------
+    models : sequence of NodeModel
+        The mechanisms, each with its rows, labels, probabilities and window, or its omission.
+    cluster : array_like or None
+        The cluster codes; a clustered fit tests one row per cluster.
+    seed : int
+        The check's seed.
+    plan_only : bool
+        Plan the redraws without running them.
+    basis : {"full"}, callable or None
+        A callable replaces the default basis of each window.
+    measured : str
+        What the check measures.
+    would_show : str
+        What a flag would show.
+    cannot_show : str
+        What the check cannot show.
+    unit : str
+        ``"node"`` (Part C's wording) or ``"mechanism"``.
+    numbers_only : mapping of str to str or None
+        Models read with numbers only, mapped to the line their reading carries. They run with
+        the family's redraws, stay out of its Bonferroni count and never flag.
+    lines_after : sequence of str
+        Lines appended to the reading after the omissions.
+    refused_empty : str or None
+        The reading when nothing is testable; ``None`` words Part C's.
+
+    Returns
+    -------
+    LearnerCheck
+        The ``"history"`` check.
+    """
+    from ._density_checks import (
+        COVERAGE_MIN_CLUSTERS,
+        HISTORY_LEVEL,
+        family_draws,
+        history_test,
+        one_row_per_cluster,
+    )
+    from ._learner_assessment import LearnerCheck, _indicator_flags
+    from ._learner_longitudinal import REDRAW_WARNING_SECONDS, _basis_columns, redraw_seconds
+
+    numbers_only = dict(numbers_only or {})
+
+    def refused(reading: str) -> Any:
+        return LearnerCheck(
+            name="history",
+            status="refused",
+            measured=measured,
+            reading=reading,
+            would_show=would_show,
+            cannot_show=cannot_show,
+        )
+
+    if cluster is not None:
+        clusters = len(np.unique(np.asarray(cluster)))
+        if clusters < COVERAGE_MIN_CLUSTERS:
+            return refused(
+                "Refused: on a clustered fit the history test reads one row per cluster, and "
+                f"{clusters} clusters are fewer than the 100 it needs."
+            )
+    testable = [model for model in models if model.omission is None]
+    omissions = {model.name: model.omission for model in models if model.omission is not None}
+    if not testable:
+        if refused_empty is not None:
+            return refused(refused_empty)
+        subject = "node mechanism" if unit == "node" else "mechanism"
+        return refused(
+            f"Refused: no {subject} is estimated and binary or categorical"
+            + (f" ({'; '.join(f'{k}: {v}' for k, v in omissions.items())})" if omissions else "")
+            + "."
+        )
+    family = [model for model in testable if model.name not in numbers_only]
+    draws = family_draws(max(len(family), 1))
+    rng = np.random.default_rng(seed)
+    estimates: dict[str, float] = {}
+    sizes: dict[str, int] = {}
+    widths: dict[str, int] = {}
+    for model in testable:
+        assert model.x is not None and model.probabilities is not None
+        x = model.x[model.rows]
+        flags = _indicator_flags(x) if x.size else []
+        width = _basis_columns(x, flags, basis)
+        sizes[model.name] = int(model.rows.sum())
+        widths[model.name] = width
+        estimates[model.name] = redraw_seconds(
+            sizes[model.name], width, draws, model.probabilities.shape[1] - 1
+        )
+    total = float(sum(estimates.values()))
+    slow = {
+        name: seconds for name, seconds in estimates.items() if seconds > REDRAW_WARNING_SECONDS
+    }
+    per = "node" if unit == "node" else unit
+    estimate_line = f"Estimated redraw time at most {total:.0f} s ({draws} redraws per {per}, " + (
+        f"{len(testable)} node models)." if unit == "node" else f"{len(testable)} {unit}s)."
+    )
+    if plan_only:
+        per_node = "; ".join(
+            f"{name}: n_t = {sizes[name]}, dim(B) = {widths[name]}, at most {draws} projections"
+            for name in sizes
+        )
+        return LearnerCheck(
+            name="history",
+            status="planned",
+            measured=measured,
+            reading=f"Plans the history test of {_plural(unit, len(testable))}; no refit. "
+            + estimate_line
+            + f" {per_node}.",
+            would_show=would_show,
+            cannot_show=cannot_show,
+            values={"max_draws": float(draws), "redraw_seconds": total},
+        )
+    for name, seconds in slow.items():
+        warnings.warn(
+            f"the history test of {name} may take about {seconds / 60:.0f} minutes before it "
+            f"stops (n_t = {sizes[name]}, dim(B) = {widths[name]}, M = {draws}); pass checks= "
+            "without 'history', or a callable history_basis with fewer columns.",
+            UserWarning,
+            stacklevel=5,
+        )
+    pvalues: dict[str, float] = {}
+    lines: list[str] = []
+    detail: list[str] = []
+    values: dict[str, float] = {"max_draws": float(draws), "node_models": float(len(family))}
+    for model in testable:
+        assert model.x is not None and model.probabilities is not None
+        assert model.labels is not None
+        rows = np.flatnonzero(model.rows)
+        if cluster is not None:
+            kept = one_row_per_cluster(np.asarray(cluster)[rows], rng)
+            rows = rows[kept]
+        x = model.x[rows]
+        flags = _indicator_flags(x) if x.size else []
+        test = history_test(
+            model.labels[rows],
+            model.probabilities[rows],
+            x,
+            flags,
+            rng,
+            draws=draws,
+            basis=basis if callable(basis) else None,
+        )
+        ratio = test.statistic / test.null_mean if test.null_mean > 0 else float("nan")
+        values[f"history_statistic[{model.name}]"] = test.statistic
+        values[f"history_pvalue[{model.name}]"] = test.pvalue
+        values[f"history_ratio[{model.name}]"] = ratio
+        values[f"history_draws[{model.name}]"] = float(test.draws)
+        if model.name in numbers_only:
+            values[f"history_null_mean[{model.name}]"] = test.null_mean
+            lines.append(
+                f"{model.name}: S = {test.statistic:.4g}, mean S* = {test.null_mean:.4g}, "
+                f"p = {test.pvalue:.3g}, no flag ({numbers_only[model.name]})"
+            )
+        else:
+            pvalues[model.name] = test.pvalue
+            adjusted = min(1.0, len(family) * test.pvalue)
+            values[f"history_adjusted[{model.name}]"] = adjusted
+            lines.append(
+                f"{model.name}: S = {test.statistic:.4g}, adjusted p = {adjusted:.3g}"
+                + (" (sequential, plug-in redraw)" if test.stopped else "")
+            )
+        detail.append(
+            f"{model.name}: {test.rows} rows{' (one per cluster)' if cluster is not None else ''}"
+            f", basis {test.basis} ({test.columns} columns), {test.draws} of {test.max_draws} "
+            f"redraws, S / mean S* = {ratio:.3f}."
+        )
+    threshold = HISTORY_LEVEL / max(len(family), 1)
+    flagged_nodes = [name for name, p in pvalues.items() if p <= threshold]
+    reading = (
+        f"Bonferroni over {_plural(unit, len(family))}, {draws} redraws at most per {per}: "
+        + "; ".join(lines)
+        + "."
+        + (f" Flagged: {', '.join(flagged_nodes)}." if flagged_nodes else "")
+        + " p-values above the family threshold are sequential estimates where marked. The "
+        "history test keeps its own 5% family."
+    )
+    if omissions:
+        reading += " Not tested: " + "; ".join(f"{k} ({v})" for k, v in omissions.items()) + "."
+    for line in lines_after:
+        reading += " " + line
+    return LearnerCheck(
+        name="history",
+        status="ran",
+        measured=measured,
+        reading=reading,
+        would_show=would_show,
+        cannot_show=cannot_show,
+        values=values,
+        # A family of numbers-only models alone sets no flag rule; no flag is never a pass.
+        flagged=bool(flagged_nodes) if family else None,
+        detail=(estimate_line, *detail),
+    )
+
+
+# ------------------------------------------------------------------ point fits (plan 1.2.9)
+
+
+def design_weighted(data: Any) -> bool:
+    """Whether the redraw tests refuse ``data``: observation weights or a sampling design."""
+    designs = ("two_phase", "case_control", "replicates")
+    return bool(getattr(data, "is_weighted", False)) or any(
+        getattr(data, name, None) is not None for name in designs
+    )
+
+
+def _collaborative_working(result: Any) -> bool:
+    """Whether the fit's propensity is a collaborative selection (it reads the outcome)."""
+    from ..estimators.ctmle import CTMLEDerivativeFit
+
+    selection = getattr(result, "ctmle_selection", None)
+    collaborative = (
+        getattr(result, "fitted_method", None) == "collaborative_tmle" or selection is not None
+    )
+    return collaborative and not isinstance(selection, CTMLEDerivativeFit)
+
+
+def _arm_codes(data: Any, arms: Sequence[float], rows: np.ndarray) -> np.ndarray:
+    """Each row's column in ``arms``; ``0`` where the treatment is not recorded."""
+    treatment = np.asarray(data.treatment, dtype=float)
+    codes = np.zeros(treatment.shape[0], dtype=np.int64)
+    for j, arm in enumerate(arms):
+        codes[rows & (treatment == float(arm))] = j
+    return codes
+
+
+def _at_arm(matrix: Any, data: Any, arms: Sequence[float]) -> np.ndarray:
+    """An ``(n, K)`` per-arm array read at each row's own arm."""
+    values = np.asarray(matrix, dtype=float)
+    if values.ndim == 1:
+        return values
+    treatment = np.asarray(data.treatment, dtype=float)
+    out = np.full(values.shape[0], np.nan)
+    for j, arm in enumerate(arms):
+        chosen = treatment == float(arm)
+        out[chosen] = values[chosen, j]
+    return out
+
+
+def point_mechanisms(result: Any) -> list[NodeModel]:
+    """The binary or categorical mechanisms of a point fit, each with its declared window.
+
+    The propensity reads :attr:`~cleverly.data.CausalData.mechanism_covariates`, the
+    missingness and intermediate mechanisms ``(A, W)`` (``missingness_design``). Each reads
+    the stored out-of-fold array, which the fit keeps untruncated, at the rows its learner was
+    fitted on.
+    """
+    data, nuisance = result.data, result.nuisance
+    n = int(data.n)
+    recorded = np.asarray(data.treatment_recorded, dtype=bool)
+    found: list[NodeModel] = []
+    observation = getattr(nuisance, "treatment_observation", None)
+    if observation is not None:
+        if np.ndim(observation) == 2:
+            found.append(
+                NodeModel(
+                    "treatment_observation",
+                    "missingness",
+                    0,
+                    np.ones(n, dtype=bool),
+                    omission="per-arm outcome-adaptive factor (reads the outcome regression)",
+                )
+            )
+        else:
+            p = np.asarray(observation, dtype=float).reshape(-1)
+            found.append(
+                NodeModel(
+                    "treatment_observation",
+                    "missingness",
+                    0,
+                    np.ones(n, dtype=bool),
+                    recorded.astype(np.int64),
+                    np.column_stack([1.0 - p, p]),
+                    np.asarray(data.mechanism_covariates, dtype=float),
+                )
+            )
+    if nuisance.fits_treatment and nuisance.treatment_mechanism != "known":
+        propensity = nuisance.propensity
+        arms = tuple(float(arm) for arm in propensity.arms)
+        values = np.asarray(propensity.values, dtype=float)
+        if not propensity.simplex:
+            found.append(
+                NodeModel(
+                    "propensity",
+                    "treatment",
+                    0,
+                    recorded,
+                    omission="per-arm mechanism off the simplex (no distribution to redraw from)",
+                )
+            )
+        else:
+            found.append(
+                NodeModel(
+                    "propensity",
+                    "treatment",
+                    0,
+                    recorded,
+                    _arm_codes(data, arms, recorded),
+                    values,
+                    np.asarray(data.mechanism_covariates, dtype=float),
+                )
+            )
+    elif nuisance.fits_treatment:
+        found.append(
+            NodeModel("propensity", "treatment", 0, recorded, omission="declared mechanism")
+        )
+    arms = tuple(float(arm) for arm in getattr(nuisance, "arms", ()))
+    if getattr(nuisance, "missingness", None) is not None:
+        p = _at_arm(nuisance.missingness, data, arms)
+        rows = recorded & np.isfinite(p)
+        found.append(
+            NodeModel(
+                "missingness",
+                "missingness",
+                0,
+                rows,
+                np.asarray(data.observed, dtype=np.int64),
+                np.column_stack([1.0 - np.nan_to_num(p), np.nan_to_num(p)]),
+                np.asarray(data.treatment_design(missing_as=arms[0]), dtype=float),
+            )
+        )
+    if getattr(nuisance, "intermediate", None) is not None and data.intermediate is not None:
+        p = _at_arm(nuisance.intermediate, data, arms)
+        rows = recorded & np.isfinite(p)
+        found.append(
+            NodeModel(
+                "intermediate",
+                "intermediate",
+                0,
+                rows,
+                np.nan_to_num(np.asarray(data.intermediate, dtype=float)).astype(np.int64),
+                np.column_stack([1.0 - np.nan_to_num(p), np.nan_to_num(p)]),
+                np.asarray(data.treatment_design(missing_as=arms[0]), dtype=float),
+            )
+        )
+    out = []
+    for model in found:
+        constant = model.labels is not None and np.unique(model.labels[model.rows]).size < 2
+        if model.omission is None and constant:
+            model = NodeModel(
+                model.name, model.role, model.time, model.rows, omission="constant target"
+            )
+        out.append(model)
+    return out
+
+
+def point_history_applies(result: Any) -> bool:
+    """Whether ``checks=None`` adds the history test on a point fit (plan sec. 1.2.9, Q8).
+
+    An arm-coded ``TMLE``, ``CTMLE`` or ``DRTMLE`` fit with an estimated mechanism, cross-fitted
+    and unweighted. A continuous dose keeps Part B's coverage test.
+    """
+    data = getattr(result, "data", None)
+    if data is None or not bool(getattr(data, "has_arms", False)):
+        return False
+    if str(getattr(result, "assessment_family", "point")) != "point":
+        return False
+    if design_weighted(data) or _in_sample(result):
+        return False
+    return any(model.omission is None for model in point_mechanisms(result))
+
+
+def _in_sample(result: Any) -> bool:
+    folds = getattr(getattr(result, "nuisance", None), "folds", None)
+    return bool(getattr(folds, "is_single", False))
+
+
+#: The omission of the history test on an in-sample fit (plan R-D12, Part C's text).
+IN_SAMPLE_HISTORY: Final = (
+    "No history test: an in-sample fit's residuals are fitted on the rows they are read on, so "
+    "neither test has a null."
+)
+
+
+def point_history_check(
+    result: Any,
+    seed: int,
+    plan_only: bool,
+    *,
+    basis: Any,
+    measured: str,
+    would_show: str,
+    cannot_show: str,
+) -> Any:
+    """The history test of a point fit's mechanisms (plan sec. 1.2.9)."""
+    from ._learner_assessment import LearnerCheck
+
+    data = result.data
+    if not bool(getattr(data, "has_arms", False)):
+        reading = (
+            "Refused: a continuous dose has no binary or categorical mechanism; the density "
+            "coverage test reads its fitted dose density."
+        )
+    elif design_weighted(data):
+        reading = WEIGHTED_DESIGN_HISTORY
+    elif _in_sample(result):
+        reading = IN_SAMPLE_HISTORY
+    else:
+        reading = ""
+    if reading:
+        return LearnerCheck(
+            name="history",
+            status="refused",
+            measured=measured,
+            reading=reading,
+            would_show=would_show,
+            cannot_show=cannot_show,
+        )
+    models = point_mechanisms(result)
+    numbers_only = (
+        {"propensity": CTMLE_HISTORY_LINE}
+        if _collaborative_working(result)
+        and any(model.name == "propensity" and model.omission is None for model in models)
+        else {}
+    )
+    return run_history(
+        models,
+        cluster=getattr(data, "cluster", None),
+        seed=seed,
+        plan_only=plan_only,
+        basis=basis,
+        measured=measured,
+        would_show=would_show,
+        cannot_show=cannot_show,
+        unit="mechanism",
+        numbers_only=numbers_only,
+        lines_after=(POINT_HISTORY_REMAINDER,),
+    )

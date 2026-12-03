@@ -4643,7 +4643,9 @@ class DiagnosticsFacade(_CapabilityFacade):
         read them. The default checks are the outcome calibration, the overfit gap, the
         training-size drift and the learner swaps. On a continuous dose the defaults add the
         density coverage tests where the fit stores a dose density and the ratio balance check
-        where it declares a policy. ``checks=("subsample",)`` adds the subsample ladder, and
+        where it declares a policy. On a cross-fitted, unweighted arm-coded point fit and on a
+        longitudinal fit they add the history test of each estimated binary or categorical
+        mechanism. ``checks=("subsample",)`` adds the subsample ladder, and
         ``plan_only=True`` counts the refits without running them. No check certifies a
         learner.
 
@@ -4655,7 +4657,8 @@ class DiagnosticsFacade(_CapabilityFacade):
             ``alternatives`` (name to learner for the swaps), ``random_state``,
             ``plan_only`` (count the refits without fitting), ``density_points`` and
             ``coverage_basis`` (the coverage tests' local points and basis), and
-            ``balance_functions`` (bounded functions added to the balance check's).
+            ``balance_functions`` (bounded functions added to the balance check's) and
+            ``history_basis`` (the history test's regressors).
 
         Returns
         -------
