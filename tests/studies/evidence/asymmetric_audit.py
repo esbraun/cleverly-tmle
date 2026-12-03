@@ -200,13 +200,19 @@ CURRENT: dict[str, str] = {
     "point-mtp-tuning": "run under the shipped intervals (X75 S2 declared run at 5d2b0b2)",
     "learner-assessment-point": "run under the shipped intervals (X130 Part A declared run at "
     "27b00fcb)",
+    "learner-assessment-dose": "run under the shipped intervals (X130 Part B declared run at "
+    "b7003652)",
     "mtp-tuning-extensions": "run under the shipped intervals (X75 S1 declared run at 7f21017)",
     "blip-projection": "run under the shipped intervals (X99 declared run at 08459dcf)",
     "blip-projection-ladder": "run under the shipped intervals (X99 declared run at 08459dcf)",
     "mediation-static": "run under the shipped intervals (X5 PR 1 declared run)",
+    "mediation-incremental": "run under the shipped intervals (X5 PR 2 declared run at 84741ebc)",
+    "mediation-incremental-slow-g": "run under the shipped intervals (X5 PR 2 declared run at "
+    "84741ebc)",
     "learned-rule-ovb-limits": "run under the shipped intervals (X11 (n2) declared run at "
     "80da1a41)",
     "replicate-weight-tmle": "run under the shipped intervals (X2 S1 declared run at 9e1de8e9)",
+    "replicate-weight-ltmle": "run under the shipped intervals (X2 S2 declared run at 5a7d6609)",
     # Regenerated in full at 0.2.9 with the sanity phase at 1,000 replications (Fix-7 part D).
     "refuter-calibration-longitudinal": "regenerated under the shipped intervals (Fix-7 part D)",
     "refuter-calibration-point": "regenerated under the shipped intervals (Fix-7 part D)",

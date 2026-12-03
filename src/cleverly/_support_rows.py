@@ -4811,6 +4811,7 @@ def long_row(
     limits: Sequence[str] = (),
     stacked_score_learners: Mapping[str, type] | None = None,
     kind_families: Mapping[Kind, Iterable[str]] | None = None,
+    replicate: tuple[str, str] | None = None,
 ) -> SupportRow:
     """One support row of a longitudinal estimator, with the defaults of a censored two-node fit.
 
@@ -4909,6 +4910,9 @@ def long_row(
     kind_families : mapping of str to iterable of str or None, default None
         The target families that a listed kind covers. A kind with no entry covers every family
         of the row.
+    replicate : tuple of str or None, default None
+        The replicate type and route (``replicate_type``, ``replicate_variance``) of a row of a
+        replicate-weight design (X2), which the fit key records as options.
 
     Returns
     -------
@@ -4979,6 +4983,11 @@ def long_row(
                 step_bound=step_bound,
                 iterate=iterate,
                 later_covariates=later_covariates,
+            ),
+            *(
+                (("replicate_type", replicate[0]), ("replicate_variance", replicate[1]))
+                if replicate is not None
+                else ()
             ),
         ),
     )
@@ -7637,6 +7646,52 @@ def _known_sample_weights_long_rows() -> tuple[SupportRow, ...]:
     )
 
 
+#: The limit of every ``G67`` row (study ``replicate-weight-ltmle``, X2 S2).
+_REPLICATE_LONG_LIMIT = (
+    "One two-stage survey law with two binary treatment nodes, a binary time-varying covariate "
+    "and a binary end-of-study outcome, 31 strata of two PSUs of 40 rows (n = 2,480, design "
+    "df 31), no censoring, in sample, correctly specified logistic node regressions and "
+    "mechanisms, the always-treat and never-treat means and their difference. Every gated cell "
+    "passed over 5,600 draws: the SE ratio's 99% interval inside [0.93, 1.07], the all-draw "
+    "coverage's lower end above 0.90 at t on the design df, and bias equivalence. The refit "
+    "BRR arm withheld 95 of 5,600 draws (quasi-separation of a half-sample), inside its "
+    "allowance of 106. At two PSUs per stratum linearized JKn equals linearized BRR exactly, "
+    "so JKn with three or more PSUs per stratum, Fay, the bootstrap, JK1, cross-fitting, "
+    "censoring, survival and repeated outcomes, more nodes, SDR and IPSI rest on the exact-law "
+    "tests alone. The rows read design df from REPLICATE_DF_FLOOR (15) up, set by the point "
+    "study; S2 measured df 31 only, and the LTMLE refit has no floor of its own. Every row has "
+    "fixed weights. No comparator: the R comparison is pending."
+)
+
+
+def _replicate_long_rows() -> tuple[SupportRow, ...]:
+    """Replicate-weight variances of LTMLE (X2 S2): ``G67``.
+
+    The rows key the route (``replicate_variance``) and the replicate type, in sample, with
+    fixed weights and no censoring. No row names a learner class (X129): an (R) fit whose
+    nuisances are not all parametric meets the refit's own refusal, and an in-sample (L) fit
+    whose nuisances are not Donsker reads experimental through its qualifiers. The rows were
+    added because every declared verdict of ``replicate-weight-ltmle`` passed: 3 of 3 primary
+    tests and the 7 property rows of family ``replicate_variance``
+    (``tests/canonical/replicate_weight_ltmle``).
+    """
+    return tuple(
+        long_row(
+            f"G67.{route}_in_sample_{kind.lower()}",
+            ["replicate-weight-ltmle"],
+            missing=("complete",),
+            weighting="fixed",
+            dependence="replicate",
+            replicate=(kind, route),
+            kinds=_LONG_T,
+            cells=[f"replicate_variance/L31__{route}_{kind.lower()}"],
+            limits=[_REPLICATE_LONG_LIMIT],
+        )
+        for route in ("linearized", "refit")
+        for kind in ("BRR", "JKn")
+    )
+
+
 def _hazard_multinode_rows() -> tuple[SupportRow, ...]:
     """Hazards with a treatment at several nodes of ``hazard-multinode`` (X70 part (a)): ``G62``.
 
@@ -8142,6 +8197,7 @@ LONGITUDINAL_ROWS: Final[tuple[SupportRow, ...]] = _with_shortfalls(
         *_hazard_msm_rows(),
         *_hazard_mtp_rows(),
         *_known_sample_weights_long_rows(),
+        *_replicate_long_rows(),
         *_hazard_multinode_rows(),
         *_hazard_time_varying_rows(),
         *_hazard_time_varying_multinode_rows(),
@@ -8165,6 +8221,13 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "It reports the size ladder of the learned blip-projection cell N-sl at n = 1,000 and "
         "2,000 under the reporting policy, beside N-sl at n = 4,000. It gates no verdict, so it "
         "licenses no estimate; G66 rests on blip-projection."
+    ),
+    "learner-assessment-dose": (
+        "It validates the readings of a user's own learners on a continuous dose, the coverage "
+        "test of the dose density, the ratio balance check, the subsample ladder and the "
+        "training-size drift, and checks that each holds its level and detects what it claims. "
+        "The readings give no verdict and no support row reads a learner (X129), so it licenses "
+        "no row."
     ),
     "learner-assessment-point": (
         "It validates two readings of a user's own learners, the subsample ladder of refute and "
@@ -8327,6 +8390,17 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "fitted directly or through CausalStudy, which is no Target and no fit of a point row. "
         "cleverly.estimators.mediation.MEDIATION_MEASURED, not a support row, records the "
         "configurations the study licenses, and mediation_support reads it."
+    ),
+    "mediation-incremental": (
+        "It measures the incremental (IPSI) mediation effects of MediationTMLE, fitted directly "
+        "or through CausalStudy, which is no Target and no fit of a point row. "
+        "cleverly.estimators.mediation.MEDIATION_MEASURED, not a support row, records the "
+        "configurations the study licenses, and mediation_support reads it."
+    ),
+    "mediation-incremental-slow-g": (
+        "It publishes the incremental mediation effects of MediationTMLE under a slowly learned "
+        "treatment model under the reporting policy and licenses no configuration. The gated "
+        "record mediation-incremental is the evidence of the incremental mediation support."
     ),
     "dose-response-npcausal": (
         "It compares the kernel-smoothed dose-response curve of DoseResponseTMLE with npcausal "

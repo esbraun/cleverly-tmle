@@ -171,6 +171,8 @@ categorical-incremental
 continuous-modified-treatment-policies
 dose-response
 dose-response-npcausal
+incremental-mediation-effects
+incremental-mediation-effects-slow-g
 incremental-propensity-interventions
 longitudinal-incremental-interventions
 longitudinal-incremental-interventions-dropout
@@ -249,6 +251,7 @@ ordinary-weighted-end-of-study-longitudinal-tmle
 parametric-gformula
 repeated-outcome-longitudinal-tmle
 repeated-outcome-sdr
+replicate-weight-ltmle
 sequential-baselines
 sequentially-doubly-robust-estimation
 structural-nested-mean
@@ -323,6 +326,7 @@ variable-importance
 calibration-slope-warning
 evalue-limit-coverage
 learned-rule-ovb-limits
+learner-assessment-dose
 learner-assessment-point
 marginal-bound-limit-coverage
 missingness-tilt

@@ -330,8 +330,9 @@ BUILTIN_ALLOWED: dict[tuple[str, str], str] = {
         "the replicate variance replaces the centred curve variance only",
     ): "make_estimate internal invariant: only the survival engines pass the switched rule or "
     "a predictable variance, and no survival or longitudinal fit reaches make_estimate with a "
-    "replicate design (the designs refuse replicates= with a coded implementation_gap, "
-    "INTERIM_LONGITUDINAL_REFUSAL, before any fit)",
+    "replicate design: the continuous-time engines refuse replicates= (roadmap X6), and the "
+    "longitudinal estimators stamp their centred estimates with replicate_estimates after the "
+    "fit",
     (
         "src/cleverly/_support_rows.py",
         "density_bins is read only with density_learner",

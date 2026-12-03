@@ -2505,6 +2505,13 @@ sizes only the cluster sum is the delta-method variance of the row mean
   `b -> infinity` and `b / n -> 0`; Remark 2.1 says `b` of order `n` does not work in general. The
   small rung of the subsample ladder is sized by it.
 
+- Zhao, Dalmasso, Izbicki & Lee (2021), [*Diagnostics for conditional density models and Bayesian
+  inference algorithms*](https://arxiv.org/abs/2102.10473), Proceedings of the 37th Conference on
+  Uncertainty in Artificial Intelligence. Algorithm 3 is the global coverage test and Algorithm 1
+  the local one that the `density` learner check implements; Theorem 1 is the case of a density
+  fitted on a reduction of the covariates that a PIT uniformity test cannot see. The check was
+  written against arXiv 2102.10473v6, read first-hand.
+
 ## Neural-network learners
 
 - Farrell, Liang & Misra (2021), [*Deep neural networks for estimation and inference*](https://doi.org/10.3982/ECTA16901),

@@ -2108,6 +2108,7 @@ class ContinuousSurvivalResult(_TargetedRisks, Mapping[str, ParameterEstimate]):
                     "last_time_floor_share": float(record.last_time_floor_share),
                     "jump_bound_share": float(record.jump_bound_share),
                     "jump_bound_at_risk_share": float(record.jump_bound_at_risk_share),
+                    "survival_underflow_share": float(record.survival_underflow_share),
                     "frozen_share": float(record.frozen_share),
                     "off_grid_share": float(record.off_grid_share),
                     "cross_fitted": bool(record.cross_fitted),

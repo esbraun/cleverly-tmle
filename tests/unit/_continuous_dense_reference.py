@@ -8,6 +8,11 @@ accepted at once.  The walk, the evaluation and the off-grid diagnostic below ar
 own code before blocks, kept verbatim apart from imports; only :func:`dense_target` is glue that
 reads the nuisance fits from the block engine's initial fit.  The tests anchor this module to
 numbers the dense engine itself produced, so a change here that drifts from it fails.
+
+Deep pairs, whose survival at the grid's end underflows, came after the dense engine; their
+quotient, residual ratio and walk floors are written here independently of the block engine's
+code (``DEEP``), from the recurrence and floors of the technical reference's "Survivals that
+underflow".
 """
 
 from __future__ import annotations
@@ -27,6 +32,9 @@ from cleverly.survival._targeting import (
     Problem,
     point_weights,
 )
+
+#: A pair whose survival at the grid's end is below this is deep.
+DEEP = 1e-250
 
 
 def curves(dlam: FloatArray) -> tuple[FloatArray, FloatArray]:
@@ -62,7 +70,9 @@ def _after(x: FloatArray) -> FloatArray:
     return out
 
 
-def conditional_risk(survival: FloatArray, dlam_cause: FloatArray, tail: FloatArray) -> FloatArray:
+def conditional_risk(
+    survival: FloatArray, dlam_cause: FloatArray, tail: FloatArray, total: FloatArray
+) -> FloatArray:
     r"""The quotient :math:`H_j(u_k)` of the clever covariate, without cancellation.
 
     Parameters
@@ -79,9 +89,22 @@ def conditional_risk(survival: FloatArray, dlam_cause: FloatArray, tail: FloatAr
     ndarray
         :math:`\sum_{s > k} W(u_s) S(u_{s-1}) d\Lambda_j(u_s) / S(u_k)`, which equals
         :math:`\{\sum_{m \ge k} \omega_m F_j(u_m) - W(u_k) F_j(u_k)\} / S(u_k)` (module
-        docstring).
+        docstring).  On a deep row, :math:`H(u_k) = W(u_{k+1}) d\Lambda_j(u_{k+1}) + \{1 -
+        d\Lambda(u_{k+1})\} H(u_{k+1})`, with ``total`` the all-cause jump.
     """
-    return _after(tail * _before(survival) * dlam_cause) / survival
+    with np.errstate(divide="ignore", invalid="ignore"):
+        out = _after(tail * _before(survival) * dlam_cause) / survival
+    deep = survival[..., -1] < DEEP
+    if not deep.any():
+        return out
+    x = np.broadcast_to(tail * dlam_cause, out.shape)
+    factor = np.broadcast_to(1.0 - total, out.shape)
+    held = np.zeros(out.shape[:-1])
+    recurrence = np.zeros(out.shape)
+    for k in range(out.shape[-1] - 2, -1, -1):
+        held = x[..., k + 1] + factor[..., k + 1] * held
+        recurrence[..., k] = held
+    return np.where(deep[..., None], recurrence, out)
 
 
 @dataclass(frozen=True)
@@ -143,7 +166,11 @@ def evaluate(problem: Problem, dlam: FloatArray) -> Evaluation:
         weighted *= problem.weight[a][None]
         weighted *= mask[None]  # (J, n, M)
         # R(u_s^-) = sum_{k < s} r(u_k), the residual ratio cumulated strictly before u_s.
-        ratio = weighted.sum(axis=0) / survival[a]
+        numerator = weighted.sum(axis=0)
+        # A deep row divides only its nonzero residuals; the rest of its ratio is zero.
+        deep = (survival[a][:, -1] < DEEP)[:, None] & (numerator == 0)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            ratio = np.where(deep, 0.0, numerator / survival[a])
         ratio_before = np.zeros_like(ratio)
         np.cumsum(ratio[:, :-1], axis=1, out=ratio_before[:, 1:])
         before = _before(survival[a])
@@ -186,9 +213,10 @@ def _direction(
         own = v[a * J * Q : (a + 1) * J * Q].reshape(J, Q) @ problem.target_weights
         own = np.cumsum(own[:, ::-1], axis=1)[:, ::-1]  # W(u)
         survival = evaluation.survival[a]
+        total = dlam[a].sum(axis=0)
         shared = np.zeros((n, M))
         for j in range(J):
-            shared += conditional_risk(survival, dlam[a, j], own[j][None, :])
+            shared += conditional_risk(survival, dlam[a, j], own[j][None, :], total)
         for l in range(J):
             out[a, l] = problem.weight[a] * (own[l][None, :] - shared)
     return out
@@ -366,12 +394,31 @@ def walk(
     # when that is lower, so an accepted initial fit is never rejected as a starting point.
     # A pair the engine bounded takes the lower of the others' floor and its own survival.
     last = initial.survival[..., -1]
+    # A deep pair reads its floor on the log scale, and one deep at the arm its unit received
+    # also at the unit's own time; neither enters the others' floor.
+    deep = last < DEEP
+    own = np.zeros_like(deep) if own_floor is None else own_floor
+    others = last[~(own | deep)]
     survival_floor: Any = min(
-        _targeting.WALK_SURVIVAL_FLOOR,
-        float(np.min(last if own_floor is None else last[~own_floor])),
+        _targeting.WALK_SURVIVAL_FLOOR, float(np.min(others)) if others.size else np.inf
     )
     if own_floor is not None:
         survival_floor = np.where(own_floor, np.fmin(survival_floor, last), survival_floor)
+    if deep.any():
+        survival_floor = np.where(deep, 0.0, survival_floor)
+
+    def log_last(jumps: FloatArray) -> FloatArray:
+        with np.errstate(divide="ignore", invalid="ignore"):
+            return np.log1p(-jumps.sum(axis=1)).sum(axis=-1)
+
+    initial_log = log_last(current)
+    units = np.arange(problem.n)
+    own_index = problem.at_risk.sum(axis=1) - 1
+    held_at = deep[problem.arm, units] & (own_index >= 0)
+    own_time = np.minimum(
+        _targeting.WALK_SURVIVAL_FLOOR,
+        initial.survival[problem.arm, units, np.maximum(own_index, 0)],
+    )
     light = Evaluation(initial.psi, initial.score, initial.influence, _EMPTY, _EMPTY)
     evaluation = initial
     del initial
@@ -403,6 +450,10 @@ def walk(
         with np.errstate(divide="ignore", invalid="ignore"):
             trial = evaluate(problem, candidate)
         low = trial.survival[..., -1] < survival_floor
+        if deep.any():
+            low |= deep & (log_last(candidate) < initial_log * (1.0 + 1e-6))
+            at = trial.survival[problem.arm, units, np.maximum(own_index, 0)]
+            low[problem.arm, units] |= held_at & (at < own_time)
         if low.any():
             del candidate, trial
             new = low & ~frozen

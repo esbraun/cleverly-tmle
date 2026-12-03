@@ -247,3 +247,35 @@ def test_the_natural_effects_on_the_ratio_scale_read_experimental() -> None:
         mediation.mediation_support(functional="interventional", scale="ratio", **keywords).label
         == "supported"
     )
+
+
+def test_a_cross_fitted_binary_incremental_fit_reads_supported() -> None:
+    """``mediation-incremental`` measures the incremental effects of a binary outcome.
+
+    A continuous outcome, an in-sample fit and the ratio scale (which the estimator refuses for
+    incremental effects) each read experimental.
+    """
+    from cleverly.estimators import mediation
+
+    keywords = {"functional": "incremental", "arms": 2}
+    support = mediation.mediation_support(outcome="binary", cross_fitted=True, **keywords)
+    assert support.label == "supported"
+    assert support.evidence == ("mediation-incremental",)
+    assert "Theorem 4.1 of Hejazi et al. (2023), including its condition C4" in support.reason
+    assert "Díaz" not in support.reason
+    static = mediation.mediation_support(
+        functional="interventional", outcome="binary", cross_fitted=True, arms=2
+    )
+    assert "Theorem 3 of Díaz et al. (2021)" in static.reason
+    continuous = mediation.mediation_support(outcome="continuous", cross_fitted=True, **keywords)
+    assert continuous.label == "experimental"
+    assert "No registered study measures incremental mediation effects of a continuous" in (
+        continuous.reason
+    )
+    in_sample = mediation.mediation_support(outcome="binary", cross_fitted=False, **keywords)
+    assert in_sample.label == "experimental"
+    assert "Theorem 4.1 of Hejazi et al. (2023) needs cross-fitting" in in_sample.reason
+    ratio = mediation.mediation_support(
+        outcome="binary", cross_fitted=True, scale="ratio", **keywords
+    )
+    assert ratio.label == "experimental"

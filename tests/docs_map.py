@@ -449,7 +449,11 @@ AREAS: tuple[Area, ...] = (
             S + "estimators/_mediation_assessment.py",
         ),
         (TR + "mediation.md", UG + "mediation.md"),
-        see=(TR + "method-evidence/mediation-effects.md",),
+        see=(
+            TR + "method-evidence/mediation-effects.md",
+            TR + "method-evidence/incremental-mediation-effects.md",
+            TR + "method-evidence/incremental-mediation-effects-slow-g.md",
+        ),
     ),
     _area(
         "conditional effects and the EP learner",
@@ -658,6 +662,7 @@ AREAS: tuple[Area, ...] = (
         (
             S + "validation/_learner_assessment.py",
             S + "validation/_learner_refusals.py",
+            S + "validation/_density_checks.py",
             S + "validation/_subsample_ladder.py",
             S + "learners/_training_share.py",
         ),

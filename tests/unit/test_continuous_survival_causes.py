@@ -316,7 +316,9 @@ def test_a_shared_term_without_the_third_cause_leaves_the_score_norm() -> None:
             own = v[a * J * Q : (a + 1) * J * Q].reshape(J, Q) @ problem.target_weights
             own = np.cumsum(own[:, ::-1], axis=1)[:, ::-1]
             shared = sum(
-                _targeting.conditional_risk(evaluation.survival[a], dlam[a, j], own[j][None, :])
+                _targeting.conditional_risk(
+                    evaluation.survival[a], dlam[a, j], own[j][None, :], dlam[a]
+                )
                 for j in range(2)
             )
             for l in range(J):

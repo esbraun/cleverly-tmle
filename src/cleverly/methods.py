@@ -43,7 +43,6 @@ from .inference.multiplier import (
 )
 from .inference.replicate import (
     BOOTSTRAP_REFUSAL,
-    INTERIM_LONGITUDINAL_REFUSAL,
     POLICY_WEIGHTED_REFUSAL,
     REPLICATE_VARIANCES,
     ReplicateRoute,
@@ -1551,6 +1550,7 @@ def _refuse_baseline_inference(method: TMLEMethod) -> None:
 def _refuse_ipsi_variance(method: TMLEMethod) -> None:
     """Refuse the variances IPSI has no derivation for."""
     _refuse_jackknife(method, jackknife_learner_refusal(IPSI_JACKKNIFE_CONSTRUCTION))
+    _refuse_replicate_refit(method, jackknife_learner_refusal(IPSI_JACKKNIFE_CONSTRUCTION, "refit"))
     if method.inference.variance == "policy_weighted":
         raise MethodConfigurationError.from_refusal(IPSI_POLICY_VARIANCE_REFUSAL)
 
@@ -1795,9 +1795,6 @@ class TMLEMethod:
                     "longitudinal TMLE cannot apply point-treatment option(s): "
                     f"{refused}. Remove them or use a PointTreatment design."
                 )
-            if inference.replicate_variance != "linearized":
-                # The longitudinal engines read replicate designs in PR 2 of X2.
-                raise MethodConfigurationError.from_refusal(INTERIM_LONGITUDINAL_REFUSAL)
             if not cross.enabled:
                 common["n_folds"] = 1
             common.update(
@@ -1822,6 +1819,7 @@ class TMLEMethod:
                     "node_bounds": targeting.node_bounds,
                     "bootstrap_interval": inference.bootstrap_interval,
                     "cluster_variance": inference.cluster_variance,
+                    "replicate_variance": inference.replicate_variance,
                     "max_memory_bytes": runtime.max_memory_bytes,
                 }
             )
@@ -3069,16 +3067,20 @@ _MEDIATION_UNREAD_REASONS: dict[str, str] = {
 }
 
 
-def mediation_estimator_kwargs(method: Any) -> dict[str, Any]:
+def mediation_estimator_kwargs(method: Any, *, incremental: bool = False) -> dict[str, Any]:
     """Translate a :class:`TMLEMethod` for a mediation fit.
 
     A mediation fit reads the fields of :data:`MEDIATION_FIELDS`.  Every other field must
-    keep its default; a changed one is refused by name, before any learner.
+    keep its default; a changed one is refused by name, before any learner.  An incremental
+    fit also reads ``Targeting.max_iter``, the passes of its targeting loop, where the default
+    20 resolves to 2,000.
 
     Parameters
     ----------
     method : TMLEMethod
         The method of a ``CausalStudy`` fit of a mediation estimand.
+    incremental : bool
+        Whether the estimand is :class:`~cleverly.IncrementalMediation`.
 
     Returns
     -------
@@ -3103,6 +3105,8 @@ def mediation_estimator_kwargs(method: Any) -> dict[str, Any]:
         value, baseline = getattr(method, group), getattr(default, group)
         for item in dataclass_fields(value):
             key = (group, item.name)
+            if incremental and key == ("targeting", "max_iter"):
+                continue
             if key in MEDIATION_FIELDS or not _differs_from_default(
                 getattr(value, item.name), getattr(baseline, item.name)
             ):
@@ -3147,6 +3151,7 @@ def mediation_estimator_kwargs(method: Any) -> dict[str, Any]:
         "alpha": method.inference.alpha,
         "random_state": method.runtime.random_state,
         "run_id": method.runtime.run_id,
+        **({"max_iter": targeting.max_iter} if incremental else {}),
     }
 
 
@@ -3202,9 +3207,12 @@ class SDRMethod(TMLEMethod):
     name: str = "sdr"
 
     def __post_init__(self) -> None:
-        """Refuse the cluster jackknife, which the SDR recursion has no linearization for."""
+        """Refuse the jackknife and the replicate refit, which SDR cannot linearize."""
         super().__post_init__()
         _refuse_jackknife(self, jackknife_learner_refusal(SDR_JACKKNIFE_CONSTRUCTION))
+        _refuse_replicate_refit(
+            self, jackknife_learner_refusal(SDR_JACKKNIFE_CONSTRUCTION, "refit")
+        )
 
     def estimator_kwargs(self, *, longitudinal: bool = False) -> dict[str, Any]:
         """Translate this configuration for the longitudinal SDR engine.
@@ -3244,7 +3252,11 @@ class SDRMethod(TMLEMethod):
         _refuse_node_bounds(self, "the SDR estimator")
         _refuse_curve_settings(self, "SDR")
         _refuse_jackknife(self, jackknife_learner_refusal(SDR_JACKKNIFE_CONSTRUCTION))
+        _refuse_replicate_refit(
+            self, jackknife_learner_refusal(SDR_JACKKNIFE_CONSTRUCTION, "refit")
+        )
         kwargs = super().estimator_kwargs(longitudinal=True)
+        # The engine reads replicate_variance; the refusal above leaves only "linearized".
         del kwargs["cluster_variance"]
         for engine_name in (
             "alpha",
@@ -3339,7 +3351,7 @@ class _BaselineMethod(TMLEMethod):
         # Neither engine parameter exists on a baseline; the refusal above guarantees both are
         # at their defaults. ``variance`` and ``bootstrap_interval`` stay, so the engine's own
         # refusals back this one up.
-        del kwargs["cluster_variance"], kwargs["max_memory_bytes"]
+        del kwargs["cluster_variance"], kwargs["replicate_variance"], kwargs["max_memory_bytes"]
         for engine_name in (
             "alpha",
             "max_iter",
@@ -3700,7 +3712,8 @@ class IPSIMethod(TMLEMethod):
         _refuse_ipsi_variance(self)
         kwargs = super().estimator_kwargs(longitudinal=True)
         # IPSI names variance= itself and refuses "policy_weighted" there too, so the
-        # resolved "influence_curve" passes through as a backstop.
+        # resolved "influence_curve" passes through as a backstop. The engine reads
+        # replicate_variance, and refuses the refit itself.
         del kwargs["cluster_variance"]
         for engine_name in (
             "alpha",

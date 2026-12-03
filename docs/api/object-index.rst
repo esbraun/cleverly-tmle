@@ -75,6 +75,7 @@ categorized API tables.
    cleverly.estimators.DoseResponseTMLE
    cleverly.InterventionalMediation
    cleverly.NaturalMediation
+   cleverly.IncrementalMediation
    cleverly.estimators.MediationTMLE
    cleverly.msm.working_model_means
    cleverly.ConditionalContrast

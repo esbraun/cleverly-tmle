@@ -34,6 +34,14 @@ dropped), ``"drop_qr"`` (M2, the ``q / r`` factor of the clever covariate droppe
 ``"drop_h"`` (M3, its ``h`` factors dropped).  :func:`tmle_limit` and :func:`one_step_limit`
 take ``u_style="lemma1"`` (M19, the c-weighted regression of the supplement's Lemma 1 in place
 of the plan's counterfactual regression).
+
+The incremental blocks of Hejazi et al. (2023) have the same tools: :func:`ipsi_pseudo` (the
+pseudo-regressions :math:`\bar u`, :math:`\Delta v`, :math:`\Delta s` and :math:`q_2`),
+:func:`ipsi_eif`, :func:`ipsi_gateaux`, :func:`ipsi_one_step_limit` and the population
+targeting loop :func:`ipsi_tmle` of plan X5 2.3 (IPSI), whose ``mutation=`` takes
+``"no_g_tilt"`` (M12), ``"s4_g"`` (M13, the supplement's typeset ``g`` covariates),
+``"no_u_intercept"`` (M14) and ``"u_initial"`` (M18, the :math:`\bar u` tilt on the initial
+:math:`\hat u`).
 """
 
 from __future__ import annotations
@@ -730,3 +738,377 @@ def tmle_limit(
             v_t = _expit(_logit(v[:, control]) + e)
         out.append(float((t["pw"] * v_t).sum()) - float(theta(law.probs, treated, control)))
     return np.array(out)
+
+
+# --------------------------------------------------------------------------- IPSI
+
+#: The odds multipliers of the incremental exact-law tests.
+DELTAS: tuple[float, ...] = (0.5, 2.0)
+
+#: The IPSI mutation hooks of :func:`ipsi_tmle`.
+IPSI_MUTATIONS = ("no_g_tilt", "s4_g", "no_u_intercept", "u_initial")
+
+
+def ipsi_blocks(deltas: Sequence[float] = DELTAS) -> tuple[tuple[float, int], ...]:
+    r"""The incremental blocks ``(delta, which)`` in report order.
+
+    :math:`\theta_{1,0}` is ``(1.0, 1)``; then :math:`\theta_{1,\delta}` (``which=1``) and
+    :math:`\theta_{2,\delta}` (``which=2``) for each ``delta``.
+    """
+    return ((1.0, 1), *((delta, which) for delta in deltas for which in (1, 2)))
+
+
+def ipsi_truth(law: MediationLaw, deltas: Sequence[float] = DELTAS) -> np.ndarray:
+    """:func:`theta_ipsi` at each block of :func:`ipsi_blocks`."""
+    return np.array([float(theta_ipsi(law.probs, *block)) for block in ipsi_blocks(deltas)])
+
+
+def _shift(g1: Any, delta: float) -> tuple[Any, Any]:
+    r""":math:`g_\delta(1 \mid w)` and :math:`D_\delta(w)^2` from :math:`g(1 \mid w)`."""
+    denominator = delta * g1 + 1.0 - g1
+    return delta * g1 / denominator, denominator**2
+
+
+def _ratio_j(g1: np.ndarray, delta: float) -> np.ndarray:
+    r""":math:`J_\delta(a, w) = g_\delta(a \mid w) / g(a \mid w)` as ``[w, a]``."""
+    gd1, _ = _shift(g1, delta)
+    return np.column_stack([(1.0 - gd1) / (1.0 - g1), gd1 / g1])
+
+
+def _mediator_marginal(law: MediationLaw) -> np.ndarray:
+    """``p(m | w)`` as ``[w, m]``."""
+    p = law.probs
+    return np.asarray(p.sum(axis=(1, 2, 4)) / p.sum(axis=(1, 2, 3, 4))[:, None])
+
+
+def _u_table(b: np.ndarray, q: np.ndarray) -> np.ndarray:
+    r""":math:`u(m, a, w) = \sum_z b(a, z, m, w) q(z \mid a, w)` as ``[w, a, m]``."""
+    return np.asarray(np.einsum("wazm,waz->wam", b, q))
+
+
+def _regress_w(law: MediationLaw, target: np.ndarray, *, wrong: bool) -> np.ndarray:
+    """The pseudo-regression of a ``[w, m]`` target on ``W`` alone.
+
+    ``wrong=False`` is :math:`\\sum_m f(w, m) p(m | w)`; ``wrong=True`` is its least-squares
+    projection on ``(1, W code)`` under the law.
+    """
+    means = np.einsum("wm,wm->w", target, _mediator_marginal(law))
+    if not wrong:
+        return np.asarray(means)
+    pw = law.probs.sum(axis=(1, 2, 3, 4))
+    x = _design(law, 0.0)[:, [0, 2]]
+    return np.asarray(x @ _wls(x, means, pw))
+
+
+def ipsi_pseudo(
+    law: MediationLaw, nuisance: Mapping[str, np.ndarray], *, wrong: bool = False
+) -> dict[str, np.ndarray]:
+    r"""The IPSI pseudo-regressions at the given ``b`` and ``q`` (plan X5 2.2).
+
+    Returns
+    -------
+    dict
+        ``ubar[w, a]`` (:math:`\bar u(a, w) = E[u(M, a, W) | A = a, W]`), ``dv[w, a]``
+        (:math:`\Delta v(a, w) = E[b(a, 1, M, W) - b(a, 0, M, W) | A = a, W]`), ``ds[w, a]``
+        (the same difference given ``W`` alone) and ``q2[w]``
+        (:math:`E[u(M, 1, W) - u(M, 0, W) | W]`).  ``wrong=True`` takes each as the
+        main-effects projection: logistic on ``(1, A, W code)`` for ``ubar``, least squares
+        on ``(1, A, W code)`` for ``dv`` and on ``(1, W code)`` for ``ds`` and ``q2``.
+    """
+    b, q = np.asarray(nuisance["b"]), np.asarray(nuisance["q"])
+    u = _u_table(b, q)
+    ubar = np.column_stack(
+        [regress(law, u, a, wrong=wrong, logistic=True) for a in range(law.arms)]
+    )
+    if law.has_z:
+        diff = b[:, :, 1] - b[:, :, 0]
+        dv = np.column_stack([regress(law, diff, a, wrong=wrong) for a in range(law.arms)])
+        ds = np.column_stack([_regress_w(law, diff[:, a], wrong=wrong) for a in range(law.arms)])
+    else:
+        dv = ds = np.zeros((N_W, law.arms))
+    q2 = _regress_w(law, u[:, 1] - u[:, 0], wrong=wrong)
+    return {"ubar": ubar, "dv": dv, "ds": ds, "q2": q2}
+
+
+def ipsi_eif(
+    law: MediationLaw,
+    nuisance: Mapping[str, np.ndarray],
+    pseudo_tables: Mapping[str, np.ndarray],
+    block: tuple[float, int],
+    center: float,
+) -> np.ndarray:
+    r"""The EIF of one incremental block at the given nuisances, at every support point.
+
+    Hejazi et al. (2023, Theorem 3.1 with Lemma 3.4) in the letters of Díaz et al. (2021), as
+    plan X5 2.2 writes it, with :math:`u` read from the given ``b`` and ``q`` and
+    :math:`q_1 = \bar u(1) - \bar u(0)`:
+
+    .. math::
+
+        D_{\theta_{1,\delta}} &= J_\delta \frac{q(Z)}{r(Z)} \{Y - b\} + J_\delta \Delta v
+            \{Z - q(1)\} + J_\delta \{u(M, A) - \bar u(A)\}
+            + \frac{\delta q_1 (A - g)}{D_\delta^2} + \sum_a \bar u(a) g_\delta(a) - \theta \\
+        D_{\theta_{2,\delta}} &= \frac{g_\delta(A)}{h(A \mid M)} \frac{q(Z)}{r(Z)} \{Y - b\}
+            + J_\delta \Delta s \{Z - q(1)\} + \frac{\delta q_2 (A - g)}{D_\delta^2}
+            + \sum_a u(M, a) g_\delta(a) - \theta
+
+    ``block`` is ``(delta, which)``; :math:`\theta_{1,0}` is ``(1.0, 1)``.  The result has the
+    shape of :attr:`MediationLaw.probs`.
+    """
+    delta, which = block
+    g, q, h, r, b = (np.asarray(nuisance[key]) for key in "gqhrb")
+    ubar, dv, ds, q2 = (np.asarray(pseudo_tables[key]) for key in ("ubar", "dv", "ds", "q2"))
+    g1 = g[:, 1]
+    gd1, d2 = _shift(g1, delta)
+    gd = np.column_stack([1.0 - gd1, gd1])
+    jd = _ratio_j(g1, delta)
+    u = _u_table(b, q)
+    q1 = ubar[:, 1] - ubar[:, 0]
+    out = np.zeros(law.probs.shape)
+    for w, a, z, m, y in law.support:
+        ratio = q[w, a, z] / r[w, a, m, z] if law.has_z else 1.0
+        residual = y - b[w, a, z, m]
+        z_residual = z - q[w, a, -1] if law.has_z else 0.0
+        if which == 1:
+            value = (
+                jd[w, a] * ratio * residual
+                + jd[w, a] * dv[w, a] * z_residual
+                + jd[w, a] * (u[w, a, m] - ubar[w, a])
+                + delta * q1[w] * (a - g1[w]) / d2[w]
+                + ubar[w, 1] * gd1[w]
+                + ubar[w, 0] * (1.0 - gd1[w])
+            )
+        else:
+            value = (
+                gd[w, a] / h[w, m, a] * ratio * residual
+                + jd[w, a] * ds[w, a] * z_residual
+                + delta * q2[w] * (a - g1[w]) / d2[w]
+                + u[w, 1, m] * gd1[w]
+                + u[w, 0, m] * (1.0 - gd1[w])
+            )
+        out[w, a, z, m, y] = value - center
+    return out
+
+
+def ipsi_gateaux(law: MediationLaw, block: tuple[float, int], *, step: float = 1e-30) -> np.ndarray:
+    """The Gateaux derivative of :func:`theta_ipsi` at every support point, by complex step."""
+    base = law.probs.astype(complex)
+    out = np.zeros(law.probs.shape)
+    for cell in law.support:
+        mass = np.zeros_like(base)
+        mass[cell] = 1.0
+        out[cell] = np.imag(theta_ipsi((1.0 - 1j * step) * base + 1j * step * mass, *block))
+    return out / step
+
+
+def ipsi_one_step_limit(
+    law: MediationLaw,
+    nuisance: Mapping[str, np.ndarray],
+    deltas: Sequence[float] = DELTAS,
+    *,
+    wrong_pseudo: bool = False,
+) -> np.ndarray:
+    """``P D(eta_1) - theta`` for each block of :func:`ipsi_blocks`."""
+    tables_ = ipsi_pseudo(law, nuisance, wrong=wrong_pseudo)
+    return np.array(
+        [
+            float((law.probs * ipsi_eif(law, nuisance, tables_, block, 0.0)).sum())
+            - float(theta_ipsi(law.probs, *block))
+            for block in ipsi_blocks(deltas)
+        ]
+    )
+
+
+@dataclass(frozen=True)
+class IPSIFit:
+    """The population IPSI TMLE of :func:`ipsi_tmle`.
+
+    Parameters
+    ----------
+    nuisance : dict
+        The targeted ``g``, ``q`` and ``b`` with the fixed ``h`` and ``r``.
+    pseudo : dict
+        The targeted ``ubar`` with the fixed ``dv``, ``ds`` and ``q2``.
+    estimates : ndarray
+        The substitution estimate of each block of :func:`ipsi_blocks`.
+    scores : dict
+        The score of every column of the shipped tilts at the final state, by tilt (``"g"``,
+        ``"u"``, ``"q"``, ``"b"``), whatever the mutation solved.
+    passes : int
+        The passes run.
+    """
+
+    nuisance: dict[str, np.ndarray]
+    pseudo: dict[str, np.ndarray]
+    estimates: np.ndarray
+    scores: dict[str, np.ndarray]
+    passes: int
+
+
+class _IPSIColumns:
+    """The tilt columns of plan X5 2.3 (IPSI) on the law's tables, one per block."""
+
+    def __init__(
+        self,
+        law: MediationLaw,
+        deltas: Sequence[float],
+        pseudo_tables: Mapping[str, np.ndarray],
+        r: np.ndarray,
+        h: np.ndarray,
+    ) -> None:
+        self.law = law
+        self.deltas = tuple(deltas)
+        self.dv = pseudo_tables["dv"]
+        self.ds = pseudo_tables["ds"]
+        self.q2 = pseudo_tables["q2"]
+        self.r = r
+        self.h = h
+
+    def g(self, g1: np.ndarray, ubar: np.ndarray, *, s4: bool = False) -> np.ndarray:
+        """``[w, K]``: ``q1`` and, per ``delta``, ``delta q1 / D^2`` and ``delta q2 / D^2``.
+
+        ``s4=True`` (M13) is the supplement's ``M_D = -delta q2 / D^2`` and
+        ``M_I = delta (q2 - q1) / D^2`` per ``delta``, with no ``q1`` column.
+        """
+        q1 = ubar[:, 1] - ubar[:, 0]
+        columns = [] if s4 else [q1]
+        for delta in self.deltas:
+            _, d2 = _shift(g1, delta)
+            if s4:
+                columns += [-delta * self.q2 / d2, delta * (self.q2 - q1) / d2]
+            else:
+                columns += [delta * q1 / d2, delta * self.q2 / d2]
+        return np.column_stack(columns)
+
+    def u(self, g1: np.ndarray, *, intercept: bool = True) -> np.ndarray:
+        """``[K, w, a]``: the intercept and :math:`J_\\delta` per ``delta``."""
+        columns = [np.ones((N_W, 2))] if intercept else []
+        return np.stack(columns + [_ratio_j(g1, delta) for delta in self.deltas])
+
+    def q(self, g1: np.ndarray) -> np.ndarray:
+        """``[K, w, a]``: ``dv`` and, per ``delta``, ``J dv`` and ``J ds``."""
+        columns = [self.dv]
+        for delta in self.deltas:
+            jd = _ratio_j(g1, delta)
+            columns += [jd * self.dv, jd * self.ds]
+        return np.stack(columns)
+
+    def b(self, g1: np.ndarray, q: np.ndarray) -> np.ndarray:
+        """``[K, w, a, z, m]``: ``q / r`` and, per ``delta``, ``J q / r`` and ``g_d / h q / r``."""
+        ratio = q[:, :, :, None] / np.transpose(self.r, (0, 1, 3, 2))
+        columns = [ratio]
+        for delta in self.deltas:
+            gd1, _ = _shift(g1, delta)
+            gd = np.column_stack([1.0 - gd1, gd1])
+            jd = _ratio_j(g1, delta)
+            over_h = gd[:, :, None] / np.transpose(self.h, (0, 2, 1))
+            columns += [jd[:, :, None, None] * ratio, over_h[:, :, None, :] * ratio]
+        return np.stack(columns)
+
+
+def ipsi_tmle(
+    law: MediationLaw,
+    nuisance: Mapping[str, np.ndarray],
+    deltas: Sequence[float] = DELTAS,
+    *,
+    wrong_pseudo: bool = False,
+    mutation: str | None = None,
+    max_pass: int = 2000,
+    tol: float = 1e-14,
+) -> IPSIFit:
+    r"""The population IPSI TMLE of plan X5 2.3 (IPSI) at the given nuisance limits.
+
+    Each pass tilts ``g`` (on the ``g`` columns at the current ``g`` and :math:`\bar u`),
+    then :math:`\bar u` (pseudo-outcome :math:`\tilde u` from the current ``b`` and ``q``),
+    then ``q``, then ``b``, each a full logistic solve with no intercept of its own and one
+    column per block, until every solved score is below ``tol``.  ``h``, ``r``, ``dv``,
+    ``ds`` and ``q2`` stay at their initial values.  The estimates are the substitution of
+    Hejazi et al. (2023, eq. (4.21)).
+
+    ``mutation`` breaks one component: ``"no_g_tilt"`` (M12) skips the ``g`` tilt; ``"s4_g"``
+    (M13) tilts ``g`` along the supplement's typeset covariates; ``"no_u_intercept"`` (M14)
+    drops the :math:`\bar u` tilt's intercept; ``"u_initial"`` (M18) holds its pseudo-outcome
+    at the initial :math:`\hat u`.  :attr:`IPSIFit.scores` reads the shipped columns in every
+    case.
+    """
+    assert mutation is None or mutation in IPSI_MUTATIONS
+    assert law.arms == 2
+    g, q, h, r, b = (np.array(nuisance[key], dtype=float) for key in "gqhrb")
+    pseudo_tables = ipsi_pseudo(law, nuisance, wrong=wrong_pseudo)
+    columns = _IPSIColumns(law, deltas, pseudo_tables, r, h)
+    g1 = g[:, 1].copy()
+    ubar = pseudo_tables["ubar"].copy()
+    u_initial = _u_table(b, q)
+    grid = np.array(law.support)
+    w, a, z, m, y = (grid[:, k] for k in range(5))
+    weight = law.probs.reshape(-1)
+
+    def scores(
+        g1_: np.ndarray, q_: np.ndarray, b_: np.ndarray, ubar_: np.ndarray, *, shipped: bool
+    ) -> dict[str, np.ndarray]:
+        u_now = u_initial if (mutation == "u_initial" and not shipped) else _u_table(b_, q_)
+        g_cols = columns.g(g1_, ubar_, s4=mutation == "s4_g" and not shipped)
+        intercept = shipped or mutation != "no_u_intercept"
+        u_cols = columns.u(g1_, intercept=intercept)[:, w, a].T
+        out = {
+            "g": g_cols[w].T @ (weight * (a - g1_[w])),
+            "u": u_cols.T @ (weight * (u_now[w, a, m] - ubar_[w, a])),
+            "b": columns.b(g1_, q_)[:, w, a, z, m] @ (weight * (y - b_[w, a, z, m])),
+        }
+        if law.has_z:
+            out["q"] = columns.q(g1_)[:, w, a] @ (weight * (z - q_[w, a, 1]))
+        if mutation == "no_g_tilt" and not shipped:
+            out["g"] = np.zeros(1)
+        return out
+
+    passes = 0
+    while passes < max_pass:
+        passes += 1
+        if mutation != "no_g_tilt":
+            g_cols = columns.g(g1, ubar, s4=mutation == "s4_g")
+            gamma = _solve(_logit(g1[w]), g_cols[w], a.astype(float), weight)
+            g1 = _expit(_logit(g1) + g_cols @ gamma)
+        target = u_initial if mutation == "u_initial" else _u_table(b, q)
+        u_cols = columns.u(g1, intercept=mutation != "no_u_intercept")
+        kappa = _solve(_logit(ubar[w, a]), u_cols[:, w, a].T, target[w, a, m], weight)
+        ubar = _expit(_logit(ubar) + np.einsum("k,kwa->wa", kappa, u_cols))
+        if law.has_z:
+            q_cols = columns.q(g1)
+            alpha = _solve(_logit(q[w, a, 1]), q_cols[:, w, a].T, z.astype(float), weight)
+            q1 = _expit(_logit(q[:, :, 1]) + np.einsum("k,kwa->wa", alpha, q_cols))
+            q = np.stack([1.0 - q1, q1], axis=2)
+        b_cols = columns.b(g1, q)
+        beta = _solve(_logit(b[w, a, z, m]), b_cols[:, w, a, z, m].T, y.astype(float), weight)
+        b = _expit(_logit(b) + np.einsum("k,kwazm->wazm", beta, b_cols))
+        solved = scores(g1, q, b, ubar, shipped=False)
+        if max(float(np.max(np.abs(value))) for value in solved.values()) < tol:
+            break
+    g_t = np.column_stack([1.0 - g1, g1])
+    u_t = _u_table(b, q)
+    pw = law.probs.sum(axis=(1, 2, 3, 4))
+    estimates = []
+    for delta, which in ipsi_blocks(deltas):
+        gd1, _ = _shift(g1, delta)
+        if which == 1:
+            inner = ubar[:, 1] * gd1 + ubar[:, 0] * (1.0 - gd1)
+            estimates.append(float((pw * inner).sum()))
+        else:
+            per_cell = u_t[:, 1] * gd1[:, None] + u_t[:, 0] * (1.0 - gd1[:, None])
+            estimates.append(float(np.einsum("wm,wm->", per_cell, law.probs.sum(axis=(1, 2, 4)))))
+    return IPSIFit(
+        nuisance={"g": g_t, "q": q, "b": b, "h": h, "r": r},
+        pseudo={**pseudo_tables, "ubar": ubar},
+        estimates=np.array(estimates),
+        scores=scores(g1, q, b, ubar, shipped=True),
+        passes=passes,
+    )
+
+
+def ipsi_tmle_limit(
+    law: MediationLaw,
+    nuisance: Mapping[str, np.ndarray],
+    deltas: Sequence[float] = DELTAS,
+    **kwargs: Any,
+) -> np.ndarray:
+    """:func:`ipsi_tmle`'s estimates minus the truth, per block of :func:`ipsi_blocks`."""
+    return ipsi_tmle(law, nuisance, deltas, **kwargs).estimates - ipsi_truth(law, deltas)

@@ -1,0 +1,79 @@
+property,cell,role,requested,failed,rate,bound,allowed,leg,complete_case,worst_case,imputation,leg_passed,gate_passed,reason
+slow_g_coverage,S_de_x0.5__gt0.529_n2000,positive,2000,1,0.0005,0.01,20,failure bound,1.0,20.0,,True,True,within bound
+slow_g_coverage,S_de_x0.5__gt0.529_n2000,positive,2000,1,0.0005,0.01,20,coverage floor,0.03605440805596272,0.03552843975655262,support: j=0 covered,True,True,within bound
+slow_g_coverage,S_de_x0.5__gt0.529_n2000,positive,2000,1,0.0005,0.01,20,informative-failure witness,3.7519449187442064,0.8054027013506754,replicate 951: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_de_x0.5__gt0.840_n500,positive,2000,8,0.004,0.01,20,failure bound,8.0,20.0,,True,True,within bound
+slow_g_coverage,S_de_x0.5__gt0.840_n500,positive,2000,8,0.004,0.01,20,coverage floor,0.03136124698106135,0.027200986614669964,support: j=0 covered,True,True,within bound
+slow_g_coverage,S_de_x0.5__gt0.840_n500,positive,2000,8,0.004,0.01,20,informative-failure witness,2.7949628158232396,0.0823293172690763,replicate 176: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_de_x0.5__gt0.840_n500,positive,2000,8,0.004,0.01,20,informative-failure witness,2.9229641339468486,0.20983935742971888,replicate 507: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_de_x0.5__gt0.840_n500,positive,2000,8,0.004,0.01,20,informative-failure witness,2.6741319502129484,0.01957831325301205,replicate 655: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_de_x0.5__gt0.840_n500,positive,2000,8,0.004,0.01,20,informative-failure witness,3.0050560956468275,0.3313253012048193,replicate 664: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_de_x0.5__gt0.840_n500,positive,2000,8,0.004,0.01,20,informative-failure witness,3.1100827573912295,0.4789156626506024,replicate 843: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_de_x0.5__gt0.840_n500,positive,2000,8,0.004,0.01,20,informative-failure witness,2.9446070126920665,0.24146586345381527,replicate 1030: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_de_x0.5__gt0.840_n500,positive,2000,8,0.004,0.01,20,informative-failure witness,3.006990376546729,0.33433734939759036,replicate 1171: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_de_x0.5__gt0.840_n500,positive,2000,8,0.004,0.01,20,informative-failure witness,2.9144228149120885,0.20080321285140562,replicate 1358: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_de_x2__gt0.529_n2000,positive,2000,1,0.0005,0.01,20,failure bound,1.0,20.0,,True,True,within bound
+slow_g_coverage,S_de_x2__gt0.529_n2000,positive,2000,1,0.0005,0.01,20,coverage floor,0.021095661915240482,0.020584845195602552,support: j=0 covered,True,True,within bound
+slow_g_coverage,S_de_x2__gt0.529_n2000,positive,2000,1,0.0005,0.01,20,informative-failure witness,3.7519449187442064,0.8054027013506754,replicate 951: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_de_x2__gt0.840_n500,positive,2000,8,0.004,0.01,20,failure bound,8.0,20.0,,True,True,within bound
+slow_g_coverage,S_de_x2__gt0.840_n500,positive,2000,8,0.004,0.01,20,coverage floor,0.015860129643236687,0.011817093856532734,support: j=0 covered,True,True,within bound
+slow_g_coverage,S_de_x2__gt0.840_n500,positive,2000,8,0.004,0.01,20,informative-failure witness,2.7949628158232396,0.0823293172690763,replicate 176: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_de_x2__gt0.840_n500,positive,2000,8,0.004,0.01,20,informative-failure witness,2.9229641339468486,0.20983935742971888,replicate 507: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_de_x2__gt0.840_n500,positive,2000,8,0.004,0.01,20,informative-failure witness,2.6741319502129484,0.01957831325301205,replicate 655: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_de_x2__gt0.840_n500,positive,2000,8,0.004,0.01,20,informative-failure witness,3.0050560956468275,0.3313253012048193,replicate 664: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_de_x2__gt0.840_n500,positive,2000,8,0.004,0.01,20,informative-failure witness,3.1100827573912295,0.4789156626506024,replicate 843: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_de_x2__gt0.840_n500,positive,2000,8,0.004,0.01,20,informative-failure witness,2.9446070126920665,0.24146586345381527,replicate 1030: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_de_x2__gt0.840_n500,positive,2000,8,0.004,0.01,20,informative-failure witness,3.006990376546729,0.33433734939759036,replicate 1171: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_de_x2__gt0.840_n500,positive,2000,8,0.004,0.01,20,informative-failure witness,2.9144228149120885,0.20080321285140562,replicate 1358: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_ie_x0.5__gt0.529_n2000,positive,2000,1,0.0005,0.01,20,failure bound,1.0,20.0,,True,True,within bound
+slow_g_coverage,S_ie_x0.5__gt0.529_n2000,positive,2000,1,0.0005,0.01,20,coverage floor,0.028825763163406792,0.028307426803280578,support: j=0 covered,True,True,within bound
+slow_g_coverage,S_ie_x0.5__gt0.529_n2000,positive,2000,1,0.0005,0.01,20,informative-failure witness,3.7519449187442064,0.8054027013506754,replicate 951: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_ie_x0.5__gt0.840_n500,positive,2000,8,0.004,0.01,20,failure bound,8.0,20.0,,True,True,within bound
+slow_g_coverage,S_ie_x0.5__gt0.840_n500,positive,2000,8,0.004,0.01,20,coverage floor,0.019165039419793528,0.01509834356351758,support: j=0 covered,True,True,within bound
+slow_g_coverage,S_ie_x0.5__gt0.840_n500,positive,2000,8,0.004,0.01,20,informative-failure witness,2.7949628158232396,0.0823293172690763,replicate 176: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_ie_x0.5__gt0.840_n500,positive,2000,8,0.004,0.01,20,informative-failure witness,2.9229641339468486,0.20983935742971888,replicate 507: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_ie_x0.5__gt0.840_n500,positive,2000,8,0.004,0.01,20,informative-failure witness,2.6741319502129484,0.01957831325301205,replicate 655: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_ie_x0.5__gt0.840_n500,positive,2000,8,0.004,0.01,20,informative-failure witness,3.0050560956468275,0.3313253012048193,replicate 664: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_ie_x0.5__gt0.840_n500,positive,2000,8,0.004,0.01,20,informative-failure witness,3.1100827573912295,0.4789156626506024,replicate 843: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_ie_x0.5__gt0.840_n500,positive,2000,8,0.004,0.01,20,informative-failure witness,2.9446070126920665,0.24146586345381527,replicate 1030: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_ie_x0.5__gt0.840_n500,positive,2000,8,0.004,0.01,20,informative-failure witness,3.006990376546729,0.33433734939759036,replicate 1171: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_ie_x0.5__gt0.840_n500,positive,2000,8,0.004,0.01,20,informative-failure witness,2.9144228149120885,0.20080321285140562,replicate 1358: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_ie_x2__gt0.529_n2000,positive,2000,1,0.0005,0.01,20,failure bound,1.0,20.0,,True,True,within bound
+slow_g_coverage,S_ie_x2__gt0.529_n2000,positive,2000,1,0.0005,0.01,20,coverage floor,0.009588943669749495,0.009088412447656014,support: j=0 covered,True,True,within bound
+slow_g_coverage,S_ie_x2__gt0.529_n2000,positive,2000,1,0.0005,0.01,20,informative-failure witness,3.7519449187442064,0.8054027013506754,replicate 951: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_ie_x2__gt0.840_n500,positive,2000,8,0.004,0.01,20,failure bound,8.0,20.0,,True,True,within bound
+slow_g_coverage,S_ie_x2__gt0.840_n500,positive,2000,8,0.004,0.01,20,coverage floor,0.007632174547763326,0.0036456006138703145,support: j=0 covered,True,True,within bound
+slow_g_coverage,S_ie_x2__gt0.840_n500,positive,2000,8,0.004,0.01,20,informative-failure witness,2.7949628158232396,0.0823293172690763,replicate 176: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_ie_x2__gt0.840_n500,positive,2000,8,0.004,0.01,20,informative-failure witness,2.9229641339468486,0.20983935742971888,replicate 507: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_ie_x2__gt0.840_n500,positive,2000,8,0.004,0.01,20,informative-failure witness,2.6741319502129484,0.01957831325301205,replicate 655: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_ie_x2__gt0.840_n500,positive,2000,8,0.004,0.01,20,informative-failure witness,3.0050560956468275,0.3313253012048193,replicate 664: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_ie_x2__gt0.840_n500,positive,2000,8,0.004,0.01,20,informative-failure witness,3.1100827573912295,0.4789156626506024,replicate 843: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_ie_x2__gt0.840_n500,positive,2000,8,0.004,0.01,20,informative-failure witness,2.9446070126920665,0.24146586345381527,replicate 1030: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_ie_x2__gt0.840_n500,positive,2000,8,0.004,0.01,20,informative-failure witness,3.006990376546729,0.33433734939759036,replicate 1171: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_ie_x2__gt0.840_n500,positive,2000,8,0.004,0.01,20,informative-failure witness,2.9144228149120885,0.20080321285140562,replicate 1358: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_te_x0.5__gt0.529_n2000,positive,2000,1,0.0005,0.01,20,failure bound,1.0,20.0,,True,True,within bound
+slow_g_coverage,S_te_x0.5__gt0.529_n2000,positive,2000,1,0.0005,0.01,20,coverage floor,0.033824491254414446,0.03330094948905915,support: j=0 covered,True,True,within bound
+slow_g_coverage,S_te_x0.5__gt0.529_n2000,positive,2000,1,0.0005,0.01,20,informative-failure witness,3.7519449187442064,0.8054027013506754,replicate 951: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_te_x0.5__gt0.840_n500,positive,2000,8,0.004,0.01,20,failure bound,8.0,20.0,,True,True,within bound
+slow_g_coverage,S_te_x0.5__gt0.840_n500,positive,2000,8,0.004,0.01,20,coverage floor,0.03191888560028622,0.02775406584762019,support: j=0 covered,True,True,within bound
+slow_g_coverage,S_te_x0.5__gt0.840_n500,positive,2000,8,0.004,0.01,20,informative-failure witness,2.7949628158232396,0.0823293172690763,replicate 176: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_te_x0.5__gt0.840_n500,positive,2000,8,0.004,0.01,20,informative-failure witness,2.9229641339468486,0.20983935742971888,replicate 507: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_te_x0.5__gt0.840_n500,positive,2000,8,0.004,0.01,20,informative-failure witness,2.6741319502129484,0.01957831325301205,replicate 655: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_te_x0.5__gt0.840_n500,positive,2000,8,0.004,0.01,20,informative-failure witness,3.0050560956468275,0.3313253012048193,replicate 664: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_te_x0.5__gt0.840_n500,positive,2000,8,0.004,0.01,20,informative-failure witness,3.1100827573912295,0.4789156626506024,replicate 843: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_te_x0.5__gt0.840_n500,positive,2000,8,0.004,0.01,20,informative-failure witness,2.9446070126920665,0.24146586345381527,replicate 1030: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_te_x0.5__gt0.840_n500,positive,2000,8,0.004,0.01,20,informative-failure witness,3.006990376546729,0.33433734939759036,replicate 1171: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_te_x0.5__gt0.840_n500,positive,2000,8,0.004,0.01,20,informative-failure witness,2.9144228149120885,0.20080321285140562,replicate 1358: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_te_x2__gt0.529_n2000,positive,2000,1,0.0005,0.01,20,failure bound,1.0,20.0,,True,True,within bound
+slow_g_coverage,S_te_x2__gt0.529_n2000,positive,2000,1,0.0005,0.01,20,coverage floor,0.029934472909716958,0.029415007790138503,support: j=0 covered,True,True,within bound
+slow_g_coverage,S_te_x2__gt0.529_n2000,positive,2000,1,0.0005,0.01,20,informative-failure witness,3.7519449187442064,0.8054027013506754,replicate 951: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_te_x2__gt0.840_n500,positive,2000,8,0.004,0.01,20,failure bound,8.0,20.0,,True,True,within bound
+slow_g_coverage,S_te_x2__gt0.840_n500,positive,2000,8,0.004,0.01,20,coverage floor,0.038074531441703585,0.03385733111172973,support: j=0 covered,True,True,within bound
+slow_g_coverage,S_te_x2__gt0.840_n500,positive,2000,8,0.004,0.01,20,informative-failure witness,2.7949628158232396,0.0823293172690763,replicate 176: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_te_x2__gt0.840_n500,positive,2000,8,0.004,0.01,20,informative-failure witness,2.9229641339468486,0.20983935742971888,replicate 507: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_te_x2__gt0.840_n500,positive,2000,8,0.004,0.01,20,informative-failure witness,2.6741319502129484,0.01957831325301205,replicate 655: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_te_x2__gt0.840_n500,positive,2000,8,0.004,0.01,20,informative-failure witness,3.0050560956468275,0.3313253012048193,replicate 664: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_te_x2__gt0.840_n500,positive,2000,8,0.004,0.01,20,informative-failure witness,3.1100827573912295,0.4789156626506024,replicate 843: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_te_x2__gt0.840_n500,positive,2000,8,0.004,0.01,20,informative-failure witness,2.9446070126920665,0.24146586345381527,replicate 1030: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_te_x2__gt0.840_n500,positive,2000,8,0.004,0.01,20,informative-failure witness,3.006990376546729,0.33433734939759036,replicate 1171: largest absolute standardized value,True,True,within bound
+slow_g_coverage,S_te_x2__gt0.840_n500,positive,2000,8,0.004,0.01,20,informative-failure witness,2.9144228149120885,0.20080321285140562,replicate 1358: largest absolute standardized value,True,True,within bound

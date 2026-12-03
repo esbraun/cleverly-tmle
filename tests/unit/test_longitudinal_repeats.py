@@ -1627,6 +1627,12 @@ KEYWORDS: dict[str, tuple[str, str, str | None]] = {
     "max_memory_bytes": _witness(EACH_DRAW, "settings"),
     "n_bootstrap": _witness("test_repeats_refuse_the_bootstrap"),
     "cluster_variance": _witness("test_repeats_refuse_the_cluster_jackknife"),
+    # Each draw's estimates carry their own replicate record before the median (X2 PR 2).
+    "replicate_variance": (
+        "tests.unit.test_replicate_weights_longitudinal",
+        "test_t23_psu_balanced_folds_and_the_median_record",
+        None,
+    ),
     "bootstrap_resampling": _witness(EACH_DRAW, "settings"),
     "bootstrap_interval": _witness("test_repeats_refuse_the_bootstrap"),
     "stopping": _witness(EACH_DRAW, "settings"),

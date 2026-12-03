@@ -409,6 +409,17 @@ When a model fitted to the same data produced the weights, such as a nonresponse
 numbers, so the flag changes no number and the standard error still leaves out that model's error.
 The fit then reads `experimental`.
 
+A survey that publishes replicate weights, extra weight columns that each perturb the survey
+weight, takes them with `replicates=` on the same design, one value per person in each column
+([replicate-weight designs](data-design.md#replicate-weight-designs)). The standard error then
+comes from those columns, on the survey's degrees of freedom, in place of the cluster rule.
+`LTMLE`, `SDR` and `IPSI` read them; the baselines such as `SequentialGComputation` refuse them.
+A validation study supports `LTMLE` fitted without cross-fitting (`n_folds=1`) on BRR and JKn
+replicates, by either variance, with fixed weights, no dropout, two yes-or-no treatment decisions,
+a yes-or-no outcome at the end and fixed treatment plans. Other replicate fits over time, such as
+more decisions or a rule that reads the person's history, are marked `experimental`
+([which fits it covers](../technical-reference/replicate-weights.md#validation)).
+
 The [discharge to readmission tutorial](../examples/discharge-to-readmission.ipynb) fits a
 clustered program of two decisions at 100 care teams and compares its interval with a fit that
 leaves `cluster=` out.

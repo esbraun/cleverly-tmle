@@ -1,0 +1,104 @@
+{
+  "baseline_commit": "249ed4ce9710435f5010d6ee30b220bd7d507e80",
+  "mode": "targeted_underflow_rerun",
+  "record": {
+    "path": "tests/studies/continuous_survival_underflow_rerun.json",
+    "sha256": "0db9efc534c516b3511a76d1fc3cf8708bb2047e0b45421c925e27bc2e106103"
+  },
+  "studies": {
+    "continuous-survival-bootstrap": {
+      "baseline_key_rows": 0,
+      "carried_rows_sha256": "f4b2db45d6fe211f54281da0a16d85788ed06f393e0eab6c7eb92f3215b05949",
+      "carried_tables": [
+        "calibration.csv",
+        "early-time.csv",
+        "paired-wald.csv"
+      ],
+      "keys": [
+        [
+          "b1_in_sample",
+          2894
+        ]
+      ],
+      "kind": "primary",
+      "manifest_sha256": "f500d70d4bcc547ad986a7f79f766104f52a5f9862b9d344d91b71434709f4bc",
+      "row_file": "replicates.parquet"
+    },
+    "continuous-survival-bootstrap-cross-fitted": {
+      "baseline_key_rows": 0,
+      "carried_rows_sha256": "f5793f3a5754204e6ee428134c12db5d6cc82ae53890ed73cc7e8a11788aacdd",
+      "carried_tables": [
+        "calibration.csv"
+      ],
+      "keys": [
+        [
+          "b2_cross_fitted",
+          543
+        ]
+      ],
+      "kind": "primary",
+      "manifest_sha256": "ba2d833ba64e264eda5b5bee6c9e76f1b1ceadcc5059b0e77c72263e00259199",
+      "row_file": "replicates.parquet"
+    },
+    "continuous-survival-functionals": {
+      "baseline_key_rows": 0,
+      "carried_rows_sha256": "4f1f9f0a7160fdc19bd1cee441134dedbecd223a03d824e9c79a120bef2c6add",
+      "carried_tables": [],
+      "keys": [
+        [
+          "functionals_cf_1k",
+          10023
+        ]
+      ],
+      "kind": "primary",
+      "manifest_sha256": "cee618925a3d785038ddc7fe46fe15ce8a190744363287eaa4ecf982e6d166f8",
+      "row_file": "replicates.parquet"
+    },
+    "continuous-survival-variance": {
+      "baseline_key_rows": 0,
+      "carried_rows_sha256": "13e9ae889f2f64c974a5fe87e83c1b4234cd2907d4d0e132bdce3c02c44ce984",
+      "carried_tables": [],
+      "keys": [
+        [
+          "v3_half_n",
+          4272
+        ]
+      ],
+      "kind": "primary",
+      "manifest_sha256": "d731b17b2581de0f15e7e7825a632dcc4ffbffb666f829580bb689e2ec16c92c",
+      "row_file": "replicates.parquet"
+    },
+    "continuous-time-survival": {
+      "baseline_key_rows": 36,
+      "carried_rows_sha256": "800821197ad6b37615080a155f543eb63a883d415183c8a8b58c86053fd71cce",
+      "carried_tables": [],
+      "keys": [
+        [
+          "positivity_4k",
+          283
+        ],
+        [
+          "positivity_4k",
+          292
+        ]
+      ],
+      "kind": "reported",
+      "manifest_sha256": "65092e321d6fc5541bc0ab9f1c5dd870f519b7d3f074017e336500a936ca11de",
+      "row_file": "reported-replicates.csv"
+    },
+    "refuter-calibration-continuous-survival": {
+      "baseline_key_rows": 0,
+      "carried_rows_sha256": "0ce44f386c68dc5a9ad65824ede7144d587589f4866ec998b149750262c0bbfb",
+      "carried_tables": [],
+      "keys": [
+        [
+          "size",
+          465
+        ]
+      ],
+      "kind": "property",
+      "manifest_sha256": "35a21b41c8b74b4d158fa6041ab9e8773846911e4d8aec7ee9fd19c3f7ebf39e",
+      "row_file": "property-replicates.parquet"
+    }
+  }
+}
