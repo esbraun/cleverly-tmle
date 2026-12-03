@@ -387,7 +387,7 @@ def _smoke_hook(scale: float) -> Any:
     def generate(*, n_jobs: int) -> tuple[pd.DataFrame, dict[str, pd.DataFrame]]:
         return original(n_jobs=1, scale=scale)
 
-    properties.generate_property_artifacts = generate
+    properties.generate_property_artifacts = generate  # type: ignore[assignment]
     try:
         yield
     finally:

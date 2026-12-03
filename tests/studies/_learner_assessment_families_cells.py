@@ -168,13 +168,13 @@ def one_rung() -> Iterator[list[dict[str, Any]]]:
         recorded.append({"values": [float(v) for v in values], **options, "reading": found})
         return found
 
-    _subsample_ladder.ladder_fractions = lambda n: LADDER  # type: ignore[assignment]
-    _readings.subset_reading = recording  # type: ignore[assignment]
+    _subsample_ladder.ladder_fractions = lambda n: LADDER
+    _readings.subset_reading = recording
     try:
         yield recorded
     finally:
-        _subsample_ladder.ladder_fractions = fractions  # type: ignore[assignment]
-        _readings.subset_reading = reading  # type: ignore[assignment]
+        _subsample_ladder.ladder_fractions = fractions
+        _readings.subset_reading = reading
 
 
 def ladder_sample(pipeline: str, seed: int, *, tool_seed: int) -> dict[str, Any]:

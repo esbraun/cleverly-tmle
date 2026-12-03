@@ -76,7 +76,7 @@ SLOW_EXPONENT = 0.3
 # ---- learners ----------------------------------------------------------------------------------
 
 
-class KeepColumns(ClassifierMixin, BaseEstimator):  # type: ignore[misc]
+class KeepColumns(ClassifierMixin, BaseEstimator):
     """A classifier fitted on some columns of its design (the reduced mechanisms).
 
     Parameters
@@ -120,7 +120,7 @@ class KeepColumns(ClassifierMixin, BaseEstimator):  # type: ignore[misc]
         return np.asarray(self.model_.predict(self._columns(X)))
 
 
-class TrueMechanism(ClassifierMixin, BaseEstimator):  # type: ignore[misc]
+class TrueMechanism(ClassifierMixin, BaseEstimator):
     """A closed-form binary mechanism as a learner: it learns nothing.
 
     Parameters
@@ -221,7 +221,7 @@ def in_sample_forest(seed: int) -> Any:
     return RandomForestClassifier(n_estimators=50, min_samples_leaf=5, random_state=seed)
 
 
-class DropW1(ClassifierMixin, BaseEstimator):  # type: ignore[misc]
+class DropW1(ClassifierMixin, BaseEstimator):
     """P-gdrop-L1's propensity: Part A's pairwise-interaction logistic without ``W1``."""
 
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> DropW1:
@@ -504,7 +504,7 @@ def fit(pipeline: str, frame: pd.DataFrame, seed: int) -> Any:
         if spec.law == "CS":
             from cleverly.survival import ContinuousSurvivalTMLE
 
-            estimator = ContinuousSurvivalTMLE(
+            survival = ContinuousSurvivalTMLE(
                 cs_law.TIMES,
                 arms=cs_law.ARMS,
                 reference=cs_law.REFERENCE,
@@ -514,7 +514,7 @@ def fit(pipeline: str, frame: pd.DataFrame, seed: int) -> Any:
                 random_state=seed,
                 **options,
             )
-            return estimator.fit(
+            return survival.fit(
                 frame, time="time", event="event", treatment="Z", baseline=list(cs_law.BASELINE)
             )
         treatment = options["treatment"]

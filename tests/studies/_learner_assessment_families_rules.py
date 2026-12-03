@@ -23,9 +23,10 @@ properties module reads the same code.
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 
 import numpy as np
+from numpy.typing import ArrayLike
 from scipy import stats
 
 from tests.studies._learner_assessment_dose_rules import (
@@ -165,12 +166,13 @@ def comparison(adaptive: str, correct: str, labelled_valid: bool) -> str:
     return adaptive if labelled_valid else correct
 
 
-def se_ratio(psi: Sequence[float], se: Sequence[float]) -> float:
+def se_ratio(psi: ArrayLike, se: ArrayLike) -> float:
     """A direct simulation's SE ratio: the mean reported SE over the estimates' SD."""
     values = np.asarray(psi, dtype=float)
     if values.size < 2:
         return math.nan
-    return float(np.mean(np.asarray(se, dtype=float)) / np.std(values, ddof=1))
+    spread = float(np.std(values, ddof=1))
+    return float(np.mean(np.asarray(se, dtype=float)) / spread) if spread > 0 else math.nan
 
 
 def se_candidate(ratios: Mapping[str, float]) -> str | None:
@@ -181,7 +183,7 @@ def se_candidate(ratios: Mapping[str, float]) -> str | None:
     return min(sorted(qualified), key=lambda name: qualified[name])
 
 
-def g9_entry(psi: Sequence[float], se: Sequence[float]) -> tuple[bool, float]:
+def g9_entry(psi: ArrayLike, se: ArrayLike) -> tuple[bool, float]:
     """G9's entry (m5 of review D2): whether the chosen candidate's SE ratio at ``R = 1000`` has
     its one-sided 99% upper bound below 1, and that bound.
 
@@ -281,10 +283,13 @@ def family_probabilities(
         else:
             failing, valid = separations[gate]
             probabilities[gate] = detection_pass_probability(failing, valid)
-    figures = dict.fromkeys(LADDERS, LADDER_GATE) if ladders is None else dict(ladders)
+    figures: dict[str, float | None] = (
+        dict.fromkeys(LADDERS, LADDER_GATE) if ladders is None else dict(ladders)
+    )
     for gate in LADDERS:
-        if ladder_gated(figures.get(gate)):
-            probabilities[gate] = float(figures[gate])  # type: ignore[arg-type]
+        figure = figures.get(gate)
+        if figure is not None and ladder_gated(figure):
+            probabilities[gate] = float(figure)
     return probabilities
 
 
