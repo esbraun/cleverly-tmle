@@ -6,7 +6,7 @@
     "subject": {
       "implementation": "cleverly-censored-pit",
       "cleverly_version": "0.2.10",
-      "cleverly_commit": "703e410d32b97a6bad2541eec7154aab46341c24",
+      "cleverly_commit": "3e63b5b146f19a7654dd2ae36c257faf02f821ce",
       "cleverly_worktree_clean": true,
       "python": "3.13.14",
       "numpy": "2.5.4",
@@ -20,8 +20,8 @@
     "shards": [
       {
         "shard": "1/2",
-        "commit": "703e410d32b97a6bad2541eec7154aab46341c24",
-        "seconds": 7405.9,
+        "commit": "3e63b5b146f19a7654dd2ae36c257faf02f821ce",
+        "seconds": 7803.4,
         "invocations": 1,
         "machine": {
           "blas": [
@@ -33,8 +33,8 @@
       },
       {
         "shard": "2/2",
-        "commit": "703e410d32b97a6bad2541eec7154aab46341c24",
-        "seconds": 7096.9,
+        "commit": "3e63b5b146f19a7654dd2ae36c257faf02f821ce",
+        "seconds": 7735.6,
         "invocations": 1,
         "machine": {
           "blas": [
@@ -239,11 +239,11 @@
     }
   },
   "study_module_sha256": {
-    "tests/studies/survival_calibration_continuous.py": "98ee421956d6ed38f4b72666f6893a4a26813a529694f3028d6b2b03958ddb59",
-    "tests/studies/survival_calibration_continuous_properties.py": "74a89964f86a9a3cee49c3b9b6572b1a5a9552490a03f44247b0c386990f2589",
+    "tests/studies/survival_calibration_continuous.py": "45a24352e411dcef817fb6de5b7a66f8f2746f11e9d7c3a37407268302d29fc5",
+    "tests/studies/survival_calibration_continuous_properties.py": "bef64c07a9c8ee0d70aff8629a62d0ff9313640b84f41b401f12a1036f643a18",
     "tests/studies/_survival_calibration_laws.py": "c5ca0cd8ea0474db6a7f1bb659f34e332974edd70aa536ae116e874bfffdb00d",
     "tests/studies/evidence/properties.py": "00f607611544bd299570d65373bc557831548e57dc7841a141f4aabe3292245b",
-    "tests/studies/evidence/property_verdicts.py": "1f09b47342c974a67a9c4415660590c55625b1f884f73acd78fa3a23ad5a1297",
+    "tests/studies/evidence/property_verdicts.py": "34206a93293cf5406689cdc7dc44fa32afb6d24383d4709c6c4c44bcdbcac790",
     "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
     "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
   },
@@ -253,11 +253,8 @@
     "summary.csv": "5f56da71efb45bda6ced16f8f688252d6fc2255a2607c9b6d1a35a24ffe5133e",
     "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
     "performance-tests.csv": "54a733990cd386355caba01016b95f005264ddc2d77d249c62646fc1b4012f7c",
-    "property-replicates.parquet": "8ac24953e29914b20885c5b1af4988c123b981c3df8536cee69a5aa10c592a14",
-    "properties.csv": "ce0feba66dd3fcf64a25c4c64ae0e247f6c3299fbb8d599467977b8b43e219ba",
-    "gates.csv": "9409893847ba32218d82b590342f4ad67bf040a59cc4b0a702f63bf7ff9408fd",
-    "property-failures.csv": "bbfa130eba0b3867e4a06879a3423d228a994162a6eaa075b13f2cb81df5e625",
-    "property-failure-accounting.csv": "4599ab9b587e193841bcdb27a18f5c98ed47ff3bbda487a1bce7344fcdfd6dcc",
-    "property-failure-witnesses.parquet": "742c13aa93c035fc747e6a1c51d9d142477db2438a8ee22ca04fb206aaa18838"
+    "property-replicates.parquet": "5fe992826607124b40ff5d91da6d1a55410ef1e9321ba3765996c424d6c582e2",
+    "properties.csv": "fd86c60fdd49965a8fa7ca1c664c087b46ec48e6b0e4e5e98939be031e095407",
+    "gates.csv": "23a9b333e85c11646565bbcaeaaaf8ddba004a83a84853f412580197a44d0f58"
   }
 }
