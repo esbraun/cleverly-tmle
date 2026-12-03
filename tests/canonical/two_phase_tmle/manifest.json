@@ -16,7 +16,33 @@
       "joblib": "1.6.0",
       "dependency_lock_sha256": "83aef5d141eef81dab3f8d6ada2cd29b513f15373809fed8887810270d15ab60"
     },
-    "reference": null
+    "reference": {
+      "implementation": "txshift",
+      "txshift_version": "0.4.0",
+      "txshift_tarball_sha256": "b7d06e0dafcc0aecfececf70a794421d76968290d061453b43f25f737d15bc90",
+      "r_base_image": "rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c",
+      "reference_construction": "txshift tmle, first loop pass (.iter_res[1, ], max_iter=10), eif_reg_type='glm', ipcw_efficiency=TRUE; external sampling probability (the arm's bounded pi), external law dose density (scaled past est_Hn's floor), glm outcome Y ~ A + W1 + W2 + W3, V = the distinct degree-2 columns of (W1, W2, W3, Y)",
+      "environment": {
+        "CLEVERLY_X7_MUTATION": "none"
+      },
+      "input_module_sha256": {
+        "src/cleverly/_support.py": "d9e187685f4f277626a0945940760424ae9474ad69f95aed69a6be11a0b8e02a",
+        "src/cleverly/estimators/tmle.py": "95518e2f38c485bf3368bb2a4a1825e54b14f959d9866045469f0face9652752",
+        "src/cleverly/estimators/two_phase.py": "e6a4a294485fcc013d08b591c21afb8adda8944385d33fde622a4592f949a173",
+        "src/cleverly/interventions/policy.py": "07a874f722f814e00b2084c600d4095b7092807172f41fec6415c612188f4666",
+        "src/cleverly/learners/density.py": "616de0419319f870adf4b14aa6e17c0eded1d8af3736f812d5b60f14b8e15060",
+        "tests/studies/_two_phase_tmle_law.py": "ff695e1f9155de3ff333fc64f3a42ede678c1ca13e29d90c2a100651f4ac92b6",
+        "tests/studies/evidence/performance.py": "b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b",
+        "tests/studies/evidence/properties.py": "00f607611544bd299570d65373bc557831548e57dc7841a141f4aabe3292245b",
+        "tests/studies/evidence/property_verdicts.py": "1f09b47342c974a67a9c4415660590c55625b1f884f73acd78fa3a23ad5a1297",
+        "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+        "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5",
+        "tests/studies/mtp_study_tools.py": "f9efd36362fa7ff2f5adbaf15b8b9f86f3ac2dddb2393e1e4d25017ace33e7bc",
+        "tests/studies/two_phase_tmle.py": "f4ed0977f2cbda477d08c1d408f65b530310a4c1b935b90078422d51fec7318b",
+        "tests/studies/two_phase_tmle_pilot.py": "df574e5d55b5212a0d37afc5715f8a5b84ab7fbe71de1e3425c726fc1a7bb310",
+        "tests/studies/two_phase_tmle_properties.py": "ca55492e50f8da911b21ec0f12b06f88e64ca83e33149a323c43aa9b60cb72fe"
+      }
+    }
   },
   "configuration": {
     "replicates": 1200,
@@ -40,6 +66,12 @@
         "augmented_parametric: ate",
         "augmented_booster: ate",
         "reweighted_declared: ate"
+      ]
+    },
+    "reference_scenarios": {
+      "shift": [
+        "augmented_declared: ey_policy[+0.5]",
+        "augmented_parametric: ey_policy[+0.5]"
       ]
     },
     "laws": {
@@ -145,25 +177,18 @@
     "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
     "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
   },
-  "reference_sha256": {},
+  "reference_sha256": {
+    "tests/canonical/txshift/Dockerfile": "19d87099c4df6d0a001666b72c858a448d0017107e379e1ca019f54863108468",
+    "tests/canonical/txshift/run_txshift.R": "e33f864b2507975e07e69953038f78dcf414bcb64783a7a90831db6e7d70d7b9",
+    "tests/canonical/study_harness.R": "ef78795459f0d41a7e112435bee900b1a982b39044a6d44b66be0fb599664b51"
+  },
   "sha256": {
-    "replicates.parquet": "1216873646c93442de45fcd1d711a275e76d87a26c323963c0f5abc641efefa3",
-    "summary.csv": "d9f3f0539de4378e9e341a5d3d41688957a50c5fc3cf29e7396167b907cb0cbc",
-    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
-    "performance-tests.csv": "b944a220e30608f822055c7c9e31cedc57da264d50ac43ddbceb413477730317",
+    "replicates.parquet": "30c84543074baa1bde7c6a9788a0940caa13fc9e4c547857dc9dcbf51458c5bb",
+    "summary.csv": "9e82d73edb6bae2fe038c6e62131e72f2d7557b59d729de01ce2721245a7b1e7",
+    "equivalence.csv": "47d9dc4ab6d3fcdf014fdc73ce937c5171879f98c55e2600c725f20b77bd38e8",
+    "performance-tests.csv": "cf68b380722ca2ba4f9377aebf16398206c94cf7229a2032987ae6e62016565e",
     "property-replicates.parquet": "a521ded6978ec1b89434896d6fcd7b2b2e1022087eb1a7b0b25f5490e4aa5242",
     "properties.csv": "6364d63f0de46781ced0af00edb0e6fd7f3ecc0969ce0cb33b032effa4ef2877",
     "harness.csv.gz": "e6b04069045bad2219b04710568166f2a2d63b4a309adb4fd0e569b17dcad315"
-  },
-  "comparator": {
-    "status": "pending",
-    "implementation": "txshift",
-    "reason": "txshift 0.3.8 on the shift family is its own pairing study (X7 study S3), at n = 1,000 with GLM nuisances on both sides and its own cleverly fits; it runs on the local queue, blocks nothing, and lands in a later change.",
-    "metadata": {},
-    "declared_sources_sha256": {
-      "tests/canonical/txshift/Dockerfile": "a38db59a7b897db5a28ad7c60092e3736b31f679670435fa7fb967034174df17",
-      "tests/canonical/txshift/run_txshift.R": "bbed99a8533a70f5b6e2611be2ff2cae8496148d28e762de478aafed5f5aa007",
-      "tests/canonical/study_harness.R": "ef78795459f0d41a7e112435bee900b1a982b39044a6d44b66be0fb599664b51"
-    }
   }
 }

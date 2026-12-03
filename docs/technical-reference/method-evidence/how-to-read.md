@@ -132,8 +132,8 @@ Declared in the record, generated from `pending_reference`:
 <!-- generated: pending-comparators -->
 | study | comparator and pin | owner or where it ran | what the study rests on meanwhile |
 | --- | --- | --- | --- |
+| [incremental mediation effects](incremental-mediation-effects.md) | `medshift` at `0ae0572` | none named; see [Comparisons](../../roadmap.md#comparisons) | its truth tests and 9 property cells, published under the `gated` policy |
 | [adaptive-propensity IPTW](adaptive-iptw.md) | `drtmle` 1.1.2 | ran in the [Adaptive-propensity IPTW against drtmle](adaptive-iptw-pairing.md) study | its truth tests and 7 property cells, published under the `reporting` policy |
-| [The augmented two-phase TMLE](two-phase-tmle.md) | `txshift` 0.3.8 | none named; see [Comparisons](../../roadmap.md#comparisons) | its truth tests and 2 property cells, published under the `gated` policy |
 <!-- /generated -->
 
 Declared on the page or in a separate record, kept by hand:

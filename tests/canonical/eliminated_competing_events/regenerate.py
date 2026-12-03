@@ -2,7 +2,10 @@
 
 A declared run passes ``--output`` (an empty scratch directory outside the repository) and
 optionally ``--jobs`` and ``--fresh``, and nothing else (:mod:`tests.canonical.declared_run`).
-The record has no comparator, so the run starts no container.  Laws, learners, sizes, margins
+A declared run also fits the R ``lmtp`` comparator.  ``--reference-only`` (with
+``--reference-prefix`` for a smoke) refits it alone through the shared driver
+(:mod:`tests.canonical.regenerate`) on the committed subject rows, which this script routes
+there unchanged; ``tests.studies.eliminated_competing_reference`` states what it pairs.  Laws, learners, sizes, margins
 and replicate counts are those of :mod:`tests.studies.eliminated_competing_events` and its
 properties module, fixed before any run from the committed pilot.
 
@@ -42,14 +45,35 @@ experimental.  No cell is re-sized, re-drawn or downgraded after a verdict is se
   suspect.
 """
 
+import sys
 from pathlib import Path
 
 from tests.canonical.declared_run import run
+from tests.canonical.regenerate import Reference, main
 from tests.studies import eliminated_competing_events, eliminated_competing_events_properties
+from tests.studies.evidence.registry import ROOT
+
+REFERENCE = Reference(
+    image="cleverly-lmtp-crossfit:1.5.4",
+    runner="eliminated_competing_events/run_study.R",
+    mount_runner=True,
+    extra_files=(
+        "lmtp_crossfit_adapter.R",
+        "lmtp_competing_adapter.R",
+        "study_harness.R",
+        "lmtp_saturated_learner.R",
+    ),
+    build_context=ROOT / "tests" / "canonical" / "lmtp_crossfit",
+    runner_root=ROOT / "tests" / "canonical",
+)
 
 if __name__ == "__main__":
-    run(
+    # --reference-only (with --reference-prefix for a smoke) goes to the shared driver; every
+    # other run is the declared run form.
+    entry = main if "--reference-only" in sys.argv[1:] else run
+    entry(
         eliminated_competing_events,
         eliminated_competing_events_properties,
         here=Path(__file__).resolve().parent,
+        reference=REFERENCE,
     )

@@ -3,7 +3,9 @@
 A single-cause fit on the full sample, a two-cause fit cross-fitted over three folds, and the
 single-cause fit with its targeting record marked as stopped early, so the warning fires. Two
 more carry a synthetic full-refit bootstrap: one whose replicates all fit, with the band, and one
-whose failed refits exceed 1%, so the intervals are withheld.
+whose failed refits exceed 1%, so the intervals are withheld. The last refits the two-cause fit
+with the candidate Student t reference on (``CURVE_T_RISKS``, measured by X6 (a2) and not
+shipped), so its df column and note print.
 """
 
 from __future__ import annotations
@@ -15,8 +17,10 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from cleverly.survival import ContinuousSurvivalTMLE
+from cleverly.survival import result as survival_result
 from cleverly.survival.result import attach_bootstrap
 
 from . import Case
@@ -45,7 +49,11 @@ def _frame(causes: int) -> pd.DataFrame:
 
 
 @functools.cache
-def _fit(causes: int, cross_fit: bool) -> Any:
+def _fit(causes: int, cross_fit: bool, curve_t: bool = False) -> Any:
+    if curve_t:
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(survival_result, "CURVE_T_RISKS", True)
+            return _fit.__wrapped__(causes, cross_fit)
     engine = ContinuousSurvivalTMLE(
         (0.5, 1.0), cross_fit=cross_fit, n_folds=3, learner_folds=3, random_state=0
     )
@@ -64,6 +72,11 @@ def single_cause() -> Any:
 def two_causes() -> Any:
     """Two competing causes, cross-fitted over three folds."""
     return _fit(2, True)
+
+
+def curve_t() -> Any:
+    """The two-cause fit with the candidate t reference on, which no default fit reads."""
+    return _fit(2, True, curve_t=True)
 
 
 def stopped_early() -> Any:
@@ -140,6 +153,7 @@ def _case(build: Any) -> Case:
 FIXTURES: dict[str, Case] = {
     "single_cause": _case(single_cause),
     "two_causes": _case(two_causes),
+    "curve_t": _case(curve_t),
     "stopped_early": _case(stopped_early),
     "bootstrapped": _case(bootstrapped),
     "bootstrap_withheld": _case(bootstrap_withheld),

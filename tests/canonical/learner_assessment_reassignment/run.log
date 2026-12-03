@@ -1,0 +1,21 @@
+=== learner-assessment-reassignment declared run
+command: /root/a3p/.venv/bin/python /root/a3p/tests/canonical/learner_assessment_reassignment/regenerate.py --output /tmp/a3p-run-1 --jobs 4
+commit: d8ec2236cec8ad3350d4f20aa0f9c735525ae671; upstream d8ec2236cec8ad3350d4f20aa0f9c735525ae671
+clean tree: True
+cleverly 0.2.10 from /root/a3p/src/cleverly/__init__.py
+python 3.13.18; numpy 2.5.5; scipy 1.18.1; pandas 3.1.2; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 117, sha256 36ab497a828b3a3e68701b3eb483dadac9e2a7e118bb487869aa9ea259d1f0b5
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-12-03T08:38:44+00:00
+finished: 2026-12-03T08:55:31+00:00
+wall seconds: 1006.8
+exit code: 0
+sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
+sha256 manifest.json: 866b56ed1c6a9565c0422e15884808fd17b3d1bdae4a99809b034091ca636df0
+sha256 performance-tests.csv: 14c083eab308391e19d39f9acf80782bc2abd7e3e76d89780c616ca41a19b77a
+sha256 properties.csv: 29ae464a36de0a5fd1aac54d7ee4c5f65ad09f47eddf5b65aeec47ff432b5368
+sha256 property-replicates.parquet: 384b814fdf911f5ea9e647a8c81c41c06b268a3897d7131af670373cf2c43491
+sha256 replicates.parquet: 2e3b600eb2eb4a46b00ccb73ea7aa4eb312d88636951f8875648052f1e19383e
+sha256 summary.csv: 60422c7a87b736cf8c5204743cb1993722ca62f78d4fe89dc0898a3228bcdc2c
+

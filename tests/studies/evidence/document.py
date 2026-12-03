@@ -1218,6 +1218,27 @@ def measured(row: Any) -> str:
         if cell.endswith("__balance") and family != "dose_oracle":
             return f"{share}, mean largest absolute z {render(float(row.mean_estimate))}"
         return share
+    if family in {"reassignment_rules", "reassignment_readings", "reassignment_entries"}:
+        # ``learner-assessment-reassignment`` (X130 A3): a rule cell counts its samples toward
+        # the rule, a reading cell counts the samples whose interval lies wholly outside its
+        # band beside the mean reading, and an entry prints its direct simulation's status.
+        cell = str(row.cell)
+        replicates = int(row.replicates)
+        count = round(float(row.rejection_rate) * replicates)
+        if family == "reassignment_entries":
+            return (
+                f"bias {_interval(row.bias_ci_lower, row.bias_ci_upper)} "
+                f"({render(float(row.standardized_bias))} SD), coverage "
+                f"{render(float(row.coverage))}, SE ratio {render(float(row.se_ratio))}"
+            )
+        if family == "reassignment_rules":
+            return f"{count} of {replicates} samples"
+        if cell.endswith("__failed_refits"):
+            return f"{count} of {replicates} samples withheld for failed refits"
+        return (
+            f"{count} of {replicates} samples outside the band, mean reading "
+            f"{render(float(row.mean_estimate))}"
+        )
     if family == "dose_status":
         # Each pipeline's direct simulation, reported with no verdict.
         return (
@@ -1235,6 +1256,14 @@ def measured(row: Any) -> str:
         return (
             f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
             f"SE ratio {_interval(row.se_ratio_ci_lower, row.se_ratio_ci_upper)}"
+        )
+    if family == "slow_g_coverage":
+        # X5 (IPSI): a slow-g rung, gated on its coverage's lower end or read; its bias is
+        # published beside it against the rung's limit.
+        return (
+            f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
+            f"SE ratio {render(float(row.se_ratio))}, "
+            f"bias {_interval(row.bias_ci_lower, row.bias_ci_upper)}"
         )
     return f"SE ratio {_interval(row.se_ratio_ci_lower, row.se_ratio_ci_upper)}"
 
@@ -1442,6 +1471,9 @@ _BIAS_GATED = frozenset(
         # X5: the mediation robustness cells, gated and read, on the bias of each effect.
         "mediation_robustness",
         "mediation_robustness_reading",
+        # X5 (IPSI): the untilted treatment-model control and its readings, on the same bias.
+        "g_targeting_necessity",
+        "g_targeting_necessity_reading",
     }
 )
 

@@ -409,6 +409,7 @@ NOTE_CODES: Mapping[str, NoteKind] = MappingProxyType(
         "spread_scale": "note",
         "interval_scale": "note",
         "skew_widened": "note",
+        "curve_t": "note",
         "mover": "note",
         "repeated_splits": "note",
         "simultaneous_bands": "note",
@@ -669,6 +670,11 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
             "{df_floor} or more degrees of freedom, so it is close to the normal one. The "
             "p-value is the level at which the interval would just reach the null value."
         ),
+        "curve_t": (
+            "The interval of {names} is built from a t distribution whose degrees of freedom "
+            "fall as fewer rows carry the estimate's uncertainty (the df column shows them below "
+            "{df_floor}), so it is wider than a normal interval where events are few."
+        ),
         "mover": (
             "The interval of {names}, a difference of two proportions, is built from the two "
             "proportions' log-odds intervals, so it need not be centred on the estimate. The "
@@ -915,6 +921,7 @@ T3_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "test_bootstrap_stability": "note",
         "test_plasmode": "note",
         "test_future_treatment": "note",
+        "test_reassignment": "note",
         "refit_failures": "warning",
         "refit_spread_diagnostic": "warning",
         "ratio_scale": "note",
@@ -948,6 +955,8 @@ CHECK_RESULTS: Final[Mapping[str, str]] = MappingProxyType(
         "passed": "passed",
         "failed": "failed",
         "descriptive": "no pass or fail",
+        "no_confident_fail": "no confident fail",
+        "no_verdict": "no verdict",
         "warning": "needs attention",
     }
 )
@@ -972,6 +981,17 @@ EVIDENCE_WORDS: Final[Mapping[str, str]] = MappingProxyType(
         "withheld": "is studied, but gives no pass or fail here because {reason}",
         "studied": "is studied, but gives no pass or fail on this report",
         "not_run": "gives no pass or fail, because no refit ran",
+        "fail_only": (
+            "reports a confident fail or nothing, never a pass, and here no reading is "
+            "confidently outside its band"
+        ),
+        "fail_only_failed": (
+            "reports a confident fail or nothing, never a pass, and here a reading is "
+            "confidently outside its band"
+        ),
+        "fail_only_withheld": (
+            "reports a confident fail or nothing, and gives neither here because {reason}"
+        ),
     }
 )
 
@@ -988,6 +1008,7 @@ REFUTATION_NAMES: Final[Mapping[str, str]] = MappingProxyType(
         "bootstrap_stability": "bootstrap stability",
         "plasmode": "plasmode outcome",
         "future_treatment": "future treatment",
+        "reassignment": "reassigned treatment",
     }
 )
 
@@ -1023,6 +1044,11 @@ REFUTATION_PURPOSES: Final[Mapping[str, str]] = MappingProxyType(
             "cleverly resamples your covariates, draws treatment from a frozen treatment "
             "model and the outcome from the process you declared, with a known effect, and "
             "checks {readings} against it."
+        ),
+        "reassignment": (
+            "cleverly keeps your rows and outcomes, draws a new treatment from a propensity "
+            "model fitted to yours, fills in each row's other outcome from a reference effect, "
+            "refits your pipeline on every draw, and checks {readings} against the exact truth."
         ),
         "bootstrap_measurement_error": (
             "cleverly resamples the rows, adds the measurement error you declared to "
@@ -1091,6 +1117,20 @@ REFUTATION_READINGS: Final[Mapping[str, str]] = MappingProxyType(
         "descriptive_some": (
             "No test failed. {k} of the {n} tests {verb} no pass or fail for this kind of "
             "fit, so compare their means with the expected column."
+        ),
+        "no_confident_fail": (
+            "No reading is confidently outside its band. This check never reports a pass."
+        ),
+        "no_confident_fail_named": (
+            "The {names} check shows no reading confidently outside its band, and it never "
+            "reports a pass."
+        ),
+        "no_verdict_one": (
+            "The check gives no verdict for this fit, so compare its readings with their bands."
+        ),
+        "no_verdict_named": (
+            "The {names} check gives no verdict for this fit, so compare its readings with "
+            "their bands."
         ),
     }
 )
@@ -5474,6 +5514,7 @@ LEARNER_CHECK_NAMES: Final[Mapping[str, str]] = MappingProxyType(
         "density": "density coverage",
         "ratio_balance": "ratio balance",
         "subsample": "subsample ladder",
+        "reassignment": "reassigned treatment",
     }
 )
 #: The scope sentence every learner assessment prints.
@@ -5491,6 +5532,7 @@ LEARNER_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "learner_density": "note",
         "learner_ratio_balance": "note",
         "learner_subsample": "note",
+        "learner_reassignment": "note",
         "learner_scope": "note",
     }
 )
@@ -5504,16 +5546,22 @@ MEDIATION_QUESTIONS: Final[Mapping[str, str]] = MappingProxyType(
     {
         "interventional": "interventional direct and indirect effects",
         "natural": "natural direct and indirect effects",
+        "incremental": "incremental direct and indirect effects",
     }
 )
 MEDIATION_MEDIATORS: Final = "Mediators"
 MEDIATION_CONFOUNDER: Final = "Confounder"
 MEDIATION_CONTRAST: Final = "Contrast"
 MEDIATION_CONTRAST_WORDS: Final = "{treated} against {control}"
+MEDIATION_INTERVENTIONS: Final = "Interventions"
 MEDIATION_FOLDS_WORD: Final = "{k} folds"
 MEDIATION_SETTINGS_BOUND: Final = (
     "g, h and r are bounded below at {bound:.3g}; the largest relative score of any tilt is "
     "{tol:.2g}."
+)
+MEDIATION_SETTINGS_BOUND_INCREMENTAL: Final = (
+    "h and r are bounded below at {bound:.3g}, and g is not truncated; the largest relative "
+    "score of any tilt is {tol:.2g}."
 )
 MEDIATION_SETTINGS_REASON: Final = "Why the rows are experimental: {reason}"
 #: The conditions a direct fit rests on, which a fit through a study reads off its
@@ -5526,4 +5574,9 @@ MEDIATION_ASSUMPTIONS: Final[tuple[str, ...]] = (
     "positivity: every unit had some chance of both compared treatment levels, and of every "
     "mediator value it could have had under the control level",
 )
-HEADER_LABELS = HEADER_LABELS | {MEDIATION_MEDIATORS, MEDIATION_CONFOUNDER, MEDIATION_CONTRAST}
+HEADER_LABELS = HEADER_LABELS | {
+    MEDIATION_MEDIATORS,
+    MEDIATION_CONFOUNDER,
+    MEDIATION_CONTRAST,
+    MEDIATION_INTERVENTIONS,
+}

@@ -1,0 +1,162 @@
+{
+ "study": "learner-assessment-reassignment",
+ "provenance": {
+  "commit": "59462249239a7317f53fa21ef53dd88b39996457",
+  "dirty": false,
+  "versions": {
+   "python": "3.13.18",
+   "numpy": "2.5.5",
+   "scipy": "1.18.1",
+   "scikit-learn": "1.9.1",
+   "pandas": "3.1.2",
+   "threadpoolctl": "3.8.0",
+   "cleverly": "0.2.10"
+  },
+  "library_sha256": "58dfc338058877d8888100a6b89fe4faf852f921a985261a30be7b8736614a5e",
+  "module_sha256": {
+   "tests/studies/learner_assessment_reassignment.py": "7ad55c61388b7526a63c313866695a9b251c72b8a4a79b2f9558c738ca7004d7",
+   "tests/studies/_learner_assessment_laws.py": "987d6e0bc850b1149c3dc451de8cbfb289a6b0de864864e404d1b8ee5fff1b83",
+   "tests/studies/_learner_assessment_rules.py": "3a94566e3864ff52a7644b29540e9f71254a5680895c8540931f52f27e2306c8"
+  }
+ },
+ "shards": [
+  {
+   "shard": "0/3",
+   "directory": "claude/project-thread-vt4nh2-a3-run-0/run-checkpoints/shard-0",
+   "sessions": [
+    {
+     "started": "2026-12-02T18:35:27+00:00",
+     "command": [
+      "/root/a3/tests/studies/learner_assessment_reassignment.py",
+      "run",
+      "--out",
+      "/tmp/a3-shard-0",
+      "--jobs",
+      "4",
+      "--shard",
+      "0/3"
+     ],
+     "jobs": 4,
+     "cpus": 4
+    },
+    {
+     "started": "2026-12-02T23:41:06+00:00",
+     "command": [
+      "/root/a3/tests/studies/learner_assessment_reassignment.py",
+      "run",
+      "--out",
+      "/tmp/a3-shard-0",
+      "--jobs",
+      "4",
+      "--shard",
+      "0/3"
+     ],
+     "jobs": 4,
+     "cpus": 4
+    },
+    {
+     "started": "2026-12-03T01:01:40+00:00",
+     "command": [
+      "/root/a3/tests/studies/learner_assessment_reassignment.py",
+      "run",
+      "--out",
+      "/tmp/a3-shard-0",
+      "--jobs",
+      "4",
+      "--shard",
+      "0/3"
+     ],
+     "jobs": 4,
+     "cpus": 4
+    },
+    {
+     "started": "2026-12-03T03:30:48+00:00",
+     "command": [
+      "/root/a3/tests/studies/learner_assessment_reassignment.py",
+      "run",
+      "--out",
+      "/tmp/a3-shard-0",
+      "--jobs",
+      "4",
+      "--shard",
+      "0/3"
+     ],
+     "jobs": 4,
+     "cpus": 4
+    }
+   ]
+  },
+  {
+   "shard": "1/3",
+   "directory": "claude/project-thread-vt4nh2-a3-run-1/run-checkpoints/shard-1",
+   "sessions": [
+    {
+     "started": "2026-12-02T18:35:24+00:00",
+     "command": [
+      "/root/a3/tests/studies/learner_assessment_reassignment.py",
+      "run",
+      "--out",
+      "/tmp/a3-shard-1",
+      "--jobs",
+      "4",
+      "--shard",
+      "1/3"
+     ],
+     "jobs": 4,
+     "cpus": 4
+    },
+    {
+     "started": "2026-12-03T00:29:00+00:00",
+     "command": [
+      "/root/a3/tests/studies/learner_assessment_reassignment.py",
+      "run",
+      "--out",
+      "/tmp/a3-shard-1",
+      "--jobs",
+      "4",
+      "--shard",
+      "1/3"
+     ],
+     "jobs": 4,
+     "cpus": 4
+    }
+   ]
+  },
+  {
+   "shard": "2/3",
+   "directory": "claude/project-thread-vt4nh2-a3-run-2/run-checkpoints/shard-2",
+   "sessions": [
+    {
+     "started": "2026-12-02T18:35:27+00:00",
+     "command": [
+      "/home/user/a3/tests/studies/learner_assessment_reassignment.py",
+      "run",
+      "--out",
+      "/tmp/a3-shard-2",
+      "--jobs",
+      "4",
+      "--shard",
+      "2/3"
+     ],
+     "jobs": 4,
+     "cpus": 4
+    },
+    {
+     "started": "2026-12-03T00:40:43+00:00",
+     "command": [
+      "/home/user/a3/tests/studies/learner_assessment_reassignment.py",
+      "run",
+      "--out",
+      "/tmp/a3-shard-2",
+      "--jobs",
+      "4",
+      "--shard",
+      "2/3"
+     ],
+     "jobs": 4,
+     "cpus": 4
+    }
+   ]
+  }
+ ]
+}
