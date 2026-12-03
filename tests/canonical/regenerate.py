@@ -2248,17 +2248,25 @@ def _subject_directory(arguments: argparse.Namespace, here: Path) -> Path:
     return here if subject is None else Path(subject)
 
 
+#: Top-level manifest records a reference-only run carries from the committed manifest.
+CARRIED_MANIFEST_KEYS = ("generation_mode", "composite")
+
+
 def _committed_subject_provenance(here: Path) -> dict[str, Any]:
     """The committed subject provenance a reference-only manifest carries forward (B4).
 
     The subject rows were written by the committed run, so the manifest keeps that run's
     ``generated_with.subject`` and ``study_module_sha256``: re-stamping them would describe
-    bytes that never produced those rows.
+    bytes that never produced those rows.  It keeps :data:`CARRIED_MANIFEST_KEYS` for the same
+    reason.
     """
     committed = json.loads((here / "manifest.json").read_text(encoding="utf-8"))
     return {
         "subject_provenance": committed["generated_with"]["subject"],
         "module_hashes": committed["study_module_sha256"],
+        # A band rerun's composite record describes how the committed property rows were
+        # made; the reference-only run reuses those rows, so it keeps the record.
+        "carried": {key: committed[key] for key in CARRIED_MANIFEST_KEYS if key in committed},
     }
 
 

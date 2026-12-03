@@ -27,7 +27,9 @@ def test_the_fold_assignment_is_the_committed_fit_s() -> None:
     rows = pd.DataFrame(study.result_rows(result, truth, scenario, 0)).set_index("estimand")
     committed = pd.read_parquet(study.STUDY.artifacts / "replicates.parquet")
     committed = committed.loc[
-        (committed["scenario"] == scenario) & (committed["replicate"] == 0)
+        (committed["implementation"] == study.STUDY.implementation)
+        & (committed["scenario"] == scenario)
+        & (committed["replicate"] == 0)
     ].set_index("estimand")
     for column in ("estimate", "std_error"):
         np.testing.assert_allclose(
@@ -79,10 +81,12 @@ def test_an_undeclared_mutation_is_refused(monkeypatch: pytest.MonkeyPatch) -> N
         study.mutation()
 
 
-def test_the_declaration_pairs_every_estimand_under_g1() -> None:
-    declared = study.COMPARATOR_DECLARATION
-    assert declared["reference_replicates"] == dict.fromkeys(study.FOLDS, study.PRIMARY_REPLICATES)
-    assert declared["reference_scenarios"] == dict.fromkeys(study.FOLDS, study.ESTIMANDS)
+def test_the_record_pairs_every_estimand_under_g1() -> None:
+    record = study.STUDY
+    assert record.reference == "npcausal"
+    assert not hasattr(study, "COMPARATOR_DECLARATION")
+    assert record.reference_replicates == dict.fromkeys(study.FOLDS, study.PRIMARY_REPLICATES)
+    assert record.reference_scenarios == dict.fromkeys(study.FOLDS, study.ESTIMANDS)
     cells = {(cell.gate, cell.scenario, cell.estimand) for cell in study.PARITY.cells}
     assert cells == {("G1", s, name) for s in study.FOLDS for name in study.ESTIMANDS}
     assert study.REFERENCE_ENVIRONMENT == {study.MUTATION_ENV: "none"}

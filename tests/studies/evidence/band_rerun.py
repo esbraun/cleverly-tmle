@@ -818,6 +818,21 @@ def validate_plan(plan: Mapping[str, Any]) -> list[str]:
     return out
 
 
+def _registered_after(record: StudyRecord, entry: Mapping[str, Any]) -> bool:
+    """Whether the record's comparator was pending at the plan and registered on its composite.
+
+    A reference-only run after the band rerun adds the comparator without touching the
+    subject or the replaced property rows; :func:`reference_overlay` bounds what it changed.
+    """
+    if entry["reference"] is not None or record.reference is None:
+        return False
+    manifest = json.loads((record.artifacts / "manifest.json").read_bytes())
+    if manifest.get("generation_mode") != MODE:
+        return False
+    baseline = json.loads(str(manifest["composite"]["baseline"]["manifest_utf8"]))
+    return bool(reference_overlay(manifest, baseline))
+
+
 def validate_entry(record: StudyRecord, entry: Mapping[str, Any]) -> list[str]:
     out = []
     if record.slug in REGENERATED:
@@ -831,7 +846,7 @@ def validate_entry(record: StudyRecord, entry: Mapping[str, Any]) -> list[str]:
             out.append("the baseline artifact hashes differ")
     if entry["artifact_directory"] != record.artifacts.relative_to(ROOT).as_posix():
         out.append("the artifact directory moved")
-    if entry["reference"] != record.reference:
+    if entry["reference"] != record.reference and not _registered_after(record, entry):
         out.append("the reference changed")
     if entry["property_artifacts"] or list(record.property_artifacts):
         out.append("a study with property artifacts takes a complete rerun")
@@ -1549,6 +1564,59 @@ def composite_manifest(
     return manifest
 
 
+#: What a later reference-only comparator run (X59) may restamp on a band-rerun composite whose
+#: baseline had no comparator: the reference keys of these manifest fields, every reference
+#: source digest, and the row and verdict files that carry the reference side.  The property
+#: files the band rerun replaced, and every subject field, stay as the composite records them.
+REFERENCE_OVERLAY_FIELDS: dict[str, Any] = {
+    "generated_with": {"reference"},
+    "configuration": {
+        "reference_scenarios",
+        "reference_replicates",
+        "accepted_reference_failure",
+        "paired_role",
+    },
+    "reference_sha256": None,
+}
+REFERENCE_OVERLAY_ARTIFACTS = frozenset(
+    {
+        "replicates.parquet",
+        "summary.csv",
+        "performance-tests.csv",
+        "equivalence.csv",
+        "parity.csv",
+        "parity-replicates.csv",
+    }
+)
+
+
+def reference_overlay(manifest: Mapping[str, Any], baseline: Mapping[str, Any]) -> dict[str, Any]:
+    """The fields and artifacts a reference-only run may have restamped, or ``{}``.
+
+    It applies only when the composite's baseline recorded no reference run and the manifest
+    records one: the comparator registered after the band rerun, on the committed subject rows
+    (``tests/canonical/regenerate.py`` carries the composite record forward).  ``None`` as a
+    field's value means every key of it may change.
+    """
+    if baseline.get("generated_with", {}).get("reference") or not manifest.get(
+        "generated_with", {}
+    ).get("reference"):
+        return {}
+    return {**REFERENCE_OVERLAY_FIELDS, "artifacts": set(REFERENCE_OVERLAY_ARTIFACTS)}
+
+
+def _without(value: Any, name: str, overlay: Mapping[str, Any]) -> Any:
+    """Field ``name``'s ``value`` without what ``overlay`` lets change (``None`` if all of it)."""
+    if name not in overlay:
+        return value
+    keys = overlay[name]
+    if keys is None:
+        return None
+    if not isinstance(value, Mapping):
+        return value
+    return {key: item for key, item in value.items() if key not in keys}
+
+
 def validate_composite_manifest(manifest: Mapping[str, Any], plan_raw: bytes) -> None:
     """The fast tier's gate on a band-rerun composite: attribution, replay and carried bytes."""
     if manifest.get("generation_mode") != MODE:
@@ -1565,6 +1633,7 @@ def validate_composite_manifest(manifest: Mapping[str, Any], plan_raw: bytes) ->
         "manifest_sha256": entry["manifest_sha256"],
     }:
         raise ValueError("the embedded baseline is not the plan's")
+    overlay = reference_overlay(manifest, baseline)
     for name in (
         "generated_with",
         "study_module_sha256",
@@ -1574,7 +1643,9 @@ def validate_composite_manifest(manifest: Mapping[str, Any], plan_raw: bytes) ->
         "slug",
         "schema_version",
     ):
-        if manifest.get(name) != baseline.get(name):
+        if _without(manifest.get(name), name, overlay) != _without(
+            baseline.get(name), name, overlay
+        ):
             raise ValueError(f"historical field restamped: {name}")
     if section["operation_plan"] != {
         "path": PLAN_PATH.relative_to(ROOT).as_posix(),
@@ -1582,10 +1653,17 @@ def validate_composite_manifest(manifest: Mapping[str, Any], plan_raw: bytes) ->
     }:
         raise ValueError("the operation plan attribution changed")
     owners = section["artifact_attribution"]
-    if owners != attribution(baseline["sha256"]) or set(manifest["sha256"]) != set(owners):
+    added = set(manifest["sha256"]) - set(owners)
+    if owners != attribution(baseline["sha256"]) or not added <= overlay.get("artifacts", set()):
+        raise ValueError("artifact attribution or coverage differs")
+    if not set(owners) <= set(manifest["sha256"]):
         raise ValueError("artifact attribution or coverage differs")
     for name, owner in owners.items():
-        if owner == "baseline" and manifest["sha256"][name] != baseline["sha256"][name]:
+        if (
+            owner == "baseline"
+            and manifest["sha256"][name] != baseline["sha256"][name]
+            and name not in overlay.get("artifacts", set())
+        ):
             raise ValueError(f"a baseline artifact changed: {name}")
     replacement = section["replacement"]
     for name in ("selection", "band_fits", "moved_cells"):

@@ -50,8 +50,11 @@ driver on the committed subject rows: :func:`reference_sample` re-draws each rep
 seed and hands R the subject's fold assignment, which reads no data (``random_partition`` of
 ``n`` rows into the scenario's folds at seed 0, the fit's ``random_state``; the design test holds
 it equal to a refit's).  R runs ``run_study.R``.  Every replicate of both scenarios is paired
-(:data:`COMPARATOR_DECLARATION`) under the exact parity gate G1 (estimate and standard error
-within ``1e-6``, :data:`PARITY`).  **Declared before the run:** a G1 maximum above
+under the exact parity gate G1 (estimate and standard error
+within ``1e-6``, :data:`PARITY`), every one of the 1,000 per scenario as the record declares.
+**Result** (2026-12-03, the local study queue): every G1 row passed, the largest difference
+``1.9e-14`` in an estimate and ``9.4e-16`` in a standard error, with no reference failure.
+**Declared before the run:** a G1 maximum above
 :data:`PAIRING_GATE` (``1e-10``, the gates' own tolerance, which read ``1e-12`` or less) on any
 estimand reads as a red paired row, a defect suspect diagnosed before registration, even though G1
 passes.  Two declared mutations (:data:`MUTATION_ENV`, smoke only) show the gate can see a wrong
@@ -154,12 +157,9 @@ STUDY = StudyRecord(
     resampling_seed=RESAMPLING_SEED,
     margins=Margins(),
     implementation="cleverly-ipsi",
-    pending_reference="npcausal",
-    pending_reason=(
-        "the npcausal R phase runs reference-only on the local study queue (TRACKER Study "
-        "queue item 69) and registers in a later change; the owner's rule merged the method on "
-        "its Python evidence"
-    ),
+    reference="npcausal",
+    reference_replicates=dict.fromkeys(FOLDS, PRIMARY_REPLICATES),
+    reference_scenarios=dict.fromkeys(FOLDS, ESTIMANDS),
     failure_bound={"cleverly-ipsi": FAILURE_BOUND, "npcausal": FAILURE_BOUND},
     comparison="matching implementation",
     efficiency_bounds=EFFICIENCY_SD,
@@ -209,12 +209,6 @@ REFERENCE_METADATA = {
     "reference_adapter": "tests/canonical/npcausal_ipsi_adapter.R",
 }
 
-#: The record fields the comparator run declares (``regenerate.py --reference-only``); the
-#: registration commit moves them into :data:`STUDY`.
-COMPARATOR_DECLARATION: dict[str, Any] = {
-    "reference_replicates": dict.fromkeys(FOLDS, PRIMARY_REPLICATES),
-    "reference_scenarios": dict.fromkeys(FOLDS, ESTIMANDS),
-}
 #: The mutation environment variable and the declared mutations (``design__mutation`` codes).
 MUTATION_ENV = "CLEVERLY_X19_MUTATION"
 MUTATIONS = {"none": 0, "moved_folds": 1, "swapped_history": 2}
