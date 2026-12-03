@@ -383,11 +383,12 @@ def test_the_module_list_holds_every_study_specific_import() -> None:
 
 
 def test_each_gated_cell_has_exactly_its_clause() -> None:
-    (rule,) = properties.PROPERTY_RULES
-    assert rule.families == frozenset(study.PROPERTY_CELLS)
+    rules = {family: rule for rule in properties.PROPERTY_RULES for family in rule.families}
+    assert set(rules) == set(study.PROPERTY_CELLS)
+    assert sum(len(rule.families) for rule in properties.PROPERTY_RULES) == len(rules)
     for name, cell in study.CELLS.items():
         row = pd.Series({"cell": name})
-        applying = [c.name for c in rule.clauses if c.applies(None, row)]
+        applying = [c.name for c in rules[cell.family].clauses if c.applies(None, row)]
         assert len(applying) == (1 if cell.gated else 0), (name, applying)
 
 
