@@ -34,6 +34,7 @@ import contextvars
 import logging
 import threading
 import time
+import traceback
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from functools import partial
@@ -106,9 +107,11 @@ def for_blocks(
     n_jobs : int
         The threads.
     batch : int or None
-        The blocks dispatched together; ``None`` takes ``2 * n_jobs``.  Work whose results are
-        small (the nuisance fits) takes all of them in one batch, so no thread waits at a batch
-        boundary for the slowest of its batch.
+        The blocks dispatched together; ``None`` takes ``2 * n_jobs``.  It bounds how many
+        finished results wait to be committed.  A caller that keeps every result anyway (the
+        nuisance fits) takes all of them in one batch, so no thread waits at a batch boundary
+        for the slowest of its batch.  A failed block keeps only its exception, its frames
+        cleared, so a batch's failures hold none of their working arrays.
     """
     if n_jobs <= 1 or count <= 1:
         for k in range(count):
@@ -125,6 +128,8 @@ def for_blocks(
                 try:
                     value = work(k)
                 except Exception as error:  # raised in block order below
+                    # Drop the frames' locals (the block's arrays) while the batch finishes.
+                    traceback.clear_frames(error.__traceback__)
                     return False, error, tuple(records)
             return True, value, tuple(records)
 
@@ -132,7 +137,7 @@ def for_blocks(
 
     depth = 2 * n_jobs if batch is None else max(1, int(batch))
     for start in range(0, count, depth):
-        batch = map_parallel(
+        outcomes = map_parallel(
             run,
             list(range(start, min(start + depth, count))),
             n_jobs=n_jobs,
@@ -140,12 +145,12 @@ def for_blocks(
             # backend set around the fit (joblib.parallel_config) must not take them.
             require="sharedmem",
         )
-        for k, (ok, value, records) in enumerate(batch, start):
+        for k, (ok, value, records) in enumerate(outcomes, start):
             merge(records)
             if not ok:
                 raise value
             commit(k, value)
-        del batch, value, records
+        del outcomes, value, records
 
 
 def chunk_size(n: int, causes: int, times: int) -> int:

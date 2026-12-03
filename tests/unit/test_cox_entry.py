@@ -190,7 +190,28 @@ def test_a_fit_without_entry_converges_below_the_likelihood_rounding(
         warnings.simplefilter("error", ConvergenceWarning)
         fit = CoxHazard("treatment").fit(a[:, None], time, event)
     assert fit.converged_
+    # An extended-precision Newton maximum: the fit reaches it to rounding, the stalled fit does
+    # not (it stops about 1e-8 short).
+    want = _longdouble_maximum(a, time, event)
+    assert abs(fit.coef_[0] - want) <= 1e-12 * abs(want)
     monkeypatch.setattr(cox, "_GAIN_ROUNDING", 0.0)
     with pytest.warns(ConvergenceWarning, match="did not reach a score"):
         stalled = CoxHazard("treatment").fit(a[:, None], time, event)
-    np.testing.assert_allclose(stalled.coef_, fit.coef_, rtol=0.0, atol=1e-8)
+    assert abs(stalled.coef_[0] - want) > 1e-12 * abs(want)
+    np.testing.assert_allclose(stalled.coef_, fit.coef_, rtol=0.0, atol=1e-7)
+
+
+def _longdouble_maximum(z: np.ndarray, time: np.ndarray, event: np.ndarray) -> float:
+    """The one-covariate Breslow maximum by Newton in long double (no tied times)."""
+    order = np.argsort(-time, kind="stable")
+    zs = z[order].astype(np.longdouble)
+    ds = event[order].astype(bool)
+    beta = np.longdouble(0.0)
+    for _ in range(50):
+        r = np.exp(beta * zs)
+        s0, s1, s2 = np.cumsum(r), np.cumsum(r * zs), np.cumsum(r * zs * zs)
+        mean = s1[ds] / s0[ds]
+        score = np.sum(zs[ds] - mean)
+        info = np.sum(s2[ds] / s0[ds] - mean * mean)
+        beta += score / info
+    return float(beta)

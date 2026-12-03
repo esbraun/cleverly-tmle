@@ -885,8 +885,9 @@ def test_a_block_error_under_threads_reaches_the_caller(monkeypatch: pytest.Monk
         _fit("two causes", rows=37, resident=0.0, n_jobs=2)
 
 
-def test_for_blocks_commits_in_block_order_with_a_bounded_lead() -> None:
-    """R2: commits run in block order on the caller, at most 2 n_jobs blocks ahead."""
+@pytest.mark.parametrize("batch", [None, 1, 5, 40])
+def test_for_blocks_commits_in_block_order_with_a_bounded_lead(batch: int | None) -> None:
+    """R2: commits run in block order on the caller, at most one batch ahead (2 n_jobs)."""
     started: list[int] = []
     committed: list[int] = []
     lead: list[int] = []
@@ -905,14 +906,17 @@ def test_for_blocks_commits_in_block_order_with_a_bounded_lead() -> None:
         assert value == k * k
         committed.append(k)
 
-    _chunked.for_blocks(40, work, commit, n_jobs=3)
+    _chunked.for_blocks(40, work, commit, n_jobs=3, batch=batch)
     assert committed == list(range(40))
     assert sorted(started) == list(range(40))
-    assert max(lead) < 2 * 3
+    assert max(lead) < (2 * 3 if batch is None else batch)
 
 
+@pytest.mark.parametrize("batch", [None, 1, 12])
 @pytest.mark.parametrize("n_jobs", [1, 3])
-def test_each_block_s_warnings_reach_the_caller_in_block_order(n_jobs: int) -> None:
+def test_each_block_s_warnings_reach_the_caller_in_block_order(
+    n_jobs: int, batch: int | None
+) -> None:
     """Threads finish out of order; their package warnings are merged in block order."""
     from cleverly._warnings import recording
     from cleverly._warnings import warn as package_warn
@@ -925,8 +929,35 @@ def test_each_block_s_warnings_reach_the_caller_in_block_order(n_jobs: int) -> N
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         with recording() as records:
-            _chunked.for_blocks(12, work, lambda k, value: None, n_jobs=n_jobs)
+            _chunked.for_blocks(12, work, lambda k, value: None, n_jobs=n_jobs, batch=batch)
     assert [record.message for record in records] == [f"block {k}" for k in range(12)]
+
+
+def test_one_batch_raises_the_earliest_failure_with_its_frames_cleared() -> None:
+    """All blocks in one batch: the earliest failing block's error is raised, in block order,
+    after the batch, and a failed block keeps no frame locals (its arrays)."""
+    import weakref
+
+    held: list[Any] = []
+
+    class Block:
+        pass
+
+    def work(k: int) -> int:
+        block = Block()
+        held.append(weakref.ref(block))
+        time.sleep(0.002 * (11 - k))  # the later failure finishes first
+        if k in (4, 9):
+            raise RuntimeError(f"block {k}")
+        del block
+        return k
+
+    committed: list[int] = []
+    with pytest.raises(RuntimeError, match="block 4") as caught:
+        _chunked.for_blocks(12, work, lambda k, value: committed.append(k), n_jobs=3, batch=12)
+    assert committed == [0, 1, 2, 3]
+    assert caught.value.__traceback__ is not None
+    assert all(ref() is None for ref in held)
 
 
 @pytest.mark.parametrize("value", [0, -2, 1.5, True, "2"])

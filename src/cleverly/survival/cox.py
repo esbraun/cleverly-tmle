@@ -186,6 +186,13 @@ def _block_rows(q: int) -> int:
     return max(1, _BLOCK_BYTES // (8 * max(1, q)))
 
 
+def _reverse_running_sums(block: FloatArray) -> None:
+    """Replace each row of ``block`` by its running sum from the right, in place."""
+    for row in block:
+        backward = row[::-1]
+        np.cumsum(backward, out=backward)
+
+
 def _tail_rows(weights: FloatArray, Z: FloatArray, rows: IntArray, start: IntArray) -> FloatArray:
     """``sum_{k >= start_e} weights[k] * Z[rows[k]]`` for each start index, a block at a time.
 
@@ -200,14 +207,17 @@ def _tail_rows(weights: FloatArray, Z: FloatArray, rows: IntArray, start: IntArr
     step = _block_rows(q)
     for hi in range(n, 0, -step):
         lo = max(0, hi - step)
-        product = weights[lo:hi, None] * Z[rows[lo:hi]]
-        product[-1] += carry
-        running = np.cumsum(product[::-1], axis=0)[::-1]
-        del product  # two blocks at most: the product, then its running sum and the rows taken
+        taken = Z[rows[lo:hi]]
+        # Each covariate's products lie contiguous (q, m), so each running sum is a 1-D pass:
+        # NumPy releases the interpreter lock for those, not for a running sum down axis 0.
+        product = np.multiply(taken.T, weights[lo:hi], order="C")
+        del taken  # two blocks at most: the rows taken, then the product
+        product[:, -1] += carry
+        _reverse_running_sums(product)
         picked = np.flatnonzero((start >= lo) & (start < hi))
-        out[picked] = running[start[picked] - lo]
-        carry = running[0].copy()  # not a view, so the block is freed here
-        del running
+        out[picked] = product[:, start[picked] - lo].T
+        carry = product[:, 0].copy()  # not a view, so the block is freed here
+        del product
     return out
 
 
@@ -228,11 +238,13 @@ def _prefix_rows(weights: FloatArray, start: IntArray, n: int) -> tuple[FloatArr
 
 
 def _syrk_into(info: FloatArray, block: FloatArray) -> None:
-    """Add ``block.T @ block`` to the upper triangle of ``info`` (BLAS ``dsyrk``)."""
-    from scipy.linalg.blas import dsyrk
+    """Add ``block.T @ block`` to ``info``; callers read its upper triangle.
 
-    # A C-ordered (m, q) block is the Fortran-ordered transpose (q, m): no copy.
-    info[...] = dsyrk(1.0, np.ascontiguousarray(block).T, beta=1.0, c=info, trans=0, lower=0)
+    NumPy's matmul sees the transposed pair and runs a rank-k update on the block as it lies.
+    SciPy's ``dsyrk`` wrapper copies a C-ordered block first and holds the interpreter lock
+    meanwhile, so threaded fits (the nuisance jobs) barely ran side by side.
+    """
+    info += block.T @ block
 
 
 def _loglik_terms(
@@ -486,6 +498,7 @@ class CoxHazard:
                         resolved_value = _loglik(trial, Zs, sets)
                     if np.isfinite(resolved_value):
                         beta = trial
+                        unresolved_step = False
                         continue
             accepted = False
             for halving in range(30):

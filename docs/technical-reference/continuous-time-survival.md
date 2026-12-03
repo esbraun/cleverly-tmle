@@ -65,9 +65,9 @@ A library of more than one member holds `CoxHazard` models only, because the par
 compare only over the same risk sets; a one-member library may hold a `StratifiedNelsonAalen`.
 `CoxHazard` sets `converged_` when the largest score entry on the standardized scale falls below
 $10^{-10}$ or the Newton step falls below rounding. Near the maximum a small Newton step whose
-predicted gain is below $10^{-13} |\ell|$, the likelihood's rounding level, is taken whole rather
-than halved, since the likelihood cannot check it; halving there crawled to the iteration cap at
-about a thousand events with a spurious `ConvergenceWarning`. After the 100-step cap it also
+predicted gain is below $10^{-13} |\ell|$, about ten times the likelihood's rounding, is taken
+whole rather than halved, since the likelihood cannot check it; halving there crawled to the
+iteration cap at about a thousand events with a spurious `ConvergenceWarning`. After the 100-step cap it also
 accepts a score below $10^{-10}$ per event, because the summed score's rounding floor grows with
 the events (about $10^{-8}$ at 5,000).
 

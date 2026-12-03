@@ -544,7 +544,7 @@ def _rounding_floor_data(seed: int, n: int) -> tuple[np.ndarray, np.ndarray, np.
 
 
 def test_a_large_fit_at_its_maximum_is_converged(monkeypatch: pytest.MonkeyPatch) -> None:
-    """At about 10,000 events the summed score floors near 1e-8 from rounding alone.
+    """At about 6,000 events the summed score floors near 1e-8 from rounding alone.
 
     The halving loop takes zero-gain steps there until the iteration cap, and an absolute score
     bound below the floor flagged the fit unconverged at its maximum. A fit that reaches the cap
@@ -641,9 +641,10 @@ def test_calendar_entry_keeps_the_information_as_precise_as_the_per_event_sum() 
 
 
 def test_the_running_sums_hold_two_blocks(monkeypatch: pytest.MonkeyPatch) -> None:
-    # The guard counts two blocks of the running sums (``_memory.COX_BLOCKS``): a block's gather
-    # and its running sum. The traced peak grows with the block size at that slope; a block
-    # product kept beside them (mutation: drop a ``del``) makes it about three.
+    # The guard counts two blocks of the running sums (``_memory.COX_BLOCKS``): a block's rows
+    # taken and their product, summed in place. The traced peak grows with the block size at
+    # that slope; the last block's product kept beside them (mutation: drop ``del product``, or
+    # sum the rows in a loop whose names outlive it) makes it about three.
     rng = np.random.default_rng(11)
     n, q = 40_000, 40
     Z = rng.normal(size=(n, q))

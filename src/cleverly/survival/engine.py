@@ -1597,7 +1597,7 @@ class ContinuousSurvivalTMLE:
         def keep(k: int, value: Any) -> None:
             fitted[k] = value
 
-        # One batch: the results are fitted models, and a batch boundary would make every
+        # One batch: every result is kept below anyway, and a batch boundary would make every
         # thread wait for the slowest fit of its batch.
         for_blocks(len(jobs), limited, keep, threads, batch=len(jobs))
         for (position, kind), value in zip(jobs, fitted, strict=True):
