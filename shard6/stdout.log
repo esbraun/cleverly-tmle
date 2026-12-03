@@ -411,3 +411,13 @@ done 409 of 420: b2:885 0 underflow, 0 other, 1163.7 s
 done 410 of 420: b2:895 0 underflow, 0 other, 1166.8 s
 done 411 of 420: b2:905 0 underflow, 0 other, 1176.1 s
 done 412 of 420: b2:915 0 underflow, 0 other, 1191.1 s
+done 413 of 420: b2:925 0 underflow, 0 other, 1084.0 s
+done 414 of 420: b2:945 0 underflow, 0 other, 1019.3 s
+done 415 of 420: b2:935 0 underflow, 0 other, 1065.0 s
+done 416 of 420: b2:955 0 underflow, 0 other, 1049.7 s
+shard 6/10: 420 fits, 4 to screen into /tmp/x131-screen/s6
+done 417 of 420: b2:965 0 underflow, 0 other, 1389.9 s
+done 418 of 420: b2:995 0 underflow, 0 other, 1399.9 s
+done 419 of 420: b2:985 0 underflow, 0 other, 1419.0 s
+done 420 of 420: b2:975 0 underflow, 0 other, 1423.3 s
+shard 6/10 wrote 420 fits; complete: True

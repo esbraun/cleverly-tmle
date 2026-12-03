@@ -10,6 +10,6 @@
   "scikit-learn": "1.9.1",
   "joblib": "1.6.0"
  },
- "complete": false,
- "seconds": 0.0
+ "complete": true,
+ "seconds": 1423.4
 }
