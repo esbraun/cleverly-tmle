@@ -76,13 +76,14 @@ standard-error ratio in [0.9, 1.1]. A NumPy mirror of `txshift` fixed the bound 
 `tests/unit/test_two_phase_txshift_reference.py` reads it from the committed rows. Both cells pass,
 with no `txshift` failure:
 
-| arm | paired draws | largest difference, in subject standard errors | standard-error ratio | mirror against `txshift`, largest gap |
+| arm | paired draws | largest difference, in subject standard errors | standard-error ratio | mirror against `txshift`, largest gap in subject standard errors |
 | --- | --- | --- | --- | --- |
 | `augmented_declared` | 1,200 | 0.21 | 0.957 to 1.040 | estimate $8.2 \times 10^{-7}$, standard error $3.2 \times 10^{-9}$ |
 | `augmented_parametric` | 1,200 | 0.20 | 0.974 to 1.016 | estimate $8.7 \times 10^{-7}$, standard error $2.8 \times 10^{-9}$ |
 
-The mirror reproduces `txshift` to $10^{-6}$ on every draw, so the per-draw differences above come
-from the subject's second outcome pass, not from a different estimator. The record's margins are
+The mirror reproduces `txshift` to $10^{-6}$ subject standard errors on every draw (a reading at
+`e5df358b`), so the per-draw differences above come from the subject's iterated sampling tilt and
+second outcome pass, not from a different estimator. The record's margins are
 also read below. They are one-sided and blind to a scatter error, which is why the per-draw
 agreement is the failing verdict.
 

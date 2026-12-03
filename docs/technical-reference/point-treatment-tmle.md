@@ -776,7 +776,8 @@ variance in expectation, the prevalence term against a Monte Carlo over the prev
 cluster variance over matched sets. The gated [two-phase study](method-evidence/two-phase-tmle.md)
 passes its 8 primary rows and 28 gated property cells on a shift family and a case-cohort family
 at n = 4,000, with every control failing as designed; R `txshift` 0.4.0, its comparator on the
-shift family, agrees on all 1,200 of the study's draws within 0.21 subject standard errors. The gated
+shift family, agrees on all 1,200 of the study's draws within 0.21 subject standard errors. The
+gated
 [case-control study](method-evidence/case-control-known-prevalence.md) passes its 12 primary rows
 and 52 gated property cells in both designs at 2,000 cases. Reporting records publish the primary
 reading at [n = 1,000](method-evidence/two-phase-tmle-small.md) and at

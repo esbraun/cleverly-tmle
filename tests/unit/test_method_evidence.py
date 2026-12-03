@@ -3466,8 +3466,8 @@ AGREEMENT_TARGETING_WITNESSES: dict[str, tuple[str, str]] = {
     "two-phase-tmle": (
         "tests/unit/test_two_phase_txshift_reference.py::"
         "test_a_subject_left_at_its_plug_in_would_fail_the_agreement",
-        "txshift's first pass (mirrored to 1e-6 on the committed R rows) moves off its plug-in by "
-        "more than the 0.5-SE per-draw agreement bound on pinned draws, so a subject that skipped "
+        "the committed txshift estimates (its first pass) move off its plug-in by more than the "
+        "0.5-SE per-draw agreement bound on pinned draws, so a subject that skipped "
         "targeting would fail the strict agreement verdict on the committed rows",
     ),
 }

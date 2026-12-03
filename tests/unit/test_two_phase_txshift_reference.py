@@ -185,21 +185,38 @@ def test_the_mutation_code_comes_from_the_environment(monkeypatch):
 def test_a_subject_left_at_its_plug_in_would_fail_the_agreement(committed):
     """The per-draw agreement witnesses targeting, though neither side publishes a plug-in.
 
-    ``txshift``'s first pass (the mirror, which matches the committed R rows to 1e-6 on these
-    draws) moves off its untargeted plug-in by more than the agreement bound on some pinned draw,
+    The committed ``txshift`` estimate (its first pass) moves off its untargeted plug-in by more than the agreement bound on some pinned draw,
     so a subject that skipped its targeting step would fail
     ``test_every_paired_draw_meets_the_declared_agreement`` there.
     ``tests/unit/test_method_evidence.py`` names this test in ``AGREEMENT_TARGETING_WITNESSES``.
     """
+    rows = pd.read_parquet(ARTIFACTS / "replicates.parquet")
+    r_rows = rows.loc[rows["implementation"] == "txshift"].set_index(["replicate", "estimand"])
     moves = []
     for replicate in REPLICATES:
         frame = _frame(replicate)
         for arm, label in zip(reference.ARMS, LABELS, strict=True):
             route = arm.removeprefix("augmented_")
-            fitted = reference.mirror(frame, route)
+            txshift = float(r_rows.loc[(replicate, label), "estimate"])
             scale = float(committed.loc[(replicate, label), "std_error"])
-            moves.append(abs(fitted.psi - reference.plug_in(frame, route)) / scale)
+            moves.append(abs(txshift - reference.plug_in(frame, route)) / scale)
     assert max(moves) > 1.5 * reference.AGREEMENT_BOUND, moves
+
+
+def test_the_page_quotes_the_committed_agreement():
+    """The hand-written agreement table on the study page matches :func:`agreement`."""
+    page = (
+        ROOT / "docs" / "technical-reference" / "method-evidence" / "two-phase-tmle.md"
+    ).read_text(encoding="utf-8")
+    rows = pd.read_parquet(ARTIFACTS / "replicates.parquet")
+    table = reference.agreement(rows, study.STUDY.implementation).set_index("estimand")
+    for arm, label in zip(reference.ARMS, LABELS, strict=True):
+        cell = table.loc[label]
+        quoted = (
+            f"| `{arm}` | {int(cell['paired']):,} | {cell['largest_standardized']:.2f} | "
+            f"{cell['ratio_min']:.3f} to {cell['ratio_max']:.3f} |"
+        )
+        assert quoted in page, quoted
 
 
 def test_only_the_shift_family_is_paired():
