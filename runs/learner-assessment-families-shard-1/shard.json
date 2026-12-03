@@ -1,5 +1,5 @@
 {
- "complete": false,
+ "complete": true,
  "declared": true,
  "head": "f203d7a3c833a616cfea093f64c7b1408ff9e52c",
  "index": 1,
@@ -29,8 +29,13 @@
    "scipy": "1.18.1"
   }
  },
- "runs": [],
- "seconds": 0,
+ "runs": [
+  {
+   "seconds": 8183.0,
+   "started": "2026-12-03T17:49:32+00:00"
+  }
+ ],
+ "seconds": 8183.0,
  "shard": "1/4",
  "slug": "learner-assessment-families",
  "total": 4
