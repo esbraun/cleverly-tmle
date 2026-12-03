@@ -1337,3 +1337,150 @@ def cl_history_check(
         unit="node",
         lines_after=(CL_INTENSITY_OMISSION,),
     )
+
+
+# ------------------------------------------------------------------------- blip (1.2.3)
+
+#: The roles a blip projection's share wraps, with their task (``None``: the outcome's).
+BLIP_ROLES: Final[tuple[tuple[str, str | None], ...]] = (
+    ("outcome_learner", None),
+    ("pseudo_learner", "regression"),
+    ("treatment_learner", "classification"),
+    ("censoring_learner", "classification"),
+    ("competing_learner", "classification"),
+)
+
+#: The pre-node retention fit, which the per-node checks do not read on their own.
+BLIP_RETENTION_OMISSION: Final = (
+    "The pre-node retention fit is not tested on its own: each node fit's censoring models "
+    "are, and the retention enters the projection only through its inverse weight."
+)
+
+
+def is_blip(result: Any) -> bool:
+    """Whether ``result`` is a blip projection."""
+    return str(getattr(result, "assessment_family", "")) == "blip"
+
+
+def _node_label(result: Any, index: int) -> str:
+    return f"node {result.config.nodes[index].time}"
+
+
+def blip_calibration_reports(result: Any) -> tuple[list[Any], list[str], list[str]]:
+    """Every node fit's tested reports, their names prefixed by the node, and the lines."""
+    from . import _learner_longitudinal as longitudinal
+
+    tested: list[Any] = []
+    names: list[str] = []
+    for index, fit in enumerate(result.node_fits):
+        models, labels = longitudinal.calibration_reports(fit)
+        tested.extend(models)
+        names.extend(f"{_node_label(result, index)}: {label}" for label in labels)
+    lines = [BLIP_RETENTION_OMISSION] if getattr(result, "retention", None) is not None else []
+    return tested, names, lines
+
+
+def blip_history_applies(result: Any) -> bool:
+    """Whether any node fit's history test applies."""
+    from . import _learner_longitudinal as longitudinal
+
+    return any(longitudinal.history_applies(fit) for fit in result.node_fits)
+
+
+def blip_history_check(
+    result: Any,
+    seed: int,
+    plan_only: bool,
+    *,
+    basis: Any,
+    measured: str,
+    would_show: str,
+    cannot_show: str,
+) -> Any:
+    """Part C's history test on every node fit, one Bonferroni family over every node."""
+    from ._learner_assessment import LearnerCheck
+    from ._learner_longitudinal import in_sample, node_models
+
+    if all(in_sample(fit) for fit in result.node_fits):
+        return LearnerCheck(
+            name="history",
+            status="refused",
+            measured=measured,
+            reading=IN_SAMPLE_HISTORY,
+            would_show=would_show,
+            cannot_show=cannot_show,
+        )
+    models: list[NodeModel] = []
+    for index, fit in enumerate(result.node_fits):
+        label = _node_label(result, index)
+        for model in node_models(fit, basis):
+            models.append(replace(model, name=f"{label}: {model.name}"))
+    lines = [BLIP_RETENTION_OMISSION] if getattr(result, "retention", None) is not None else []
+    return run_history(
+        models,
+        cluster=result.data.cluster,
+        seed=seed,
+        plan_only=plan_only,
+        basis=basis,
+        measured=measured,
+        would_show=would_show,
+        cannot_show=cannot_show,
+        lines_after=tuple(lines),
+    )
+
+
+def blip_shared_estimator(result: Any, share: float, seed: int) -> Any:
+    """A copy of the blip estimator whose every role trains on ``share`` of the units.
+
+    One seed wraps every role, so each node panel, each role, fold and the pre-node stage keep
+    one global set of panel units (Part C's unit thinning). Unset fallbacks are resolved
+    first, as the estimator resolves them, so the wrapped learner is the one that would run.
+    """
+    from ..learners._training_share import _TrainingShare
+    from ..learners.super_learner import resolve_learner
+
+    estimator = copy.copy(result.estimator)
+    estimator.simultaneous = False
+    folds = int(getattr(estimator, "learner_folds", 5))
+    outcome_task = "classification" if result.data.family == "binomial" else "regression"
+    original = {attr: getattr(estimator, attr, None) for attr, _ in BLIP_ROLES}
+    fallback = {
+        "pseudo_learner": original["outcome_learner"],
+        "censoring_learner": original["treatment_learner"],
+        "competing_learner": original["censoring_learner"]
+        if original["censoring_learner"] is not None
+        else original["treatment_learner"],
+    }
+    for attr, task in BLIP_ROLES:
+        if attr == "pseudo_learner" and original[attr] is None:
+            # Unset, the node fits regress with the outcome learner and the pre-node stage
+            # falls back to it: both then read the wrapped outcome learner.
+            continue
+        role_task = outcome_task if task is None else task
+        # A set learner is wrapped as given: the estimator resolves it per use, and a
+        # classification resolution of the outcome learner would refuse its fractional
+        # pseudo-outcomes. An unset role takes its fallback, or the default, resolved.
+        given = original[attr] if original[attr] is not None else fallback.get(attr)
+        resolved = (
+            given
+            if given is not None
+            else resolve_learner(
+                None,
+                task=role_task,  # type: ignore[arg-type]
+                n_folds=folds,
+                random_state=result.config.fit_seed,
+            )
+        )
+        setattr(
+            estimator,
+            attr,
+            _TrainingShare(
+                resolved, share=share, seed=seed, classification=role_task == "classification"
+            ),
+        )
+    return estimator
+
+
+def blip_frozen_options(result: Any) -> dict[str, Any]:
+    """The fit's realized split and seed, so a refit on the fit's rows repeats the fit."""
+    return {"frozen_folds": (result.folds,), "frozen_seeds": (result.config.fit_seed,)}

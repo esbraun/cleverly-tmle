@@ -819,3 +819,75 @@ def test_t10_cl_rows_survive_save_and_load(cl_fit: Any, tmp_path: Any) -> None:
     before = learner_assessment(cl_fit, checks=("calibration",), random_state=0)
     after = learner_assessment(loaded, checks=("calibration",), random_state=0)
     assert after.checks[0].reading == before.checks[0].reading
+
+
+# ------------------------------------------------------------------------- blip (1.2.3)
+
+
+def _blip(n: int = 300, n_folds: int = 2) -> Any:
+    from cleverly.datasets import make_longitudinal
+    from cleverly.learners import GLM
+    from cleverly.longitudinal import BlipProjection
+
+    frame, _ = make_longitudinal(n=n, seed=0, censoring=False)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return BlipProjection(
+            features={2: ["L2"]},
+            outcome_learner=GLM(family="binomial"),
+            treatment_learner=GLM(family="binomial"),
+            n_folds=n_folds,
+            random_state=0,
+        ).fit(
+            frame,
+            outcome="Y",
+            treatment=["A1", "A2"],
+            baseline=["W1", "W2"],
+            time_varying=[[], ["L2"]],
+        )
+
+
+@pytest.fixture(scope="module")
+def blip_fit() -> Any:
+    # Large enough that a half-share refit fits every node cell's GLM.
+    return _blip(1000)
+
+
+def test_t1_blip_reads_every_node_in_one_family(blip_fit: Any) -> None:
+    """1.2.3: calibration and history read each node fit, names prefixed by the node."""
+    report = blip_fit.diagnostics.learners(checks=("calibration", "history"), random_state=0)
+    by = {check.name: check for check in report.checks}
+    assert by["calibration"].status == "ran"
+    assert "node 1: " in by["calibration"].reading and "node 2: " in by["calibration"].reading
+    assert by["history"].status == "ran"
+    assert "node 1: treatment[t=1]" in by["history"].reading
+    assert by["history"].flagged in (True, False)
+    assert report.estimand == next(iter(blip_fit))
+
+
+@pytest.mark.filterwarnings("ignore::RuntimeWarning")
+def test_t2_blip_share_one_refit_reproduces_the_fit(blip_fit: Any) -> None:
+    """T2: every role wrapped at share 1, with the frozen split and seed, repeats the fit."""
+    from cleverly.learners._training_share import _TrainingShare
+
+    estimator = families.blip_shared_estimator(blip_fit, 1.0, 11)
+    assert estimator.pseudo_learner is None
+    for attr in ("outcome_learner", "treatment_learner", "censoring_learner"):
+        assert isinstance(getattr(estimator, attr), _TrainingShare)
+    refit = estimator.refit(blip_fit.data, **families.blip_frozen_options(blip_fit))
+    for name in blip_fit:
+        assert refit[name].psi == pytest.approx(blip_fit[name].psi, rel=1e-9, abs=1e-12)
+    # Mutation control: half the units moves the estimate.
+    half = families.blip_shared_estimator(blip_fit, 0.5, 11).refit(
+        blip_fit.data, **families.blip_frozen_options(blip_fit)
+    )
+    assert any(half[name].psi != pytest.approx(blip_fit[name].psi) for name in blip_fit)
+
+
+@pytest.mark.filterwarnings("ignore::RuntimeWarning")
+def test_blip_gap_refits_in_sample() -> None:
+    """The overfit gap refits a cross-fitted blip in sample (one fold), and vice versa."""
+    report = learner_assessment(_blip(500), checks=("overfit_gap",), random_state=0)
+    check = report.checks[0]
+    assert check.status == "ran", check.reading
+    assert "gap_se" in check.values

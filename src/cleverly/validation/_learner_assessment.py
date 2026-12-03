@@ -464,6 +464,10 @@ def _base_estimator(result: Any) -> Any:
 
     if families.is_continuous_survival(result):
         return families.cs_estimator(result)
+    if families.is_blip(result):
+        estimator = copy.copy(result.estimator)
+        estimator.simultaneous = False
+        return estimator
     return _bandless(result)
 
 
@@ -480,6 +484,8 @@ def _shared_estimator(result: Any, share: float, seed: int) -> Any:
         return families.mediation_shared_estimator(result, share, seed)
     if families.is_continuous_survival(result):
         return families.cs_shared_estimator(result, share, seed)
+    if families.is_blip(result):
+        return families.blip_shared_estimator(result, share, seed)
 
     estimator = copy.copy(_base_estimator(result))
     outcome_task: _Task = "classification" if result.data.family == "binomial" else "regression"
@@ -595,6 +601,8 @@ def _frozen_options(result: Any) -> dict[str, Any]:
         return {"frozen_folds": result.nuisance.folds}
     if families.is_continuous_survival(result):
         return families.cs_frozen_options(result)
+    if families.is_blip(result):
+        return families.blip_frozen_options(result)
     repeats = getattr(result, "repeats", None) or ()
     if not repeats:
         return {}
@@ -665,6 +673,12 @@ def _predictions(refitted: Any) -> dict[str, np.ndarray]:
         return families.mediation_predictions(refitted)
     if families.is_continuous_survival(refitted):
         return families.cs_predictions(refitted)
+    if families.is_blip(refitted):
+        return {
+            f"node {node.time}: {name}": values
+            for node, fit in zip(refitted.config.nodes, refitted.node_fits, strict=True)
+            for name, values in longitudinal.predictions(fit).items()
+        }
     nuisance = refitted.nuisance
     found: dict[str, np.ndarray] = {}
     outcome = getattr(nuisance, "outcome", None)
@@ -775,6 +789,14 @@ def _calibration_check(result: Any, estimand: str | None = None) -> LearnerCheck
         tested_list, names = longitudinal.calibration_reports(result)
         tested = tuple(tested_list)
         evaluation = "in_sample" if longitudinal.in_sample(result) else "out_of_fold"
+    elif families.is_blip(result):
+        tested_list, names, pseudo_lines = families.blip_calibration_reports(result)
+        tested = tuple(tested_list)
+        evaluation = (
+            "in_sample"
+            if all(longitudinal.in_sample(fit) for fit in result.node_fits)
+            else "out_of_fold"
+        )
     else:
         report = _nuisance_report(result)
         tested = report._calibration_tested
@@ -859,6 +881,21 @@ def _risk(report: Any) -> dict[str, float]:
         if value is not None and np.isfinite(value):
             risks[model.name] = float(value)
     return risks
+
+
+def _fit_risks(result: Any) -> dict[str, float]:
+    """Each nuisance model's loss; a blip projection's by node."""
+    from . import _learner_families as families
+
+    if families.is_blip(result):
+        from . import _learner_longitudinal as longitudinal
+
+        return {
+            f"node {node.time}: {name}": value
+            for node, fit in zip(result.config.nodes, result.node_fits, strict=True)
+            for name, value in longitudinal.risks(fit).items()
+        }
+    return _risk(_nuisance_report(result))
 
 
 _GAP_WOULD_SHOW: Final = (
@@ -982,7 +1019,15 @@ def _overfit_gap_check(result: Any, estimand: str, seed: int, plan_only: bool) -
             )
     estimator = copy.copy(_base_estimator(result))
     in_sample = _is_in_sample(result)
-    if in_sample:
+    from . import _learner_families as families
+
+    if families.is_blip(result):
+        # A blip projection's split is its n_folds alone: one fold is in sample.
+        estimator.n_folds = (
+            resolve_n_folds(5, result.data.n, cluster=result.data.cluster) if (in_sample) else 1
+        )
+        other = "cross-fitted" if in_sample else "in-sample"
+    elif in_sample:
         estimator.cross_fit = True
         if getattr(estimator, "n_folds", None) is None:
             # A cluster is atomic, so the refit's folds are capped at the cluster count.
@@ -1088,8 +1133,7 @@ def _overfit_gap_check(result: Any, estimand: str, seed: int, plan_only: bool) -
         (_point(original), point_other) if in_sample else (point_other, _point(original))
     )
     gap = (point_in - point_cf) / se
-    first, second = _nuisance_report(result), _nuisance_report(refitted)
-    risk_first, risk_second = _risk(first), _risk(second)
+    risk_first, risk_second = _fit_risks(result), _fit_risks(refitted)
     risk_in, risk_cf = (risk_first, risk_second) if in_sample else (risk_second, risk_first)
     values = {"gap_se": gap, "estimate_in_sample": psi_in, "estimate_cross_fitted": psi_cf}
     ratios = []
@@ -1390,6 +1434,8 @@ def _is_in_sample(result: Any) -> bool:
 
     if families.is_continuous_survival(result):
         return not bool(result.record.cross_fitted)
+    if families.is_blip(result):
+        return bool(result.folds.is_single)
     return bool(result.nuisance.folds.is_single)
 
 
@@ -2422,9 +2468,12 @@ def learner_assessment(
     is_mediation = families.is_mediation(result)
     is_survival = families.is_continuous_survival(result)
     is_cl = families.is_continuous_longitudinal(result)
+    is_blip = families.is_blip(result)
     applies = (
         ((HISTORY_CHECK,) if result.record.cross_fitted else ())
         if is_cl
+        else ((HISTORY_CHECK,) if families.blip_history_applies(result) else ())
+        if is_blip
         else (
             *longitudinal.dose_checks_apply(result),
             *((HISTORY_CHECK,) if longitudinal.history_applies(result) else ()),
@@ -2471,7 +2520,7 @@ def learner_assessment(
         )
     if history_basis is not None and not (history_basis == "full" or callable(history_basis)):
         raise ValueError(f"history_basis must be 'full', a callable or None; got {history_basis!r}")
-    if history_basis == "full" and not is_longitudinal:
+    if history_basis == "full" and not (is_longitudinal or is_blip):
         raise ValueError(
             "history_basis='full' reads a longitudinal node's full history; a point fit's "
             "mechanisms read their declared covariates, so pass a callable or None"
@@ -2512,6 +2561,18 @@ def learner_assessment(
                     seed_of[name],
                     plan_only,
                     basis=history_basis,
+                    would_show=_HISTORY_WOULD_SHOW,
+                    cannot_show=_POINT_HISTORY_CANNOT_SHOW,
+                )
+            )
+        elif is_blip and name == HISTORY_CHECK:
+            found.append(
+                families.blip_history_check(
+                    result,
+                    seed_of[name],
+                    plan_only,
+                    basis=history_basis,
+                    measured=_HISTORY_MEASURED,
                     would_show=_HISTORY_WOULD_SHOW,
                     cannot_show=_POINT_HISTORY_CANNOT_SHOW,
                 )
@@ -2609,7 +2670,7 @@ def learner_assessment(
                     would_show=_BALANCE_WOULD_SHOW,
                 )
             )
-        elif name in DOSE_CHECKS and (is_mediation or is_survival or is_cl):
+        elif name in DOSE_CHECKS and (is_mediation or is_survival or is_cl or is_blip):
             found.append(
                 LearnerCheck(
                     name=name,

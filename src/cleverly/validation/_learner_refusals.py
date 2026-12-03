@@ -45,7 +45,6 @@ _REDIRECTS: Final = {
 _LATER_PARTS: Final = {
     "augmented_trial": "D",
     "dose_response": "D",
-    "blip": "D",
 }
 
 
