@@ -971,6 +971,19 @@ learned-weighted-tmle,root_n_and_efficiency,se ratio sanity,se_high
 learned-weighted-tmle,root_n_rate,slope in root-n band,contract
 learned-weighted-tmle,type_i_error,coverage floor,coverage/0.5
 learned-weighted-tmle,type_i_error,rejection ceiling,rejection/0.1
+learner-assessment-dose,dose_balance,G4 on Q-ratio-mis__balance,rejection/0.01
+learner-assessment-dose,dose_coverage,G2 on Q-drop__coverage,se_low
+learner-assessment-dose,dose_ladder,G5 on Q-ins__top,se_low
+learner-assessment-dose,dose_ladder,G5' on Q-ok__scaled_top,affine
+learner-assessment-dose,dose_ladder,G6 on Q-ins-C__top,se_low
+learner-assessment-dose,dose_ladder,G9 on Q-ins-M__top,se_high
+learner-assessment-dose,dose_oracle,C3 on D1__balance_right_at_a,se_low
+learner-assessment-dose,dose_oracle,C5 on D1-C__coverage_all_rows,se_low
+learner-assessment-dose,dose_oracle,C6 on D1-C__balance_rows,se_low
+learner-assessment-dose,dose_oracle,G1 on D1__coverage,se_low
+learner-assessment-dose,dose_oracle,G3 on D1__balance,rejection/0.1
+learner-assessment-dose,dose_oracle,G7 on D1-C__coverage,se_low
+learner-assessment-dose,dose_oracle,G8 on D1-C__balance,rejection/0.1
 learner-assessment-point,learner_ladder,scaled-SE arithmetic,affine
 learner-assessment-point,learner_ladder,separation of P-ins from P-ok at the top rung,se_high
 long-horizon-categorical-ltmle,categorical_probability_necessity,bias discriminated,pair_collapse

@@ -266,11 +266,28 @@ def property_table(record: StudyRecord, data: dict[str, pd.DataFrame]) -> list[s
                 str(row.role),
                 tested,
                 required,
-                measured(row),
+                measured(row) + _ladder_sides(row, data),
                 _property_verdict(row),
             )
         )
     return _table(PROPERTY_COLUMNS, rows)
+
+
+def _ladder_sides(row: Any, data: Any) -> str:
+    """A dose ladder rung's rejections split by the side of ``rho``, counted from the row file.
+
+    The separation rules of ``learner-assessment-dose`` read the rejections with ``rho > 1``
+    only, so the measured column prints the split beside the two-sided rate (review B3, N5).
+    """
+    cell = str(row.cell)
+    if str(row.property) != "dose_ladder" or not cell.endswith(("__top", "__small")):
+        return ""
+    rows = data["property_replicates"]
+    rows = rows.loc[(rows["property"] == "dose_ladder") & (rows["cell"] == cell)]
+    rejected = rows["rejected"].astype(bool)
+    up = int((rejected & (rows["estimate"] > 1.0)).sum())
+    down = int((rejected & (rows["estimate"] < 1.0)).sum())
+    return f"; {up} rejections with rho > 1 and {down} with rho < 1 of {len(rows)}"
 
 
 def _property_verdict(row: Any) -> str:
@@ -1170,6 +1187,42 @@ def measured(row: Any) -> str:
             f"{share} {render(float(row.rejection_rate))}, 99% interval "
             f"{_interval(row.rejection_ci_lower, row.rejection_ci_upper)}, "
             f"{mean} {render(float(row.mean_estimate))}"
+        )
+    if family in {"dose_coverage", "dose_balance", "dose_oracle", "dose_ladder", "dose_drift"}:
+        # ``learner-assessment-dose`` (X130 Part B): the share of data sets the tool flagged,
+        # with its 99% interval, beside the mean of the reading behind the flag.  The base
+        # fit of a drift data set prints its bias and coverage instead.
+        cell = str(row.cell)
+        if cell.endswith("__base"):
+            return (
+                f"bias {_interval(row.bias_ci_lower, row.bias_ci_upper)}, "
+                f"coverage {render(float(row.coverage))}"
+            )
+        if cell.endswith("__scaled_top"):
+            return f"mean rho {render(float(row.mean_estimate))}"
+        if cell.endswith("__overfit_refused"):
+            return f"refused on a share {render(float(row.mean_estimate))} of data sets"
+        if family == "dose_drift" or cell.endswith("__drift"):
+            return (
+                f"mean Delta(1/2) {render(float(row.mean_estimate))} SE, mean interval "
+                f"half-width {render(float(row.mean_std_error))} SE"
+            )
+        share = (
+            f"rejection rate {render(float(row.rejection_rate))}, 99% interval "
+            f"{_interval(row.rejection_ci_lower, row.rejection_ci_upper)}"
+        )
+        if family == "dose_ladder":
+            return f"{share}, mean rho {render(float(row.mean_estimate))}"
+        if cell in {"Q-ok__coverage", "Q-drop__coverage", "D1__coverage", "D1-C__coverage"}:
+            return f"{share}, mean p-value {render(float(row.mean_estimate))}"
+        if cell.endswith("__balance") and family != "dose_oracle":
+            return f"{share}, mean largest absolute z {render(float(row.mean_estimate))}"
+        return share
+    if family == "dose_status":
+        # Each pipeline's direct simulation, reported with no verdict.
+        return (
+            f"bias {_interval(row.bias_ci_lower, row.bias_ci_upper)}, "
+            f"coverage {render(float(row.coverage))}, SE ratio {render(float(row.se_ratio))}"
         )
     if family == "learner_slow_status":
         # P-slow's direct simulation, reported with no verdict.
