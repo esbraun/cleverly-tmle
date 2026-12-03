@@ -24,6 +24,17 @@ its row index are written, so two trees' screens can be compared refit by refit:
 counts that full refits read from each failed refit's reason; it also requires the other
 refusals (9, 0, 6, 0) to be the no-cause-2-event refusal.  A screen that misses any count is
 not run over the studies.
+
+**Sharded screen.**  ``shard`` screens every ``k``-th fit of the two studies (fit ``i - 1``,
+``i - 1 + k``, ... of the list of ``b1`` fits then ``b2`` fits), writing each fit's JSON under
+``DIR/fits/`` as it finishes, so a stopped shard resumes where it stopped.  ``DIR/shard.json``
+holds the shard's resume key (the shard, its key count, the commit and the library versions)
+and ``complete``; a shard refuses a directory written under another key, a dirty tree, or a
+thread variable other than 1.  ``merge`` checks that the shards are complete, ran one commit
+under one set of versions, and cover every fit exactly once, then writes the flagged refits::
+
+    python -m tests.studies.continuous_survival_bootstrap_screen shard --shard 3/10 --write DIR --jobs 4
+    python -m tests.studies.continuous_survival_bootstrap_screen merge DIR1 ... DIR10 --output OUT
 """
 
 from __future__ import annotations
@@ -206,8 +217,190 @@ def compare(side_a: Path, side_b: Path) -> list[str]:
     return out
 
 
+#: The thread variables a shard requires to be 1.
+THREAD_VARIABLES = (
+    "OMP_NUM_THREADS",
+    "OPENBLAS_NUM_THREADS",
+    "MKL_NUM_THREADS",
+    "VECLIB_MAXIMUM_THREADS",
+    "NUMEXPR_NUM_THREADS",
+)
+#: The distributions whose versions are part of a shard's resume key.
+VERSIONED = ("numpy", "scipy", "pandas", "scikit-learn", "joblib")
+#: More failed refits than this withhold a fit's bootstrap (1% of 500).
+WITHHELD_ABOVE = 5
+
+
+def all_fits() -> list[str]:
+    """Every fit of the two studies: the ``b1`` fits, then the ``b2`` fits."""
+    from tests.studies import continuous_survival_bootstrap as gated
+    from tests.studies import continuous_survival_bootstrap_cross_fitted as cross_fitted
+
+    return [f"b1:{r}" for r in range(gated.STUDY.replicates)] + [
+        f"b2:{r}" for r in range(cross_fitted.STUDY.replicates)
+    ]
+
+
+def shard_fits(index: int, count: int) -> list[str]:
+    """Shard ``index`` of ``count``, counted from 1: every ``count``-th fit."""
+    if not 1 <= index <= count:
+        raise ValueError(f"shard {index}/{count} is out of range")
+    return all_fits()[index - 1 :: count]
+
+
+def _resume_key(index: int, count: int, keys: int) -> dict[str, Any]:
+    import importlib.metadata
+    import platform
+    import subprocess
+
+    root = Path(__file__).resolve().parents[2]
+    status = subprocess.run(["git", "status", "--porcelain"], capture_output=True, text=True,
+                            check=True, cwd=root).stdout  # fmt: skip
+    if status.strip():
+        raise SystemExit("refused: the tree is not clean")
+    head = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True,
+                          check=True, cwd=root).stdout.strip()  # fmt: skip
+    versions = {"python": platform.python_version()} | {
+        name: importlib.metadata.version(name) for name in VERSIONED
+    }
+    return {"shard": f"{index}/{count}", "keys": keys, "head": head, "versions": versions}
+
+
+def _fit_path(write: Path, fit: str) -> Path:
+    return write / "fits" / (fit.replace(":", "_") + ".json")
+
+
+def run_shard(write: Path, index: int, count: int, n_jobs: int) -> dict[str, Any]:
+    """Screen one shard, one JSON per fit as it finishes; resume from the files present."""
+    import os
+    from concurrent.futures import ProcessPoolExecutor, as_completed
+
+    wrong = [name for name in THREAD_VARIABLES if os.environ.get(name) != "1"]
+    if wrong:
+        raise SystemExit(f"refused: set {', '.join(wrong)} to 1")
+    fits = shard_fits(index, count)
+    key = _resume_key(index, count, len(fits))
+    state_path = write / "shard.json"
+    if state_path.exists():
+        state = json.loads(state_path.read_text())
+        if {name: state.get(name) for name in key} != key:
+            raise SystemExit(f"refused: {write} was written under another resume key")
+    else:
+        if write.exists() and any(write.iterdir()):
+            raise SystemExit(f"refused: {write} holds files and no shard.json")
+        state = {**key, "complete": False, "seconds": 0.0}
+    (write / "fits").mkdir(parents=True, exist_ok=True)
+    state["complete"] = False
+    state_path.write_text(json.dumps(state, indent=1) + "\n")
+    todo = [fit for fit in fits if not _fit_path(write, fit).exists()]
+    print(f"shard {index}/{count}: {len(fits)} fits, {len(todo)} to screen into {write}",
+          flush=True)  # fmt: skip
+    started = time.perf_counter()
+    done = len(fits) - len(todo)
+    with ProcessPoolExecutor(max_workers=n_jobs) as pool:
+        futures = {pool.submit(screen, fit): fit for fit in todo}
+        for future in as_completed(futures):
+            result = future.result()
+            path = _fit_path(write, result["fit"])
+            partial = path.with_suffix(".part")
+            partial.write_text(json.dumps(result, indent=1) + "\n")
+            partial.replace(path)
+            done += 1
+            print(
+                f"done {done} of {len(fits)}: {result['fit']} {result['underflow_refits']} "
+                f"underflow, {result['other_refusals']} other, {result['seconds']} s",
+                flush=True,
+            )
+    state["seconds"] = round(state["seconds"] + time.perf_counter() - started, 1)
+    state["complete"] = all(_fit_path(write, fit).exists() for fit in fits)
+    state_path.write_text(json.dumps(state, indent=1) + "\n")
+    print(f"shard {index}/{count} wrote {done} fits; complete: {state['complete']}", flush=True)
+    return state
+
+
+def merge(directories: Sequence[Path], output: Path) -> dict[str, Any]:
+    """One list of flagged refits from complete shards of one commit and one set of versions.
+
+    Writes ``flagged-refits.csv`` (every underflow refit: study, fit, refit, seed, row-index
+    hash, reason), ``fits.csv`` (per fit: refits, underflow refits, other refusals, whether
+    the failed refits withheld its bootstrap) and ``merge.json``.
+    """
+    import pandas as pd
+
+    from tests.studies import continuous_survival_bootstrap as gated
+    from tests.studies import continuous_survival_bootstrap_cross_fitted as cross_fitted
+
+    slugs = {"b1": gated.STUDY.slug, "b2": cross_fitted.STUDY.slug}
+    states = [json.loads((d / "shard.json").read_text()) for d in directories]
+    problems = [f"{s['shard']} is not complete" for s in states if not s["complete"]]
+    if len({s["head"] for s in states}) != 1:
+        problems.append(f"the shards ran different commits: {sorted({s['head'] for s in states})}")
+    if len({json.dumps(s["versions"], sort_keys=True) for s in states}) != 1:
+        problems.append(f"the shards ran different versions: {[s['versions'] for s in states]}")
+    counts = {s["shard"].split("/")[1] for s in states}
+    if len(counts) != 1 or sorted(int(s["shard"].split("/")[0]) for s in states) != list(
+        range(1, int(next(iter(counts))) + 1)
+    ):
+        problems.append(f"the shards are not one complete set: {[s['shard'] for s in states]}")
+    flagged, fits, seen = [], [], collections.Counter()
+    for directory in directories:
+        for path in sorted((directory / "fits").glob("*.json")):
+            result = json.loads(path.read_text())
+            seen[result["fit"]] += 1
+            which, replicate = result["fit"].split(":")
+            failed = result["underflow_refits"] + result["other_refusals"]
+            fits.append({
+                "study": slugs[which], "fit": int(replicate), "seed": result["seed"],
+                "refits": result["refits"], "underflow_refits": result["underflow_refits"],
+                "other_refusals": result["other_refusals"],
+                "withheld": failed > WITHHELD_ABOVE, "seconds": result["seconds"],
+            })  # fmt: skip
+            flagged += [
+                {
+                    "study": slugs[which],
+                    "fit": int(replicate),
+                    "refit": row["refit"],
+                    "seed": row["seed"],
+                    "index_sha256": row["index_sha256"],
+                    "reason": row["reason"],
+                }
+                for row in result["rows"]
+                if row["underflow"]
+            ]
+    expected = set(all_fits())
+    if set(seen) != expected or any(n != 1 for n in seen.values()):
+        missing = sorted(expected - set(seen))[:5]
+        twice = sorted(fit for fit, n in seen.items() if n != 1)[:5]
+        problems.append(f"fits missing {missing} or screened twice {twice}")
+    if problems:
+        raise SystemExit("refused: " + "; ".join(problems))
+    output.mkdir(parents=True, exist_ok=False)
+    fits_frame = pd.DataFrame(fits).sort_values(["study", "fit"], ignore_index=True)
+    flagged_frame = pd.DataFrame(
+        flagged, columns=["study", "fit", "refit", "seed", "index_sha256", "reason"]
+    ).sort_values(["study", "fit", "refit"], ignore_index=True)
+    fits_frame.to_csv(output / "fits.csv", index=False, lineterminator="\n")
+    flagged_frame.to_csv(output / "flagged-refits.csv", index=False, lineterminator="\n")
+    moved = fits_frame.loc[fits_frame["underflow_refits"] > 0]
+    summary = {
+        "head": states[0]["head"],
+        "versions": states[0]["versions"],
+        "shards": len(states),
+        "fits": len(fits_frame),
+        "underflow_refits": len(flagged_frame),
+        "fits_with_underflow_refits": {
+            slug: int((moved["study"] == slug).sum()) for slug in slugs.values()
+        },
+        "withheld_fits": fits_frame.loc[fits_frame["withheld"], ["study", "fit"]].values.tolist(),
+        "seconds": sum(s["seconds"] for s in states),
+    }
+    (output / "merge.json").write_text(json.dumps(summary, indent=1) + "\n")
+    print(json.dumps({k: v for k, v in summary.items() if k != "versions"}), flush=True)
+    return summary
+
+
 def main(argv: Sequence[str] | None = None) -> None:
-    """Screen fits, validate the screen, or compare two trees' screens."""
+    """Screen fits or a shard, merge shards, validate the screen, or compare two trees' screens."""
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     one = commands.add_parser("run")
@@ -217,12 +410,24 @@ def main(argv: Sequence[str] | None = None) -> None:
     check = commands.add_parser("validate")
     check.add_argument("--write", type=Path, required=True)
     check.add_argument("--jobs", type=int, default=1)
+    part = commands.add_parser("shard")
+    part.add_argument("--shard", required=True, help="i/k, counted from 1")
+    part.add_argument("--write", type=Path, required=True)
+    part.add_argument("--jobs", type=int, default=1)
+    joined = commands.add_parser("merge")
+    joined.add_argument("shards", type=Path, nargs="+")
+    joined.add_argument("--output", type=Path, required=True)
     both = commands.add_parser("compare")
     both.add_argument("side_a", type=Path)
     both.add_argument("side_b", type=Path)
     args = parser.parse_args(argv)
     if args.command == "run":
         run(args.write, args.fit, args.jobs)
+    elif args.command == "shard":
+        index, count = (int(part) for part in args.shard.split("/"))
+        run_shard(args.write, index, count, args.jobs)
+    elif args.command == "merge":
+        merge(args.shards, args.output)
     elif args.command == "validate":
         raise SystemExit(0 if validate(args.write, args.jobs) else 1)
     else:
