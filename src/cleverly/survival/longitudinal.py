@@ -1259,10 +1259,7 @@ class _Fit:
         for m in np.unique(index):
             rows = np.flatnonzero(index == m)
             source = models[m] if models is not None else model
-            Xr = np.repeat(X[rows], U, axis=0)
-            ur = np.tile(u, rows.size)
-            lam = source.hazards(Xr, ur).reshape(J, rows.size, U, B)
-            out[:, rows] = lam
+            out[:, rows] = source.grid_hazards(X[rows], u)
         out[:, (u[None, :] <= entry[:, None])] = 0.0
         return out
 
@@ -1569,6 +1566,7 @@ class _Fit:
             units=n * len(est._regimes),
             covariates=nuisance.design(data, self.coded, np.arange(1)).shape[1],
             block_cells=targeting.NODE_CELLS,
+            generic_continuation=est.continuation_learner is not None,
         )
         check_longitudinal_memory(predicted, est.max_memory_bytes)
         fits = {cap: self._fit_cap(cap) for cap in sorted(set(self.caps))}
@@ -1768,6 +1766,9 @@ class _ZeroContinuation:
 
     def hazards(self, x: FloatArray, u: FloatArray) -> FloatArray:
         return np.zeros((self.J, x.shape[0], self.B))
+
+    def grid_hazards(self, x: FloatArray, u: FloatArray) -> FloatArray:
+        return np.zeros((self.J, x.shape[0], u.size, self.B))
 
 
 def _empty_model(fit: _Fit) -> _ZeroContinuation:

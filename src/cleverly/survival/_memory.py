@@ -83,6 +83,15 @@ COX_BLOCKS: Final = 2
 TREATMENT_FIT: Final = 6 * F8
 
 
+#: The cells of one block of the continuation's grid hazards: the linear path's ``(c_blk, U,
+#: B)`` arrays, or the generic path's stacked features (X139 B1).
+CONTINUATION_CELLS: Final = 2**20
+#: Arrays of :data:`CONTINUATION_CELLS` floats one continuation block holds at once: on the
+#: linear path the logit, its expit and clip, the share left, the masked value and the old and
+#: new running sum; on the generic path the stacked features, their gathered windows, the
+#: scaler's copy and the predictions.
+CONTINUATION_COPIES: Final = 8
+
 #: The resident set over the array bytes the model counts, which the kept blocks are sized to
 #: leave room for.  The C library's allocator keeps freed block-sized arrays in its heap once
 #: its mmap threshold has risen, so the resident set of a walk read 7 to 9% above its predicted
@@ -755,6 +764,7 @@ def longitudinal_peak_bytes(
     units: int,
     covariates: int,
     block_cells: int,
+    generic_continuation: bool = False,
 ) -> int:
     """The predicted peak of a continuous-time longitudinal fit, during its largest node.
 
@@ -762,10 +772,9 @@ def longitudinal_peak_bytes(
     at-risk and event masks and slot weights on the full grid.  Beside all of them, the node
     being walked holds its state, a candidate and a direction of each family and one block of
     temporaries, and before that, beside the next node's walked state, its continuation input:
-    the design repeated at every visit-grid time and stacked once per live bin with the bin
-    indicators (``_continuation_input``, ``ContinuationModel.stack``), which grows with the
-    covariates.  Every unit's plug-in and influence rows of each regime sit beside them (X6 part
-    (e), plan 3.5.8; X139).
+    its ``(J, c, U, B)`` output and one block's work (``ContinuationModel.grid_hazards``), which
+    no longer grows with the covariates.  Every unit's plug-in and influence rows of each regime
+    sit beside them (X6 part (e), plan 3.5.8; X139).
 
     Parameters
     ----------
@@ -787,6 +796,9 @@ def longitudinal_peak_bytes(
         Design columns.
     block_cells : int
         The cells of one block's temporaries.
+    generic_continuation : bool
+        Whether the continuation learner is a user's, evaluated on its stacked features rather
+        than on the shipped models' separated logit.
 
     Returns
     -------
@@ -809,11 +821,14 @@ def longitudinal_peak_bytes(
     continuation = J * c * U * B
     # The state, a candidate and a direction of each family.
     states = F8 * 3 * (exits + continuation)
-    # A block's per-target temporaries: about six arrays of its cells.
-    working = F8 * 6 * int(block_cells)
-    # The continuation input: the repeated design, its rows per live bin and their stacked
-    # features with the visit time and bin indicators, and the (J, c, U, B) output.
-    stacked = F8 * c * U * ((1 + 2 * B) * d + 2 * B * (B + 2)) + F8 * continuation
+    # A block's per-target temporaries: about six arrays of its cells.  A block holds
+    # ``block_cells // width`` rows (``_longitudinal_targeting._blocks``), at most the node's.
+    width = max(int(targets) * max(M * E, U * B * J), 1)
+    working = F8 * 6 * min(c, max(1, int(block_cells) // width)) * width
+    # The continuation input: the (J, c, U, B) output and one block's work
+    # (``ContinuationModel.grid_hazards``).
+    block = c * U * B * ((d + 1 + B) if generic_continuation else 1)
+    stacked = F8 * continuation + F8 * CONTINUATION_COPIES * min(block, CONTINUATION_CELLS)
     unit_rows = F8 * 4 * int(units) * int(targets)
     # The continuation input is built while the next node's walked state is still held.
     return int(sum(base(int(r)) for r in node_rows) + states + max(working, stacked) + unit_rows)
