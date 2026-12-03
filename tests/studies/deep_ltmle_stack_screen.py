@@ -73,6 +73,13 @@ B rule table.
    out_of_bounds="clip")`` reads its thresholds.
 10. KS-ISO clips its mapped declared probabilities to ``[1e-6, 1 - 1e-6]``: an isotonic end
     block of 0 or 1 contradicts a unit's observed arm, which the fit refuses.
+11. Signatures: :func:`replayed_networks` takes the loaded draw (:func:`load_draw`) and can
+    replay a subset of members; :func:`isotonic_mechanism` and :func:`true_g_isotonic` take the
+    fold assignment; :func:`ic_gap` takes the screen arm, whose basis it rebuilds;
+    :func:`replay_draw` returns its rows and the controls' report.  ``replay`` writes
+    ``rows-r<r>.csv.gz`` and ``controls-r<r>.json`` per draw under ``--out`` and skips a draw
+    whose rows exist; stage B's candidates are named with ``--candidates`` (default the four).
+    The null controls run on draw 0 only, the replay control on every draw.
 
 **Commands** (thread variables at 1 at n = 2,000, as the pilot's guard requires)::
 
