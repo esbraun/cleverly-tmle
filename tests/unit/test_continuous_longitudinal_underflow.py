@@ -513,3 +513,31 @@ def test_an_infinite_censoring_hazard_is_refused() -> None:
 def test_a_nan_cause_hazard_is_walked_not_refused() -> None:
     result = _fit(hazard_library=[_Wrapped("nan")])
     assert not all(np.isfinite(e.psi) for e in result.estimates.values())
+
+
+def test_the_refusals_and_the_nan_walk_hold_on_every_walk_path(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """X139: the checks merged into the blocked walk hold whole, streamed and partly kept.
+
+    A fit picks its kept blocks from free memory, so the tests above walk whole; small blocks and a
+    forced count send the infinite-jump refusal, the regime-wide NaN exemption and the per-block
+    underflow sum through the streamed paths too, with the same values on each.
+    """
+    from cleverly.survival._memory import LongitudinalMemory
+
+    monkeypatch.setattr(T, "NODE_CELLS", 2**16)
+    records = []
+    for resident in (None, 0, 2):
+        monkeypatch.setattr(
+            LongitudinalMemory, "resident", lambda self, budget, r=resident: (r, self.whole)
+        )
+        with pytest.raises(DataError, match="infinite hazard jump"):
+            _fit(hazard_library=[_Wrapped("infinite")])
+        with pytest.raises(DataError, match="infinite hazard jump"):
+            _fit(visit_library=[_Wrapped("infinite")])
+        result = _fit(hazard_library=[_Wrapped("nan")])
+        psi = np.array([e.psi for e in result.estimates.values()])
+        assert not np.isfinite(psi).all()
+        records.append((result.record.survival_underflow_share, psi.tobytes()))
+    assert records[1] == records[0] and records[2] == records[0]

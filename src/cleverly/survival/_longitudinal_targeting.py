@@ -769,8 +769,7 @@ def walk_node(
         The node.
     initial : NodeState or list of NodeState
         The initial fit.  A one-element list hands it over: the walk empties the list and can
-        free the fit after its first accepted step, which a bare argument would keep alive
-        until the call returns.
+        free the fit after its first accepted step even when a wrapper holds its arguments.
     sigma : ndarray
         ``(P,)`` the initial whole-curve standard deviations.
     covariance : ndarray
@@ -796,8 +795,8 @@ def walk_node(
     sigma = np.where(sigma > 0, sigma, 1.0)
     metric = _metric(covariance, norm)  # type: ignore[arg-type]
     # Hold no more node-sized arrays than the walk needs (X139 B6): the caller hands over the
-    # initial fit (in a list, since the caller's frame holds a bare argument until the call
-    # returns), a rejected candidate goes before the next is tilted, and the last direction
+    # initial fit (in a list, so a wrapper that holds its arguments does not keep it), a
+    # rejected candidate goes before the next is tilted, and the last direction
     # before the next is found, so at most four are alive (the fit, the direction, the tilt's
     # increment and the candidate).
     state = initial.pop() if isinstance(initial, list) else initial

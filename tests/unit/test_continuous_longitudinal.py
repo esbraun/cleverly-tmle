@@ -1165,12 +1165,13 @@ def test_a_walked_node_frees_its_grid_sized_state(
 def test_the_walk_frees_the_initial_fit_after_its_first_step(
     frame: pd.DataFrame, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """X139 L4: a whole walk holds four node states, not five.
+    """X139 L4: the whole walk hands its initial fit over, and the walk lets it go.
 
-    The walk freed its reference to the initial fit, but the caller passed it as a bare
-    argument, which CPython keeps alive until the call returns: a fifth state at every later
-    trial, 1.2x the guard's whole-walk price at n 2,000 (L4). Mutation control: hand the state
-    over bare (``handed[0]``) and the initial fit is still alive at the second direction.
+    A wrapper of ``walk_node`` that holds its arguments (the L4 timing harness did) kept the
+    initial fit alive as a fifth node state, 1.2x the guard's whole-walk price at n 2,000; the
+    walk itself already freed it. This checks the handover contract wrappers rely on: the fit
+    arrives in a list and is gone once a step is accepted. Mutation control: read the list
+    without emptying it (``initial[0]`` in ``walk_node``) and the fit outlives the first step.
     """
     import gc
     import weakref

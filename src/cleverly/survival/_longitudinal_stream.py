@@ -403,9 +403,9 @@ def walk_blocks(
     if resident is None:
         problem, state = _assemble(blocks, n_jobs)
         nan_input = _has_nan(state)
-        # The walk owns the initial fit, so it can free it after the first accepted step: a
-        # one-element list hands it over, since CPython keeps a call's arguments alive until
-        # the call returns.
+        # The walk owns the initial fit, so it can free it after the first accepted step. A
+        # one-element list hands it over, so a wrapper of ``walk_node`` (a test spy, a timing
+        # harness) that holds its arguments does not keep the fit alive.
         handed = [state]
         del state
         record = T.walk_node(
