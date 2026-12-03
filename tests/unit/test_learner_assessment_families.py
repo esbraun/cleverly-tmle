@@ -936,3 +936,128 @@ def test_t9_blip_ladder_reads_panel_units_without_a_verdict(
     assert check.flagged is None
     assert families.LADDER_NOT_MEASURED in check.reading
     assert "rho at" in check.reading
+
+
+# --------------------------------------------------------------- augmented trial (1.2.5)
+
+
+def _atmle(form: str = "cv", *, controls_only: bool = False, n: int = 600, seed: int = 0) -> Any:
+    from cleverly import (
+        AdaptiveTMLEMethod,
+        CrossFitting,
+        ModelSpec,
+        TrialATE,
+        TrialWithExternalData,
+    )
+
+    rng = np.random.default_rng(seed)
+    s = rng.binomial(1, 0.5, n)
+    w = rng.normal(size=n)
+    external_p = 0.0 if controls_only else 0.3
+    a = np.where(s == 1, rng.binomial(1, 0.5, n), rng.binomial(1, external_p, n))
+    y = 1.0 + a + w + 0.5 * (1 - s) + rng.normal(size=n)
+    frame = pd.DataFrame({"Y": y, "A": a, "W": w, "S": s})
+    method = AdaptiveTMLEMethod(
+        form=form,
+        models=ModelSpec(
+            outcome_learner=LinearRegression(), treatment_learner=LogisticRegression()
+        ),
+        cross_fitting=CrossFitting(n_folds=3),
+    ).with_overrides(random_state=0)
+    design = TrialWithExternalData(outcome="Y", treatment="A", adjustment=("W",), source="S")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return (
+            CausalStudy(frame, design=design)
+            .identify(TrialATE(population="trial"))
+            .estimate(method=method)
+        )
+
+
+@pytest.fixture(scope="module")
+def atmle_fit() -> Any:
+    return _atmle()
+
+
+@pytest.mark.parametrize("form", ["cv", "pooled"])
+def test_t2_t7_atmle_frozen_refit_reproduces_the_fit(form: str) -> None:
+    """T2, T7: the frozen refit at share 1 is the fit; unfrozen at 1/2 reselects (witness)."""
+    from cleverly.estimators.atmle_result import refit_trial_effect
+
+    result = _atmle(form)
+    shared = families.atmle_shared_estimator(result, 1.0, 3)
+    refit = shared.refit(result.data)
+    assert refit["ate"].psi == result["ate"].psi
+    assert refit["ate"].plugin_std_error == result["ate"].plugin_std_error
+    columns = [(model.effect_columns, model.bias_columns) for model in result.fit.working_models]
+    # A witness share seed per form, at which the selection on the half share differs.
+    half = families.atmle_shared_estimator(result, 0.5, {"cv": 3, "pooled": 0}[form])
+    learners = {
+        key: getattr(half, attr) for attr, key in families.ATMLE_ROLES if key in result.learners
+    }
+    frozen = refit_trial_effect(result, learners=learners)
+    assert [(m.effect_columns, m.bias_columns) for m in frozen.fit.working_models] == columns
+    # Mutation: rerunning the selection on the half share changes the selected columns.
+    rerun = refit_trial_effect(result, learners=learners, frozen=False)
+    assert [(m.effect_columns, m.bias_columns) for m in rerun.fit.working_models] != columns
+
+
+def test_t1_atmle_checks_run_with_the_frozen_line(atmle_fit: Any, monkeypatch: Any) -> None:
+    """1.2.5: calibration, history, drift and the ladder run; each refit names the freeze."""
+    from cleverly.validation import _subsample_ladder
+
+    monkeypatch.setattr(_subsample_ladder, "LADDER_DRAWS", 3)
+    report = atmle_fit.diagnostics.learners(
+        checks=("calibration", "history", "overfit_gap", "subsample"), random_state=1
+    )
+    by = {check.name: check for check in report.checks}
+    assert by["calibration"].status == "ran"
+    for name in ("treatment mechanism g", "trial membership pi", "Pi(W, A)", "outcome Qt"):
+        assert name in by["calibration"].reading
+    assert by["history"].status == "ran"
+    assert families.ATMLE_HISTORY_LINE in by["history"].reading
+    assert by["overfit_gap"].reading == families.ATMLE_CV_GAP
+    assert by["subsample"].flagged is None
+    assert families.ATMLE_FROZEN_LINE in by["subsample"].reading
+
+
+@pytest.mark.filterwarnings("ignore::RuntimeWarning")
+def test_atmle_pooled_gap_and_controls_only_mechanisms() -> None:
+    """The pooled gap refits in sample with the frozen model; controls only read Pi(W, 0)."""
+    gap = learner_assessment(_atmle("pooled"), checks=("overfit_gap",), random_state=0).checks[0]
+    assert gap.status == "ran", gap.reading
+    assert families.ATMLE_FROZEN_LINE in gap.reading
+    controls = _atmle("pooled", controls_only=True)
+    models = {model.name: model for model in families.atmle_mechanisms(controls)}
+    pi0 = models["trial membership Pi(W, 0)"]
+    a = np.asarray(controls.data.treatment, dtype=float)
+    np.testing.assert_array_equal(pi0.rows, a == 0.0)
+    assert pi0.x is not None and pi0.x.shape[1] == 1
+    assert "trial membership Pi(W, A)" not in models
+
+
+def test_atmle_history_reads_the_raw_out_of_fold_pi(atmle_fit: Any) -> None:
+    """m2: Pi on (W, A), at the row's own arm and before the bounds; mutation: other arm."""
+    fit = atmle_fit.fit
+    model = {m.name: m for m in families.atmle_mechanisms(atmle_fit)}["trial membership Pi(W, A)"]
+    a = np.asarray(atmle_fit.data.treatment, dtype=float)
+    own = np.where(a == 1.0, fit.source_raw[:, 1], fit.source_raw[:, 0])
+    assert model.probabilities is not None
+    np.testing.assert_array_equal(model.probabilities[:, 1], own)
+    other = np.where(a == 1.0, fit.source_raw[:, 0], fit.source_raw[:, 1])
+    assert not np.allclose(model.probabilities[:, 1], other)
+    np.testing.assert_array_equal(model.x[:, -1], a)  # type: ignore[index]
+
+
+def test_r_d7_atmle_without_working_models_refuses_refits(atmle_fit: Any) -> None:
+    """R-D7: calibration still reads; each refit check refuses."""
+    import copy
+    from dataclasses import replace
+
+    bare = copy.copy(atmle_fit)
+    object.__setattr__(bare, "fit", replace(atmle_fit.fit, working_models=()))
+    report = learner_assessment(bare, checks=("calibration", "drift", "subsample"))
+    by = {check.name: check for check in report.checks}
+    assert by["calibration"].status == "ran"
+    assert by["drift"].reading == families.NO_STORED_ESTIMATOR
+    assert by["subsample"].reading == families.NO_STORED_ESTIMATOR

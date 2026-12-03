@@ -468,6 +468,8 @@ def _base_estimator(result: Any) -> Any:
         estimator = copy.copy(result.estimator)
         estimator.simultaneous = False
         return estimator
+    if families.is_augmented_trial(result):
+        return families.ATMLERefitter(result)
     return _bandless(result)
 
 
@@ -486,6 +488,8 @@ def _shared_estimator(result: Any, share: float, seed: int) -> Any:
         return families.cs_shared_estimator(result, share, seed)
     if families.is_blip(result):
         return families.blip_shared_estimator(result, share, seed)
+    if families.is_augmented_trial(result):
+        return families.atmle_shared_estimator(result, share, seed)
 
     estimator = copy.copy(_base_estimator(result))
     outcome_task: _Task = "classification" if result.data.family == "binomial" else "regression"
@@ -603,6 +607,8 @@ def _frozen_options(result: Any) -> dict[str, Any]:
         return families.cs_frozen_options(result)
     if families.is_blip(result):
         return families.blip_frozen_options(result)
+    if families.is_augmented_trial(result):
+        return {}
     repeats = getattr(result, "repeats", None) or ()
     if not repeats:
         return {}
@@ -673,6 +679,8 @@ def _predictions(refitted: Any) -> dict[str, np.ndarray]:
         return families.mediation_predictions(refitted)
     if families.is_continuous_survival(refitted):
         return families.cs_predictions(refitted)
+    if families.is_augmented_trial(refitted):
+        return families.atmle_predictions(refitted)
     if families.is_blip(refitted):
         return {
             f"node {node.time}: {name}": values
@@ -769,6 +777,8 @@ def _nuisance_report(result: Any) -> Any:
         return families.cs_propensity_report(result)
     if families.is_continuous_longitudinal(result):
         return families.cl_propensity_report(result)
+    if families.is_augmented_trial(result):
+        return families.atmle_nuisance_report(result)
     return nuisance_diagnostics(result)
 
 
@@ -1006,6 +1016,15 @@ def _overfit_gap_check(result: Any, estimand: str, seed: int, plan_only: bool) -
         return _longitudinal_gap_check(result, estimand, seed, plan_only)
     from . import _learner_families as families
 
+    if families.is_augmented_trial(result) and result.fit.form == "cv":
+        return LearnerCheck(
+            name="overfit_gap",
+            status="refused",
+            measured="One in-sample refit with the same learners.",
+            reading=families.ATMLE_CV_GAP,
+            would_show="",
+            cannot_show="",
+        )
     if families.is_continuous_survival(result):
         text = families.cs_gap_refusal(result)
         if text is not None:
@@ -1026,6 +1045,9 @@ def _overfit_gap_check(result: Any, estimand: str, seed: int, plan_only: bool) -
         estimator.n_folds = (
             resolve_n_folds(5, result.data.n, cluster=result.data.cluster) if (in_sample) else 1
         )
+        other = "cross-fitted" if in_sample else "in-sample"
+    elif families.is_augmented_trial(result):
+        estimator.single = not in_sample
         other = "cross-fitted" if in_sample else "in-sample"
     elif in_sample:
         estimator.cross_fit = True
@@ -1436,6 +1458,8 @@ def _is_in_sample(result: Any) -> bool:
         return not bool(result.record.cross_fitted)
     if families.is_blip(result):
         return bool(result.folds.is_single)
+    if families.is_augmented_trial(result):
+        return bool(result.fit.folds.is_single)
     return bool(result.nuisance.folds.is_single)
 
 
@@ -1470,6 +1494,8 @@ def _swapped_estimator(result: Any, learner: Any) -> Any:
     roles = (
         tuple(attr for attr, _ in families.MEDIATION_ROLES)
         if families.is_mediation(result)
+        else tuple(attr for attr, _ in families.ATMLE_ROLES)
+        if families.is_augmented_trial(result) and choices is not None
         else ("outcome_learner", "treatment_learner")
     )
     for attr in roles:
@@ -2227,6 +2253,15 @@ _POINT_HISTORY_MEASURED: Final = (
     "true mechanism fixed apart from the labels. M + 1 = max(200, ceil(20 k / 0.05)) redraws for "
     "k mechanisms, stopped once 20 redraws strictly exceed S."
 )
+#: What the history test measures on an ATMLE fit (X130 Part D plan, sec. 1.2.5).
+_ATMLE_HISTORY_MEASURED: Final = (
+    "History test of each binary ATMLE mechanism: the out-of-fold residual of g(1 | W) on W, "
+    "pi(W) = P(S = 1 | W) on W, Pi(W, A) on (W, A) (Pi(W, 0) on the control rows with W when "
+    "the external data are controls only) and, with missing outcomes, P(Delta = 1 | S, W, A) on "
+    "(S, W, A), before any bound, projected on a fixed spline basis of its window, against "
+    "labels redrawn from the fitted mechanism held fixed. M + 1 = max(200, ceil(20 k / 0.05)) "
+    "redraws for k mechanisms, stopped once 20 redraws strictly exceed S."
+)
 #: What the history test measures on a mediation fit (X130 Part D plan, sec. 1.2.1 and 2.2).
 _MEDIATION_HISTORY_MEASURED: Final = (
     "History test of each binary or categorical mediation mechanism: the out-of-fold residual "
@@ -2469,8 +2504,11 @@ def learner_assessment(
     is_survival = families.is_continuous_survival(result)
     is_cl = families.is_continuous_longitudinal(result)
     is_blip = families.is_blip(result)
+    is_atmle = families.is_augmented_trial(result)
     applies = (
-        ((HISTORY_CHECK,) if result.record.cross_fitted else ())
+        ((HISTORY_CHECK,) if not result.fit.folds.is_single else ())
+        if is_atmle
+        else ((HISTORY_CHECK,) if result.record.cross_fitted else ())
         if is_cl
         else ((HISTORY_CHECK,) if families.blip_history_applies(result) else ())
         if is_blip
@@ -2565,6 +2603,34 @@ def learner_assessment(
                     cannot_show=_POINT_HISTORY_CANNOT_SHOW,
                 )
             )
+        elif is_atmle and name == HISTORY_CHECK:
+            found.append(
+                families.atmle_history_check(
+                    result,
+                    seed_of[name],
+                    plan_only,
+                    basis=history_basis,
+                    measured=_ATMLE_HISTORY_MEASURED,
+                    would_show=_POINT_HISTORY_WOULD_SHOW,
+                    cannot_show=_POINT_HISTORY_CANNOT_SHOW,
+                )
+            )
+        elif (
+            is_atmle
+            and name in ("overfit_gap", "drift", "swaps", "subsample")
+            and not families.atmle_has_working_models(result)
+        ):
+            # R-D7: no working models to hold, so no frozen refit.
+            found.append(
+                LearnerCheck(
+                    name=name,
+                    status="refused",
+                    measured="Refits of the fit.",
+                    reading=families.NO_STORED_ESTIMATOR,
+                    would_show="",
+                    cannot_show="",
+                )
+            )
         elif is_blip and name == HISTORY_CHECK:
             found.append(
                 families.blip_history_check(
@@ -2635,7 +2701,7 @@ def learner_assessment(
                     result, estimand, seed_of[name], plan_only, planned=_subsample_planned
                 )
             )
-        elif name == "subsample" and (is_mediation or is_blip):
+        elif name == "subsample" and (is_mediation or is_blip or is_atmle):
             found.append(
                 families.mediation_ladder_check(
                     result, estimand, seed_of[name], plan_only, planned=_subsample_planned
@@ -2686,7 +2752,7 @@ def learner_assessment(
                     would_show=_BALANCE_WOULD_SHOW,
                 )
             )
-        elif name in DOSE_CHECKS and (is_mediation or is_survival or is_cl or is_blip):
+        elif name in DOSE_CHECKS and (is_mediation or is_survival or is_cl or is_blip or is_atmle):
             found.append(
                 LearnerCheck(
                     name=name,
@@ -2737,6 +2803,15 @@ def learner_assessment(
             found.append(
                 _subsample_check(result, estimand=estimand, seed=seed_of[name], plan_only=plan_only)
             )
+    if is_atmle:
+        # Every ATMLE refit holds the fit's working models (plan 1.2.5, M8).
+        found = [
+            replace(check, reading=f"{check.reading} {families.ATMLE_FROZEN_LINE}")
+            if check.name in ("overfit_gap", "drift", "swaps", "subsample")
+            and check.status in ("ran", "planned", "failed")
+            else check
+            for check in found
+        ]
     original = result[estimand]
     return LearnerAssessment(
         estimand=estimand,

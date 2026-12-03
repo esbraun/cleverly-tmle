@@ -44,7 +44,6 @@ _REDIRECTS: Final = {
 
 #: The X130 part that reaches each family the first part does not.
 _LATER_PARTS: Final = {
-    "augmented_trial": "D",
     "dose_response": "D",
 }
 
@@ -194,7 +193,7 @@ def _sampling_design(data: Any) -> bool:
 
 
 #: The families whose subsample ladder X130 Part D reads in ``learners()``, not ``refute``.
-_LADDER_IN_LEARNERS: Final = ("mediation", "continuous_survival", "blip")
+_LADDER_IN_LEARNERS: Final = ("mediation", "continuous_survival", "blip", "augmented_trial")
 
 
 def family_ladder_refusal(result: Any) -> Refusal | None:
@@ -208,7 +207,8 @@ def family_ladder_refusal(result: Any) -> Refusal | None:
     Returns
     -------
     Refusal or None
-        ``api_redirection`` on a mediation, continuous-time survival or blip projection fit,
+        ``api_redirection`` on a mediation, continuous-time survival, blip projection or
+        augmented-trial fit,
         whose ladder keeps each unit's fold label and reads Part A's reference with no flag;
         ``implementation_gap`` on ``X105`` for a continuous-time longitudinal fit, which no
         adapter refits; ``None`` on any other.

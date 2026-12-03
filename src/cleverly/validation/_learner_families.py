@@ -860,10 +860,10 @@ def ladder_values(
 def mediation_ladder_check(
     result: Any, estimand: str, seed: int, plan_only: bool, *, planned: Any
 ) -> Any:
-    """The subsample ladder of a mediation fit or a blip projection (plan sec. 2.5, 1.2.3).
+    """The subsample ladder of a mediation, blip projection or ATMLE fit (plan 2.5).
 
-    A mediation fit draws rows; a blip projection draws whole panel units (its rows). Each
-    drawn unit keeps its fold label.
+    A mediation or ATMLE fit draws rows; a blip projection draws whole panel units (its
+    rows). Each drawn unit keeps its fold label; an ATMLE refit holds the working models.
 
     Every rung is read against Part A's reference ``SE sqrt((n/m - 1) n/(n - 1))`` and sets
     no flag (``flagged=None``).
@@ -879,12 +879,12 @@ def mediation_ladder_check(
     base = planned(total, "")
     if plan_only:
         return planned(total, f"Plans {total} refits (fractions {fractions}).")
-    estimator = result.estimator
-    blip = is_blip(result)
+    blip, atmle = is_blip(result), is_augmented_trial(result)
+    estimator: Any = ATMLERefitter(result) if atmle else result.estimator
     if blip:
         estimator = copy.copy(estimator)
         estimator.simultaneous = False
-    folds = result.folds if blip else result.nuisance.folds
+    folds = result.folds if blip else result.fit.folds if atmle else result.nuisance.folds
     fit_seed = _fit_seed(result)
     rng = np.random.default_rng(seed)
     refit_seed = fit_seed if fit_seed is not None else int(rng.integers(0, 2**31 - 1))
@@ -1500,3 +1500,356 @@ NO_STORED_ESTIMATOR: Final = (
     "Refused: this result keeps no estimator (or no working models) to refit; refit it with "
     "this version."
 )
+
+
+# --------------------------------------------------------------- augmented trial (1.2.5)
+
+#: The line every ATMLE refit reading carries (plan 1.2.5, M8).
+ATMLE_FROZEN_LINE: Final = (
+    "The working model is held at the fit's selection; the selection's own variability belongs "
+    "to the estimator, not to a learner, and no check reads it."
+)
+
+#: The line the ATMLE history test carries (plan 1.2.5, m2).
+ATMLE_HISTORY_LINE: Final = (
+    "The null treats trial membership as a Bernoulli draw given the covariates and the arm; "
+    "trial and external samples of fixed sizes break that, so this test reads conservatively "
+    "even for a correct mechanism."
+)
+
+#: The overfit gap on the cross-validated form.
+ATMLE_CV_GAP: Final = (
+    "Refused: form='cv' selects one working model per outer fold, and an in-sample refit has "
+    "no folds to hold them; fit form='pooled' to read the gap."
+)
+
+#: The roles of an ATMLE fit, by the attribute the refit adapter keeps and the result's key.
+ATMLE_ROLES: Final[tuple[tuple[str, str], ...]] = (
+    ("outcome_learner", "outcome"),
+    ("treatment_learner", "treatment"),
+    ("source_learner", "trial membership"),
+    ("missingness_learner", "missingness"),
+)
+
+
+def is_augmented_trial(result: Any) -> bool:
+    """Whether ``result`` is an adaptive TMLE fit of a trial with external data."""
+    return str(getattr(result, "assessment_family", "")) == "augmented_trial"
+
+
+def atmle_has_working_models(result: Any) -> bool:
+    """Whether the fit stores the working models a frozen refit needs (R-D7)."""
+    return bool(getattr(result.fit, "working_models", ()))
+
+
+class ATMLERefitter:
+    """The estimator interface the learner checks refit an ATMLE fit through.
+
+    Each role learner is an attribute, so the share and the swaps set it as on any estimator;
+    :meth:`refit` runs :func:`~cleverly.estimators.atmle_result.refit_trial_effect` with the
+    fit's working models frozen.
+
+    Parameters
+    ----------
+    result : AdaptiveTMLEResult
+        The fit.
+    """
+
+    def __init__(self, result: Any) -> None:
+        self.result = result
+        for attr, key in ATMLE_ROLES:
+            setattr(self, attr, result.learners.get(key))
+        self.single = bool(result.fit.folds.is_single)
+
+    def refit(
+        self,
+        data: Any,
+        *,
+        random_state: int | None = None,
+        frozen_folds: Any = None,
+        **_: Any,
+    ) -> Any:
+        """Refit on ``data`` with this adapter's learners and the frozen working models."""
+        from ..estimators.atmle_result import refit_trial_effect
+        from ..learners.crossfit import Folds
+
+        result = self.result
+        learners = {
+            key: getattr(self, attr) for attr, key in ATMLE_ROLES if getattr(self, attr) is not None
+        }
+        if frozen_folds is not None:
+            folds = frozen_folds
+        elif self.single == bool(result.fit.folds.is_single) and int(data.n) == int(result.n):
+            folds = result.fit.folds
+        elif self.single:
+            folds = Folds.single(int(data.n))
+        else:
+            from ..estimators.atmle import stratified_partition
+
+            folds = stratified_partition(
+                data.source.astype(float),
+                data.outcome,
+                data.observed if "missingness" in learners else None,
+                "binomial" if data.family == "binomial" else "gaussian",
+                5,
+                int(result.provenance.random_state),
+            )
+        del random_state  # the selection's seed is the fit's: its models are frozen
+        return refit_trial_effect(result, data=data, learners=learners, folds=folds)
+
+
+def atmle_shared_estimator(result: Any, share: float, seed: int) -> Any:
+    """The adapter with every role learner wrapped in one global row share."""
+    from ..learners._training_share import _TrainingShare
+
+    adapter = ATMLERefitter(result)
+    binomial = result.data.family == "binomial"
+    for attr, _ in ATMLE_ROLES:
+        learner = getattr(adapter, attr)
+        if learner is None:
+            continue
+        classification = attr != "outcome_learner" or binomial
+        setattr(
+            adapter,
+            attr,
+            _TrainingShare(learner, share=share, seed=seed, classification=classification),
+        )
+    return adapter
+
+
+def _atmle_parts(result: Any) -> dict[str, Any]:
+    fit, data = result.fit, result.data
+    a = np.asarray(data.treatment, dtype=float)
+    s = np.asarray(data.source, dtype=float)
+    observed = (
+        None
+        if fit.out_of_fold is None or fit.out_of_fold.g_delta is None
+        else (np.asarray(data.observed, dtype=bool))
+    )
+    return {
+        "a": a,
+        "s": s,
+        "w": np.asarray(data.covariates, dtype=float).reshape(a.size, -1),
+        "y": np.asarray(data.outcome, dtype=float),
+        "observed": observed,
+        "controls_only": bool(fit.diagnostics.controls_only),
+        "folds": np.asarray(fit.folds.assignment, dtype=np.int64),
+    }
+
+
+def atmle_nuisance_report(result: Any) -> Any:
+    """Every ATMLE nuisance's report, out of fold, with fold intercepts (plan 1.2.5, m2)."""
+    from .nuisance import (
+        EvaluationBasis,
+        NuisanceDiagnostics,
+        _binary_report,
+        _continuous_report,
+    )
+
+    fit = result.fit
+    parts = _atmle_parts(result)
+    a, s, y, folds = parts["a"], parts["s"], parts["y"], parts["folds"]
+    ones = np.ones(a.size)
+    models = [
+        _binary_report(
+            "treatment mechanism g",
+            np.asarray(fit.treatment_probability, dtype=float),
+            a,
+            ones,
+            (),
+            folds=folds,
+            cluster=None,
+        ),
+        _binary_report(
+            "trial membership pi",
+            np.asarray(fit.source_probability, dtype=float),
+            s,
+            ones,
+            (),
+            folds=folds,
+            cluster=None,
+        ),
+    ]
+    if fit.source_raw is not None:
+        raw = np.asarray(fit.source_raw, dtype=float)
+        if parts["controls_only"]:
+            # Pi(W, 1) = 1 is fixed; Pi(W, 0) is fitted on the control rows.
+            models.append(
+                _binary_report(
+                    "trial membership Pi(W, 0)",
+                    raw[:, 0],
+                    s,
+                    ones,
+                    (),
+                    folds=folds,
+                    cluster=None,
+                    mask=a == 0.0,
+                )
+            )
+        else:
+            models.append(
+                _binary_report(
+                    "trial membership Pi(W, A)",
+                    np.where(a == 1.0, raw[:, 1], raw[:, 0]),
+                    s,
+                    ones,
+                    (),
+                    folds=folds,
+                    cluster=None,
+                )
+            )
+    oof = fit.out_of_fold
+    if oof is not None:
+        observed = parts["observed"]
+        binomial = result.data.family == "binomial"
+        if observed is None:
+            for name, values in (("outcome theta(W)", oof.theta), ("outcome Qt(W, A)", oof.qt)):
+                if binomial:
+                    report = _binary_report(
+                        name,
+                        np.asarray(values, dtype=float),
+                        y,
+                        ones,
+                        (),
+                        folds=folds,
+                        cluster=None,
+                    )
+                else:
+                    report = _continuous_report(
+                        name, np.asarray(values, dtype=float), y, ones, (), folds=folds
+                    )
+                models.append(report)
+        else:
+            q = np.asarray(oof.q, dtype=float)
+            y_seen = np.where(observed, y, 0.0)
+            models.append(
+                _binary_report(
+                    "outcome Q(S, W, A)",
+                    q,
+                    y_seen,
+                    ones,
+                    (),
+                    folds=folds,
+                    cluster=None,
+                    mask=observed,
+                )
+                if binomial
+                else _continuous_report(
+                    "outcome Q(S, W, A)", q, y_seen, ones, (), folds=folds, mask=observed
+                )
+            )
+            models.append(
+                _binary_report(
+                    "missingness g_delta",
+                    np.asarray(oof.g_delta, dtype=float),
+                    observed.astype(float),
+                    ones,
+                    (),
+                    folds=folds,
+                    cluster=None,
+                )
+            )
+    evaluation: EvaluationBasis = "in_sample" if fit.folds.is_single else "out_of_fold"
+    return NuisanceDiagnostics(
+        models=tuple(replace(model, evaluation=evaluation) for model in models),
+        evaluation=evaluation,
+        backend=getattr(result.data, "backend", None),
+    )
+
+
+def atmle_mechanisms(result: Any) -> list[NodeModel]:
+    """The binary mechanisms the ATMLE history test reads, each on its own window."""
+    fit = result.fit
+    parts = _atmle_parts(result)
+    a, s, w = parts["a"], parts["s"], parts["w"]
+    n = a.size
+    every = np.ones(n, dtype=bool)
+
+    def model(
+        name: str, rows: np.ndarray, labels: np.ndarray, p1: np.ndarray, x: np.ndarray
+    ) -> NodeModel:
+        labels = labels.astype(np.int64)
+        if np.unique(labels[rows]).size < 2:
+            return NodeModel(name, "treatment", 0, rows, omission="constant target")
+        return NodeModel(name, "treatment", 0, rows, labels, np.column_stack([1 - p1, p1]), x)
+
+    found = [
+        model("treatment mechanism g", every, a, np.asarray(fit.treatment_probability), w),
+        model("trial membership pi", every, s, np.asarray(fit.source_probability), w),
+    ]
+    if fit.source_raw is not None:
+        raw = np.asarray(fit.source_raw, dtype=float)
+        if parts["controls_only"]:
+            found.append(model("trial membership Pi(W, 0)", a == 0.0, s, raw[:, 0], w))
+        else:
+            own = np.where(a == 1.0, raw[:, 1], raw[:, 0])
+            found.append(model("trial membership Pi(W, A)", every, s, own, np.column_stack([w, a])))
+    observed = parts["observed"]
+    if observed is not None and fit.out_of_fold is not None:
+        found.append(
+            model(
+                "missingness g_delta",
+                every,
+                observed.astype(np.int64),
+                np.asarray(fit.out_of_fold.g_delta, dtype=float),
+                np.column_stack([s, w, a]),
+            )
+        )
+    return found
+
+
+def atmle_history_check(
+    result: Any,
+    seed: int,
+    plan_only: bool,
+    *,
+    basis: Any,
+    measured: str,
+    would_show: str,
+    cannot_show: str,
+) -> Any:
+    """The ATMLE history test over its mechanisms, one family (plan 1.2.5, m2)."""
+    from ._learner_assessment import LearnerCheck
+
+    if result.fit.folds.is_single:
+        return LearnerCheck(
+            name="history",
+            status="refused",
+            measured=measured,
+            reading=IN_SAMPLE_HISTORY,
+            would_show=would_show,
+            cannot_show=cannot_show,
+        )
+    return run_history(
+        atmle_mechanisms(result),
+        cluster=None,
+        seed=seed,
+        plan_only=plan_only,
+        basis=basis,
+        measured=measured,
+        would_show=would_show,
+        cannot_show=cannot_show,
+        unit="mechanism",
+        lines_after=(ATMLE_HISTORY_LINE,),
+    )
+
+
+def atmle_predictions(result: Any) -> dict[str, np.ndarray]:
+    """The movement entries of an ATMLE fit: each nuisance on every row."""
+    fit = result.fit
+    found = {
+        "g": np.asarray(fit.treatment_probability, dtype=float),
+        "pi": np.asarray(fit.source_probability, dtype=float),
+    }
+    if fit.source_raw is not None:
+        raw = np.asarray(fit.source_raw, dtype=float)
+        found["Pi(W, 0)"] = raw[:, 0]
+        if not fit.diagnostics.controls_only:
+            found["Pi(W, 1)"] = raw[:, 1]
+    oof = fit.out_of_fold
+    if oof is not None:
+        found["theta"] = np.asarray(oof.theta, dtype=float)
+        found["Qt"] = np.asarray(oof.qt, dtype=float)
+        if oof.g_delta is not None:
+            found["g_delta"] = np.asarray(oof.g_delta, dtype=float)
+    return found
