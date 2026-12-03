@@ -150,7 +150,7 @@ The readiness labels are defined under
 | --- | --- | --- | --- |
 | [X94](#x94-pytorch-training-core-and-deep-ltmle) PyTorch training core and Deep LTMLE | 5 | published support for targeting from a network's initial fit; no theorem that a network meets the rate conditions, so an interval rests on cross-fitting and the stated rate assumption. The package ships no network nuisance learner: part (a), the training core, is accepted on unit tests, part (b) is dropped, and part (c)'s study measured the joint fit's interval as conservative, so its fits read experimental. `keep_learners` on the refusing compositions stays open | the shipped [learner library](technical-reference/nuisance-learners.md) and `LTMLE` per-node targeting |
 | [X130](#x130-learner-assessment-tools) Learner-assessment tools | 5 | Parts A and B ship: a published source for subsampling; the drift bound is this item's derivation. The learned plasmode was withdrawn from Part A after a pilot and needs a redesign (A3). Parts C and D extend the tools to further families | the shipped `refute` tests and `nuisance_diagnostics` |
-| [X131](#x131-calibration-of-the-continuous-time-survival-and-censoring-curves) Calibration of the continuous-time survival and censoring curves | 5 | Part A ships: the censored PIT of Haider et al. (2020) in an interval form derived in this item, exact for steps and ties; its verdict waits for the registered study. Parts B and C have no plan yet | the shipped `ContinuousSurvivalTMLE` record and `nuisance_models()` |
+| [X131](#x131-calibration-of-the-continuous-time-survival-and-censoring-curves) Calibration of the continuous-time survival and censoring curves | 5 | Part A ships: the censored PIT of Haider et al. (2020) in an interval form derived in this item, exact for steps and ties; the registered study `survival-calibration-continuous` licenses its verdict on ten-fold cross-fitted fits inside its scope. Parts B and C have no plan yet | the shipped `ContinuousSurvivalTMLE` record and `nuisance_models()` |
 
 ### Riesz representers
 
@@ -1569,9 +1569,12 @@ the curves a continuous-time fit used, read off its record with no refit.
 | (C) | the censored PIT of the `longitudinal` and `continuous_longitudinal` families, whose node-wise hazards and censoring need their own construction | a derivation of the interval contributions for those families, unit witnesses, and a registered study |
 
 Part A ships ([the censored PIT](technical-reference/continuous-time-survival.md#calibration-of-the-fitted-curves)).
-Its evidence is pending: until the study registers, each reading prints its p-value with
-`passed=None`, and no rule is licensed. `censored_pit()` on a longitudinal or continuous-time
-longitudinal fit refuses with this item's id until Part C.
+Its [registered study](technical-reference/method-evidence/survival-calibration-continuous.md),
+Python property evidence with no comparator, licenses the rules `censored_pit/survival` and
+`censored_pit/censoring` on ten-fold cross-fitted fits with $n \ge 2000$ inside its covariate
+count and censoring burden; any other reading prints its p-value with `passed=None`. The study
+measured the omitted interaction as a blind spot, which Part B addresses. `censored_pit()` on a
+longitudinal or continuous-time longitudinal fit refuses with this item's id until Part C.
 
 ### X82. Refutation and sensitivity checks for every estimator
 

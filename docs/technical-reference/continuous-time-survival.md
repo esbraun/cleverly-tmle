@@ -503,7 +503,7 @@ refutation, the truncation curve and the simulated common cause refit that copy.
 | --- | --- | --- |
 | `diagnostics.support()` | runs, `completed`; `warning` when the floor raised more than 1% of the followed cells | the quantiles of $\hat\pi(1 \mid L)$ overall and by arm, its tail shares, the Kish ratio of $1 / \hat\pi(A \mid L)$ in each arm, the quantiles of $\hat S_c(t_k^- \mid A, L)$ at each target time, `bounded_share` (which grades the row on the point support report's 1% and 5% truncation tiers), `last_time_floor_share` and `frozen_share` |
 | `diagnostics.score_equations()` | runs, `passed` or `failed` | each target's $\lvert P_n D^* \rvert / \hat\sigma$ against the walk's cutoff, the steps and halvings; an explicit `tolerance` is refused, because the cutoff is the fit's own stopping rule |
-| `diagnostics.nuisance_models()` | runs, `completed`; `warning` when a licensed censored PIT verdict rejects either curve | each cause hazard's, the censoring hazard's and the treatment model's candidates, cross-validated losses and choice (a cross-fitted fit records the first fold's); the [censored PIT](#calibration-of-the-fitted-curves) of the survival and censoring curves (`calibration`) and the time-t risk table (`risk_calibration`). No rule is licensed until the registered study, so the row reads `completed` with both p-values. Once licensed, two readings at 5% can warn on up to about 10% of correctly specified fits |
+| `diagnostics.nuisance_models()` | runs, `completed`; `warning` when a licensed censored PIT verdict rejects either curve | each cause hazard's, the censoring hazard's and the treatment model's candidates, cross-validated losses and choice (a cross-fitted fit records the first fold's); the [censored PIT](#calibration-of-the-fitted-curves) of the survival and censoring curves (`calibration`) and the time-t risk table (`risk_calibration`). A reading prints a verdict only inside the [registered study's](method-evidence/survival-calibration-continuous.md) scope; elsewhere the row reads `completed` with both p-values. Two readings at 5% can warn on up to about 10% of correctly specified fits; on correctly specified fitted curves the study measured 0.020 to 0.026 |
 | `diagnostics.influence()` | runs, a direct call | the Kish count, skewness and kurtosis of each estimate's influence curve (`cleverly.inference.sparse`) |
 | `diagnostics.corrections()` | `not_applicable` | the engine uses no correction system |
 | `diagnostics.refute()` | runs; a verdict on a risk difference inside the calibrated scope, descriptive (`passed=None`) elsewhere | the placebo on `ate_regimen` (null 0) and `rr_regimen` (null 1), `random_common_cause` and `subset` on any estimate, each refitting the stored estimator on a perturbed copy of the data; the continuous-time survival part of [refutation operations](validation-methods.md#refutation-operations) states the draws, nulls, limits and refusals |
@@ -603,12 +603,24 @@ conservative; another learner's estimation error can move it either way.
 
 The test is withheld (`p_value=None`) on an in-sample fit, whose curves were fitted on the rows the
 check reads, and when fewer than two groups form. A reading at another bin count prints its p-value
-with `passed=None`. Every reading prints `passed=None` until the registered study
-`survival-calibration-continuous` licenses the rules `censored_pit/survival` and
-`censored_pit/censoring`, which will then cover ten-fold cross-fitted fits inside its scope,
-including the censoring burden: a run with fewer observed occurrences per row than every measured
-size cell prints no verdict. A rejection is the only verdict read; a non-rejection never certifies
-a curve. What the reading cannot show is printed with every reading:
+with `passed=None`.
+
+The registered study [`survival-calibration-continuous`](method-evidence/survival-calibration-continuous.md)
+licenses the rules `censored_pit/survival` and `censored_pit/censoring`. It is Python property
+evidence only: no maintained package computes a censored PIT Wald test, so it has no comparator.
+Each rule covers ten-fold cross-fitted fits with one or two causes, $n \ge 2000$, at most 0.0015
+covariates per row, and a censoring burden inside its size cells' range: the run's observed
+occurrences at or before $u_M$ over $n$ lie in 0.1725 to 0.5705 for the survival run and in 0.236
+to 0.6375 for the censoring run. A covered reading prints `passed=False` on a rejection at 5% and
+`passed=True` otherwise; every other reading prints its p-value with `passed=None`, and `reason`
+names how the fit differs.
+
+On correctly specified fitted curves the study measured a rejection rate of 0.007 to 0.015 in each
+run, and 0.048 to 0.064 on the true curves, which bound the test's own size. It detected a
+covariate effect that changes sign over time in 0.884 to 0.970 of fits. It rejected an event model
+that omits an interaction between covariates in 0.010 to 0.032 of fits, no more often than a
+correct one. A rejection is the only verdict read; a non-rejection never certifies a curve. What
+the reading cannot show is printed with every reading:
 
 - it holds only under the estimator's own assumption that censoring is independent of the event
   times given treatment and baseline covariates;

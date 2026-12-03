@@ -168,7 +168,8 @@ place on it at their own time is spread evenly between 0 and 1, with a censored 
 the part of the range they could still reach. The plot draws a histogram of those places for each
 curve against a flat line, and `exact_risks.diagnostics.nuisance_models().calibration` holds the
 numbers with a test of flatness. The test needs out-of-fold predictions (`cross_fit=True`, the
-default) and states no pass or fail until its simulation study is registered. A curve can pass it
+default). It states a pass or fail only on fits like those its simulation study checked: ten folds
+(the default), at least 2,000 people and at most three covariates per 2,000 people. A curve can pass it
 and still miss a difference between groups of people, so it does not certify your models;
 [calibration of the fitted curves](../technical-reference/continuous-time-survival.md#calibration-of-the-fitted-curves)
 states what it cannot show.

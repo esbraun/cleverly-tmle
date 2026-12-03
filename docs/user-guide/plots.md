@@ -47,8 +47,10 @@ On a fit with exact event times (`ContinuousSurvivalTMLE`), `calibration` checks
 of staying event-free and the fitted chance of staying in follow-up. Each person's place on each
 fitted curve at their own time should be spread evenly between 0 and 1 when the curve is right,
 so the plot draws a histogram of those places for each curve against a flat line. The test of
-flatness has no verdict until its study is registered, and it reads only fits made with
-cross-fitting (out-of-fold predictions); see
+flatness reads only fits made with cross-fitting (out-of-fold predictions). It gives a pass or
+fail only on fits like those its simulation study checked: ten folds (the default), at least 2,000
+people and at most three covariates per 2,000 people. On any other fit it prints the p-value alone;
+see
 [calibration of the fitted curves](../technical-reference/continuous-time-survival.md#calibration-of-the-fitted-curves).
 
 A blip projection (`BlipProjection`) fits one model at each treatment time, so the overlap,
