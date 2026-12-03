@@ -49,6 +49,21 @@ SIZING: Final[str] = "pilot-sizing.csv"
 CLAUSE_ONE: Final[str] = "pilot-clause-one.csv"
 STEPS: Final[str] = "pilot-steps.csv"
 MUTATION: Final[str] = "pilot-witness-mutation.csv"
+#: The cells at or above their key's predicted floor whose predictive chance of a G1 red or a
+#: failure-bound red at the study R exceeds :data:`RISKY_CHANCE` (design review M3, reported).
+RISKY: Final[str] = "pilot-risky-cells.csv"
+RISKY_CHANCE: Final[float] = 0.05
+RISKY_COLUMNS: Final[tuple[str, ...]] = (
+    "estimate_cell",
+    "family",
+    "kind",
+    "clusters",
+    "draws",
+    "hits",
+    "lost",
+    "g1_red",
+    "bound_red",
+)
 
 #: The keys of the three part (l) studies (plan 5.0): the per-key target bounds the expected
 #: chance raises over all of them by :data:`~tests.studies.few_cluster_floor.CHANCE_RAISES`.
@@ -399,6 +414,7 @@ def step_dispositions(
         int(step): clause_one_table(steps.loc[steps["step"] == step])
         for step in sorted(steps["step"].unique())
     }
+    unstepped = []
     for key, types in missing.items():
         if not types:
             out[key] = ""
@@ -406,14 +422,22 @@ def step_dispositions(
         out[key] = TERMINAL
         if key[1] in STRUCTURAL_KINDS:
             continue
+        piloted: set[str] = set()
         for step, table in licensed.items():
             rows = table.loc[(table["family"] == key[0]) & (table["kind"] == key[1])]
             if rows.empty or key not in tables[step]:
                 continue
+            piloted |= set(rows["size"])
             have = set(rows.loc[rows["licensed"], "size"])
             if set(types) <= have:
                 out[key] = f"step {step}"
                 break
+        else:
+            if not set(types) <= piloted:
+                unstepped.append(f"{key} on {sorted(set(types) - piloted)}")
+    if unstepped:
+        # A key reaches the terminal rule only after its declared steps ran (re-review 2).
+        raise ValueError(f"no step pilot for {len(unstepped)} missing size types: {unstepped}")
     return out
 
 
@@ -643,6 +667,7 @@ def sizing(tables: Mapping[str, pd.DataFrame]) -> pd.DataFrame:
     cell_pass = floor.boundary_pass_probability(replicates)
     target = floor.key_target(PART_L_KEYS)
     rows: list[dict[str, Any]] = []
+    risky: list[pd.DataFrame] = []
     counts: dict[tuple[str, str], int] = {}
     for (family, kind), group in cells.groupby(["family", "kind"], sort=True):
         family, kind = str(family), str(kind)
@@ -662,6 +687,7 @@ def sizing(tables: Mapping[str, pd.DataFrame]) -> pd.DataFrame:
         if kind in WITNESS_KINDS:
             predicted = max(predicted, witness.get(family, floor.FEW_CLUSTER_THRESHOLD))
         at = distinct(group.loc[group["clusters"] >= predicted])
+        risky.append(at.loc[(at["g1_red"] > RISKY_CHANCE) | (at["bound_red"] > RISKY_CHANCE)])
         above = len(at)
         counts[(family, kind)] = above
         reds = group.loc[(group["red"] != "") & (group["clusters"] < predicted)]
@@ -686,8 +712,8 @@ def sizing(tables: Mapping[str, pd.DataFrame]) -> pd.DataFrame:
                 "disposition": dispositions[(family, kind)],
                 "below_resolution": int((at["coverage_median"] < floor.ADEQUATE_COVERAGE).sum()),
                 "likely_red": int((at["coverage_median"] < floor.G1_FLOOR).sum()),
-                "expected_g1_raise": float(1.0 - np.prod(1.0 - at["g1_red"])),
-                "expected_bound_raise": float(1.0 - np.prod(1.0 - at["bound_red"])),
+                "g1_raise_chance": float(1.0 - np.prod(1.0 - at["g1_red"])),
+                "bound_raise_chance": float(1.0 - np.prod(1.0 - at["bound_red"])),
                 "bound": follow.get((family, kind), shifts.get((family, kind), math.nan)),
             }
         )
@@ -700,15 +726,20 @@ def sizing(tables: Mapping[str, pd.DataFrame]) -> pd.DataFrame:
             "value": floor.worst_case_chance_raises(counts, replicates),
         },
         {"row": "primary", "value": primary_pick(cells)},
-        {"row": "expected g1 raises", "value": float(sum(r["expected_g1_raise"] for r in rows))},
         {
-            "row": "expected bound raises",
-            "value": float(sum(r["expected_bound_raise"] for r in rows)),
+            "row": "expected keys raised by g1",
+            "value": float(sum(r["g1_raise_chance"] for r in rows)),
+        },
+        {
+            "row": "expected keys raised by bound",
+            "value": float(sum(r["bound_raise_chance"] for r in rows)),
         },
         {"row": "property cpu hours", "value": projected},
         {"row": "keys below target", "value": sum(cell_pass**n < target for n in counts.values())},
     ]
-    return pd.DataFrame(rows)
+    out = pd.DataFrame(rows)
+    out.attrs["risky"] = pd.concat(risky, ignore_index=True)[list(RISKY_COLUMNS)]
+    return out
 
 
 def follow_table_bounds(follow: pd.DataFrame) -> tuple[pd.DataFrame, dict[tuple[str, str], float]]:
@@ -731,7 +762,9 @@ def write(directory: Path, steps: Path, mutation: Path, output: Path | None = No
     tables = compact(directory, steps, mutation)
     for name, table in tables.items():
         table.to_csv(output / name, index=False)
-    sizing(tables).to_csv(output / SIZING, index=False)
+    sized = sizing(tables)
+    sized.to_csv(output / SIZING, index=False)
+    sized.attrs["risky"].to_csv(output / RISKY, index=False)
 
 
 def main() -> None:

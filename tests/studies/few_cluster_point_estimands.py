@@ -558,13 +558,62 @@ def learned_rule_truths(result: Any, spec: laws.PointLaw) -> tuple[dict[str, flo
 # ----------------------------------------------------------------------------------- the fit
 
 
-#: ``DRTMLE``'s propensity bounds on the laws where :math:`V` enters the propensity (design
-#: review B2). The declared mechanism must lie inside them, or the fit refuses the draw: at
-#: part (k)'s 0.01 the share, three-arm and strata laws (propensity index SD about 1.04) put a
-#: row outside on up to 0.75% of draws at 39 clusters, a positivity property of the law against
-#: a constant, not a few-cluster property. At 0.001 a row falls outside with probability about
-#: 4e-11. Part (k)'s laws keep the canonical 0.01 (``few_cluster_floor_tmle.DRTMLE_G_BOUNDS``).
-DRTMLE_SHARED_G_BOUNDS: Final[tuple[float, float]] = (0.001, 0.999)
+#: ``DRTMLE`` keeps the canonical propensity bounds on every law
+#: (``few_cluster_floor_tmle.DRTMLE_G_BOUNDS``, 0.01): the bound also sets the truncation of a
+#: reduced regression, so loosening it moves every draw's standard error (re-review finding 1:
+#: 0.001 put the SE ratio at 1.2 to 1.7 on the V laws). A known mechanism outside the bounds is
+#: refused by the package; on the V laws (propensity index SD about 1.04) a row falls outside on
+#: up to about 1% of draws at 39 clusters, a positivity property of the law, not of the cluster
+#: count. Those draws are replaced for the ``DRTMLE`` fits only (:func:`positivity_frame`), so
+#: the ``drtmle_known`` cells read the law conditional on every row's propensity in the bounds,
+#: and every replacement is recorded (plan 5.1).
+POSITIVITY_BOUNDS: Final[tuple[float, float]] = source.DRTMLE_G_BOUNDS
+#: The seed stream of a replacement draw, and the most replacements one draw may take.
+POSITIVITY_STREAM: Final[str] = "positivity"
+MAX_REPLACEMENTS: Final[int] = 50
+
+
+#: The columns of a key's replacement record (:func:`positivity_frame`).
+REPLACED_COLUMNS: Final[tuple[str, ...]] = (
+    "law",
+    "option",
+    "clusters",
+    "replicate",
+    "replacements",
+)
+
+
+def replaced_frame(rows: pd.DataFrame) -> pd.DataFrame:
+    """A key's replacement record from :func:`key_rows`' ``attrs["replaced"]``."""
+    return pd.DataFrame(rows.attrs.get("replaced", []), columns=list(REPLACED_COLUMNS))
+
+
+def within_positivity(frame: pd.DataFrame) -> bool:
+    """Whether every exact propensity column (``g0``, ``g1``, ``g2``) lies in
+    :data:`POSITIVITY_BOUNDS` (a frame with none is within)."""
+    low, high = POSITIVITY_BOUNDS
+    columns = [c for c in ("g0", "g1", "g2") if c in frame.columns]
+    values = frame[columns].to_numpy()
+    return bool(((values >= low) & (values <= high)).all())
+
+
+def positivity_frame(
+    key: tuple[str, str, int], replicate: int, stream: str, frame: pd.DataFrame
+) -> tuple[pd.DataFrame, int]:
+    """The draw the ``DRTMLE`` fits read at ``replicate``: ``frame`` when it is within
+    :data:`POSITIVITY_BOUNDS`, else the first replacement on the ``positivity`` sub-stream that
+    is, with the number of replacements taken. Refuses after :data:`MAX_REPLACEMENTS`."""
+    name, option, clusters = key
+    attempt = 0
+    while not within_positivity(frame):
+        attempt += 1
+        if attempt > MAX_REPLACEMENTS:
+            raise RuntimeError(f"{key} replicate {replicate}: no draw within the bounds")
+        seed = draw_seed(
+            name, option, clusters, replicate, f"{stream}/{POSITIVITY_STREAM}/{attempt}"
+        )
+        frame = draw(name, clusters, option, seed)
+    return frame, attempt
 
 
 def fit_result(
@@ -585,8 +634,6 @@ def fit_result(
         overrides["outcome_learner"] = outcome_learner
     if family_of(fit) != "drtmle_known" and "g_bounds" not in overrides:
         overrides["g_bounds"] = source.G_BOUNDS if mechanism(fit) == "known" else "auto"
-    elif family_of(fit) == "drtmle_known" and spec.shared:
-        overrides["g_bounds"] = DRTMLE_SHARED_G_BOUNDS
     roles = {} if chosen.roles is None else chosen.roles(spec, fit)
     if option == "shift":
         roles.pop("treatment_probabilities", None)
@@ -916,13 +963,30 @@ def key_rows(
     step = not every_fit and name in laws.CLAUSE_ONE_STEP_LAWS
     if step:  # a clause-1 step law: only its declared cells (CLAUSE_ONE_STEP_CELLS)
         fits = [f for f in fits if step_estimands(f, name)]
+    replaced: list[dict[str, Any]] = []
     for replicate in range(replicates):
         frame = draw(name, clusters, option, draw_seed(name, option, clusters, replicate, stream))
+        known: pd.DataFrame | None = None
         for fit in fits:
+            read = frame
+            if family_of(fit) == "drtmle_known":
+                if known is None:
+                    known, taken = positivity_frame(key, replicate, stream, frame)
+                    if taken:
+                        replaced.append(
+                            {
+                                "law": name,
+                                "option": option,
+                                "clusters": clusters,
+                                "replicate": replicate,
+                                "replacements": taken,
+                            }
+                        )
+                read = known
             started = time.process_time()
             try:
                 fitted = fit_rows(
-                    fit, option, name, clusters, replicate, frame, requested=replicates
+                    fit, option, name, clusters, replicate, read, requested=replicates
                 )
             except Exception as error:  # a lost fit is a miss; the accounting reads it
                 lost.append(
@@ -966,6 +1030,7 @@ def key_rows(
                 )
     out = pd.DataFrame(rows)
     out.attrs["lost"] = lost
+    out.attrs["replaced"] = replaced
     return out
 
 
@@ -1133,23 +1198,28 @@ def run_shard(
             continue
         rows_path = scratch_root / f"{label}.parquet"
         lost_path = scratch_root / f"{label}.lost.csv"
-        cached = rows_path.exists() and lost_path.exists()
+        replaced_path = scratch_root / f"{label}.replaced.csv"
+        cached = rows_path.exists() and lost_path.exists() and replaced_path.exists()
         if cached:
             lost = pd.read_csv(lost_path, keep_default_na=False, na_values=[""])
             # Rows written before the unreported-estimate record (57f774ee) are refitted.
             cached = "estimand" in lost.columns
         if cached:
             rows = pd.read_parquet(rows_path)
+            replaced = pd.read_csv(replaced_path)
         else:
             rows = key_rows(key, stream=stream, replicates=replicates)
             lost = pd.DataFrame(rows.attrs["lost"], columns=list(LOST_COLUMNS))
+            replaced = replaced_frame(rows)
             rows.to_parquet(rows_path.with_suffix(".partial"), index=False)
             lost.to_csv(lost_path, index=False)
+            replaced.to_csv(replaced_path, index=False)
             rows_path.with_suffix(".partial").replace(rows_path)
         summary, accounting, records = properties.summarize_shard(rows, lost, stream)
         here.mkdir(parents=True, exist_ok=True)
         write_csv(summary, here / "properties.csv")
         write_csv(accounting, here / "property-failure-accounting.csv")
+        replaced.to_csv(here / "property-replacements.csv", index=False)
         if records is not None:
             write_csv(records, here / "property-failures.csv")
         key_moments(rows, audit=audit).to_parquet(here / "property-moments.parquet", index=False)
@@ -1177,6 +1247,7 @@ def run_shard(
         (here / "done").write_text("done\n")
         rows_path.unlink(missing_ok=True)
         lost_path.unlink(missing_ok=True)
+        replaced_path.unlink(missing_ok=True)
     return [key_label(k) for k in chosen]
 
 
@@ -1200,7 +1271,12 @@ def combine(output: Any) -> dict[str, pd.DataFrame]:
                 parts.setdefault(name, []).append(
                     pd.read_csv(here / name, keep_default_na=False, na_values=[""])
                 )
-        for name in ("property-moments.parquet", "pilot-draws.parquet", "key.csv"):
+        for name in (
+            "property-moments.parquet",
+            "pilot-draws.parquet",
+            "key.csv",
+            "property-replacements.csv",
+        ):
             if (here / name).exists():
                 reader = pd.read_csv if name.endswith(".csv") else pd.read_parquet
                 parts.setdefault(name, []).append(reader(here / name))
@@ -1430,6 +1506,7 @@ def run_steps(*, replicates: int, output: Any, keys_: list[tuple[str, str, int]]
         rows = key_rows(key, stream="pilot", replicates=replicates, every_fit=True)
         folder.mkdir(parents=True, exist_ok=True)
         step_cells(rows).to_csv(folder / "step-cells.csv", index=False)
+        replaced_frame(rows).to_csv(folder / "replacements.csv", index=False)
         name, option, clusters = key
         fits = rows.assign(fit=rows["cell"].str.split("-", n=1).str[0])
         spent = float(fits.drop_duplicates(["fit", "replicate"])["cpu_seconds"].sum())
@@ -1482,7 +1559,14 @@ def main() -> None:
         run_witness_mutation(args.output)
         return
     if args.steps:
-        chosen = step_keys()[args.shard :: args.shards]
+        chosen = step_keys()
+        if args.keys is not None:  # a step-pilot rerun of the listed keys only
+            listed = pd.read_csv(args.keys)
+            wanted = set(
+                zip(listed["law"], listed["option"], listed["clusters"].astype(int), strict=True)
+            )
+            chosen = [key for key in chosen if key in wanted]
+        chosen = chosen[args.shard :: args.shards]
         run_steps(replicates=args.replicates, output=args.output, keys_=chosen)
         return
     if args.scratch is None:

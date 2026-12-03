@@ -25,10 +25,12 @@ def _fitted(intercept: float, coefficients: list[float]):
     return model
 
 
-def test_the_half_space_is_the_plug_in_rule_off_saturation():
+@pytest.mark.parametrize("law", ["equal10_rule", "equal10_ruleweak_step1"])
+def test_the_half_space_is_the_plug_in_rule_off_saturation(law):
     """With moderate coefficients the half-space and the realized rule agree everywhere, and the
-    value is the exact integral, which a Monte Carlo of the realized rule reproduces."""
-    spec = laws.LAWS["equal10_rule"]
+    value is the exact integral, which a Monte Carlo of the realized rule reproduces (on a
+    declared law and on a clause-1 step law, re-review 3)."""
+    spec = laws.LAWS[law]
     model = _fitted(-0.3, [0.4, 0.5, 0.3, 0.5, 3.0, 0.2, -0.5])
     b0, b = harness.half_space(model)
     assert (b0, b.tolist()) == (0.4, [3.0, 0.2, -0.5])

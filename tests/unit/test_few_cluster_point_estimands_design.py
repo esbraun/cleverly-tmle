@@ -133,6 +133,13 @@ def test_the_committed_sizing_is_the_pilot_reading():
     buffer.seek(0)
     recomputed = pd.read_csv(buffer, keep_default_na=False, na_values=[""])
     pd.testing.assert_frame_equal(recomputed, _table(pilot.SIZING), check_dtype=False, rtol=1e-9)
+    risky = pilot.sizing(tables).attrs["risky"]
+    buffer = io.StringIO()
+    risky.to_csv(buffer, index=False)
+    buffer.seek(0)
+    pd.testing.assert_frame_equal(
+        pd.read_csv(buffer), _table(pilot.RISKY), check_dtype=False, rtol=1e-9
+    )
     pd.testing.assert_frame_equal(
         pilot.clause_one_table(tables[pilot.CELLS]),
         tables[pilot.CLAUSE_ONE],
@@ -376,3 +383,44 @@ def test_the_witness_fails_the_main_terms_learner_through_the_pipeline():
     assert (table["draws"] == study.MUTATION_REPLICATES).all()
     assert table.loc[table["learner"] == "declared", "passed"].all()
     assert not table.loc[table["learner"] == "main_terms", "passed"].any()
+
+
+def test_a_draw_outside_the_drtmle_bounds_is_replaced_for_drtmle_only(monkeypatch):
+    """Re-review finding 1: ``DRTMLE`` keeps the canonical bounds 0.01. Pilot draw 217 of
+    ``equal10_share3`` at 15 clusters puts one row's exact propensity at 0.0082, which the
+    package refuses; the ``DRTMLE`` fit reads the first replacement within the bounds, every
+    other fit reads the draw itself, and the replacement is recorded."""
+    from cleverly.exceptions import CapabilityError
+
+    key = ("equal10_share3", "three_arm", 15)
+    seed = study.draw_seed(key[0], key[1], key[2], 217, "pilot")
+    frame = study.draw(key[0], key[2], key[1], seed)
+    assert not study.within_positivity(frame)
+    with pytest.raises(CapabilityError, match="outside the truncation bounds"):
+        study.fit_rows("drtmle_known", key[1], key[0], key[2], 217, frame, requested=1)
+    replaced, taken = study.positivity_frame(key, 217, "pilot", frame)
+    assert taken == 1 and study.within_positivity(replaced)
+    assert study.fit_rows("drtmle_known", key[1], key[0], key[2], 217, replaced, requested=1)
+
+    seen: dict[str, bool] = {}
+
+    def record(fit, option, name, clusters, replicate, read, *, requested):
+        seen[fit] = study.within_positivity(read)
+        return []
+
+    original = study.draw_seed
+    monkeypatch.setattr(
+        study,
+        "draw_seed",
+        lambda name, option, clusters, replicate, stream: (
+            seed if stream == "pilot" else original(name, option, clusters, 217, stream)
+        ),
+    )
+    monkeypatch.setattr(study, "fit_rows", record)
+    monkeypatch.setattr(study, "declared_estimands", lambda *args: frozenset())
+    rows = study.key_rows(key, stream="pilot", replicates=1)
+    assert seen.pop("drtmle_known") is True
+    assert seen and not any(seen.values())
+    assert rows.attrs["replaced"] == [
+        {"law": key[0], "option": key[1], "clusters": key[2], "replicate": 0, "replacements": 1}
+    ]

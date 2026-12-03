@@ -76,7 +76,16 @@ def test_the_binary_truths_match_a_monte_carlo(law):
 
 
 @pytest.mark.parametrize(
-    "law", ["equal10_share", "unequal_share", "equal10_rule", "unequal_ruleanti"]
+    "law",
+    [
+        "equal10_share",
+        "unequal_share",
+        "equal10_rule",
+        "unequal_ruleanti",
+        "equal10_ruleanti_step1",
+        "equal10_ruleweak_step1",
+        "unequal_ruleweak_step1",
+    ],
 )
 def test_the_regime_ipsi_and_tilt_truths_match_a_monte_carlo(law):
     spec = laws.LAWS[law]
