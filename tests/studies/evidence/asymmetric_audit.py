@@ -204,6 +204,8 @@ CURRENT: dict[str, str] = {
     "b7003652)",
     "learner-assessment-longitudinal": "run under the shipped intervals (X130 Part C declared "
     "run at b31ed819)",
+    "inverse-weight-calibration": "run under the shipped intervals (X132 Part A declared run at "
+    "9ae9e6bc)",
     "survival-calibration-continuous": "run under the shipped intervals (X131 Part A rerun at "
     "3e63b5b1)",
     "learner-assessment-reassignment": "run under the shipped intervals (X130 A3 declared "
@@ -266,6 +268,9 @@ BOUND_END_STUDIES = frozenset(
 SENSITIVITY_NOT_BOUND_ENDS: dict[str, str] = {
     "evalue-limit-coverage": "cleverly.sensitivity.evalue maps the ratio interval itself and "
     "forms no bound_limits read",
+    "inverse-weight-calibration": "it reads covariate_balance's null bands "
+    "(cleverly.sensitivity._balance_bands), a test of the fitted score, and forms no "
+    "sensitivity bound",
     "missingness-tilt-inference": "the tilt's interval is the targeted fit's own estimate "
     "(cleverly.sensitivity._tilt_targeting), which the estimate recorder logs",
 }
