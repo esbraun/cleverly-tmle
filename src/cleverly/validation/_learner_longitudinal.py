@@ -18,12 +18,13 @@ from __future__ import annotations
 
 import copy
 import time as _time
-import warnings
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Final, Literal
 
 import numpy as np
+
+from .._warnings import warn as _warn
 
 __all__ = [
     "HISTORY_CANNOT_SHOW",
@@ -1019,7 +1020,7 @@ def history_check(
             values={"max_draws": float(draws), "redraw_seconds": total},
         )
     for name, seconds in slow.items():
-        warnings.warn(
+        _warn(
             f"the history test of {name} may take about {seconds / 60:.0f} minutes before it "
             f"stops (n_t = {sizes[name]}, dim(B) = {widths[name]}, M = {draws}); pass checks= "
             "without 'history', or a callable history_basis with fewer columns.",
