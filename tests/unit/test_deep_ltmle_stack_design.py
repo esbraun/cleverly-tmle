@@ -539,6 +539,26 @@ def _run_rows(draws: int, *, js_ratio: float, js_bias: float) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+class TestTheRecord:
+    def test_the_module_list_holds_every_study_specific_import(self) -> None:
+        from tests.unit.test_study_provenance import _required_from
+
+        record = study.STUDY
+        assert record.properties_module == "tests.studies.deep_ltmle_stack_properties"
+        required = _required_from(record.runner_module, record.properties_module)
+        assert required <= set(record.modules), sorted(required - set(record.modules))
+        assert len(set(record.modules)) == len(record.modules)
+
+    def test_the_record_cells_are_declared_cells(self) -> None:
+        from tests.studies import deep_ltmle_stack_properties as properties
+
+        declared = {(cell.property, cell.cell) for cell in properties.declared_cells()}
+        named = {
+            (family, name) for family, names in study.STUDY.property_cells.items() for name in names
+        }
+        assert named <= declared
+
+
 class TestTheRunsVerdicts:
     def test_a_conservative_biased_js_reads_as_declared(self) -> None:
         from tests.studies import deep_ltmle_stack_properties as properties
@@ -565,6 +585,31 @@ class TestTheRunsVerdicts:
         summary = properties.summarize_properties(rows).set_index(["property", "cell"])
         js = properties.cell("JS", "ate_t5")
         assert summary.loc[(properties.BIAS, js), "bias_reading"] == "defect_suspect"
+
+    def test_a_paired_interval_without_js_s_bias_is_a_defect_suspect(self) -> None:
+        from tests.studies import deep_ltmle_stack_properties as properties
+
+        # The paired condition alone: KS's bias row passes and JS's is red at every target,
+        # and only the paired interval differs.
+        records = []
+        for target in study.TARGETS:
+            for arm, passed in (("JS", False), ("KS", True)):
+                records.append(
+                    {
+                        "property": properties.BIAS,
+                        "cell": properties.cell(arm, target),
+                        "passed": passed,
+                    }
+                )
+        summary = pd.DataFrame(records)
+        carried = {target: {"agrees": True} for target in study.TARGETS}
+        missed = {target: {"agrees": False} for target in study.TARGETS}
+        assert set(properties.bias_readings(summary, carried).values()) == {"remainder_limit"}
+        assert set(properties.bias_readings(summary, missed).values()) == {"defect_suspect"}
+        # And the interval's side: centred at 0, or opposite JS's bias, it does not agree.
+        rows = _run_rows(400, js_ratio=1.0, js_bias=0.0)
+        flipped = properties.remainder_agreement(rows)
+        assert not any(value["agrees"] for value in flipped.values())
 
     def test_the_shift_check_fails_a_wrong_sign_and_a_null_shift(self) -> None:
         from tests.studies import deep_ltmle_stack_properties as properties

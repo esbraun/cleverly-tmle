@@ -8,7 +8,7 @@ passes ``--replicates`` other than the declared table budget and a scratch ``--o
 pass ``--n``; a smoke shard caps the property phase at that count and fits it and the table phase
 at that ``n``, and an unsharded smoke run or a smoke merge skips the property phase.
 
-**Sharded run** (about 820 CPU-h: 3,600 property draws and 1,000 table fits at about 640 CPU-s
+**Sharded run** (about 950 CPU-h: 3,600 property draws and 1,000 table fits at about 741 CPU-s
 each).  ``--shard i/k`` fits shard ``i`` of ``k``: the ``i``-th contiguous block of the property
 draws (:func:`~tests.studies.deep_ltmle_stack_properties.shard_payloads`) and the ``i``-th block of
 the table replicates, so every shard carries about the same CPU time.  A shard keeps the declared
@@ -67,7 +67,7 @@ from tests.studies.evidence.registry import StudyRecord
 FLAGS = ("--output", "--jobs", "--fresh", "--shard", "--merge")
 
 HERE = Path(__file__).resolve().parent
-#: The shards of the declared run: twelve 4-core cloud runners, about 68 CPU-h each.
+#: The shards of the declared run: twelve 4-core cloud runners, about 79 CPU-h each.
 SHARDS = 12
 #: What a shard writes into its ``--output``, and nothing else.
 SHARD_FILE = "shard.json"

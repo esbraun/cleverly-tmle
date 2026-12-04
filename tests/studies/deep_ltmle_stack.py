@@ -204,14 +204,40 @@ STUDY = StudyRecord(
     failure_bound={IMPLEMENTATION: FAILURE_BOUND},
     modules=(
         "tests/studies/deep_ltmle_stack.py",
+        "tests/studies/deep_ltmle_stack_properties.py",
         "tests/studies/deep_ltmle_stack_pilot.py",
         "tests/studies/deep_ltmle_crossfit.py",
         "tests/studies/deep_ltmle_crossfit_pilot.py",
+        "tests/studies/canonical_ltmle.py",
+        "tests/studies/canonical_ltmle_survival.py",
         "tests/studies/fractional_glm.py",
         "tests/studies/mtp_study_tools.py",
+        "tests/studies/evidence/properties.py",
+        "tests/studies/evidence/property_verdicts.py",
+        "tests/studies/evidence/schema.py",
         "tests/studies/evidence/seeds.py",
     ),
     runner_module="tests.studies.deep_ltmle_stack",
+    properties_module="tests.studies.deep_ltmle_stack_properties",
+    property_cells={
+        "interval_calibration": tuple(
+            f"{target}__{kind}"
+            for target in TARGETS
+            for kind in (
+                "stacked_initial",
+                "stacked_declared",
+                "network_initial",
+                "recursion_only",
+                "main_terms_library",
+                "previous_node_library",
+            )
+        ),
+        "standardized_bias": tuple(
+            f"{target}__{kind}"
+            for target in TARGETS
+            for kind in ("stacked_initial", "stacked_declared")
+        ),
+    },
     publication_policy="gated",
 )
 

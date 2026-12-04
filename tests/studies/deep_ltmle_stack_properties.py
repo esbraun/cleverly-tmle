@@ -525,6 +525,9 @@ def shift_failures(
     ``sign * mean > SHIFT_C * sd / sqrt(R)`` in the declared sign.
     """
     gated = study.SHIFT_GATED if gated is None else gated
+    if "property" in rows.columns:
+        # JS has a calibration and a bias row per replicate: pair the calibration rows only.
+        rows = rows[rows["property"] == FAMILY]
     estimates = rows.set_index(["cell", "replicate"])["estimate"]
     out = []
     for (arm, target), sign in sorted(gated.items()):
