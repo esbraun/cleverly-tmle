@@ -37,6 +37,7 @@ import pandas as pd
 from scipy import stats
 
 from cleverly.exceptions import CleverlyError
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies import few_cluster_fold_variance as study
 from tests.studies.evidence.seeds import stream_seed
 
@@ -263,9 +264,9 @@ def variance_ratio_sim(
 def _exact_ends(replicates: int) -> tuple[np.ndarray, np.ndarray]:
     k = np.arange(replicates + 1)
     tail = (1.0 - CONFIDENCE) / 2.0
-    lower = np.where(k > 0, stats.beta.ppf(tail, np.maximum(k, 1), replicates - k + 1), 0.0)
+    lower = np.where(k > 0, beta_quantile(tail, np.maximum(k, 1), replicates - k + 1), 0.0)
     upper = np.where(
-        k < replicates, stats.beta.ppf(1.0 - tail, k + 1, np.maximum(replicates - k, 1)), 1.0
+        k < replicates, beta_quantile(1.0 - tail, k + 1, np.maximum(replicates - k, 1)), 1.0
     )
     return lower, upper
 
@@ -371,7 +372,7 @@ def predictive_pass(reading: Mapping[str, float], replicates: int = REPLICATES) 
     shown_share = 1.0 - reading["withheld"] - reading["lost"]
     draws = max(int(replicates * shown_share), 2)
     variance = variance_lower_pass(reading["relvar"], reading["kurtosis"], draws, reading["ratio"])
-    values = stats.beta.ppf(_GRID, hits + 0.5, n - hits + 0.5)
+    values = beta_quantile(_GRID, hits + 0.5, n - hits + 0.5)
     passes = [
         band_pass(round(float(c), 4), draws) * g1_pass(round(float(c) * shown_share, 4), replicates)
         for c in values

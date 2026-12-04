@@ -2504,6 +2504,14 @@ sizes only the cluster sum is the delta-method variance of the row mean
   Theorem 2.1 (pages 2033-2034) makes subsampling valid given a limit law at a known rate with
   `b -> infinity` and `b / n -> 0`; Remark 2.1 says `b` of order `n` does not work in general. The
   small rung of the subsample ladder is sized by it.
+- Advani, Kitagawa & Słoczyński (2019), [*Mostly harmless simulations? Using Monte Carlo
+  studies for estimator selection*](https://arxiv.org/abs/1809.09527), arXiv:1809.09527v2.
+  Section 4.2 builds a population from the data with imputed potential outcomes and a perturbed
+  estimated propensity, and states its ATT truth; the `reassignment` test keeps that shape with a
+  cross-fitted propensity and exact finite-sample truths. Sections 3.2.1 and 3.2.2 show what such
+  a design cannot replicate (each arm's variance, and misspecification once the response
+  surfaces are parallel), which is why the test reports only confident fails. Sections 1 and 6
+  conclude that no simulation design selects estimators reliably on its own.
 
 - Zhao, Dalmasso, Izbicki & Lee (2021), [*Diagnostics for conditional density models and Bayesian
   inference algorithms*](https://arxiv.org/abs/2102.10473), Proceedings of the 37th Conference on

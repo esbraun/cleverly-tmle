@@ -38,8 +38,8 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from scipy.stats import beta
 
+from cleverly.utils.quantiles import beta_quantile
 from cleverly.validation import _density_checks as dc
 from cleverly.validation._learner_assessment import BALANCE_TAIL_WARNING
 from tests.studies import _learner_assessment_dose_cells as cells
@@ -308,8 +308,8 @@ def committed_rows() -> pd.DataFrame:
 def clopper_pearson(count: int, total: int, level: float = 0.95) -> tuple[float, float]:
     """The exact two-sided interval of a binomial rate."""
     tail = (1 - level) / 2
-    low = 0.0 if count == 0 else float(beta.ppf(tail, count, total - count + 1))
-    high = 1.0 if count == total else float(beta.ppf(1 - tail, count + 1, total - count))
+    low = 0.0 if count == 0 else float(beta_quantile(tail, count, total - count + 1))
+    high = 1.0 if count == total else float(beta_quantile(1 - tail, count + 1, total - count))
     return low, high
 
 

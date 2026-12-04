@@ -24,8 +24,9 @@ from dataclasses import dataclass
 
 import numpy as np
 import pytest
-from scipy.stats import beta, binom, norm
+from scipy.stats import binom, norm
 
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies import canonical_ltmle_repeated as study
 from tests.studies import ltmle_repeated_law as law
 from tests.studies import ltmle_repeated_properties as properties
@@ -286,7 +287,7 @@ def _fire_count(
 
 def _upper_bound(fires: int, sims: int) -> float:
     """The one-sided 95% Clopper-Pearson upper bound of a firing rate."""
-    return float(beta.ppf(0.95, fires + 1, sims - fires))
+    return float(beta_quantile(0.95, fires + 1, sims - fires))
 
 
 @pytest.mark.parametrize("rule", [*RULES, C6], ids=[*RULE_IDS, C6.name])

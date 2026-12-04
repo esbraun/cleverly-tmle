@@ -2246,6 +2246,7 @@ IMPLEMENTATIONS: dict[str, str] = {
     "lmtp": "R `lmtp`",
     "lmtp-weighted": "R `lmtp` with observation weights",
     "npcausal": "R `npcausal`",
+    "medoutcon": "R `medoutcon` with learners matched to the truth cell",
     "cleverly-ipsi": "`cleverly` `IPSI`, one-step over time",
     "cleverly-ipsi-dropout": "`cleverly` `IPSI` with a censoring mechanism",
     "cleverly-categorical-incremental": ("`cleverly` TMLE and `IPSI` with a categorical odds tilt"),
@@ -12031,6 +12032,57 @@ for _time in ("1.12", "2.32", "1.29", "2.69"):
             "treatment"
         )
 
+#: ``continuous-survival-early-interval`` (X6 part (a2)): the continuous-time TMLE whose risks
+#: and differences read a t at the curve's df, on four fresh laws and a held-out heavy-weight one.
+#: The names are those of ``tests/studies/continuous_survival_early_interval.py`` and its law
+#: module.
+_EARLY_SLUG = "continuous-survival-early-interval"
+IMPLEMENTATIONS["cleverly-continuous-survival-curve-t"] = (
+    "`cleverly` ContinuousSurvivalTMLE with the default switched standard error and the "
+    "candidate Student t reference (CURVE_T_RISKS on; measured and not shipped): each risk and "
+    "risk difference read from a t at max(small_sample_df, 5) of its own influence curve, on the "
+    "logit scale for a risk and the identity for a difference"
+)
+_EARLY_FIT = "the default Cox libraries and treatment learner, ten outer folds"
+STUDY_SCENARIOS.update(
+    {
+        (_EARLY_SLUG, "w1_rare_cause1"): (
+            "the base continuous-time competing-risks law with a rarer first cause (cause-1 "
+            f"log-hazard intercept 1.8 lower); {_EARLY_FIT}, n = 1,000"
+        ),
+        (_EARLY_SLUG, "w2_weibull_admin"): (
+            "the base continuous-time competing-risks law with Weibull cause hazards of shape "
+            "0.7 and uniform administrative censoring on (0.4, 2.5); "
+            f"{_EARLY_FIT}, n = 1,000"
+        ),
+        (_EARLY_SLUG, "w3_base_4k"): (
+            f"the base continuous-time competing-risks law; {_EARLY_FIT}, n = 4,000"
+        ),
+        (_EARLY_SLUG, "w4_rare_half_n"): (
+            "the base continuous-time competing-risks law with a rarer first cause (cause-1 "
+            f"log-hazard intercept 1.0 lower); {_EARLY_FIT}, n = 500"
+        ),
+        (_EARLY_SLUG, "w5_heavier_weights"): (
+            "reported cell, passing by declaration: the base continuous-time competing-risks "
+            "law with heavier weights (treatment model coefficients 2.2, -1.2, 1.75); "
+            f"{_EARLY_FIT}, n = 1,000"
+        ),
+    }
+)
+for _time in ("1.77", "3.75", "0.36", "0.77", "1.57", "3.25", "1.12", "2.32"):
+    for _arm, _words in _CONTINUOUS_ARMS.items():
+        for _cause in (1, 2):
+            STUDY_ESTIMANDS[(_EARLY_SLUG, f"cif_regimen[{_arm}, cause{_cause} @ t={_time}]")] = (
+                f"risk of cause {_cause} by t = {_time} under {_words}"
+            )
+    for _cause in (1, 2):
+        STUDY_ESTIMANDS[
+            (_EARLY_SLUG, f"ate_regimen[treated vs control, cause{_cause} @ t={_time}]")
+        ] = (
+            f"difference in the risk of cause {_cause} by t = {_time} between treatment and no "
+            "treatment"
+        )
+
 #: ``continuous-survival-bootstrap`` (X6 part (d)): the full-refit bootstrap of the in-sample
 #: continuous-time TMLE, its percentile interval gated on the base law.  The names are those of
 #: ``tests/studies/continuous_survival_bootstrap.py``.
@@ -16681,6 +16733,534 @@ STUDY_CELLS.update(
                 _LAF_REPORTED,
             )
             for pipeline in ("P-ok-M", "P-bslow", "P-ok-CS")
+        },
+    }
+)
+
+
+#: ``survival-calibration-continuous`` (X131 Part A): the censored PIT of a continuous-time
+#: survival fit's survival and censoring curves.  The laws and cells are those of
+#: ``tests/studies/survival_calibration_continuous.py`` and
+#: ``tests/studies/_survival_calibration_laws.py``, which this module does not import.
+_SCC_SLUG = "survival-calibration-continuous"
+IMPLEMENTATIONS["cleverly-censored-pit"] = (
+    "`cleverly` `ContinuousSurvivalTMLE`, ten-fold cross-fitted with main-terms Cox hazard and "
+    "censoring models, the primary phase of the censored PIT study: a sanity row on the law "
+    "that no verdict reads"
+)
+STUDY_SCENARIOS[(_SCC_SLUG, "C")] = (
+    "law C: Weibull-type event and censoring hazards with log hazards linear in L1, L2, L3 and "
+    "the treatment, n = 2,000"
+)
+STUDY_ESTIMANDS[(_SCC_SLUG, "ate_regimen[1 vs 0 @ t=1.29545]")] = (
+    "the risk difference at t80 = 1.29545 between treatment and no treatment, exactly -0.125039"
+)
+PROPERTIES["censored_pit"] = (
+    "the censored PIT's Wald test of a fitted survival or censoring curve holds its size when "
+    "the curve's model is correct and rejects a curve whose covariate effect changes sign over "
+    "time"
+)
+_SCC_LAWS = {
+    "F1": "law C (one cause, about 36% censored before t80), fitted",
+    "F2": "law Cc (two causes), fitted",
+    "F3": "law Ch (one cause, heavy censoring: about 20% of rows have an event before t80), fitted",
+    "O1": "law C, read on the true curves (no fit)",
+    "O2": "law Cc, read on the true curves (no fit)",
+    "O3": "law Ch, read on the true curves (no fit)",
+    "D1": "law NPH (the event coefficient of L1 changes sign at the event time's median), fitted "
+    "with a proportional-hazards event model",
+    "D2": "law INT (an L1 L2 interaction in the event hazard), fitted with main terms",
+    "D3": "law CW (the censoring coefficient of L2 changes sign at the censoring time's median), "
+    "fitted with a proportional-hazards censoring model",
+    "D4": "law NPHc, NPH with a competing cause",
+    "D5": "law INTc, INT with a competing cause",
+    "D6": "law CWc, CW with a competing cause",
+    "M1": "law C, read by the test with the censored rows' spreading dropped (a mutation)",
+}
+_SCC_ROLES = {
+    "F1": ("size", "size"),
+    "F2": ("size", "size"),
+    "F3": ("size", "size"),
+    "O1": ("size", "size"),
+    "O2": ("size", "size"),
+    "O3": ("size", "size"),
+    "D1": ("power", "reading"),
+    "D2": ("reading", "reading"),
+    "D3": ("reading", "power"),
+    "D4": ("power", "reading"),
+    "D5": ("reading", "reading"),
+    "D6": ("reading", "power"),
+    "M1": ("mutation", "mutation"),
+}
+_SCC_RULES = {
+    "size": "95% Wilson upper limit of the rejection rate at most 0.075",
+    "power": "95% Wilson lower limit of the rejection rate at least 0.75",
+    "mutation": "95% Wilson lower limit of the rejection rate at least 0.90",
+    "reading": "reported with no verdict",
+}
+
+
+def _scc_cells() -> dict[tuple[str, str, str], tuple[str, str]]:
+    cells: dict[tuple[str, str, str], tuple[str, str]] = {}
+    for cell, law in _SCC_LAWS.items():
+        for run, role in zip(("survival", "censoring"), _SCC_ROLES[cell], strict=True):
+            curve = "all-cause survival curve" if run == "survival" else "censoring curve"
+            cells[(_SCC_SLUG, "censored_pit", f"{cell}__{run}")] = (
+                f"{law}: the rejection rate at 5% of the test of the {curve}",
+                _SCC_RULES[role],
+            )
+        cells[(_SCC_SLUG, "censored_pit", f"{cell}__either")] = (
+            f"{law}: the share of fits in which either run rejects",
+            _SCC_RULES["reading"],
+        )
+    return cells
+
+
+STUDY_CELLS.update(_scc_cells())
+
+#: ``learner-assessment-reassignment`` (X130 A3): the fail-only readings of the ``reassignment``
+#: refutation, read on pipelines of known status. Its property rows map the committed rows of the
+#: declared run at ``59462249``. The arms, rules and entries are those of
+#: ``tests/studies/learner_assessment_reassignment.py``, which this module does not import, so
+#: they are restated here; ``tests/unit/test_method_evidence.py`` checks that every published
+#: cell has a description.
+_LAR_SLUG = "learner-assessment-reassignment"
+IMPLEMENTATIONS["cleverly-learner-assessment-reassignment"] = (
+    "`cleverly` cross-fitted `TMLE` of the reassignment study's centre pipeline (P-ok2 on L1: a "
+    "Super Learner outcome of a degree-2 GLM and extremely randomized trees, a depth-2 gradient "
+    "boosting propensity; P-ok3 on L2: the same library with L1's outcome basis added), the "
+    "primary phase of the reassignment study: a sanity row on the law"
+)
+STUDY_SCENARIOS[(_LAR_SLUG, "L1")] = (
+    "law L1: four normal covariates and two fair coins, a propensity with a W3 B2 interaction, "
+    "a nonlinear heteroscedastic continuous outcome, n = 1,000"
+)
+STUDY_SCENARIOS[(_LAR_SLUG, "L2")] = (
+    "law L2: L1's covariates and propensity with a binary outcome whose logit is 0.5 times L1's "
+    "outcome mean plus the intercept that sets P(Y = 1) = 0.4, n = 4,000"
+)
+STUDY_ESTIMANDS[(_LAR_SLUG, "ate")] = (
+    "the average treatment effect, exactly 1.25 under L1 and a Gauss-Hermite sum under L2"
+)
+PROPERTIES.update(
+    {
+        "reassignment_rules": (
+            "the `reassignment` refutation gives no more than its cap of confident fails on valid "
+            "pipelines, detects a misspecified outcome model, reads an understated SE, and its "
+            "two controls fail as declared"
+        ),
+        "reassignment_readings": (
+            "the per-sample bias, SE-ratio and coverage readings of the `reassignment` "
+            "refutation, reported with no verdict"
+        ),
+        "reassignment_entries": (
+            "the direct simulation of a pipeline on the real law, reported with no verdict; the "
+            "false-alarm rules read its status"
+        ),
+    }
+)
+_LAR_REPORTED = "reported with no verdict"
+_LAR_PIPELINES = {
+    "P-ok2": "P-ok2, a cross-fitted Super Learner outcome with a gradient-boosting propensity",
+    "P-ok3": "P-ok3, P-ok2 with the law's outcome basis in the Super Learner",
+    "P-ok4": "P-ok4, P-ok2 with an early-stopped gradient-boosting propensity",
+    "P-qg": "P-qg, the law's outcome basis with a main-terms logistic propensity",
+    "P-mis": "P-mis, a main-terms outcome and propensity, whose estimate is biased",
+    "P-ins": "P-ins, an in-sample random-forest outcome, whose SE falls short",
+}
+#: Each arm as ``(law, n, pipeline, samples, mode)``.
+_LAR_ARMS = (
+    ("L1", 1000, "P-mis", 30, ""),
+    ("L1", 1000, "P-qg", 120, ""),
+    ("L1", 1000, "P-ok2", 80, ""),
+    ("L1", 4000, "P-mis", 30, ""),
+    ("L1", 4000, "P-qg", 120, ""),
+    ("L1", 4000, "P-ok2", 80, ""),
+    ("L1", 4000, "P-ok4", 80, ""),
+    ("L2", 4000, "P-mis", 30, ""),
+    ("L2", 4000, "P-qg", 120, ""),
+    ("L2", 4000, "P-ok3", 80, ""),
+    ("L2", 4000, "P-ok4", 80, ""),
+    ("L2", 1000, "P-mis", 30, ""),
+    ("L2", 1000, "P-qg", 120, ""),
+    ("L2", 2000, "P-mis", 30, ""),
+    ("L2", 2000, "P-qg", 30, ""),
+    ("L1", 1000, "P-ins", 30, ""),
+    ("L1", 1000, "P-mis", 30, "main"),
+    ("L1", 4000, "P-mis", 30, "main"),
+    ("L2", 4000, "P-mis", 30, "main"),
+)
+#: Each rule's arm, the suffix of its cell and its declared rule in words.
+_LAR_RULES = {
+    "L1-1000-P-mis__detect": "G1: at least 21 of 30 samples a confident fail in P-mis's direction",
+    "L1-1000-P-ok2__false_alarm": "G2: at most 5 of 80 samples a user-visible fail",
+    "L1-1000-P-qg__false_alarm": "G3: at most 7 of 120 samples a user-visible fail",
+    "L1-1000-P-mis__keep": "G4: the mean bias's lower 95% limit at least a third of P-mis's true bias",
+    "L1-1000-P-mis-main__c1": (
+        "c1: with the propensity forced to main terms, fails both G1's and G4's rules "
+        "(a control that must fail)"
+    ),
+    "L1-1000-P-qg__plain_fail": (
+        "c2: without the withheld variance and the jitter, more than 7 of 120 confident fails "
+        "(a control that must fail)"
+    ),
+    "L1-4000-P-mis__detect": "G1: at least 21 of 30 samples a confident fail in P-mis's direction",
+    "L1-4000-P-ok2__false_alarm": "G2: at most 5 of 80 samples a user-visible fail",
+    "L1-4000-P-ok4__false_alarm": "G2: at most 5 of 80 samples a user-visible fail",
+    "L1-4000-P-qg__false_alarm": "G3: at most 7 of 120 samples a user-visible fail",
+    "L1-4000-P-mis__keep": "G4: the mean bias's lower 95% limit at least a third of P-mis's true bias",
+    "L1-4000-P-mis-main__c1": (
+        "c1: with the propensity forced to main terms, fails both G1's and G4's rules "
+        "(a control that must fail)"
+    ),
+    "L1-4000-P-qg__plain_fail": (
+        "c2: without the withheld variance and the jitter, more than 7 of 120 confident fails "
+        "(a control that must fail)"
+    ),
+    "L2-4000-P-mis__detect": "B1: at least 21 of 30 samples a confident fail in P-mis's direction",
+    "L2-4000-P-ok3__false_alarm": "B2: at most 5 of 80 samples a user-visible fail",
+    "L2-4000-P-ok4__false_alarm": "B2: at most 5 of 80 samples a user-visible fail",
+    "L2-4000-P-qg__false_alarm": "B3: at most 7 of 120 samples a user-visible fail",
+    "L2-4000-P-mis__keep": "B4: the mean bias's lower 95% limit at least a third of P-mis's true bias",
+    "L2-1000-P-qg__false_alarm": "B5: at most 7 of 120 samples a user-visible fail",
+    "L2-4000-P-mis-main__c1": (
+        "c1: with the propensity forced to main terms, fails both B1's and B4's rules "
+        "(a control that must fail)"
+    ),
+    "L1-1000-P-ins__below": "S6: at least 21 of 30 samples an SE ratio wholly below its band",
+}
+_LAR_WHAT = {
+    "false_alarm": "whether the sample is a user-visible fail: a reading wholly outside its band",
+    "detect": "whether the sample is a confident fail in P-mis's direction, and its bias",
+    "keep": "the sample's bias reading in SD units",
+    "c1": "whether the sample is a confident fail in P-mis's direction or withheld",
+    "plain_fail": "whether the plain readings give a confident fail",
+    "below": "whether the sample's SE ratio lies wholly below its band, and the ratio",
+}
+_LAR_READINGS = {
+    "bias": "the bias reading in SD units and whether its interval lies wholly outside its band",
+    "se_ratio": "the SE-ratio reading and whether its interval lies wholly outside its band",
+    "coverage": "the coverage reading and whether its interval lies wholly outside its band",
+    "failed_refits": "the refits that failed, and whether the tool withheld its verdict",
+    "plain_bias": "the plain bias reading, without the withheld variance",
+    "plain_coverage": "the plain coverage reading, without the jitter",
+}
+
+
+def _lar_arm(law: str, n: int, pipeline: str, mode: str) -> tuple[str, str]:
+    name = f"{law}-{n}-{pipeline}" + (f"-{mode}" if mode else "")
+    forced = ", its propensity forced to main terms" if mode else ""
+    return name, f"{_LAR_PIPELINES[pipeline]}{forced}, on {law} at n = {n:,}"
+
+
+for _lar_law, _lar_n, _lar_pipeline, _lar_count, _lar_mode in _LAR_ARMS:
+    _lar_name, _lar_words = _lar_arm(_lar_law, _lar_n, _lar_pipeline, _lar_mode)
+    for _lar_cell, _lar_rule in _LAR_RULES.items():
+        if _lar_cell.rsplit("__", 1)[0] == _lar_name:
+            STUDY_CELLS[_LAR_SLUG, "reassignment_rules", _lar_cell] = (
+                f"{_lar_words}, {_lar_count} samples: {_LAR_WHAT[_lar_cell.rsplit('__', 1)[1]]}",
+                _lar_rule,
+            )
+    for _lar_reading, _lar_meaning in _LAR_READINGS.items():
+        if _lar_reading.startswith("plain_") and not (
+            _lar_pipeline == "P-qg" and _lar_law == "L1" and _lar_n in (1000, 4000)
+        ):
+            continue
+        STUDY_CELLS[_LAR_SLUG, "reassignment_readings", f"{_lar_name}__{_lar_reading}"] = (
+            f"{_lar_words}: {_lar_meaning}",
+            _LAR_REPORTED,
+        )
+for _lar_law, _lar_n, _lar_pipeline in (
+    ("L1", 4000, "P-ok2"),
+    ("L1", 4000, "P-ok4"),
+    ("L1", 4000, "P-qg"),
+    ("L1", 4000, "P-mis"),
+    ("L2", 2000, "P-mis"),
+):
+    STUDY_CELLS[
+        _LAR_SLUG, "reassignment_entries", f"{_lar_law}-{_lar_n}-{_lar_pipeline}__direct"
+    ] = (
+        f"{_LAR_PIPELINES[_lar_pipeline]}: its estimate and SE on 2,000 direct draws of {_lar_law} "
+        f"at n = {_lar_n:,}",
+        _LAR_REPORTED,
+    )
+
+
+#: ``learner-assessment-longitudinal`` (X130 Part C): the history test of each binary node
+#: mechanism, the sequential-regression slopes, the per-node coverage and balance checks of a
+#: continuous node, and the subsample ladder and drift on fits over time, read on pipelines of
+#: known status. Registered with the artifacts of its declared run at ``b31ed819``. The laws,
+#: pipelines and cells are those of ``tests/studies/learner_assessment_longitudinal.py`` and
+#: ``tests/studies/_learner_assessment_longitudinal_laws.py``, which this module does not import.
+_LAL_SLUG = "learner-assessment-longitudinal"
+IMPLEMENTATIONS["cleverly-learner-assessment-longitudinal"] = (
+    "`cleverly` cross-fitted `LTMLE` of pipeline P-ok (correct GLM nuisances), the primary phase "
+    "of the longitudinal learner-assessment study: a sanity row on law LC"
+)
+STUDY_SCENARIOS[(_LAL_SLUG, "LC")] = (
+    "law LC: three time points, a binary treatment, monotone censoring and a linear-Gaussian "
+    "time-varying covariate and outcome, n = 1,000"
+)
+STUDY_ESTIMANDS[(_LAL_SLUG, "always_vs_never")] = (
+    "the mean outcome under always treated minus never treated, exactly 2.18 - 0.20 = 1.98 under LC"
+)
+PROPERTIES.update(
+    {
+        "longitudinal_history": (
+            "the history test of `diagnostics.learners()` flags a treatment mechanism fitted "
+            "without the current covariate more often than a Super Learner mechanism, while its "
+            "own-input and intercept-only bases do not, and the Super Learner mechanism stays "
+            "under its pilot cap"
+        ),
+        "longitudinal_history_oracle": (
+            "the history test holds its level at a node when the true node mechanisms are read"
+        ),
+        "longitudinal_slope": (
+            "the sequential-regression slopes flag 1-nearest-neighbour regressions more often "
+            "than an adaptive valid regression, not after recalibration, and an SDR fit's slopes "
+            "stay under the family cap"
+        ),
+        "longitudinal_density": (
+            "the per-node coverage test flags a hazard density fitted without L2 more often than "
+            "a valid one, and not on the basis of the reduced density's own inputs"
+        ),
+        "longitudinal_balance": (
+            "the per-node ratio balance check flags a ratio classifier fitted without L2, and not "
+            "when its moments read the reduced window alone"
+        ),
+        "longitudinal_coverage_oracle": (
+            "the per-node coverage test holds its level on the true node densities"
+        ),
+        "longitudinal_balance_oracle": (
+            "the per-node balance check stays under the family cap on the true ratios, and "
+            "exceeds it when its right side is read at the observed treatment"
+        ),
+        "longitudinal_ladder": (
+            "the subsample ladder of `refute` rejects upward on an in-sample longitudinal "
+            "pipeline more often than on a cross-fitted one, and its reading moves exactly with "
+            "a rescaled SE"
+        ),
+        "longitudinal_drift": (
+            "the training-size drift on fits over time, reported as a reading with no verdict"
+        ),
+        "longitudinal_direct": "the direct simulation of every pipeline, reported with no verdict",
+        "longitudinal_witness": (
+            "the unit witnesses of the fast suite at their declared seed counts, reported with no "
+            "verdict"
+        ),
+    }
+)
+_LAL_REPORTED = "reported with no verdict"
+_LAL_LEVEL = "at least 33 and at most 69 of 1,000 data sets rejected at the unadjusted 5% level"
+_LAL_CAP = "at most 243 of 4,000 data sets flagged"
+_LAL_DETECTS = (
+    "at least 172 of 200 data sets flagged, with its 95% Clopper-Pearson interval above the "
+    "valid pipeline's"
+)
+_LAL_NOT_DETECTS = "fails the detection rule (a control that must fail)"
+_LAL_PIPELINES = {
+    "P-ok": "P-ok, LTMLE with correct GLM nuisances",
+    "P-ok-SDR": "P-ok-SDR, SDR with correct GLM nuisances",
+    "P-ok-SDR-SL": "P-ok-SDR-SL, SDR with a Super Learner outcome and pseudo-outcome regression",
+    "P-ok-IPSI": "P-ok-IPSI, IPSI with the propensity correct and the regressions misspecified",
+    "P-ok-SL": "P-ok-SL, LTMLE with an adaptive outcome regression whose reported SE falls short "
+    "on most fits",
+    "P-gSL": "P-gSL, LTMLE with Super Learner treatment and censoring mechanisms",
+    "P-gdrop": "P-gdrop, LTMLE with a treatment mechanism without the current covariate",
+    "P-gdrop-IPSI": "P-gdrop-IPSI, IPSI with a treatment mechanism without the current covariate",
+    "P-overfit": "P-overfit, LTMLE with 1-nearest-neighbour outcome and pseudo-outcome regressions",
+    "P-overfit-last": "P-overfit-last, LTMLE with a 1-nearest-neighbour outcome regression at the "
+    "last node",
+    "P-ins": "P-ins, LTMLE with in-sample random-forest regressions",
+    "P-slow": "P-slow, LTMLE with nearest-neighbour regressions, consistent but slow",
+    "P-dok": "P-dok, LTMLE under Shift(0.5) on law LM with a valid estimate and an inexact "
+    "hazard density",
+    "P-ddrop": "P-ddrop, P-dok with the hazard density fitted without L2",
+    "P-rok": "P-rok, the classifier route on law LM with a correct ratio classifier",
+    "P-rdrop": "P-rdrop, P-rok with the ratio classifier fitted without L2",
+}
+_LAL_WITNESSES = {
+    "T4c": "T4(c): the mean slope SE is at least twice the slopes' SD",
+    "T5a_bernoulli": "T5(a): the history test's 5% count on Bernoulli labels",
+    "T5a_indicator_only": "T5(a): the history test's 5% count with an indicator-only history",
+    "T5a_three_levels": "T5(a): the history test's 5% count on a three-level node",
+    "T5c_default": "T5(c): the default basis flags a mechanism without a history column",
+    "T5c_intercept": "T5(c): the intercept basis holds its level on that mechanism",
+    "T5c_own_input": "T5(c): the own-input basis holds its level on that mechanism",
+    "T5e": "T5(e): the fitted and the oracle S/S* ratios",
+    "T5g": "T5(g): the full history flags a Markov restriction that fails; the window does not",
+    "T5i_continuous": "T5(i): flags agree on every seed, continuous node",
+    "T5i_indicator": "T5(i): flags agree on every seed, indicator node",
+}
+STUDY_CELLS.update(
+    {
+        (_LAL_SLUG, "longitudinal_history", "P-gdrop__history"): (
+            f"{_LAL_PIPELINES['P-gdrop']}: whether the history test flags any node mechanism "
+            "(G2, against P-gSL)",
+            _LAL_DETECTS,
+        ),
+        (_LAL_SLUG, "longitudinal_history", "P-gSL__history"): (
+            f"{_LAL_PIPELINES['P-gSL']}: whether the history test flags any node mechanism (G3a)",
+            "at most 20 of 200 data sets flagged (the pilot's cap)",
+        ),
+        (_LAL_SLUG, "longitudinal_history", "P-gdrop__K1"): (
+            f"{_LAL_PIPELINES['P-gdrop']}: the history test on the own-input basis (K1)",
+            _LAL_NOT_DETECTS,
+        ),
+        (_LAL_SLUG, "longitudinal_history", "P-gdrop__K2"): (
+            f"{_LAL_PIPELINES['P-gdrop']}: the history test on the intercept-only basis (K2)",
+            _LAL_NOT_DETECTS,
+        ),
+        (_LAL_SLUG, "longitudinal_history", "P-ok__history"): (
+            f"{_LAL_PIPELINES['P-ok']}: whether the history test flags any node mechanism",
+            _LAL_REPORTED,
+        ),
+        **{
+            (_LAL_SLUG, "longitudinal_history", f"{pipeline}__slope"): (
+                f"{_LAL_PIPELINES[pipeline]}: whether a sequential-regression slope of the same "
+                "fits flags",
+                _LAL_REPORTED,
+            )
+            for pipeline in ("P-ok", "P-gSL", "P-gdrop")
+        },
+        (_LAL_SLUG, "longitudinal_history_oracle", "oracle__node"): (
+            "the history test on the true mechanism at the declared node (G1)",
+            _LAL_LEVEL,
+        ),
+        (_LAL_SLUG, "longitudinal_history_oracle", "oracle__family"): (
+            "the history test's Bonferroni family over the six true node mechanisms",
+            _LAL_REPORTED,
+        ),
+        (_LAL_SLUG, "longitudinal_slope", "P-ok-SL__slope"): (
+            f"{_LAL_PIPELINES['P-ok-SL']}: whether any sequential-regression slope flags (G4a)",
+            "at most 32 of 200 data sets flagged (the pilot's cap)",
+        ),
+        (_LAL_SLUG, "longitudinal_slope", "P-ok-SDR__slope"): (
+            f"{_LAL_PIPELINES['P-ok-SDR']}: whether any sequential-regression slope flags (G4s)",
+            _LAL_CAP,
+        ),
+        (_LAL_SLUG, "longitudinal_slope", "P-ok-SDR-SL__slope"): (
+            f"{_LAL_PIPELINES['P-ok-SDR-SL']}: whether any sequential-regression slope flags",
+            _LAL_REPORTED,
+        ),
+        (_LAL_SLUG, "longitudinal_slope", "P-overfit__slope"): (
+            f"{_LAL_PIPELINES['P-overfit']}: whether any sequential-regression slope flags (G5, "
+            "against P-ok-SL)",
+            _LAL_DETECTS,
+        ),
+        (_LAL_SLUG, "longitudinal_slope", "P-overfit__K3"): (
+            f"{_LAL_PIPELINES['P-overfit']}: the slopes after recalibration on an independent "
+            "draw (K3)",
+            _LAL_NOT_DETECTS,
+        ),
+        (_LAL_SLUG, "longitudinal_slope", "P-overfit-last__slope"): (
+            f"{_LAL_PIPELINES['P-overfit-last']}: whether any sequential-regression slope flags",
+            _LAL_REPORTED,
+        ),
+        (_LAL_SLUG, "longitudinal_density", "P-ddrop__density"): (
+            f"{_LAL_PIPELINES['P-ddrop']}: whether the per-node coverage test flags (G7, against "
+            "P-dok)",
+            _LAL_DETECTS,
+        ),
+        (_LAL_SLUG, "longitudinal_density", "P-ddrop__K4"): (
+            f"{_LAL_PIPELINES['P-ddrop']}: the coverage test on the reduced density's own inputs "
+            "(K4)",
+            _LAL_NOT_DETECTS,
+        ),
+        (_LAL_SLUG, "longitudinal_density", "P-dok__density"): (
+            f"{_LAL_PIPELINES['P-dok']}: whether the per-node coverage test flags",
+            "read by G7's detection rule; the verdict is G7's, not one on this pipeline's density",
+        ),
+        **{
+            (_LAL_SLUG, "longitudinal_density", f"{pipeline}__balance"): (
+                f"{_LAL_PIPELINES[pipeline]}: whether the balance check flags its density-route "
+                "ratio",
+                _LAL_REPORTED,
+            )
+            for pipeline in ("P-dok", "P-ddrop")
+        },
+        (_LAL_SLUG, "longitudinal_balance", "P-rdrop__balance"): (
+            f"{_LAL_PIPELINES['P-rdrop']}: whether the per-node balance check flags (G9, against "
+            "P-rok)",
+            _LAL_DETECTS,
+        ),
+        (_LAL_SLUG, "longitudinal_balance", "P-rdrop__K5"): (
+            f"{_LAL_PIPELINES['P-rdrop']}: the balance check on the reduced window (K5)",
+            _LAL_NOT_DETECTS,
+        ),
+        (_LAL_SLUG, "longitudinal_balance", "P-rok__balance"): (
+            f"{_LAL_PIPELINES['P-rok']}: whether the per-node balance check flags",
+            "read by G9's detection rule; the verdict is G9's, not one on this pipeline's ratio",
+        ),
+        (_LAL_SLUG, "longitudinal_coverage_oracle", "oracle__node"): (
+            "the coverage test on LM's true density at the declared node (G6)",
+            _LAL_LEVEL,
+        ),
+        (_LAL_SLUG, "longitudinal_coverage_oracle", "oracle__family"): (
+            "the coverage test's family over both true node densities",
+            _LAL_REPORTED,
+        ),
+        (_LAL_SLUG, "longitudinal_balance_oracle", "oracle__balance"): (
+            "the balance check on LM's true ratios at both nodes (G8)",
+            _LAL_CAP,
+        ),
+        (_LAL_SLUG, "longitudinal_balance_oracle", "oracle__K6"): (
+            "the balance check with its right side read at the observed treatment (K6)",
+            "more than 243 of 4,000 data sets flagged (a control that must fail)",
+        ),
+        (_LAL_SLUG, "longitudinal_ladder", "P-ins__upward"): (
+            f"{_LAL_PIPELINES['P-ins']}: an upward rejection at the 0.7 rung (120 refits), "
+            "against P-ok-SL (G10)",
+            "its rate of upward rejections has a 95% Clopper-Pearson interval above P-ok-SL's",
+        ),
+        (_LAL_SLUG, "longitudinal_ladder", "P-ins__scaled"): (
+            f"{_LAL_PIPELINES['P-ins']}: whether rho fails to move by exactly 1.25 when the SE "
+            "is rescaled (G10')",
+            "none of 200 data sets, on P-ins and on P-ok-SL",
+        ),
+        **{
+            (_LAL_SLUG, "longitudinal_ladder", f"{pipeline}__{reading}"): (
+                f"{_LAL_PIPELINES[pipeline]}: "
+                + {
+                    "upward": "an upward rejection at the 0.7 rung (120 refits)",
+                    "downward": "a downward rejection at the 0.7 rung (120 refits)",
+                    "scaled": "whether rho fails to move by exactly 1.25 on a rescaled SE",
+                }[reading],
+                _LAL_REPORTED,
+            )
+            for pipeline in ("P-ok-SL", "P-ok-SDR", "P-ok")
+            for reading in ("upward", "downward", "scaled")
+        },
+        (_LAL_SLUG, "longitudinal_ladder", "P-ins__downward"): (
+            f"{_LAL_PIPELINES['P-ins']}: a downward rejection at the 0.7 rung (120 refits)",
+            _LAL_REPORTED,
+        ),
+        **{
+            (_LAL_SLUG, "longitudinal_drift", f"{pipeline}__delta_half"): (
+                f"{_LAL_PIPELINES[pipeline]}: the training-size drift; drift has no flag, so the "
+                "row records none and its readings are in printed.csv",
+                _LAL_REPORTED,
+            )
+            for pipeline in ("P-ok", "P-slow")
+        },
+        **{
+            (_LAL_SLUG, "longitudinal_direct", f"{pipeline}__n{n}"): (
+                f"{_LAL_PIPELINES[pipeline]}: the direct simulation at n = {n:,}, 2,000 draws, "
+                "against LC's mean under always treated (2.18), LM's psi (1.54) or the declared "
+                "IPSI contrast",
+                _LAL_REPORTED,
+            )
+            for pipeline, n in (
+                *((name, 1000) for name in _LAL_PIPELINES),
+                ("P-slow", 4000),
+            )
+        },
+        **{
+            (_LAL_SLUG, "longitudinal_witness", f"{name}__seed"): (
+                _LAL_WITNESSES[name],
+                _LAL_REPORTED,
+            )
+            for name in _LAL_WITNESSES
         },
     }
 )

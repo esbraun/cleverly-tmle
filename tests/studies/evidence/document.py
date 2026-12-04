@@ -601,6 +601,13 @@ def measured(row: Any) -> str:
         word = "rejections" if family == "refuter_size" else "detections"
         count = round(float(row.rejection_rate) * int(row.replicates))
         return f"{word} {count} of {int(row.replicates)}"
+    if family == "censored_pit":
+        # survival-calibration-continuous (X131): each verdict reads the Wilson interval of the
+        # cell's rejection count, so the row prints the count and its rate.
+        count = round(float(row.rejection_rate) * int(row.replicates))
+        return (
+            f"rejections {count} of {int(row.replicates)}, rate {render(float(row.rejection_rate))}"
+        )
     if family in {"refuter_size_relative", "refuter_mutation"}:
         # refuter-sampled (X106 H): the cell's rejection count beside the 90% interval of its
         # rate minus the full cell's, which the relative and mutation verdicts read.
@@ -1218,6 +1225,27 @@ def measured(row: Any) -> str:
         if cell.endswith("__balance") and family != "dose_oracle":
             return f"{share}, mean largest absolute z {render(float(row.mean_estimate))}"
         return share
+    if family in {"reassignment_rules", "reassignment_readings", "reassignment_entries"}:
+        # ``learner-assessment-reassignment`` (X130 A3): a rule cell counts its samples toward
+        # the rule, a reading cell counts the samples whose interval lies wholly outside its
+        # band beside the mean reading, and an entry prints its direct simulation's status.
+        cell = str(row.cell)
+        replicates = int(row.replicates)
+        count = round(float(row.rejection_rate) * replicates)
+        if family == "reassignment_entries":
+            return (
+                f"bias {_interval(row.bias_ci_lower, row.bias_ci_upper)} "
+                f"({render(float(row.standardized_bias))} SD), coverage "
+                f"{render(float(row.coverage))}, SE ratio {render(float(row.se_ratio))}"
+            )
+        if family == "reassignment_rules":
+            return f"{count} of {replicates} samples"
+        if cell.endswith("__failed_refits"):
+            return f"{count} of {replicates} samples withheld for failed refits"
+        return (
+            f"{count} of {replicates} samples outside the band, mean reading "
+            f"{render(float(row.mean_estimate))}"
+        )
     if family.startswith("families_"):
         # ``learner-assessment-families`` (X130 Part D): a flag cell prints the share of data
         # sets flagged with its 99% interval; a nuisance-error row prints its mean over the data
@@ -1234,6 +1262,19 @@ def measured(row: Any) -> str:
             )
         if cell.endswith("__scaled"):
             return f"share whose rho did not move by 1.25: {render(float(row.mean_estimate))}"
+        return (
+            f"flag rate {render(float(row.rejection_rate))}, 99% interval "
+            f"{_interval(row.rejection_ci_lower, row.rejection_ci_upper)}"
+        )
+    if family.startswith("longitudinal_"):
+        # ``learner-assessment-longitudinal`` (X130 Part C): a direct-simulation row prints its
+        # bias, coverage and SE ratio; every other row prints the share of data sets (or seeds)
+        # flagged, with its 99% interval.
+        if family == "longitudinal_direct":
+            return (
+                f"bias {_interval(row.bias_ci_lower, row.bias_ci_upper)}, "
+                f"coverage {render(float(row.coverage))}, SE ratio {render(float(row.se_ratio))}"
+            )
         return (
             f"flag rate {render(float(row.rejection_rate))}, 99% interval "
             f"{_interval(row.rejection_ci_lower, row.rejection_ci_upper)}"

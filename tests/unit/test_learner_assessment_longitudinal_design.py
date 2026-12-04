@@ -11,6 +11,7 @@ for the pilot, the shards, a resume from checkpoints and the pilot merge's refus
 
 from __future__ import annotations
 
+import functools
 import json
 from pathlib import Path
 from typing import Any
@@ -685,6 +686,104 @@ def test_the_pilot_verdicts_read_the_rows() -> None:
     # Every synthetic key took one second, so the pilot costs one second per key.
     total = sum(study.counts_of(study.PILOT).values())
     assert found["pilot_cpu_hours"]["total"] == pytest.approx(total / 3600)
+
+
+# ---- the committed truths ---------------------------------------------------------------------
+
+
+def _committed_truth(family: str, cell: str) -> float:
+    """The truth a committed row must carry: the law's own value on a direct simulation (LC's
+    ``E[Y^always]``, LM's ``psi`` or the declared IPSI contrast), else 0, the value of a flag
+    under its null."""
+    if family != study.FAMILIES["direct"]:
+        return 0.0
+    pipeline = cell.split("__", 1)[0]
+    spec = laws.PIPELINES[pipeline]
+    if spec.law == "LM":
+        return laws.LM_PSI
+    if spec.method == "ipsi":
+        # The module's autouse fixture stands in for ``properties.ipsi_truth``; read the law.
+        return _declared_ipsi_contrast()
+    return laws.LC_ALWAYS
+
+
+@functools.cache
+def _declared_ipsi_contrast() -> float:
+    return float(laws.ipsi_truth(study.seed_of("ipsi_truth", "truth"))["contrast"])
+
+
+def test_every_committed_property_truth_is_its_law_s_own() -> None:
+    # The generic truth-binding test of ``test_method_evidence`` reads a law's ``truth()``
+    # integral, and most of this study's rows read a tool's flag rather than an estimand, so
+    # the binding is stated here, on every committed row.
+    from tests.studies.evidence.manifest import read_rows
+
+    rows = read_rows(study.STUDY.artifact("property-replicates.parquet"))
+    for (family, cell), group in rows.groupby(["property", "cell"]):
+        expected = _committed_truth(str(family), str(cell))
+        assert np.allclose(group["truth"].to_numpy(dtype=float), expected, rtol=1e-12), (
+            family,
+            cell,
+        )
+
+
+def test_a_displaced_truth_is_found() -> None:
+    # Deliberate mutation: each law's truth on another law's direct row must differ.
+    direct = study.FAMILIES["direct"]
+    truths = {
+        _committed_truth(direct, cell)
+        for cell in ("P-ok__n1000", "P-dok__n1000", "P-ok-IPSI__n1000")
+    }
+    assert len(truths) == 3
+    assert _committed_truth(study.FAMILIES["history"], "P-ok__history") == 0.0
+
+
+# ---- the controls the property differential cannot perturb --------------------------------------
+
+#: The controls whose binding the property differential states as an ``unperturbed input``
+#: (``tests/canonical/clause-binding-reasons.csv``): K1 and K2 read P-gdrop's fits on a basis
+#: that cannot see the dropped covariate, so no perturbation of the committed rows moves them.
+UNPERTURBED_CONTROLS = {
+    "K1": (study.FAMILIES["history"], "P-gdrop__K1"),
+    "K2": (study.FAMILIES["history"], "P-gdrop__K2"),
+}
+
+
+def control_witness_rows() -> list[pd.DataFrame]:
+    """The rows that bind K1 and K2: the differential's rows of the study (its committed rows),
+    then each control's cell flagged on every data set.
+
+    ``clause-binding-reasons.csv`` names this function in each control's ``unperturbed input``
+    reason. On the committed rows each control fails the detection rule, so it holds; with every
+    data set flagged its count detects, and the control alone fails its cell.
+    """
+    from tests.canonical import property_differential as differential
+
+    base = differential.subject_rows(study.STUDY.slug)
+    frames = [base.copy()]
+    for family, cell in UNPERTURBED_CONTROLS.values():
+        flagged = base.copy()
+        where = (flagged["property"] == family) & (flagged["cell"] == cell)
+        flagged.loc[where, "rejected"] = 1
+        flagged.loc[where, "covered"] = 0
+        frames.append(flagged)
+    return frames
+
+
+@pytest.mark.parametrize("rule", sorted(UNPERTURBED_CONTROLS))
+def test_each_unperturbed_control_is_bound_by_its_witness_rows(rule: str) -> None:
+    """Each control passes on the committed rows and alone decides a failure on its flagged
+    frame, and the rule agrees with the study on every frame."""
+    from tests.studies.evidence import property_failures as pf
+
+    family, cell = UNPERTURBED_CONTROLS[rule]
+    clause = f"{rule} on {cell}"
+    frames = control_witness_rows()
+    with pf.reduced(study.STUDY) as cheap:
+        assert pf.decides_both_ways(properties, cheap, frames, family, clause) == []
+        # Mutation control: the passing frame alone binds nothing.
+        alone = pf.decides_both_ways(properties, cheap, frames[:1], family, clause)
+    assert any("not both" in problem for problem in alone), alone
 
 
 # ---- the driver ---------------------------------------------------------------------------------

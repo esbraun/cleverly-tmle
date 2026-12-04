@@ -6,15 +6,15 @@ mechanism, the sequential-regression slopes, the per-node coverage and balance c
 continuous node, the subsample ladder and the drift check. It validates the tools, not the
 learners (X130 plan-C rev C4, section 5, plans repository).
 
-**Status.** Declared, not run and not registered. The laws, pipelines, cells, counts, seeds and
-rules are fixed here, in :mod:`tests.studies.learner_assessment_longitudinal_properties` and in
+**Status.** Registered. The laws, pipelines, cells, counts, seeds and rules are fixed here, in
+:mod:`tests.studies.learner_assessment_longitudinal_properties` and in
 :mod:`tests.studies._learner_assessment_longitudinal_rules`, and
 :mod:`tests.unit.test_learner_assessment_longitudinal_design` pins them. The pilot (plan 5.4)
-ran at ``712deb24`` on the declared run's driver and property loop: 4,120 keys, none lost, no
-stop rule fired. Its record is committed in
+ran at ``712deb24``: 4,120 keys, none lost, no stop rule fired. Its record is committed in
 ``tests/canonical/learner_assessment_longitudinal/pilot/`` and :data:`PILOT_RECORD` holds the
-figures it gave (pilot review C). The registry entry, the committed artifacts and the evidence
-page follow the declared run.
+figures it gave (pilot review C). The declared run ran in four shards at ``b31ed819`` and every
+gated rule passed; its artifacts are committed in
+``tests/canonical/learner_assessment_longitudinal/``.
 
 **The laws** (:mod:`tests.studies._learner_assessment_longitudinal_laws`). LC, end of study,
 ``T = 3``, binary treatment, monotone censoring, linear-Gaussian, with ``E[Y^always] = 2.18``,
@@ -353,7 +353,6 @@ STUDY = StudyRecord(
 )
 
 CONFIGURATION = {
-    "n": N,
     "lc_nodes": laws.LC_NODES,
     "lm_nodes": laws.LM_NODES,
     "lm_shift": laws.LM_SHIFT,

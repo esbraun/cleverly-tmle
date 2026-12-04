@@ -59,3 +59,5 @@ learner-assessment-families,families_history,K2 on P-hdrop__K2,unperturbed input
 learner-assessment-families,families_history,K3 on P-gdrop-CS__K3,unperturbed input: tests.unit.test_learner_assessment_families_design:control_witness_rows
 learner-assessment-families,families_history,K4 on P-gdrop-CS__K4,unperturbed input: tests.unit.test_learner_assessment_families_design:control_witness_rows
 learner-assessment-families,families_history,K6 on P-gdrop-L1__K6,unperturbed input: tests.unit.test_learner_assessment_families_design:control_witness_rows
+learner-assessment-longitudinal,longitudinal_history,K1 on P-gdrop__K1,unperturbed input: tests.unit.test_learner_assessment_longitudinal_design:control_witness_rows
+learner-assessment-longitudinal,longitudinal_history,K2 on P-gdrop__K2,unperturbed input: tests.unit.test_learner_assessment_longitudinal_design:control_witness_rows

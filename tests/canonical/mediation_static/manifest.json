@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "study": "Static and natural mediation effects",
+  "study": "static and natural mediation effects",
   "slug": "mediation-static",
   "generated_with": {
     "subject": {
@@ -16,7 +16,37 @@
       "joblib": "1.6.0",
       "dependency_lock_sha256": "83aef5d141eef81dab3f8d6ada2cd29b513f15373809fed8887810270d15ab60"
     },
-    "reference": null
+    "reference": {
+      "implementation": "medoutcon",
+      "medoutcon_version": "0.2.5",
+      "medoutcon_source_commit": "307b576790e52c70d05fef8af00e9a88a2147e06",
+      "sl3_version": "1.4.5",
+      "sl3_source_commit": "4bb008e655592123e11cc0135fa1c52d19d2e37a",
+      "r_base_image": "rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c",
+      "reference_construction": "medoutcon(estimator='tmle', contrast=(a', a*)) once per contrast, ten folds each, g_bounds 5 / (sqrt(n) log n); effects as contrast differences of estimates and EIFs; learners matched to the truth cell (medoutcon_learners.R); rows with Z handed sorted by Z, so no fold triggers fit_nuisance_v's label swap",
+      "archive_sha256": "printed by the image build (GitHub archives); recorded in the run log",
+      "reference_learners": "tests/canonical/medoutcon/medoutcon_learners.R",
+      "environment": {
+        "CLEVERLY_X135_EXPORT_FOLDS": "0",
+        "CLEVERLY_X5_MUTATION": "none"
+      },
+      "input_module_sha256": {
+        "src/cleverly/data/mediation_data.py": "92414ae5432ca35b948ed9d34784ac8fc048a575d38bb3f5d3b7d4f95c6951d6",
+        "src/cleverly/estimators/_mediation_nuisance.py": "d31697171f688e6cb63b67b27117cfa3affa93096cc2eb5547f549324b692972",
+        "src/cleverly/estimators/_mediation_targeting.py": "2863b4147bda0f00cdc320e95a5b8a8b54a6e6581b19ec19cc25e2dcf977e119",
+        "src/cleverly/estimators/mediation.py": "4dbc2feab21579d9569fb777c5a71b8687830b9156af8d126f0d2e366f539a63",
+        "tests/studies/_mediation_static_law.py": "80bddf1e04d007b3b024f09e1da458d83274557cf92c78435e585e4eea57fa15",
+        "tests/studies/evidence/performance.py": "b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b",
+        "tests/studies/evidence/properties.py": "00f607611544bd299570d65373bc557831548e57dc7841a141f4aabe3292245b",
+        "tests/studies/evidence/property_verdicts.py": "1f09b47342c974a67a9c4415660590c55625b1f884f73acd78fa3a23ad5a1297",
+        "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+        "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5",
+        "tests/studies/mediation_static.py": "91d1451cf6647a63320949b0a43d8645fdaa84c40efc37b65d7872781efb2aba",
+        "tests/studies/mediation_static_pilot.py": "6d31660d3410399fd3d1a945f2bfa32e12c1f1244b55bec8ac6ff442eea32870",
+        "tests/studies/mediation_static_properties.py": "0338badd241174abfe0b396dd6c7da8dfd0f15c3d3b6d5a2b9ea7844e78558b4",
+        "tests/studies/mediation_static_sizing.py": "7bd67a06e818c4a9a4c12511fbfc8d39d9720b3e6c20b8bba90f3d953bc8b52e"
+      }
+    }
   },
   "configuration": {
     "replicates": 1200,
@@ -25,9 +55,29 @@
     "resampling_seed": 20261306,
     "publication_policy": "gated",
     "failure_bound": {
-      "cleverly-mediation-static": 0.01
+      "cleverly-mediation-static": 0.01,
+      "medoutcon": 0.01
     },
+    "accepted_reference_failure": "medoutcon's own S iie coverage is 0.9175 (99% interval 0.8949 to 0.9367, SE ratio 0.934) against the 0.90 floor, as the NumPy mirror predicted before the run (0.921): law S's documented iie limitation at n = 2,000, compounded by medoutcon's variance from the initial rather than the targeted EIF.  Its bias is equivalent (-2.9e-4), and every paired row passes (S iie paired difference 6.9% of its margin)",
     "scenarios": {
+      "S": [
+        "theta11",
+        "theta10",
+        "theta00",
+        "ide",
+        "iie",
+        "ite"
+      ],
+      "S0": [
+        "theta11",
+        "theta10",
+        "theta00",
+        "nde",
+        "nie",
+        "nte"
+      ]
+    },
+    "reference_scenarios": {
       "S": [
         "theta11",
         "theta10",
@@ -350,23 +400,18 @@
     "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
     "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
   },
-  "reference_sha256": {},
+  "reference_sha256": {
+    "tests/canonical/medoutcon/Dockerfile": "6f2d2eb6841312e0eb81476ac9ddce978485f5e55c64358f8fcc1b68d5f9c987",
+    "tests/canonical/medoutcon/medoutcon_runner.R": "1ea7518a1854a23a98cbb8374af11f3fbcac05e465c3898afa407a0ca3cc3363",
+    "tests/canonical/medoutcon/medoutcon_learners.R": "5054a4c9b9b1dc769fa860f5e5e680475dbb3a1ae1afd79b736bd818920f1b2a",
+    "tests/canonical/study_harness.R": "ef78795459f0d41a7e112435bee900b1a982b39044a6d44b66be0fb599664b51"
+  },
   "sha256": {
-    "replicates.parquet": "4aafdda67a0e0ff312d24f427b832274ad03cbe10f0ef41a80acc1307bd0a912",
-    "summary.csv": "671282fa9ee0412a5149b7b28e777b0aa204d0eb197e91cd70f1e7f9bd51872d",
-    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
-    "performance-tests.csv": "e98f9644d2cefa769ee1145d14fe1872d38a037611165b9079e0b759fb720222",
+    "replicates.parquet": "c4bf98588c0f9aadfb9332d14b376aa374d6eaffdf37709df64dbce30b5911c8",
+    "summary.csv": "df9eb21d11591ae79b4b500c12d943b142d49745675ec6ac21537f2309e43b99",
+    "equivalence.csv": "e6014fa0b5a4eb3b440e2d45f338ecb83bfb40db950a1b85b178f5e10ce9ab19",
+    "performance-tests.csv": "bd715461722a305d5ddeda70486be3ae35bb3c0120acd392d71b3ac5e6eacf74",
     "property-replicates.parquet": "2709f433f56ab4df2ba16331800116a1334625b3b499c6830e05fac0636bd61d",
     "properties.csv": "cdad6259c21e88b087895aadff680c2d8561b010109cab29d2ae3d013e40f88f"
-  },
-  "comparator": {
-    "status": "pending",
-    "implementation": "medoutcon",
-    "reason": "medoutcon runs locally in a later phase (plan X5 5.5); R package downloads are blocked on the cloud runners",
-    "metadata": {},
-    "declared_sources_sha256": {
-      "tests/canonical/medoutcon/Dockerfile": "e86eaf156308770ac9f05edbdce319a774dedcfa23c9da492dbab7d074ba8346",
-      "tests/canonical/medoutcon/medoutcon_runner.R": "1502679dccd9ac7e6e8942dd6ddb971a771dca74d96874e90aa40075831a9cec"
-    }
   }
 }

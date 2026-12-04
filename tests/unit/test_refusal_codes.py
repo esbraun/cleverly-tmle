@@ -326,6 +326,12 @@ _MALFORMED = "a malformed argument: a value or a type outside the argument's dom
 #: text. The value says why the raise reports a malformed argument and refuses no capability.
 BUILTIN_ALLOWED: dict[tuple[str, str], str] = {
     (
+        "src/cleverly/survival/cox.py",
+        "but the learner has no attribute",
+    ): "_clone malformed learner: a user subclass of CoxHazard or StratifiedNelsonAalen whose "
+    "__init__ does not store an argument under its own name breaks the scikit-learn estimator "
+    "convention; it is a malformed learner object, not a composition the library declines",
+    (
         "src/cleverly/inference/influence.py",
         "the replicate variance replaces the centred curve variance only",
     ): "make_estimate internal invariant: only the survival engines pass the switched rule or "
@@ -468,6 +474,10 @@ BUILTIN_ALLOWED: dict[tuple[str, str], str] = {
     ("src/cleverly/validation/refute.py", "support only failure_policy='fail'"): "a "
     "malformed argument: the field's declared type admits 'fail' alone",
     ("src/cleverly/validation/refute.py", "has no empirical draw records"): _INTERNAL,
+    ("src/cleverly/validation/refute.py", "this report holds a fail-only check"): "a malformed "
+    "use, not a request: bool() of a report whose fail-only test stated no verdict has no "
+    "truth value, as Python's protocol for an undefined truth raises TypeError; the message "
+    "names report.passed as the reading to use",
     ("src/cleverly/validation/simulation.py", "so the fit has no level to select"): (_MALFORMED),
 }
 

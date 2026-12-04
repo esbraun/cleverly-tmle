@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import copy
 import json
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -1302,3 +1303,65 @@ def test_the_decision_reads_the_committed_properties(slug: str, plan: dict[str, 
         ), cell["cell"]
         for name in ("coverage", "coverage_ci_lower", "coverage_ci_upper"):
             assert cell[name] == pytest.approx(row[name], abs=1e-12), (cell["cell"], name)
+
+
+def test_a_reference_overlay_restamps_only_the_reference_side() -> None:
+    """A comparator registered after the band rerun may add its side and nothing else (X135)."""
+    record = band_rerun.record_for("longitudinal-incremental")
+    manifest = json.loads((record.artifacts / "manifest.json").read_bytes())
+    plan_raw = band_rerun.PLAN_PATH.read_bytes()
+    band_rerun.validate_composite_manifest(manifest, plan_raw)
+    baseline = json.loads(str(manifest["composite"]["baseline"]["manifest_utf8"]))
+    assert band_rerun.reference_overlay(manifest, baseline)
+    # The replaced property files are never the overlay's (their digests gate elsewhere).
+    assert not {"properties.csv", "property-replicates.parquet"} & set(
+        band_rerun.REFERENCE_OVERLAY_ARTIFACTS
+    )
+    # A subject field, a design field and an unlisted new artifact each still refuse.
+    for mutate, message in (
+        (lambda m: m["generated_with"].__setitem__("subject", {}), "historical field"),
+        (lambda m: m["configuration"].__setitem__("n_folds", {}), "historical field"),
+        (lambda m: m["sha256"].__setitem__("extra.csv", "0" * 64), "coverage"),
+    ):
+        mutated = json.loads(json.dumps(manifest))
+        mutate(mutated)
+        with pytest.raises(ValueError, match=message):
+            band_rerun.validate_composite_manifest(mutated, plan_raw)
+    # Without a registered reference the overlay does not apply.
+    stripped = json.loads(json.dumps(manifest))
+    stripped["generated_with"].pop("reference")
+    assert band_rerun.reference_overlay(stripped, baseline) == {}
+
+
+def test_the_reference_overlay_keeps_the_subject_rows(tmp_path: Path) -> None:
+    """The overlay's files keep their subject rows; a changed one is found, a reference one not."""
+    record = band_rerun.record_for("longitudinal-incremental")
+    manifest = json.loads((record.artifacts / "manifest.json").read_bytes())
+    slug = record.slug
+    assert band_rerun.overlay_subject_findings(slug, record.artifacts, manifest) == []
+    reference = manifest["generated_with"]["reference"]["implementation"]
+    for name in band_rerun.OVERLAY_SUBJECT_ROWS[slug]:
+        shutil.copy(record.artifacts / name, tmp_path / name)
+    summary = pd.read_csv(tmp_path / "summary.csv")
+    theirs = summary.index[summary["implementation"] == reference][0]
+    summary.loc[theirs, "bias"] += 1e-3
+    summary.to_csv(tmp_path / "summary.csv", index=False)
+    assert band_rerun.overlay_subject_findings(slug, tmp_path, manifest) == []
+    mine = summary.index[summary["implementation"] != reference][0]
+    summary.loc[mine, "bias"] *= 1.0 + 1e-6
+    summary.to_csv(tmp_path / "summary.csv", index=False)
+    assert band_rerun.overlay_subject_findings(slug, tmp_path, manifest) == [
+        f"{slug}/summary.csv: the subject rows changed under the reference overlay"
+    ]
+    # The replicate rows are compared at full precision: one ulp of one estimate is found.
+    rows = read_rows(tmp_path / "replicates.parquet")
+    first = rows.index[rows["implementation"] != reference][0]
+    rows.loc[first, "estimate"] = np.nextafter(rows.loc[first, "estimate"], np.inf)
+    rows.to_parquet(tmp_path / "replicates.parquet", index=False)
+    assert f"{slug}/replicates.parquet: the subject rows changed under the reference overlay" in (
+        band_rerun.overlay_subject_findings(slug, tmp_path, manifest)
+    )
+    # An overlay on a record with no pin refuses rather than passing unchecked.
+    assert band_rerun.overlay_subject_findings("unpinned", tmp_path, manifest) == [
+        "unpinned: a reference overlay with no pinned subject rows"
+    ]

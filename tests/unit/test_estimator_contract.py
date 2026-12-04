@@ -577,6 +577,9 @@ BACKEND_ROUTES: dict[str, str] = {
     "MediationSupportReport": "field",
     # X130: a learner assessment carries the fit's backend name.
     "LearnerAssessment": "field",
+    # X131: the censored PIT and the time-t risk table carry the fit's backend name.
+    "CensoredPIT": "field",
+    "RiskCalibration": "field",
 }
 
 

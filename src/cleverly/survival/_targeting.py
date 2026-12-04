@@ -75,7 +75,9 @@ MIN_STEP: Final = 1e-8
 #: quotients come from the recurrence of the module docstring, and the engine refuses a fit whose
 #: survival at a unit's received arm falls below it by the unit's own observed time, where the
 #: residual ratio divides a nonzero numerator by it.  Double precision holds a survival above it
-#: with its digits and leaves headroom for the weight the ratio's numerator carries.
+#: with its digits and leaves headroom for the weight the ratio's numerator carries.  The
+#: continuous-time longitudinal node reads the same threshold for its own deep cells
+#: (:mod:`cleverly.survival._longitudinal_targeting`), where no fit is refused.
 SURVIVAL_UNDERFLOW: Final = 1e-250
 
 
@@ -238,7 +240,9 @@ def tail_ratio(weighted: FloatArray, jumps: FloatArray, index: tuple[IntArray, .
     The backward recurrence :math:`G(u_k) = x_k + \{1 - d\Lambda(u_k)\}\, G(u_{k+1})`, with
     :math:`d\Lambda` the all-cause jump, holds no survival, so it keeps every digit where the
     survival underflows (module docstring).  :math:`H_j(u_k) = G(u_{k+1})` for
-    :math:`x = W\, d\Lambda_j`.
+    :math:`x = W\, d\Lambda_j`.  The continuous-time longitudinal node reads its values and its
+    bins' quotient the same way (:mod:`cleverly.survival._longitudinal_targeting`), with
+    ``jumps`` its exits or its bin hazards.
 
     Parameters
     ----------

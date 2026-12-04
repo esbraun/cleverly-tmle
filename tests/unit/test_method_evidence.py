@@ -114,6 +114,13 @@ GATED_OFF_GRID: dict[str, str] = {
         "(ship-rule.csv, floors.csv), not from a property family. It declares no property cell "
         "and no comparator, so the switched variance has no grid row of its own"
     ),
+    "continuous-survival-early-interval": (
+        "its 48 median and upper-quartile rows of four cells gated the declared run of 646e7bc4 "
+        "under the candidate t interval, and its ship rule and controls are computed from the "
+        "stored readings (ship-rule.csv, variant-readings.csv), not from a property family. It "
+        "declares no property cell and no comparator, and the t did not ship, so it has no grid "
+        "row"
+    ),
     "continuous-survival-bootstrap": (
         "its 12 percentile rows at the median and upper quartile gated the declared run of "
         "f43bf6af by the primary rule; its calibration rule, shrunk-SE control, paired Wald "
@@ -484,6 +491,9 @@ class TestArtifacts:
         if manifest["generation_mode"] == band_rerun.MODE:
             band_plan = band_rerun.PLAN_PATH.read_bytes()
             band_rerun.validate_composite_manifest(manifest, band_plan)
+            assert (
+                band_rerun.overlay_subject_findings(study.slug, study.artifacts, manifest) == []
+            ), "a reference overlay changed the subject's rows"
             rows = read_rows(study.artifact("property-replicates.parquet"))
             assert digest(csv_text(rows)) == manifest["composite"]["composite_property_csv_sha256"]
             moved = json.loads(band_plan)["studies"][study.slug]["moved_cells"]
@@ -1333,6 +1343,26 @@ class TestPublishedVerdicts:
                     f"{row.cell} publishes passed={row.passed} against its own count {count}"
                 )
 
+        pit = published.loc[published["property"] == "censored_pit"]
+        if not pit.empty:
+            declared = study.runner()
+            for row in pit.itertuples():
+                name, reading = str(row.cell).split("__", 1)
+                cell = declared.CELLS[name]
+                role = declared.READING if reading == "either" else cell.role(reading)
+                count = round(row.rejection_rate * row.replicates)
+                if role == declared.SIZE:
+                    expected = declared.size_passes(count, int(row.replicates))
+                elif role == declared.POWER:
+                    floor = declared.MUTATION_FLOOR if cell.mutation else declared.POWER_FLOOR
+                    expected = declared.power_passes(count, int(row.replicates), floor)
+                else:
+                    assert row.role == property_verdicts.DIAGNOSTIC_ROLE, row.cell
+                    expected = True
+                assert bool(row.passed) is expected, (
+                    f"{row.cell} publishes passed={row.passed} against its own count {count}"
+                )
+
         relative = published.loc[
             published["property"].isin({"refuter_size_relative", "refuter_mutation"})
         ]
@@ -1508,6 +1538,33 @@ class TestPublishedVerdicts:
                     f"{row.cell} publishes passed={row.passed} against its own rule"
                 )
 
+        # ``learner-assessment-longitudinal`` (X130 Part C): as the dose study, each gated row
+        # reads a rule across cells (a binomial count against a range or a cap, a pair of
+        # Clopper-Pearson intervals, an exact identity), recomputed from the committed rows by
+        # the study's own ``verdicts``. Only a gated rule's own cell is positive; the valid side
+        # of a separation rule is a reading.
+        longitudinal = published["property"].str.startswith("longitudinal_")
+        if longitudinal.any():
+            module = study.properties()
+            from tests.studies import learner_assessment_longitudinal as longitudinal_study
+
+            record = longitudinal_study.PILOT_RECORD
+            rows = read_rows(study.artifact("property-replicates.parquet"))
+            shown = module.verdicts(rows, record)
+            expected_longitudinal = {
+                cell: bool(shown[rule]["passed"])
+                for rule, cell in module.rule_cells(record).items()
+                if shown[rule]["gated"]
+            }
+            for row in published.loc[longitudinal].itertuples():
+                key = (row.property, row.cell)
+                assert row.role != "positive" or key in expected_longitudinal, (
+                    f"{row.cell} is gated by no rule this test recomputes"
+                )
+                assert bool(row.passed) is expected_longitudinal.get(key, True), (
+                    f"{row.cell} publishes passed={row.passed} against its own rule"
+                )
+
         # ``learner-assessment-dose`` (X130 Part B): each gated row reads a rule across cells (a
         # binomial count against a declared range, a pair of Clopper-Pearson intervals, an exact
         # identity), so its verdict is recomputed from the committed rows by the study's own
@@ -1563,6 +1620,23 @@ class TestPublishedVerdicts:
                     f"{row.cell} is gated by no rule this test recomputes"
                 )
                 assert bool(row.passed) is expected_families.get(key, True), (
+                    f"{row.cell} publishes passed={row.passed} against its own rule"
+                )
+
+        # ``learner-assessment-reassignment`` (X130 A3): each rule reads a count over an arm's
+        # samples, or their mean bias, and its rule cell is checked against the readings and the
+        # entries it summarizes, so its verdict is recomputed from the committed rows by the
+        # study's own rule functions; the readings and entries are diagnostic.
+        reassignment = published["property"] == "reassignment_rules"
+        if reassignment.any():
+            module = study.properties()
+            rows = read_rows(study.artifact("property-replicates.parquet"))
+            verdicts = module.rule_verdicts(rows)
+            expected_rules = {cell: verdicts[rule] for rule, cell in module.RULE_CELLS.items()}
+            for row in published.loc[reassignment].itertuples():
+                key = (row.property, row.cell)
+                assert key in expected_rules, f"{row.cell} is gated by no rule this test recomputes"
+                assert bool(row.passed) is bool(expected_rules[key]), (
                     f"{row.cell} publishes passed={row.passed} against its own rule"
                 )
 
@@ -2666,6 +2740,10 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         # partner carries the diagnostic role; a mutation row to its count and that interval.
         "refuter_size_relative",
         "refuter_mutation",
+        # X131 Part A: each censored PIT size row answers to its own Wilson upper limit, each
+        # power or mutation row to its own Wilson lower limit (checked below against the
+        # study's declared gates); the D-cell size, blind-spot and "either" rows are readings.
+        "censored_pit",
         # X45's positive cells answer to the calibration rule at one simulated history per
         # unit; its removed-share rows carry the diagnostic role.
         "monte_carlo_accounting",
@@ -2811,6 +2889,19 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         "families_oracle",
         "families_history",
         "families_ladder",
+        # X130 A3: the reassignment study's false-alarm, detection, keep and SE-ratio rules and
+        # its gated-to-fail controls.  Checked row by row below.
+        "reassignment_rules",
+        # X130 Part C: the longitudinal study's level, cap, detection and separation rules and
+        # their gated-to-fail controls.  Checked row by row below.
+        "longitudinal_history",
+        "longitudinal_history_oracle",
+        "longitudinal_slope",
+        "longitudinal_density",
+        "longitudinal_balance",
+        "longitudinal_coverage_oracle",
+        "longitudinal_balance_oracle",
+        "longitudinal_ladder",
         "residual_necessity",
         # X76 (c), the patience study: a stop share or a share of models without W1 against
         # its floor, and the paired greedy difference against 0.25 whole-path SDs.
@@ -3094,6 +3185,15 @@ DIAGNOSTIC_PROPERTIES = frozenset(
         "families_drift",
         "families_direct",
         "families_history_small",
+        # X130 A3: the reassignment study's per-sample readings and entry simulations, which
+        # its rules read through ``reassignment_rules``.
+        "reassignment_readings",
+        # X130 Part C: the longitudinal study's drift readings, direct simulations and unit
+        # witnesses at their declared seed counts.
+        "longitudinal_drift",
+        "longitudinal_direct",
+        "longitudinal_witness",
+        "reassignment_entries",
         # X33's bounded fits on the parameters the bounds do not gate, and the unbounded fits on
         # the same draws, each reported with no verdict.
         "reported_calibration",
@@ -3478,6 +3578,18 @@ TRUTH_BOUND_ELSEWHERE: dict[str, str] = {
         "tests/unit/test_mediation_incremental_design.py::"
         "test_every_committed_property_truth_is_its_law_s_own binds every published row"
     ),
+    "learner-assessment-reassignment": (
+        "its rows map a committed run's per-sample readings, whose truths are a reading's "
+        "band centre or a count, and no draw of a law; tests/unit/"
+        "test_learner_assessment_reassignment_run.py::test_every_property_truth_is_declared binds "
+        "every committed row"
+    ),
+    "learner-assessment-longitudinal": (
+        "most of its rows read a learner check's flag, which no law integrates, and its direct "
+        "rows read LC's, LM's or the IPSI truth; tests/unit/"
+        "test_learner_assessment_longitudinal_design.py::"
+        "test_every_committed_property_truth_is_its_law_s_own binds every committed row"
+    ),
     "learner-assessment-dose": (
         "most of its rows read a learner check against its null (rho = 1, a zero moment or "
         "move), which no law integrates; tests/unit/test_learner_assessment_dose_design.py::"
@@ -3680,6 +3792,10 @@ INERT_REFERENCE_MOVE = 1e-6
 #: pipeline and the index), so ``(law, seed)`` does not identify a stream. Each names the test
 #: that checks every key's seed is distinct instead.
 STREAM_SEEDED_STUDIES: dict[str, str] = {
+    "learner-assessment-reassignment": (
+        "tests/unit/test_learner_assessment_reassignment_run.py::"
+        "test_the_run_seeds_are_distinct_across_blocks_and_entries"
+    ),
     "learner-assessment-dose": (
         "tests/unit/test_learner_assessment_dose_design.py::"
         "test_seeds_are_distinct_across_families_and_sets"
@@ -3687,6 +3803,10 @@ STREAM_SEEDED_STUDIES: dict[str, str] = {
     "learner-assessment-families": (
         "tests/unit/test_learner_assessment_families_design.py::"
         "test_seeds_are_off_the_probes_and_distinct_across_stages"
+    ),
+    "learner-assessment-longitudinal": (
+        "tests/unit/test_learner_assessment_longitudinal_design.py::"
+        "test_seeds_are_off_the_probes_and_distinct"
     ),
 }
 
@@ -5762,6 +5882,50 @@ NOT_ACCOUNTABLE_CLAUSES = frozenset(
         ("families_history", "K6 on P-gdrop-L1__K6"),
         ("families_ladder", "G4 on P-ins-M__upward"),
         ("families_ladder", "G4' on P-ins-M__scaled"),
+        # learner-assessment-longitudinal: as the dose study, each gated row reads a binomial
+        # count against a declared range or cap, a pair of Clopper-Pearson intervals or an exact
+        # identity across cells, and a lost data set has no candidate value to defend.
+        ("longitudinal_balance", "G9 on P-rdrop__balance"),
+        ("longitudinal_balance", "K5 on P-rdrop__K5"),
+        ("longitudinal_balance_oracle", "G8 on oracle__balance"),
+        ("longitudinal_balance_oracle", "K6 on oracle__K6"),
+        ("longitudinal_coverage_oracle", "G6 on oracle__node"),
+        ("longitudinal_density", "G7 on P-ddrop__density"),
+        ("longitudinal_density", "K4 on P-ddrop__K4"),
+        ("longitudinal_history", "G2 on P-gdrop__history"),
+        ("longitudinal_history", "G3a on P-gSL__history"),
+        ("longitudinal_history", "K1 on P-gdrop__K1"),
+        ("longitudinal_history", "K2 on P-gdrop__K2"),
+        ("longitudinal_history_oracle", "G1 on oracle__node"),
+        ("longitudinal_ladder", "G10 on P-ins__upward"),
+        ("longitudinal_ladder", "G10' on P-ins__scaled"),
+        ("longitudinal_slope", "G4a on P-ok-SL__slope"),
+        ("longitudinal_slope", "G4s on P-ok-SDR__slope"),
+        ("longitudinal_slope", "G5 on P-overfit__slope"),
+        ("longitudinal_slope", "K3 on P-overfit__K3"),
+        # learner-assessment-reassignment: each rule reads a count over an arm's samples or
+        # their mean bias, and a lost sample has no candidate value the study can defend.
+        ("reassignment_rules", "G1 L1-1000 on L1-1000-P-mis__detect"),
+        ("reassignment_rules", "G2 L1-1000 on L1-1000-P-ok2__false_alarm"),
+        ("reassignment_rules", "G3 L1-1000 on L1-1000-P-qg__false_alarm"),
+        ("reassignment_rules", "G4 L1-1000 on L1-1000-P-mis__keep"),
+        ("reassignment_rules", "c1 L1-1000 on L1-1000-P-mis-main__c1"),
+        ("reassignment_rules", "c2 L1-1000 on L1-1000-P-qg__plain_fail"),
+        ("reassignment_rules", "G1 L1-4000 on L1-4000-P-mis__detect"),
+        ("reassignment_rules", "G2 L1-4000 on L1-4000-P-ok2__false_alarm"),
+        ("reassignment_rules", "G2 L1-4000 P-ok4 on L1-4000-P-ok4__false_alarm"),
+        ("reassignment_rules", "G3 L1-4000 on L1-4000-P-qg__false_alarm"),
+        ("reassignment_rules", "G4 L1-4000 on L1-4000-P-mis__keep"),
+        ("reassignment_rules", "c1 L1-4000 on L1-4000-P-mis-main__c1"),
+        ("reassignment_rules", "c2 L1-4000 on L1-4000-P-qg__plain_fail"),
+        ("reassignment_rules", "B1 L2-4000 on L2-4000-P-mis__detect"),
+        ("reassignment_rules", "B2 L2-4000 P-ok3 on L2-4000-P-ok3__false_alarm"),
+        ("reassignment_rules", "B2 L2-4000 P-ok4 on L2-4000-P-ok4__false_alarm"),
+        ("reassignment_rules", "B3 L2-4000 on L2-4000-P-qg__false_alarm"),
+        ("reassignment_rules", "B4 L2-4000 on L2-4000-P-mis__keep"),
+        ("reassignment_rules", "B5 L2-1000 on L2-1000-P-qg__false_alarm"),
+        ("reassignment_rules", "c1 L2-4000 on L2-4000-P-mis-main__c1"),
+        ("reassignment_rules", "S6 on L1-1000-P-ins__below"),
     }
 )
 

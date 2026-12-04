@@ -20,6 +20,7 @@ from scipy import stats
 from scipy.special import expit
 from sklearn.linear_model import LogisticRegression
 
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies import clustered_few_cluster_properties as committed_few_cluster
 from tests.studies import clustered_nonlinear_law as nonlinear
 from tests.studies import few_cluster_adaptive_learners as study
@@ -365,7 +366,7 @@ def test_the_coverage_floor_is_implied_only_at_a_small_withheld_share() -> None:
     draws, coverage = 4_000, 0.95
 
     def lower(hits: float, trials: float) -> float:
-        return float(stats.beta.ppf(0.005, hits, trials - hits + 1))
+        return float(beta_quantile(0.005, hits, trials - hits + 1))
 
     for withheld, implied in ((0.0, True), (0.05, False)):
         shown = round(draws * (1 - withheld))
@@ -483,7 +484,7 @@ def test_shown_coverage_sees_a_variance_ratio_carried_by_outliers() -> None:
     )
     assert low >= properties.VARIANCE_RATIO_FLOOR
     covered = np.abs(errors) <= 1.96 * se
-    shown_low = stats.beta.ppf(0.005, covered.sum(), covered.size - covered.sum() + 1)
+    shown_low = beta_quantile(0.005, covered.sum(), covered.size - covered.sum() + 1)
     assert shown_low < properties.SHOWN_COVERAGE_FLOOR
     assert ratio > 1.0
 

@@ -545,6 +545,7 @@ which fits get a pass or fail.
 | `dummy_outcome` | replaces the outcome with noise unrelated to the treatment and covariates | a simulated outcome, except on a continuous fit with no `q_bounds` | 400 |
 | `simulated_outcome` | replaces the outcome with one whose effect you set | a simulated outcome, except on a continuous fit with no `q_bounds` | 400 |
 | `plasmode` | also resamples the covariates and redraws the treatment | as `simulated_outcome` | 400 |
+| `reassignment` | keeps your rows and outcomes, redraws the treatment from a model of yours, and reports only a confident fail ([learner checks](methods-learners.md#check-your-pipeline-on-your-own-outcomes)) | nothing; a yes-or-no treatment | 400 |
 | `bootstrap_measurement_error` | resamples people and adds declared noise to covariates | `bootstrap_measurement_error=` | 100 |
 | `bootstrap_stability` | resamples people with no noise | nothing | 100 |
 | `future_treatment` | estimates the effect of a later treatment on a control measured before it | `future_treatment_control=` | one fit |
@@ -562,6 +563,7 @@ which fits get a pass or fail.
 | `future_treatment_control`, `future_treatment_node` | the control of `future_treatment` and the node before the later treatment |
 | `dummy_outcome`, `simulated_outcome` | the simulated outcomes the tests draw |
 | `outcome_bands` | the bands the generated-outcome numbers must fall in |
+| `reassignment` | a `ReassignmentLaw`: the treatment model the `reassignment` test draws from, and its imputed effect |
 | `bootstrap_measurement_error`, `measurement_error_rule` | the declared covariate noise, and the rule behind its tail probability |
 | `sample_limit`, `sampling` | refute a random sample of people or clusters |
 | `random_state` | the seed of every draw |

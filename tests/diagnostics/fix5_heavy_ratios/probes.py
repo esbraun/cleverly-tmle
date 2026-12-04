@@ -51,13 +51,14 @@ from typing import Any
 import numpy as np
 import pandas as pd
 from scipy.special import expit, logit
-from scipy.stats import beta, norm
+from scipy.stats import norm
 from sklearn.base import clone
 from sklearn.ensemble import HistGradientBoostingRegressor
 from sklearn.linear_model import LinearRegression
 
 from cleverly.longitudinal import LTMLE, SDR
 from cleverly.longitudinal import policy_variance as pv
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies import canonical_mtp_boundaries as boundaries
 from tests.studies import canonical_mtp_pricing as pricing
 from tests.studies import mtp_boundaries_common as law_b
@@ -553,8 +554,12 @@ def screen(checkpoint: Path) -> pd.DataFrame:
 
 
 def clopper_pearson(covered: int, total: int, alpha: float = 0.01) -> tuple[float, float]:
-    low = float(beta.ppf(alpha / 2, covered, total - covered + 1)) if covered > 0 else 0.0
-    high = float(beta.ppf(1 - alpha / 2, covered + 1, total - covered)) if covered < total else 1.0
+    low = float(beta_quantile(alpha / 2, covered, total - covered + 1)) if covered > 0 else 0.0
+    high = (
+        float(beta_quantile(1 - alpha / 2, covered + 1, total - covered))
+        if covered < total
+        else 1.0
+    )
     return low, high
 
 

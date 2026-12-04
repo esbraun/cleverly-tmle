@@ -72,6 +72,7 @@ from cleverly import CausalStudy, ConditionalContrast, PointTreatment, SuperLear
 from cleverly.bases import Linear, Modifiers
 from cleverly.effect_curves import _pseudo_outcomes
 from cleverly.learners.library import default_library
+from cleverly.utils.quantiles import beta_quantile
 from tests.parallel import STUDY_JOBS
 from tests.studies.evidence import replication
 from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
@@ -1207,8 +1208,8 @@ def calibration_row_pass(
     )
     coverage = float(2.0 * stats.norm.cdf(CRITICAL * ratio) - 1.0)
     k = np.arange(replicates + 1)
-    lower = stats.beta.ppf(0.005, np.maximum(k, 1e-12), replicates - k + 1)
-    upper = stats.beta.ppf(0.995, k + 1, np.maximum(replicates - k, 1e-12))
+    lower = beta_quantile(0.005, np.maximum(k, 1e-12), replicates - k + 1)
+    upper = beta_quantile(0.995, k + 1, np.maximum(replicates - k, 1e-12))
     inside = (lower >= margins.calibration_coverage[0]) & (upper <= margins.calibration_coverage[1])
     p_coverage = float(stats.binom.pmf(k, replicates, coverage)[inside].sum())
     return p_ratio * p_coverage
@@ -1243,7 +1244,7 @@ def type_i_pass_probability(size: float, replicates: int) -> float:
     margins = Margins()
     ceiling = margins.alpha + margins.type_i_margin
     k = np.arange(replicates + 1)
-    upper = stats.beta.ppf(0.995, k + 1, np.maximum(replicates - k, 1e-12))
+    upper = beta_quantile(0.995, k + 1, np.maximum(replicates - k, 1e-12))
     largest = int(k[upper <= ceiling].max())
     return float(stats.binom.cdf(largest, replicates, size))
 

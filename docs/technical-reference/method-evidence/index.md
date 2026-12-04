@@ -23,6 +23,7 @@ studies declare neither, so each has a page and no grid row:
 - [CV-TMLE of the fold-local learned-rule value at exceptional and weak-blip laws](learned-rule-cvtmle-boundary.md): no property cell and no comparator in its record; published under the `reporting` policy.
 - [collaborative TMLE of a risk curve](survival-ctmle.md): no property cell and no comparator in its record; published under the `reporting` policy.
 - [continuous-time survival switched variance](continuous-survival-variance.md): no property cell and no comparator in its record; published under the `gated` policy; the reason is recorded in `GATED_OFF_GRID` in `tests/unit/test_method_evidence.py`.
+- [continuous-time survival early interval](continuous-survival-early-interval.md): no property cell and no comparator in its record; published under the `gated` policy; the reason is recorded in `GATED_OFF_GRID` in `tests/unit/test_method_evidence.py`.
 - [continuous-time survival full-refit bootstrap](continuous-survival-bootstrap.md): no property cell and no comparator in its record; published under the `gated` policy; the reason is recorded in `GATED_OFF_GRID` in `tests/unit/test_method_evidence.py`.
 - [continuous-time survival full-refit bootstrap, cross-fitted](continuous-survival-bootstrap-cross-fitted.md): no property cell and no comparator in its record; published under the `reporting` policy.
 - [continuous-time longitudinal TMLE](continuous-time-longitudinal.md): no property cell and no comparator in its record; published under the `gated` policy; the reason is recorded in `GATED_OFF_GRID` in `tests/unit/test_method_evidence.py`.
@@ -263,6 +264,7 @@ structural-nested-mean
 continuous-survival-bootstrap
 continuous-survival-bootstrap-cross-fitted
 continuous-survival-causes
+continuous-survival-early-interval
 continuous-survival-functionals
 continuous-survival-variance
 continuous-time-longitudinal
@@ -326,7 +328,9 @@ evalue-limit-coverage
 learned-rule-ovb-limits
 learner-assessment-dose
 learner-assessment-families
+learner-assessment-longitudinal
 learner-assessment-point
+learner-assessment-reassignment
 marginal-bound-limit-coverage
 missingness-tilt
 omitted-variable-bound-plugin-standard-error
@@ -337,4 +341,5 @@ refuter-calibration-continuous-survival
 refuter-calibration-longitudinal
 refuter-calibration-point
 refuter-sampled
+survival-calibration-continuous
 ```

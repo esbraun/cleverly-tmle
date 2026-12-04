@@ -47,6 +47,7 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
+from cleverly.utils.quantiles import beta_quantile
 from tests.parallel import STUDY_JOBS
 from tests.studies import small_sample_laws as laws
 from tests.studies import small_sample_wald as study
@@ -385,7 +386,7 @@ def _interval(successes: int, trials: int) -> tuple[float, float]:
 
 def gain_lower(b: int, c: int, level: float = study.PAIRED_GAIN_LEVEL) -> float:
     """The exact conditional one-sided lower bound of ``b / (b + c)`` at ``level``."""
-    return float(stats.beta.ppf(1.0 - level, b, c + 1)) if b > 0 else 0.0
+    return float(beta_quantile(1.0 - level, b, c + 1)) if b > 0 else 0.0
 
 
 def _reader(block: pd.DataFrame) -> Any:

@@ -11,12 +11,12 @@ with ``L_0 = A_0 = 0``:
 - retention after node ``t``: ``logit P(C_t = 1 | H_t, A_t) = 2.5 - 0.4 L_t + 0.3 A_t``;
 
 and ``Y = 0.5 W1 + 0.4 W2 + sum_t (0.4 L_t + 0.5 A_t) + N(0, 1)``, read with
-``q_bounds = (-12, 12)``.
+``q_bounds = LC_Q_BOUNDS``.
 
 **LM** (continuous nodes, ``T = 2``): ``A1 = 0.5 W1 + 0.4 W2 + N(0, 1)``,
 ``L2 = 0.4 A1 + 0.3 W1 + N(0, 1)``, ``A2 = 0.5 L2 + 0.3 A1 - 0.3 W2 + N(0, 1)``,
 ``Y = A1 + A2 + 0.5 L2 + 0.5 W1 + N(0, 1)``, with ``Shift(0.5, cap=None)`` at both nodes and
-``q_bounds = (-15, 15)``.
+``q_bounds = LM_Q_BOUNDS``.
 """
 
 from __future__ import annotations

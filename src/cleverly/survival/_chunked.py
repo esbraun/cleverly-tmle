@@ -34,6 +34,7 @@ import contextvars
 import logging
 import threading
 import time
+import traceback
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from functools import partial
@@ -68,9 +69,11 @@ OVERFLOW_BOUND: Final = 700.0
 JUMP_BOUND: Final = 1e-8
 #: Whether the walk runs on the event-support grid (a private switch for the benchmark).
 REDUCE_GRID: Final = True
-#: Held while a hazard learner other than the shipped ones predicts, so that no learner is
+#: Held while a hazard learner other than the shipped ones predicts, and across each whole
+#: nuisance fit of a learner the package does not ship (``engine``), so that no such learner is
 #: entered by two threads at once; reentrant, so a learner that itself fits on one thread
-#: does not wait on itself.
+#: does not wait on itself.  A user learner that runs a threaded continuous-time fit of its own
+#: with another user learner inside would wait on itself.
 _LEARNER_LOCK: Final = threading.RLock()
 
 
@@ -79,11 +82,14 @@ def for_blocks(
     work: Callable[[int], Any],
     commit: Callable[[int, Any], None],
     n_jobs: int = 1,
+    *,
+    batch: int | None = None,
 ) -> None:
     """Run ``work(k)`` for every block ``k`` and ``commit(k, result)`` in block order.
 
     With ``n_jobs`` above one the work runs on that many threads through
-    :func:`cleverly.utils.parallel.map_parallel`, ``2 * n_jobs`` blocks at a time, each block in
+    :func:`cleverly.utils.parallel.map_parallel`, ``batch`` blocks at a time (``2 * n_jobs``
+    by default, so no more finished blocks wait than that), each block in
     a copy of the caller's context (so NumPy's error state reaches it) under a warning recorder
     of its own; the batch's warnings and results are merged and committed in block order once
     all of them have finished.  Commits always run on the calling
@@ -100,6 +106,12 @@ def for_blocks(
         Takes each result in block order.
     n_jobs : int
         The threads.
+    batch : int or None
+        The blocks dispatched together; ``None`` takes ``2 * n_jobs``.  It bounds how many
+        finished results wait to be committed.  A caller that keeps every result anyway (the
+        nuisance fits) takes all of them in one batch, so no thread waits at a batch boundary
+        for the slowest of its batch.  A failed block keeps only its exception, its frames
+        cleared, so a batch's failures hold none of their working arrays.
     """
     if n_jobs <= 1 or count <= 1:
         for k in range(count):
@@ -116,14 +128,16 @@ def for_blocks(
                 try:
                     value = work(k)
                 except Exception as error:  # raised in block order below
+                    # Drop the frames' locals (the block's arrays) while the batch finishes.
+                    traceback.clear_frames(error.__traceback__)
                     return False, error, tuple(records)
             return True, value, tuple(records)
 
         return base.copy().run(recorded)
 
-    depth = 2 * n_jobs
+    depth = 2 * n_jobs if batch is None else max(1, int(batch))
     for start in range(0, count, depth):
-        batch = map_parallel(
+        outcomes = map_parallel(
             run,
             list(range(start, min(start + depth, count))),
             n_jobs=n_jobs,
@@ -131,12 +145,12 @@ def for_blocks(
             # backend set around the fit (joblib.parallel_config) must not take them.
             require="sharedmem",
         )
-        for k, (ok, value, records) in enumerate(batch, start):
+        for k, (ok, value, records) in enumerate(outcomes, start):
             merge(records)
             if not ok:
                 raise value
             commit(k, value)
-        del batch, value, records
+        del outcomes, value, records
 
 
 def chunk_size(n: int, causes: int, times: int) -> int:
@@ -657,6 +671,10 @@ class _Walker:
         increment = increment * step
         candidate = T.tilt_jumps(state.jumps, increment)
         del increment
+        if held is not None:
+            # A held pair keeps its current jumps exactly (the tilt of a zero increment rounds
+            # them by an ulp).
+            candidate = np.where(held[:, None, :, None], state.jumps, candidate)
         # A trial step can take a survival to zero, where the score divides 0 by 0; the walk
         # rejects such a trial, so its warning carries nothing.
         with np.errstate(divide="ignore", invalid="ignore"):
@@ -665,6 +683,12 @@ class _Walker:
         low = survival[..., -1] < floor
         if deep is not None:
             low |= deep.low(state.problem.arm, candidate, survival)
+        if held is not None:
+            # A held pair stays at its accepted fit, so it is never low on the retry.  Read
+            # against the floor, the pair that sets it (the initial fit's lowest survival, from
+            # another pass's rounding) can sit an ulp below it, which rejected every retry and
+            # stalled the walk at the initial fit.
+            low &= ~held
         del candidate, survival, incidence
         overflowed = False
         if reach is not None:
@@ -944,9 +968,11 @@ def run_walk(
         passes += 1
         outcomes = []
         for e in range(len(sizes)):
+            # No name outlives the pass for the trial arrays: a bound name would keep two
+            # (n, P) arrays alive through the next pass and the final one, which the memory
+            # model does not count.
             if lows[e].any():
-                judged = retried[e][0]
-                outcomes.append(Outcome(lows[e], still[e], _length(judged, metric)))
+                outcomes.append(Outcome(lows[e], still[e], _length(retried[e][0], metric)))
             else:
                 outcomes.append(Outcome(None, False, _length(tried[e][0], metric)))
         decision = ladder_decision(
@@ -966,8 +992,7 @@ def run_walk(
         if decision.accepted is not None:
             e = decision.accepted
             held = lows[e].any()
-            chosen = retried[e] if held else tried[e]
-            evaluation = T.summarize(*chosen)
+            evaluation = T.summarize(*(retried[e] if held else tried[e]))
             walker.accepted.append(
                 Accepted(v, sizes[e], np.flatnonzero(lows[e].ravel()) if held else None)
             )

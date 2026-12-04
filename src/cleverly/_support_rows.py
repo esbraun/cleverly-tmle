@@ -8236,6 +8236,19 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "its level and detects what it claims. The readings give no verdict and no support row "
         "reads a learner (X129), so it licenses no row."
     ),
+    "learner-assessment-longitudinal": (
+        "It validates the readings of a user's own learners on longitudinal LTMLE, SDR and IPSI "
+        "fits, the history test of each binary node mechanism, the sequential-regression slopes, "
+        "the per-node coverage and balance checks, the subsample ladder and the training-size "
+        "drift, and checks that each holds its level and detects what it claims. The readings "
+        "give no verdict and no support row reads a learner (X129), so it licenses no row."
+    ),
+    "learner-assessment-reassignment": (
+        "It validates the reassignment check of a user's own learners: the check holds its "
+        "false-alarm rate on correct pipelines and detects the misspecified ones it claims, and "
+        "its primary rows measure the reassignment estimate. The check reports fails only, never "
+        "a pass, and no support row reads a learner (X129), so it licenses no row."
+    ),
     "learner-assessment-point": (
         "It validates two readings of a user's own learners, the subsample ladder of refute and "
         "the training-size drift of diagnostics.learners(), and checks that each computes what "
@@ -8456,6 +8469,11 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "It measures the size and power of refutation verdict rules. A verdict is no estimate, "
         "and VERDICT_EVIDENCE, not a support row, records what the study licenses."
     ),
+    "survival-calibration-continuous": (
+        "It measures the size and power of the censored PIT of a continuous-time survival "
+        "fit's survival and censoring curves. A verdict on a nuisance curve is no estimate, and "
+        "VERDICT_EVIDENCE, not a support row, records what the study licenses."
+    ),
     "refuter-sampled": (
         "It measures the size and power of refutation verdict rules on a sample of the units. A "
         "verdict is no estimate, and a sampled call reads the existing VERDICT_EVIDENCE rows at "
@@ -8501,6 +8519,11 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "continuous-time fit has no node structure to classify. "
         "cleverly.survival.result.continuous_bootstrap_support, not a support row, labels every "
         "bootstrap interval of the engine."
+    ),
+    "continuous-survival-early-interval": (
+        "It measures a Student t reference for the risks and risk differences of "
+        "ContinuousSurvivalTMLE, which no support key reads: the continuous-time fit has no node "
+        "structure to classify, and the t did not ship (CURVE_T_RISKS is false)."
     ),
     "continuous-survival-variance": (
         "It measures the default switched variance of ContinuousSurvivalTMLE, which no support "
