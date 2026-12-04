@@ -33,6 +33,13 @@ the point TMLE, learned regimens at more than two nodes, and per-estimate few-cl
 - The scalar `subset` refutation verdict is withdrawn on point and longitudinal fits. The test
   still runs and prints its reading, with no verdict.
   ([#950](https://github.com/esbraun/cleverly-tmle/pull/950))
+- The calibration findings of `result.diagnostics.nuisance_models()` and of the `calibration`
+  check of `result.diagnostics.learners()` now share one Bonferroni family with the new
+  inverse-weight calibration tests, so every calibration-slope interval is wider than before. On a
+  binary-treatment fit with an outcome model the family grows from 2 to 4 tested models and the
+  critical value from 2.2414 to 2.4977, so a slope interval prints as 98.8% where it printed
+  97.5%; with a missingness model, from 3 to 6 and from 2.3940 to 2.6383. A slope that was a
+  finding can stop being one. (X132 Part A)
 
 ## Added
 
@@ -114,6 +121,25 @@ the point TMLE, learned regimens at more than two nodes, and per-estimate few-cl
 - `generated_outcome` and `plasmode` band readings report inside, not shown inside, or outside the
   band. Earlier releases called an interval that crossed an edge outside.
   ([#950](https://github.com/esbraun/cleverly-tmle/pull/950))
+- `cleverly.validation.inverse_weight_calibration()` and the new `weight_calibration` reading of
+  `result.diagnostics.nuisance_models()` test whether the inverse weights of each treatment arm,
+  and of the missingness and intermediate mechanisms, are calibrated within groups of the fitted
+  score, on point `TMLE`, CV-TMLE, `CTMLE` (descriptive for a collaborative mechanism) and `DRTMLE`
+  fits. A reading is a finding or nothing, never a pass, and it prints what it cannot show. Its
+  p-values redraw each indicator from the score, exact for a declared mechanism; clustered fits
+  and calls above the work cap use a chi-square reference. The registered
+  `inverse-weight-calibration` study measured the level on oracle scores, a false-finding rate of
+  0.0025 on a correct logistic and detection on 0.997 of fits of a miscalibrated learner whose
+  calibration slope is near 1; no maintained package computes the test, so no comparator backs it.
+  Other families refuse with their reason. (X132 Part A)
+- `covariate_balance` tests each weighted standardized mean difference against the null that the
+  fitted score is the propensity: each row gains `smd_weighted_se`, a null band
+  (`smd_null_low`, `smd_null_high`) and a p-value `smd_weighted_p` in place of an interval, with
+  one Bonferroni family over the rows. `functions=` declares further balance functions, and
+  `draws=` and `random_state=` control the randomization reference, whose seed is recorded.
+  `plotting.balance` draws the bands. The bands are exact for a declared mechanism, measured on
+  learned scores, and empty, with the reason in `band_note`, on fits they do not cover.
+  (X132 Part A)
 
 ## Changed
 
