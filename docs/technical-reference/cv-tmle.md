@@ -599,17 +599,20 @@ what each source recommends. $J$ is the cluster count, which Nugent et al. write
 The package follows Nugent et al. Below 40 positive-mass clusters, in the fit or in the stratum
 an estimate reads, each estimate uses $t$ with $J-2$ degrees of freedom, and a fold-evaluated
 estimate uses $J-V$ at every count. Below the fit's interval floor the fit takes the
-`"few_cluster_plugin"` status. For the ATE the floor is 6 in sample, 6 stacked and 8
+`"few_cluster_plugin"` status. For the ATE the floor is 9 in sample, 9 stacked and 8
 fold-evaluated, the counts from which
-[`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md) and
-[`few-cluster-floor-stacked`](method-evidence/few-cluster-floor-stacked.md) pass each fit. The
+[`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md),
+[`few-cluster-floor-stacked`](method-evidence/few-cluster-floor-stacked.md) and
+[`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md) pass each fit. The
 stacked floor holds for an estimated mechanism at `g_bounds="auto"` or at fixed bounds at least as
 wide as `(0.01, 0.99)`; a narrower fixed bound keeps 10.
 
-The arm means take the floor
-[`few-cluster-arm-means`](method-evidence/few-cluster-arm-means.md) measures: 10 in sample and
-stacked, 8 fold-evaluated. Every other estimate reads 40 and takes
-`"unmeasured_estimand_plugin"` below it, because no study cell reads it. The floor studies use parametric nuisance learners;
+Every other estimate takes the floor of its kind that
+[`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md) measures: the arm
+means 15 in sample and stacked and 8 fold-evaluated, the ATT 15 in sample and stacked, and up to
+40 for the learned-rule and incremental-propensity means. Below its floor an estimate takes
+`"few_cluster_estimand_plugin"`, and an estimate of a kind no study read takes
+`"unmeasured_estimand_plugin"` below 40. The floor studies use parametric nuisance learners;
 [`few-cluster-adaptive-learners`](method-evidence/few-cluster-adaptive-learners.md) measures
 stacked `TMLE` with the default learner library at 10, 20 and 40 clusters. A fold-evaluated fit
 with a data-adaptive learner below 40 clusters is not measured and reads experimental.
@@ -617,7 +620,7 @@ with a data-adaptive learner below 40 clusters is not measured and reads experim
 [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) records the measured limits
 and keeps fits below 4, and
 [X54](../roadmap.md#x54-small-sample-evidence-for-clustered-intervals-and-boundary-nodes) holds the
-cells for the other estimates.
+studies.
 
 ### Clusters of unequal mass
 

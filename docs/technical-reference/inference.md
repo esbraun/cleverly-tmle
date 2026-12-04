@@ -623,28 +623,39 @@ reported baseline stratum. Its upper bound is one below the fit's interval floor
 which every count of the family passes in
 [`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md),
 [`few-cluster-floor-stacked`](method-evidence/few-cluster-floor-stacked.md) or
-[`few-cluster-floor-cross-fitted-ltmle`](method-evidence/few-cluster-floor-cross-fitted-ltmle.md).
-Every cell of those studies reads one contrast, so a floor holds for that contrast alone.
+[`few-cluster-floor-cross-fitted-ltmle`](method-evidence/few-cluster-floor-cross-fitted-ltmle.md),
+and for the point families also in
+[`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md), which measured the
+ATE again on unequal-share and unequal-arm laws and raised three floors to 9. A floor holds for
+the measured contrast alone.
 
-`POINT_ESTIMAND_FLOORS` and `LONGITUDINAL_ESTIMAND_FLOORS` hold the floor of the family's two arm
-means, from [`few-cluster-arm-means`](method-evidence/few-cluster-arm-means.md) and
-[`few-cluster-arm-means-cross-fitted-ltmle`](method-evidence/few-cluster-arm-means-cross-fitted-ltmle.md).
-It can lie above the default too. Every other estimate of a family's fit reads 40, because no
+`POINT_ESTIMAND_FLOORS` holds the floor of every other estimate kind of the four point families,
+from [`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md), and
+`LONGITUDINAL_ESTIMAND_FLOORS` the arm means of the two `LTMLE` families on their measured
+designs, from
+[`few-cluster-arm-means-cross-fitted-ltmle`](method-evidence/few-cluster-arm-means-cross-fitted-ltmle.md)
+and [`few-cluster-arm-means`](method-evidence/few-cluster-arm-means.md). An entry never lies below
+its family's floor and can lie above the default. An estimate with no entry reads 40, because no
 study measured it below 40 clusters. A fit outside the families keeps the default of its kind,
 `DEFAULT_POINT_INTERVAL_CLUSTERS` (10) or `DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS` (20).
 
 | fit family | measured contrast and its floor | the two arm means | every other estimate |
 | --- | --- | --- | --- |
-| in-sample `TMLE` | ATE, 6 | 10 | 40 |
-| stacked cross-fitted `TMLE` | ATE, 6 | 10 | 40 |
-| fold-evaluated `TMLE` (`cv_evaluation=True`) | ATE, 8 | 8 | 40 |
-| cross-fitted foldwise `DRTMLE` with a declared treatment mechanism | ATE, 8 | 15 | 40 |
+| in-sample `TMLE` | ATE, 9 | 15 | its kind's entry, 9 to 40 |
+| stacked cross-fitted `TMLE` | ATE, 9 | 15 | its kind's entry, 9 to 40 |
+| fold-evaluated `TMLE` (`cv_evaluation=True`) | ATE, 8 | 8 | its kind's entry, 8 to 40 |
+| cross-fitted foldwise `DRTMLE` with a declared treatment mechanism | ATE, 9 | 15 | its kind's entry, 9 to 20 |
 | in-sample `LTMLE`, one binary treatment node, no censoring | always against never, 6 | 12 | 40 |
 | cross-fitted `LTMLE`, two binary treatment nodes, censoring | always against never, 4 | 9 | 40 |
 
+[`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md) gives each point
+kind's entry by family. The ones at 40 are measured failures, not missing studies: in-sample and
+stacked learned-rule means and natural contrasts, incremental-propensity and tilt means, and
+identity-link working-model coefficients, and the fold-evaluated attributable fraction.
+
 The arm means are `ey1` and `ey0` of a point fit, and `ey_regimen[...]` of the plan that treats at
 every node and of the plan that treats at none for an `LTMLE` fit. A stacked fit takes its floor of
-6 with a declared mechanism, or with an estimated one truncated at `g_bounds="auto"` or at fixed
+9 with a declared mechanism, or with an estimated one truncated at `g_bounds="auto"` or at fixed
 bounds at least as wide as `STACKED_MEASURED_G_BOUNDS`, `(0.01, 0.99)`
 (`measured_truncation`). A narrower fixed bound adds a truncation bias that no cell measured, so
 that fit keeps 10 for every estimate; its support key carries the qualifier
@@ -661,13 +672,13 @@ outcome type.
 Every other estimate reads its own floor, the entry of its kind in `POINT_ESTIMAND_FLOORS`
 (keyed by family and kind) or `LONGITUDINAL_ESTIMAND_FLOORS` (keyed by family, design and kind).
 The kind comes from the estimand and the declared intervention, never from a learner: the arm
-means of a binary fit read `arm_mean`, and the always and never means of `LTMLE` on a measured
-design read `arm_mean_always_never`. On a fit at or above its family's floor but below that
-entry, the estimate takes the parameter status `"few_cluster_estimand_plugin"`. An estimate whose
-kind has no entry, such as an ATT, an ATC, a ratio, a curve, a working-model coefficient, a rule
-or a static plan other than always and never, reads 40 and takes `"unmeasured_estimand_plugin"`
-below it. So does any estimate on a design no study measured, a magnitude or follow share outside
-the measured range, and an estimate derived after the fit. Both labels show the interval on
+means of a binary fit read `arm_mean`, an ATT reads `att`, and the always and never means of
+`LTMLE` on a measured design read `arm_mean_always_never`. On a fit at or above its family's floor
+but below that entry, the estimate takes the parameter status `"few_cluster_estimand_plugin"`. An
+estimate whose kind has no entry, such as a curve, a four-arm mean or an `LTMLE` rule, reads 40 and
+takes `"unmeasured_estimand_plugin"` below it. So does any estimate on a design no study measured,
+a magnitude or follow share outside the measured range (`MEASURED_FOLLOW_SHARES`,
+`MEASURED_SHIFT_BOUNDS`), and an estimate derived after the fit. Both labels show the interval on
 $t_{J-2}$ under the experimental label, and the fit's measured contrast keeps the ordinary
 status.
 
@@ -696,7 +707,7 @@ cannot be read: the positive's SE-ratio upper end is 1.82, above the ceiling of 
 [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) records the measured limits
 below each floor.
 [X54](../roadmap.md#x54-small-sample-evidence-for-clustered-intervals-and-boundary-nodes) holds the
-cells that would measure the other estimates.
+cells that would measure the other `LTMLE` estimates.
 
 With fewer than 3 clusters (`MINIMUM_T_REFERENCE_CLUSTERS`), a $t$ reference has no degree of freedom
 left. The fit takes `"no_cluster_variance_plugin"` and withholds its interval, and F28 holds those
