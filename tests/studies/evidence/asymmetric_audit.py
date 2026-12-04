@@ -202,6 +202,9 @@ CURRENT: dict[str, str] = {
     "mediation-static": "run under the shipped intervals (X5 PR 1 declared run)",
     "learned-rule-ovb-limits": "run under the shipped intervals (X11 (n2) declared run at "
     "80da1a41)",
+    "few-cluster-point-estimands": "run under the shipped intervals (X54 (l) S-l1 declared runs: "
+    "the primary at fda49c30c reads each estimate's shipped interval; the property cells read "
+    "the study's own reference intervals from the moments)",
     # Regenerated in full at 0.2.9 with the sanity phase at 1,000 replications (Fix-7 part D).
     "refuter-calibration-longitudinal": "regenerated under the shipped intervals (Fix-7 part D)",
     "refuter-calibration-point": "regenerated under the shipped intervals (Fix-7 part D)",
