@@ -2198,12 +2198,12 @@ def fit_few_clusters() -> Any:
 
 
 def fit_floor_mixed_tmle() -> Any:
-    """In-sample TMLE at its family's floor, 6 clusters: mixed estimate statuses (X54 B1).
+    """In-sample TMLE at its family's floor, 9 clusters: mixed estimate statuses (X54 B1).
 
-    The ATE reads the family floor and keeps ``"influence_curve"``; the arm means keep the
-    default floor of 10 and take ``"few_cluster_estimand_plugin"``.
+    The ATE reads the family floor (9 since S-l1, X54 (l)) and keeps ``"influence_curve"``; the
+    arm means read their floor of 15 and take ``"few_cluster_estimand_plugin"``.
     """
-    frame, _ = make_clustered(n=6 * 30, cluster_size=30, seed=7)
+    frame, _ = make_clustered(n=9 * 30, cluster_size=30, seed=7)
     return (
         TMLE(**linear_in_sample(estimands=("ate", "ey1", "ey0")))
         .fit(frame, outcome="Y", treatment="A", id="cluster")

@@ -64,6 +64,7 @@ from tests.studies import few_cluster_floor as floor
 from tests.studies import few_cluster_floor_tmle as source
 from tests.studies import few_cluster_learned_rule as learned
 from tests.studies import few_cluster_point_laws as laws
+from tests.studies.evidence import replication
 from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
 
 #: The configurations and their floor families (``few_cluster_floor_tmle.FITS`` names).
@@ -1572,7 +1573,7 @@ def cleverly_rows(
     return rows_from_result(STUDY, chosen, truth, scenario, replicate)
 
 
-def draw_and_fit(*, replicates: int, n: int, n_jobs: int = 1) -> Any:
+def draw_and_fit(*, replicates: int, n: int, n_jobs: int = 1) -> replication.PhaseResult:
     """Draw and fit every declared primary replication."""
     from tests.studies.canonical_cvtmle import fitted_rows
 

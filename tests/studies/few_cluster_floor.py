@@ -67,6 +67,7 @@ from cleverly._inference_status import (
     estimand_interval_floor,
 )
 from cleverly.inference import influence_variance
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies.canonical_ltmle import KnownLongitudinalMechanism
 from tests.studies.clustered_few_cluster_tmle import ExactLongitudinalPropensity
 from tests.studies.evidence.inference import Interval, clopper_pearson, percentile_interval
@@ -2366,7 +2367,7 @@ def predicted_floor(
         raise ValueError(f"pilot counts {sorted(pilot_cells)} are not the ladder {counts}")
 
     def red(hits: int, draws: int) -> bool:
-        upper = float(stats.beta.ppf(1.0 - (1.0 - LEVEL) / 2, hits + 0.5, draws - hits + 0.5))
+        upper = float(beta_quantile(1.0 - (1.0 - LEVEL) / 2, hits + 0.5, draws - hits + 0.5))
         return upper < G1_FLOOR
 
     floor = FEW_CLUSTER_THRESHOLD

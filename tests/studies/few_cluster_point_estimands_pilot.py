@@ -33,6 +33,7 @@ import pandas as pd
 from scipy import stats
 from scipy.special import expit
 
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies import few_cluster_floor as floor
 from tests.studies import few_cluster_point_estimands as study
 from tests.studies import few_cluster_point_laws as laws
@@ -538,7 +539,7 @@ def predicted_red(row: Any) -> str:
     from tests.studies import few_cluster_point_estimands_properties as properties
 
     upper = float(
-        stats.beta.ppf(1.0 - (1.0 - floor.LEVEL) / 2, row.hits + 0.5, row.draws - row.hits + 0.5)
+        beta_quantile(1.0 - (1.0 - floor.LEVEL) / 2, row.hits + 0.5, row.draws - row.hits + 0.5)
     )
     if upper < floor.G1_FLOOR:
         return "coverage"

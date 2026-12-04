@@ -8312,6 +8312,16 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "checks below the shipped contrast floor. No support row was declared before the run, "
         "so the study licenses none and moves no label."
     ),
+    "few-cluster-point-estimands": (
+        "It measures the clustered interval of every other estimate of point TMLE and DR-TMLE "
+        "(ratios, ATT and ATC, attributable effects, working-model and projection coefficients, "
+        "regime, shift, tilt, incremental, learned-rule, three-arm and stratum estimates) to set "
+        "their entries in POINT_ESTIMAND_FLOORS, and re-measures the ATE and arm-mean entries of "
+        "CLUSTER_INTERVAL_FLOORS and POINT_ESTIMAND_FLOORS, which the t-tier rows read. Its red "
+        "rows, held by X54-estimand-floor, are cells below their key's floor and IID controls on "
+        "a law that cannot show the cluster effect. No support row was declared before the run, "
+        "so the study licenses none and moves no label."
+    ),
     "few-cluster-arm-means-cross-fitted-ltmle": (
         "It measures the clustered intervals of the always-treat and never-treat means of "
         "cross-fitted LTMLE to set its arm_mean_always_never entry in "

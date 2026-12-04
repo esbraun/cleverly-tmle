@@ -9,9 +9,13 @@ constructed cells: equivariance, the control mutation, block additivity and the 
 from __future__ import annotations
 
 import math
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
+import pyarrow.compute as pc
+import pyarrow.parquet as pq
 import pytest
 
 from tests.studies import few_cluster_moments as fm
@@ -38,13 +42,41 @@ HEAVY_KURTOSIS = 20.0
 @pytest.fixture(scope="module")
 def committed() -> tuple[pd.DataFrame, pd.DataFrame]:
     names = [f"{cell}__{arm}" for cell in CELLS for arm in ARMS]
-    rows = pd.read_parquet(
-        ARTIFACTS / "property-replicates.parquet",
-        filters=[("property", "==", "few_cluster_reference"), ("cell", "in", names)],
-    )
+    rows = _read_cells(ARTIFACTS / "property-replicates.parquet", names)
     summary = pd.read_csv(ARTIFACTS / "properties.csv")
     summary = summary.loc[summary["property"] == "few_cluster_reference"].set_index("cell")
     return rows, summary
+
+
+def _read_cells(path: Path, names: list[str]) -> pd.DataFrame:
+    """The rows of the cells ``names``, one column at a time.
+
+    The file holds 6.3 million rows in one row group. A filtered read decodes every string of
+    the key columns and raised a CI worker by 2.1 GB, over the memory gate
+    (``tests/memory_budget.py``); the key column read as a dictionary and each column filtered
+    alone stays below it.
+    """
+    schema = pq.read_schema(path)
+    text = [field.name for field in schema if pa.types.is_string(field.type)]
+    keys = pq.read_table(
+        path, columns=["property", "cell"], read_dictionary=["property", "cell"], memory_map=True
+    )
+    mask = pc.and_(
+        pc.equal(keys.column("property").cast(pa.string()), "few_cluster_reference"),
+        pc.is_in(keys.column("cell").cast(pa.string()), value_set=pa.array(names)),
+    )
+    del keys
+    columns = {}
+    for name in schema.names:
+        kept = (
+            pq.read_table(path, columns=[name], read_dictionary=text, memory_map=True)
+            .column(0)
+            .filter(mask)
+        )
+        if pa.types.is_dictionary(kept.type):
+            kept = kept.cast(pa.string())
+        columns[name] = kept.to_pandas()
+    return pd.DataFrame(columns)
 
 
 def _kurtosis(values: np.ndarray) -> float:
