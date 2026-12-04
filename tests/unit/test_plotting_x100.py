@@ -7,6 +7,7 @@ same check fail, and a witness asserts first that the fixture can tell the two a
 
 from __future__ import annotations
 
+import dataclasses
 import re
 import warnings
 from collections.abc import Callable, Iterator
@@ -524,8 +525,8 @@ def test_adaptive_storage_leaves_the_estimates_bit_identical(
     original = atmle._nuisances_on
 
     def without(*args: Any, **kwargs: Any) -> Any:
-        values, raw_pibar, raw_g = original(*args, **kwargs)
-        return values, raw_pibar, np.full_like(raw_g, np.nan)
+        values, raw = original(*args, **kwargs)
+        return values, dataclasses.replace(raw, g=np.full_like(raw.g, np.nan))
 
     monkeypatch.setattr(atmle, "_nuisances_on", without)
     dropped = _adaptive_fit(_external_frame())
