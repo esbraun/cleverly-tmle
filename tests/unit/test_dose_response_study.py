@@ -568,9 +568,13 @@ _UNREAD_VALUES: dict[str, Any] = {
     "bootstrap_interval": "bca",
     "variance": "policy_weighted",
     "cluster_variance": "jackknife",
+    "replicate_variance": "refit",
     "hazard_library": (LogisticRegression(),),
     "censoring_library": (LogisticRegression(),),
     "norm": "euclidean",
+    "sampling_learner": LogisticRegression(),
+    "phase_one_learner": LinearRegression(),
+    "sampling_bounds": 0.02,
     "max_memory_bytes": 2**30,
 }
 

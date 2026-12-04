@@ -10,6 +10,7 @@ what is printed is what resolves, at the precision it was printed to.
 
 from __future__ import annotations
 
+import json
 import math
 import re
 from collections.abc import Callable, Mapping
@@ -85,6 +86,20 @@ CONTROLS_FILE = "controls.csv"
 CONTROLS = "controls"
 REPORTED_FILE = "reported.csv"
 REPORTED = "reported"
+#: The record of a declared supplement that reads more of a registered run's own fits, in a
+#: ``supplement/`` directory beside its artefacts (``learner-assessment-dose``, review B3).
+#: Read when the file exists, so the study module, whose bytes the run's manifest hashes, need
+#: not list it; a page quotes ``supplement[<pipeline>/<n>/<reading>/<label>]:value`` or
+#: ``:count``.
+SUPPLEMENT = "supplement"
+SUPPLEMENT_FILE = "supplement/summary.csv"
+SUPPLEMENT_KEYS = ("pipeline", "n", "reading", "label")
+#: The printed readings of a study whose properties module writes a ``printed.csv`` of JSON
+#: values, one per declared printed item (``learner-assessment-families``, X130 Part D). A page
+#: quotes ``printed[<column>/<key>/.../<key>]:value``, the number at that path of the column's
+#: JSON value. Read when the file exists.
+PRINTED = "printed"
+PRINTED_FILE = "printed.csv"
 OPTIONAL_ARTIFACTS: dict[str, tuple[str, tuple[str, ...]]] = {
     DESIGN_GAP: (DESIGN_GAP_FILE, ("scenario", "estimand")),
     CONTROLS: (CONTROLS_FILE, ("control", "scenario")),
@@ -185,7 +200,28 @@ def load(record: StudyRecord) -> Artifacts:
         path = record.artifact(filename)
         if path.exists():
             frames[name] = pd.read_csv(path, keep_default_na=False, na_values=[""])
+    if record.artifact(SUPPLEMENT_FILE).exists():
+        frames[SUPPLEMENT] = pd.read_csv(record.artifact(SUPPLEMENT_FILE))
+    if record.artifact(PRINTED_FILE).exists():
+        frames[PRINTED] = pd.read_csv(record.artifact(PRINTED_FILE))
     return Artifacts(frames, pending)
+
+
+def _printed_value(name: str, keys: list[str], column: str, frame: pd.DataFrame) -> float:
+    """One number of a ``printed.csv`` JSON value, at the path ``keys[1:]`` of item ``keys[0]``."""
+    if column != "value":
+        raise KeyError(f"{name!r}: printed readings publish only the column 'value'")
+    selected = frame.loc[frame["column"].astype(str) == keys[0]]
+    if len(selected) != 1:
+        raise KeyError(f"{name!r} selects {len(selected)} printed items, expected exactly one")
+    found: Any = json.loads(str(selected.iloc[0]["value"]))
+    for key in keys[1:]:
+        if not isinstance(found, dict) or key not in found:
+            raise KeyError(f"{name!r}: the printed item has no key {key!r}")
+        found = found[key]
+    if isinstance(found, bool) or not isinstance(found, int | float):
+        raise KeyError(f"{name!r} names a printed value that is not a number: {found!r}")
+    return float(found)
 
 
 def _fit_diagnostic_columns(record: StudyRecord) -> frozenset[str]:
@@ -650,6 +686,69 @@ def _scenario_aggregates(
     return out
 
 
+def _ladder_aggregates(
+    record: StudyRecord,
+) -> dict[str, Callable[[Mapping[str, pd.DataFrame]], float]]:
+    """The subsample ladder's rejections split by the side of ``rho``, per ladder cell.
+
+    ``properties.csv`` publishes a ladder cell's two-sided rejection rate, but a separation
+    rule of the ``learner-assessment-dose`` study counts only the rejections with ``rho > 1``
+    (the SE-too-short side), so a page quotes ``upward_rejections:<family>/<cell>`` and
+    ``downward_rejections:<family>/<cell>``, counts of data sets read from
+    ``property-replicates.parquet``. A rung cell (``__top`` or ``__small``) also gains
+    ``mean_log_rho:<family>/<cell>`` and ``sd_log_rho:<family>/<cell>``, the mean and the SD
+    (``ddof=1``) of ``log rho`` over its data sets. Only families whose name ends in ``_ladder`` and whose rows
+    hold ``rho`` as the estimate gain them.
+    """
+    out: dict[str, Callable[[Mapping[str, pd.DataFrame]], float]] = {}
+    for family, cells in record.property_cells.items():
+        if not family.endswith("_ladder"):
+            continue
+        for cell in cells:
+
+            def side(
+                data: Mapping[str, pd.DataFrame],
+                family: str = family,
+                cell: str = cell,
+                *,
+                upward: bool,
+            ) -> float:
+                rows = data["property_replicates"]
+                rows = rows.loc[(rows["property"] == family) & (rows["cell"] == cell)]
+                rejected = rows["rejected"].astype(bool)
+                beyond = rows["estimate"] > 1.0 if upward else rows["estimate"] < 1.0
+                return float((rejected & beyond).sum())
+
+            out[f"upward_rejections:{family}/{cell}"] = lambda data, side=side: side(
+                data, upward=True
+            )
+            out[f"downward_rejections:{family}/{cell}"] = lambda data, side=side: side(
+                data, upward=False
+            )
+            if not cell.endswith(("__top", "__small")):
+                continue
+
+            def log_rho(
+                data: Mapping[str, pd.DataFrame],
+                family: str = family,
+                cell: str = cell,
+                *,
+                spread: bool,
+            ) -> float:
+                rows = data["property_replicates"]
+                rows = rows.loc[(rows["property"] == family) & (rows["cell"] == cell)]
+                values = np.log(rows["estimate"].to_numpy(dtype=float))
+                return float(np.std(values, ddof=1) if spread else np.mean(values))
+
+            out[f"mean_log_rho:{family}/{cell}"] = lambda data, log_rho=log_rho: log_rho(
+                data, spread=False
+            )
+            out[f"sd_log_rho:{family}/{cell}"] = lambda data, log_rho=log_rho: log_rho(
+                data, spread=True
+            )
+    return out
+
+
 def targeting_displacement(record: StudyRecord) -> float:
     """The least untargeted displacement a study's targeting-necessity pairs must reach.
 
@@ -896,6 +995,7 @@ def quantities(record: StudyRecord) -> dict[str, Callable[[Mapping[str, pd.DataF
     return {
         **_aggregates(record),
         **_scenario_aggregates(record),
+        **_ladder_aggregates(record),
         **_convergence_aggregates(record),
         **_score_audit_aggregates(record),
         **_mechanism_aggregates(record),
@@ -929,14 +1029,18 @@ def value(record: StudyRecord, name: str, data: Mapping[str, pd.DataFrame] | Non
         **ARTIFACTS,
         **OPTIONAL_ARTIFACTS,
         ACCOUNTING: (failures.ACCOUNTING, ACCOUNTING_KEYS),
+        SUPPLEMENT: (SUPPLEMENT_FILE, SUPPLEMENT_KEYS),
+        PRINTED: (PRINTED_FILE, ("column",)),
     }
     if artifact not in known or artifact not in data:
         raise KeyError(
             f"{name!r} names artefact {artifact!r}, which {record.slug} does not publish; "
             f"it publishes {sorted(set(known) & set(data))}"
         )
-    _, key_columns = known[artifact]
     keys = [part for part in match.group("keys").split("/") if part]
+    if artifact == PRINTED:
+        return _printed_value(name, keys, match.group("column"), data[artifact])
+    _, key_columns = known[artifact]
     if len(keys) != len(key_columns):
         raise KeyError(f"{name!r} gives {len(keys)} keys but {artifact} is keyed by {key_columns}")
     frame = data[artifact]

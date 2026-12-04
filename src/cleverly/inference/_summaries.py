@@ -39,6 +39,11 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from .results import RepeatSpread
 
 
+def _df_text(df: float) -> str:
+    """Degrees of freedom to two decimals, without trailing zeros: ``5``, ``25.73``."""
+    return f"{df:.2f}".rstrip("0").rstrip(".")
+
+
 def level_text(alpha: float) -> str:
     """The confidence level of a significance level, such as ``"95%"``.
 
@@ -62,20 +67,25 @@ def _listed(words: Sequence[str]) -> str:
     return ", ".join(items[:-1]) + " and " + items[-1]
 
 
-def reference_text(reference_df: int | None) -> str:
+def reference_text(reference_df: float | None) -> str:
     """The reference distribution of an interval: normal, or t with its degrees of freedom.
 
     Parameters
     ----------
-    reference_df : int or None
-        The degrees of freedom of a t reference, or ``None`` for the normal one.
+    reference_df : float or None
+        The degrees of freedom of a t reference, or ``None`` for the normal one.  A whole
+        number prints as an integer; the fractional df of a replicate bootstrap prints to one
+        decimal.
 
     Returns
     -------
     str
         The words.
     """
-    return "normal" if reference_df is None else f"t, {reference_df} df"
+    if reference_df is None:
+        return "normal"
+    df = float(reference_df)
+    return f"t, {int(df) if df.is_integer() else round(df, 1)} df"
 
 
 def estimate_reference_text(estimate: ParameterEstimate) -> str:
@@ -100,6 +110,8 @@ def estimate_reference_text(estimate: ParameterEstimate) -> str:
         return f"t, {float(estimate.effective_df):.1f} df, skew-widened"
     if scale == "mover":
         return "MOVER (range-logit arms)"
+    if estimate.curve_t_reference and estimate.effective_df is not None:
+        return reference_text(estimate.effective_df)
     return reference_text(estimate.reference_df)
 
 
@@ -273,7 +285,7 @@ def wald_summary(test: WaldTest, detail: Detail) -> Summary:
         reference = (
             "the normal distribution"
             if test.reference_df is None
-            else f"a t distribution with {test.reference_df} degrees of freedom"
+            else f"a t distribution with {_df_text(test.reference_df)} degrees of freedom"
         )
         if test.interval_scale in ("mover", "skew_t"):
             lines = [

@@ -4,7 +4,9 @@ A mediation analysis splits a treatment's effect into the part that runs through
 the mediator, and the rest. For example, a care program may lower readmissions partly because it
 raises medication adherence (the indirect effect, through the mediator) and partly in other ways
 (the direct effect). `cleverly` estimates these effects with `MediationTMLE`, the method of Díaz,
-Hejazi, Rudolph and van der Laan (2021), for a treatment given once.
+Hejazi, Rudolph and van der Laan (2021), for a treatment given once. It also estimates the effects
+of making the treatment more or less likely, rather than of setting it, after Hejazi, Rudolph,
+van der Laan and Díaz (2023).
 
 ## You choose and check the models
 
@@ -18,14 +20,18 @@ The estimate rests on six prediction models, and you choose all of them:
 - `mediated_treatment_learner` and `mediated_intermediate_learner`: the treatment and the
   confounder given the mediators as well. `None` reuses the first two;
 - `pseudo_learner`: two regressions of intermediate quantities the fit computes on the treatment
-  and covariates. It must accept a real-valued target.
+  and covariates, or four for the incremental effects below, two of them on the covariates
+  alone. It must accept a real-valued target.
 
 Checking those models is your job. The interval is right when each model is close enough to the
 truth, as the [rate conditions](../technical-reference/mediation.md#rate-conditions) of Theorem 3
-of Díaz et al. (2021) state, and the package cannot check that for you. `result.validate()`
+of Díaz et al. (2021) state, or for the incremental effects the
+[conditions](../technical-reference/mediation.md#robustness-and-rate-conditions) of Theorem 4.1 of
+Hejazi et al. (2023). The package cannot check that for you. `result.validate()`
 checks the out-of-fold fits of the first five models, but not the `pseudo_learner` regressions or
 the closeness condition. Validate every model as you would any
-prediction model, on held-out data; a tool that checks all six for you is planned.
+prediction model, on held-out data; [check the learners](#check-the-learners) shows what
+`result.diagnostics.learners()` reads for you.
 
 ## Estimate the interventional effects
 
@@ -82,12 +88,63 @@ mediators were drawn as if untreated, and the other two rows of that form read t
 The fit splits the rows into ten folds by default, and each row's predictions come from models
 trained without it. A continuous outcome needs its known range, `q_bounds=(lower, upper)`.
 
+## Check the learners
+
+`result.diagnostics.learners()` reads the six models through their effect on the estimate. The
+calibration check tests the out-of-fold treatment, mediator and outcome models and the
+pseudo-regressions in one family. The history test asks whether the residuals of each binary
+mechanism (`g`, `h`, `q` and `r`) still depend on the covariates the model was given.
+
+```python
+report = result.diagnostics.learners(checks=("calibration", "history"), random_state=0)
+print(report.summary())
+```
+
+A flag says a model misses structure in its inputs. Its error reaches the estimate only multiplied
+by the outcome regression's error, so a flag is not a biased estimate, and no flag does not
+certify the model. Leave out `checks=` for the defaults, which add the overfit gap, the drift and
+the learner swaps, each a refit of the fit; `plan_only=True` counts those refits first. The
+[learner checks](../technical-reference/nuisance-learners.md#checks-of-one-fits-learners) page
+lists what each check reads.
+
 ## Natural effects without a confounder
 
 When no later variable affects both the mediator and the outcome, leave out
 `intermediate_confounder` and ask for `NaturalMediation()`. It reports `nde`, `nie` and `nte`, and
 needs no `intermediate_learner`. With a confounder declared, `NaturalMediation()` refuses, because
 the natural effects are then not identified from the data.
+
+## Effects of making treatment more or less likely
+
+Setting everyone's treatment can be far from any policy you could run. An incremental intervention
+instead multiplies each person's odds of treatment by a number $\delta$: `Incremental(2.0)`
+doubles the odds, `Incremental(0.5)` halves them, and people who would almost never be treated
+stay almost never treated. Ask for `IncrementalMediation()` with one or more of them, on the same
+binary treatment and design.
+
+```python
+from cleverly import IncrementalMediation
+from cleverly.interventions import Incremental
+
+shifted = study.estimate(
+    IncrementalMediation([Incremental(2.0)]),
+    outcome_learner=LogisticRegression(),
+    treatment_learner=LogisticRegression(),
+    intermediate_learner=LogisticRegression(),
+    pseudo_learner=LinearRegression(),
+    random_state=0,
+)
+print(shifted.summary())
+```
+
+`ey_med_ipsi[natural]` is the mean outcome under the treatment pattern the data show.
+`ey_med_ipsi[odds x2]` is the mean outcome if the odds of treatment doubled, with the confounder and
+the mediators following the new treatment, and `ey_med_ipsi[odds x2|natural mediator]` is the same
+with the mediators kept at their observed distribution. `de_ipsi[odds x2]` (the direct effect) is
+the third mean minus the first, `ie_ipsi[odds x2]` (the indirect effect) is the second mean minus
+the third, and `te_ipsi[odds x2]` is their sum, the change from doubling the odds. The source paper
+reports the opposite sign, observed minus intervention. These effects need no cross-world
+assumption, and they are reported as differences only.
 
 ## What the effects assume
 
@@ -104,13 +161,14 @@ confounder exists.
 
 Each estimate carries a `supported` or `experimental` label. A fit with two treatment levels and
 out-of-fold predictions reads `supported` for the interventional effects of a yes/no or bounded
-continuous outcome and for the natural effects of a yes/no outcome, as differences. For a bounded
+continuous outcome, and for the natural and incremental effects of a yes/no outcome, as
+differences. For a bounded
 continuous outcome the study checked the interval with correct models only. The label does not
 look at your models: the registered study validates the interval with correct models, so the claim
 holds only when yours are close enough. An in-sample fit, a treatment with three or more levels,
-the natural effects of a continuous outcome and the natural effects as ratios (`nde_rr` and its
-siblings) read `experimental`; the [technical reference](../technical-reference/mediation.md)
-gives the reasons.
+the natural and incremental effects of a continuous outcome and the natural effects as ratios
+(`nde_rr` and its siblings) read `experimental`; the
+[technical reference](../technical-reference/mediation.md) gives the reasons.
 
 The [validation study](../technical-reference/method-evidence/mediation-effects.md) found the
 interval calibrated on every law it checked. On its hardest law, with a mediator whose distribution
@@ -122,11 +180,18 @@ correct models. With a wrong model of the treatment given the mediators
 its reported standard error fell to between half and two-thirds of its real spread, and the 95%
 interval covered 73% to 81% of the time (as little as 68% with a second model also wrong).
 
+The [incremental study](../technical-reference/method-evidence/incremental-mediation-effects.md)
+found the interval of the incremental effects calibrated on both of its laws, at odds multipliers
+of 0.5 and 2 with 2,000 rows. The label reads `supported` for any multiplier and any number of
+rows, but a multiplier far from 1 and fewer rows were not checked: at 500 rows a pilot found the
+standard error of the direct and indirect effects 6% to 10% short of their real spread. On the law with the confounder, the reported standard error of the direct and indirect
+effects was a few percent smaller than their real spread at 2,000 rows, and close to it at 8,000.
+
 ## What is not supported yet
 
 `MediatedTreatment` refuses observation weights, clusters, declared missing values, strata and a
-confounder with more than two values, before any model is fitted. Effects of a change in the odds of
-treatment, rather than of setting it, are roadmap item
+confounder with more than two values, before any model is fitted. Incremental effects need a
+yes/no treatment. The other open requests are roadmap item
 [X5](../roadmap.md#x5-natural-and-interventional-mediation-effects). Refutation and sensitivity
 analysis do not yet run on a mediation fit, and each refusal names its roadmap item:
 [X82](../roadmap.md#x82-refutation-and-sensitivity-checks-for-every-estimator) part L, or
@@ -137,8 +202,9 @@ confounding.
 
 - [The technical reference](../technical-reference/mediation.md) states the estimands, the
   efficient influence function, the remainder and which wrong models the estimate survives.
-- [The validation study](../technical-reference/method-evidence/mediation-effects.md) gives the
-  laws, the robustness cells and the limits of the evidence.
+- The validation studies of the [set-treatment effects](../technical-reference/method-evidence/mediation-effects.md)
+  and of the [incremental effects](../technical-reference/method-evidence/incremental-mediation-effects.md)
+  give the laws, the robustness cells and the limits of the evidence.
 - [The evidence manifest](../technical-reference/evidence.md) lists the exact checks of the
   formulas.
 - [Settings reference](settings.md) gives every setting a mediation fit reads.

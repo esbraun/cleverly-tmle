@@ -18,6 +18,7 @@ Two departures are stated in the design (X91 part G, rev 2):
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import threading
 from collections.abc import Callable, Mapping, Sequence
@@ -42,13 +43,21 @@ from ..exceptions import (
 )
 from ..inference.multiplier import DEFAULT_BAND_SCALE, DEFAULT_KIND, DEFAULT_N_REPLICATES
 from ..learners._fitting import seed_unset
+from ..learners._threads import thread_limit
 from ..provenance import build as provenance_build
 from ..provenance import fingerprint_array, fold_fingerprint
 from ..utils.memory import available_memory, check_max_memory_bytes
 from ..utils.parallel import available_cpus, map_parallel
 from ..utils.random import note_fresh_entropy
-from . import _chunked
-from ._chunked import HazardSource, InitialHazards, blocks, chunk_size
+from . import _chunked, _targeting
+from ._chunked import (
+    _LEARNER_LOCK,
+    HazardSource,
+    InitialHazards,
+    blocks,
+    chunk_size,
+    for_blocks,
+)
 from ._memory import (
     BOOTSTRAP_HELD,
     bootstrap_held,
@@ -73,7 +82,13 @@ from ._targeting import (
     predictable_rows,
     restricted_weights,
 )
-from .cox import HazardSelection, StratifiedNelsonAalen, default_library, select_hazard
+from .cox import (
+    CoxHazard,
+    HazardSelection,
+    StratifiedNelsonAalen,
+    default_library,
+    select_hazard,
+)
 from .result import (
     BAND_SUPPORT,
     MEASURED_DEFAULTS,
@@ -98,11 +113,26 @@ def _gap(text: str) -> CapabilityError:
     )
 
 
+def treatment_learner_refusal(treatment_learner: Any, *, cross_fit: bool) -> CapabilityError | None:
+    """The refusal of a user treatment learner without cross-fitting, or ``None``.
+
+    The constructor raises it; the learner tools quote it before an in-sample refit.
+    """
+    if treatment_learner is None or cross_fit:
+        return None
+    return _gap(
+        "A user treatment learner needs cross_fit=True: without cross-fitting every "
+        "nuisance is fitted and predicted on the same rows, and the interval assumes a "
+        "finite parametric model there (a Donsker class), which the default "
+        "main-terms and L1 logistic selection is. A flexible learner fitted in sample "
+        "pushes the propensities to 0 and 1."
+    )
+
+
 ROADMAP: Final = "roadmap X6"
-#: An initial survival below this before the last time a target reads is refused: the clever
-#: covariate's quotient is a conditional risk computed on the survival's own scale, which
-#: double precision holds only above its smallest normal numbers.
-SURVIVAL_UNDERFLOW: Final = 1e-250
+#: A survival at a unit's received arm below this by its own observed time is refused: the
+#: score divides a nonzero residual by it there (:data:`._targeting.SURVIVAL_UNDERFLOW`).
+SURVIVAL_UNDERFLOW: Final = _targeting.SURVIVAL_UNDERFLOW
 #: Off-grid times drawn for the diagnostic of item 10 Table 4.
 OFF_GRID_TIMES: Final = 100
 
@@ -127,7 +157,8 @@ def jump_bound_underflow_text(pairs: int, times: int) -> str:
     Parameters
     ----------
     pairs : int
-        The (unit, arm) pairs with a cell the bound scaled.
+        The (unit, arm) pairs of the fit with a cell the bound scaled, whether or not their
+        unit is refused.
     times : int
         The most grid times the bound scaled for one pair.
 
@@ -140,7 +171,8 @@ def jump_bound_underflow_text(pairs: int, times: int) -> str:
     many = "time" if times == 1 else "times"
     return (
         f"The hazard model also put a combined jump of one or more at {pairs} (unit, arm) "
-        f"{noun}, at up to {times} grid {many} for one pair; the engine scaled each to "
+        f"{noun} of the fit, refused or not, at up to {times} grid {many} for one pair; the "
+        "engine scaled each to "
         f"1 - {_bound_text()}, which multiplies that pair's survival by about {_bound_text()} "
         "at every such time. With distinct event times such jumps come from extrapolation to "
         "covariates outside an arm's range, a positivity signal: check the arms' overlap (the "
@@ -264,6 +296,12 @@ class ContinuousSurvivalRecord:
         The share of (unit, arm) pairs, over both arms, with such a cell at the unit's received
         arm while it is at risk, which under a Cox model needs tied event times; the rest of
         :attr:`jump_bound_share` is extrapolation.
+    survival_underflow_share : float
+        The share of (unit, arm) pairs, over both arms, whose initial survival at the grid's
+        end is below :math:`10^{-250}`, where the engine computes the clever covariate's
+        quotient by a recurrence that holds no survival.  Such a pair is a unit read at its
+        counterfactual arm, or after it left follow-up, by an extrapolating hazard fit.  It is
+        a reading: no label or warning depends on it.
     frozen_share : float
         The share of (unit, arm) pairs, over both arms, that the walk held for at least one
         trial step because that step would have taken their survival at the grid's end below
@@ -309,6 +347,33 @@ class ContinuousSurvivalRecord:
         before any bound. No estimate reads it; the covariate balance of a unit whose event
         was observed before a target time does
         (:func:`~cleverly.sensitivity.covariate_balance`).
+    survival_before_time : ndarray
+        ``(n,)`` each row's estimated probability of no event of any cause before its own
+        observed time, at the arm it received, :math:`\\hat S(\\tau_i^- \\mid A_i, L_i) =
+        \\prod_{u < \\tau_i}\\{1 - \\sum_j d\\hat\\Lambda_j(u \\mid A_i, L_i)\\}` with
+        :math:`\\tau_i = \\min(\\tilde T_i, u_M)`, read on the walk's initial hazards after
+        the jump bound. Predicted as :attr:`p1` is. A row followed past :math:`u_M` holds
+        :math:`\\hat S(u_M^-)`. The censored PIT
+        (:func:`~cleverly.survival.diagnostics.censored_pit`) reads it.
+    survival_through_time : ndarray
+        ``(n,)`` the same product through the row's own time,
+        :math:`\\hat S(\\tau_i \\mid A_i, L_i) = \\prod_{u \\le \\tau_i}\\{1 - \\sum_j
+        d\\hat\\Lambda_j(u \\mid A_i, L_i)\\}`. A row followed past :math:`u_M` holds
+        :math:`\\hat S(u_M)`.
+    retention_through_time : ndarray
+        ``(n,)`` each row's estimated probability of remaining uncensored through its own
+        observed time, at the arm it received, :math:`\\hat S_c(\\tau_i \\mid A_i, L_i) =
+        \\prod_{u \\le \\tau_i}\\{1 - d\\hat\\Lambda_c(u \\mid A_i, L_i)\\}`, the companion of
+        :attr:`retention_at_time`. A row followed past :math:`u_M` holds
+        :math:`\\hat S_c(u_M)`.
+    risk_at_targets : ndarray
+        ``(J, n, n_target_times)`` each row's estimated risk of each cause by each target
+        time at the arm it received, :math:`\\hat F_j(t_k \\mid A_i, L_i) = \\sum_{u \\le
+        t_k} \\hat S(u^- \\mid A_i, L_i)\\, d\\hat\\Lambda_j(u \\mid A_i, L_i)`, on the walk's
+        initial hazards. Axis 0 is the cause, in cause order. Predicted as :attr:`p1` is.
+    grid_end : float
+        :math:`u_M`, the grid's last time: the largest observed time at or before the last
+        target time, or the last restricted horizon when that is later.
     """
 
     hazards: tuple[HazardSelection, ...]
@@ -324,6 +389,7 @@ class ContinuousSurvivalRecord:
     last_time_floor_share: float
     jump_bound_share: float
     jump_bound_at_risk_share: float
+    survival_underflow_share: float
     frozen_share: float
     off_grid_share: float
     cross_fitted: bool
@@ -334,6 +400,11 @@ class ContinuousSurvivalRecord:
     retention_before: FloatArray
     weight_floor: float
     retention_at_time: FloatArray
+    survival_before_time: FloatArray
+    survival_through_time: FloatArray
+    retention_through_time: FloatArray
+    risk_at_targets: FloatArray
+    grid_end: float
 
 
 #: The inverse L1 penalties of the lasso members of the treatment-model library.
@@ -505,11 +576,18 @@ class ContinuousSurvivalTMLE:
         not report it.  A value overrides the reading either way.  Every refit of a result, and
         so every refutation and truncation curve, uses the value of the fit.
     n_jobs : int or None
-        The threads the targeting walk runs its blocks of units on.  ``-1`` takes the CPUs the
-        process may use (its affinity, capped by a control group quota) and ``None`` one.  The
-        result is bit for bit the same at any value; each thread holds one block's working
-        arrays, which the memory budget counts.  With ``n_bootstrap``, the bootstrap refits run
-        on this many worker processes, each walking on one thread.
+        The threads the nuisance fits and the targeting walk's blocks of units run on.  The
+        nuisance phase runs one job per fold and model (each cause's hazard, the censoring
+        hazard, the treatment model), each under the package's native thread limit
+        (:func:`cleverly.learners.set_thread_limit`, one thread by default).  ``-1`` takes the
+        CPUs the process may use (its affinity, capped by a control group quota) and ``None``
+        one.  A learner the package does not ship (a user hazard learner or treatment learner)
+        is called by one thread at a time, in the nuisance fits and in the walk.  The result is
+        bit for bit the same at any value for the shipped learners and for seeded scikit-learn
+        learners; a learner that draws from NumPy's global generator is not covered.  Each
+        thread holds one fit's or one block's working arrays, which the memory budget counts.
+        With ``n_bootstrap``, the bootstrap refits run on this many worker processes, each
+        walking on one thread.
     n_bootstrap : int
         Full-refit bootstrap replicates, ``0`` for none and otherwise at least 2.  Each replicate
         resamples units with replacement and reruns the whole fit: the folds, every nuisance
@@ -598,14 +676,9 @@ class ContinuousSurvivalTMLE:
             raise ValueError("norm is 'covariance', 'variance' or 'euclidean'")
         if variance not in ("switched", "influence_curve"):
             raise ValueError("variance is 'switched' or 'influence_curve'")
-        if treatment_learner is not None and not cross_fit:
-            raise _gap(
-                "A user treatment learner needs cross_fit=True: without cross-fitting every "
-                "nuisance is fitted and predicted on the same rows, and the interval assumes a "
-                "finite parametric model there (a Donsker class), which the default "
-                "main-terms and L1 logistic selection is. A flexible learner fitted in sample "
-                "pushes the propensities to 0 and 1."
-            )
+        refused = treatment_learner_refusal(treatment_learner, cross_fit=cross_fit)
+        if refused is not None:
+            raise refused
         self.horizons = times
         self.restricted_horizons = restricted
         self.arms = None if arms is None else dict(arms)
@@ -649,6 +722,10 @@ class ContinuousSurvivalTMLE:
         self._fold_plan: FoldPlan | None = None
         #: The plan a refit was given in place of its draws, so a replay passes it again.
         self._plan_override: FoldPlan | None = None
+        #: Private to the learner checks (X130 Part D plan, sec. 2.4): the units every
+        #: hazard, censoring and propensity fit trains on, as a mask over rows; the estimate
+        #: and its variance are computed on every row. ``None`` trains on every row.
+        self._training_units: Any = None
 
     # ------------------------------------------------------------------ inputs
 
@@ -922,7 +999,7 @@ class ContinuousSurvivalTMLE:
         return int(np.random.SeedSequence().generate_state(1)[0])
 
     def _threads(self) -> int:
-        """The walk's threads: ``n_jobs``, with ``-1`` read as the CPUs available now."""
+        """The threads of the nuisance fits and the walk: ``n_jobs``, ``-1`` the CPUs now."""
         return available_cpus() if self.n_jobs == -1 else self.n_jobs
 
     def _floor(self, n: int) -> float:
@@ -957,6 +1034,7 @@ class ContinuousSurvivalTMLE:
             )
             bands = replace(bands, support=BAND_SUPPORT)
         stored = self._copy(seed)
+        stored._training_units = None
         stored._outer_folds = initial.folds.copy()
         stored._fold_override = None if folds is None else initial.folds.copy()
         stored._fold_plan = initial.plan
@@ -1499,10 +1577,26 @@ class ContinuousSurvivalTMLE:
         censoring_record: HazardSelection | None = None
         propensity_record: PropensitySelection | None = None
         inner_labels: list[IntArray] = []
-        for position, fold in enumerate(np.unique(folds)):
-            predict = folds == fold
-            train = ~predict if self.cross_fit else np.ones(n, dtype=bool)
+        kept_units = self._training_units
+        if kept_units is not None:
+            kept_units = np.asarray(kept_units, dtype=bool)
+            if kept_units.shape != (n,):
+                raise ValueError(
+                    f"the learner checks' kept units cover {kept_units.size} rows; the data "
+                    f"hold {n}"
+                )
+        # Every fold's inner labels are drawn first, in fold order, so the generator is read as
+        # it always was; the fits below read no generator, so their order and threads change
+        # nothing they return.
+        fold_values = np.unique(folds)
+        train_masks: list[np.ndarray] = []
+        for position, fold in enumerate(fold_values):
+            train = folds != fold if self.cross_fit else np.ones(n, dtype=bool)
             if plan is None:
+                if kept_units is not None:
+                    # The learner checks' share: every fit trains on the kept units of its
+                    # rows, and the selections' inner folds are drawn on those units.
+                    train = train & kept_units
                 inner = _stratified_folds(D[train], self.learner_folds, rng)
             else:
                 inner = plan.inner[position].copy()
@@ -1510,29 +1604,87 @@ class ContinuousSurvivalTMLE:
                     raise ValueError(
                         "a frozen fold plan's inner labels do not fit its outer labels"
                     )
+                if kept_units is not None:
+                    # The plan's inner labels restricted to the kept units: the selections'
+                    # inner folds on the kept units, and the plan itself at share 1. The
+                    # restriction is nested across shares; at a small share an inner fold can
+                    # lose every event, and that refit fails and is counted as failed.
+                    inner = inner[kept_units[train]]
+                    train = train & kept_units
             inner_labels.append(inner.copy())
-            for j, code in enumerate(codes):
-                selection = select_hazard(
-                    hazard_library, X[train], T[train], (D[train] == code).astype(float), inner
+            train_masks.append(train)
+        # One job per fold and model: each cause's hazard, the censoring hazard, the treatment.
+        jobs = [
+            (position, kind)
+            for position in range(fold_values.size)
+            for kind in (*range(J), "censoring", "treatment")
+        ]
+
+        def fit_job(k: int) -> Any:
+            position, kind = jobs[k]
+            fold = fold_values[position]
+            predict = folds == fold
+            train = train_masks[position]
+            inner = inner_labels[position]
+            if kind == "treatment":
+                return _fit_propensity(self.treatment_learner, L, A, train, predict, inner, seed)
+            Xt = X[train]
+            if kind == "censoring":
+                return select_hazard(
+                    censoring_library,
+                    Xt,
+                    censor_time[train],
+                    (D[train] == 0).astype(float),
+                    inner,
                 )
-                sources[j].add(fold, predict, selection.model)
-                if fold == folds.min():
-                    hazard_records.append(selection)
-            selection = select_hazard(
-                censoring_library,
-                X[train],
-                censor_time[train],
-                (D[train] == 0).astype(float),
-                inner,
+            return select_hazard(
+                hazard_library, Xt, T[train], (D[train] == codes[kind]).astype(float), inner
             )
-            censoring_source.add(fold, predict, selection.model)
-            if fold == folds.min():
-                censoring_record = selection
-            p1[predict], chosen = _fit_propensity(
-                self.treatment_learner, L, A, train, predict, inner, seed
-            )
-            if fold == folds.min():
-                propensity_record = chosen
+
+        threads = self._threads()
+        # A learner the package does not ship is never entered by two threads at once, as in
+        # the walk (``_chunked._LEARNER_LOCK``): its jobs hold the lock, and the shipped
+        # learners' jobs run beside them.
+        shipped = (CoxHazard, StratifiedNelsonAalen)
+        foreign = {
+            "cause": any(type(member) not in shipped for member in hazard_library),
+            "censoring": any(type(member) not in shipped for member in censoring_library),
+            "treatment": self.treatment_learner is not None,
+        }
+
+        def limited(k: int) -> Any:
+            # Threads across fits, and each fit under the package's native thread limit
+            # (``learners._threads``: one thread by default), at every ``n_jobs``, so a fit's
+            # BLAS reductions are the same whatever runs beside it.
+            kind = jobs[k][1]
+            lock = foreign[kind if isinstance(kind, str) else "cause"]
+            with thread_limit(), _LEARNER_LOCK if lock else contextlib.nullcontext():
+                return fit_job(k)
+
+        fitted: list[Any] = [None] * len(jobs)
+
+        def keep(k: int, value: Any) -> None:
+            fitted[k] = value
+
+        # One batch: every result is kept below anyway, and a batch boundary would make every
+        # thread wait for the slowest fit of its batch.
+        for_blocks(len(jobs), limited, keep, threads, batch=len(jobs))
+        for (position, kind), value in zip(jobs, fitted, strict=True):
+            fold = fold_values[position]
+            predict = folds == fold
+            first = fold == folds.min()
+            if kind == "treatment":
+                p1[predict], chosen = value
+                if first:
+                    propensity_record = chosen
+            elif kind == "censoring":
+                censoring_source.add(fold, predict, value.model)
+                if first:
+                    censoring_record = value
+            else:
+                sources[kind].add(fold, predict, value.model)
+                if first:
+                    hazard_records.append(value)
         assert censoring_record is not None
         hazards = InitialHazards(sources, censoring_source)
 
@@ -1544,11 +1696,26 @@ class ContinuousSurvivalTMLE:
         # S_c just before each row's own time (strictly before, as the targets read), at the
         # arm it received; a time past the grid's end reads the grid's last time.
         own = np.minimum(np.searchsorted(grid, T, side="left"), grid.size - 1)
+        # The last grid time at or before each row's own time, the last at which the score
+        # divides the row's residual by its survival at the received arm.
+        through = np.minimum(np.searchsorted(grid, T, side="right") - 1, grid.size - 1)
         retention_at_targets = np.empty((2, n, len(self.horizons)))
         retention_at_time = np.empty(n)
+        retention_through_time = np.empty(n)
+        # The all-cause survival and the cause risks at the received arm, which the censored
+        # PIT and the time-t risk table read (survival/diagnostics.py).
+        survival_before_time = np.empty(n)
+        survival_through_time = np.empty(n)
+        risk_at_targets = np.zeros((J, n, len(self.horizons)))
+        # Which grid times each target time's risk sums over.
+        upto = (np.arange(grid.size)[:, None] <= target_index[None, :]).astype(float)
         lowest = np.empty(n)
         jumping = np.zeros(grid.size, dtype=bool)
-        combined = low_survival = False
+        combined = False
+        # Rows whose survival at the received arm falls below SURVIVAL_UNDERFLOW by their own
+        # time, and the deep pairs: those whose survival at the grid's end does.
+        low_received = 0
+        deep_pairs = 0
         # The (unit, arm) pairs with a cell the jump bound scaled, those with such a cell at the
         # received arm while the unit is at risk, and per arm and cause whether the cause jumped
         # at a scaled cell.
@@ -1592,9 +1759,35 @@ class ContinuousSurvivalTMLE:
             # one reaches one here.
             combined = combined or bool(np.any(total >= 1.0))
             survival = np.cumprod(1.0 - total, axis=-1)
-            low_survival = low_survival or bool(np.any(survival[..., -1] < SURVIVAL_UNDERFLOW))
+            deep_pairs += int(_targeting.deep_rows(survival).sum())
+            # A row with no grid time by its own time divides by no survival.
+            rows = np.arange(hi - lo)
+            reached = through[lo:hi] >= 0
+            at_time = survival[A[lo:hi], rows, np.maximum(through[lo:hi], 0)]
+            low_received += int(np.sum(reached & (at_time < SURVIVAL_UNDERFLOW)))
+            del rows, reached, at_time
             # A NaN jump is not zero, so its time stays on the walk's grid.
             jumping |= (dlam != 0).any(axis=(0, 1, 2))
+            rows = np.arange(hi - lo)
+            arm = A[lo:hi]
+            first = own[lo:hi] == 0
+            survival_before_time[lo:hi] = np.where(
+                first, 1.0, survival[arm, rows, np.maximum(own[lo:hi] - 1, 0)]
+            )
+            survival_through_time[lo:hi] = survival[arm, rows, through[lo:hi]]
+            if not combined:
+                # F_j(t_k) sums S(u-) dLambda_j(u) over the grid times u <= t_k, at the arm
+                # each row received. One einsum per arm holds no (J, block, M) temporary, so
+                # the pass stays within the memory model's initial phase.
+                for a in (0, 1):
+                    mask = (arm == a).astype(float)
+                    risk_at_targets[:, lo:hi] += np.einsum(
+                        "r,rm,jrm,mk->jrk",
+                        mask,
+                        survival[a, :, :-1],
+                        dlam[a, :, :, 1:],
+                        upto[1:],
+                    ) + np.einsum("r,jr,k->jrk", mask, dlam[a, :, :, 0], upto[0])
             del dlam, total, survival
             retention = np.cumprod(
                 1.0 - np.clip(hazards.censoring_jumps(lo, hi), 0.0, 1.0), axis=-1
@@ -1607,7 +1800,8 @@ class ContinuousSurvivalTMLE:
             at_targets = retention[..., np.maximum(before, 0)]
             at_targets[..., before < 0] = 1.0
             retention_at_targets[:, lo:hi] = at_targets
-            retention_at_time[lo:hi] = retention_before[A[lo:hi], np.arange(hi - lo), own[lo:hi]]
+            retention_at_time[lo:hi] = retention_before[A[lo:hi], rows, own[lo:hi]]
+            retention_through_time[lo:hi] = retention[A[lo:hi], rows, through[lo:hi]]
             del retention, retention_before, product, at_targets
         if combined:
             raise DataError(
@@ -1616,15 +1810,17 @@ class ContinuousSurvivalTMLE:
                 "each cause. Check the hazard learner's cumulative_hazard for overflow, or "
                 "choose earlier target times or restricted horizons, or a smaller hazard library."
             )
-        if low_survival:
+        if low_received:
+            units = "unit" if low_received == 1 else "units"
             message = (
-                f"The initial survival falls below {SURVIVAL_UNDERFLOW:.0e} before the last time "
-                "a target reads (the last target time or restricted horizon) for some unit and "
-                "arm, beyond the range in which double precision holds the clever covariate's "
-                "conditional risks. Choose an earlier last target time or restricted horizon, "
-                "or a hazard library that does not extrapolate so far."
+                f"The initial survival of {low_received} {units} at the arm each received "
+                f"falls below {SURVIVAL_UNDERFLOW:.0e} by its own observed time, while the unit "
+                "is still followed. The score divides the unit's residual by that survival, and "
+                "double precision cannot hold the quotient: the fitted hazard drives the "
+                "survival of an observed unit to zero. Check the hazard learner's fit at those "
+                "units, or choose an earlier last target time or restricted horizon."
             )
-            if bounded_pairs.any():
+            if bounded_at_risk.any():
                 # A refused fit returns nothing to warn about, so the refusal names the bound.
                 message += " " + jump_bound_underflow_text(int(bounded_pairs.sum()), bounded_times)
             raise DataError(message)
@@ -1657,6 +1853,10 @@ class ContinuousSurvivalTMLE:
             p1=p1,
             retention_at_targets=retention_at_targets,
             retention_at_time=retention_at_time,
+            retention_through_time=retention_through_time,
+            survival_before_time=survival_before_time,
+            survival_through_time=survival_through_time,
+            risk_at_targets=risk_at_targets,
             hazard_records=tuple(hazard_records),
             censoring_record=censoring_record,
             propensity_record=propensity_record,
@@ -1668,6 +1868,7 @@ class ContinuousSurvivalTMLE:
             lowest=lowest,
             jump_bounded=bounded_pairs if bounded_pairs.any() else None,
             jump_bound_at_risk=int(bounded_at_risk.sum()),
+            underflow_share=deep_pairs / (2 * n),
             # Risks first, then restricted means, in the order of the weight rows.
             shares=tuple(
                 float(np.mean(observed <= time))
@@ -1768,6 +1969,7 @@ class ContinuousSurvivalTMLE:
             last_time_floor_share=plan.last_time_floor_share,
             jump_bound_share=bounded_pairs / (2 * n),
             jump_bound_at_risk_share=initial.jump_bound_at_risk / (2 * n),
+            survival_underflow_share=initial.underflow_share,
             frozen_share=result.frozen_share,
             off_grid_share=off_grid_share,
             cross_fitted=self.cross_fit,
@@ -1778,6 +1980,11 @@ class ContinuousSurvivalTMLE:
             retention_before=initial.retention_at_targets.copy(),
             weight_floor=float(floor),
             retention_at_time=initial.retention_at_time.copy(),
+            survival_before_time=initial.survival_before_time.copy(),
+            survival_through_time=initial.survival_through_time.copy(),
+            retention_through_time=initial.retention_through_time.copy(),
+            risk_at_targets=initial.risk_at_targets.copy(),
+            grid_end=float(grid[-1]),
         )
         J = len(initial.causes)
         restricted = self.restricted_horizons
@@ -1845,8 +2052,9 @@ class _Initial:
     truncation curve reads.  ``jump_bounded`` holds the ``(2, n)`` (unit, arm) pairs with a
     cell the jump bound scaled (:func:`~._chunked.bound_jumps`), ``None`` when it scaled none,
     and ``jump_bound_at_risk`` how many of them have such a cell at the received arm while the
-    unit is at risk.  ``rng_state`` is the generator state after the nuisance phase, from which
-    every walk's off-grid draws start.
+    unit is at risk.  ``underflow_share`` is the share of (unit, arm) pairs whose survival at
+    the grid's end is below :data:`SURVIVAL_UNDERFLOW`.  ``rng_state`` is the generator state
+    after the nuisance phase, from which every walk's off-grid draws start.
     """
 
     n: int
@@ -1863,6 +2071,10 @@ class _Initial:
     p1: FloatArray
     retention_at_targets: FloatArray
     retention_at_time: FloatArray
+    retention_through_time: FloatArray
+    survival_before_time: FloatArray
+    survival_through_time: FloatArray
+    risk_at_targets: FloatArray
     hazard_records: tuple[HazardSelection, ...]
     censoring_record: HazardSelection
     propensity_record: PropensitySelection | None
@@ -1873,6 +2085,7 @@ class _Initial:
     lowest: FloatArray
     jump_bounded: np.ndarray | None
     jump_bound_at_risk: int
+    underflow_share: float
     shares: tuple[float, ...]
     rng_state: Mapping[str, Any]
     plan: FoldPlan

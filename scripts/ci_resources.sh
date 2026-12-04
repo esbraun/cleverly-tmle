@@ -13,6 +13,9 @@ case "${1:-}" in
   describe)
     echo "image: ${ImageOS:-unknown} ${ImageVersion:-unknown}"
     echo "cores: $(nproc)"
+    # The same job has run up to 2.3 times slower on one runner than on another (2026-12-01),
+    # and a BLAS kernel picked for the CPU can change how long a solver iterates, so name it.
+    echo "cpu: $(awk -F': ' '/^model name/ {print $2; exit}' /proc/cpuinfo)"
     free -m
     swapon --show || true
     findmnt --target /tmp || true

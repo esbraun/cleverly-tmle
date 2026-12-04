@@ -112,10 +112,10 @@ from .._refusal import NO_ALTERNATIVE, Refusal, RefusalReason
 from .._trial_family import AUGMENTED_TRIAL_FAMILY, augmented_trial_refusal, refuse_augmented_trial
 from ..data.known_mechanism import known_score_fit, known_score_reader_refusal
 from ..exceptions import CapabilityError
-from ..inference.cluster import cluster_reference_df, influence_variance
 from ..inference.cluster_jackknife import jackknife_fit
 from ..inference.delta import reference_quantile
 from ..inference.influence import ParameterEstimate
+from ..inference.replicate import REFIT_LIMIT_REFUSAL, refit_fit, variance_operator
 from ..utils.frames import emit_frame
 from ..utils.parallel import map_parallel, resolve_n_jobs
 from ._limits import bound_limits
@@ -236,7 +236,7 @@ class MarginalSensitivityBounds:
     scale : {"identity", "log"}
         The scale of the standard errors. A risk ratio or an odds ratio reports its ends
         and limits on the ratio scale and its standard errors on the log scale.
-    reference_df : int or None
+    reference_df : float or None
         The degrees of freedom of the Student t reference of the limits, the fit's own rule
         over the rows the bounded parameter reads; ``None`` for the normal reference.
 
@@ -257,7 +257,7 @@ class MarginalSensitivityBounds:
     limit_reading: Resolution | None = field(default=None, compare=False)
     backend: str | None = None
     scale: str = "identity"
-    reference_df: int | None = None
+    reference_df: float | None = None
 
     @property
     def breakdown(self) -> float | None:
@@ -417,6 +417,10 @@ def marginal_bound_refusal(result: Any) -> Refusal | None:
         return augmented_trial_refusal("marginal_sensitivity_bounds", "bound")
     data = result.data
     config = result.config
+    if getattr(data, "two_phase", None) is not None or getattr(data, "case_control", None):
+        from ..estimators.two_phase import BOUND_REFUSAL
+
+        return BOUND_REFUSAL
     if getattr(config, "continuous_treatment", False) or getattr(data, "policies", None):
         return Refusal(
             RefusalReason.DIFFERENT_ESTIMAND,
@@ -431,6 +435,11 @@ def marginal_bound_refusal(result: Any) -> Refusal | None:
             "shift, incremental or MSM parameter is a different functional.",
             alternative=NO_ALTERNATIVE,
         )
+    from ..riesz.assessment import marginal_refusal
+
+    riesz = marginal_refusal(result)
+    if riesz is not None:
+        return riesz
     method = getattr(result, "fitted_method", "unknown")
     if method == "adaptive_iptw":
         from ..estimators.iptw import OPERATION_REFUSALS
@@ -481,6 +490,8 @@ def marginal_bound_refusal(result: Any) -> Refusal | None:
             alternative="Refit with cluster_variance='influence_curve' for the bounds.",
             roadmap="F28",
         )
+    if refit_fit(result):
+        return REFIT_LIMIT_REFUSAL
     status = result.inference_status
     status = status() if callable(status) else status
     if status != "influence_curve" and not (
@@ -945,22 +956,20 @@ def _default_estimand(result: TMLEResult) -> str:
     )
 
 
-def _reference_df(result: TMLEResult, target: _Target) -> int | None:
+def _reference_df(result: TMLEResult, target: _Target) -> float | int | None:
     """The t reference of the bounds' limits: the fit's own rule over the target's rows.
 
     A clustered fit studentizes each estimate on ``J - 2`` degrees of freedom below the
-    few-cluster threshold (:func:`~cleverly.inference.cluster.cluster_reference_df`), over
-    the rows the estimate reads. The bound endpoints are means of influence curves over the
-    same rows, so their limits take the same reference; ``None`` is the normal one.
+    few-cluster threshold (:func:`~cleverly.inference.cluster.cluster_reference_df`), and a
+    replicate fit on its design df at every df, over the rows the estimate reads. The bound
+    endpoints are means of influence curves over the same rows, so their limits take the
+    same reference; ``None`` is the normal one.
     """
     data = result.data
-    if data.cluster is None:
-        return None
     rows = None
     if target.stratum is not None:
         rows = np.asarray(data.strata) == target.stratum
-    weights = data.weights if getattr(data, "is_weighted", False) else None
-    return cluster_reference_df(data.cluster, weights, rows=rows)
+    return variance_operator(data).reference_df(rows)
 
 
 def _resolve_target(result: TMLEResult, estimand: str | None) -> _Target:
@@ -1317,7 +1326,7 @@ def _shipped_limit(
     side: float,
     *,
     ratio: bool,
-    df: int | None = None,
+    df: float | None = None,
     clustered: bool = False,
 ) -> float:
     """One limit of the set interval, under the interval rule the bounded estimate ships.
@@ -1354,18 +1363,14 @@ def _median_rule(values: FloatArray, variances: FloatArray) -> tuple[float, floa
     return centre, float(np.median(variances + (values - centre) ** 2))
 
 
-def _limit_reading(
-    result: TMLEResult, outcome_kind: str, target: _Target, custom_learners: bool
-) -> Resolution:
+def _limit_reading(result: TMLEResult, outcome_kind: str, target: _Target) -> Resolution:
     from ..validation._interpretation import fit_configuration, resolve
 
-    # Study SH covers the default quantile and tail learners and the marginal ATE of an
+    # Study SH covers the marginal ATE of an
     # unweighted, fully observed two-arm fit with one draw. Each other feature names a rule
     # of its own, which no row covers.
     data = result.data
     features = [outcome_kind]
-    if outcome_kind == "continuous" and custom_learners:
-        features.append("custom_learners")
     if not data.is_binary_treatment:
         features.append("multi_arm")
     if target.stem in ("att", "atc"):
@@ -1490,7 +1495,7 @@ def marginal_sensitivity_bounds(
     withheld = _estimand_refusal(result, target)
     if withheld is not None:
         raise CapabilityError.from_refusal(withheld)
-    cluster = result.data.cluster
+    operator = variance_operator(result.data)
     reported = result.estimates.get(target.name)
     df = _reference_df(result, target)
     outcome_kind = "binary" if result.data.family == "binomial" else "continuous"
@@ -1527,8 +1532,8 @@ def marginal_sensitivity_bounds(
                 ) from error
             lowers.append(low.value)
             uppers.append(up.value)
-            lower_vars.append(influence_variance(low.curve, cluster))
-            upper_vars.append(influence_variance(up.curve, cluster))
+            lower_vars.append(operator.variance(low.curve))
+            upper_vars.append(operator.variance(up.curve))
             lower_curves.append(low.curve)
             upper_curves.append(up.curve)
         lower, lower_var = _median_rule(np.asarray(lowers), np.asarray(lower_vars))
@@ -1546,7 +1551,7 @@ def marginal_sensitivity_bounds(
             -1.0,
             ratio=target.ratio,
             df=df,
-            clustered=cluster is not None,
+            clustered=result.data.cluster is not None,
         )
         upper_limit = _shipped_limit(
             reported,
@@ -1557,7 +1562,7 @@ def marginal_sensitivity_bounds(
             1.0,
             ratio=target.ratio,
             df=df,
-            clustered=cluster is not None,
+            clustered=result.data.cluster is not None,
         )
         rows.append(
             MarginalSensitivityRow(
@@ -1583,7 +1588,6 @@ def marginal_sensitivity_bounds(
             result,
             outcome_kind,
             target,
-            custom_learners=quantile_learner is not None or pseudo_outcome_learner is not None,
         ),
         backend=result.data.backend,
         scale="log" if target.ratio else "identity",

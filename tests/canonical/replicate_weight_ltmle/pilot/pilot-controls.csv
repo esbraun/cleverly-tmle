@@ -1,0 +1,4 @@
+control,positive,side,threshold,ratio
+iid_control,linearized_brr,below,0.8,0.6816140031861572
+cluster_ic_witness,linearized_brr,at_least,1.1,1.2407134228089383
+jkn_with_jk1_constants,linearized_jkn,above,1.2,1.4027622519457354

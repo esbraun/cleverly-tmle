@@ -133,7 +133,10 @@ scale, with only the constant unpenalized. The penalty is the largest one attain
 cross-validated R-loss risk over a 100-point grid (`learner_folds` inner folds). Where the search
 stalls short of the optimality conditions, cyclic coordinate descent continues from it, and the
 quadratic is solved exactly on its support and signs. Coordinate descent converges on this convex
-objective from any start ([Tseng 2001](../references.md)). The solver checks the
+objective from any start ([Tseng 2001](../references.md)). When the support has one near-null
+direction, as a near-duplicate pair of columns gives it, the exact solve is also tried without each
+column on that direction, because descent along it moves by steps the size of the optimality
+residual and does not arrive in practice. The solver checks the
 Karush-Kuhn-Tucker conditions and raises `CapabilityError` with a smaller-basis alternative if
 they still fail.
 
@@ -434,6 +437,13 @@ A study can measure coverage of $\Psi$ only on its own laws, so no result moves 
 refit selects its own working model, and no sensitivity bound, because the bounds assume a
 point-treatment fit and not a projection onto a selected working model ([Refusals](#refusals)). `support()`, `score_equations()`, `nuisance_models()` and
 `corrections()` read the stored fit, and `result.assess()` collects them.
+
+**The learner checks hold the working model.** `result.diagnostics.learners()` reads the outcome,
+treatment, source and missingness learners. Its refits hold the fit's selected working models
+fixed, so each refit is the TMLE of the same $\Psi_w$ and the checks read the nuisances' response
+for one parameter; trial and external rows are separate strata of the share refits, so neither
+sample can vanish ([learner checks on the remaining families](validation-methods.md#refutation-operations)). Exact unit tests check the
+wiring, and no rate is measured.
 
 **The efficiency gain depends on the external difference.** The gain over the trial alone needs the
 lasso to drop every arm-shift column of the bias model. The efficiency contrast of the trial study

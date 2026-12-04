@@ -24,6 +24,7 @@ from .._inference_status import (
     status_record,
 )
 from ..inference.influence import ParameterEstimate, spread_name
+from ..inference.replicate import replicate_reference_note
 from . import Cell, Note, SummaryTable, note, vocabulary
 from ._render import decimals_for, number_text, pvalue_text
 
@@ -68,11 +69,21 @@ _ROADMAP_SENTENCE = re.compile(r"\s*\b[A-Z]{1,2}\d+[a-z]? in docs/roadmap\.md\b[
 _ROADMAP_PAREN = re.compile(r"\s*\(\s*(?:roadmap\s+)?[A-Z]{1,2}\d+[a-z]?(?:\s+part\s+[a-z])?\s*\)")
 
 
+#: A part of a roadmap item named in a refusal, such as ``"Part C of X132"``.
+_ROADMAP_PART = re.compile(r"\bPart [A-Z] of [A-Z]{1,2}\d+[a-z]?\b")
+
+
+def _later_work(match: re.Match[str]) -> str:
+    before = match.string[: match.start()].rstrip()
+    return "Later work" if not before or before.endswith((".", ":")) else "later work"
+
+
 def without_roadmap(text: str) -> str:
     """Library prose with its roadmap pointers taken out.
 
-    Only a sentence of the form ``"X58 in docs/roadmap.md ..."`` and an id in parentheses
-    go; a bare name such as a column called ``X1`` stays as written.
+    Only a sentence of the form ``"X58 in docs/roadmap.md ..."``, an id in parentheses and
+    a named part of an item (``"Part C of X132"``, which reads ``"later work"``) go; a bare
+    name such as a column called ``X1`` stays as written.
 
     Parameters
     ----------
@@ -84,7 +95,8 @@ def without_roadmap(text: str) -> str:
     str
         The text without the pointers.
     """
-    return _ROADMAP_PAREN.sub("", _ROADMAP_SENTENCE.sub("", text)).strip()
+    text = _ROADMAP_PAREN.sub("", _ROADMAP_SENTENCE.sub("", text))
+    return _ROADMAP_PART.sub(_later_work, text).strip()
 
 
 def plain_support_reason(reason: str) -> str:
@@ -160,7 +172,9 @@ def df_cell(estimate: ParameterEstimate) -> Cell:
     """
     if estimate.reference_df is not None:
         return Cell(estimate.reference_df, str(estimate.reference_df))
-    if estimate.interval_scale == "skew_t" and estimate.effective_df is not None:
+    if (
+        estimate.interval_scale == "skew_t" or estimate.curve_t_reference
+    ) and estimate.effective_df is not None:
         df = float(estimate.effective_df)
         return Cell(df, f"{df:.1f}" if df < DF_SHOWN_BELOW else f"{DF_SHOWN_BELOW:.0f}+")
     return Cell(None, "normal")
@@ -203,11 +217,16 @@ def estimates_table(
         and estimate.interval_scale == "skew_t"
         and estimate.effective_df is not None
     ]
+    curve_t = [
+        name
+        for name, estimate in items
+        if inferential[name] and estimate.curve_t_reference and estimate.effective_df is not None
+    ]
     items_by_name = dict(items)
     # The df column shows when a df is small enough to matter: a t reference, or a
     # skew-widened t below DF_SHOWN_BELOW degrees of freedom.
     df_column = t_reference or any(
-        float(items_by_name[name].effective_df) < DF_SHOWN_BELOW for name in skewed
+        float(items_by_name[name].effective_df) < DF_SHOWN_BELOW for name in (*skewed, *curve_t)
     )
     experimental = [
         name for name, estimate in items if estimate.support.label == vocabulary.EXPERIMENTAL
@@ -399,16 +418,29 @@ def estimates_table(
                 ),
             )
         )
+    if curve_t and df_column:
+        notes.append(
+            note(
+                "curve_t",
+                vocabulary.NOTE_TEXTS["curve_t"].format(
+                    names=_names(curve_t), df_floor=f"{DF_SHOWN_BELOW:.0f}"
+                ),
+            )
+        )
     mover = [
         name for name, estimate in items if inferential[name] and estimate.interval_scale == "mover"
     ]
     if mover:
         notes.append(note("mover", vocabulary.NOTE_TEXTS["mover"].format(names=_names(mover))))
     if t_reference:
+        # A replicate fit's reference is its design df, which no cluster count sets (X2).
+        replicate = replicate_reference_note(dict(items))
         notes.append(
             note(
                 "t_reference",
-                vocabulary.NOTE_TEXTS["t_reference"].format(threshold=FEW_CLUSTER_THRESHOLD),
+                vocabulary.NOTE_TEXTS["t_reference"].format(threshold=FEW_CLUSTER_THRESHOLD)
+                if replicate is None
+                else replicate,
             )
         )
     return table, notes

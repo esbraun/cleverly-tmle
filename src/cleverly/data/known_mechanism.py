@@ -26,7 +26,10 @@ cannot tell apart, and the caller names one with ``mechanism_law=``:
 ``"target"``
     The declared probabilities are the mechanism of the tilted law: randomization before
     sampling, as in a case-cohort subsample of a trial, or weights that read the covariates
-    only.  The fit divides by them, and the remainder is zero as above.
+    only.  The fit divides by them, and the remainder is zero as above.  A case-cohort
+    subsample drawn from a recorded cohort is better declared as a two-phase design
+    (``phase_two=``, :mod:`cleverly.estimators.two_phase`), which admits this reading and
+    credits the unmeasured rows in the interval.
 ``"sample"``
     The declared probabilities hold in the rows as drawn, and the weights may read the
     treatment.  The fit estimates the tilted mechanism as
@@ -986,6 +989,32 @@ class KnownNodeMechanisms:
             self,
             treatment=tuple(None if values is None else values[idx] for values in self.treatment),
             censoring=tuple(None if values is None else values[idx] for values in self.censoring),
+        )
+
+    def from_node(self, time: int) -> KnownNodeMechanisms:
+        """Return the declarations of nodes ``time`` on, renumbered from one.
+
+        The sub-panel of :meth:`~cleverly.longitudinal.LongitudinalData.from_node` reads them:
+        its node ``s`` is node ``time + s - 1`` of this panel, and a factor conditions on the
+        same observed past in both.
+
+        Parameters
+        ----------
+        time : int
+            The first node kept, counted from one.
+
+        Returns
+        -------
+        KnownNodeMechanisms
+            The same declarations, every per-node tuple sliced from node ``time``.
+        """
+        start = time - 1
+        return replace(
+            self,
+            treatment=self.treatment[start:],
+            censoring=self.censoring[start:],
+            treatment_columns=self.treatment_columns[start:],
+            censoring_columns=self.censoring_columns[start:],
         )
 
 

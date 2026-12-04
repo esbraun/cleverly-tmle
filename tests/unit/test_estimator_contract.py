@@ -64,6 +64,7 @@ from cleverly.estimators import TMLE
 from cleverly.longitudinal import LTMLE
 from cleverly.methods import CollaborativeTMLEMethod, DRTMLEMethod, TMLEMethod
 from tests.conftest import assert_estimate_coherent
+from tests.unit._torch_support import walkable
 
 # --------------------------------------------------------------------------- the roster
 
@@ -114,6 +115,7 @@ def test_the_beginner_facing_root_is_pinned() -> None:
         "AssessmentStatus",
         "BackdoorMeanContrast",
         "CapabilityError",
+        "CaseControl",
         "CausalResult",
         "CausalStudy",
         "CleverlyError",
@@ -141,6 +143,7 @@ def test_the_beginner_facing_root_is_pinned() -> None:
         "IdentifiedEffect",
         "IncrementalEffect",
         "IncrementalMean",
+        "IncrementalMediation",
         "InterventionalMediation",
         "InSampleLearnerWarning",
         "Inference",
@@ -175,8 +178,11 @@ def test_the_beginner_facing_root_is_pinned() -> None:
         "Provenance",
         "RegimeContrast",
         "RegimeMean",
+        "RieszTMLEMethod",
+        "RieszTargeting",
         "RiskRatio",
         "Repeated",
+        "ReplicateDesign",
         "Replayability",
         "Runtime",
         "SDRMethod",
@@ -465,7 +471,8 @@ def _package_classes() -> dict[str, type]:
     """Every class the package defines, from a walk rather than from a list."""
     modules = [cleverly]
     for found in pkgutil.walk_packages(cleverly.__path__, "cleverly."):
-        modules.append(importlib.import_module(found.name))
+        if walkable(found.name):
+            modules.append(importlib.import_module(found.name))
     classes: dict[str, type] = {}
     for module in modules:
         for obj in vars(module).values():
@@ -503,6 +510,7 @@ BACKEND_ROUTES: dict[str, str] = {
     "LongitudinalScoreDiagnostics": "field",
     "MarginalSensitivityBounds": "field",
     "NuisanceDiagnostics": "field",
+    "InverseWeightCalibration": "field",
     "PositivityReport": "field",
     "RefutationResult": "field",
     "ScoreCheck": "field",
@@ -510,9 +518,12 @@ BACKEND_ROUTES: dict[str, str] = {
     "SupportReport": "field",
     "TMLEResult": "container",
     "TMLEResultSet": "container",
+    # The Riesz engine's result is a TMLEResult subclass and inherits its to_frame.
+    "RieszResult": "container",
     "ExposureRankingResult": "field",
     "LongitudinalResult": "container",
     "StructuralNestedMeanResult": "container",
+    "BlipProjectionResult": "container",
     "AdaptiveTMLEResult": "container",
     "CTMLESelection": "argument",
     "PlannedFits": "argument",
@@ -565,6 +576,11 @@ BACKEND_ROUTES: dict[str, str] = {
     "MediationResult": "field",
     "MediationScoreReport": "field",
     "MediationSupportReport": "field",
+    # X130: a learner assessment carries the fit's backend name.
+    "LearnerAssessment": "field",
+    # X131: the censored PIT and the time-t risk table carry the fit's backend name.
+    "CensoredPIT": "field",
+    "RiskCalibration": "field",
 }
 
 
@@ -610,10 +626,13 @@ POLARS_EMITTERS: dict[str, list[Any]] = {
         # walks.
         lambda r: r.diagnostics.score_equations().to_frame(),
         lambda r: r.diagnostics.nuisance_models().to_frame(),
+        lambda r: r.diagnostics.nuisance_models().weight_calibration.to_frame(),
+        lambda r: r.diagnostics.nuisance_models().weight_groups_frame("propensity[1]"),
         lambda r: r.diagnostics.refute().to_frame(),
         lambda r: r.diagnostics.run_all().to_frame(),
         lambda r: r.diagnostics.truncation_curve().to_frame(),
         lambda r: r.validate().to_frame(),
+        lambda r: r.diagnostics.learners(checks=("calibration",)).to_frame(),
     ],
     "LongitudinalResult": [
         lambda r: r.to_frame(),

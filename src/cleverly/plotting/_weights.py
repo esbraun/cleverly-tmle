@@ -245,6 +245,9 @@ def weights(
     'Weights over time'
     >>> plt.close(fig)
     """
+    from ._core import refuse_blip_projection
+
+    refuse_blip_projection(result, "weights")
     from .._refusal import RefusalReason
     from ..exceptions import CapabilityError, DataError
     from ..longitudinal.estimator import LongitudinalResult
@@ -263,6 +266,23 @@ def weights(
             labels=labels,
             time_label=time_label,
             counterfactual=counterfactual,
+            title=title or None,
+        )
+    if getattr(result, "fitted_method", None) == "riesz_tmle":
+        from . import _riesz
+
+        if counterfactual or cause is not None:
+            raise ValueError(
+                "counterfactual= and cause= read a survival fit's weights; a riesz_tmle fit's "
+                "weight is its representer, which has neither"
+            )
+        return _riesz.weights(
+            result,
+            regimens=regimens,
+            horizon=horizon,
+            repeat=repeat,
+            labels=labels,
+            time_label=time_label,
             title=title or None,
         )
     if not isinstance(result, LongitudinalResult):
@@ -593,6 +613,28 @@ def _balance_object(source: Any) -> Any:
     return covariate_balance(source)
 
 
+#: The note of a figure with null bands.
+BAND_WHISKER_TEXT = (
+    "The thin line beside each filled marker is the difference's null band, drawn on the "
+    "absolute scale with the sign of the difference: a filled marker outside its line is a "
+    "finding."
+)
+
+
+def _band_ends(row: Any) -> tuple[float, float]:
+    """A row's null band on the plot's absolute scale, or two ``nan`` without a band.
+
+    The figure draws ``|SMD|``. Multiplying the band by the sign of the SMD keeps the rule: a
+    marker lies strictly outside the mapped band exactly when the SMD lies outside its band.
+    """
+    low, high, value = row.smd_null_low, row.smd_null_high, row.smd_weighted
+    if not (np.isfinite(value) and np.isfinite(low) and np.isfinite(high)):
+        return (float("nan"), float("nan"))
+    sign = -1.0 if value < 0 else 1.0
+    ends = sorted((sign * low, sign * high))
+    return (float(ends[0]), float(ends[1]))
+
+
 def _largest_differences(summary: Any) -> tuple[dict[str, Any], dict[str, Any]]:
     """Each covariate's largest finite absolute difference before and after weighting.
 
@@ -695,7 +737,14 @@ def balance(
     weighted by the inverse of the probability of its own arm, and for the ATT or ATC, the
     group the effect is among left as it is. With more than two arms and the ATE, each arm
     is compared with all the others, one panel per arm. A categorical covariate has a row
-    per level. The figure is descriptive: it carries no interval or test.
+    per level.
+
+    Where the table has null bands (an out-of-fold or declared treatment mechanism of a point
+    TMLE fit), a thin line beside each filled marker draws the row's null band, multiplied
+    by the sign of the difference so that it sits on the absolute scale: a filled marker
+    outside its line is a finding. The notes give the family level and the reference. Pass
+    the :class:`~cleverly.sensitivity.CovariateBalance` itself so the figure draws that
+    table's bands, with its seed, instead of computing them again.
 
     A fit over time (longitudinal, discrete-time survival or continuous-time survival) draws
     its :class:`~cleverly.sensitivity.BalanceOverTime` instead. The summary view has one
@@ -808,7 +857,15 @@ def balance(
     >>> plt.close(fig)
     """
     from .._summary import vocabulary
-    from .._summary._balance import descriptive_text, rest_text, source_text, weights_text
+    from .._summary._balance import (
+        descriptive_text,
+        family_text,
+        reference_text,
+        rest_text,
+        source_text,
+        weights_text,
+    )
+    from .._summary._estimates import without_roadmap
     from .._summary._render import number_text
 
     if isinstance(max_covariates, bool) or not isinstance(max_covariates, int):
@@ -861,7 +918,7 @@ def balance(
             abs(value)
             for row in summary.rows
             if row.covariate in shown
-            for value in (row.smd_unweighted, row.smd_weighted)
+            for value in (row.smd_unweighted, row.smd_weighted, *_band_ends(row))
             if np.isfinite(value)
         ]
     )
@@ -884,6 +941,32 @@ def balance(
             zorder=3,
             gid="cleverly-balance-before",
         )
+        ends = np.asarray([_band_ends(rows[name]) for name in shown]).reshape(-1, 2)
+        banded = np.all(np.isfinite(ends), axis=1)
+        if banded.any():
+            level = heights[banded] + 0.24
+            axis.hlines(
+                level,
+                ends[banded, 0],
+                ends[banded, 1],
+                color=_core.PALETTE[0],
+                linewidth=1.1,
+                alpha=0.6,
+                zorder=2,
+                gid="cleverly-balance-band",
+                label="Null band" if axis is axes[0] else "_nolegend_",
+            )
+            for column in (0, 1):
+                axis.vlines(
+                    ends[banded, column],
+                    level - 0.09,
+                    level + 0.09,
+                    color=_core.PALETTE[0],
+                    linewidth=1.1,
+                    alpha=0.6,
+                    zorder=2,
+                    gid="cleverly-balance-band-end",
+                )
         axis.scatter(
             after,
             heights,
@@ -962,6 +1045,13 @@ def balance(
         key_sources=axes[:1],
     )
     found = [descriptive_text(summary), f"{weights_text(summary)} {source_text(summary)}"]
+    if summary.reference is not None:
+        found.append(BAND_WHISKER_TEXT)
+        found.extend(
+            text for text in (family_text(summary), reference_text(summary)) if text is not None
+        )
+    if summary.band_note:
+        found.append(without_roadmap(summary.band_note).strip())
     rest = rest_text(summary, "panel")
     if rest is not None:
         found.append(rest)

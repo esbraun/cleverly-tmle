@@ -38,6 +38,7 @@ from cleverly._planned_fits import PlannedFits
 from cleverly.learners import GLM
 from cleverly.learners import library as library_module
 from cleverly.survival import CoxHazard
+from tests.unit._torch_support import walkable
 
 #: Fits per label, across every clone.  Reset by :func:`reset`.
 COUNTS: Counter[str] = Counter()
@@ -488,12 +489,15 @@ def standalone_engines() -> set[type]:
     ``StructuralNestedMean`` is fitted directly; its preview prices its refits for
     :func:`cleverly.validation.planned_refits`, so its ``fit`` is a previewed entry too.
     ``ContinuousLongitudinalTMLE`` is fitted directly as well; its preview bounds its fits
-    from above, and its refit and the refit's preview refuse.
+    from above, and its refit and the refit's preview refuse. ``BlipProjection`` is fitted
+    directly; its preview prices its refits, exact but for the stage-B regressions, which
+    it bounds from above.
     """
+    from cleverly.longitudinal.blip import BlipProjection
     from cleverly.longitudinal.structural import StructuralNestedMean
     from cleverly.survival.longitudinal import ContinuousLongitudinalTMLE
 
-    return {StructuralNestedMean, ContinuousLongitudinalTMLE}
+    return {StructuralNestedMean, ContinuousLongitudinalTMLE, BlipProjection}
 
 
 @functools.cache
@@ -507,6 +511,8 @@ def package_classes() -> tuple[type, ...]:
 
     found: dict[str, type] = {}
     for info in pkgutil.walk_packages(cleverly.__path__, "cleverly."):
+        if not walkable(info.name):
+            continue
         module = importlib.import_module(info.name)
         for value in vars(module).values():
             if inspect.isclass(value) and value.__module__ == module.__name__:

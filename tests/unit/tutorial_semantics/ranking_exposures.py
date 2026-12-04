@@ -180,7 +180,10 @@ def check_refits(namespace: dict[str, Any]) -> None:
     assert rows["navigation, booking follows"]["bound, low end"] < 0
     assert rows["navigation, booking follows"]["strongest characteristic"] == "discharge_risk"
     refutation = namespace["refutation"].to_frame()
-    assert set(refutation["verdict"]) == {"descriptive"}
+    # "Each placebo reads passed ... The other checks read descriptive".
+    is_placebo = refutation["test"] == "placebo"
+    assert set(refutation.loc[is_placebo, "verdict"]) == {"passed"}
+    assert set(refutation.loc[~is_placebo, "verdict"]) == {"descriptive"}
     noise = refutation[refutation["test"] == "random_common_cause"]
     assert (noise["refuted_mean"] - noise["original"]).abs().max() < 0.0002
     placebo = refutation[refutation["test"] == "placebo"]

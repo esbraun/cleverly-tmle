@@ -89,6 +89,8 @@ X76_POINT_ROW_OPTIONS: dict[str, dict[str, Any]] = {
     "T49.ctmle_oat": {"outcome_by_arm": False},
     "T53": {"outcome_by_arm": True},
     "T54": {"treatment_adjustment": True},
+    # replicate-weight-tmle fits one outcome regression per arm in every cell.
+    "T59": {"outcome_by_arm": True},
     "T52.scaled_var": {"stopping": "scaled_var"},
     "T52.sample_size": {"stopping": "sample_size"},
     "C12": {"patience": True},
@@ -589,6 +591,18 @@ class TestLongitudinalControls:
         assert result.row is None
         assert result.nearest is not None and result.nearest[1] == ("weighting",)
 
+    def test_replicate_weights_estimated_read_experimental(self) -> None:
+        """X2 S1 measured one estimated weighting only (post-stratification, cell P).
+
+        The key records ``weights_estimated=True`` alone, not the weighting that made the
+        weights or whether each replicate repeated it, so no ``T59`` row covers the flag.
+        """
+        built = self.observed("T59.linearized_stacked_brr")
+        assert built.key.weighting == "fixed"
+        result = classify_key(replace(built.key, weighting="estimated"), built.learners)
+        assert result.row is None
+        assert result.nearest == ("T59.linearized_stacked_brr", ("weighting",))
+
     def test_normalization_separates_the_two_ipw_rows(self) -> None:
         hajek = self.observed("G28.d2.ipw.hajek")
         ht = self.observed("G28.d2.ipw.horvitz_thompson")
@@ -849,6 +863,11 @@ class TestTheoryAndOptions:
         for row in LONGITUDINAL_ROWS:
             if row.key.engine == ("snmm",):
                 continue  # A structural key holds no fitting option (structural_key).
+            if row.key.engine == ("blip_tmle",):
+                # A blip key holds ``markov_order`` alone of these options (blip_key):
+                # BlipProjection exposes no trim, stopping, step bound or iterate.
+                assert dict(row.key.options)["markov_order"] is False, row.id
+                continue
             options = dict(row.key.options)
             expected = X76_LONGITUDINAL_DEFAULTS | row_options(X76_LONGITUDINAL_ROW_OPTIONS, row.id)
             assert {name: options.get(name) for name in expected} == expected, row.id

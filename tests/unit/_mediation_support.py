@@ -105,14 +105,14 @@ class Shifted(BaseEstimator):
 #: A wrong model of each nuisance on the finite law, as ``(MediationTMLE keyword, shift)``.
 #: The shifts read the learner's own design: ``g`` reads ``W``; ``h`` reads ``(M1, M2, W)``;
 #: ``q`` reads ``(A, W)``; ``r`` reads ``(A, M1, M2, W)``; ``b`` reads ``(A, Z, M1, M2, W)``;
-#: and the pseudo-regressions ``u`` and ``v`` read ``(A, W)``.
+#: and the pseudo-regressions read ``(A, W)`` or ``W`` alone, and are shifted along ``W``.
 SHIFTS: dict[str, tuple[str, Callable[[np.ndarray], np.ndarray]]] = {
     "g": ("treatment_learner", lambda x: 0.8 * (x[:, 0] - 3.5) / 3.5),
     "h": ("mediated_treatment_learner", lambda x: 0.6 * (x[:, 0] - 0.5) + 0.3 * (x[:, 1] - 1)),
     "q": ("intermediate_learner", lambda x: 0.7 * (2 * x[:, 0] - 1) + 0.1 * x[:, 1]),
     "r": ("mediated_intermediate_learner", lambda x: 0.6 * (2 * x[:, 1] - 1)),
     "b": ("outcome_learner", lambda x: 0.5 * (x[:, 2] - 0.5) + 0.3 * (x[:, 3] - 1) * x[:, 0]),
-    "p": ("pseudo_learner", lambda x: 0.03 * (x[:, 1] - 3.5)),
+    "p": ("pseudo_learner", lambda x: 0.03 * (x[:, -1] - 3.5)),
 }
 
 

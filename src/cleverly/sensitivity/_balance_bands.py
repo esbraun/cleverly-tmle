@@ -1,0 +1,1022 @@
+"""The null band and p-value of each weighted SMD of a covariate balance table.
+
+The table is :func:`~cleverly.sensitivity.covariate_balance`'s.
+
+Roadmap X132, Part A. The null is that the score is the treatment's law given the covariates,
+so each row's treatment is an independent draw from its score. The reference is the SMD's law
+under that null:
+
+- **redraws** (``"randomization"``): ``B`` draws of every row's treatment from the unclipped
+  score, each with the clipped weights, the Hajek means and the spread recomputed. On a fixed
+  (declared) score the observed treatments are exchangeable with the draws, so the p-value is
+  exact at every ``B``; on an out-of-fold learned score the fitted scores are held fixed and
+  the size is measured, not guaranteed.
+- **normal** (``"normal_clustered"`` on a clustered fit, ``"normal_large"`` above the work
+  cap): centred at the plug-in null mean, the SMD with each arm indicator replaced by its
+  unclipped score, with the null-form standard error of the delta-method influence curve,
+  enumerated over the arms, plus the within-cluster cross-products on a clustered fit.
+
+A row is a finding when ``p < 0.05/m`` over the ``m`` rows of the call with a finite SMD,
+spread and null scale. Under redraws the rule is evaluated in integers, ``40 m (1 + k) < B + 1``
+for the smaller tail count ``k``, and the band is the pair of order statistics that agrees
+with it, so a row is a finding exactly when its SMD lies strictly outside its band.
+
+Everything here works on arrays (:class:`BalanceLayout`), so the tests can call the reference
+without a fit.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, replace
+from typing import Final, Literal
+
+import numpy as np
+
+from .._typing import BoolArray, FloatArray, IntArray
+from ..inference.delta import reference_quantiles, two_sided_pvalues
+
+__all__ = [
+    "BALANCE_ALPHA",
+    "BALANCE_TAG",
+    "BalanceLayout",
+    "Contrast",
+    "balance_stream",
+]
+
+#: The family error rate of one call's rows.
+BALANCE_ALPHA: Final = 0.05
+
+#: ``1 / BALANCE_ALPHA``, the integer the finding rule ``(1 + k) / (B + 1) < alpha / (2 m)``
+#: is evaluated with: ``2 m (1 + k) / alpha = 40 m (1 + k) < B + 1``.
+_INVERSE_HALF_ALPHA: Final = 40
+
+#: The tag of the balance draw stream, ``SeedSequence([seed, BALANCE_TAG])``. "BAL1" in ASCII,
+#: four nonzero bytes: a zero tag would alias ``default_rng(seed)``, because ``SeedSequence``
+#: pads with zeros. Apart from refute's child tags one to five and the latent tag 3, from
+#: ``COUPLING_SEED_TAG = 0x43504C31``, ``_COLLISION_TAG = 0x434F5645`` and
+#: ``_SIMULATION_SEED_TAG = 0x47464D31``.
+BALANCE_TAG: Final = 0x42414C31
+
+#: The deterministic work count above which the default draws are reduced, in multiply-adds
+#: (about 30 seconds on one thread). A count, not a time, so a recorded seed replays the same
+#: table on any machine.
+_WORK_CAP: Final = 6 * 10**10
+
+#: Multiply-adds per draw, per row of the call and per unit: six weighted sums.
+_WORK_PER_DRAW: Final = 6
+
+#: Multiply-adds per second on one thread, for the time a forced call is said to take.
+_WORK_RATE: Final = 2 * 10**9
+
+#: The default draws per row of the call, and their floor: about 20 draws in each tail at
+#: the threshold.
+_DRAWS_PER_ROW: Final = 800
+_MIN_DEFAULT_DRAWS: Final = 2000
+
+#: The fewest draws per row the work cap may leave before the normal reference takes over:
+#: about five draws in each tail at the threshold.
+_FEWEST_DRAWS_PER_ROW: Final = 200
+
+#: The memory budget of the draws in bytes: four ``batch x n`` arrays of 8 bytes at once.
+_MEMORY_BUDGET: Final = 2**28
+
+#: How far a drawn score's row sum may depart from one.
+_SIMPLEX_TOLERANCE: Final = 1e-8
+
+#: Elements of one ``n x columns`` block of the influence curve.
+_BLOCK: Final = 2**22
+
+Reference = Literal["randomization", "normal_clustered", "normal_large"]
+
+
+@dataclass(frozen=True)
+class Contrast:
+    """One comparison of the table, by arm index.
+
+    Parameters
+    ----------
+    group : int
+        The arm of the first group.
+    rest : tuple of int
+        The arms of the second group.
+    focal : int or None
+        For the ATT or ATC, the arm whose units keep their weight and whose odds tilt the
+        others; ``None`` for the ATE, where each unit counts as one over its own arm's score.
+    spread : tuple of int
+        The arms whose base-weighted variances make the spread.
+    """
+
+    group: int
+    rest: tuple[int, ...]
+    focal: int | None
+    spread: tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class BalanceLayout:
+    """Everything the weighted SMDs read besides the treatments, on the recorded rows.
+
+    Parameters
+    ----------
+    score : FloatArray
+        ``(n, K)`` unclipped score, one column per arm: the law the treatments are drawn from.
+    clipped : FloatArray
+        ``(n, K)`` score within the fit's bounds, which the weights divide by.
+    base : FloatArray
+        ``(n,)`` data weights.
+    matrix : FloatArray
+        ``(n, p)`` covariates and declared functions, each centred at its base-weighted mean
+        (the SMD does not move).
+    contrasts : tuple of Contrast
+        The comparisons. Rows run contrast by contrast, columns within each.
+    """
+
+    score: FloatArray
+    clipped: FloatArray
+    base: FloatArray
+    matrix: FloatArray
+    contrasts: tuple[Contrast, ...]
+
+    @property
+    def n(self) -> int:
+        return int(self.base.shape[0])
+
+    @property
+    def arms(self) -> int:
+        return int(self.score.shape[1])
+
+    @property
+    def rows(self) -> int:
+        return len(self.contrasts) * int(self.matrix.shape[1])
+
+    def on_simplex(self) -> bool:
+        """Whether every row of the drawn score is a distribution over the arms."""
+        score = self.score
+        return bool(
+            np.all(np.isfinite(score))
+            and np.all(score >= 0.0)
+            and np.all(np.abs(score.sum(axis=1) - 1.0) <= _SIMPLEX_TOLERANCE)
+        )
+
+
+def layout(
+    score: FloatArray,
+    clipped: FloatArray,
+    base: FloatArray,
+    matrix: FloatArray,
+    contrasts: tuple[Contrast, ...],
+) -> BalanceLayout:
+    """A :class:`BalanceLayout` with the matrix centred at its base-weighted means.
+
+    Parameters
+    ----------
+    score : FloatArray
+        ``(n, K)`` unclipped score.
+    clipped : FloatArray
+        ``(n, K)`` clipped score.
+    base : FloatArray
+        ``(n,)`` data weights.
+    matrix : FloatArray
+        ``(n, p)`` columns.
+    contrasts : tuple of Contrast
+        The comparisons.
+
+    Returns
+    -------
+    BalanceLayout
+        The layout.
+    """
+    base = np.asarray(base, dtype=float)
+    matrix = np.asarray(matrix, dtype=float).reshape(base.shape[0], -1)
+    total = float(base.sum())
+    centre = (base @ matrix) / total if total > 0 else np.zeros(matrix.shape[1])
+    return BalanceLayout(
+        score=np.asarray(score, dtype=float),
+        clipped=np.asarray(clipped, dtype=float),
+        base=base,
+        matrix=matrix - centre,
+        contrasts=tuple(contrasts),
+    )
+
+
+def balance_stream(seed: int) -> np.random.Generator:
+    """The generator of the balance draws for a resolved seed.
+
+    Parameters
+    ----------
+    seed : int
+        The resolved root seed.
+
+    Returns
+    -------
+    numpy.random.Generator
+        ``default_rng(SeedSequence([seed, BALANCE_TAG]))``.
+    """
+    return np.random.default_rng(np.random.SeedSequence([int(seed), BALANCE_TAG]))
+
+
+# ------------------------------------------------------------------ the statistic
+
+
+def smd(lay: BalanceLayout, treatment: IntArray) -> FloatArray:
+    """The weighted SMD of every row for each of a batch of treatment vectors.
+
+    Parameters
+    ----------
+    lay : BalanceLayout
+        The layout.
+    treatment : IntArray
+        ``(B, n)`` arm indices.
+
+    Returns
+    -------
+    FloatArray
+        ``(B, rows)``; ``nan`` where a group or a spread arm is empty.
+    """
+    treatment = np.atleast_2d(treatment)
+    draws = treatment.shape[0]
+    base, matrix = lay.base, lay.matrix
+    squares = matrix**2
+    needed = sorted({arm for contrast in lay.contrasts for arm in contrast.spread})
+    variance: dict[int, FloatArray] = {}
+    with np.errstate(divide="ignore", invalid="ignore"):
+        for arm in needed:
+            weighted = np.where(treatment == arm, base, 0.0)
+            total = weighted.sum(axis=1)
+            first = weighted @ matrix
+            second = weighted @ squares
+            square_weights = weighted @ base
+            del weighted
+            mean = first / total[:, None]
+            effective = total - square_weights / total
+            value = (second - first * mean) / effective[:, None]
+            bad = ~(total > 0) | ~(effective > 0)
+            value[bad] = np.nan
+            variance[arm] = value
+        out = np.empty((draws, lay.rows))
+        columns = matrix.shape[1]
+        own = _own_score(lay.clipped, treatment)
+        cache: dict[int | None, FloatArray] = {}
+        for index, contrast in enumerate(lay.contrasts):
+            omega = cache.get(contrast.focal)
+            if omega is None:
+                omega = _weights(lay, treatment, own, contrast.focal)
+                cache[contrast.focal] = omega
+            in_group = np.where(treatment == contrast.group, omega, 0.0)
+            group_total = in_group.sum(axis=1)
+            group_sum = in_group @ matrix
+            del in_group
+            others = tuple(arm for arm in range(lay.arms) if arm != contrast.group)
+            if contrast.rest == others:
+                rest_total = omega.sum(axis=1) - group_total
+                rest_sum = omega @ matrix - group_sum
+            else:
+                in_rest = np.where(np.isin(treatment, contrast.rest), omega, 0.0)
+                rest_total = in_rest.sum(axis=1)
+                rest_sum = in_rest @ matrix
+                del in_rest
+            spread = np.sqrt(np.mean([variance[arm] for arm in contrast.spread], axis=0))
+            spread[~(spread > 0)] = np.nan
+            difference = group_sum / group_total[:, None] - rest_sum / rest_total[:, None]
+            out[:, index * columns : (index + 1) * columns] = difference / spread
+    return out
+
+
+def _own_score(clipped: FloatArray, treatment: IntArray) -> FloatArray:
+    own = np.empty(treatment.shape)
+    for arm in range(clipped.shape[1]):
+        np.copyto(own, clipped[:, arm], where=treatment == arm)
+    return own
+
+
+def _weights(
+    lay: BalanceLayout, treatment: IntArray, own: FloatArray, focal: int | None
+) -> FloatArray:
+    """Each unit's weight: one over its own arm's score, or the tilted weight toward ``focal``."""
+    if focal is None:
+        return lay.base / own
+    omega = (lay.base * lay.clipped[:, focal]) / own
+    np.copyto(omega, np.broadcast_to(lay.base, omega.shape), where=treatment == focal)
+    return omega
+
+
+# ------------------------------------------------------------------ the redraw reference
+
+
+def default_draws(lay: BalanceLayout, family: int) -> int | None:
+    """The draws a call runs without ``draws=``, or ``None`` when the normal reference serves.
+
+    The default ``max(2000, 800 m)`` is reduced to the largest count whose work
+    ``6 B n m`` stays within :data:`_WORK_CAP`, provided ``B >= 200 m``.
+
+    Parameters
+    ----------
+    lay : BalanceLayout
+        The layout; ``m`` in the work count is its rows.
+    family : int
+        The rows in the family, which set the tail the draws must resolve.
+
+    Returns
+    -------
+    int or None
+        The draws.
+    """
+    wanted = max(_MIN_DEFAULT_DRAWS, _DRAWS_PER_ROW * family)
+    per_draw = _WORK_PER_DRAW * lay.n * max(lay.rows, 1)
+    if wanted * per_draw <= _WORK_CAP:
+        return wanted
+    allowed = _WORK_CAP // per_draw
+    return int(allowed) if allowed >= _FEWEST_DRAWS_PER_ROW * family else None
+
+
+def forced_seconds(lay: BalanceLayout, family: int) -> float:
+    """The seconds the default draws would take, for the note of a call above the cap.
+
+    Parameters
+    ----------
+    lay : BalanceLayout
+        The layout.
+    family : int
+        The rows in the family.
+
+    Returns
+    -------
+    float
+        Seconds at :data:`_WORK_RATE`.
+    """
+    wanted = max(_MIN_DEFAULT_DRAWS, _DRAWS_PER_ROW * family)
+    return wanted * _WORK_PER_DRAW * lay.n * max(lay.rows, 1) / _WORK_RATE
+
+
+def batch_size(n: int) -> int:
+    """Draws per batch within the memory budget: four ``batch x n`` arrays of 8 bytes.
+
+    Parameters
+    ----------
+    n : int
+        The rows of the data.
+
+    Returns
+    -------
+    int
+        At least one.
+    """
+    return max(1, _MEMORY_BUDGET // (8 * 4 * max(n, 1)))
+
+
+def _drawn_treatments(cumulative: FloatArray, count: int, rng: np.random.Generator) -> IntArray:
+    """``count`` treatment vectors, each row's arm drawn from its score's cumulative row."""
+    uniform = rng.random((count, cumulative.shape[0]))
+    kind = np.int8 if cumulative.shape[1] < 127 else np.int16
+    treatment = np.zeros(uniform.shape, dtype=kind)
+    for arm in range(cumulative.shape[1] - 1):
+        treatment += uniform >= cumulative[:, arm]
+    return treatment
+
+
+def _smd_null_draws(lay: BalanceLayout, draws: int, rng: np.random.Generator) -> FloatArray:
+    """The weighted SMD of every row under ``draws`` treatment vectors drawn from the score.
+
+    The treatments are drawn from the unclipped score; the weights, the Hajek means and the
+    spread are recomputed from the clipped score in every draw. Draws run in batches sized
+    by :func:`batch_size`, so memory stays within :data:`_MEMORY_BUDGET` at any ``n``; the
+    stream does not depend on the batch size.
+
+    Parameters
+    ----------
+    lay : BalanceLayout
+        The layout; its score must be on the simplex.
+    draws : int
+        The draws.
+    rng : numpy.random.Generator
+        The stream, from :func:`balance_stream`.
+
+    Returns
+    -------
+    FloatArray
+        ``(draws, rows)``; ``nan`` where a drawn group or spread arm is empty.
+    """
+    cumulative = np.cumsum(lay.score, axis=1)
+    out = np.empty((draws, lay.rows))
+    size = batch_size(lay.n)
+    for start in range(0, draws, size):
+        stop = min(draws, start + size)
+        treatment = _drawn_treatments(cumulative, stop - start, rng)
+        out[start:stop] = smd(lay, treatment)
+        del treatment
+    return out
+
+
+def tail_counts(observed: FloatArray, drawn: FloatArray) -> tuple[IntArray, IntArray]:
+    """Draws at or above, and at or below, each row's observed SMD; a ``nan`` draw counts in both.
+
+    Parameters
+    ----------
+    observed : FloatArray
+        ``(rows,)`` observed SMDs.
+    drawn : FloatArray
+        ``(B, rows)`` drawn SMDs.
+
+    Returns
+    -------
+    tuple of IntArray
+        ``k_hi`` and ``k_lo``.
+    """
+    empty = ~np.isfinite(drawn)
+    with np.errstate(invalid="ignore"):
+        high = np.sum((drawn >= observed) | empty, axis=0)
+        low = np.sum((drawn <= observed) | empty, axis=0)
+    return high.astype(int), low.astype(int)
+
+
+def randomization_p(high: int, low: int, draws: int) -> float:
+    """``min(1, 2 min((1 + k_hi)/(B + 1), (1 + k_lo)/(B + 1)))``.
+
+    Parameters
+    ----------
+    high : int
+        Draws at or above the observed SMD.
+    low : int
+        Draws at or below it.
+    draws : int
+        ``B``.
+
+    Returns
+    -------
+    float
+        The p-value.
+    """
+    return min(1.0, 2.0 * (1 + min(high, low)) / (draws + 1))
+
+
+def is_finding(high: int, low: int, draws: int, family: int) -> bool:
+    """``p < 0.05/m``, in integers: ``40 m (1 + k) < B + 1`` for the smaller tail count.
+
+    Parameters
+    ----------
+    high : int
+        Draws at or above the observed SMD.
+    low : int
+        Draws at or below it.
+    draws : int
+        ``B``.
+    family : int
+        ``m``.
+
+    Returns
+    -------
+    bool
+        Whether the row is a finding.
+    """
+    return _INVERSE_HALF_ALPHA * family * (1 + min(high, low)) < draws + 1
+
+
+def band_rank(draws: int, family: int) -> int:
+    """``k_max + 1``: the rank of the band's ends among the draws.
+
+    ``k_max = ceil((B + 1)/(40 m)) - 2`` is the largest tail count that still satisfies
+    :func:`is_finding`.
+
+    Parameters
+    ----------
+    draws : int
+        ``B``.
+    family : int
+        ``m``.
+
+    Returns
+    -------
+    int
+        The rank, at least one when ``B >= 40 m``.
+    """
+    divisor = _INVERSE_HALF_ALPHA * family
+    return -(-(draws + 1) // divisor) - 1
+
+
+def band(drawn: FloatArray, rank: int) -> tuple[FloatArray, FloatArray]:
+    """The ``rank``-th smallest and ``rank``-th largest draw of each row.
+
+    A ``nan`` draw ranks as extreme in both directions.
+
+    Parameters
+    ----------
+    drawn : FloatArray
+        ``(B, rows)``.
+    rank : int
+        ``k_max + 1``.
+
+    Returns
+    -------
+    tuple of FloatArray
+        ``smd_null_low`` and ``smd_null_high``.
+    """
+    empty = ~np.isfinite(drawn)
+    low = np.sort(np.where(empty, -np.inf, drawn), axis=0)[rank - 1]
+    high = -np.sort(-np.where(empty, np.inf, drawn), axis=0)[rank - 1]
+    return low, high
+
+
+# ------------------------------------------------------------------ influence and normal forms
+
+
+@dataclass(frozen=True)
+class _Moments:
+    """The observed plug-in quantities of one contrast, per column."""
+
+    omega: FloatArray  # (n,) observed weights
+    group: FloatArray  # (n,) observed group indicator
+    rest: FloatArray  # (n,) observed rest indicator
+    group_total: float
+    rest_total: float
+    group_mean: FloatArray  # (p,)
+    rest_mean: FloatArray
+    arm_mean: dict[int, FloatArray]
+    arm_variance: dict[int, FloatArray]
+    arm_total: dict[int, float]
+    arm_square: dict[int, float]
+    spread: FloatArray
+    smd: FloatArray
+
+
+def _moments(lay: BalanceLayout, treatment: IntArray, contrast: Contrast) -> _Moments:
+    held = treatment.reshape(1, -1)
+    own = _own_score(lay.clipped, held)
+    omega = _weights(lay, held, own, contrast.focal)[0]
+    group = (treatment == contrast.group).astype(float)
+    rest = np.isin(treatment, contrast.rest).astype(float)
+    matrix, base = lay.matrix, lay.base
+    group_total = float(np.sum(omega * group))
+    rest_total = float(np.sum(omega * rest))
+    group_mean = ((omega * group) @ matrix) / group_total
+    rest_mean = ((omega * rest) @ matrix) / rest_total
+    means: dict[int, FloatArray] = {}
+    variances: dict[int, FloatArray] = {}
+    totals: dict[int, float] = {}
+    squares: dict[int, float] = {}
+    for arm in contrast.spread:
+        weighted = np.where(treatment == arm, base, 0.0)
+        total = float(weighted.sum())
+        square = float(weighted @ base)
+        mean = (weighted @ matrix) / total
+        effective = total - square / total
+        means[arm] = mean
+        variances[arm] = (weighted @ (matrix - mean) ** 2) / effective
+        totals[arm] = total
+        squares[arm] = square
+    spread = np.sqrt(np.mean([variances[arm] for arm in contrast.spread], axis=0))
+    return _Moments(
+        omega=omega,
+        group=group,
+        rest=rest,
+        group_total=group_total,
+        rest_total=rest_total,
+        group_mean=group_mean,
+        rest_mean=rest_mean,
+        arm_mean=means,
+        arm_variance=variances,
+        arm_total=totals,
+        arm_square=squares,
+        spread=spread,
+        smd=(group_mean - rest_mean) / spread,
+    )
+
+
+def _arm_weight(lay: BalanceLayout, arm: int, focal: int | None) -> FloatArray:
+    """``omega_i(a)``: the clipped weight each row would have at ``arm``."""
+    with np.errstate(divide="ignore", invalid="ignore"):
+        if focal is None:
+            return lay.base / lay.clipped[:, arm]
+        if arm == focal:
+            return lay.base.copy()
+        return lay.base * lay.clipped[:, focal] / lay.clipped[:, arm]
+
+
+def _influence_at(
+    lay: BalanceLayout,
+    moments: _Moments,
+    contrast: Contrast,
+    arm: int,
+    columns: slice,
+) -> FloatArray:
+    """``IF_i(a)`` of the SMD for every row at ``arm``, the plug-in quantities held observed.
+
+    The delta method on the stack of Hajek and spread moments, with the spread's exact
+    derivative under a multiplicative perturbation of the row's data weight:
+
+    - ``phi_G = n omega G (X - mu_G) / sum(omega G)``, ``phi_R`` likewise;
+    - ``psi_b = n w B ((X - m_b)^2 - v_b (1 - 2 w / S1_b + S2_b / S1_b^2)) / D_b``, with
+      ``D_b = S1_b - S2_b / S1_b`` the reliability-weighted variance's divisor, and
+      ``IF_s = (1 / (2 s)) (1 / |S|) sum_b psi_b``;
+    - ``IF_SMD = (phi_G - phi_R) / s - SMD IF_s / s``.
+    """
+    n = lay.n
+    x = lay.matrix[:, columns]
+    omega = _arm_weight(lay, arm, contrast.focal)
+    spread = moments.spread[columns]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        value = np.zeros_like(x)
+        if arm == contrast.group:
+            value += (n * omega / moments.group_total)[:, None] * (x - moments.group_mean[columns])
+        if arm in contrast.rest:
+            value -= (n * omega / moments.rest_total)[:, None] * (x - moments.rest_mean[columns])
+        value /= spread
+        if arm in contrast.spread:
+            w = lay.base
+            total = moments.arm_total[arm]
+            square = moments.arm_square[arm]
+            effective = total - square / total
+            factor = 1.0 - 2.0 * w / total + square / total**2
+            psi = (n * w / effective)[:, None] * (
+                (x - moments.arm_mean[arm][columns]) ** 2
+                - moments.arm_variance[arm][columns] * factor[:, None]
+            )
+            influence_spread = psi / (2.0 * spread * len(contrast.spread))
+            value -= moments.smd[columns] * influence_spread / spread
+    return value
+
+
+def influence(lay: BalanceLayout, treatment: IntArray) -> FloatArray:
+    """``IF_SMD`` at the observed treatment, ``(n, rows)``.
+
+    Parameters
+    ----------
+    lay : BalanceLayout
+        The layout.
+    treatment : IntArray
+        ``(n,)`` observed arm indices.
+
+    Returns
+    -------
+    FloatArray
+        The influence value of each row, column by column of the table.
+    """
+    columns = lay.matrix.shape[1]
+    out = np.zeros((lay.n, lay.rows))
+    every = slice(0, columns)
+    for index, contrast in enumerate(lay.contrasts):
+        moments = _moments(lay, treatment, contrast)
+        block = out[:, index * columns : (index + 1) * columns]
+        for arm in range(lay.arms):
+            mask = treatment == arm
+            block[mask] = _influence_at(lay, moments, contrast, arm, every)[mask]
+    return out
+
+
+@dataclass(frozen=True)
+class NullForm:
+    """The normal reference's ingredients for every row.
+
+    Parameters
+    ----------
+    centre : FloatArray
+        The plug-in null mean of each row's clipped SMD.
+    se : FloatArray
+        The null-form standard error, with the within-cluster cross-products when clustered.
+    not_psd : FloatArray
+        Boolean, per row: a clustered variance that came out negative or zero.
+    """
+
+    centre: FloatArray
+    se: FloatArray
+    not_psd: BoolArray
+
+
+def _blocks(columns: int, n: int) -> Iterator[slice]:
+    size = max(1, _BLOCK // max(n, 1))
+    for start in range(0, columns, size):
+        yield slice(start, min(columns, start + size))
+
+
+def null_form(
+    lay: BalanceLayout, treatment: IntArray, cluster: FloatArray | None = None
+) -> NullForm:
+    """The plug-in centre and the null-form standard error of every row.
+
+    ``se^2 = (sum_i sum_a s_a (IF_i(a) - c_i)^2 + sum_c sum_{i != j in c} e_i e_j) / n^2``, with
+    ``c_i = sum_a s_a IF_i(a)``, ``e_i = IF_i(A_i) - c_i`` and the cross term only on a
+    clustered fit. The centre replaces each arm indicator in the numerator and denominator of
+    each Hajek mean by the unclipped score: ``sum_i sum_a s_a omega_i(a) G_i(a) X_i /
+    sum_i sum_a s_a omega_i(a) G_i(a)``, the spread held observed.
+
+    Parameters
+    ----------
+    lay : BalanceLayout
+        The layout.
+    treatment : IntArray
+        ``(n,)`` observed arm indices.
+    cluster : FloatArray or None
+        ``(n,)`` cluster labels, or ``None``.
+
+    Returns
+    -------
+    NullForm
+        Per row.
+    """
+    n, columns = lay.n, lay.matrix.shape[1]
+    centre = np.full(lay.rows, np.nan)
+    se = np.full(lay.rows, np.nan)
+    not_psd = np.zeros(lay.rows, dtype=bool)
+    codes = None if cluster is None else np.unique(np.asarray(cluster), return_inverse=True)[1]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        for index, contrast in enumerate(lay.contrasts):
+            moments = _moments(lay, treatment, contrast)
+            part = slice(index * columns, (index + 1) * columns)
+            centre[part] = _centre(lay, contrast, moments)
+            values = np.full(columns, np.nan)
+            flags = np.zeros(columns, dtype=bool)
+            for block in _blocks(columns, n):
+                mean = np.zeros((n, block.stop - block.start))
+                observed = np.zeros_like(mean)
+                for arm in range(lay.arms):
+                    at = _influence_at(lay, moments, contrast, arm, block)
+                    weight = lay.score[:, arm][:, None]
+                    mean += np.where(weight > 0, weight * at, 0.0)
+                    mask = treatment == arm
+                    observed[mask] = at[mask]
+                total = np.zeros(block.stop - block.start)
+                for arm in range(lay.arms):
+                    at = _influence_at(lay, moments, contrast, arm, block)
+                    weight = lay.score[:, arm][:, None]
+                    total += np.sum(np.where(weight > 0, weight * (at - mean) ** 2, 0.0), axis=0)
+                if codes is not None:
+                    residual = observed - mean
+                    sums = np.zeros((int(codes.max()) + 1, residual.shape[1]))
+                    np.add.at(sums, codes, residual)
+                    total += np.sum(sums**2, axis=0) - np.sum(residual**2, axis=0)
+                flags[block] = ~(total > 0)
+                values[block] = np.where(total > 0, np.sqrt(np.maximum(total, 0.0)) / n, np.nan)
+            se[part] = values
+            not_psd[part] = flags if codes is not None else False
+    return NullForm(centre=centre, se=se, not_psd=not_psd)
+
+
+def _centre(lay: BalanceLayout, contrast: Contrast, moments: _Moments) -> FloatArray:
+    def expected(arms: tuple[int, ...]) -> FloatArray:
+        numerator = np.zeros(lay.matrix.shape[1])
+        denominator = 0.0
+        for arm in arms:
+            weight = lay.score[:, arm] * _arm_weight(lay, arm, contrast.focal)
+            weight = np.where(lay.score[:, arm] > 0, weight, 0.0)
+            numerator += weight @ lay.matrix
+            denominator += float(weight.sum())
+        return numerator / denominator
+
+    return (expected((contrast.group,)) - expected(contrast.rest)) / moments.spread
+
+
+def normal_p(observed: FloatArray, centre: FloatArray, se: FloatArray) -> FloatArray:
+    """``2 Phi(-|SMD - centre| / se)``.
+
+    Parameters
+    ----------
+    observed : FloatArray
+        The observed SMDs.
+    centre : FloatArray
+        The plug-in centres.
+    se : FloatArray
+        The null-form standard errors.
+
+    Returns
+    -------
+    FloatArray
+        The p-values.
+    """
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return two_sided_pvalues((observed - centre) / se)
+
+
+def critical_value(family: int) -> float:
+    """``z_{1 - 0.05 / (2 m)}``.
+
+    Parameters
+    ----------
+    family : int
+        ``m``.
+
+    Returns
+    -------
+    float
+        The critical value.
+    """
+    return float(reference_quantiles(BALANCE_ALPHA / family))
+
+
+def level_text(family: int) -> str:
+    """The band's level, ``1 - 0.05 / m``, as ``"99.2%"``.
+
+    Parameters
+    ----------
+    family : int
+        ``m``.
+
+    Returns
+    -------
+    str
+        The level.
+    """
+    return f"{100.0 * (1.0 - BALANCE_ALPHA / family):.1f}%"
+
+
+# ------------------------------------------------------------------ the bands of a call
+
+
+@dataclass(frozen=True)
+class Bands:
+    """The band columns of every row of one call, and how they were made.
+
+    Parameters
+    ----------
+    se : FloatArray
+        ``smd_weighted_se``.
+    low : FloatArray
+        ``smd_null_low``.
+    high : FloatArray
+        ``smd_null_high``.
+    p : FloatArray
+        ``smd_weighted_p``.
+    family : int
+        ``m``.
+    reference : str or None
+        ``"randomization"``, ``"normal_clustered"``, ``"normal_large"``, or ``None`` with
+        ``draws=0``.
+    draws : int or None
+        ``B`` under redraws.
+    seed : int or None
+        The resolved seed under redraws.
+    left_out : tuple of int
+        Rows with a finite SMD left out of the family for a missing spread or null scale, or
+        a non-PSD clustered variance.
+    not_finite : tuple of int
+        Rows whose observed SMD is not finite.
+    not_psd : tuple of int
+        Rows whose clustered variance is not positive.
+    forced_seconds : float or None
+        Under ``"normal_large"``, the seconds the default redraws would take.
+    """
+
+    se: FloatArray
+    low: FloatArray
+    high: FloatArray
+    p: FloatArray
+    family: int
+    reference: Reference | None
+    draws: int | None = None
+    seed: int | None = None
+    left_out: tuple[int, ...] = ()
+    not_finite: tuple[int, ...] = ()
+    not_psd: tuple[int, ...] = ()
+    forced_seconds: float | None = None
+
+
+def check_draws(draws: object) -> int | None:
+    """``draws`` as an int, or ``None``; a bool, a non-integer or a negative count raises.
+
+    Parameters
+    ----------
+    draws : object
+        The argument.
+
+    Returns
+    -------
+    int or None
+        The count.
+    """
+    if draws is None:
+        return None
+    if isinstance(draws, bool) or not isinstance(draws, (int, np.integer)):
+        raise ValueError(f"draws must be a whole number of at least 0; got {draws!r}")
+    if int(draws) < 0:
+        raise ValueError(f"draws must be at least 0; got {draws!r}")
+    return int(draws)
+
+
+def compute_bands(
+    lay: BalanceLayout,
+    treatment: IntArray,
+    observed: FloatArray,
+    *,
+    cluster: FloatArray | None,
+    draws: int | None,
+    seed_of: Callable[[], int],
+) -> Bands:
+    """The band columns of a covered call.
+
+    Parameters
+    ----------
+    lay : BalanceLayout
+        The layout; its score is on the simplex.
+    treatment : IntArray
+        ``(n,)`` observed arm indices.
+    observed : FloatArray
+        ``(rows,)`` observed SMDs, as the table prints them.
+    cluster : FloatArray or None
+        Cluster labels on a clustered fit (at least the minimum number of clusters).
+    draws : int or None
+        ``draws=``, already checked by :func:`check_draws`.
+    seed_of : callable
+        Called with no argument to resolve the seed, only when redraws run.
+
+    Returns
+    -------
+    Bands
+        The columns.
+
+    Raises
+    ------
+    ValueError
+        When ``draws`` is positive and below ``40 m``, or positive on a clustered fit.
+    """
+    rows = lay.rows
+    nan = np.full(rows, np.nan)
+    form = null_form(lay, treatment, cluster)
+    spread_ok = np.isfinite(observed)
+    not_finite = tuple(int(i) for i in np.flatnonzero(~np.isfinite(observed)))
+    scale_ok = np.isfinite(form.se) & (form.se > 0)
+    member = spread_ok & scale_ok
+    left_out = tuple(int(i) for i in np.flatnonzero(spread_ok & ~scale_ok))
+    not_psd = tuple(int(i) for i in np.flatnonzero(form.not_psd & spread_ok))
+    family = int(member.sum())
+    se = np.where(scale_ok, form.se, np.nan)
+    empty = Bands(
+        se=se,
+        low=nan.copy(),
+        high=nan.copy(),
+        p=nan.copy(),
+        family=family,
+        reference=None,
+        left_out=left_out,
+        not_finite=not_finite,
+        not_psd=not_psd,
+    )
+    if draws is not None and draws > 0 and cluster is not None:
+        raise ValueError(
+            "draws= sets the treatment redraws, and a clustered fit uses the normal reference "
+            "with the within-cluster cross-products instead, because independent redraws "
+            "would understate the variance; leave draws= out, or pass draws=0 for the "
+            "differences alone."
+        )
+    if draws == 0 or family == 0:
+        return empty
+    if draws is not None and draws < _INVERSE_HALF_ALPHA * family:
+        raise ValueError(
+            f"draws must be 0 or at least {_INVERSE_HALF_ALPHA * family} (40 times the "
+            f"{family} rows in the family); fewer draws cannot reach a finding at the family "
+            f"level; got {draws}."
+        )
+    if cluster is not None:
+        return _normal(empty, observed, form, member, "normal_clustered")
+    chosen = draws if draws is not None else default_draws(lay, family)
+    if chosen is None:
+        return replace(
+            _normal(empty, observed, form, member, "normal_large"),
+            forced_seconds=forced_seconds(lay, family),
+        )
+    seed = int(seed_of())
+    drawn = _smd_null_draws(lay, chosen, balance_stream(seed))
+    high, low = tail_counts(observed, drawn)
+    rank = band_rank(chosen, family)
+    band_low, band_high = band(drawn, rank)
+    p = np.array(
+        [randomization_p(int(h), int(lo), chosen) for h, lo in zip(high, low, strict=True)]
+    )
+    return replace(
+        empty,
+        low=np.where(member, band_low, np.nan),
+        high=np.where(member, band_high, np.nan),
+        p=np.where(member, p, np.nan),
+        reference="randomization",
+        draws=chosen,
+        seed=seed,
+    )
+
+
+def _normal(
+    empty: Bands, observed: FloatArray, form: NullForm, member: BoolArray, reference: Reference
+) -> Bands:
+    z = critical_value(empty.family)
+    low = np.where(member, form.centre - z * form.se, np.nan)
+    high = np.where(member, form.centre + z * form.se, np.nan)
+    return replace(
+        empty,
+        low=low,
+        high=high,
+        p=np.where(member, normal_p(observed, form.centre, form.se), np.nan),
+        reference=reference,
+    )
+
+
+def resolution(draws: int | None) -> float | None:
+    """The p-value's resolution ``1 / (B + 1)``, or ``None`` without draws.
+
+    Parameters
+    ----------
+    draws : int or None
+        ``B``.
+
+    Returns
+    -------
+    float or None
+        The resolution.
+    """
+    return None if draws is None else 1.0 / (draws + 1)

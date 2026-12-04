@@ -767,8 +767,15 @@ row. A move to `gated` is a separate registry decision.
 | [repeated point-treatment cross-fitted TMLE](repeated-cross-fitting.md) | 32 | 0 |
 | [repeated cross-fitted longitudinal TMLE, SDR and IPSI](repeated-cross-fitted-longitudinal.md) | 89 | 0 |
 | [outcome-adaptive point-treatment C-TMLE](outcome-adaptive-point-treatment-c-tmle.md) | 29 | 0 |
+| [incremental mediation effects under a slowly learned treatment model](incremental-mediation-effects-slow-g.md) | 24 | 0 |
 | [Projection methods (DR-TMLE, per-arm C-TMLE)](projection-methods.md) | 22 | 0 |
+| [learner-assessment readings](learner-assessment-point.md) | 5 | 0 |
+| [learner-assessment readings on a dose](learner-assessment-dose.md) | 22 | 0 |
+| [learner-assessment readings on the remaining families](learner-assessment-families.md) | 18 | 0 |
+| [learner-assessment readings on longitudinal fits](learner-assessment-longitudinal.md) | 19 | 0 |
+| [reassignment plasmode readings](learner-assessment-reassignment.md) | 23 | 0 |
 | [collaborative TMLE of a risk curve](survival-ctmle.md) | 14 | 0 |
+| [continuous-time survival full-refit bootstrap, cross-fitted](continuous-survival-bootstrap-cross-fitted.md) | 18 | 0 |
 | [Stopping rules on point TMLE](option-stopping-point.md) | 32 | 0 |
 | [treatment-mechanism covariates on point TMLE](option-treatment-adjustment.md) | 12 | 0 |
 | [per-arm outcome regressions on point TMLE](option-outcome-by-arm.md) | 17 | 0 |
@@ -778,7 +785,7 @@ row. A move to `gated` is a separate registry decision.
 | [ordinary continuous modified treatment policies](continuous-modified-treatment-policies.md) | 36 | 0 |
 | [ordinary known stochastic categorical longitudinal TMLE](stochastic-categorical-longitudinal-tmle.md) | 45 | 0 |
 | [vector modified treatment policies](vector-modified-treatment-policies.md) | 96 | 0 |
-| [censored continuous-treatment modified policies](mtp-pricing-censored.md) | 16 | 0 |
+| [censored continuous-treatment modified policies](mtp-pricing-censored.md) | 28 | 0 |
 | [tuned caps and their population and fold-average targets](mtp-tuning.md) | 26 | 0 |
 | [tuned caps at a dose with atoms, fitted policies, stopping rules and repeated splits](mtp-tuning-extensions.md) | 29 | 0 |
 | [tuned caps and fitted policies at a point treatment](point-mtp-tuning.md) | 43 | 0 |
@@ -805,6 +812,7 @@ row. A move to `gated` is a separate registry decision.
 | [DR-TMLE with one inconsistent nuisance](dr-tmle-one-inconsistent-nuisance.md) | 22 | 0 |
 | [LTMLE on declared known node mechanisms](known-node-mechanisms-ltmle.md) | 20 | 0 |
 | [structural nested mean model](structural-nested-mean.md) | 340 | 0 |
+| [Longitudinal blip projection: the learned cell's size ladder](blip-projection-ladder.md) | 5 | 0 |
 | [omitted-variable bound standard error](omitted-variable-bound-standard-error.md) | 14 | 0 |
 | [calibration-slope warning](calibration-slope-warning.md) | 13 | 0 |
 | [longitudinal refutation verdict rules](refuter-calibration-longitudinal.md) | 49 | 0 |
@@ -813,4 +821,6 @@ row. A move to `gated` is a separate registry decision.
 | [sampled refutation verdict rules](refuter-sampled.md) | 40 | 0 |
 | [held-out cell of the per-estimate t reference band](band-t-reference-held-out.md) | 10 | 0 |
 | [Ratio trimming on the hazard LTMLE](option-ratio-trim-hazard.md) | 17 | 0 |
+| [The augmented two-phase TMLE at n = 1,000](two-phase-tmle-small.md) | 8 | 0 |
+| [The case-control TMLE with a known prevalence at 500 cases](case-control-known-prevalence-small.md) | 12 | 0 |
 <!-- /generated -->

@@ -637,6 +637,11 @@ shown, as for every in-sample point bootstrap (roadmap
 
 ## Assessing a curve
 
+`result.diagnostics.learners()` on a projection curve, a controlled direct effect curve
+included, reads the fit that produced it (`curve.fit`), and on an EP curve its `nuisance_fit`
+([learner checks on the remaining families](validation-methods.md#refutation-operations)). Exact unit tests check the routing, and no
+rate is measured.
+
 `EffectCurveResult.diagnostics` reads the producing fit for `support()`, `nuisance_models()`
 and `score_equations()`, and refits the producing estimator for four point readings with no
 interval. The out-of-fold refits run on folds of independent units (clusters kept whole), and
@@ -837,6 +842,8 @@ $-0.0123$ and $-0.0108$, and row `T49.ctmle_oat` labels them `supported`.
 | a missing treatment with cross-fitting | the fold-local product of the three factors of $g_{c,a}$ is not built | `implementation_gap`, roadmap X53 |
 | `strata=` with a stratum whose working-model Gram matrix is singular | the stratum's coefficients are not identified | `DataError` |
 | `method="ep"` with a missing treatment | the EP learner cross-fits its nuisances, and the cross-fitted composite is not built | `implementation_gap`, roadmap X53 |
+| a projection (`method="tmle"`) on a two-phase or case-control sample | a projection's curve is not the normalised design weight times a curve at the tilted law, so the two-phase augmentation cannot be read off it ([two-phase and case-control samples](point-treatment-tmle.md#two-phase-and-case-control-samples)) | `implementation_gap`, roadmap X7 |
+| `method="ep"` with a two-phase or case-control sample (`phase_two=`, `case_control=`) | the design corrections need the full-data curve as the design weight times a curve at the tilted law, which is tested for the point `TMLE` only ([two-phase and case-control samples](point-treatment-tmle.md#two-phase-and-case-control-samples)) | `implementation_gap`, roadmap X7 |
 | `method="ep"` with `strata=` | a baseline stratum is one more modifier; declare the stratum column as a modifier, with an `Indicators` basis of it in the sieve | `api_redirection` |
 | `assess_score` with a missing treatment or `strata=` | the score assessment fits one pooled fluctuation over the ATE fit's mechanism, and its composite and stratified forms are not built | `implementation_gap`, roadmap X98 |
 | `missingness`, `tipping_gamma`, `simulated_confounding` or `marginal_bounds` on a projection fit | each is defined for a mean or a contrast of means | `implementation_gap`, roadmap X82 |
@@ -1092,9 +1099,17 @@ the whole family passes with probability 0.93. A growth row red while its 1,000-
 below 0 and the same estimator's 4,000-row gate is green is read before the run as EP
 approaching the oracle from below, and is reported rather than treated as a defect; with that
 reading the family is free of a defect suspect with probability 0.97. The 2,000-row d = 3 groups feed only the ungated rate report and run
-100 replicates. The comparator, hte3 `Lrnr_cate_EP` with `targeting_style="dr"`, is declared
-pending: its debiasing is the linear Method 2, so the two agree only to $o_p(n^{-1/2})$ and the
-comparison is of different estimators.
+100 replicates.
+
+No comparator is registered. A comparison artifact (`tests/studies/ep_hte3.py`) pairs the EP
+curve with hte3 `Lrnr_cate_EP(targeting_style="dr")` at `eac64673` on the same draws and
+nuisance estimates, 100 replicates per cell. In all eight cells, the four d = 3 laws, the two
+d = 20 laws and the two rescue laws, the one-sided 99% upper bound of
+$D = \log \mathrm{ISE}(\text{cleverly}) - \log \mathrm{ISE}(\text{hte3})$ is at most 0.069,
+below the margin $\log 1.25 = 0.223$, and the two-sided 98% interval lies inside $\pm\log 1.25$
+([comparison with hte3](method-evidence/ep-cate.md#comparison-with-hte3)). hte3's debiasing is
+the linear Method 2, so the two agree only to $o_p(n^{-1/2})$ and the comparison is of different
+estimators; its mutation control, which removes the propensity, fails as required.
 
 The [`ep-crr` study](method-evidence/ep-crr.md) (`tests/studies/ep_crr.py`, run by
 `python -m tests.canonical.ep_crr.regenerate`) passed every primary test and all 13 gated
@@ -1139,6 +1154,12 @@ uncertainty, and the family with probability 0.93. The test
 weight exactly on a small population. No oracle Hessian failed in 24,000 checks on the gated
 laws and sizes (`tests/studies/ep_crr_hessian_pilot.csv`), so the 1% exclusion bound turns no
 row red with probability above 0.9999 even at the 95% upper rate.
+
+No comparator is registered for `ep-crr` either. The same comparison artifact pairs this curve
+with hte3 `Lrnr_crr_EP` on the same draws and nuisance estimates. In all six cells the upper
+bound of $D$ is at most 0.081, below $\log 1.25$, the cells are similar within $\pm\log 1.25$,
+and the mutation control that sets the propensity to 0.5 fails as required
+([comparison with hte3](method-evidence/ep-crr.md#comparison-with-hte3)).
 
 The [`ep-assessment` study](method-evidence/ep-assessment.md) (`tests/studies/ep_assessment.py`)
 passed its three gated cells: the calibration slope reads 0.986 (99% interval 0.985 to 0.987),

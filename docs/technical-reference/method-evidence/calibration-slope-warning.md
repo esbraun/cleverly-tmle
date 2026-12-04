@@ -19,7 +19,7 @@ zero-row equivalence artifact records the absence of a comparator.
 | setting | declaration |
 | --- | --- |
 | fit | a three-fold `TMLE` at $n = 2000$, with `simultaneous=False` and the ATE only |
-| outcome | $Y \sim \operatorname{Bernoulli}(\operatorname{expit}(0.5 A + 0.5 W_1 - 0.25))$. The outcome learner returns this known regression, so the outcome report is calibrated and each fit tests two models |
+| outcome | $Y \sim \operatorname{Bernoulli}(\operatorname{expit}(0.5 A + 0.5 W_1 - 0.25))$. The outcome learner returns this known regression, so the outcome report is calibrated. Each fit tests four models in one Bonferroni family: the treatment and outcome slopes and the inverse weight of each treatment arm |
 | covariates | four standard normal covariates, except the `correct_weak` law, which has one |
 | primary scenarios | the known propensity at a weak signal, $\operatorname{logit} g_0 = 0.15 W_1$, and at a strong signal, $\operatorname{logit} g_0 = W_1 - 0.5 W_2$ |
 | primary estimand | the calibration slope of the propensity report. Its truth is 1, because the treatment learner returns the true propensity |
@@ -54,15 +54,15 @@ reads the fits of its positive cell.
 | --- | --- | --- | --- | --- | --- | --- |
 | `power` | `overconfident_moderate__rule` | positive | a logistic model with its logit doubled, at a moderate signal: the calibration-slope rule, on a learner whose limit slope is not 1 | rejection lower bound clears the minimum power | rejection 1, 0.9995 to 1 | pass |
 | `power` | `underconfident_strong__rule` | positive | a logistic model with its logit halved, at a strong signal: the calibration-slope rule, on a learner whose limit slope is not 1 | rejection lower bound clears the minimum power | rejection 1, 0.9995 to 1 | pass |
-| `warning_rate` | `calibrated_strong__rule` | positive | the known propensity at a strong signal: the calibration-slope rule, which warns when the Bonferroni interval over the tested models lies above 0 and excludes 1 | rejection upper bound at or below the type-I ceiling | rejection 0.0539, 0.0482 to 0.0600 | pass |
+| `warning_rate` | `calibrated_strong__rule` | positive | the known propensity at a strong signal: the calibration-slope rule, which warns when the Bonferroni interval over the tested models lies above 0 and excludes 1 | rejection upper bound at or below the type-I ceiling | rejection 0.0256, 0.0217 to 0.0300 | pass |
 | `warning_rate` | `calibrated_weak__fixed_band` | control | the known propensity at a weak signal: the band before RM15 on the same fits, which warns when the pooled one-intercept slope of the propensity or the outcome lies outside 0.7 to 1.4 | rejection lower bound above the type-I ceiling | rejection 0.2543, 0.2432 to 0.2657 | pass |
-| `warning_rate` | `calibrated_weak__rule` | positive | the known propensity at a weak signal: the calibration-slope rule, which warns when the Bonferroni interval over the tested models lies above 0 and excludes 1 | rejection upper bound at or below the type-I ceiling | rejection 0.0364, 0.0317 to 0.0415 | pass |
+| `warning_rate` | `calibrated_weak__rule` | positive | the known propensity at a weak signal: the calibration-slope rule, which warns when the Bonferroni interval over the tested models lies above 0 and excludes 1 | rejection upper bound at or below the type-I ceiling | rejection 0.0189, 0.0156 to 0.0227 | pass |
 | `warning_rate` | `correct_nested_weak__fixed_band` | control | a correct logistic model on four covariates, with a weak signal in one: the band before RM15 on the same fits, which warns when the pooled one-intercept slope of the propensity or the outcome lies outside 0.7 to 1.4 | rejection lower bound above the type-I ceiling | rejection 0.7353, 0.7238 to 0.7466 | pass |
-| `warning_rate` | `correct_nested_weak__rule` | positive | a correct logistic model on four covariates, with a weak signal in one: the calibration-slope rule, which warns when the Bonferroni interval over the tested models lies above 0 and excludes 1 | rejection upper bound at or below the type-I ceiling | rejection 0.0403, 0.0354 to 0.0456 | pass |
+| `warning_rate` | `correct_nested_weak__rule` | positive | a correct logistic model on four covariates, with a weak signal in one: the calibration-slope rule, which warns when the Bonferroni interval over the tested models lies above 0 and excludes 1 | rejection upper bound at or below the type-I ceiling | rejection 0.0169, 0.0138 to 0.0205 | pass |
 | `warning_rate` | `correct_weak__fixed_band` | control | a correct logistic model on one weak covariate: the band before RM15 on the same fits, which warns when the pooled one-intercept slope of the propensity or the outcome lies outside 0.7 to 1.4 | rejection lower bound above the type-I ceiling | rejection 0.3603, 0.3480 to 0.3728 | pass |
-| `warning_rate` | `correct_weak__rule` | positive | a correct logistic model on one weak covariate: the calibration-slope rule, which warns when the Bonferroni interval over the tested models lies above 0 and excludes 1 | rejection upper bound at or below the type-I ceiling | rejection 0.0225, 0.0189 to 0.0266 | pass |
+| `warning_rate` | `correct_weak__rule` | positive | a correct logistic model on one weak covariate: the calibration-slope rule, which warns when the Bonferroni interval over the tested models lies above 0 and excludes 1 | rejection upper bound at or below the type-I ceiling | rejection 0.0117, 0.0091 to 0.0148 | pass |
 | `warning_rate` | `randomized__fixed_band` | control | a logistic model on four covariates, for a randomized treatment: the band before RM15 on the same fits, which warns when the pooled one-intercept slope of the propensity or the outcome lies outside 0.7 to 1.4 | rejection lower bound above the type-I ceiling | rejection 0.9869, 0.9837 to 0.9896 | pass |
-| `warning_rate` | `randomized__rule` | positive | a logistic model on four covariates, for a randomized treatment: the calibration-slope rule, which warns when the Bonferroni interval over the tested models lies above 0 and excludes 1 | rejection upper bound at or below the type-I ceiling | rejection 0.0228, 0.0191 to 0.0269 | pass |
+| `warning_rate` | `randomized__rule` | positive | a logistic model on four covariates, for a randomized treatment: the calibration-slope rule, which warns when the Bonferroni interval over the tested models lies above 0 and excludes 1 | rejection upper bound at or below the type-I ceiling | rejection 0.0119, 0.0093 to 0.0150 | pass |
 <!-- /generated -->
 
 ## Result
@@ -72,9 +72,12 @@ five laws where a warning is false, including the true propensity, a correct wea
 a randomized law. Four of those laws have a band control. On the same fits, the band's rate lies
 above the ceiling on each of the four. The rule detects both tempered learners in every fit.
 
-The `calibrated_strong` rate, 0.0539, is the largest of the five positive cells. Its 99% interval,
-0.0482 to 0.0600, contains the family level of 0.05. The rate of a finding on either tested model
-is therefore consistent with 0.05. The study bounds it at the type-I ceiling of 0.10.
+The `calibrated_strong` rate, 0.0256, is the largest of the five positive cells (99% interval
+0.0217 to 0.0300). Each fit's family holds four tests: the two slopes and the inverse weight of
+each arm. The two slopes therefore share 0.025 of the 0.05 level, and a slope-finding rate near
+0.025 is what a rule that holds its level gives. The study bounds it at the type-I ceiling of 0.10.
+The rate and its upper endpoint are quoted in the Measured values table, where the evidence tests
+check them.
 
 ## Measured values
 
@@ -95,12 +98,12 @@ from the committed results and checked at the precision printed.
 | `min_coverage` | 0.9484 | lowest measured primary-study coverage |
 | `min_se_ratio_ci_lower` | 0.9790 | lowest bootstrap primary SE-ratio endpoint |
 | `max_se_ratio_ci_upper` | 1.0199 | highest bootstrap primary SE-ratio endpoint |
-| `properties[warning_rate/calibrated_weak__rule]:rejection_rate` | 0.0364 | rule rate, known weak propensity |
-| `properties[warning_rate/calibrated_strong__rule]:rejection_rate` | 0.0539 | rule rate, known strong propensity |
-| `properties[warning_rate/calibrated_strong__rule]:rejection_ci_upper` | 0.0600 | its 99% upper endpoint |
-| `properties[warning_rate/correct_weak__rule]:rejection_rate` | 0.0225 | rule rate, correct model on one weak covariate |
-| `properties[warning_rate/correct_nested_weak__rule]:rejection_rate` | 0.0403 | rule rate, correct model on four covariates |
-| `properties[warning_rate/randomized__rule]:rejection_rate` | 0.0228 | rule rate, randomized law |
+| `properties[warning_rate/calibrated_weak__rule]:rejection_rate` | 0.0189 | rule rate, known weak propensity |
+| `properties[warning_rate/calibrated_strong__rule]:rejection_rate` | 0.0256 | rule rate, known strong propensity |
+| `properties[warning_rate/calibrated_strong__rule]:rejection_ci_upper` | 0.0300 | its 99% upper endpoint |
+| `properties[warning_rate/correct_weak__rule]:rejection_rate` | 0.0117 | rule rate, correct model on one weak covariate |
+| `properties[warning_rate/correct_nested_weak__rule]:rejection_rate` | 0.0169 | rule rate, correct model on four covariates |
+| `properties[warning_rate/randomized__rule]:rejection_rate` | 0.0119 | rule rate, randomized law |
 | `properties[warning_rate/calibrated_weak__fixed_band]:rejection_rate` | 0.2543 | band rate, known weak propensity |
 | `properties[warning_rate/correct_weak__fixed_band]:rejection_rate` | 0.3603 | band rate, correct model on one weak covariate |
 | `properties[warning_rate/correct_nested_weak__fixed_band]:rejection_rate` | 0.7353 | band rate, correct model on four covariates |
@@ -137,6 +140,8 @@ from the committed results and checked at the precision printed.
 | `margin:root_n_slope_lower` | -0.6250 | accepted root-n slope band, lower limit |
 | `margin:root_n_slope_upper` | -0.3750 | accepted root-n slope band, upper limit |
 | `margin:excluded_slope` | -0.2500 | slower rate a root-n interval must exclude |
+| `margin:subject_failure_bound` | 0.0100 | share of `cleverly` fits a cell may lose |
+| `margin:subject_failures_allowed` | 100 | `cleverly` fits a cell may lose |
 
 ## Limitations
 

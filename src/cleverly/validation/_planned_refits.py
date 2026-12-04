@@ -493,6 +493,8 @@ def _planned(result: Any, a: dict[str, Any]) -> PlannedRefits:
         measurement_error_rule=a["measurement_error_rule"],
         sample_limit=a["sample_limit"],
         sampling=a["sampling"],
+        subset_fraction=a["subset_fraction"],
+        reassignment=a["reassignment"],
     )
     estimator = result.estimator
     random_state = a["random_state"]
@@ -530,7 +532,7 @@ def _planned(result: Any, a: dict[str, Any]) -> PlannedRefits:
     def count(name: str) -> int:
         if n_replicates is not None:
             return int(n_replicates)
-        if name in module._GENERATED_TESTS:
+        if name in module._GENERATED_TESTS or name == "reassignment":
             return int(module.DEFAULT_OUTCOME_REPLICATES)
         if name in ("bootstrap_measurement_error", "bootstrap_stability"):
             return int(module._DEFAULT_MEASUREMENT_REPLICATES)
@@ -674,7 +676,9 @@ def _planned(result: Any, a: dict[str, Any]) -> PlannedRefits:
                         )
                     )
         elif name == "subset":
-            test = _Test(name, draws)
+            # A ladder refits ``draws`` subsamples at each of its fractions (X130 plan 2.2).
+            rungs = len(module.subset_fractions(a["subset_fraction"]))
+            test = _Test(name, draws * rungs)
             test.upper = True
             test.add(
                 _preview(
@@ -685,7 +689,7 @@ def _planned(result: Any, a: dict[str, Any]) -> PlannedRefits:
                     frozen_folds=module._sliced_folds(result, rows),
                     **intermediate,
                 ),
-                draws,
+                draws * rungs,
             )
         elif name == "negative_control_outcome":
             test = _Test(name, 1)
@@ -754,6 +758,21 @@ def _planned(result: Any, a: dict[str, Any]) -> PlannedRefits:
                 )
                 if longitudinal:
                     notes.append(_BUILD_NOTE)
+        elif name == "reassignment":
+            from ._reassignment import ReassignmentLaw
+
+            # The draws keep the fit's rows and family; only the treatment and outcome move.
+            law = ReassignmentLaw() if request.reassignment is None else request.reassignment
+            test = _Test(name, draws)
+            test.upper = True
+            seeds = module._generated_child_seeds(root, name, draws)
+            test.stored = stored(name, draws, law)
+            test.add(
+                _preview(estimator, data, random_state=seeds[0], nominal=True),
+                draws - test.stored,
+            )
+            # The selection's K fits per candidate and the reference's 2 K (plan section 4).
+            test.preparation = law.preparation_fits(result)
         else:  # the bootstrap tests
             test = _Test(name, draws)
             test.upper = True

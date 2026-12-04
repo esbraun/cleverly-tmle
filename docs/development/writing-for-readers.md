@@ -58,7 +58,7 @@ both the guide and the tutorials head that section "Refutation".
 | R11 | Use the program's own words: "patients", "the navigation offer", "the experience score", "customers", "price". Use symbols such as $A$, $W$, and $Y$ only beside a formula or inside a Details block | the reader thinks in terms of the business problem |
 | R12 | Print only the part of a library summary that the reader needs, with plain labels, unless the page teaches the summary itself. Show a full `summary()` once on a page and say which lines matter | 40 lines of output bury the two lines that the reading uses |
 | R13 | Write headings as landmarks that a newcomer recognizes: a question, a task, or a plain noun phrase in sentence case. Do not number steps ("Step 5:") and do not put theory terms in headings. A method's plain name, such as "collaborative TMLE", is allowed where the page compares methods, if the first sentence under the heading defines it. Refer to another section by its name, not by a number | the sidebar and the headings are the reader's map |
-| R14 | Link to another page's file, not to its heading anchors, and name the section in words. The link test resolves a fragment only against a heading, so the only safe anchor is a heading that is meant to stay | headings change when a page is rewritten |
+| R14 | Link to the place that answers the reader: a heading's anchor when one section does, the page's file when the whole page does. Never name a section in words or quotes beside a link to its page, and never answer a "where to read" cell with "this section": every cell of a navigation column ("where to read", "read more", "page", "guide") carries a link. The link test resolves each fragment against a heading, so a renamed heading fails a test instead of landing the reader at the top of the page | a named but unlinked section is a dead end, and it goes stale silently when the section moves |
 | R15 | Use backticks only for code, column names, and an output token that the reader must find in the output. Do not put every printed word in backticks | backticks everywhere read as machine output |
 
 These rules stay from the earlier house style: the active voice with a named actor, one word for
@@ -69,7 +69,7 @@ the tests, the artifacts, and the sources, and no empty transitions or intensifi
 R6 rests on `tests/unit/tutorial_semantics/__init__.py`, which compares each prose decimal with
 the stored outputs at the precision the prose writes. R14 rests on
 `tests/unit/test_documentation_links.py`, which resolves a fragment only against a heading of the
-target page.
+target page and fails a navigation-column cell that carries no link.
 
 ## Facts a reader page borrows
 

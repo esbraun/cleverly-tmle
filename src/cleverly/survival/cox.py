@@ -15,6 +15,7 @@ library of Cox models by the cross-validated partial likelihood of Verweij and v
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Final, Literal
@@ -46,18 +47,23 @@ def _gap(text: str) -> CapabilityError:
 CoxTerms = Literal["treatment", "main", "interaction"]
 
 #: Newton stops when the largest absolute score entry, on the standardized scale, is below
-#: this value.
+#: this value (or, after all :data:`_MAX_NEWTON` steps, below :data:`_SCORE_TOL_PER_EVENT` per
+#: event).
 _SCORE_TOL: Final = 1e-10
 _MAX_NEWTON: Final = 100
+#: A fit that takes all :data:`_MAX_NEWTON` steps is converged when its largest absolute score
+#: entry is below this value times the number of events: the score is a sum over the events,
+#: and its rounding floor grows with their count.
+_SCORE_TOL_PER_EVENT: Final = 1e-10
 #: A Newton step below this share of the coefficients' size is below rounding: converged.
 _STEP_TOL: Final = 1e-12
-#: With delayed entry, the relative rounding level of the log partial likelihood: each risk-set
-#: sum is a difference of two running sums, and the likelihood carries noise near
-#: ``1e-14 |l|``.  A Newton step whose predicted gain is below ``_ENTRY_ROUNDING * max(1, |l|)``
-#: cannot be checked by the likelihood, so it is taken whole.
-_ENTRY_ROUNDING: Final = 1e-13
+#: The relative rounding level of the log partial likelihood: a sum over thousands of events
+#: (and with delayed entry, of risk sets that are differences of two running sums) carries noise
+#: near ``1e-14 |l|``.  A Newton step whose predicted gain is below
+#: ``_GAIN_ROUNDING * max(1, |l|)`` cannot be checked by the likelihood, so it is taken whole.
+_GAIN_ROUNDING: Final = 1e-13
 #: The largest Newton step, as a share of ``1 + max |beta|``, taken whole under that rule.
-_ENTRY_STEP: Final = 1e-6
+_WHOLE_STEP: Final = 1e-6
 #: The widest spread (largest minus smallest) the standardized linear predictor may reach on
 #: the fitting rows.  Within it every shifted risk in a risk set is at least
 #: ``exp(-_SPREAD_MAX)``, a normal double, so the Breslow sums keep full relative precision.  The
@@ -116,6 +122,23 @@ class _RiskSets:
     entry_start: IntArray | None = None
 
 
+def _entries(time: FloatArray, entry: Any) -> FloatArray | None:
+    """The entry times as floats, refusing a row that enters after its follow-up time."""
+    if entry is None:
+        return None
+    entry = np.asarray(entry, dtype=float)
+    late = entry > time
+    if late.any():
+        # Such a row would be taken out of risk sets it never entered.
+        raise DataError(
+            f"{int(late.sum())} row(s) enter after their follow-up time (first at row "
+            f"{int(np.flatnonzero(late)[0])}: entry {entry[late][0]:g} > time "
+            f"{time[late][0]:g}). A row is at risk on (entry, time]: correct the entry or "
+            "follow-up times."
+        )
+    return entry
+
+
 def _risk_sets(time: FloatArray, event: FloatArray, entry: FloatArray | None = None) -> _RiskSets:
     order = np.argsort(time, kind="stable")
     sorted_time = time[order]
@@ -153,23 +176,88 @@ def _at_risk(values: FloatArray, sorted_values: FloatArray, sets: _RiskSets) -> 
     return total - _tail(values[sets.entry_order], sets.entry_start)
 
 
-#: Bytes one block of the risk second moments may take: the ``(n, b, q)`` products, their
-#: reversed running sums and the ``(M, b, q)`` sums at the event times are each about this size.
-#: A block holds at least one row, so when ``8 n q`` exceeds this budget a block is ``8 n q``.
+#: Bytes of one block of design rows the information reads at a time: the block's weighted
+#: copy and its running sums.  A block holds at least one row.  The size is fixed, never read
+#: from a memory budget, so no budget changes a result.
 _BLOCK_BYTES: Final = 32 * 2**20
+
+
+def _block_rows(q: int) -> int:
+    """Rows of a ``q``-column design per block of :data:`_BLOCK_BYTES`."""
+    return max(1, _BLOCK_BYTES // (8 * max(1, q)))
+
+
+def _reverse_running_sums(block: FloatArray) -> None:
+    """Replace each row of ``block`` by its running sum from the right, in place."""
+    for row in block:
+        backward = row[::-1]
+        np.cumsum(backward, out=backward)
+
+
+def _tail_rows(weights: FloatArray, Z: FloatArray, rows: IntArray, start: IntArray) -> FloatArray:
+    """``sum_{k >= start_e} weights[k] * Z[rows[k]]`` for each start index, a block at a time.
+
+    The rows are scanned from the last block to the first.  The running sum carried from the
+    later blocks is added to a block's last row before the block's own running sum, so every
+    addition is the one a single reversed running sum makes: the result is the same for any
+    block size.  No ``(n, q)`` product exists; ``start`` at or past the end sums nothing.
+    """
+    n, q = rows.size, Z.shape[1]
+    out = np.zeros((start.size, q))
+    carry = np.zeros(q)
+    step = _block_rows(q)
+    for hi in range(n, 0, -step):
+        lo = max(0, hi - step)
+        taken = Z[rows[lo:hi]]
+        # Each covariate's products lie contiguous (q, m), so each running sum is a 1-D pass:
+        # NumPy releases the interpreter lock for those, not for a running sum down axis 0.
+        product = np.multiply(taken.T, weights[lo:hi], order="C")
+        del taken  # two blocks at most: the rows taken, then the product
+        product[:, -1] += carry
+        _reverse_running_sums(product)
+        picked = np.flatnonzero((start >= lo) & (start < hi))
+        out[picked] = product[:, start[picked] - lo].T
+        carry = product[:, 0].copy()  # not a view, so the block is freed here
+        del product
+    return out
+
+
+def _prefix_rows(weights: FloatArray, start: IntArray, n: int) -> tuple[FloatArray, FloatArray]:
+    """Per position ``k``, the sum of ``weights[e]`` over the ``e`` with ``start_e <= k``.
+
+    Returned as a compensated pair ``(high, low)``: ``high`` is the running sum and ``low`` the
+    running sum of each addition's exact rounding error (Knuth's two-sum), so ``high + low``
+    carries about twice the precision.  A difference of two such sums (delayed entry) then keeps
+    its relative precision even when both are large.
+    """
+    step = np.bincount(start, weights=weights, minlength=n + 1)[:n]
+    high = np.cumsum(step)
+    before = np.concatenate([[0.0], high[:-1]])
+    virtual = high - before
+    error = (before - (high - virtual)) + (step - virtual)
+    return high, np.cumsum(error)
+
+
+def _syrk_into(info: FloatArray, block: FloatArray) -> None:
+    """Add ``block.T @ block`` to ``info``; callers read its upper triangle.
+
+    NumPy's matmul sees the transposed pair and runs a rank-k update on the block as it lies.
+    SciPy's ``dsyrk`` wrapper copies a C-ordered block first and holds the interpreter lock
+    meanwhile, so threaded fits (the nuisance jobs) barely ran side by side.
+    """
+    info += block.T @ block
 
 
 def _loglik_terms(
     beta: FloatArray, Z: FloatArray, sets: _RiskSets
 ) -> tuple[float, FloatArray, FloatArray]:
-    """The log partial likelihood, the risks in time order, and their sums ``s0``."""
+    """The log partial likelihood, the risks in row order, and their sums ``s0``."""
     eta = Z @ beta
     shift = float(np.max(eta)) if eta.size else 0.0
     risk = np.exp(eta - shift)
-    rs = risk[sets.order]
-    s0 = _at_risk(risk, rs, sets)
+    s0 = _at_risk(risk, risk[sets.order], sets)
     loglik = float(np.sum(eta[sets.event_sum_rows]) - np.sum(sets.deaths * (np.log(s0) + shift)))
-    return loglik, rs, s0
+    return loglik, risk, s0
 
 
 def _loglik(beta: FloatArray, Z: FloatArray, sets: _RiskSets) -> float:
@@ -180,43 +268,68 @@ def _loglik(beta: FloatArray, Z: FloatArray, sets: _RiskSets) -> float:
 def _loglik_parts(
     beta: FloatArray, Z: FloatArray, sets: _RiskSets
 ) -> tuple[float, FloatArray, FloatArray]:
-    """Breslow log partial likelihood, its gradient and its negative Hessian.
+    r"""Breslow log partial likelihood, its gradient and its negative Hessian.
 
-    The risk second moments are built a block of Hessian rows at a time, so no ``(n, q, q)``
-    array exists. Each entry is the same product, running sum and sum over event times that
-    one full array would hold, so the result does not depend on the block size.
+    The information :math:`\sum_e d_e \{S_2(t_e)/S_0(t_e) - \bar z_e \bar z_e^\top\}` is
+    taken as two matrix products.  Swapping the sums over event times and rows,
+    :math:`\sum_e d_e S_2(t_e)/S_0(t_e) = \sum_i r_i H_i z_i z_i^\top` with
+    :math:`H_i = \sum_{e:\, i \in R(t_e)} d_e / S_0(t_e)`, a running sum over the event times
+    in row ``i``'s risk window, so
+
+    .. math:: I = Z^\top \operatorname{diag}(r H) Z - \bar Z^\top \operatorname{diag}(d) \bar Z.
+
+    This is the same Breslow information as the per-event-time sum, in another summation order;
+    it needs ``O(n q)`` memory (one block of rows at a time) and ``O(n q^2)`` work in BLAS.
     """
-    loglik, rs, s0 = _loglik_terms(beta, Z, sets)
-    zs = Z[sets.order]
-    risk = None
+    loglik, risk, s0 = _loglik_terms(beta, Z, sets)
+    n, q = Z.shape
+    order = sets.order
+    s1 = _tail_rows(risk[order], Z, order, sets.start)
     if sets.entry_order is not None:
-        eta = Z @ beta
-        risk = np.exp(eta - (float(np.max(eta)) if eta.size else 0.0))
-    s1 = (
-        _tail(rs[:, None] * zs, sets.start)
-        if risk is None
-        else _at_risk(risk[:, None] * Z, rs[:, None] * zs, sets)
-    )
-    zbar = s1 / s0[:, None]
-    grad = Z[sets.event_sum_rows].sum(axis=0) - (sets.deaths[:, None] * zbar).sum(axis=0)
-    q = zs.shape[1]
-    info = np.full((q, q), np.nan)  # a row no block writes stays visible
-    block = max(1, _BLOCK_BYTES // (8 * max(1, zs.shape[0] * q)))
-    for first in range(0, q, block):
-        rows = slice(first, min(q, first + block))
-        s2 = (
-            _tail(rs[:, None, None] * zs[:, rows, None] * zs[:, None, :], sets.start)
-            if risk is None
-            else _at_risk(
-                risk[:, None, None] * Z[:, rows, None] * Z[:, None, :],
-                rs[:, None, None] * zs[:, rows, None] * zs[:, None, :],
-                sets,
-            )
-        )
-        info[rows] = (
-            sets.deaths[:, None, None]
-            * (s2 / s0[:, None, None] - zbar[:, rows, None] * zbar[:, None, :])
-        ).sum(axis=0)
+        assert sets.entry_start is not None
+        s1 -= _tail_rows(risk[sets.entry_order], Z, sets.entry_order, sets.entry_start)
+    s1 /= s0[:, None]
+    zbar = s1
+    step = _block_rows(q)
+    # The events' design sum, with the carry folded into each block's first row so the
+    # additions are those of one sum over every event row.  NumPy adds the rows of a wider
+    # array one after another, but sums a single column pairwise, which no block split repeats;
+    # a single column is one ``(events,)`` vector, so it is summed in one call.
+    if q == 1:
+        event_sum = Z[sets.event_sum_rows].sum(axis=0)
+    else:
+        event_sum = np.zeros(q)
+        for lo in range(0, sets.event_sum_rows.size, step):
+            block = Z[sets.event_sum_rows[lo : lo + step]]
+            block[0] += event_sum
+            event_sum = block.sum(axis=0)
+    grad = event_sum - (sets.deaths[:, None] * zbar).sum(axis=0)
+    # H in row order: the event times whose risk set holds the row, less (with delayed entry)
+    # those at or before its entry; a sum of positive terms, so a rounding-negative value is 0.
+    jump = sets.deaths / s0
+    high, low = _prefix_rows(jump, sets.start, n)
+    if sets.entry_order is None:
+        H = np.empty(n)
+        H[order] = high + low
+    else:
+        assert sets.entry_start is not None
+        entry_high, entry_low = _prefix_rows(jump, sets.entry_start, n)
+        H_high, H_low = np.empty(n), np.empty(n)
+        H_high[order], H_low[order] = high, low
+        H_high[sets.entry_order] -= entry_high
+        H_low[sets.entry_order] -= entry_low
+        H = np.maximum(H_high + H_low, 0.0)
+    root = np.sqrt(risk * H)
+    info = np.zeros((q, q), order="F")
+    for lo in range(0, n, step):
+        _syrk_into(info, Z[lo : lo + step] * root[lo : lo + step, None])
+    gain = np.zeros((q, q), order="F")
+    root_deaths = np.sqrt(sets.deaths)
+    for lo in range(0, zbar.shape[0], step):
+        _syrk_into(gain, zbar[lo : lo + step] * root_deaths[lo : lo + step, None])
+    info -= gain
+    upper = np.triu(info)
+    info = upper + np.triu(upper, 1).T
     return loglik, grad, info
 
 
@@ -251,7 +364,8 @@ class CoxHazard:
     infinite. That fit is not a maximum-likelihood estimate: it is the point its Newton path
     reached, where the hazards the separating direction sends toward zero or infinity are
     effectively at their limit. A positive ``penalty`` gives the likelihood a finite maximum.
-    ``converged_`` says whether the score met its tolerance. A regular maximum with hazard ratios
+    ``converged_`` says whether the score met its tolerance (absolute, or per event after the
+    last Newton step) or the step fell below rounding. A regular maximum with hazard ratios
     of about :math:`e^{568}` between two fitting rows is beyond the range and is not reached.
     """
 
@@ -281,7 +395,21 @@ class CoxHazard:
         return f"Cox, {terms[self.terms]}{extra}"
 
     def _standardize(self, Z: FloatArray) -> FloatArray:
-        return (Z - self.center_) / self.scale_
+        out = Z - self.center_
+        out /= self.scale_
+        return out
+
+    def _standardized_eta(self, X: FloatArray) -> FloatArray:
+        """``standardize(design(X)) @ beta`` a block of rows at a time, so no ``(n, q)`` design."""
+        X = np.asarray(X, dtype=float)
+        q = int(self.center_.size)
+        out = np.empty(X.shape[0])
+        step = _block_rows(q)
+        for lo in range(0, X.shape[0], step):
+            out[lo : lo + step] = self._standardize(_design(X[lo : lo + step], self.terms)) @ (
+                self._zs_beta
+            )
+        return out
 
     def fit(self, X: Any, time: Any, event: Any, entry: Any = None) -> CoxHazard:
         """Fit the coefficients and the Breslow baseline.
@@ -302,15 +430,28 @@ class CoxHazard:
         -------
         CoxHazard
             This learner, fitted.
+
+        Raises
+        ------
+        DataError
+            If a row's entry time is after its follow-up time.
         """
-        Z = _design(X, self.terms)
         time = np.asarray(time, dtype=float)
         event = np.asarray(event, dtype=float)
+        entry = _entries(time, entry)
+        Z = _design(X, self.terms)
         self.center_ = Z.mean(axis=0)
         scale = Z.std(axis=0)
         self.scale_ = np.where(scale > 0, scale, 1.0)
-        Zs = self._standardize(Z)
-        sets = _risk_sets(time, event, None if entry is None else np.asarray(entry, dtype=float))
+        if self.terms != "interaction":
+            # "treatment" is a view of X and "main" may be the caller's own array.
+            Zs = self._standardize(Z)
+        else:  # the interaction design is this fit's own copy: standardize it in place
+            Zs = Z
+            Zs -= self.center_
+            Zs /= self.scale_
+        del Z
+        sets = _risk_sets(time, event, entry)
         beta = np.zeros(Zs.shape[1])
         converged = sets.times.size == 0
         # The last full Newton step left the resolved range (or read a non-finite value).
@@ -342,25 +483,24 @@ class CoxHazard:
             # as +inf.  A regular fit's Newton step can leave the range too (one heavy-tailed
             # covariate), so leaving it is halved like a fall, never taken as a boundary.
             target = loglik - 0.5 * self.penalty * beta @ beta
-            if sets.entry_order is not None:
-                # Near the maximum a Newton step gains less than the likelihood's rounding,
-                # so the halving test below reads noise and would stall the fit short of its
-                # score tolerance.  Such a step is taken whole when it is small against the
-                # coefficients (a separating direction's step stays large) and its likelihood
-                # is resolved; the score and step tolerances then end the fit.  Without entry
-                # nothing changes.
-                gain = 0.5 * float(grad @ step)
-                small = float(np.max(np.abs(step))) <= _ENTRY_STEP * (
-                    1.0 + float(np.max(np.abs(beta)))
-                )
-                if small and gain <= _ENTRY_ROUNDING * max(1.0, abs(float(target))):
-                    trial = beta + step
-                    if bool(np.ptp(Zs @ trial) <= _SPREAD_MAX):
-                        with np.errstate(invalid="ignore", divide="ignore", over="ignore"):
-                            resolved_value = _loglik(trial, Zs, sets)
-                        if np.isfinite(resolved_value):
-                            beta = trial
-                            continue
+            # Near the maximum a Newton step gains less than the likelihood's rounding, so the
+            # halving test below reads noise and would stall the fit short of its score
+            # tolerance, taking halved steps to the iteration cap with a ConvergenceWarning (seen
+            # with delayed entry and, at about a thousand events, without).  Such a step is taken
+            # whole when it is small against the coefficients (a separating direction's step
+            # stays large) and its likelihood is resolved; the score and step tolerances then end
+            # the fit.
+            gain = 0.5 * float(grad @ step)
+            small = float(np.max(np.abs(step))) <= _WHOLE_STEP * (1.0 + float(np.max(np.abs(beta))))
+            if small and gain <= _GAIN_ROUNDING * max(1.0, abs(float(target))):
+                trial = beta + step
+                if bool(np.ptp(Zs @ trial) <= _SPREAD_MAX):
+                    with np.errstate(invalid="ignore", divide="ignore", over="ignore"):
+                        resolved_value = _loglik(trial, Zs, sets)
+                    if np.isfinite(resolved_value):
+                        beta = trial
+                        unresolved_step = False
+                        continue
             accepted = False
             for halving in range(30):
                 trial = beta + step
@@ -380,6 +520,17 @@ class CoxHazard:
                 # No step keeps the likelihood resolved and not lower: the fit stays here.
                 break
             beta = beta + step
+        else:
+            # Every step was taken and none met the tolerances.  The score is a sum over the
+            # events, so its rounding floor grows with their count (near 1e-8 at about 5,000
+            # events) and can sit above the absolute _SCORE_TOL while each Newton step stays
+            # just above _STEP_TOL; the halving loop then takes zero-gain steps to the cap at
+            # the maximum.  A score below _SCORE_TOL_PER_EVENT per event is that floor:
+            # converged.  The coefficients are those of the full run, so only the flag changes.
+            converged = bool(
+                np.all(np.isfinite(grad))
+                and np.max(np.abs(grad)) < _SCORE_TOL_PER_EVENT * max(1.0, float(sets.deaths.sum()))
+            )
         reach = float(np.ptp(Zs @ beta)) if beta.size else 0.0
         if converged and beta.size:
             # coxph's infinite-coefficient test, on the standardized scale where its relative
@@ -414,8 +565,9 @@ class CoxHazard:
             )
         elif not converged:
             _warn(
-                f"{self!r} did not reach a score below {_SCORE_TOL:g} in {_MAX_NEWTON} Newton "
-                "steps; the coefficients are the last fit whose likelihood was resolved.",
+                f"{self!r} did not reach a score below {_SCORE_TOL:g}, or "
+                f"{_SCORE_TOL_PER_EVENT:g} per event, in {_MAX_NEWTON} Newton steps; the "
+                "coefficients are the last fit whose likelihood was resolved.",
                 ConvergenceWarning,
             )
         self.monotone_likelihood_ = boundary
@@ -514,7 +666,6 @@ def partial_log_likelihood(
     float
         The log partial likelihood at the model's coefficients.
     """
-    Zs = model._standardize(_design(X, model.terms))
     sets = _risk_sets(
         np.asarray(time, dtype=float),
         np.asarray(event, dtype=float),
@@ -522,7 +673,11 @@ def partial_log_likelihood(
     )
     if sets.times.size == 0:
         return 0.0
-    return _loglik(model._zs_beta, Zs, sets)
+    eta = model._standardized_eta(X)
+    shift = float(np.max(eta)) if eta.size else 0.0
+    risk = np.exp(eta - shift)
+    s0 = _at_risk(risk, risk[sets.order], sets)
+    return float(np.sum(eta[sets.event_sum_rows]) - np.sum(sets.deaths * (np.log(s0) + shift)))
 
 
 class StratifiedNelsonAalen:
@@ -580,10 +735,15 @@ class StratifiedNelsonAalen:
         -------
         StratifiedNelsonAalen
             This learner, fitted.
+
+        Raises
+        ------
+        DataError
+            If a row's entry time is after its follow-up time.
         """
         time = np.asarray(time, dtype=float)
         event = np.asarray(event, dtype=float)
-        start = None if entry is None else np.asarray(entry, dtype=float)
+        start = _entries(time, entry)
         columns = np.asarray(X, dtype=float)[:, list(self.by)]
         cells, inverse = np.unique(columns, axis=0, return_inverse=True)
         inverse = np.asarray(inverse).reshape(-1)
@@ -704,10 +864,51 @@ class HazardSelection:
 
 
 def _clone(learner: Any) -> Any:
-    if isinstance(learner, CoxHazard):
-        return CoxHazard(learner.terms, learner.penalty)
-    if isinstance(learner, StratifiedNelsonAalen):
-        return StratifiedNelsonAalen(learner.by)
+    """An unfitted copy of ``learner`` of the same type.
+
+    A :class:`CoxHazard` or :class:`StratifiedNelsonAalen`, or a subclass of either, is rebuilt
+    by the scikit-learn convention: its own class is called with each ``__init__`` argument read
+    from the attribute of the same name.  The class's ``__init__`` runs again, so state it derives
+    is recomputed and a subclass's overrides run.  Any other learner goes through
+    :func:`sklearn.base.clone`.
+
+    Parameters
+    ----------
+    learner : object
+        A hazard learner.
+
+    Returns
+    -------
+    object
+        The unfitted copy.
+
+    Raises
+    ------
+    TypeError
+        If the class's ``__init__`` takes ``*args`` or ``**kwargs``, or does not store one of its
+        arguments under the argument's own name.
+    """
+    if isinstance(learner, (CoxHazard, StratifiedNelsonAalen)):
+        kind = type(learner)
+        positional: list[Any] = []
+        named: dict[str, Any] = {}
+        for name, parameter in list(inspect.signature(kind.__init__).parameters.items())[1:]:
+            if parameter.kind in (parameter.VAR_POSITIONAL, parameter.VAR_KEYWORD):
+                raise TypeError(
+                    f"{kind.__name__}.__init__ takes *args or **kwargs, so the hazard selection "
+                    "cannot rebuild it. Name each argument of a subclass's __init__."
+                )
+            if not hasattr(learner, name):
+                raise TypeError(
+                    f"{kind.__name__}.__init__ takes {name!r} but the learner has no attribute "
+                    f"{name!r}, so the hazard selection cannot rebuild it. Store each argument "
+                    "of a subclass's __init__ under its own name, as scikit-learn requires."
+                )
+            if parameter.kind is parameter.POSITIONAL_ONLY:
+                positional.append(getattr(learner, name))
+            else:
+                named[name] = getattr(learner, name)
+        return kind(*positional, **named)
     from sklearn.base import clone
 
     return clone(learner)

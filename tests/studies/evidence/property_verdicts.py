@@ -16,6 +16,7 @@ import numpy as np
 import pandas as pd
 
 from cleverly.data import CausalData
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies.evidence import property_failures as pf
 from tests.studies.evidence.inference import (
     Interval,
@@ -117,11 +118,11 @@ def power_cell_pass_probability(
     is at least :data:`MINIMUM_POWER`.  At a true rejection probability ``power`` over
     ``replicates`` replications this is a binomial tail.
     """
-    from scipy.stats import beta, binom
+    from scipy.stats import binom
 
     successes = np.arange(1, replicates + 1)
     tail = (1.0 - confidence_level) / 2.0
-    lower = beta.ppf(tail, successes, replicates - successes + 1)
+    lower = beta_quantile(tail, successes, replicates - successes + 1)
     passing = successes[lower >= MINIMUM_POWER]
     if passing.size == 0:
         return 0.0
@@ -286,6 +287,68 @@ def bias_role_verdicts(summary: pd.DataFrame, *, families: Sequence[str]) -> Non
         unknown = member & ~summary["role"].isin(("positive", "control"))
         if unknown.any():
             raise ValueError(f"{family} cells need a positive or control role")
+
+
+def signed_bias_verdicts(
+    summary: pd.DataFrame, *, families: Sequence[str], side: Callable[[str, str], int]
+) -> None:
+    """:func:`bias_role_verdicts`, with each control read on its declared side.
+
+    A control passes only when its 99% bias interval lies wholly beyond the margin in the
+    direction ``side(family, cell)`` gives (``+1`` or ``-1``, the sign of its predicted limit):
+    a control beyond the margin on the other side is a sign or mask defect to diagnose, not a
+    detected failure.  A module that calls this declares :func:`signed_bias_rule` with the same
+    families and side in its ``PROPERTY_RULES``.
+
+    Parameters
+    ----------
+    summary : pandas.DataFrame
+        The summary, whose ``passed`` column is written in place.
+    families : sequence of str
+        The bias families.
+    side : Callable
+        The declared side of a control row, from its family and cell.
+    """
+    bias_role_verdicts(summary, families=families)
+    for family in families:
+        control = (summary["property"] == family) & (summary["role"] == "control")
+        for index in summary.index[control]:
+            row = summary.loc[index]
+            if side(family, str(row["cell"])) > 0:
+                beyond = row["bias_ci_lower"] > row["bias_margin"]
+            else:
+                beyond = row["bias_ci_upper"] < -row["bias_margin"]
+            summary.loc[index, "passed"] = bool(row["passed"]) and bool(beyond)
+
+
+def signed_bias_rule(family: str, side: Callable[[str, str], int]) -> pf.FamilyRule:
+    """The rule of :func:`signed_bias_verdicts` for one family.
+
+    Parameters
+    ----------
+    family : str
+        A family the module passes to :func:`signed_bias_verdicts`.
+    side : Callable
+        The same declared side.
+
+    Returns
+    -------
+    FamilyRule
+        The rule.
+    """
+    return pf.FamilyRule(
+        families=frozenset({family}),
+        shared="signed_bias_verdicts",
+        clauses=(
+            pf.bias_clause("bias equivalent", kind="equivalent", applies=pf.roles("positive")),
+            pf.bias_clause(
+                "bias discriminated on the declared side",
+                kind="beyond",
+                applies=pf.roles("control"),
+                side=lambda ctx, row: side(family, str(row["cell"])),
+            ),
+        ),
+    )
 
 
 def bias_role_rule(families: Sequence[str]) -> pf.FamilyRule:
@@ -1186,6 +1249,13 @@ COVERAGE_CONTROLS: dict[str, str] = {
     "validation_rule_control": "validation-rule coverage below band",
     "pooled_tuner_truth_control": "pooled-tuner-truth coverage below band",
     "respondent_truth_control": "respondent-truth coverage below band",
+    # X94 S-c (deep-ltmle-crossfit): the joint path's seam broken on purpose, the observed
+    # pass stitched as the regimen pass's initial (X1) or node t + 1's head read at node t (X2),
+    # on the wrong-g arm M and on the declared arm K (XK1, XK2).
+    "observed_pass_control": "observed-pass coverage below band",
+    "shifted_read_control": "shifted-read coverage below band",
+    "observed_pass_k_control": "observed-pass coverage on K below band",
+    "shifted_read_k_control": "shifted-read coverage on K below band",
 }
 
 

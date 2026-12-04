@@ -235,7 +235,7 @@ def test_the_calibration_rule_and_its_control_are_reported_readings() -> None:
     reported = cross_fitted.calibration(rows.query("scenario == @cross_fitted.CELL"))
     assert len(reported) == len(low)
     assert list(reported["meets_rule"]) == list(low["meets_rule"])
-    assert cross_fitted.scientific_failures({study.CALIBRATION_FILE: reported}) == {}
+    assert not hasattr(cross_fitted, "scientific_failures")
     # A bootstrap SE 15% high leaves the shrunk control inside the band: the reading says so.
     high = study.calibration(_rows(b1_ratio=1.15).query("scenario == @study.GATED_CELL"))
     missed = high.loc[~high["meets_rule"]]
@@ -398,7 +398,8 @@ def test_a_lost_fit_counts_against_the_bound_only(module: object) -> None:
 
     The declared in-sample run lost two fits to the failure rule and read one hook row "failures
     not accountable", because the gated record had lost its ``account_failures`` with its
-    calibration gate.  The mutation control: without the hook the same records turn red.
+    calibration gate.  The underflow rerun replaced one of the two (replicate 2894), so one
+    recorded failure is left to read.  The mutation control: without the hook the same records turn red.
     """
     from types import SimpleNamespace
 
@@ -406,7 +407,7 @@ def test_a_lost_fit_counts_against_the_bound_only(module: object) -> None:
 
     record = module.STUDY  # type: ignore[attr-defined]
     recorded = failures.read(study.STUDY.artifact(failures.FAILURES))
-    assert recorded is not None and len(recorded) == 2
+    assert recorded is not None and len(recorded) == 1
     recorded = recorded.assign(implementation=record.implementation)
     if record is not study.STUDY:
         recorded = recorded.assign(

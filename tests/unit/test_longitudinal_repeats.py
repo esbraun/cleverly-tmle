@@ -1614,6 +1614,11 @@ KEYWORDS: dict[str, tuple[str, str, str | None]] = {
     "random_state": _witness("test_none_seed_draws_fresh_concrete_seeds"),
     "run_id": _witness(EACH_DRAW, "settings"),
     "n_jobs": _witness(EACH_DRAW, "settings"),
+    "joint_learner": (
+        "tests.unit.test_joint_seam",
+        "test_each_draw_of_a_repeated_fit_trains_its_own_networks",
+        None,
+    ),
     "keep_learners": (
         "tests.unit.test_keep_learners_longitudinal",
         "test_each_draw_of_a_repeated_tuned_fit_keeps_its_own_learners",
@@ -1622,6 +1627,12 @@ KEYWORDS: dict[str, tuple[str, str, str | None]] = {
     "max_memory_bytes": _witness(EACH_DRAW, "settings"),
     "n_bootstrap": _witness("test_repeats_refuse_the_bootstrap"),
     "cluster_variance": _witness("test_repeats_refuse_the_cluster_jackknife"),
+    # Each draw's estimates carry their own replicate record before the median (X2 PR 2).
+    "replicate_variance": (
+        "tests.unit.test_replicate_weights_longitudinal",
+        "test_t23_psu_balanced_folds_and_the_median_record",
+        None,
+    ),
     "bootstrap_resampling": _witness(EACH_DRAW, "settings"),
     "bootstrap_interval": _witness("test_repeats_refuse_the_bootstrap"),
     "stopping": _witness(EACH_DRAW, "settings"),
@@ -1798,6 +1809,7 @@ CAPABILITIES: dict[str, tuple[str, str, str | None]] = {
     "score_equations": _witness("test_score_rows_cover_every_draw"),
     "truncation_curve": _witness("test_truncation_curve_follows_every_draw"),
     "corrections": _UNAVAILABLE,
+    "learners": _UNAVAILABLE,
     "refute": _REFUTE,
     **dict.fromkeys(SENSITIVITY_ROUTES, _UNAVAILABLE),
 }

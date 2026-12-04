@@ -144,19 +144,74 @@ def test_an_entry_fit_converges_below_the_likelihood_rounding(
     likelihood carries rounding noise above the halving test's slack, and on these rows the
     fit stalled at a score near 1e-9 with a ``ConvergenceWarning``. A step whose predicted gain
     is below the rounding level is now taken whole, and the fit reaches the score tolerance.
-    Mutation: no rounding allowance (the absolute slack alone); the warning returns.
+    The per-event score bound at the iteration cap is switched off throughout, so it cannot
+    hide a broken allowance (it has its own mutation in ``test_cox_blocks.py``). Mutation: no
+    rounding allowance (the absolute slack alone); the warning returns.
     """
     import warnings
 
     from cleverly.exceptions import ConvergenceWarning
 
     X_ct, time, event, entry = _ct_segments()
+    monkeypatch.setattr(cox, "_SCORE_TOL_PER_EVENT", 0.0)
     with warnings.catch_warnings():
         warnings.simplefilter("error", ConvergenceWarning)
         fit = CoxHazard("treatment").fit(X_ct, time, event, entry=entry)
     assert fit.converged_
-    monkeypatch.setattr(cox, "_ENTRY_ROUNDING", 0.0)
+    monkeypatch.setattr(cox, "_GAIN_ROUNDING", 0.0)
     with pytest.warns(ConvergenceWarning, match="did not reach a score"):
         stalled = CoxHazard("treatment").fit(X_ct, time, event, entry=entry)
     # Both stop at the maximum to rounding; only the convergence record differs.
     np.testing.assert_allclose(stalled.coef_, fit.coef_, rtol=0.0, atol=1e-8)
+
+
+def test_a_fit_without_entry_converges_below_the_likelihood_rounding(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """X139: the whole-step rule holds without entry too.
+
+    On these 1,500 rows (about 1,000 events, one binary covariate) the absolute halving slack
+    sits below the likelihood's rounding, and the fit used to crawl by halved steps to the
+    iteration cap with a ``ConvergenceWarning``, as it did with entry before review S2. The
+    per-event score bound is switched off so it cannot hide the stall. Mutation: no rounding
+    allowance; the warning returns.
+    """
+    import warnings
+
+    from cleverly.exceptions import ConvergenceWarning
+
+    rng = np.random.default_rng(47)
+    a = rng.binomial(1, 0.5, 1500).astype(float)
+    T = rng.exponential(1 / np.exp(-1 - 0.4 * a))
+    C = rng.exponential(1 / 0.15, 1500)
+    time, event = np.minimum(T, C), (T <= C).astype(float)
+    monkeypatch.setattr(cox, "_SCORE_TOL_PER_EVENT", 0.0)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", ConvergenceWarning)
+        fit = CoxHazard("treatment").fit(a[:, None], time, event)
+    assert fit.converged_
+    # An extended-precision Newton maximum: the fit reaches it to rounding, the stalled fit does
+    # not (it stops about 1e-8 short).
+    want = _longdouble_maximum(a, time, event)
+    assert abs(fit.coef_[0] - want) <= 1e-12 * abs(want)
+    monkeypatch.setattr(cox, "_GAIN_ROUNDING", 0.0)
+    with pytest.warns(ConvergenceWarning, match="did not reach a score"):
+        stalled = CoxHazard("treatment").fit(a[:, None], time, event)
+    assert abs(stalled.coef_[0] - want) > 1e-12 * abs(want)
+    np.testing.assert_allclose(stalled.coef_, fit.coef_, rtol=0.0, atol=1e-7)
+
+
+def _longdouble_maximum(z: np.ndarray, time: np.ndarray, event: np.ndarray) -> float:
+    """The one-covariate Breslow maximum by Newton in long double (no tied times)."""
+    order = np.argsort(-time, kind="stable")
+    zs = z[order].astype(np.longdouble)
+    ds = event[order].astype(bool)
+    beta = np.longdouble(0.0)
+    for _ in range(50):
+        r = np.exp(beta * zs)
+        s0, s1, s2 = np.cumsum(r), np.cumsum(r * zs), np.cumsum(r * zs * zs)
+        mean = s1[ds] / s0[ds]
+        score = np.sum(zs[ds] - mean)
+        info = np.sum(s2[ds] / s0[ds] - mean * mean)
+        beta += score / info
+    return float(beta)

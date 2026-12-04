@@ -44,13 +44,14 @@ import pandas as pd
 from scipy import stats
 from scipy.special import expit
 
+from cleverly.utils.quantiles import beta_quantile
 from tests.parallel import STUDY_JOBS
 from tests.studies import asymmetric_wald as study
 from tests.studies import asymmetric_wald_laws as heldout
 from tests.studies import small_sample_laws as laws
 from tests.studies.evidence import property_failures as pf
 from tests.studies.evidence import property_verdicts
-from tests.studies.evidence.inference import clopper_pearson
+from tests.studies.evidence.inference import clopper_pearson, wald_quantiles
 from tests.studies.evidence.properties import REPLICATE_COLUMNS, ratio_intervals
 from tests.studies.evidence.property_verdicts import apply_shared_verdicts, finish
 from tests.studies.evidence.replication import fit_properties, splat_draw, splat_drawn
@@ -144,11 +145,7 @@ def _column(frame: pd.DataFrame, name: str) -> np.ndarray:
 
 
 def _quantile(df: np.ndarray, alpha: float) -> np.ndarray:
-    level = 1.0 - alpha / 2.0
-    with np.errstate(invalid="ignore"):
-        return np.where(
-            np.isinf(df), stats.norm.ppf(level), stats.t.ppf(level, np.where(np.isinf(df), 1.0, df))
-        )
+    return wald_quantiles(df, alpha=alpha)
 
 
 def _logit_interval(
@@ -449,7 +446,7 @@ def _interval(successes: int, trials: int) -> tuple[float, float]:
 
 def gain_lower(b: int, c: int, level: float = study.PAIRED_GAIN_LEVEL) -> float:
     """The exact conditional one-sided lower bound of ``b / (b + c)`` at ``level``."""
-    return float(stats.beta.ppf(1.0 - level, b, c + 1)) if b > 0 else 0.0
+    return float(beta_quantile(1.0 - level, b, c + 1)) if b > 0 else 0.0
 
 
 def tail_lower(count: int, shown: int) -> float:

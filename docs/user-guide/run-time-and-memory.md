@@ -52,6 +52,8 @@ row labelled by its candidate ([rank candidate exposures](rank-exposures.md)).
 `result.diagnostics.planned_refits(...)`, called with the arguments you would pass to `refute()`,
 counts the refits a refutation would make ([count the
 refits](refutation.md#count-the-refits-before-a-long-test)).
+`result.diagnostics.learners(plan_only=True)` counts the refits of the learner checks the same
+way ([choosing and checking learners](methods-learners.md#choosing-and-checking-learners)).
 
 ## Fit less
 
@@ -66,6 +68,20 @@ ensemble, so each of these is a lever:
 - **Refutation on a sample.** `refute(result, sample_limit=20_000)` runs a refutation on a random
   20,000 of the fit's units. It answers a narrower question, as
   [refute a sample of a large fit](refutation.md#refute-a-sample-of-a-large-fit) explains.
+- **The joint network.** `LTMLE(joint_learner=TDTransformer(...))` trains one network per fold
+  in place of every per-time-point regression
+  ([one network for every time point](methods-learners.md#one-network-for-every-time-point)).
+  At the defaults, 2,000 people over 5 time points with two folds took about 45 seconds on one
+  CPU thread, with early stopping after about 50 of the 300 allowed epochs. `max_epochs=` and
+  `patience=` bound the training. The default network holds about 18,000 parameters, and
+  `keep_optimizer_state=True` keeps about twice that again for the default optimizer.
+  `predict_batch_size=` caps how many people one prediction pass holds in memory.
+- **Distinct times, for treatments over time with exact event times.** A
+  `ContinuousLongitudinalTMLE` fit works through each person's record at every distinct event,
+  censoring and visit time, so its run time grows with the number of people times the number
+  of distinct times. Times recorded to the day keep that number bounded by the follow-up in
+  days; times recorded to the second make it grow with the data, and the run time with its
+  square ([cost and memory](../technical-reference/continuous-time-longitudinal.md#cost-and-memory)).
 - **Kept fits.** `rank_exposures(..., keep_fits=False)` keeps only the estimates and the
   summary, so memory grows by one column of per-row numbers for each row of the table, which the
   p-value adjustment reads, rather than by one fit per candidate
@@ -111,6 +127,7 @@ returns.
 | --- | --- | --- |
 | treatments over time | the check before the first model | [over time](longitudinal.md); [memory](../technical-reference/longitudinal-tmle.md#memory) |
 | exact event times | the check, and how much of the data it keeps in memory between passes | [exact event times](survival-exact-times.md#exact-event-times-without-a-grid); [memory](../technical-reference/continuous-time-survival.md#memory) |
+| treatments over time with exact event times, set with `ContinuousLongitudinalTMLE(max_memory_bytes=...)` | the check, and how many blocks of rows it keeps between passes | [memory](../technical-reference/continuous-time-longitudinal.md#cost-and-memory) |
 | a targeting curve, which checks how well a score sorts people by their effect | how many of its random draws it holds in memory at once, set by its own `max_memory_bytes=` keyword | [targeting curves](../technical-reference/conditional-effects.md#targeting-curves) |
 
 Each check counts the arrays the fit itself holds. A learner's own working memory is not counted,
@@ -145,3 +162,7 @@ Two kinds of run repeat a full fit many times and can save each one as it finish
 
 A refutation run over a ranking of candidate exposures saves each candidate's draws in its own
 subfolder of the checkpoint folder.
+
+The learner checks of `result.diagnostics.learners()` take no checkpoint. The subsample
+ladder (a tuple `subset_fraction`: 120 refits per rung, so 240 from 800 units) cannot resume yet: it has no
+checkpoint until roadmap item X130 (A2).

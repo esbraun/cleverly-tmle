@@ -1111,3 +1111,99 @@ def fit_trial_effect(effect: IdentifiedEffect, method: AdaptiveTMLEMethod) -> Ad
         learners=learners,
         g_bounds=g_bounds,
     )
+
+
+def refit_trial_effect(
+    result: AdaptiveTMLEResult,
+    *,
+    data: Any = None,
+    learners: dict[str, Any] | None = None,
+    folds: Folds | None = None,
+    frozen: bool = True,
+    random_state: int | None = None,
+) -> AdaptiveTMLEResult:
+    """Refit ``result``'s trial effect for the learner tools (X130 Part D plan 3.5).
+
+    With ``frozen``, every selection keeps the fit's working models
+    (:attr:`AdaptiveTMLEFit.working_models`), so the refit is the TMLE of the fit's own
+    projection ``Psi_{M_w}``: the nuisances refit and the working models do not.
+
+    Parameters
+    ----------
+    result : AdaptiveTMLEResult
+        The fit.
+    data : CausalData or None
+        The rows to refit, ``result.data`` when ``None``.
+    learners : dict of str to Any or None
+        Learners by role (``"outcome"``, ``"treatment"``, ``"trial membership"``,
+        ``"missingness"``) in place of the fit's; the others keep the fit's.
+    folds : Folds or None
+        The outer split; the fit's own on ``result.data`` when ``None``.
+    frozen : bool
+        Keep the fit's working models.
+    random_state : int or None
+        The seed of the selection's inner split; the fit's own when ``None``.
+
+    Returns
+    -------
+    AdaptiveTMLEResult
+        The refit, with ``fit``, ``estimates`` and ``learners`` replaced.
+    """
+    from dataclasses import replace
+
+    from ..study import TrialATE
+
+    method, estimand = result.method, result.identified_effect.estimand
+    assert isinstance(estimand, TrialATE)
+    kwargs = method.estimator_kwargs()
+    data = result.data if data is None else data
+    split = result.fit.folds if folds is None else folds
+    own = result.provenance.random_state
+    seed = int(own if random_state is None else random_state)  # type: ignore[arg-type]
+    family: Literal["gaussian", "binomial"] = (
+        "binomial" if data.family == "binomial" else "gaussian"
+    )
+    roles = {**result.learners, **(learners or {})}
+    missing = "missingness" in roles
+    checked = check_adaptive_inputs(
+        data.outcome,
+        data.treatment,
+        data.source.astype(float),
+        data.covariates,
+        observed=data.observed if missing else None,
+        missingness_learner=roles.get("missingness"),
+        form=kwargs["form"],
+        population=estimand.population,
+        force_arm=kwargs["force_arm"],
+        folds=split,
+        n_folds=split.n_folds,
+        random_state=seed,
+        outcome_family=family,
+        covariate_names=data.covariate_names,
+    )
+    fit = _fit_checked(
+        checked,
+        outcome_learner=roles["outcome"],
+        treatment_learner=roles["treatment"],
+        source_learner=roles["trial membership"],
+        g_bounds=result.g_bounds,
+        missingness_learner=roles.get("missingness"),
+        basis=kwargs["basis"],
+        form=kwargs["form"],
+        population=estimand.population,
+        force_arm=kwargs["force_arm"],
+        inner_folds=kwargs["inner_folds"],
+        random_state=seed,
+        outcome_family=family,
+        working_models=result.fit.working_models if frozen else None,
+    )
+    original = result.estimates["ate"]
+    estimate = replace(
+        original,
+        psi=fit.estimate,
+        influence_curve=fit.influence_curve,
+        variance=float(fit.std_error**2),
+        n=data.n,
+        n_clusters=data.n,
+    )
+    return replace(result, estimates={"ate": estimate}, fit=fit, data=data, learners=roles)

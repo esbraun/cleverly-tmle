@@ -9,7 +9,9 @@ and excludes 1.
 
 Every law here has four standard normal covariates unless it states one, a binary treatment,
 and the outcome ``Y ~ Bernoulli(expit(0.5 A + 0.5 W1 - 0.25))``.  The outcome learner returns
-that known regression, so the outcome report is calibrated and each fit tests two models.  The
+that known regression, so the outcome report is calibrated.  Each fit tests four models: the
+treatment and outcome slopes and the inverse weight of each treatment arm (one Bonferroni family,
+``K = 4``).  The
 primary scenarios give the treatment learner the known propensity too, so the slope of each fold
 is Cox's recalibration of a fixed rule on rows it never saw, and its truth is 1.
 
@@ -38,7 +40,7 @@ from cleverly.utils.bounds import logit
 from cleverly.validation.nuisance import (
     CALIBRATION_FAMILY_ALPHA,
     _critical_value,
-    nuisance_diagnostics,
+    _nuisance_diagnostics,
 )
 from tests.parallel import STUDY_JOBS
 from tests.studies.evidence import replication
@@ -164,8 +166,8 @@ STUDY = StudyRecord(
 
 CONFIGURATION = {
     "fit": "TMLE(n_folds=3, simultaneous=False, estimands=('ate',), random_state=<sample seed>) "
-    "at n = 2000; the outcome learner returns the known regression, so each fit tests two "
-    "models (K = 2)",
+    "at n = 2000; the outcome learner returns the known regression; each fit tests four "
+    "models (the treatment and outcome slopes and each arm's inverse weight, K = 4)",
     "outcome": "Y ~ Bernoulli(expit(0.5 A + 0.5 W1 - 0.25))",
     "laws": {
         name: {
@@ -356,12 +358,18 @@ class Reading:
 
 
 def read(result: Any) -> Reading:
-    """The propensity slope, its rule, and the fixed band, from one fit."""
-    report = nuisance_diagnostics(result)
+    """The propensity slope, its rule, and the fixed band, from one fit.
+
+    The skip form of the inverse-weight reading (X132): its label-free eligibility fixes the
+    family size the slope's critical value reads, with no statistic or redraw, so the read costs
+    what it did before the redraw reference and its slope findings are the full reading's.
+    """
+    report = _nuisance_diagnostics(result, weight_reading=False)
     propensity = report["propensity"].metrics
-    # The package's own count of tested models, so the coverage below reads the level the
-    # rule used rather than a second statement of it.
-    tested = len(report._calibration_tested)
+    # The package's own family size, the tested slopes and the tested inverse-weight members
+    # (X132), so the coverage below reads the level the rule used rather than a second
+    # statement of it.
+    tested = report._family_size
     finding = any("calibration slope" in note for note in report.findings)
     data = result.data
     slopes = (

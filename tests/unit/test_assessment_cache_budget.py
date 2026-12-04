@@ -829,6 +829,7 @@ _MARKS = {
     "inference/bootstrap.py",
     "targeting_curves.py",
     "inference/multiplier.py",
+    "learners/torch/transformer.py",
 }
 
 #: Sites whose argument is never ``None`` there, or whose state is replaced before use.
@@ -847,12 +848,23 @@ _SAFE = {
     ("sensitivity/simulated_confounding.py", "SeedSequence([root_seed"): "list seed",
     ("sensitivity/simulated_confounding.py", "default_rng(latent_seed)"): "spawned int",
     ("learners/crossfit.py", "RandomState(seed)"): "seed validated as an integer",
+    ("learners/crossfit.py", "RandomState(int(seed))"): (
+        "psu_balanced_folds takes an int seed; its caller TMLE._folds resolves None through "
+        "_fresh_seed, which marks the fresh entropy"
+    ),
     (
         "learners/torch/_core.py",
         "SeedSequence(seed).generate_state",
     ): "seed from resolve_seed, an int",
+    ("learners/torch/transformer.py", "default_rng(seed)"): "seed from _joint_seed, an int",
     ("learners/crossfit.py", "SeedSequence(self.random_state)"): "only when random_state is set",
     ("targeting_curves.py", "default_rng([0 if random_state"): "list seed",
+    ("riesz/direct.py", "default_rng([0 if seed is None"): (
+        "list seed: the draw's seed with the outer fold and member, so inner folds are fixed"
+    ),
+    ("riesz/longitudinal.py", "default_rng("): (
+        "list seed: the draw's seed with the outer fold and stage, so inner folds are fixed"
+    ),
     ("inference/bootstrap.py", "default_rng(draw.sequence)"): "spawned sequence",
     ("survival/engine.py", "default_rng(sequence)"): "a bootstrap draw's spawned sequence",
     ("validation/_seeds.py", "SeedSequence(root)"): "validated root",
@@ -862,6 +874,11 @@ _SAFE = {
     ("validation/_point_generated.py", "default_rng(seed)"): "child seed",
     ("validation/_sampled_refute.py", "default_rng(seed)"): "the sample's child seed",
     ("validation/_longitudinal_plasmode.py", "default_rng(seed)"): "child seed",
+    ("validation/_reassignment.py", "default_rng(seed)"): "child seed",
+    ("validation/_reassignment_test.py", "SeedSequence([int(root_seed)"): "list seed",
+    ("validation/_readings.py", "default_rng(jitter_seed)"): (
+        "band_readings refuses a positive jitter without a seed; the caller passes a list-seed int"
+    ),
     ("validation/refute.py", "SeedSequence([root_seed"): "list seed",
     ("validation/_planned_refits.py", "np.random.default_rng(root),"): (
         "refute's resolved root, replayed for the banded preflight"
@@ -870,6 +887,23 @@ _SAFE = {
         "constant: the noise frame's columns only, for counting"
     ),
     ("validation/refute.py", "default_rng(seed)"): "child seed from the resolved root",
+    ("validation/_learner_assessment.py", "default_rng(seed)"): (
+        "resolve_assessment_seed's root or its child ints"
+    ),
+    ("validation/_learner_longitudinal.py", "default_rng(seed)"): (
+        "the history and density checks' child ints, which learner_assessment passes from "
+        "resolve_assessment_seed"
+    ),
+    ("validation/_learner_families.py", "default_rng(seed)"): (
+        "the history test's, the ladders' and the share draws' child ints, which "
+        "learner_assessment passes from resolve_assessment_seed"
+    ),
+    ("validation/_learner_longitudinal.py", "default_rng(0)"): (
+        "constant: the redraw-rate timing block, whose values are never read"
+    ),
+    ("learners/_training_share.py", "default_rng(int(self.seed))"): (
+        "the share draw's int seed, set by the drift check"
+    ),
     ("validation/refute.py", "np.random.default_rng(seed), observed"): "child seed",
     ("longitudinal/structural.py", "SeedSequence([int(random_state)"): "list seed",
     ("longitudinal/frequency.py", "default_rng(0)"): "constant",
@@ -877,6 +911,15 @@ _SAFE = {
     ("interventions/_rule_learners.py", "SeedSequence([int(seed)"): "list seed",
     ("estimators/ep.py", "SeedSequence(entropy)"): "list seed",
     ("estimators/atmle.py", "default_rng(random_state)"): "seed resolved by its only caller",
+    ("sensitivity/_balance_bands.py", "SeedSequence([int(seed), BALANCE_TAG])"): (
+        "list seed: resolve_assessment_seed's root with the balance tag"
+    ),
+    ("validation/_weight_calibration.py", "SeedSequence([int(seed), IW_TAG, key])"): (
+        "list seed: resolve_assessment_seed's root with the inverse-weight tag and the member key"
+    ),
+    ("validation/_weight_calibration.py", "default_rng(sequence)"): (
+        "the member's SeedSequence on the line above"
+    ),
     ("exposure_ranking.py", "default_rng(seed).standard_normal"): (
         "multiplier_seed, validated as an integer by _check_adjustment"
     ),
@@ -988,6 +1031,11 @@ _DIRECT_FITS = {
     "_curve_assessment.py": (1, "effect-modification refit rows; the curve cache is unused"),
     "estimators/_working_basis.py": (1, "fit time"),
     "estimators/atmle.py": (1, "fit time"),
+    "estimators/mediation.py": (
+        1,
+        "learners(): the share refit of the whole mediation estimator, whose nuisances go "
+        "through fit_learner",
+    ),
     "estimators/ep.py": (2, "fit time"),
     "estimators/tmle.py": (1, "fit time"),
     "interventions/fitted.py": (1, "fit time: the user's fit, one call per outer fold"),
@@ -995,6 +1043,7 @@ _DIRECT_FITS = {
     "learners/library.py": (2, "inside a library learner's own fit: its inner model"),
     "learners/screeners.py": (1, "fit time and refit rows, the screen inside a nuisance fit"),
     "learners/super_learner.py": (1, "inside fit_learner's own learner"),
+    "longitudinal/blip.py": (3, "fit time, each node's inner fit and the refit truncation curve"),
     "longitudinal/drift.py": (8, "fit time"),
     "longitudinal/estimator.py": (10, "fit time and the refit truncation curve"),
     "longitudinal/gformula.py": (3, "fit time"),
@@ -1013,12 +1062,21 @@ _DIRECT_FITS = {
         "learned_regimen_truth, the tutorial's truth of a fitted rule, not an assessment",
     ),
     "validation/_band_placebo.py": (1, "refute, a refit"),
+    "validation/_density_checks.py": (
+        1,
+        "learners(), the density check's spline basis: a cheap transform of the covariates, "
+        "not a learner refit",
+    ),
     "validation/_longitudinal_plasmode.py": (6, "refute, a refit"),
     "validation/_planned_refits.py": (
         1,
         "planned_refits: the Markov kernel refute's placebo check reads",
     ),
     "validation/_point_generated.py": (3, "refute, a refit"),
+    "validation/_reassignment_test.py": (
+        1,
+        "refute: the reassignment law's own fit, whose learners go through fit_learner",
+    ),
     "validation/refute.py": (5, "refute, a refit"),
     "validation/simulation.py": (1, "simulation studies, not an assessment"),
     "exposure_ranking.py": (1, "fit time"),

@@ -15,6 +15,7 @@ the one `LTMLE` reports only when that model holds.
 | question | estimator | what it assumes |
 | --- | --- | --- |
 | What is the effect of a dose or an arm at node $t$, with later treatment at the reference? | `StructuralNestedMean` | the linear blip model of this page |
+| What is the best weighted linear summary of that effect at a categorical node, whatever its form? | `BlipProjection` ([blip projections](blip-projections.md)) | no model for the effect |
 | What is the mean outcome under a static regimen, with no model for the effect? | `LTMLE`, `SDR` | no structural model |
 | What is the value of a rule or a policy? | `LTMLE`, `SDR`, `IPSI` | no structural model |
 
@@ -376,11 +377,14 @@ estimator.
 `cleverly.validation.refute` runs the placebo, `random_common_cause`, `subset`,
 `bootstrap_stability`, and `negative_control_outcome` tests. The placebo and the negative control
 read every blip coefficient and every regimen contrast against 0. The [refutation operations](validation-methods.md#refutation-operations) page gives
-each draw, reference, and witness. The cell SN1 of the
+each draw, reference, and witness.
+
+The cell SN1 of the
 [longitudinal refutation study](method-evidence/refuter-calibration-longitudinal.md) calibrates
-the placebo, subset and negative-control rules on the regimen contrast. Its scope is
-intercept-only blips with GLM nuisances, five folds, two nodes, and $n \ge 1000$. Outside that
-scope, every test prints its numbers with `passed=None`.
+the placebo and negative-control rules on the regimen contrast; its subset row was withdrawn. Its scope is
+intercept-only blips, five folds, two nodes, no censoring, and $n \ge 1000$. The cell ran GLM
+nuisances; another learner is covered under the product-rate condition, which no cell measured.
+Outside that scope, every test prints its numbers with `passed=None`.
 
 The interval of this estimator has no linear-remainder exposure. Every nuisance regresses an
 observed variable on $H_t$, and the remainder $R_t$ of [the estimating

@@ -57,9 +57,10 @@ from typing import Any
 import numpy as np
 import pandas as pd
 from scipy.interpolate import make_smoothing_spline
-from scipy.stats import beta, binom, norm, t
+from scipy.stats import binom, norm, t
 
 from cleverly.utils.parallel import map_parallel
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies import dose_response_npcausal as study
 from tests.studies import dose_response_npcausal_law as law
 from tests.studies import repeated_sizing as sizing
@@ -586,7 +587,7 @@ def failure_upper(failures: int, draws: int) -> float:
     """The one-sided :data:`FAILURE_LEVEL` Clopper-Pearson upper bound on a failure rate."""
     if failures >= draws:
         return 1.0
-    return float(beta.ppf(FAILURE_LEVEL, failures + 1, draws - failures))
+    return float(beta_quantile(FAILURE_LEVEL, failures + 1, draws - failures))
 
 
 def failure_exceed(failures: int, draws: int, replicates: int) -> float:

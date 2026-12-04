@@ -70,7 +70,31 @@ long as one fit on a large one.
   barely move. It prints how far the estimate moved, in standard errors, and no fit gets a pass or
   fail for it.
 - `subset` refits on random 70% samples (`subset_fraction=0.7`), so the spread of the refits should
-  match what the standard error predicts for samples of that size.
+  match what the standard error predicts for samples of that size. On a point-treatment or
+  longitudinal fit (not a continuous-time survival fit, which keeps its pass or fail) it prints the
+  ratio of the spread to the predicted spread, with its interval and p-value, and no pass or fail:
+  in two measured cases it flagged a sound standard error in about 1 data set in 7 or 8, so a flag
+  is a reason to look further
+  ([refutation operations](../technical-reference/validation-methods.md#refutation-operations)).
+
+  A tuple such as `subset_fraction=(0.7, 0.2)` refits at each share and prints the same reading at
+  each one, with no pass or fail on any fit. On a fit over time each refit keeps whole people
+  across every time point. On a two-phase or case-control sample, and on a mediation,
+  continuous-time survival, blip or trial-with-external-data fit, the tuple is refused and
+  `result.diagnostics.learners(checks=("subsample",))` runs the ladder instead, with each refit
+  drawn within the design's strata.
+
+  On a mediation law with 2,000 rows that ladder rejected, at 70%, a pipeline whose standard
+  error was about 11% too small on 50.5% of data sets, and a cross-fitted one on 5.5%, each with
+  $\rho > 1$. On a continuous-time survival law with 1,000 rows and five folds it rejected a
+  cross-fitted pipeline whose standard error matched its spread with $\rho > 1$ on 11% and with $\rho < 1$ on 9.5%, against 8.0% to 9.5% for the subset
+  rule with ten folds and the default learners
+  ([the families study](../technical-reference/method-evidence/learner-assessment-families.md)).
+
+  A fit with survey replicate weights refuses both, because no predicted spread is derived for a
+  part of the survey's sampling units. The single share still runs on a sampling design, but its
+  predicted spread treats every row as a draw from one population, which such a sample is not,
+  so it does not account for the design.
 
 ## Read the report
 
@@ -119,12 +143,16 @@ the noise column should leave unchanged. Compare each `mean` (or `SD`, for the s
 A placebo mean far from 0, or a spread ratio far from 1, each with a small p-value (say below 0.05),
 would point to a problem in the analysis. Then run the checks on [Check a fitted
 result](assessment.md), try other learners (the models you pass for the outcome and the treatment)
-or cross-fitting, and run the tests again. The `result` column prints `passed` or `failed` only
+or cross-fitting, and run the tests again.
+
+The `result` column prints `passed` or `failed` only
 where a simulation study or an exact reference backs that test for this kind of fit. Here none does,
 so each prints `no pass or fail` and you compare the numbers as above. The "Verdicts and evidence"
 part of [refutation operations](../technical-reference/validation-methods.md#refutation-operations)
 says which fits get a pass or fail, and [use the report in code](#use-the-report-in-code) covers
-`report.passed`.
+`report.passed`. A study ran only its own learners, but with cross-fitting it also covers yours,
+provided they predict well enough as the sample grows; no simulation checked that. A study whose
+simulated data had no missing outcomes does not cover a fit with them.
 
 ## Check against a known answer
 
@@ -450,8 +478,11 @@ spread tends to exceed the standard error, because each copy keeps its fold and 
 on fewer distinct people; here, on a fit without folds, it is 0.11 against 0.13. The `expected`
 column repeats the spread and is not a reference.
 
-The note under the report points to `subset` as the calibrated check of the standard error. The test
-needs at least 2 draws, and a fit given its own fold assignment (`split_plan=`) refuses it.
+The note under the report points to `subset`, which reads the spread against the standard error's
+own sampling reference. The test
+needs at least 2 draws, and a fit given its own fold assignment (`split_plan=`) refuses it. A fit
+on a survey with replicate weights (`replicates=`) refuses it too, because a row drawn twice would
+carry its replicate weights twice.
 
 ### More on measurement error
 
@@ -514,6 +545,7 @@ which fits get a pass or fail.
 | `dummy_outcome` | replaces the outcome with noise unrelated to the treatment and covariates | a simulated outcome, except on a continuous fit with no `q_bounds` | 400 |
 | `simulated_outcome` | replaces the outcome with one whose effect you set | a simulated outcome, except on a continuous fit with no `q_bounds` | 400 |
 | `plasmode` | also resamples the covariates and redraws the treatment | as `simulated_outcome` | 400 |
+| `reassignment` | keeps your rows and outcomes, redraws the treatment from a model of yours, and reports only a confident fail ([learner checks](methods-learners.md#check-your-pipeline-on-your-own-outcomes)) | nothing; a yes-or-no treatment | 400 |
 | `bootstrap_measurement_error` | resamples people and adds declared noise to covariates | `bootstrap_measurement_error=` | 100 |
 | `bootstrap_stability` | resamples people with no noise | nothing | 100 |
 | `future_treatment` | estimates the effect of a later treatment on a control measured before it | `future_treatment_control=` | one fit |
@@ -523,7 +555,7 @@ which fits get a pass or fail.
 | `estimand` | the estimate the tests read |
 | `tests` | which tests run |
 | `n_replicates` | the draws of each test that draws |
-| `subset_fraction` | the share of people each `subset` refit keeps |
+| `subset_fraction` | the share of people each `subset` refit keeps, or a tuple of shares |
 | `placebo_mode` | shuffle (`"permute"`), draw (`"draw"`), or draw a treatment history (`"markov"`) |
 | `seed_spread` | extra `random_common_cause` refits at fresh seeds |
 | `noise_nodes` | a noise column at every time point of a fit over time |
@@ -531,6 +563,7 @@ which fits get a pass or fail.
 | `future_treatment_control`, `future_treatment_node` | the control of `future_treatment` and the node before the later treatment |
 | `dummy_outcome`, `simulated_outcome` | the simulated outcomes the tests draw |
 | `outcome_bands` | the bands the generated-outcome numbers must fall in |
+| `reassignment` | a `ReassignmentLaw`: the treatment model the `reassignment` test draws from, and its imputed effect |
 | `bootstrap_measurement_error`, `measurement_error_rule` | the declared covariate noise, and the rule behind its tail probability |
 | `sample_limit`, `sampling` | refute a random sample of people or clusters |
 | `random_state` | the seed of every draw |
@@ -549,8 +582,12 @@ The refutation tests also run on a longitudinal fit.
 `result.diagnostics.refute()` refits the stored estimator with the original folds. Its placebo
 draws a new treatment history for every unit, so every plan contrast should be about zero. A
 [simulation study](../technical-reference/method-evidence/refuter-calibration-longitudinal.md)
-backs a pass or fail for the placebo, subset and negative-control tests on the fits it covers,
-and other fits print their numbers without one.
+backs a pass or fail for the placebo and negative-control tests on the fits it covers, and other
+fits print their numbers without one. The subset test prints its reading with no pass or fail on
+every longitudinal fit, for the reason given under the subset test above, and a tuple of shares
+runs on longitudinal TMLE, sequentially doubly robust and incremental fits. On an incremental fit
+whose tilts are all 1 and whose people are never censored, the estimate is the mean of the
+outcome, and the reading says it reads that mean's standard error.
 The "Longitudinal refutation" part of
 [refutation operations](../technical-reference/validation-methods.md#refutation-operations) lists
 every test.

@@ -76,6 +76,7 @@ from .._inference_status import (
 from .._support import UNCLASSIFIED, Classification, Support, support_for
 from .._typing import BoolArray, FloatArray, IntArray
 from .._warnings import warn as _warn
+from ..data.replicates import ReplicateWeights
 from ..exceptions import CapabilityError, ConvergenceWarning, refuse_inference
 from ..fluctuation.iterative import InitialFit
 from ..fluctuation.submodel import Submodel
@@ -101,6 +102,14 @@ from .delta import (
 )
 from .node_variance import NodeLoadings, NodeVariance
 from .policy import PolicyCovariance, PolicyVariance, VarianceSource
+from .replicate import (
+    POLICY_WEIGHTED_REFUSAL,
+    SECOND_MOMENT_REFUSAL,
+    RefitCovariance,
+    ReplicateVariance,
+    estimate_df,
+    replicate_variance,
+)
 from .switched import SWITCHED_REFUSAL, SwitchedVariance, switched_record
 
 __all__ = [
@@ -560,10 +569,10 @@ class WaldTest:
         the estimate.
     scale : {"level", "difference", "ratio", "fraction"}
         The reported scale of the estimate.
-    reference_df : int or None, default=None
-        The degrees of freedom of the t reference, as
-        :attr:`ParameterEstimate.reference_df` gives them. ``None`` for the normal
-        reference.
+    reference_df : float or None, default=None
+        The degrees of freedom of the t reference the p-value reads:
+        :attr:`ParameterEstimate.reference_df`, or the curve's df of an estimate that declares
+        :attr:`ParameterEstimate.curve_t_reference`. ``None`` for the normal reference.
     transform : str or None, default=None
         The name of the transform the estimate's interval is built on, or ``None`` when
         the estimate carries none. The test is computed on that scale.
@@ -584,7 +593,7 @@ class WaldTest:
     statistic: float
     pvalue: float
     scale: Scale
-    reference_df: int | None = None
+    reference_df: float | None = None
     transform: str | None = None
     interval_scale: str = "identity"
 
@@ -818,7 +827,7 @@ def reference_label(estimate: ParameterEstimate) -> str:
     return "normal" if estimate.reference_df is None else str(estimate.reference_df)
 
 
-def minimum_reference_df(estimates: Sequence[ParameterEstimate]) -> int | None:
+def minimum_reference_df(estimates: Sequence[ParameterEstimate]) -> float | None:
     """The degrees of freedom of an estimate derived from ``estimates``.
 
     The reference policy takes the smallest of the inputs' degrees of freedom, with the
@@ -833,7 +842,7 @@ def minimum_reference_df(estimates: Sequence[ParameterEstimate]) -> int | None:
 
     Returns
     -------
-    int or None
+    float or None
         The smallest :attr:`ParameterEstimate.reference_df`, or ``None`` when every input
         uses the normal reference.
     """
@@ -1123,12 +1132,14 @@ class ParameterEstimate:
     transform : Transform or None
         A monotone map that the interval and the test are computed on, set by
         ``contrast(..., transform=)``. ``None`` for every estimate a fit reports.
-    reference_df : int or None
+    reference_df : float or None
         Degrees of freedom of the Student t reference of :attr:`ci`, :attr:`pvalue` and
         :attr:`plugin_interval`, or ``None`` for the normal reference. A clustered fit
         with fewer than 40 clusters with positive weight mass sets it to the cluster
         count minus 2, per estimate. A clustered fold-evaluated estimate takes the cluster
-        count minus the number of validation folds, at every cluster count.
+        count minus the number of validation folds, at every cluster count. A replicate
+        fit sets it to the estimate's design df at every df, which the bootstrap makes
+        fractional.
     support : Support
         What the package states about the evidence behind this estimate: the label
         ``"supported"`` or ``"experimental"``, the reason, the evidence and the support row.
@@ -1197,6 +1208,14 @@ class ParameterEstimate:
         :attr:`variance` is then the jackknife variance, plus the boundary-node supplement
         when :attr:`node` is set, and the interval and test read it on the curve's own scale
         and reference. ``None`` on every other estimate.
+    replicate : ReplicateVariance or None
+        On an estimate of a fit with ``replicates=``, the replicate-weight record: the fit's
+        design, the route (``"linearized"`` or ``"refit"``), the estimate's design df, its
+        cluster-robust curve variance as a diagnostic, and under ``"refit"`` the fit's
+        refitted covariance, this estimate's gradient over it and the replicates whose refit
+        failed (:class:`~cleverly.inference.replicate.ReplicateVariance`). :attr:`variance`
+        is then the replicate variance, plus the boundary-node supplement when :attr:`node`
+        is set, and :attr:`reference_df` is the design df. ``None`` on every other estimate.
     floor_family : str or None
         The few-cluster floor family of the fit that reported the estimate
         (:data:`~cleverly._inference_status.CLUSTER_INTERVAL_FLOORS`), or of the inputs of a
@@ -1212,6 +1231,15 @@ class ParameterEstimate:
     floor_reason : str or None
         Why no study measured the estimate below 40 clusters, one of
         :data:`~cleverly._inference_status.UNMEASURED_REASONS`; ``None`` for a measured estimate.
+    curve_t_reference : bool
+        Whether an unclustered estimate with no :attr:`reference_df` reads a Student t at
+        ``max(small_sample_df, 5)`` on the scale it already uses (range-logit, identity, log
+        or a transform). The interval stays symmetric on that scale, so the test is the Wald
+        test with that reference and :attr:`interval_scale` keeps its name. A difference of
+        two means that would read the MOVER interval reads the identity t instead, as a
+        stored difference does. A continuous-time survival risk and difference declare it only
+        while ``cleverly.survival.result.CURVE_T_RISKS`` is on; it is off, because the t did not
+        ship.
 
     Attributes
     ----------
@@ -1305,12 +1333,13 @@ class ParameterEstimate:
     covariance_rule: CovarianceRule = "centered"
     inference: InferenceStatus = "influence_curve"
     transform: Transform | None = None
-    reference_df: int | None = None
+    reference_df: float | None = None
     support: Support = UNCLASSIFIED
     bounds: tuple[float, float] | None = None
     policy: PolicyVariance | None = None
     node: NodeVariance | None = None
     jackknife: JackknifeVariance | None = None
+    replicate: ReplicateVariance | None = None
     rule_widened: bool = False
     outcome_family: OutcomeFamily | None = None
     components: tuple[ParameterEstimate, ParameterEstimate] | None = field(
@@ -1322,6 +1351,7 @@ class ParameterEstimate:
     floor_count: int | None = None
     estimand_floor: int | None = None
     floor_reason: str | None = None
+    curve_t_reference: bool = False
     small_sample_df: float | None = field(init=False, compare=False, repr=False)
     acceleration: float | None = field(init=False, compare=False, repr=False)
 
@@ -1335,8 +1365,11 @@ class ParameterEstimate:
         variation is usable and larger than its centred variance. ``"boundary_node"`` when the
         estimate carries the boundary-node supplement (:attr:`node`). ``"jackknife"`` when it
         carries a jackknife record (:attr:`jackknife`), with or without the supplement.
+        ``"replicate"`` when it carries a replicate record (:attr:`replicate`), first of all.
         ``"influence_curve"`` otherwise.
         """
+        if self.replicate is not None:
+            return "replicate"
         if self.jackknife is not None:
             return "jackknife"
         if self.node is not None:
@@ -1385,14 +1418,32 @@ class ParameterEstimate:
         """The degrees of freedom the small-sample reference rule assigns this estimate.
 
         :attr:`reference_df` on a clustered estimate. On an unclustered one,
-        ``max(small_sample_df, 5)`` when :attr:`outcome_family` is ``"gaussian"``, and
+        ``max(small_sample_df, 5)`` when it declares :attr:`curve_t_reference` (its interval
+        and test then read that t) or when :attr:`outcome_family` is ``"gaussian"``, and
         ``None``, the normal reference, otherwise: for a binary outcome and for an estimate
         whose family is not recorded alike. The skew-widened interval of an unclustered
         estimate of a continuous outcome reads it (:attr:`interval_scale` ``"skew_t"``).
         """
         if self.n_clusters < self.n:
             return self.reference_df
+        if self.curve_t_reference:
+            return self._curve_df()
         if self.outcome_family != "gaussian" or self.small_sample_df is None:
+            return None
+        return max(self.small_sample_df, 5.0)
+
+    def _curve_df(self) -> float | None:
+        """The df of the curve's t reference (:attr:`curve_t_reference`), or ``None``.
+
+        ``max(small_sample_df, 5)`` on an unclustered estimate that declares the reference and
+        carries no :attr:`reference_df`; ``None`` otherwise, which is the normal reference.
+        """
+        if (
+            not self.curve_t_reference
+            or self.reference_df is not None
+            or self.n_clusters < self.n
+            or self.small_sample_df is None
+        ):
             return None
         return max(self.small_sample_df, 5.0)
 
@@ -1421,11 +1472,12 @@ class ParameterEstimate:
         """The range-logit map of a bounded unclustered mean, or ``None``.
 
         An unclustered estimate with :attr:`bounds` ``(0, 1)``, or finite bounds under
-        :attr:`range_interval`, the ``"level"`` scale and no :attr:`transform` forms its
-        interval and test on the logit scale with the normal reference. A difference keeps the
-        identity scale, and a clustered estimate keeps its reference. An estimate with a
-        Student t reference keeps it too, which covers singleton clusters: their count equals
-        :attr:`n`, but a stratum with few of them reads a t.
+        :attr:`range_interval`, the ``"level"`` scale and no :attr:`transform` forms its interval
+        and test on the logit scale with the normal reference, or with the t of
+        :attr:`curve_t_reference` when it declares one. A difference keeps the identity scale, and a
+        clustered estimate keeps its reference. An estimate with a Student t reference keeps it too,
+        which covers singleton clusters: their count equals :attr:`n`, but a stratum with few of
+        them reads a t.
         """
         if (
             self.transform is not None
@@ -1443,11 +1495,12 @@ class ParameterEstimate:
     def _mover_arms(self) -> tuple[ParameterEstimate, ParameterEstimate] | None:
         """The two bounded means MOVER reads, or ``None`` when the interval is not MOVER's.
 
-        A bounded unclustered difference (:attr:`bounds` ``(-1, 1)``, the ``"difference"``
-        scale, no transform and no t reference) with :attr:`components` whose two means each
-        take the range-logit interval, lie inside ``(0, 1)``, show their interval, and differ
-        by :attr:`psi` (to ``1e-9``). Anything else, including a copy whose components no
-        longer match it, keeps the identity interval.
+        A bounded unclustered difference (:attr:`bounds` ``(-1, 1)``, the ``"difference"`` scale, no
+        transform, no t reference and no :attr:`curve_t_reference`, whose difference reads the
+        identity t as a stored difference does) with :attr:`components` whose two means each take
+        the range-logit interval, lie inside ``(0, 1)``, show their interval, and differ by
+        :attr:`psi` (to ``1e-9``). Anything else, including a copy whose components no longer match
+        it, keeps the identity interval.
         """
         parts = self.components
         if (
@@ -1457,6 +1510,7 @@ class ParameterEstimate:
             or self.bounds != (-1.0, 1.0)
             or self.n_clusters < self.n
             or self.reference_df is not None
+            or self.curve_t_reference
             or outside_bounds(self.psi, self.bounds)
         ):
             return None
@@ -1476,15 +1530,16 @@ class ParameterEstimate:
     def _skew_reference(self) -> tuple[float, float] | None:
         """``(df, acceleration)`` of the skew-widened interval, or ``None`` when it does not apply.
 
-        An unclustered estimate of a continuous outcome with no transform, no t reference and
-        a scale other than a ratio, whose :attr:`effective_df` and :attr:`acceleration` are
-        known. An estimate that also takes the range-logit scale keeps it, as
-        :attr:`interval_scale` reads the range-logit scale first: no builder sets
-        :attr:`bounds` on a continuous outcome, but a copy made with ``dataclasses.replace``
-        can, and its interval, test and scale then agree.
+        An unclustered estimate of a continuous outcome with no transform, no t reference (nor
+        :attr:`curve_t_reference`) and a scale other than a ratio, whose :attr:`effective_df` and
+        :attr:`acceleration` are known. An estimate that also takes the range-logit scale keeps it,
+        as :attr:`interval_scale` reads the range-logit scale first: no builder sets :attr:`bounds`
+        on a continuous outcome, but a copy made with ``dataclasses.replace`` can, and its interval,
+        test and scale then agree.
         """
         if (
             self.transform is not None
+            or self.curve_t_reference
             or self._range_scale() is not None
             or self.scale == "ratio"
             or self.outcome_family != "gaussian"
@@ -1705,7 +1760,8 @@ class ParameterEstimate:
 
         Under a status of :data:`~cleverly._inference_status.UNREPORTED_INTERVAL_STATUSES` it
         is ``(nan, nan)``. On a bounded unclustered mean (:meth:`_range_scale`) it is the
-        interval on the logit scale, mapped back, with the normal reference; the remaining
+        interval on the logit scale, mapped back, with the normal reference (the t of
+        :attr:`curve_t_reference` when declared); the remaining
         score enters that scale as ``abs(score) * f'(psi)``, the delta-method image of the
         level-scale margin under the same slope that carries the standard error. The check
         that the estimate lies inside its range runs first, so the map is never evaluated at
@@ -1734,7 +1790,7 @@ class ParameterEstimate:
         if self.inference in UNREPORTED_INTERVAL_STATUSES:
             return (float("nan"), float("nan"))
         center = self.inference_value
-        df = self.reference_df
+        df = self.reference_df if self.reference_df is not None else self._curve_df()
         asymmetric = self._asymmetric_interval(alpha, margin)
         if asymmetric is not None:
             return asymmetric
@@ -1745,7 +1801,7 @@ class ParameterEstimate:
                 float(scale.forward(self.psi)),
                 slope,
                 alpha,
-                df=None,
+                df=self._curve_df(),
                 margin=margin * slope,
             )
             if not (np.isfinite(low) and np.isfinite(high)):
@@ -1836,7 +1892,8 @@ class ParameterEstimate:
         null lies outside the widened interval. On the asymmetric intervals
         (:attr:`interval_scale` ``"mover"`` and ``"skew_t"``) the p-value inverts the interval
         itself, so it is at most ``alpha`` exactly when the null lies outside the level
-        ``1 - alpha`` interval.
+        ``1 - alpha`` interval. An estimate with :attr:`curve_t_reference` reads the same t as
+        its interval, so the test inverts that interval too.
         """
         reported, mapped = self._null_inference_value(null)
         scale = self._test_scale()
@@ -1850,7 +1907,7 @@ class ParameterEstimate:
             statistic, pvalue = self.policy.test(
                 value,
                 mapped,
-                None if scale is not None else self.reference_df,
+                self._curve_df() if scale is not None else self._test_df(),
                 slope=slope,
                 margin=self.residual_margin * slope,
             )
@@ -1860,7 +1917,7 @@ class ParameterEstimate:
                 float(scale.forward(self.psi)),
                 mapped,
                 self._plugin_std_error() * slope,
-                df=None,
+                df=self._curve_df(),
                 margin=self.residual_margin * slope,
             )
         else:
@@ -1868,7 +1925,7 @@ class ParameterEstimate:
                 self.inference_value,
                 mapped,
                 self._plugin_std_error(),
-                df=self.reference_df,
+                df=self._test_df(),
                 margin=self.residual_margin,
             )
         return WaldTest(
@@ -1878,10 +1935,14 @@ class ParameterEstimate:
             statistic=statistic,
             pvalue=pvalue,
             scale=self.scale,
-            reference_df=self.reference_df,
+            reference_df=self._test_df(),
             transform=None if self.transform is None else self.transform.name,
             interval_scale=self.interval_scale,
         )
+
+    def _test_df(self) -> float | None:
+        """The df of the symmetric t reference: :attr:`reference_df`, else the curve's."""
+        return self.reference_df if self.reference_df is not None else self._curve_df()
 
     def _plugin_pvalue(self) -> float:
         """The two-sided p-value at the scale's default null, under any inference status."""
@@ -2126,7 +2187,10 @@ class ParameterEstimate:
         ``influence_curve_std_err`` and ``boundary_node_std_err``, the square root of the
         supplement alone. An estimate with a jackknife record adds ``variance_source``
         (``"jackknife"``), ``influence_curve_std_err`` and ``jackknife_std_err`` (``nan`` when
-        a refit failed), and ``jackknife_failed_refits``, the count of failed refits.
+        a refit failed), and ``jackknife_failed_refits``, the count of failed refits. An estimate
+        with a replicate record adds ``variance_source`` (``"replicate"``), ``replicate_route``,
+        ``replicate_df`` and ``influence_curve_std_err``, the cluster-robust standard error of
+        the curve over the PSU groups.
 
         Returns
         -------
@@ -2145,7 +2209,9 @@ class ParameterEstimate:
         row.update(self.spread_columns())
         if self.reference_df is not None:
             row["reference_df"] = self.reference_df
-        if self.interval_scale == "skew_t" and self.effective_df is not None:
+        if (
+            self.interval_scale == "skew_t" or self._curve_df() is not None
+        ) and self.effective_df is not None:
             row["effective_df"] = float(self.effective_df)
         if self.policy is not None:
             row["variance_source"] = self.variance_source
@@ -2168,6 +2234,11 @@ class ParameterEstimate:
             usable = bool(np.isfinite(jackknife) and jackknife >= 0)
             row["jackknife_std_err"] = float(np.sqrt(jackknife)) if usable else float("nan")
             row["jackknife_failed_refits"] = len(self.jackknife.failed_refits)
+        if self.replicate is not None:
+            row["variance_source"] = self.variance_source
+            row["replicate_route"] = self.replicate.route
+            row["replicate_df"] = float(self.replicate.df)
+            row["influence_curve_std_err"] = _root(self.replicate.influence_variance)
         if self.rule_widened:
             row["rule_widened"] = True
             row["residual_margin"] = self.residual_margin
@@ -2511,8 +2582,9 @@ class IntervalReference:
     df : float or None
         The Student t degrees of freedom the rule reads, or ``None`` for the normal
         reference: :attr:`~ParameterEstimate.effective_df` on ``"skew_t"``, ``None`` on
-        ``"range_logit"`` and ``"mover"``, and :attr:`~ParameterEstimate.reference_df`
-        otherwise.
+        ``"mover"``, and otherwise :attr:`~ParameterEstimate.reference_df`, or the curve's
+        df when the estimate declares :attr:`~ParameterEstimate.curve_t_reference` (on
+        ``"range_logit"`` too).
     acceleration : float or None
         The acceleration the skew-widened rule reads, and ``None`` under any other rule.
     margin : float
@@ -2715,10 +2787,11 @@ def interval_reference(
         low, high = endpoint._interval_limits(alpha, margin)
     if rule == "skew_t":
         df, acceleration = endpoint.effective_df, endpoint.acceleration
-    elif rule in ("range_logit", "mover"):
+    elif rule == "mover":
         df = None
     else:
-        df = None if endpoint.reference_df is None else float(endpoint.reference_df)
+        test_df = endpoint._test_df()
+        df = None if test_df is None else float(test_df)
     return IntervalReference(
         psi=point,
         std_error=spread,
@@ -2781,11 +2854,12 @@ def make_estimate(
     log_psi: float | None = None,
     covariance_rule: CovarianceRule = "centered",
     inference: InferenceStatus = "influence_curve",
-    reference_df: int | None = None,
+    reference_df: float | None = None,
     support: Support = UNCLASSIFIED,
     bounds: tuple[float, float] | None = None,
     outcome_family: OutcomeFamily | None = None,
     range_interval: bool = False,
+    curve_t_reference: bool = False,
     predictable_variance: float | None = None,
     policy: PolicyCovariance | None = None,
     gradient: FloatArray | None = None,
@@ -2794,6 +2868,8 @@ def make_estimate(
     jackknife: JackknifeCovariance | None = None,
     jackknife_gradient: FloatArray | None = None,
     jackknife_failed: Sequence[int] = (),
+    replicates: ReplicateWeights | None = None,
+    refit: tuple[RefitCovariance, FloatArray, Sequence[int]] | None = None,
 ) -> ParameterEstimate:
     """Assemble a :class:`ParameterEstimate`, computing its variance under its rule.
 
@@ -2841,7 +2917,7 @@ def make_estimate(
         :doc:`inference reference </technical-reference/inference>` lists. The default
         is the ordinary case, so a caller that does not pass it builds an inferential
         estimate.
-    reference_df : int or None, default=None
+    reference_df : float or None, default=None
         Degrees of freedom of a Student t reference, which a derived estimate computes
         with :func:`minimum_reference_df`. ``None`` takes the normal reference. A fitted
         report's own estimates take theirs from :func:`stamp_inference`.
@@ -2856,6 +2932,10 @@ def make_estimate(
     range_interval : bool, default=False
         Whether a level estimate with finite ``bounds`` forms its interval on the logit of its
         position in them (:attr:`ParameterEstimate.range_interval`).
+    curve_t_reference : bool, default=False
+        Whether the interval and test read a Student t at ``max(small_sample_df, 5)``, the
+        curve's moment degrees of freedom floored at 5
+        (:attr:`ParameterEstimate.curve_t_reference`).
     predictable_variance : float or None, default=None
         The estimate's predictable variation on its inference scale, under the
         ``"switched"`` rule only, which refuses ``policy``, ``gradient``, ``node`` and
@@ -2884,6 +2964,19 @@ def make_estimate(
     jackknife_failed : sequence of int, default=()
         The clusters whose refit failed for an input; the estimate then keeps its curve
         variance and the inputs' withheld status.
+    replicates : ReplicateWeights or None, default=None
+        The replicate design of a fit with ``replicates=``. The stored variance is then the
+        linearized replicate variance of the curve
+        (:func:`~cleverly.inference.replicate.replicate_variance`), plus the node supplement
+        with ``node``, and ``reference_df`` is the curve's design df
+        (:func:`~cleverly.inference.replicate.estimate_df`). Only the ``"centered"`` rule takes
+        it.
+    refit : tuple or None, default=None
+        ``(covariance, gradient, failed)`` of an estimate derived from estimates of a
+        ``replicate_variance="refit"`` fit, given with ``replicates``: the fit's
+        :class:`~cleverly.inference.replicate.RefitCovariance`, the estimate's gradient over its
+        estimates, and the replicates whose refit failed for an input. The stored variance is
+        then ``covariance.quadratic(gradient)``.
 
     Returns
     -------
@@ -2898,6 +2991,21 @@ def make_estimate(
     switched: SwitchedVariance | None = None
     supplement: NodeVariance | None = None
     jackknife_record: JackknifeVariance | None = None
+    replicate_record: ReplicateVariance | None = None
+    if refit is not None and replicates is None:
+        raise ValueError("a refit replicate variance needs its design, replicates=")
+    if replicates is not None:
+        if covariance_rule == "second_moment":
+            raise CapabilityError.from_refusal(SECOND_MOMENT_REFUSAL)
+        if covariance_rule == "policy_weighted" or policy is not None:
+            raise CapabilityError.from_refusal(POLICY_WEIGHTED_REFUSAL)
+        if covariance_rule != "centered" or predictable_variance is not None:
+            raise ValueError(
+                "the replicate variance replaces the centred curve variance only; got "
+                f"covariance_rule={covariance_rule!r}"
+            )
+        if jackknife is not None:
+            raise ValueError("an estimate carries one replicate or jackknife variance, not both")
     if jackknife is not None or jackknife_gradient is not None:
         if jackknife is None or jackknife_gradient is None:
             raise ValueError("a jackknife variance needs jackknife and jackknife_gradient")
@@ -2974,6 +3082,40 @@ def make_estimate(
         variance = jackknife_record.jackknife_variance + (
             0.0 if supplement is None else supplement.node_variance
         )
+    if replicates is not None:
+        node_part = 0.0 if supplement is None else supplement.node_variance
+        if refit is None:
+            df = estimate_df(replicates, ic)
+            reference_df = int(df) if df.is_integer() else df
+            replicate_record = ReplicateVariance(
+                design=replicates,
+                route="linearized",
+                influence_variance=influence_variance(ic, cluster),
+                df=df,
+            )
+            variance = replicate_variance(ic, replicates) + node_part
+        else:
+            covariance, lam, failed = refit
+            lam = np.asarray(lam, dtype=float).reshape(-1)
+            if lam.size != len(covariance.names):
+                raise ValueError(
+                    f"the refit gradient has {lam.size} entries and the refit covariance has "
+                    f"{len(covariance.names)} estimates"
+                )
+            replicate_record = ReplicateVariance(
+                design=replicates,
+                route="refit",
+                influence_variance=influence_variance(ic, cluster),
+                df=float("nan") if reference_df is None else float(reference_df),
+                covariance=covariance,
+                gradient=lam,
+                failed_replicates=tuple(int(code) for code in failed),
+            )
+            variance = (
+                replicate_variance(ic, replicates)
+                if replicate_record.failed_replicates
+                else replicate_record.refit_variance
+            ) + node_part
     n_clusters = n if cluster is None else int(np.unique(cluster).size)
     inference = bounded_status(inference, float(psi), bounds)
     return ParameterEstimate(
@@ -2994,9 +3136,11 @@ def make_estimate(
         policy=record,
         node=supplement,
         jackknife=jackknife_record,
+        replicate=replicate_record,
         rule_widened=rule_widened,
         outcome_family=outcome_family,
         range_interval=range_interval,
+        curve_t_reference=curve_t_reference,
         switched=switched,
     )
 
@@ -3297,7 +3441,11 @@ def median_estimates(
             support=parts[0].support,
             bounds=parts[0].bounds,
             outcome_family=parts[0].outcome_family,
+            curve_t_reference=all(part.curve_t_reference for part in parts),
             rule_widened=any(part.rule_widened for part in parts),
+            # Every draw shares one replicate design, so the median carries the record and
+            # its contrasts, covariance and band read the replicate operator.
+            replicate=parts[0].replicate,
         )
     return out
 

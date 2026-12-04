@@ -798,7 +798,15 @@ def check_refits(namespace: dict[str, Any]) -> None:
     assert report.passed is None
     summary = report.summary(detail="full")
     compared = summary.section(vocabulary.SECTION_COMPARED).lines
-    assert any("another kind of outcome (binary)" in line for line in compared)
+    # "none covers this one": the placebo's nearest study differs on the fit, and the subset
+    # test is a reading on every longitudinal fit.
+    assert any(
+        line.startswith("Shuffled treatment:") and "no out-of-fold predictions" in line
+        for line in compared
+    ), compared
+    assert any(
+        line.startswith("Random subsamples: This check is a reading here") for line in compared
+    ), compared
     # "From month 2 on, the donor is one of the 5 subscribers whose previous-month value is nearest"
     # and "The placebo prices therefore still depend on engagement through the band".
     note = summary.note("test_placebo").text

@@ -63,6 +63,9 @@ __all__ = [
     "PARAMETER_STATUSES",
     "POINT_ESTIMAND_FLOORS",
     "POINT_ESTIMAND_KINDS",
+    "REPLICATE_DF_FLOOR",
+    "REPLICATE_REFIT_FLOOR_STATUS",
+    "REPLICATE_REFIT_STATUS",
     "STACKED_MEASURED_G_BOUNDS",
     "STACK_FAILURE_STATUS",
     "STATUS_RECORDS",
@@ -108,10 +111,14 @@ InferenceStatus = Literal[
     "constant_node_plugin",
     "stack_failure_plugin",
     "jackknife_refit_plugin",
+    "replicate_refit_plugin",
+    "replicate_refit_floor_plugin",
     "low_dose_support_plugin",
     "working_model_projection",
     "constant_arm_cell_plugin",
     "out_of_range_plugin",
+    "riesz_fixed_dictionary_plugin",
+    "riesz_score_unsolved",
 ]
 
 # Below this many clusters with positive weight mass, in the fit or in the stratum an
@@ -867,6 +874,14 @@ NO_T_REFERENCE_BANDS: Final[str] = (
     "reference, so the fit reports one-at-a-time intervals only."
 )
 
+#: The line a result summary prints when a replicate-weight fit has no simultaneous band: its
+#: t reference is the replicate design's df, whatever the PSU count (X2).
+NO_REPLICATE_T_BANDS: Final[str] = (
+    "No simultaneous bands: the estimates of this fit read a replicate-weight design, whose "
+    "variance takes a Student t reference on the design's degrees of freedom, and no source "
+    "gives a band calibrated to a t reference, so the fit reports one-at-a-time intervals only."
+)
+
 #: The line a result summary prints when a fit with ``cluster_variance="jackknife"`` and 40 or
 #: more clusters skips its default band (X54 part (c)). Below 40 the t reference skips it first.
 NO_JACKKNIFE_BANDS: Final[str] = (
@@ -1115,7 +1130,8 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "treatment model. Its estimate of a projection coefficient can then carry a bias "
                 "of the same order as that model's error, unless conditions hold that no fit can "
                 "check. The point estimate stands. For an interval, pass the known treatment "
-                "probabilities, or fit method='tmle' with model=."
+                "probabilities, or fit method='tmle' with model=. With replicate weights, the "
+                "replicate variance does not remove that term, so no interval is shown either."
             ),
             reason=(
                 "A DRTMLE fit of a conditional contrast's projection with an estimated treatment "
@@ -1569,6 +1585,73 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
             ),
             code=RefusalReason.INFERENCE_GAP,
         ),
+        "replicate_refit_plugin": StatusRecord(
+            plain_reason=(
+                "A refit under one of the replicate weight columns raised or withheld this "
+                "estimate, so its refitted replicate variance is undefined. The point estimate "
+                "stands."
+            ),
+            reason=(
+                "A fit with replicate_variance='refit' reports no confidence interval, no "
+                "p-value and no standard error for an estimate whose refit under a replicate "
+                "weight column raised an error or withheld that estimate's interval, because "
+                "the refitted replicate variance needs every replicate, and dropping one would "
+                "break the balance of BRR and Fay and the one-deletion-per-PSU structure of "
+                "the jackknife. The estimate's replicate record (failed_replicates, failures) "
+                "names each column and what happened. The point estimate stands. The "
+                "linearized replicate variance remains as a diagnostic under plugin_std_error "
+                "and plugin_interval. F28 in docs/roadmap.md holds refit variances."
+            ),
+            assessment_note=(
+                "the reported curve is a replicate-refit diagnostic: no confidence interval or "
+                "p-value is available for an estimate whose refit under a replicate weight "
+                "column failed, and F28 in the roadmap holds refit variances"
+            ),
+            bootstrap_note=(
+                "a diagnostic; no result validates the bootstrap of a fit whose replicate "
+                "refit failed"
+            ),
+            diagnostic_noun="replicate-refit plug-in diagnostic",
+            reopened_by="F28",
+            alternative=(
+                "Fit with the default replicate_variance='linearized', which needs no refit."
+            ),
+            code=RefusalReason.INFERENCE_GAP,
+        ),
+        "replicate_refit_floor_plugin": StatusRecord(
+            plain_reason=(
+                "This refitted replicate variance rests on fewer degrees of freedom than the "
+                "smallest df the replicate-weight-tmle study measured, and at that size the "
+                "delete-one-PSU refit is the jackknife the registered few-cluster-floor-tmle "
+                "study refuses. The point estimate stands."
+            ),
+            reason=(
+                "A point TMLE fit with replicate_variance='refit' reports no confidence "
+                "interval, no p-value and no standard error for an estimate whose design "
+                "degrees of freedom are below the smallest df the replicate-weight-tmle study "
+                "measured (cleverly._inference_status.REPLICATE_DF_FLOOR), because below "
+                "it the refit of JK1 deletions is the delete-one-cluster jackknife that "
+                "few-cluster-floor-tmle finds not non-inferior at 6 clusters. The point "
+                "estimate stands. The linearized replicate variance remains as a diagnostic "
+                "under plugin_std_error and plugin_interval. F28 in docs/roadmap.md holds "
+                "refit variances."
+            ),
+            assessment_note=(
+                "the reported curve is a replicate-refit diagnostic below the measured df "
+                "floor: no confidence interval or p-value is available, and F28 in the roadmap "
+                "holds refit variances"
+            ),
+            bootstrap_note=(
+                "a diagnostic; no result validates the bootstrap of a refit below the df floor"
+            ),
+            diagnostic_noun="replicate-refit floor diagnostic",
+            reopened_by="F28",
+            alternative=(
+                "Fit with the default replicate_variance='linearized', or a design with more "
+                "degrees of freedom."
+            ),
+            code=RefusalReason.INFERENCE_GAP,
+        ),
         "constant_arm_cell_plugin": StatusRecord(
             plain_reason=(
                 "One treatment group in this estimate's subgroup shows a single outcome value "
@@ -1632,6 +1715,73 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
             diagnostic_noun="out-of-range plug-in diagnostic",
             reopened_by="F41",
             alternative=NO_ALTERNATIVE,
+        ),
+        "riesz_fixed_dictionary_plugin": StatusRecord(
+            plain_reason=(
+                "The weights were learned on a set of functions that may not approximate the "
+                "weight, so the estimate can keep a bias as large as the error of the outcome "
+                "model, and no valid standard error is available. Use the default set of "
+                "functions, or build the weights from a treatment model."
+            ),
+            reason=(
+                "A Riesz-representer TMLE fit whose direct representer uses a dictionary that "
+                "is not dense (an additive, interaction-limited, user-supplied or fixed-size "
+                "basis) reports no confidence interval, no p-value and no standard error. The "
+                "minimum-distance representer then converges to the projection of the "
+                "representer on the dictionary's span, and the remainder keeps a term linear "
+                "in the outcome regression's error unless that error lies in the span "
+                "(Chernozhukov, Newey and Singh 2022, Assumption 1), which no fit can check. "
+                "The point estimate stands. The plug-in standard error of the targeted curve "
+                "remains as a diagnostic under plugin_std_error and plugin_interval. R2 in "
+                "docs/roadmap.md holds this status."
+            ),
+            assessment_note=(
+                "the reported curve is a fixed-dictionary diagnostic: no confidence interval "
+                "or p-value is available for a direct representer on a dictionary that is not "
+                "dense, and R2 in the roadmap holds this status"
+            ),
+            bootstrap_note=(
+                "a diagnostic; the Riesz engine refuses n_bootstrap=, so no bootstrap range is "
+                "printed"
+            ),
+            diagnostic_noun="fixed-dictionary plug-in diagnostic",
+            reopened_by="R2",
+            alternative=(
+                "Use the default dictionary, DirectRiesz(), or representer=AnalyticRepresenter()."
+            ),
+        ),
+        "riesz_score_unsolved": StatusRecord(
+            plain_reason=(
+                "The targeting step, or the fit of the weights, did not solve the equation of "
+                "one stage on this sample, and the fit's warning names the stage, so no valid "
+                "standard error is available."
+            ),
+            reason=(
+                "A Riesz-representer TMLE fit whose fluctuation stopped before solving a "
+                "stage's score equation, or whose direct representer's minimum-distance "
+                "solve at the chosen penalty reached its sweep limit, reports no confidence "
+                "interval, no p-value and no standard error. The stored influence curve then "
+                "has a nonzero mean, or reads "
+                "a representer that is not the minimizer the rate theorem reads, so the "
+                "curve's spread does not describe it. The fit's warning and "
+                "score_equations() name the stage and the solver's failure. The point estimate "
+                "stands. The plug-in standard error of the targeted curve remains as a "
+                "diagnostic under plugin_std_error and plugin_interval. R2 in docs/roadmap.md "
+                "holds this status."
+            ),
+            assessment_note=(
+                "the reported curve is an unsolved-score diagnostic: no confidence interval or "
+                "p-value is available for a fit whose stage score equation was not solved, and "
+                "R2 in the roadmap holds this status"
+            ),
+            bootstrap_note=(
+                "a diagnostic; the Riesz engine refuses n_bootstrap=, so no bootstrap range is "
+                "printed"
+            ),
+            diagnostic_noun="unsolved-score plug-in diagnostic",
+            reopened_by="R2",
+            alternative=NO_ALTERNATIVE,
+            code=RefusalReason.INVALID_DECLARATION,
         ),
         "working_model_projection": StatusRecord(
             plain_reason=(
@@ -1788,6 +1938,8 @@ PARAMETER_STATUSES: Final[frozenset[str]] = frozenset(
         UNMEASURED_ESTIMAND_STATUS,
         "stack_failure_plugin",
         "jackknife_refit_plugin",
+        "replicate_refit_plugin",
+        "replicate_refit_floor_plugin",
         "constant_arm_cell_plugin",
         "out_of_range_plugin",
     }
@@ -1820,6 +1972,23 @@ STACK_FAILURE_STATUS: Final = "stack_failure_plugin"
 #: leave-one-cluster-out refit raised or withheld it (:mod:`cleverly.inference.cluster_jackknife`).
 #: A parameter status.
 JACKKNIFE_REFIT_STATUS: Final = "jackknife_refit_plugin"
+
+#: The status of an estimate of a ``replicate_variance="refit"`` fit whose refit under a
+#: replicate weight column raised or withheld it (:mod:`cleverly.inference.replicate`). A
+#: parameter status.
+REPLICATE_REFIT_STATUS: Final = "replicate_refit_plugin"
+
+#: The status of a ``replicate_variance="refit"`` estimate of a point ``TMLE`` whose design df
+#: is below :data:`REPLICATE_DF_FLOOR`, the backstop of the preflight floor. A parameter status.
+REPLICATE_REFIT_FLOOR_STATUS: Final = "replicate_refit_floor_plugin"
+
+#: The fewest design degrees of freedom at which a replicate fit reads the ``"replicate"``
+#: support tier, and below which ``replicate_variance="refit"`` on an in-sample ``TMLE`` is
+#: refused. It is the smallest df the ``replicate-weight-tmle`` study measured (15); its df-15
+#: cells passed, so its declared reading kept 15 rather than 31. Below it, the refit of JK1
+#: deletions is the delete-one-cluster jackknife that
+#: ``few-cluster-floor-tmle`` refuses for an in-sample ``TMLE``.
+REPLICATE_DF_FLOOR: Final[int] = 15
 
 
 def supplies_inference(status: str) -> bool:

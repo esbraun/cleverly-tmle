@@ -22,8 +22,9 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from scipy.stats import beta, binom, norm
+from scipy.stats import binom, norm
 
+from cleverly.utils.quantiles import beta_quantile
 from tests.discrete_law_competing import TRUTH as COMPETING_TRUTH
 from tests.parallel import STUDY_JOBS
 from tests.studies import (
@@ -407,7 +408,7 @@ def control_power(p0: float, replicates: int, *, confidence_level: float = 0.99)
     tail = (1.0 - confidence_level) / 2.0
     upper = np.where(
         successes < replicates,
-        beta.ppf(1.0 - tail, successes + 1, np.maximum(replicates - successes, 1)),
+        beta_quantile(1.0 - tail, successes + 1, np.maximum(replicates - successes, 1)),
         1.0,
     )
     passing = successes[upper < 1.0 - STUDY.margins.alpha]

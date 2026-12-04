@@ -119,7 +119,7 @@ def test_the_binary_floor_lies_inside_the_primary_draws() -> None:
 
 
 @pytest.mark.parametrize("row", _rows(), ids=lambda row: row.rule)
-def test_a_smaller_fit_or_another_learner_stays_descriptive(row: VerdictEvidence) -> None:
+def test_a_smaller_fit_or_an_in_sample_fit_stays_descriptive(row: VerdictEvidence) -> None:
     # Deliberate-mutation controls: the row reaches no fit that no cell ran.
     (cell,) = _cells(row)
     configuration = _configurations()[cell]
@@ -127,8 +127,9 @@ def test_a_smaller_fit_or_another_learner_stays_descriptive(row: VerdictEvidence
         configuration = replace(configuration, min_event_count=row.scope.min_event_count_min)
     smaller = replace(configuration, n=configuration.n - 500)
     assert row.scope.mismatch(smaller) == f"n = {smaller.n} (below {row.scope.n_min})"
+    # X129 PR 4: another learner, including a caller's quantile or tail learner, is covered.
     other = replace(configuration, learners=("Lasso()", *configuration.learners[1:]))
-    assert row.scope.mismatch(other) == "learner Lasso()"
+    assert row.scope.mismatch(other) is None
     in_sample = replace(configuration, cross_fitting="off")
     assert row.scope.mismatch(in_sample) == "cross-fitting 'off'"
     arm_mean = replace(configuration, estimand_kind="ey1")
@@ -138,7 +139,7 @@ def test_a_smaller_fit_or_another_learner_stays_descriptive(row: VerdictEvidence
 def test_a_composition_rule_has_no_row() -> None:
     # Each feature the study did not measure names its own rule, which no row covers.
     rules = {row.rule for row in _rows()}
-    for feature in ("custom_learners", "repeats", "clustered", "ratio", "missing_outcome"):
+    for feature in ("repeats", "clustered", "ratio", "missing_outcome"):
         assert f"continuous+{feature}" not in rules
         assert f"binary+{feature}" not in rules
 

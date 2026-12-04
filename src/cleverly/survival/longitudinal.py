@@ -33,8 +33,10 @@ difference reads supported inside the configuration the registered study
 from __future__ import annotations
 
 import copy
+import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from functools import partial
 from itertools import pairwise
 from typing import Any, Final, Literal
 
@@ -49,6 +51,7 @@ from ..utils.memory import check_max_memory_bytes
 from ..utils.random import note_fresh_entropy
 from . import _chunked
 from . import _longitudinal_nuisance as nuisance
+from . import _longitudinal_stream as stream
 from . import _longitudinal_targeting as targeting
 from ._longitudinal_data import ContinuousLongitudinalData
 from ._longitudinal_nuisance import (
@@ -57,11 +60,13 @@ from ._longitudinal_nuisance import (
     Segments,
 )
 from ._longitudinal_targeting import NodeProblem, NodeState, NodeWalk
-from ._memory import check_longitudinal_memory, longitudinal_peak_bytes
+from ._memory import check_longitudinal_memory, design_width, longitudinal_memory
 from ._targeting import default_cutoff
 from .cox import CoxHazard, HazardSelection, StratifiedNelsonAalen, default_library
 from .engine import PropensitySelection
 from .longitudinal_result import FEW_FOLLOWERS, PAST_CAP_SHARE, build_result
+
+_LOG = logging.getLogger(__name__)
 
 __all__ = ["ContinuousLongitudinalRecord", "ContinuousLongitudinalTMLE"]
 
@@ -134,6 +139,35 @@ def _user_learners_in_sample(estimator: ContinuousLongitudinalTMLE) -> None:
 
 
 @dataclass(frozen=True)
+class TreatmentRows:
+    """The treatment model's decision-visit rows, as the learner checks read them.
+
+    Parameters
+    ----------
+    unit : ndarray
+        ``(R,)`` each row's unit.
+    visit : ndarray
+        ``(R,)`` each row's visit index :math:`k`.
+    treatment : ndarray
+        ``(R,)`` the treatment coded 0/1.
+    p1 : ndarray
+        ``(R,)`` the out-of-fold probability of treatment (in sample without cross-fitting).
+    fold : ndarray
+        ``(R,)`` the position of the model that predicted the row.
+    window : ndarray
+        ``(R, p)`` the treatment model's design: baseline covariates, the visit's covariates,
+        the previous treatment, the visit index and the visit time.
+    """
+
+    unit: IntArray
+    visit: IntArray
+    treatment: IntArray
+    p1: FloatArray
+    fold: IntArray
+    window: FloatArray
+
+
+@dataclass(frozen=True)
 class ContinuousLongitudinalRecord:
     """What the continuous-time longitudinal fit chose and how its targeting ended.
 
@@ -184,6 +218,10 @@ class ContinuousLongitudinalRecord:
     visit_bound_share : float
         The share of node rows with a visit jump of one or more that the engine bounded at
         ``1 - JUMP_BOUND``, at a time where some unit at risk did not visit.
+    survival_underflow_share : float
+        The share of node rows whose initial segment survival falls below ``1e-250`` with no
+        certain exit before it, where the node's value comes from the recurrence that holds no
+        survival. The continuation's bins are not counted.
     history_restriction : str
         The model restriction of the history window.
     cross_fitted : bool
@@ -194,6 +232,9 @@ class ContinuousLongitudinalRecord:
         The grid times up to the last target time.
     dropped_visits : int
         The visits read as following a death at the same time and dropped.
+    treatment_rows : TreatmentRows or None
+        The decision-visit rows of the treatment model at the largest cap, with each row's
+        out-of-fold probability of treatment, for the learner checks; ``None`` when not kept.
     """
 
     hazards: tuple[HazardSelection, ...]
@@ -214,11 +255,13 @@ class ContinuousLongitudinalRecord:
     weight_floor: float
     jump_bound_share: float
     visit_bound_share: float
+    survival_underflow_share: float
     history_restriction: str
     cross_fitted: bool
     n_folds: int
     grid_size: int
     dropped_visits: int
+    treatment_rows: TreatmentRows | None = None
 
 
 # ------------------------------------------------------------------ the order rule
@@ -301,8 +344,34 @@ def scheduled_visits(factual: FloatArray, at_risk: np.ndarray, exits: np.ndarray
     ndarray
         The scheduled times.
     """
+    reached, missed = scheduled_parts(factual, at_risk, exits)
+    return np.asarray(reached & ~missed)
+
+
+def scheduled_parts(
+    factual: FloatArray, at_risk: np.ndarray, exits: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """The two ``(M,)`` ORs over rows that :func:`scheduled_visits` combines (X139 B2).
+
+    Some row's factual jump reaches one at a time where it is at risk; some such row does not
+    exit there.  Both are ORs over rows, so a node's blocks give them by ORing the blocks'.
+
+    Parameters
+    ----------
+    factual : ndarray
+        ``(c, M)`` each row's fitted visit jump at its observed history.
+    at_risk : ndarray
+        ``(c, M)`` whether the row is at risk at each grid time.
+    exits : ndarray
+        ``(c, M)`` whether the row dies or visits at each grid time.
+
+    Returns
+    -------
+    tuple of ndarray
+        The times some row reaches one, and the times some row reaching one does not exit.
+    """
     reach = (factual >= 1.0) & at_risk
-    return np.asarray(reach.any(axis=0) & ~(reach & ~exits).any(axis=0))
+    return reach.any(axis=0), (reach & ~exits).any(axis=0)
 
 
 def floored_weight(product: FloatArray, floor: float) -> FloatArray:
@@ -322,6 +391,45 @@ def floored_weight(product: FloatArray, floor: float) -> FloatArray:
         The weight, which is :math:`1 / \\delta` wherever the floor binds.
     """
     return np.asarray(1.0 / np.maximum(product, floor))
+
+
+def _check_finite(initial: _PassResult, regime: str) -> None:
+    """Refuse an initial pass whose score is not finite while every jump it read is a number.
+
+    A NaN hazard jump or continuation hazard is walked, not refused, as the baseline engine
+    walks it.  The exemption is regime-wide, as the baseline engine's is: one NaN in any node's
+    initial exits or continuation turns the check off for every node of the regime.  Otherwise a
+    non-finite score part or value at the initial fit comes from a learner's non-finite
+    prediction (a treatment probability or a censoring hazard, which reach the slot weight, or a
+    continuation hazard), and the walk would end on it with every standard error NaN.
+
+    Parameters
+    ----------
+    initial : _PassResult
+        The initial pass.
+    regime : str
+        The regime's label, for the message.
+
+    Raises
+    ------
+    DataError
+        When some node row's score part or value is not finite and no input is NaN.
+    """
+    if any(record.nan_input for record in initial.walks):
+        return
+    rows = sum(
+        int(
+            np.count_nonzero(~(np.isfinite(r.parts).all(axis=1) & np.isfinite(r.start).all(axis=1)))
+        )
+        for r in initial.walks
+    )
+    if rows:
+        raise DataError(
+            f"The initial fit of regime {regime!r} gives a non-finite score at {rows} node "
+            "row(s) while no hazard jump or continuation hazard is NaN. A learner returned a "
+            "non-finite prediction: check the predictions of the censoring hazard learner, the "
+            "treatment learner and the continuation learner."
+        )
 
 
 def node_cutoff(cutoff: float, nodes: int) -> float:
@@ -501,10 +609,12 @@ class ContinuousLongitudinalTMLE:
     simultaneous : bool
         Add a sup-t band over every risk and risk difference.
     max_memory_bytes : int or None
-        The memory budget; the fit refuses before any learner when its predicted peak exceeds
-        it.
+        The memory budget; the fit refuses before any learner when its predicted peak with
+        every node streamed exceeds it, and otherwise keeps as many of each node's row blocks
+        between passes as fit (``None``: a share of the free memory).  Results do not depend
+        on it.
     n_jobs : int or None
-        Threads each node walk runs its row blocks on; results do not depend on it.
+        Threads that build and walk each node's row blocks; results do not depend on it.
 
     See Also
     --------
@@ -803,18 +913,268 @@ class _CapFits:
 
 
 @dataclass
+class _NodeSource:
+    """What builds a block of a node's rows on the grid (X139 B2).
+
+    Per row it holds the small inputs; per hazard, a :class:`~._longitudinal_stream.GridHazards`
+    of the rows today's code predicted in one call (all rows on the slot design, and the
+    non-followers on their observed design for the factual visit jump).  The grid-sized arrays
+    of a block (exits, at-risk and event masks, slot weight, continuation) exist only while the
+    block is built or kept.
+    """
+
+    fit: _Fit
+    k: int
+    has_visit: bool
+    units: IntArray
+    visits: IntArray
+    slot_design: FloatArray
+    model_index: IntArray
+    entry: FloatArray
+    stop: FloatArray
+    exit_code: IntArray
+    follow: np.ndarray
+    factor: FloatArray
+    unit_weight: FloatArray
+    deaths: list[stream.GridHazards]
+    visit: stream.GridHazards | None
+    visit_observed: stream.GridHazards | None
+    observed_position: IntArray
+    censoring: stream.GridHazards
+    bounds: list[tuple[int, int]]
+    scheduled: np.ndarray | None = None
+
+    @property
+    def size(self) -> int:
+        """The node's rows."""
+        return int(self.units.size)
+
+    def _events(self, lo: int, hi: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """The block's at-risk mask, event masks (deaths, then the visit) and visits seen."""
+        fit, grid = self.fit, self.fit.grid
+        J, M = len(fit.codes), grid.size
+        entry, stop, code = self.entry[lo:hi], self.stop[lo:hi], self.exit_code[lo:hi]
+        at_risk = (grid[None, :] > entry[:, None]) & (grid[None, :] <= stop[:, None])
+        events = np.zeros((J + int(self.has_visit), hi - lo, M), dtype=bool)
+        position = np.searchsorted(grid, stop)
+        inside = (position < M) & (stop <= grid[-1])
+        for j, value in enumerate(fit.codes):
+            hit = np.flatnonzero(inside & (code == value))
+            events[j, hit, position[hit]] = True
+        seen = np.zeros((hi - lo, M), dtype=bool)
+        if self.has_visit:
+            hit = np.flatnonzero(inside & (code == -1))
+            seen[hit, position[hit]] = True
+        return at_risk, events, seen
+
+    def _factual(self, lo: int, hi: int) -> FloatArray:
+        """The block's fitted visit jumps at each row's observed history."""
+        assert self.visit is not None
+        grid, entry = self.fit.grid, self.entry[lo:hi]
+        factual = stream.jumps(self.visit.cumulative(lo, hi), grid, entry, closed=False)
+        others = np.flatnonzero(~self.follow[lo:hi])
+        if others.size:
+            assert self.visit_observed is not None
+            first = int(self.observed_position[lo + others[0]])
+            cum = self.visit_observed.cumulative(first, first + others.size)
+            factual[others] = stream.jumps(cum, grid, entry[others], closed=False)
+        return factual
+
+    def sweep(self, n_jobs: int) -> tuple[np.ndarray, np.ndarray, int, int, int]:
+        """The node's cross-row terms, over every block: the scheduled visit times first.
+
+        Parameters
+        ----------
+        n_jobs : int
+            Threads over the blocks.
+
+        Returns
+        -------
+        tuple
+            The death-bounded and visit-bounded flags per row, the two floor counts, which the
+            caller adds to the fit's once (never on a rebuild), and the rows whose initial
+            survival has a deep cell (``_longitudinal_targeting.underflow_rows``).
+        """
+        M = self.fit.grid.size
+        J = len(self.fit.codes)
+        if self.has_visit:
+            reach_any = np.zeros(M, dtype=bool)
+            miss_any = np.zeros(M, dtype=bool)
+
+            def reach(b: int) -> tuple[np.ndarray, np.ndarray]:
+                lo, hi = self.bounds[b]
+                at_risk, events, seen = self._events(lo, hi)
+                exits_here = events[:J].any(axis=0) | seen
+                return scheduled_parts(self._factual(lo, hi), at_risk, exits_here)
+
+            def ored(b: int, found: tuple[np.ndarray, np.ndarray]) -> None:
+                reach_any[...] |= found[0]
+                miss_any[...] |= found[1]
+
+            _chunked.for_blocks(len(self.bounds), reach, ored, n_jobs)
+            self.scheduled = reach_any & ~miss_any
+        death = np.zeros(self.size, dtype=bool)
+        visit = np.zeros(self.size, dtype=bool)
+        counts = [0, 0, 0]
+
+        def flags(b: int) -> tuple[np.ndarray, np.ndarray, int, int, int]:
+            lo, hi = self.bounds[b]
+            built = self._grid_block(lo, hi)
+            return built[3], built[4], built[5], built[6], targeting.underflow_rows(built[0])
+
+        def commit(b: int, found: tuple[np.ndarray, np.ndarray, int, int, int]) -> None:
+            lo, hi = self.bounds[b]
+            death[lo:hi], visit[lo:hi] = found[0], found[1]
+            counts[0] += found[2]
+            counts[1] += found[3]
+            counts[2] += found[4]
+
+        _chunked.for_blocks(len(self.bounds), flags, commit, n_jobs)
+        return death, visit, counts[0], counts[1], counts[2]
+
+    def _grid_block(
+        self, lo: int, hi: int
+    ) -> tuple[FloatArray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, int, int, Any]:
+        """Exits, at-risk, events, death/visit bounded flags, floor counts and the weight."""
+        fit, grid = self.fit, self.fit.grid
+        J, M = len(fit.codes), grid.size
+        c = hi - lo
+        entry = self.entry[lo:hi]
+        E = J + int(self.has_visit)
+        deaths = np.empty((J, c, M))
+        for j in range(J):
+            deaths[j] = stream.jumps(self.deaths[j].cumulative(lo, hi), grid, entry, closed=False)
+        bounded = _chunked.bound_jumps(deaths[None])
+        death_bounded = np.zeros(c, dtype=bool) if bounded is None else bounded[0].any(axis=-1)
+        # The bound has scaled every finite combined jump of one or more below one, so only an
+        # infinite one reaches one here.  Its later jumps read inf - inf = NaN, which the walk
+        # would follow to a NaN fit, so it is refused (the sizing sweep reads every block first).
+        with np.errstate(invalid="ignore"):
+            infinite = bool(np.any(deaths.sum(axis=0) >= 1.0))
+        exits = np.empty((E, c, M))
+        exits[:J] = deaths
+        at_risk, events, seen = self._events(lo, hi)
+        visit_bounded = np.zeros(c, dtype=bool)
+        if self.has_visit:
+            assert self.visit is not None and self.scheduled is not None
+            dV = stream.jumps(self.visit.cumulative(lo, hi), grid, entry, closed=False)
+            # Read before the visit bound clips an infinite jump to one.
+            infinite = infinite or bool(np.isinf(dV).any())
+            # A visit jump of one is kept only where every row at risk whose factual jump
+            # reaches one exits there (a scheduled visit); elsewhere it is bounded.
+            over = dV >= 1.0
+            keep = over & self.scheduled[None, :]
+            clip = over & ~self.scheduled[None, :]
+            dV = np.where(keep, 1.0, np.where(clip, 1.0 - _chunked.JUMP_BOUND, dV))
+            visit_bounded = clip.any(axis=1)
+            exits[J] = visit_exit(deaths, dV)
+            events[J] = seen
+        if infinite:
+            raise DataError(
+                "An initial hazard fit puts an infinite hazard jump at some time, so the "
+                "product-limit survival is not defined there and no bound can keep a share of "
+                "each exit. Check the cause and visit hazard learners' cumulative_hazard for "
+                "overflow, or choose earlier target times."
+            )
+        del deaths
+        # The slot weight: prod_{m<k} pi_m S_{c,m}, times pi(d | s_k), times S_c(u-) at the slot.
+        dC = stream.jumps(self.censoring.cumulative(lo, hi), grid, entry, closed=True)
+        retention = np.cumprod(1.0 - np.clip(dC, 0.0, 1.0), axis=1)
+        before = censoring_before(retention)
+        product = self.factor[lo:hi, None] * before
+        floor = fit.floor
+        weight = floored_weight(product, floor)
+        weight[grid[None, :] <= entry[:, None]] = 0.0
+        relevant = at_risk & self.follow[lo:hi, None]
+        relevant_cells = int(np.count_nonzero(relevant))
+        floored_cells = int(np.count_nonzero(relevant & (product < floor)))
+        return (
+            exits,
+            at_risk,
+            events,
+            death_bounded,
+            visit_bounded,
+            relevant_cells,
+            floored_cells,
+            weight,
+        )
+
+    def build(
+        self,
+        b: int,
+        continuation: Any,
+        next_value: FloatArray,
+    ) -> tuple[NodeProblem, NodeState]:
+        """Block ``b``'s fixed inputs and initial fit, built afresh.
+
+        Parameters
+        ----------
+        b : int
+            The block.
+        continuation : callable
+            ``continuation(lo, hi)`` the initial continuation hazards of rows ``lo`` to ``hi``;
+            not called at a node without a visit exit.
+        next_value : ndarray
+            Each row's value at the next node (the problem's ``next_value``), sliced to the
+            block.
+
+        Returns
+        -------
+        tuple
+            The block's problem and its initial state.
+        """
+        fit = self.fit
+        lo, hi = self.bounds[b]
+        exits, at_risk, events, _, _, _, _, weight = self._grid_block(lo, hi)
+        visit_at = np.full(hi - lo, -1, dtype=int)
+        if self.has_visit:
+            stop, code = self.stop[lo:hi], self.exit_code[lo:hi]
+            visit_at = np.searchsorted(fit.grid[fit.visit_grid], stop)
+            visit_at = np.where((code == -1) & (visit_at < fit.visit_grid.size), visit_at, -1)
+        problem = NodeProblem(
+            rows=self.units[lo:hi],
+            unit_weight=self.unit_weight[lo:hi],
+            total_weight=fit.total_weight,
+            at_risk=at_risk,
+            events=events,
+            follow=self.follow[lo:hi],
+            slot_weight=weight,
+            cause=np.array([j for j, _ in fit.targets], dtype=int),
+            tau=np.array([fit.tau_pos[q] for _, q in fit.targets], dtype=int),
+            tau_bin=np.array([q for _, q in fit.targets], dtype=int),
+            bin_of=fit.bin_of,
+            n_bins=len(fit.est.horizons),
+            visit_grid=fit.visit_grid if self.has_visit else np.empty(0, dtype=int),
+            visit_at=visit_at,
+            next_value=next_value[lo:hi],
+        )
+        lam = continuation(lo, hi) if self.has_visit else None
+        return problem, NodeState(exits, lam)
+
+
+@dataclass
 class _NodeBase:
-    """A node's inputs that no pass changes."""
+    """A node's inputs that no pass changes; its grid-sized arrays are built by blocks."""
 
     k: int
     visits: IntArray
     units: IntArray
     segment: IntArray
     slot: IntArray
-    exits: FloatArray
-    problem: NodeProblem
+    source: _NodeSource
     death_bounded: np.ndarray
     visit_bounded: np.ndarray
+    underflow: int
+
+    @property
+    def unit_weight(self) -> FloatArray:
+        """``(c,)`` each row's unit weight."""
+        return self.source.unit_weight
+
+    @property
+    def follow(self) -> np.ndarray:
+        """``(c,)`` whether each row follows the regime at this visit."""
+        return self.source.follow
 
 
 @dataclass
@@ -833,6 +1193,13 @@ class _Fit:
         self.data = data
         self.seed = estimator._resolved_seed()
         self.rng = np.random.default_rng(self.seed)
+        # Blocks kept between a node's passes (None: all) and the walk's pass counts (X139 B2).
+        # ``forced`` (a test seam) fixes the kept blocks; otherwise the memory check picks them.
+        self.resident: int | None = None
+        self.forced: tuple[int | None] | None = None
+        self.predicted = 0
+        self.passes = 0
+        self.replayed = 0
 
     # .......................................................... inputs
 
@@ -1067,6 +1434,8 @@ class _Fit:
             p1s.append(p1)
             if position == 0:
                 records["propensity"] = chosen
+        records["decide"] = decide
+        records["window"] = TX
         return _CapFits(cap, seg, segment_of_visit, hazards, visits, censors, p1s, labels, records)
 
     # .......................................................... nodes
@@ -1077,22 +1446,6 @@ class _Fit:
         if not self.est.cross_fit:
             return np.zeros(units.size, dtype=int)
         return np.searchsorted(fits.labels, self.folds[units])
-
-    def _cumulative(self, models: list[Any], index: IntArray, X: FloatArray) -> FloatArray:
-        """``(c, M)`` each row's cumulative hazard on the grid, from its fold's model."""
-        out = np.zeros((X.shape[0], self.grid.size))
-        for m in np.unique(index):
-            rows = np.flatnonzero(index == m)
-            out[rows] = models[m].cumulative_hazard(X[rows], self.grid)
-        return out
-
-    def _jumps(self, cumulative: FloatArray, entry: FloatArray, closed: bool) -> FloatArray:
-        jumps = np.diff(np.concatenate([np.zeros((cumulative.shape[0], 1)), cumulative], 1), axis=1)
-        if closed:
-            jumps[self.grid[None, :] < entry[:, None]] = 0.0
-        else:
-            jumps[self.grid[None, :] <= entry[:, None]] = 0.0
-        return jumps
 
     def _prefix(
         self, fits: _CapFits, r: int, units_mask: np.ndarray, fixed: int | None
@@ -1105,11 +1458,8 @@ class _Fit:
         units = seg.unit[rows]
         index = self._model_index(fits, units, fixed)
         X = nuisance.design(data, self.coded, seg.visit[rows])
-        cum = self._cumulative(fits.censoring, index, X)
-        dC = self._jumps(cum, seg.entry[rows], closed=True)
         end = np.where(seg.next_visit[rows] >= 0, seg.stop[rows], np.inf)
-        inside = self.grid[None, :] < end[:, None]
-        retained = np.prod(np.where(inside, 1.0 - np.clip(dC, 0.0, 1.0), 1.0), axis=1)
+        retained = stream.retained(fits.censoring, index, X, self.grid, seg.entry[rows], end)
         visits = seg.visit[rows]
         decision = np.asarray(data.decision, dtype=bool)[visits]
         p1 = np.array([fits.p1[i][v] for i, v in zip(index, visits, strict=True)])
@@ -1151,118 +1501,79 @@ class _Fit:
         slot = self.values[r][at_k]
         index = self._model_index(fits, units, fixed)
         X_slot = nuisance.design(data, self.coded, at_k, slot=slot)
-        entry = seg.entry[rows]
-        stop = seg.stop[rows]
-        exit_code = seg.exit[rows]
         c, M = at_k.size, self.grid.size
         has_visit = k < cap
         E = J + int(has_visit)
-        deaths = np.empty((J, c, M))
-        for j in range(J):
-            cum = self._cumulative([h[j] for h in fits.hazards], index, X_slot)
-            deaths[j] = self._jumps(cum, entry, closed=False)
-        bounded = _chunked.bound_jumps(deaths[None])
-        death_bounded = np.zeros(c, dtype=bool) if bounded is None else bounded[0].any(axis=-1)
-        exits = np.empty((E, c, M))
-        exits[:J] = deaths
-        at_risk = (self.grid[None, :] > entry[:, None]) & (self.grid[None, :] <= stop[:, None])
-        events = np.zeros((E, c, M), dtype=bool)
-        position = np.searchsorted(self.grid, stop)
-        inside = (position < M) & (stop <= self.grid[-1])
-        for j, code in enumerate(self.codes):
-            hit = np.flatnonzero(inside & (exit_code == code))
-            events[j, hit, position[hit]] = True
         follow = self.coded[at_k] == slot
-        visit_bounded = np.zeros(c, dtype=bool)
-        visit_at = np.full(c, -1, dtype=int)
+        grid = self.grid
+        deaths = [
+            stream.GridHazards([h[j] for h in fits.hazards], index, X_slot, grid) for j in range(J)
+        ]
+        visit = visit_observed = None
+        observed_position = np.cumsum(~follow) - 1
         if has_visit:
-            cum = self._cumulative(fits.visit, index, X_slot)
-            dV = self._jumps(cum, entry, closed=False)
-            factual = dV.copy()
+            visit = stream.GridHazards(fits.visit, index, X_slot, grid)
             others = np.flatnonzero(~follow)
             if others.size:
                 X_obs = nuisance.design(data, self.coded, at_k[others])
-                cum = self._cumulative(fits.visit, index[others], X_obs)
-                factual[others] = self._jumps(cum, entry[others], closed=False)
-            exits_here = events[:J].any(axis=0)
-            hit = np.flatnonzero(inside & (exit_code == -1))
-            visit_seen = np.zeros((c, M), dtype=bool)
-            visit_seen[hit, position[hit]] = True
-            exits_here = exits_here | visit_seen
-            # A visit jump of one is kept only where every row at risk whose factual jump
-            # reaches one exits there (a scheduled visit); elsewhere it is bounded.
-            scheduled = scheduled_visits(factual, at_risk, exits_here)
-            over = dV >= 1.0
-            keep = over & scheduled[None, :]
-            clip = over & ~scheduled[None, :]
-            dV = np.where(keep, 1.0, np.where(clip, 1.0 - _chunked.JUMP_BOUND, dV))
-            visit_bounded = clip.any(axis=1)
-            exits[J] = visit_exit(deaths, dV)
-            events[J] = visit_seen
-            visit_at = np.searchsorted(self.grid[self.visit_grid], stop)
-            visit_at = np.where((exit_code == -1) & (visit_at < self.visit_grid.size), visit_at, -1)
-        # The slot weight: prod_{m<k} pi_m S_{c,m}, times pi(d | s_k), times S_c(u-) at the slot.
-        cum = self._cumulative(fits.censoring, index, X_slot)
-        dC = self._jumps(cum, entry, closed=True)
-        retention = np.cumprod(1.0 - np.clip(dC, 0.0, 1.0), axis=1)
-        before = censoring_before(retention)
+                visit_observed = stream.GridHazards(fits.visit, index[others], X_obs, grid)
+        censoring = stream.GridHazards(fits.censoring, index, X_slot, grid)
         decision = np.asarray(data.decision, dtype=bool)[at_k]
         p1 = np.array([fits.p1[i][v] for i, v in zip(index, at_k, strict=True)])
         pi = np.where(decision, np.where(slot == 1, p1, 1.0 - p1), 1.0)
-        product = (prefix[at_k] * pi)[:, None] * before
-        floor = self.floor
-        weight = floored_weight(product, floor)
-        weight[self.grid[None, :] <= entry[:, None]] = 0.0
-        relevant = at_risk & follow[:, None]
-        self.floor_cells[0] += int(np.count_nonzero(relevant))
-        self.floor_cells[1] += int(np.count_nonzero(relevant & (product < floor)))
         unit_weight = np.ones(c) if data._weight is None else data._weight[units]
         P = len(self.targets)
-        problem = NodeProblem(
-            rows=units,
-            unit_weight=unit_weight,
-            total_weight=self.total_weight,
-            at_risk=at_risk,
-            events=events,
+        shape = (J, self.visit_grid.size, len(est.horizons)) if has_visit else None
+        source = _NodeSource(
+            fit=self,
+            k=k,
+            has_visit=has_visit,
+            units=units,
+            visits=at_k,
+            slot_design=X_slot,
+            model_index=index,
+            entry=seg.entry[rows],
+            stop=seg.stop[rows],
+            exit_code=seg.exit[rows],
             follow=follow,
-            slot_weight=weight,
-            cause=np.array([j for j, _ in self.targets], dtype=int),
-            tau=np.array([self.tau_pos[q] for _, q in self.targets], dtype=int),
-            tau_bin=np.array([q for _, q in self.targets], dtype=int),
-            bin_of=self.bin_of,
-            n_bins=len(est.horizons),
-            visit_grid=self.visit_grid if has_visit else np.empty(0, dtype=int),
-            visit_at=visit_at,
-            next_value=np.zeros((c, P)),
+            factor=prefix[at_k] * pi,
+            unit_weight=unit_weight,
+            deaths=deaths,
+            visit=visit,
+            visit_observed=visit_observed,
+            observed_position=observed_position,
+            censoring=censoring,
+            bounds=targeting.node_bounds(c, P, E, M, shape),
         )
-        return _NodeBase(k, at_k, units, rows, slot, exits, problem, death_bounded, visit_bounded)
+        death_bounded, visit_bounded, relevant, floored, underflow = source.sweep(est.n_jobs)
+        self.floor_cells[0] += relevant
+        self.floor_cells[1] += floored
+        return _NodeBase(
+            k, at_k, units, rows, slot, source, death_bounded, visit_bounded, underflow
+        )
 
-    def _continuation_input(
-        self, fits: _CapFits, r: int, base: _NodeBase, model: Any
+    def _continuation_block(
+        self, fits: _CapFits, base: _NodeBase, model: Any, lo: int, hi: int
     ) -> FloatArray:
-        """``(J, c, U, B)`` the bin hazards of a node's rows at every visit-grid time."""
+        """``(J, hi - lo, U, B)`` the bin hazards of rows ``lo:hi`` at every visit-grid time."""
         data = self.data
-        c = base.visits.size
-        U = self.visit_grid.size
-        J = len(self.codes)
-        B = len(self.est.horizons)
-        X = nuisance.design(data, self.coded, base.visits, slot=base.slot)
+        J, U, B = len(self.codes), self.visit_grid.size, len(self.est.horizons)
+        X = base.source.slot_design[lo:hi]
         u = self.grid[self.visit_grid]
-        out = np.zeros((J, c, U, B))
-        entry = data.visit_time[base.visits]
+        out = np.zeros((J, hi - lo, U, B))
+        entry = data.visit_time[base.visits[lo:hi]]
         models = model if isinstance(model, list) else None
         index = (
-            self._model_index(fits, base.units, None)
+            self._model_index(fits, base.units[lo:hi], None)
             if models is not None
-            else np.zeros(c, dtype=int)
+            else np.zeros(hi - lo, dtype=int)
         )
         for m in np.unique(index):
             rows = np.flatnonzero(index == m)
             source = models[m] if models is not None else model
-            Xr = np.repeat(X[rows], U, axis=0)
-            ur = np.tile(u, rows.size)
-            lam = source.hazards(Xr, ur).reshape(J, rows.size, U, B)
-            out[:, rows] = lam
+            out[:, rows] = source.grid_hazards(X[rows], u)
+        # No reader uses these cells (the visit exit and slot weight are zero at or before
+        # entry); zeroing them keeps a user learner's non-finite prediction out of the walk.
         out[:, (u[None, :] <= entry[:, None])] = 0.0
         return out
 
@@ -1274,7 +1585,7 @@ class _Fit:
         previous = base_next.visits - 1
         X = nuisance.design(data, self.coded, previous)
         u = data.visit_time[base_next.visits]
-        weight = base_next.problem.unit_weight
+        weight = base_next.unit_weight
         return ContinuationModel.fit(
             self.est.continuation_learner,
             X,
@@ -1306,6 +1617,7 @@ class _Fit:
             prefix = self._prefix(fits, r, units_mask, fixed)
             bases = [self._node_base(fits, r, k, units_mask, fixed, prefix) for k in range(cap + 1)]
         P = len(self.targets)
+        J, U, B = len(self.codes), self.visit_grid.size, len(est.horizons)
         walks: list[NodeWalk | None] = [None] * (cap + 1)
         models: list[Any] = [None] * (cap + 1)
         following: _NodeBase | None = None
@@ -1316,35 +1628,43 @@ class _Fit:
             if base is None:
                 following, soft, following_start = None, None, None
                 continue
-            problem = base.problem
-            lam = None
-            if problem.has_visit:
+            source = base.source
+            c = source.size
+            lam: Callable[[int, int], FloatArray] | None = None
+            next_value = np.zeros((c, P))
+            if source.has_visit:
                 if following is None or soft is None:
                     # No row reached the next visit: the visit exit has no continuation.
-                    lam = np.zeros(
-                        (len(self.codes), base.visits.size, self.visit_grid.size, len(est.horizons))
-                    )
+                    def lam(lo: int, hi: int) -> FloatArray:
+                        return np.zeros((J, hi - lo, U, B))
                 else:
+                    model: Any
                     if continuation == "fit":
                         model = self._fit_continuation(following, soft, base)
                         models[k] = model
-                        lam = self._continuation_input(fits, r, base, model)
                     else:
-                        lam = self._continuation_input(fits, r, base, continuation[k])
+                        model = continuation[k]
+                    lam = partial(self._continuation_block, fits, base, model)
                 # Z_{k+1} at each follower's observed next visit.
-                next_value = np.zeros((base.visits.size, P))
                 if following is not None and following_start is not None:
                     where = {int(v): i for i, v in enumerate(following.visits)}
                     nexts = fits.segments.next_visit[base.segment]
                     for i, v in enumerate(nexts):
                         j = where.get(int(v))
-                        if j is not None and problem.follow[i]:
+                        if j is not None and base.follow[i]:
                             next_value[i] = following_start[j]
-                problem = _replace_next(problem, next_value)
-            state = NodeState(base.exits.copy(), lam)
-            record = targeting.walk_node(
-                problem,
-                state,
+            blocks = stream.NodeBlocks(
+                bounds=source.bounds,
+                build=partial(source.build, continuation=lam, next_value=next_value),
+                unit_weight=source.unit_weight,
+                total_weight=self.total_weight,
+                n_targets=P,
+                n_bins=B,
+                causes=J,
+            )
+            record = stream.walk_blocks(
+                blocks,
+                resident=self.resident,
                 sigma=np.ones(P) if sigma is None else sigma,
                 covariance=np.eye(P) if covariance is None else covariance,
                 cutoff=cutoff,
@@ -1354,9 +1674,11 @@ class _Fit:
                 walk=walk,
                 n_jobs=est.n_jobs,
             )
-            walks[k] = record
-            soft = targeting.soft_outcome(problem, record.state)
-            following, following_start = base, record.start
+            self.passes += record.passes
+            self.replayed += record.replayed
+            walks[k] = record.walk
+            soft = record.soft
+            following, following_start = base, record.walk.start
         start = np.zeros((self.data.n, P))
         base0 = bases[0]
         walk0 = walks[0]
@@ -1379,7 +1701,7 @@ class _Fit:
         scores = []
         for base, record in zip(result.bases, result.walks, strict=True):
             np.add.at(curve, base.units, record.parts)
-            scores.append(targeting.score_of(base.problem, record.parts))
+            scores.append((base.unit_weight @ record.parts) / self.total_weight)
         del n
         return psi, curve, scores
 
@@ -1552,19 +1874,43 @@ class _Fit:
         )
         self.floor_cells = [0, 0]
         # Before any learner: the memory check.
-        rows = max(int(np.count_nonzero(data.visit_index == k)) for k in range(max(self.caps) + 1))
-        predicted = longitudinal_peak_bytes(
-            rows=rows,
+        node_rows = [
+            int(np.count_nonzero(data.visit_index == k)) for k in range(max(self.caps) + 1)
+        ]
+        covariates = nuisance.design(data, self.coded, np.arange(1)).shape[1]
+        libraries = (*est.hazard_library, *est.visit_library, *est.censoring_library)
+        memory = longitudinal_memory(
+            node_rows=node_rows,
             times=self.grid.size,
             causes=len(self.codes),
             visit_times=self.visit_grid.size,
             targets=len(self.targets),
             bins=len(est.horizons),
             units=n * len(est._regimes),
-            covariates=nuisance.design(data, self.coded, np.arange(1)).shape[1],
+            covariates=covariates,
             block_cells=targeting.NODE_CELLS,
+            jobs=est.n_jobs,
+            segment_rows=int(sum(node_rows)),
+            visits=int(data.visit_time.size),
+            design_width=design_width(libraries, covariates),
+            generic_continuation=est.continuation_learner is not None,
+            stratified=any(isinstance(m, StratifiedNelsonAalen) for m in libraries),
         )
-        check_longitudinal_memory(predicted, est.max_memory_bytes)
+        check_longitudinal_memory(memory.streamed, est.max_memory_bytes)
+        self.resident, self.predicted = memory.resident(est.max_memory_bytes)
+        if self.forced is not None:
+            self.resident = self.forced[0]
+        cells = sum(node_rows) * self.grid.size * len(est._regimes)
+        _LOG.info(
+            "continuous-time longitudinal fit: about %d walked cells per pass over the nodes "
+            "(about %.0f s per pass at 5 us a cell), predicted peak %.2f GiB, %s",
+            cells,
+            5e-6 * cells,
+            self.predicted / 2**30,
+            "every node walked whole"
+            if self.resident is None
+            else f"{self.resident} of each node's blocks kept between passes",
+        )
         fits = {cap: self._fit_cap(cap) for cap in sorted(set(self.caps))}
         # The continuation's selection folds, by unit, drawn after the nuisance fits so the
         # draws before them follow the baseline engine's order.
@@ -1576,7 +1922,7 @@ class _Fit:
         psis, curves, initial_psi, node_scores, steps = [], [], [], [], []
         converged = True
         totals: list[FloatArray] = []
-        death_rows = visit_rows = total_rows = 0
+        death_rows = visit_rows = total_rows = underflow_rows = 0
         for r, _regime in enumerate(est._regimes):
             fit = fits[self.caps[r]]
             if est.cross_fit:
@@ -1595,11 +1941,13 @@ class _Fit:
             bases = [self._node_base(fit, r, k, everyone, None, prefix) for k in range(fit.cap + 1)]
             initial = self._pass(fit, r, everyone, None, source, walk=False, bases=bases)
             psi0, curve0, _ = self._influence(initial)
+            _check_finite(initial, _regime.label)
+            N = len(initial.walks)
+            del initial  # its node records are read above; the targeted pass builds its own
             weight = self.unit_weights / self.total_weight
             centred = curve0
             covariance = (centred * weight[:, None]).T @ centred
             sigma = np.sqrt(np.diag(covariance))
-            N = len(initial.walks)
             targeted = self._pass(
                 fit,
                 r,
@@ -1623,8 +1971,11 @@ class _Fit:
             for base in targeted.bases:
                 death_rows += int(base.death_bounded.sum())
                 visit_rows += int(base.visit_bounded.sum())
+                underflow_rows += base.underflow
                 total_rows += base.visits.size
             totals.append(total)
+            # Release this regime's node arrays before the next regime builds its own.
+            del bases, targeted
         if death_rows or visit_rows:
             _warn(
                 f"The initial hazard fits put a combined jump of one or more at {death_rows} "
@@ -1662,11 +2013,18 @@ class _Fit:
             weight_floor=self.floor,
             jump_bound_share=death_rows / total_rows if total_rows else 0.0,
             visit_bound_share=visit_rows / total_rows if total_rows else 0.0,
+            survival_underflow_share=underflow_rows / total_rows if total_rows else 0.0,
             history_restriction=HISTORY_RESTRICTION,
             cross_fitted=est.cross_fit,
             n_folds=int(np.unique(self.folds).size) if est.cross_fit else 1,
             grid_size=int(self.grid.size),
             dropped_visits=int(data.dropped_visits),
+            treatment_rows=self._treatment_rows(fits[max(self.caps)]),
+        )
+        _LOG.info(
+            "continuous-time longitudinal fit: %d walk passes, %d steps replayed on rebuilt blocks",
+            self.passes,
+            self.replayed,
         )
         return build_result(
             self,
@@ -1674,6 +2032,22 @@ class _Fit:
             curves,
             record,
             jump_bounded=bool(death_rows or visit_rows),
+        )
+
+    def _treatment_rows(self, fits: _CapFits) -> TreatmentRows:
+        """The decision-visit rows at ``fits``' cap and their out-of-fold ``p1``."""
+        data = self.data
+        rows = np.flatnonzero(fits.records["decide"])
+        units = data.unit[rows]
+        fold = self._model_index(fits, units, None)
+        p1 = np.array([fits.p1[m][r] for m, r in zip(fold, rows, strict=True)], dtype=float)
+        return TreatmentRows(
+            unit=units.astype(int),
+            visit=np.asarray(data.visit_index[rows], dtype=int),
+            treatment=self.coded[rows].astype(int),
+            p1=p1,
+            fold=fold.astype(int),
+            window=np.asarray(fits.records["window"][rows], dtype=float),
         )
 
     def _followers_at_last(self) -> tuple[int, ...]:
@@ -1724,11 +2098,14 @@ class _Fit:
                 slot = self.values[r][previous]
                 pi = np.where(decision, np.where(slot == 1, p1, 1.0 - p1), 1.0)
                 X = nuisance.design(data, self.coded, previous, slot=slot)
-                cum = self._cumulative(fit.censoring, index, X)
-                dC = self._jumps(cum, data.visit_time[previous], closed=True)
-                u = data.visit_time[chosen]
-                inside = self.grid[None, :] < u[:, None]
-                retained = np.prod(np.where(inside, 1.0 - np.clip(dC, 0.0, 1.0), 1.0), axis=1)
+                retained = stream.retained(
+                    fit.censoring,
+                    index,
+                    X,
+                    self.grid,
+                    data.visit_time[previous],
+                    data.visit_time[chosen],
+                )
                 product = prefix[previous] * pi * retained
                 weight = self.unit_weights[data.unit[chosen]]
                 share = float(np.sum(weight / np.maximum(product, self.floor)) / self.total_weight)
@@ -1746,12 +2123,6 @@ class _Fit:
         return tuple(out)
 
 
-def _replace_next(problem: NodeProblem, next_value: FloatArray) -> NodeProblem:
-    from dataclasses import replace
-
-    return replace(problem, next_value=next_value)
-
-
 @dataclass
 class _ZeroContinuation:
     """A continuation with no event in any bin, for a fold whose node had no follower."""
@@ -1761,6 +2132,9 @@ class _ZeroContinuation:
 
     def hazards(self, x: FloatArray, u: FloatArray) -> FloatArray:
         return np.zeros((self.J, x.shape[0], self.B))
+
+    def grid_hazards(self, x: FloatArray, u: FloatArray) -> FloatArray:
+        return np.zeros((self.J, x.shape[0], u.size, self.B))
 
 
 def _empty_model(fit: _Fit) -> _ZeroContinuation:

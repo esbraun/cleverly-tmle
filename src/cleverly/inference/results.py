@@ -47,6 +47,7 @@ from .influence import (
     with_components,
     with_precedent_status,
 )
+from .replicate import replicate_covariance
 from .switched import SWITCHED_REFUSAL
 
 __all__ = [
@@ -445,8 +446,60 @@ def shared_jackknife(estimates: Mapping[str, ParameterEstimate], names: Sequence
     return first
 
 
+def shared_replicates(estimates: Mapping[str, ParameterEstimate], names: Sequence[str]) -> Any:
+    """The one replicate record the selected estimates share, or ``None``.
+
+    Parameters
+    ----------
+    estimates : Mapping of str to ParameterEstimate
+        The estimates of one fit.
+    names : sequence of str
+        The selected names.
+
+    Returns
+    -------
+    ReplicateVariance or None
+        The first selected estimate's replicate record, whose design, route and refit
+        covariance every selected estimate shares, or ``None`` when none carries one.
+
+    Raises
+    ------
+    CapabilityError
+        When some selected estimates carry a replicate variance and others do not, or when
+        they carry the designs, routes or refit covariances of different fits.
+    """
+    records = [estimates[name].replicate for name in names]
+    present = [record for record in records if record is not None]
+    if not present:
+        return None
+    if len(present) != len(records):
+        raise CapabilityError(
+            f"the selected estimates {list(names)} mix a replicate variance with another "
+            "variance, so no joint variance is defined.",
+            reason=RefusalReason.INFERENCE_GAP,
+            alternative="Select estimates of one fit with replicates=.",
+        )
+    first = present[0]
+    for record in present[1:]:
+        same = record.design is first.design and record.route == first.route
+        if same and first.covariance is not None:
+            same = record.covariance is not None and first.covariance.same_as(record.covariance)
+        if not same:
+            raise CapabilityError(
+                f"the selected estimates {list(names)} read the replicate variances of "
+                "different fits, so no joint variance is defined.",
+                reason=RefusalReason.INFERENCE_GAP,
+                alternative="Select estimates of one fit.",
+            )
+    return first
+
+
 def _reported_stack(
-    estimate: ParameterEstimate, policy: Any = None, node: Any = None, jackknife: Any = None
+    estimate: ParameterEstimate,
+    policy: Any = None,
+    node: Any = None,
+    jackknife: Any = None,
+    refit: Any = None,
 ) -> FloatArray:
     """The reported-scale curve, followed by the reported-scale gradients it carries.
 
@@ -467,14 +520,25 @@ def _reported_stack(
     if jackknife is not None:
         assert estimate.jackknife is not None
         parts.append(_reported_vector(estimate, estimate.jackknife.gradient))
+    if refit is not None:
+        assert estimate.replicate is not None and estimate.replicate.gradient is not None
+        parts.append(_reported_vector(estimate, estimate.replicate.gradient))
     return np.concatenate(parts)
 
 
 def _split_stack(
-    vector: FloatArray, policy: Any = None, node: Any = None, jackknife: Any = None
+    vector: FloatArray,
+    policy: Any = None,
+    node: Any = None,
+    jackknife: Any = None,
+    refit: Any = None,
 ) -> tuple[FloatArray, dict[str, Any]]:
     """The curve, and the ``make_estimate`` arguments of the gradients, from a stacked vector."""
     carried: dict[str, Any] = {}
+    if refit is not None:
+        k = len(refit.names)
+        carried.update(refit_gradient=vector[-k:])
+        vector = vector[:-k]
     if jackknife is not None:
         k = len(jackknife.names)
         carried.update(jackknife=jackknife, jackknife_gradient=vector[-k:])
@@ -488,6 +552,28 @@ def _split_stack(
         carried.update(policy=policy, gradient=vector[-k:])
         vector = vector[:-k]
     return vector, carried
+
+
+def _replicate_arguments(
+    estimates: Mapping[str, ParameterEstimate],
+    names: Sequence[str],
+    replicate: Any,
+    carried: dict[str, Any],
+) -> dict[str, Any]:
+    """The ``make_estimate`` replicate arguments of a derived estimate, from its inputs."""
+    if replicate is None:
+        return {}
+    gradient = carried.pop("refit_gradient", None)
+    if replicate.covariance is None:
+        return {"replicates": replicate.design}
+    failed = sorted(
+        {
+            code
+            for name in names
+            for code in estimates[name].replicate.failed_replicates  # type: ignore[union-attr]
+        }
+    )
+    return {"replicates": replicate.design, "refit": (replicate.covariance, gradient, failed)}
 
 
 def _jackknife_failed(
@@ -538,6 +624,28 @@ def estimate_covariance(
                 "Call contrast() for the variance of a smooth function of the estimates, or "
                 "report horizons at which the followers hold both outcome values."
             ),
+        )
+    replicate = shared_replicates(estimates, chosen)
+    if replicate is not None and replicate.covariance is not None:
+        # The refitted replicate covariance of the reported estimates, carried to the selection
+        # by each estimate's gradient, as the jackknife's below.
+        records = [estimates[name].replicate for name in chosen]
+        rows = []
+        for record in records:
+            # shared_replicates checked that every selected estimate carries a refit record.
+            assert record is not None and record.gradient is not None
+            rows.append(np.asarray(record.gradient, dtype=float))
+        gradients = np.vstack(rows)
+        covariance = gradients @ replicate.covariance.matrix @ gradients.T
+        for index, record in enumerate(records):
+            if record is not None and record.failed_replicates:
+                covariance[index, :] = np.nan
+                covariance[:, index] = np.nan
+        return np.asarray(covariance, dtype=float)
+    if replicate is not None:
+        return replicate_covariance(
+            np.column_stack([estimates[name].influence_curve for name in chosen]),
+            replicate.design,
         )
     jackknife = shared_jackknife(estimates, chosen)
     if jackknife is not None:
@@ -607,13 +715,16 @@ def smooth_contrast(
     policy = shared_policy(estimates, chosen) if rule == "policy_weighted" else None
     node = shared_node(estimates, chosen)
     jackknife = shared_jackknife(estimates, chosen)
-    if policy is None and node is None and jackknife is None:
+    replicate = shared_replicates(estimates, chosen)
+    refit = None if replicate is None else replicate.covariance
+    if policy is None and node is None and jackknife is None and refit is None:
         curves = [_reported_curve(estimates[key]) for key in chosen]
     else:
-        # Under the policy-weighted rule, with a boundary-node supplement, or with a cluster
-        # jackknife, each input's gradient over the fit's levels rides below its curve, so the
-        # delta method's one linear map carries them all.
-        curves = [_reported_stack(estimates[key], policy, node, jackknife) for key in chosen]
+        # Under the policy-weighted rule, with a boundary-node supplement, with a cluster
+        # jackknife, or with a refitted replicate variance, each input's gradient over the
+        # fit's levels rides below its curve, so the delta method's one linear map carries
+        # them all.
+        curves = [_reported_stack(estimates[key], policy, node, jackknife, refit) for key in chosen]
     value, curve = delta_method(
         function,
         [estimates[key].psi for key in chosen],
@@ -631,9 +742,10 @@ def smooth_contrast(
     if transform is not None:
         curve = _transform_slope(value, transform) * curve
     carried: dict[str, Any] = {}
-    if policy is not None or node is not None or jackknife is not None:
-        curve, carried = _split_stack(curve, policy, node, jackknife)
+    if policy is not None or node is not None or jackknife is not None or refit is not None:
+        curve, carried = _split_stack(curve, policy, node, jackknife, refit)
         carried.update(_jackknife_failed(estimates, chosen, jackknife))
+    carried.update(_replicate_arguments(estimates, chosen, replicate, carried))
     estimate = make_estimate(
         name or f"contrast({', '.join(chosen)})",
         value,
@@ -649,6 +761,7 @@ def smooth_contrast(
         reference_df=minimum_reference_df([estimates[key] for key in chosen]),
         support=combine_support((estimates[key].support for key in chosen), kind=support_kind),
         outcome_family=shared_family([estimates[key] for key in chosen]),
+        curve_t_reference=all(estimates[key].curve_t_reference for key in chosen),
         rule_widened=any(estimates[key].rule_widened for key in chosen),
     )
     estimate = replace(estimate, **floors)
@@ -776,6 +889,16 @@ def transform_estimate(
             jackknife_gradient=slope * estimate.jackknife.gradient,
             jackknife_failed=estimate.jackknife.failed_refits,
         )
+    if estimate.replicate is not None:
+        record = estimate.replicate
+        carried["replicates"] = record.design
+        if record.covariance is not None:
+            assert record.gradient is not None
+            carried["refit"] = (
+                record.covariance,
+                slope * record.gradient,
+                record.failed_replicates,
+            )
     mapped = make_estimate(
         estimate.name,
         estimate.psi,
@@ -791,6 +914,7 @@ def transform_estimate(
         reference_df=estimate.reference_df,
         support=estimate.support,
         outcome_family=estimate.outcome_family,
+        curve_t_reference=estimate.curve_t_reference,
         rule_widened=estimate.rule_widened,
         # The delta method carries the predictable variation by the same slope as the curve.
         predictable_variance=None
@@ -1328,15 +1452,17 @@ def ratio_contrast(
     policy = shared_policy(estimates, chosen) if rule == "policy_weighted" else None
     node = shared_node(estimates, chosen)
     jackknife = shared_jackknife(estimates, chosen)
+    replicate = shared_replicates(estimates, chosen)
+    refit = None if replicate is None else replicate.covariance
     top, bottom = estimates[numerator], estimates[denominator]
-    if policy is None and node is None and jackknife is None:
+    if policy is None and node is None and jackknife is None and refit is None:
         psi_a, ic_a = top.psi, _reported_curve(top)
         psi_b, ic_b = bottom.psi, _reported_curve(bottom)
     else:
-        # The log-ratio curves are linear in the input curves, so the policy, node and
-        # jackknife gradients ride along.
-        psi_a, ic_a = top.psi, _reported_stack(top, policy, node, jackknife)
-        psi_b, ic_b = bottom.psi, _reported_stack(bottom, policy, node, jackknife)
+        # The log-ratio curves are linear in the input curves, so the policy, node,
+        # jackknife and refitted replicate gradients ride along.
+        psi_a, ic_a = top.psi, _reported_stack(top, policy, node, jackknife, refit)
+        psi_b, ic_b = bottom.psi, _reported_stack(bottom, policy, node, jackknife, refit)
     if complement:
         psi_a, ic_a = 1.0 - psi_a, -ic_a
         psi_b, ic_b = 1.0 - psi_b, -ic_b
@@ -1355,9 +1481,11 @@ def ratio_contrast(
             f"{view}{numerator}={psi_a:.6g} and {view}{denominator}={psi_b:.6g}"
         ) from None
     carried: dict[str, Any] = {}
-    if policy is not None or node is not None or jackknife is not None:
-        curve, carried = _split_stack(curve, policy, node, jackknife)
+    if policy is not None or node is not None or jackknife is not None or refit is not None:
+        curve, carried = _split_stack(curve, policy, node, jackknife, refit)
         carried.update(_jackknife_failed(estimates, chosen, jackknife))
+    # A replicate fit's ratio reads the replicate records, as smooth_contrast's (X2).
+    carried.update(_replicate_arguments(estimates, chosen, replicate, carried))
     estimate = make_estimate(
         name,
         float(np.exp(log_psi)),
@@ -1373,6 +1501,7 @@ def ratio_contrast(
         reference_df=minimum_reference_df([estimates[key] for key in chosen]),
         support=combine_support((estimates[key].support for key in chosen), kind="derived"),
         outcome_family=shared_family([estimates[key] for key in chosen]),
+        curve_t_reference=all(estimates[key].curve_t_reference for key in chosen),
         rule_widened=any(estimates[key].rule_widened for key in chosen),
     )
     return replace(estimate, **floors)

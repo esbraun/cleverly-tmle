@@ -33,10 +33,11 @@ Evidence: the exact-law tests ``tests/unit/test_influence_gateaux_mediation.py``
 Gateaux derivative of the functional), ``tests/unit/test_remainder_mediation.py`` (the corrected
 second-order remainder and the robustness table), and ``tests/unit/test_mediation_exact.py``,
 ``test_mediation_targeting.py`` and ``test_mediation_crossfit.py`` (the engine on the finite law,
-the solved scores and the fold rule).  The registered ``mediation-static`` study measures the
-configurations of :data:`MEDIATION_MEASURED` on the scales of :data:`MEDIATION_MEASURED_SCALES`,
-which read ``supported`` when cross-fitted with two arms (:func:`mediation_support`); every other
-configuration reads ``experimental``, the natural effects on the ratio scale included.
+the solved scores and the fold rule).  The registered ``mediation-static`` and
+``mediation-incremental`` studies measure the configurations of :data:`MEDIATION_MEASURED` on the
+scales of :data:`MEDIATION_MEASURED_SCALES`, which read ``supported`` when cross-fitted with two
+arms (:func:`mediation_support`); every other configuration reads ``experimental``, the natural
+effects on the ratio scale and the incremental effects of a continuous outcome included.
 
 Robustness (plan X5 2.4, pinned on the finite law): the estimate is consistent when any one of
 ``g``, ``q``, ``h``, ``r``, ``b`` and the pseudo-regressions is wrong, and under the pairs
@@ -46,6 +47,7 @@ Robustness (plan X5 2.4, pinned on the finite law): the estimate is consistent w
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, ClassVar, Final, Literal
@@ -69,12 +71,26 @@ from ..inference.results import (
     select_estimates,
     smooth_contrast,
 )
+from ..interventions import Incremental
+from ..learners.crossfit import Folds
 from ..learners.super_learner import resolve_learner
 from ..provenance import fingerprint_array, record
 from ..utils.bounds import resolve_g_bounds
 from ..utils.frames import frame_from_dict
-from ._mediation_nuisance import Learners, MediationNuisance, draw_folds, fit_nuisances
-from ._mediation_targeting import StaticTargeting, target_static
+from ._mediation_nuisance import (
+    Learners,
+    MediationNuisance,
+    draw_folds,
+    fit_incremental_pseudo,
+    fit_nuisances,
+)
+from ._mediation_targeting import (
+    INCREMENTAL_MAX_PASSES,
+    IncrementalTargeting,
+    StaticTargeting,
+    target_incremental,
+    target_static,
+)
 
 __all__ = [
     "MEDIATION_MEASURED",
@@ -82,28 +98,34 @@ __all__ = [
     "MediationTMLE",
     "block_name",
     "effect_names",
+    "incremental_block_names",
+    "incremental_effect_names",
     "mediation_support",
 ]
 
-Functional = Literal["interventional", "natural"]
+Functional = Literal["interventional", "natural", "incremental"]
 
 #: The configurations a registered study measures, keyed by ``(functional, outcome)``, each with
 #: the study that measures it.  ``mediation-static`` measures the interventional effects of a
 #: binary outcome (laws S and Sv), of a bounded continuous outcome (law S-cont) and the natural
-#: effects of a binary outcome (law S0), each cross-fitted with two arms.  The natural effects
-#: of a continuous outcome read experimental.
+#: effects of a binary outcome (law S0); ``mediation-incremental`` measures the incremental
+#: effects of a binary outcome (laws S and S0).  Each is cross-fitted with two arms.  The natural
+#: and incremental effects of a continuous outcome read experimental.
 MEDIATION_MEASURED: Final[Mapping[tuple[str, str], str]] = {
     ("interventional", "binary"): "mediation-static",
     ("interventional", "continuous"): "mediation-static",
     ("natural", "binary"): "mediation-static",
+    ("incremental", "binary"): "mediation-incremental",
 }
 
 #: The scales a registered study measures for each functional's effects.  Law S calibrates the
 #: interventional effects on both scales; law S0 has no ratio row, so the natural effects on the
-#: ratio scale read experimental even where the blocks they divide are measured.
+#: ratio scale read experimental even where the blocks they divide are measured.  Incremental
+#: effects are reported on the difference scale only.
 MEDIATION_MEASURED_SCALES: Final[Mapping[str, frozenset[str]]] = {
     "interventional": frozenset({"difference", "ratio"}),
     "natural": frozenset({"difference"}),
+    "incremental": frozenset({"difference"}),
 }
 
 #: The effect names of each functional, in the order direct, indirect, total.
@@ -111,6 +133,46 @@ _EFFECTS: Final[Mapping[str, tuple[str, str, str]]] = {
     "interventional": ("ide", "iie", "ite"),
     "natural": ("nde", "nie", "nte"),
 }
+
+
+#: Each incremental effect as the pair of blocks it subtracts, ``(minuend, subtrahend)``, by
+#: block role: ``"natural"`` is :math:`\theta_{1,0}`, ``"shifted"`` :math:`\theta_{1,\delta}`
+#: and ``"natural mediator"`` :math:`\theta_{2,\delta}`.  cleverly reports the
+#: intervention-minus-natural sign, the negative of Hejazi et al.'s (2023) :math:`\psi_D` and
+#: :math:`\psi_I` (mutation M15 swaps it).
+_INCREMENTAL_EFFECTS: Final[Mapping[str, tuple[str, str]]] = {
+    "de_ipsi": ("natural mediator", "natural"),
+    "ie_ipsi": ("shifted", "natural mediator"),
+    "te_ipsi": ("shifted", "natural"),
+}
+
+
+def incremental_block_names(labels: Sequence[str]) -> tuple[str, ...]:
+    r"""The names of the incremental blocks, in the order of the engine's blocks.
+
+    ``ey_med_ipsi[natural]`` is :math:`\theta_{1,0}`; per intervention label ``L``,
+    ``ey_med_ipsi[L]`` is :math:`\theta_{1,\delta}` and ``ey_med_ipsi[L|natural mediator]``
+    is :math:`\theta_{2,\delta}`.
+
+    Parameters
+    ----------
+    labels : sequence of str
+        The intervention labels.
+
+    Returns
+    -------
+    tuple of str
+        The block names.
+    """
+    names = ["ey_med_ipsi[natural]"]
+    for label in labels:
+        names += [f"ey_med_ipsi[{label}]", f"ey_med_ipsi[{label}|natural mediator]"]
+    return tuple(names)
+
+
+def incremental_effect_names(label: str) -> tuple[str, str, str]:
+    """The direct, indirect and total incremental effect names of one intervention label."""
+    return tuple(f"{stem}[{label}]" for stem in _INCREMENTAL_EFFECTS)  # type: ignore[return-value]
 
 
 def block_name(treated: Any, control: Any) -> str:
@@ -143,13 +205,15 @@ def mediation_support(
     The label does not read the learners: a cross-fitted fit of a measured configuration reads
     ``supported`` whatever learners fill its slots, the default Super Learner included.  The
     claim is conditional on them.  The study validates the interval with correctly specified
-    nuisances, and the interval holds under the rate conditions of Theorem 3 of Díaz et al.
-    (2021), which you check for your own learners.  The library does not check the
-    pseudo-regressions or those conditions.
+    nuisances, and the interval holds under rate conditions you check for your own learners:
+    those of Theorem 3 of Díaz et al. (2021) for the static functionals, and for
+    ``"incremental"`` those of Theorem 4.1 of Hejazi et al. (2023), including its condition C4
+    on the error of the treatment model integrated against the pseudo-regressions.  The library
+    does not check the pseudo-regressions or those conditions.
 
     Parameters
     ----------
-    functional : {"interventional", "natural"}
+    functional : {"interventional", "natural", "incremental"}
         The family of effects.
     outcome : {"binary", "continuous"}
         The outcome type.
@@ -173,6 +237,11 @@ def mediation_support(
     ... ).label
     'supported'
     """
+    theorem = (
+        "Theorem 4.1 of Hejazi et al. (2023)"
+        if functional == "incremental"
+        else "Theorem 3 of Díaz et al. (2021)"
+    )
     reasons: list[str] = []
     if (functional, outcome) not in MEDIATION_MEASURED:
         reasons.append(
@@ -185,7 +254,7 @@ def mediation_support(
             f"scale: no {functional}-effect law has a {scale} calibration row."
         )
     if not cross_fitted:
-        reasons.append("The fit is in-sample; Theorem 3 of Díaz et al. (2021) needs cross-fitting.")
+        reasons.append(f"The fit is in-sample; {theorem} needs cross-fitting.")
     if arms > 2:
         reasons.append(f"The treatment has {arms} levels, and only two-level effects are planned.")
     if reasons:
@@ -194,8 +263,14 @@ def mediation_support(
     return Support(
         "supported",
         f"The registered {study} study measures this configuration with correctly specified "
-        "nuisances. The interval holds under the rate conditions of Theorem 3 of Díaz et al. "
-        "(2021), which the fit's own learners must meet.",
+        "nuisances. The interval holds under the rate conditions of "
+        + (
+            "Theorem 4.1 of Hejazi et al. (2023), including its condition C4 on the error of "
+            "the treatment model integrated against the pseudo-regressions"
+            if functional == "incremental"
+            else theorem
+        )
+        + ", which the fit's own learners must meet.",
         (study,),
     )
 
@@ -206,18 +281,20 @@ class MediationResult:
 
     Parameters
     ----------
-    functional : {"interventional", "natural"}
+    functional : {"interventional", "natural", "incremental"}
         The family of effects.
     treated : Any
-        The treated level :math:`a'`.
+        The treated level :math:`a'`; for incremental effects, the level whose odds the
+        interventions multiply.
     control : Any
         The control level :math:`a^*`.
     scale : {"difference", "ratio"}
         The scale of the reported effects.
     estimates : dict
         Each block's and effect's :class:`~cleverly.inference.ParameterEstimate`, by name.
-    targeting : StaticTargeting
-        The solved tilts, the truncation bound and the fold ``v`` regressions.
+    targeting : StaticTargeting or IncrementalTargeting
+        The solved tilts and the truncation bound; for static effects also the fold ``v``
+        regressions, for incremental effects the loop's passes and inner codes.
     alpha : float
         The level of the intervals.
     cross_fitted : bool
@@ -243,6 +320,11 @@ class MediationResult:
         The method of a fit through :class:`~cleverly.CausalStudy`.
     parameter_keys : dict
         The structured identity of each estimate on a fit through a study.
+    interventions : tuple of Incremental
+        The incremental interventions; empty for static effects.
+    estimator : MediationTMLE or None
+        A copy of the estimator that produced the fit, which :meth:`MediationTMLE.refit` and
+        the learner checks rerun.
     """
 
     functional: Functional
@@ -250,7 +332,7 @@ class MediationResult:
     control: Any
     scale: str
     estimates: dict[str, ParameterEstimate]
-    targeting: StaticTargeting = field(repr=False, compare=False)
+    targeting: StaticTargeting | IncrementalTargeting = field(repr=False, compare=False)
     alpha: float
     cross_fitted: bool
     nuisance: MediationNuisance = field(repr=False, compare=False)
@@ -263,6 +345,8 @@ class MediationResult:
     identified_effect: Any = field(default=None, repr=False, compare=False)
     method: Any = field(default=None, compare=False)
     parameter_keys: dict[str, Any] = field(default_factory=dict, compare=False)
+    interventions: tuple[Incremental, ...] = ()
+    estimator: Any = field(default=None, repr=False, compare=False)
     assessment_cache: AssessmentCache = field(
         default_factory=AssessmentCache, init=False, repr=False, compare=False
     )
@@ -423,8 +507,11 @@ class MediationResult:
         """Each tilt's inner-solve codes, counted per code.
 
         A converged solve can carry ``singular_hessian`` when its Hessian is ill-conditioned
-        at some Newton step; the code is recorded here and never ends the fit.
+        at some Newton step; the code is recorded here and never ends the fit.  An incremental
+        fit counts the codes of every pass of its loop.
         """
+        if isinstance(self.targeting, IncrementalTargeting):
+            return {tilt: dict(tally) for tilt, tally in self.targeting.codes.items()}
         out: dict[str, dict[str, int]] = {}
         for tilt, solve in self.targeting.tilts.items():
             if solve.failure is not None:
@@ -436,7 +523,9 @@ class MediationResult:
         """Each tilt's largest relative score at its solution, and each block's final scores.
 
         A block's final score is its clever-covariate score at the targeted ``q`` and ``b``,
-        under ``final q[k]`` and ``final b[k]``.
+        under ``final q[k]`` and ``final b[k]``.  An incremental fit reports each tilt's
+        score at the final nuisances, under ``final g``, ``final u``, ``final q`` and
+        ``final b``.
         """
         out = {tilt: solve.relative for tilt, solve in self.targeting.tilts.items()}
         out.update({f"final {name}": value for name, value in self.targeting.final.items()})
@@ -596,9 +685,11 @@ class MediationTMLE:
 
     Parameters
     ----------
-    functional : {"interventional", "natural"}
+    functional : {"interventional", "natural", "incremental"}
         ``"interventional"`` reports ``ide``, ``iie`` and ``ite``; ``"natural"``, which needs
-        no confounder, reports ``nde``, ``nie`` and ``nte``.
+        no confounder, reports ``nde``, ``nie`` and ``nte``; ``"incremental"``, which needs a
+        binary treatment, reports the blocks of Hejazi et al. (2023) and ``de_ipsi``,
+        ``ie_ipsi`` and ``te_ipsi`` for each of ``interventions``.
     treated : Any
         The treated level :math:`a'`, a level of the treatment.
     control : Any
@@ -632,6 +723,12 @@ class MediationTMLE:
         continuous outcome needs it.
     tol : float
         The relative score bar of every tilt.
+    interventions : sequence of Incremental
+        The incremental interventions of ``functional="incremental"``, each with its own
+        name; unused otherwise.
+    max_iter : int
+        The passes of the incremental targeting loop; ``20``, the ``Targeting`` default, is
+        read as unset and resolves to 2,000.
     alpha : float
         The level of the intervals.
     random_state : int or None
@@ -660,12 +757,14 @@ class MediationTMLE:
         submodel_alpha: float = 0.9995,
         q_bounds: tuple[float, float] | None = None,
         tol: float = 1e-10,
+        interventions: Sequence[Incremental] = (),
+        max_iter: int = 20,
         alpha: float = 0.05,
         random_state: int | None = None,
         run_id: str | None = None,
     ) -> None:
-        if functional not in _EFFECTS:
-            raise DataError('functional must be "interventional" or "natural"')
+        if functional not in (*_EFFECTS, "incremental"):
+            raise DataError('functional must be "interventional", "natural" or "incremental"')
         if scale not in ("difference", "ratio"):
             raise DataError('scale must be "difference" or "ratio"')
         self.functional = functional
@@ -685,14 +784,21 @@ class MediationTMLE:
         self.submodel_alpha = submodel_alpha
         self.q_bounds = q_bounds
         self.tol = tol
+        self.interventions = tuple(interventions)
+        self.max_iter = max_iter
         self.alpha = alpha
         self.random_state = random_state
         self.run_id = run_id
+        self._frozen_folds: Any = None
 
     # ---------------------------------------------------------------- checks
 
     def _check_functional(self, data: MediationData) -> None:
-        """Refuse a natural effect under a treatment-affected confounder."""
+        """Refuse a natural effect under a treatment-affected confounder, and an incremental
+        effect of a treatment that is not binary or with no named interventions."""
+        if self.functional == "incremental":
+            self._check_incremental(data)
+            return
         if self.functional == "natural" and data.has_confounder:
             raise DataError(
                 "a natural effect is not identified when a mediator-outcome confounder is "
@@ -700,6 +806,45 @@ class MediationTMLE:
                 "InterventionalMediation instead",
                 reason=RefusalReason.INVALID_DECLARATION,
             )
+
+    def _check_incremental(self, data: MediationData) -> None:
+        if data.n_arms != 2:
+            raise DataError(
+                f"incremental mediation effects need a binary treatment; "
+                f"{data.treatment_name!r} has {data.n_arms} levels",
+                reason=RefusalReason.INVALID_DECLARATION,
+            )
+        if not self.interventions or not all(
+            isinstance(item, Incremental) for item in self.interventions
+        ):
+            raise DataError(
+                "incremental mediation effects need at least one Incremental intervention",
+                reason=RefusalReason.INVALID_DECLARATION,
+            )
+        names = [item.name for item in self.interventions]
+        if len(set(names)) != len(names):
+            raise DataError(
+                f"each incremental intervention needs its own name; got {names}",
+                reason=RefusalReason.INVALID_DECLARATION,
+            )
+        if self.scale != "difference":
+            raise DataError(
+                "incremental mediation effects are reported on the difference scale",
+                reason=RefusalReason.INVALID_DECLARATION,
+            )
+
+    def _deltas(self, data: MediationData) -> tuple[float, ...]:
+        """Each intervention's odds multiplier of the second treatment level."""
+        out = []
+        for item in self.interventions:
+            factors = item.factors(data.treatment_levels, subject=repr(data.treatment_name))
+            out.append(float(factors[1] / factors[0]))
+        return tuple(out)
+
+    @property
+    def resolved_max_iter(self) -> int:
+        """The passes of the incremental loop: 2,000 when ``max_iter`` is the default 20."""
+        return INCREMENTAL_MAX_PASSES if self.max_iter == 20 else int(self.max_iter)
 
     def _codes(self, data: MediationData) -> tuple[int, int]:
         """The arm codes of the treated and control levels, refusing an unknown level."""
@@ -803,10 +948,12 @@ class MediationTMLE:
         if not isinstance(data, MediationData):
             raise DataError("MediationTMLE.fit takes a MediationData, from MediatedTreatment")
         self._check_functional(data)
+        if self.functional == "incremental":
+            return self._fit_incremental(data)
         treated, control = self._codes(data)
         y = self._outcome(data)
         blocks = ((treated, treated), (treated, control), (control, control))
-        folds = draw_folds(data, self.n_folds, self.cross_fit, self.random_state)
+        folds = self._folds(data)
         nuisance = fit_nuisances(data, y, self._learners(data), folds, blocks)
         bound = resolve_g_bounds(self.g_bounds, data.n)[0]
         targeting = target_static(
@@ -831,6 +978,26 @@ class MediationTMLE:
             )
         return self._result(data, nuisance, targeting, folds)
 
+    def _fit_incremental(self, data: MediationData) -> MediationResult:
+        """Fit the incremental blocks with the targeting loop of plan X5 2.3 (IPSI)."""
+        y = self._outcome(data)
+        deltas = self._deltas(data)
+        folds = self._folds(data)
+        nuisance = fit_nuisances(data, y, self._learners(data), folds, ())
+        pseudo = fit_incremental_pseudo(data, nuisance)
+        targeting = target_incremental(
+            data,
+            y,
+            nuisance,
+            pseudo.oof,
+            deltas,
+            bound=resolve_g_bounds(self.g_bounds, data.n)[0],
+            alpha=self.submodel_alpha,
+            tol=self.tol,
+            max_passes=self.resolved_max_iter,
+        )
+        return self._result(data, nuisance, targeting, folds)
+
     def _planned_fits(self, data: MediationData) -> PlannedFits:
         """The learner fits :meth:`fit` would make on ``data``, counted unfitted.
 
@@ -848,12 +1015,17 @@ class MediationTMLE:
         PlannedFits
             One row per nuisance role.
         """
+        return self._plan(data, nominal=False)
+
+    def _plan(self, data: MediationData, *, nominal: bool) -> PlannedFits:
+        """The record of :meth:`_planned_fits`, on this estimator's split and seed."""
         self._check_functional(data)
-        treated, control = self._codes(data)
+        incremental = self.functional == "incremental"
+        treated, control = (1, 0) if incremental else self._codes(data)
         blocks = ((treated, treated), (treated, control), (control, control))
         y = self._outcome(data)
         learners = self._learners(data)
-        folds = draw_folds(data, self.n_folds, self.cross_fit, self.random_state)
+        folds = self._folds(data)
         seed_fixed = self.random_state is not None
         treatment = np.asarray(data.treatment, dtype=float)
         z = None if data.confounder is None else np.asarray(data.confounder, dtype=float)
@@ -877,11 +1049,11 @@ class MediationTMLE:
             ("outcome_learner", "outcome regression", self.outcome_learner, learners.outcome, y, 1),
             (
                 "pseudo_learner",
-                "v regression of each block",
+                "u-bar and q2 regressions" if incremental else "v regression of each block",
                 self.pseudo_learner,
                 learners.pseudo,
                 y,
-                3,
+                2 if incremental else 3,
             ),
         ]
         if z is not None:
@@ -904,11 +1076,13 @@ class MediationTMLE:
                 ),
                 (
                     "pseudo_learner",
-                    "u regression of each treated level",
+                    "dv and ds regressions"
+                    if incremental
+                    else "u regression of each treated level",
                     self.pseudo_learner,
                     learners.pseudo,
                     y,
-                    len({treated for treated, _ in blocks}),
+                    3 if incremental else len({treated for treated, _ in blocks}),
                 ),
             ]
         builder = PlanBuilder()
@@ -923,32 +1097,21 @@ class MediationTMLE:
                     learner,
                     None if target is None else target[train],
                     seed_fixed=seed_fixed,
+                    nominal=nominal,
                 )
                 builder.add(role, f"{what}, per fold", learner_name(spec), count.scaled(times))
         return builder.build("realized" if seed_fixed else "one draw")
 
-    def _result(
+    def _static_estimates(
         self,
         data: MediationData,
-        nuisance: MediationNuisance,
         targeting: StaticTargeting,
-        folds: Any,
-    ) -> MediationResult:
-        low, width = (0.0, 1.0)
-        if data.family != "binomial":
-            assert self.q_bounds is not None
-            low, width = float(self.q_bounds[0]), float(self.q_bounds[1] - self.q_bounds[0])
-        outcome = "binary" if data.family == "binomial" else "continuous"
-        support, effect_support = (
-            mediation_support(
-                functional=self.functional,
-                outcome=outcome,
-                cross_fitted=self.cross_fit,
-                arms=data.n_arms,
-                scale=scale,
-            )
-            for scale in ("difference", self.scale)
-        )
+        support: Support,
+        effect_support: Support,
+        low: float,
+        width: float,
+    ) -> dict[str, ParameterEstimate]:
+        """The three static blocks and their effects."""
         a, c = self.treated, self.control
         names = (block_name(a, a), block_name(a, c), block_name(c, c))
         estimates: dict[str, ParameterEstimate] = {}
@@ -988,11 +1151,89 @@ class MediationTMLE:
                     scale="difference",
                     gradient=lambda p: np.array([1.0, -1.0]),
                 )
+        return estimates
+
+    def _incremental_estimates(
+        self,
+        data: MediationData,
+        targeting: IncrementalTargeting,
+        support: Support,
+        low: float,
+        width: float,
+    ) -> dict[str, ParameterEstimate]:
+        """The incremental blocks and, per intervention, their three effects."""
+        labels = [item.name for item in self.interventions]
+        names = incremental_block_names(labels)
+        estimates: dict[str, ParameterEstimate] = {}
+        for k, name in enumerate(names):
+            estimates[name] = make_estimate(
+                name,
+                low + width * float(targeting.psi[k]),
+                width * targeting.influence[:, k],
+                n=data.n,
+                rule_widened=False,
+                scale="level",
+                alpha=self.alpha,
+                support=support,
+            )
+        for j, label in enumerate(labels):
+            role = {
+                "natural": names[0],
+                "shifted": names[1 + 2 * j],
+                "natural mediator": names[2 + 2 * j],
+            }
+            for effect, (top, bottom) in zip(
+                incremental_effect_names(label), _INCREMENTAL_EFFECTS.values(), strict=True
+            ):
+                estimates[effect] = smooth_contrast(
+                    estimates,
+                    lambda p: float(p[0] - p[1]),
+                    (role[top], role[bottom]),
+                    n=data.n,
+                    alpha=self.alpha,
+                    name=effect,
+                    scale="difference",
+                    gradient=lambda p: np.array([1.0, -1.0]),
+                )
+        return estimates
+
+    def _result(
+        self,
+        data: MediationData,
+        nuisance: MediationNuisance,
+        targeting: StaticTargeting | IncrementalTargeting,
+        folds: Any,
+    ) -> MediationResult:
+        low, width = (0.0, 1.0)
+        if data.family != "binomial":
+            assert self.q_bounds is not None
+            low, width = float(self.q_bounds[0]), float(self.q_bounds[1] - self.q_bounds[0])
+        outcome = "binary" if data.family == "binomial" else "continuous"
+        support, effect_support = (
+            mediation_support(
+                functional=self.functional,
+                outcome=outcome,
+                cross_fitted=self.cross_fit,
+                arms=data.n_arms,
+                scale=scale,
+            )
+            for scale in ("difference", self.scale)
+        )
+        if isinstance(targeting, IncrementalTargeting):
+            a, c = data.treatment_levels[1], data.treatment_levels[0]
+            estimates = self._incremental_estimates(data, targeting, support, low, width)
+        else:
+            a, c = self.treated, self.control
+            estimates = self._static_estimates(data, targeting, support, effect_support, low, width)
         notes: list[str] = []
         if not self.cross_fit:
+            theorem = (
+                "Theorem 4.1 of Hejazi et al. (2023)"
+                if isinstance(targeting, IncrementalTargeting)
+                else "Theorem 3 of Díaz et al. (2021)"
+            )
             notes.append(
-                "experimental: an in-sample fit; Theorem 3 of Díaz et al. (2021) needs "
-                "cross-fitting or a Donsker class"
+                f"experimental: an in-sample fit; {theorem} needs cross-fitting or a Donsker class"
             )
         provenance = record(data, folds, random_state=self.random_state, run_id=self.run_id)
         confounder = () if data.confounder is None else (data.confounder,)
@@ -1018,4 +1259,83 @@ class MediationTMLE:
             tol=self.tol,
             backend=data.backend,
             provenance=provenance,
+            interventions=self.interventions if self.functional == "incremental" else (),
+            estimator=self._stored(),
         )
+
+    def _stored(self) -> MediationTMLE:
+        """A copy of this estimator without a refit's frozen folds."""
+        stored = copy.copy(self)
+        stored._frozen_folds = None
+        return stored
+
+    def refit(
+        self,
+        data: MediationData,
+        *,
+        random_state: int | None = None,
+        frozen_folds: Any = None,
+    ) -> MediationResult:
+        """Refit on ``data`` with this estimator's settings (X130 Part D plan, sec. 3.2).
+
+        Parameters
+        ----------
+        data : MediationData
+            The data to fit.
+        random_state : int or None
+            The seed of the split and the learners; ``None`` keeps this estimator's.
+        frozen_folds : Folds, sequence of Folds or None
+            The split to reuse in place of a new draw: a fit's own ``nuisance.folds`` (a
+            one-element sequence is read as that split), so a refit on the same rows repeats
+            the fit.
+
+        Returns
+        -------
+        MediationResult
+            The refitted blocks and effects.
+        """
+        return self._refit_estimator(data, random_state, frozen_folds).fit(data)
+
+    def _refit_estimator(
+        self, data: MediationData, random_state: int | None, frozen_folds: Any
+    ) -> MediationTMLE:
+        """The copy :meth:`refit` fits: this estimator's settings, the seed and the split."""
+        estimator = copy.copy(self)
+        if random_state is not None:
+            estimator.random_state = random_state
+        if frozen_folds is not None and not isinstance(frozen_folds, Folds):
+            entries = list(frozen_folds)
+            if len(entries) != 1:
+                raise DataError(
+                    f"a mediation fit has one split; got {len(entries)} frozen fold sets",
+                    reason=RefusalReason.INVALID_DECLARATION,
+                )
+            frozen_folds = entries[0]
+        if frozen_folds is not None and int(frozen_folds.n) != int(data.n):
+            raise DataError(
+                f"the frozen folds cover {frozen_folds.n} rows and the data hold {data.n}",
+                reason=RefusalReason.INVALID_DECLARATION,
+            )
+        estimator._frozen_folds = frozen_folds
+        return estimator
+
+    def _planned_refit(
+        self,
+        data: MediationData,
+        *,
+        random_state: int | None = None,
+        frozen_folds: Any = None,
+        nominal: bool = False,
+    ) -> PlannedFits:
+        """The learner fits :meth:`refit` would make on the same arguments, counted unfitted.
+
+        :func:`cleverly._planned_fits.refit_plan` reads it.  ``nominal`` counts at the
+        learners' nominal counts.
+        """
+        return self._refit_estimator(data, random_state, frozen_folds)._plan(data, nominal=nominal)
+
+    def _folds(self, data: MediationData) -> Any:
+        frozen = getattr(self, "_frozen_folds", None)
+        if frozen is not None:
+            return frozen
+        return draw_folds(data, self.n_folds, self.cross_fit, self.random_state)

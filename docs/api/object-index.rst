@@ -11,7 +11,9 @@ categorized API tables.
    cleverly.CausalStudy
    cleverly.StudyProtocol
    cleverly.PointTreatment
+   cleverly.CaseControl
    cleverly.MediatedTreatment
+   cleverly.ReplicateDesign
    cleverly.TrialWithExternalData
    cleverly.LongitudinalTreatment
    cleverly.Repeated
@@ -73,6 +75,7 @@ categorized API tables.
    cleverly.estimators.DoseResponseTMLE
    cleverly.InterventionalMediation
    cleverly.NaturalMediation
+   cleverly.IncrementalMediation
    cleverly.estimators.MediationTMLE
    cleverly.msm.working_model_means
    cleverly.ConditionalContrast
@@ -106,6 +109,18 @@ categorized API tables.
    cleverly.GComputationMethod
    cleverly.IPWMethod
    cleverly.ParametricGFormulaMethod
+   cleverly.RieszTMLEMethod
+   cleverly.RieszTargeting
+   cleverly.riesz.AnalyticRepresenter
+   cleverly.riesz.DirectRiesz
+   cleverly.riesz.ProvidedRepresenter
+   cleverly.riesz.NestedFunctional
+   cleverly.riesz.FunctionalStage
+   cleverly.riesz.Evaluation
+   cleverly.riesz.StageRows
+   cleverly.riesz.RieszResult
+   cleverly.riesz.RieszStageFit
+   cleverly.riesz.Component
    cleverly.ModelSpec
    cleverly.CrossFitting
    cleverly.SplitPlan
@@ -126,10 +141,16 @@ categorized API tables.
    cleverly.longitudinal.StructuralNestedMeanResult
    cleverly.longitudinal.StructuralModelCheck
    cleverly.longitudinal.snmm
+   cleverly.longitudinal.BlipProjection
+   cleverly.longitudinal.BlipProjectionResult
+   cleverly.longitudinal.blip_projection
    cleverly.survival.ContinuousSurvivalTMLE
    cleverly.survival.ContinuousSurvivalResult
    cleverly.survival.ContinuousSurvivalRecord
    cleverly.survival.CoxHazard
+   cleverly.survival.CensoredPIT
+   cleverly.survival.RiskCalibration
+   cleverly.survival.diagnostics.censored_pit
    cleverly.survival.ContinuousLongitudinalTMLE
    cleverly.survival.ContinuousLongitudinalData
    cleverly.survival.ContinuousLongitudinalResult
@@ -189,6 +210,12 @@ categorized API tables.
    cleverly.learners.thread_limit
    cleverly.learners.set_thread_limit
    cleverly.learners.get_thread_limit
+   cleverly.learners.torch.TDTransformer
+   cleverly.learners.torch.JointSpec
+   cleverly.learners.torch.TokenBatch
+   cleverly.learners.torch.JointHeads
+   cleverly.learners.torch.PanelTokens
+   cleverly.learners.torch.JointPredictions
    cleverly.learners.torch.ModuleSpec
    cleverly.learners.torch.TrainingData
    cleverly.learners.torch.TrainStep
@@ -270,6 +297,10 @@ categorized API tables.
    cleverly.validation.NuisanceDiagnostics
    cleverly.validation.NuisanceModelReport
    cleverly.validation.RepeatSpreadRow
+   cleverly.validation.inverse_weight_calibration
+   cleverly.validation.InverseWeightCalibration
+   cleverly.validation.InverseWeightTest
+   cleverly.validation.WeightGroup
    cleverly.validation.GaussianNoise
    cleverly.validation.GaussianIndependentOutcome
    cleverly.validation.GaussianAdjustmentOutcome
@@ -289,6 +320,11 @@ categorized API tables.
    cleverly.validation.PlannedRefitTest
    cleverly.validation.RefutationCheckpoint
    cleverly.validation.RefutationProgress
+   cleverly.validation.ReassignmentLaw
+   cleverly.validation.FrozenReassignment
+   cleverly.validation.PropensitySelection
+   cleverly.validation.LearnerAssessment
+   cleverly.validation.LearnerCheck
    cleverly.validation.CoverageStudy
    cleverly.validation.StudyResult
    cleverly.validation.ReplicationRecord

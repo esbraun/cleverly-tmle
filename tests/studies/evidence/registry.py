@@ -628,6 +628,8 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.asymmetric_wald import STUDY as ASYMMETRIC_WALD
     from tests.studies.band_t_reference import STUDY as BAND_T_REFERENCE
     from tests.studies.band_t_reference_held_out import STUDY as BAND_T_REFERENCE_HELD_OUT
+    from tests.studies.blip_projection import STUDY as BLIP_PROJECTION
+    from tests.studies.blip_projection_ladder import STUDY as BLIP_PROJECTION_LADDER
     from tests.studies.boundary_node_ltmle import STUDY as BOUNDARY_NODE_LTMLE
     from tests.studies.calibration_slope_warning import STUDY as CALIBRATION_SLOPE_WARNING
     from tests.studies.canonical_adaptive_iptw import STUDY as ADAPTIVE_IPTW
@@ -790,13 +792,23 @@ def registered() -> tuple[StudyRecord, ...]:
         STUDY as CANONICAL_WEIGHTED_LTMLE_CROSSFIT,
     )
     from tests.studies.canonical_weighted_tmle import STUDY as CANONICAL_WEIGHTED_TMLE
+    from tests.studies.case_control_known_prevalence import STUDY as CASE_CONTROL_KNOWN_PREVALENCE
+    from tests.studies.case_control_known_prevalence_small import (
+        STUDY as CASE_CONTROL_KNOWN_PREVALENCE_SMALL,
+    )
     from tests.studies.clustered_crossfit_ltmle import STUDY as CLUSTERED_CROSSFIT_LTMLE
     from tests.studies.clustered_few_cluster_tmle import STUDY as CLUSTERED_FEW_CLUSTER_TMLE
     from tests.studies.clustered_unequal_cvtmle import STUDY as CLUSTERED_UNEQUAL_CVTMLE
     from tests.studies.conditional_projection import STUDY as CONDITIONAL_PROJECTION
     from tests.studies.continuous_survival import STUDY as CONTINUOUS_SURVIVAL
     from tests.studies.continuous_survival_bootstrap import STUDY as CONTINUOUS_SURVIVAL_BOOTSTRAP
+    from tests.studies.continuous_survival_bootstrap_cross_fitted import (
+        STUDY as CONTINUOUS_SURVIVAL_BOOTSTRAP_CROSS_FITTED,
+    )
     from tests.studies.continuous_survival_causes import STUDY as CONTINUOUS_SURVIVAL_CAUSES
+    from tests.studies.continuous_survival_early_interval import (
+        STUDY as CONTINUOUS_SURVIVAL_EARLY_INTERVAL,
+    )
     from tests.studies.continuous_survival_functionals import (
         STUDY as CONTINUOUS_SURVIVAL_FUNCTIONALS,
     )
@@ -825,6 +837,7 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.fold_evaluated_cvtmle import STUDY as FOLD_EVALUATED_CVTMLE
     from tests.studies.fold_evaluated_strata import STUDY as FOLD_EVALUATED_STRATA
     from tests.studies.fold_targeted_cvtmle import STUDY as FOLD_TARGETED_CVTMLE
+    from tests.studies.inverse_weight_calibration import STUDY as INVERSE_WEIGHT_CALIBRATION
     from tests.studies.known_score_att import STUDY as KNOWN_SCORE_ATT
     from tests.studies.learned_regimen_ltmle import STUDY as LEARNED_REGIMEN_LTMLE
     from tests.studies.learned_regimen_ltmle_three_node import (
@@ -854,8 +867,19 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.learned_rule_split_mean import STUDY as LEARNED_RULE_SPLIT_MEAN
     from tests.studies.learned_rule_stacked import STUDY as LEARNED_RULE_STACKED
     from tests.studies.learned_rule_strata import STUDY as LEARNED_RULE_STRATA
+    from tests.studies.learner_assessment_dose import STUDY as LEARNER_ASSESSMENT_DOSE
+    from tests.studies.learner_assessment_families import STUDY as LEARNER_ASSESSMENT_FAMILIES
+    from tests.studies.learner_assessment_longitudinal import (
+        STUDY as LEARNER_ASSESSMENT_LONGITUDINAL,
+    )
+    from tests.studies.learner_assessment_point import STUDY as LEARNER_ASSESSMENT_POINT
+    from tests.studies.learner_assessment_reassignment_record import (
+        STUDY as LEARNER_ASSESSMENT_REASSIGNMENT,
+    )
     from tests.studies.longitudinal_repeated_crossfit import STUDY as LONGITUDINAL_REPEATED_CROSSFIT
     from tests.studies.marginal_bound_coverage import STUDY as MARGINAL_BOUND_LIMIT_COVERAGE
+    from tests.studies.mediation_incremental import STUDY as MEDIATION_INCREMENTAL
+    from tests.studies.mediation_incremental_slow_g import STUDY as MEDIATION_INCREMENTAL_SLOW_G
     from tests.studies.mediation_static import STUDY as MEDIATION_STATIC
     from tests.studies.missingness_tilt_inference import STUDY as MISSINGNESS_TILT_INFERENCE
     from tests.studies.multi_arm_drtmle_foldwise import STUDY as MULTI_ARM_DRTMLE_FOLDWISE
@@ -878,6 +902,12 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.refuter_calibration_point import STUDY as REFUTER_CALIBRATION_POINT
     from tests.studies.refuter_sampled import STUDY as REFUTER_SAMPLED
     from tests.studies.repeated_crossfit import STUDY as REPEATED_CROSSFIT_TMLE
+    from tests.studies.replicate_weight_ltmle import STUDY as REPLICATE_WEIGHT_LTMLE
+    from tests.studies.replicate_weight_tmle import STUDY as REPLICATE_WEIGHT_TMLE
+    from tests.studies.riesz_direct import STUDY as RIESZ_DIRECT
+    from tests.studies.riesz_point import STUDY as RIESZ_POINT
+    from tests.studies.riesz_regimen import STUDY as RIESZ_REGIMEN
+    from tests.studies.riesz_weak_overlap import STUDY as RIESZ_WEAK_OVERLAP
     from tests.studies.score_assessment import STUDY as SCORE_ASSESSMENT
     from tests.studies.score_assessment_compositions import (
         STUDY as SCORE_ASSESSMENT_COMPOSITIONS,
@@ -885,9 +915,14 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.separable_effects import STUDY as SEPARABLE_EFFECTS
     from tests.studies.small_sample_wald import STUDY as SMALL_SAMPLE_WALD
     from tests.studies.stratified_drtmle_foldwise import STUDY as STRATIFIED_DRTMLE_FOLDWISE
+    from tests.studies.survival_calibration_continuous import (
+        STUDY as SURVIVAL_CALIBRATION_CONTINUOUS,
+    )
     from tests.studies.survival_ctmle import STUDY as SURVIVAL_CTMLE
     from tests.studies.survival_dr_tmle import STUDY as SURVIVAL_DR_TMLE
     from tests.studies.targeting_curves import STUDY as TARGETING_CURVES
+    from tests.studies.two_phase_tmle import STUDY as TWO_PHASE_TMLE
+    from tests.studies.two_phase_tmle_small import STUDY as TWO_PHASE_TMLE_SMALL
     from tests.studies.variable_importance import STUDY as VARIABLE_IMPORTANCE
 
     return (
@@ -925,6 +960,8 @@ def registered() -> tuple[StudyRecord, ...]:
         CANONICAL_MAR_ATTRIBUTABLE,
         CANONICAL_CDE_TMLE,
         MEDIATION_STATIC,
+        MEDIATION_INCREMENTAL,
+        MEDIATION_INCREMENTAL_SLOW_G,
         CANONICAL_MAR_DRTMLE,
         CANONICAL_MULTI_ARM_MAR_DRTMLE,
         CANONICAL_COMPOSITE_DRTMLE,
@@ -954,6 +991,11 @@ def registered() -> tuple[StudyRecord, ...]:
         EP_CATE,
         EP_CRR,
         EP_ASSESSMENT,
+        LEARNER_ASSESSMENT_POINT,
+        LEARNER_ASSESSMENT_DOSE,
+        LEARNER_ASSESSMENT_FAMILIES,
+        LEARNER_ASSESSMENT_LONGITUDINAL,
+        LEARNER_ASSESSMENT_REASSIGNMENT,
         LEARNED_RULE_EP,
         LEARNED_RULE_EP_DECLARED,
         ELIMINATED_COMPETING_EVENTS,
@@ -968,8 +1010,10 @@ def registered() -> tuple[StudyRecord, ...]:
         CONTINUOUS_SURVIVAL,
         CONTINUOUS_SURVIVAL_FUNCTIONALS,
         CONTINUOUS_SURVIVAL_VARIANCE,
+        CONTINUOUS_SURVIVAL_EARLY_INTERVAL,
         CONTINUOUS_SURVIVAL_CAUSES,
         CONTINUOUS_SURVIVAL_BOOTSTRAP,
+        CONTINUOUS_SURVIVAL_BOOTSTRAP_CROSS_FITTED,
         CONTINUOUS_TIME_LONGITUDINAL,
         TARGETING_CURVES,
         SCORE_ASSESSMENT,
@@ -1047,6 +1091,10 @@ def registered() -> tuple[StudyRecord, ...]:
         ADAPTIVE_IPTW_REPEATS,
         ADAPTIVE_TMLE_TRIAL,
         ADAPTIVE_TMLE_SELECTIVE,
+        RIESZ_POINT,
+        RIESZ_DIRECT,
+        RIESZ_REGIMEN,
+        RIESZ_WEAK_OVERLAP,
         KNOWN_MECHANISM,
         KNOWN_MECHANISM_DRTMLE,
         KNOWN_SCORE_ATT,
@@ -1059,6 +1107,8 @@ def registered() -> tuple[StudyRecord, ...]:
         KNOWN_SAMPLE_WEIGHTS,
         SEQUENTIAL_BASELINES,
         STRUCTURAL_NESTED_MEAN,
+        BLIP_PROJECTION,
+        BLIP_PROJECTION_LADDER,
         PARAMETRIC_GFORMULA,
         CTMLE_OAT_PER_ARM,
         CTMLE_OAT_PER_ARM_PARAMETRIC,
@@ -1072,15 +1122,23 @@ def registered() -> tuple[StudyRecord, ...]:
         MARGINAL_BOUND_LIMIT_COVERAGE,
         LEARNED_RULE_OVB_LIMITS,
         CALIBRATION_SLOPE_WARNING,
+        INVERSE_WEIGHT_CALIBRATION,
         REFUTER_CALIBRATION_LONGITUDINAL,
         REFUTER_CALIBRATION_POINT,
         REFUTER_CALIBRATION_BAND,
         REFUTER_CALIBRATION_CONTINUOUS_SURVIVAL,
         REFUTER_SAMPLED,
+        SURVIVAL_CALIBRATION_CONTINUOUS,
         DEFAULT_SIMULTANEOUS_BANDS,
         BAND_T_REFERENCE,
         BAND_T_REFERENCE_HELD_OUT,
         FULL_REFIT_BOOTSTRAP,
         VARIABLE_IMPORTANCE,
         OPTION_RATIO_TRIM_HAZARD,
+        REPLICATE_WEIGHT_TMLE,
+        REPLICATE_WEIGHT_LTMLE,
+        TWO_PHASE_TMLE,
+        TWO_PHASE_TMLE_SMALL,
+        CASE_CONTROL_KNOWN_PREVALENCE,
+        CASE_CONTROL_KNOWN_PREVALENCE_SMALL,
     )

@@ -1,0 +1,36 @@
+{
+ "lost_keys": 0,
+ "record": "ScreenRecord(ratios={'P-se-CS-i': 1.0448053192399425, 'P-se-CS-ii': 10.87575988930069, 'P-se-CS-iii': 5.846833455488704}, chosen=None)",
+ "screen_cpu_hours": {
+  "direct": 0.3060595198333335,
+  "total": 0.3060595198333335
+ },
+ "seconds_per_key": {
+  "direct P-se-CS-i@1000": 1.9764498044999996,
+  "direct P-se-CS-ii@1000": 1.519720324000005,
+  "direct P-se-CS-iii@1000": 2.0129012284999988
+ },
+ "status": {
+  "P-se-CS-i": {
+   "bias": 0.0034174615270613773,
+   "coverage": 0.945,
+   "draws": 200.0,
+   "mean": -0.027256032954324577,
+   "se_ratio": 1.0448053192399425
+  },
+  "P-se-CS-ii": {
+   "bias": 0.004516820962129103,
+   "coverage": 1.0,
+   "draws": 200.0,
+   "mean": -0.02615667351925685,
+   "se_ratio": 10.87575988930069
+  },
+  "P-se-CS-iii": {
+   "bias": 0.002558872895589249,
+   "coverage": 1.0,
+   "draws": 200.0,
+   "mean": -0.028114621585796706,
+   "se_ratio": 5.846833455488704
+  }
+ }
+}

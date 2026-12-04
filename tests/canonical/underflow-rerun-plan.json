@@ -1,0 +1,304 @@
+{
+  "baseline_commit": "249ed4ce9710435f5010d6ee30b220bd7d507e80",
+  "mode": "targeted_underflow_rerun",
+  "record": {
+    "path": "tests/studies/continuous_survival_underflow_rerun.json",
+    "sha256": "eeb206d2a986b5ca2387f3f1cc3caf29686edb0cadc3c3ee1ead6194bc33c70f"
+  },
+  "studies": {
+    "continuous-survival-bootstrap": {
+      "baseline_key_rows": 384,
+      "carried_rows_sha256": "0bf53eaa1a676bbe03b8d8959734d71e59fa03fc2213b915982b6a828c936fd0",
+      "carried_tables": [
+        "calibration.csv",
+        "early-time.csv",
+        "paired-wald.csv"
+      ],
+      "keys": [
+        [
+          "b1_in_sample",
+          18
+        ],
+        [
+          "b1_in_sample",
+          26
+        ],
+        [
+          "b1_in_sample",
+          242
+        ],
+        [
+          "b1_in_sample",
+          359
+        ],
+        [
+          "b1_in_sample",
+          408
+        ],
+        [
+          "b1_in_sample",
+          533
+        ],
+        [
+          "b1_in_sample",
+          1008
+        ],
+        [
+          "b1_in_sample",
+          1033
+        ],
+        [
+          "b1_in_sample",
+          1084
+        ],
+        [
+          "b1_in_sample",
+          1151
+        ],
+        [
+          "b1_in_sample",
+          1159
+        ],
+        [
+          "b1_in_sample",
+          1234
+        ],
+        [
+          "b1_in_sample",
+          1277
+        ],
+        [
+          "b1_in_sample",
+          1311
+        ],
+        [
+          "b1_in_sample",
+          1377
+        ],
+        [
+          "b1_in_sample",
+          1597
+        ],
+        [
+          "b1_in_sample",
+          1703
+        ],
+        [
+          "b1_in_sample",
+          1713
+        ],
+        [
+          "b1_in_sample",
+          1956
+        ],
+        [
+          "b1_in_sample",
+          2007
+        ],
+        [
+          "b1_in_sample",
+          2116
+        ],
+        [
+          "b1_in_sample",
+          2219
+        ],
+        [
+          "b1_in_sample",
+          2281
+        ],
+        [
+          "b1_in_sample",
+          2322
+        ],
+        [
+          "b1_in_sample",
+          2475
+        ],
+        [
+          "b1_in_sample",
+          2635
+        ],
+        [
+          "b1_in_sample",
+          2719
+        ],
+        [
+          "b1_in_sample",
+          2770
+        ],
+        [
+          "b1_in_sample",
+          2812
+        ],
+        [
+          "b1_in_sample",
+          2838
+        ],
+        [
+          "b1_in_sample",
+          2894
+        ],
+        [
+          "b1_in_sample",
+          2986
+        ],
+        [
+          "b1_in_sample",
+          3019
+        ]
+      ],
+      "kind": "primary",
+      "manifest_sha256": "f500d70d4bcc547ad986a7f79f766104f52a5f9862b9d344d91b71434709f4bc",
+      "row_file": "replicates.parquet"
+    },
+    "continuous-survival-bootstrap-cross-fitted": {
+      "baseline_key_rows": 324,
+      "carried_rows_sha256": "96df38e28aca0bb751d2b55d16adc89f2feccc04592483064ea50b613ca31b7d",
+      "carried_tables": [
+        "calibration.csv"
+      ],
+      "keys": [
+        [
+          "b2_cross_fitted",
+          84
+        ],
+        [
+          "b2_cross_fitted",
+          85
+        ],
+        [
+          "b2_cross_fitted",
+          170
+        ],
+        [
+          "b2_cross_fitted",
+          250
+        ],
+        [
+          "b2_cross_fitted",
+          455
+        ],
+        [
+          "b2_cross_fitted",
+          486
+        ],
+        [
+          "b2_cross_fitted",
+          534
+        ],
+        [
+          "b2_cross_fitted",
+          543
+        ],
+        [
+          "b2_cross_fitted",
+          616
+        ],
+        [
+          "b2_cross_fitted",
+          686
+        ],
+        [
+          "b2_cross_fitted",
+          687
+        ],
+        [
+          "b2_cross_fitted",
+          689
+        ],
+        [
+          "b2_cross_fitted",
+          703
+        ],
+        [
+          "b2_cross_fitted",
+          796
+        ],
+        [
+          "b2_cross_fitted",
+          807
+        ],
+        [
+          "b2_cross_fitted",
+          817
+        ],
+        [
+          "b2_cross_fitted",
+          903
+        ],
+        [
+          "b2_cross_fitted",
+          968
+        ],
+        [
+          "b2_cross_fitted",
+          988
+        ]
+      ],
+      "kind": "primary",
+      "manifest_sha256": "ba2d833ba64e264eda5b5bee6c9e76f1b1ceadcc5059b0e77c72263e00259199",
+      "row_file": "replicates.parquet"
+    },
+    "continuous-survival-functionals": {
+      "baseline_key_rows": 0,
+      "carried_rows_sha256": "4f1f9f0a7160fdc19bd1cee441134dedbecd223a03d824e9c79a120bef2c6add",
+      "carried_tables": [],
+      "keys": [
+        [
+          "functionals_cf_1k",
+          10023
+        ]
+      ],
+      "kind": "primary",
+      "manifest_sha256": "cee618925a3d785038ddc7fe46fe15ce8a190744363287eaa4ecf982e6d166f8",
+      "row_file": "replicates.parquet"
+    },
+    "continuous-survival-variance": {
+      "baseline_key_rows": 0,
+      "carried_rows_sha256": "13e9ae889f2f64c974a5fe87e83c1b4234cd2907d4d0e132bdce3c02c44ce984",
+      "carried_tables": [],
+      "keys": [
+        [
+          "v3_half_n",
+          4272
+        ]
+      ],
+      "kind": "primary",
+      "manifest_sha256": "d731b17b2581de0f15e7e7825a632dcc4ffbffb666f829580bb689e2ec16c92c",
+      "row_file": "replicates.parquet"
+    },
+    "continuous-time-survival": {
+      "baseline_key_rows": 36,
+      "carried_rows_sha256": "800821197ad6b37615080a155f543eb63a883d415183c8a8b58c86053fd71cce",
+      "carried_tables": [],
+      "keys": [
+        [
+          "positivity_4k",
+          283
+        ],
+        [
+          "positivity_4k",
+          292
+        ]
+      ],
+      "kind": "reported",
+      "manifest_sha256": "65092e321d6fc5541bc0ab9f1c5dd870f519b7d3f074017e336500a936ca11de",
+      "row_file": "reported-replicates.csv"
+    },
+    "refuter-calibration-continuous-survival": {
+      "baseline_key_rows": 0,
+      "carried_rows_sha256": "0ce44f386c68dc5a9ad65824ede7144d587589f4866ec998b149750262c0bbfb",
+      "carried_tables": [],
+      "keys": [
+        [
+          "size",
+          465
+        ]
+      ],
+      "kind": "property",
+      "manifest_sha256": "35a21b41c8b74b4d158fa6041ab9e8773846911e4d8aec7ee9fd19c3f7ebf39e",
+      "row_file": "property-replicates.parquet"
+    }
+  }
+}

@@ -73,12 +73,14 @@ clustered resampling and the fits that refuse a bootstrap.
 
 ### Run a coverage study of your own setup
 
-A support label says whether a simulation study covers your kind of fit. When the label reads
-`experimental`, or your learners, sample size or kind of outcome differ from the studied ones, you
-can run a small study of your own. A coverage study draws many data sets from a simulated process
-whose true effect you know, runs your analysis on each, and counts how often the interval holds the
-truth (`CoverageStudy`). One fit cannot tell you this, because coverage describes repeated samples
-([coverage studies](../technical-reference/validation-methods.md#coverage-studies)).
+A support label says whether a simulation study covers your kind of fit. It does not test your
+learners on data like yours. When the label reads `experimental`, when your sample size or kind of
+outcome differs from the studied ones, or when you want to see whether your learners are good enough
+on a law as hard as your data, you can run a small study of your own. A coverage study draws many
+data sets from a simulated process whose true effect you know, runs your analysis on each, and
+counts how often the interval holds the truth (`CoverageStudy`). One fit cannot tell you this,
+because coverage describes repeated samples ([coverage
+studies](../technical-reference/validation-methods.md#coverage-studies)).
 
 ```python
 import numpy as np
@@ -517,7 +519,9 @@ gives both reasons. A [simulation
 study](../technical-reference/method-evidence/continuous-survival-bootstrap.md) of fits without
 cross-fitting, on one simulated population of 1,000 patients with two events, found the
 percentile interval covering 94% to 95% of the time, as often as the usual interval of the same
-fits. The label waits on the theory, not on more simulation.
+fits. A [second study](../technical-reference/method-evidence/continuous-survival-bootstrap-cross-fitted.md)
+of the default cross-fitted fits on the same population found it covering 93% to 96% of the time,
+close to the usual interval. The label waits on the theory, not on more simulation.
 
 :::{dropdown} Details: which bootstrap fits a study covers
 For the discrete-time fits of the earlier sections, the registered study covers an in-sample,

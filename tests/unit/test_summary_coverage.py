@@ -23,6 +23,7 @@ import pytest
 import cleverly
 from cleverly._summary import vocabulary
 from tests.unit import _capability_sweep_support as sweep
+from tests.unit._torch_support import walkable
 from tests.unit.summary_fixtures import setup as setup_fixtures
 from tests.unit.test_summary_contract import FIXTURES, _fitted
 
@@ -39,6 +40,7 @@ SUMMARY_CLASSES = (
     "ExposureRankingResult",
     "LongitudinalResult",
     "StructuralNestedMeanResult",
+    "BlipProjectionResult",
     "AdaptiveTMLEResult",
     "DoseResponseResult",
     "MediationResult",
@@ -89,6 +91,8 @@ REPR_CLASSES = (
     "MediationSupportReport",
     "MediationScoreReport",
     "CandidateReports",
+    "CensoredPIT",
+    "RiskCalibration",
 )
 
 #: Classes with a ``summary``, ``to_frame`` or ``to_dict`` that no fixture can build, and why.
@@ -111,6 +115,8 @@ def _public_classes() -> dict[str, type]:
     """Every public class defined in the package, by name."""
     found: dict[str, type] = {}
     for info in pkgutil.walk_packages(cleverly.__path__, "cleverly."):
+        if not walkable(info.name):
+            continue
         module = importlib.import_module(info.name)
         for name, value in vars(module).items():
             if (
@@ -174,6 +180,16 @@ def _repr_only() -> dict[str, Any]:
         "MediationScoreReport": mediation.diagnostics.score_equations(),
         "CandidateReports": point_methods.exposure_ranking().diagnostics.support(),
         **conditional.curve_checks(),
+        **_calibration_readings(),
+    }
+
+
+def _calibration_readings() -> dict[str, Any]:
+    """The censored PIT and the time-t risk table of a continuous-time survival fit."""
+    nuisances = _fitted("survival_continuous:single_cause").diagnostics.nuisance_models()
+    return {
+        "CensoredPIT": nuisances.calibration[0],
+        "RiskCalibration": nuisances.risk_calibration[0],
     }
 
 

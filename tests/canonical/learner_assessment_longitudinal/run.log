@@ -1,0 +1,22 @@
+=== learner-assessment-longitudinal declared run
+command: /home/user/c-merge/.venv/bin/python -c --output /tmp/cr-merged --jobs 4
+commit: b31ed81962b4768f24c2f6f9409c872517e3b11b; upstream b31ed81962b4768f24c2f6f9409c872517e3b11b
+clean tree: True
+cleverly 0.2.10 from /home/user/c-merge/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.5; scipy 1.18.1; pandas 3.1.2; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 117, sha256 2814b43aaf9cf339ecd6561d45dd447151bbd11d9ef20284e805573604e2ad5a
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-12-03T23:30:31+00:00
+finished: 2026-12-03T23:31:00+00:00
+wall seconds: 29.0
+exit code: 0
+sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
+sha256 manifest.json: 6fc966f67debeb3a54335bd7cc4404ea1fd69a8e97022b6ff2605afdba7ad0fa
+sha256 performance-tests.csv: d7a1e57e14c984228371edaa00a504a6103f7b3a5b5de4acdde3eea4d3b3292a
+sha256 printed.csv: 6a66e277ab745e9d6ef0c97b5f479279fc2c2778e2768f2cba79a2bb6e451bcf
+sha256 properties.csv: 5ccced8a3334f3873e024687347bf4ef0ce0f7e076cf24ed822e98043cfb11a4
+sha256 property-replicates.parquet: 8335682b13133042a9ee4e3b002f585e6e2058bcea38dae097e9211ed24fe9d3
+sha256 replicates.parquet: 4223ec4ec1c3a826275c28873c5550ee684b15d471c8a7e0b6195dbf97807f3e
+sha256 summary.csv: f99d4ed5bfc1c482ee90b3e1b244506087853a36f00ab6e76d2ff6fb5b13c3eb
+

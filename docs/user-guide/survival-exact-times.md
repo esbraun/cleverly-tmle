@@ -60,6 +60,12 @@ and of estimates, not with the number of distinct follow-up times. With one kind
 people and two horizons, it needs about 0.7 GB. About 0.4 GB of that is working space for the
 default standard errors (`variance="switched"`), which does not grow
 with the number of people; `variance="influence_curve"` skips that step and needs about 0.3 GB.
+
+Fitting the rate models first takes memory that grows with the number of people times the number
+of covariates: about 0.2 GB at 20,000 people and 100 covariates. With
+[`Runtime(n_jobs=...)`](settings.md#seeds-run-labels-and-parallel-jobs-runtime) the
+models and the groups run on that many threads, and the result is the same.
+
 Before fitting anything, the fit checks that the machine has the memory it needs free and stops
 with an error when it does not; on macOS, which does not report free memory, it checks only a
 limit you set. Between passes it keeps as many groups as the free memory holds and recomputes the
@@ -134,6 +140,13 @@ default 20 refits, and a time by which 43% to 79% of the events have happened. E
 subset test fails about one fit in eleven with nothing wrong. Every other reading prints its
 numbers with no pass or fail, as this two-refit example does.
 
+`exact_risks.diagnostics.learners()` checks the models themselves: whether the treatment model is
+calibrated given every covariate it was given, and how far the risks move when every model trains
+on half or a quarter of the people
+([checks on mediation, survival and point treatment models](methods-learners.md#checks-on-mediation-survival-and-point-treatment-models)).
+Each smaller refit chooses its hazard models again, so call it with `plan_only=True` first to
+count the refits.
+
 The plots draw the risks and the same checks from what the fit kept:
 
 ```python
@@ -161,6 +174,21 @@ time in `horizons=`. The fit puts a floor on that product, drawn as a dotted lin
 they received. Before the floor caps it, no weight the fit gives that person by then is larger.
 Each box holds everyone given that arm, whether or not they were still followed at that time.
 `learners` shows the cross-validated loss of each candidate model and marks the one the fit chose.
+
+`calibration(exact_risks)` checks whether the fitted chance of staying free of every event, and the
+fitted chance of staying in follow-up, match what happened. When a curve is right, each person's
+place on it at their own time is spread evenly between 0 and 1, with a censored person spread over
+the part of the range they could still reach. The plot draws a histogram of those places for each
+curve against a flat line, and `exact_risks.diagnostics.nuisance_models().calibration` holds the
+numbers with a test of flatness. The test needs out-of-fold predictions (`cross_fit=True`, the
+default). It states a pass or fail only on fits like those its
+[simulation study](../technical-reference/method-evidence/survival-calibration-continuous.md)
+checked: ten folds (the default), at least 2,000 people, at most three covariates per 2,000
+people, one or two kinds of event, and shares of events and of censorings like the study's. A
+curve can pass it and still miss a difference between groups of people, so it does not certify
+your models;
+[calibration of the fitted curves](../technical-reference/continuous-time-survival.md#calibration-of-the-fitted-curves)
+states what it cannot show.
 
 When some people had almost no chance of one treatment, the intervals of a study cell at 4,000 people
 covered as little as 37% of the time.
@@ -292,7 +320,10 @@ print(own_models["ate_regimen[treated vs control, relapse @ t=2]"].support.label
 `penalty=` that shrinks the coefficients. `StratifiedNelsonAalen()` estimates the rate within
 each arm with no covariates, which suits dropout that depends on the arm alone. A library with
 more than one model must hold `CoxHazard` models only, because the cross-validation compares their
-fits on the same people at risk; mixing in `StratifiedNelsonAalen` is refused. Any library other
+fits on the same people at risk; mixing in `StratifiedNelsonAalen` is refused. A subclass of
+either model, say one that changes how it predicts, is fitted as that subclass, provided its
+`__init__` stores each argument under the argument's own name, as scikit-learn requires; one
+that does not is refused with a `TypeError`. Any library other
 than the default makes every estimate `experimental`, as this one prints.
 
 A Cox fit can fail to settle when a covariate sorts the event times perfectly, or a kind of

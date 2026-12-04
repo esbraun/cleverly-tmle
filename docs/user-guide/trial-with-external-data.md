@@ -88,8 +88,9 @@ for who is in the trial, and each prediction for a row comes from models trained
 row. The trial-membership model uses the treatment learner unless you pass
 `AdaptiveTMLEMethod(source_learner=...)`.
 
-Simple learners are for trying the workflow, so report a fit with flexible learners, such as
-gradient boosting or the default library. Main-terms learners give each covariate one straight-line
+The learners are yours to choose and check
+([choosing and checking learners](methods-learners.md#choosing-and-checking-learners)). For
+information about what can go wrong: main-terms learners give each covariate one straight-line
 term, as `LinearRegression` does. In a simulation by
 [Karim (2026)](https://arxiv.org/abs/2607.02787), their 95% intervals missed the effect far too
 often when trial enrollment depended on the covariates and the external rows differed in a large,
@@ -98,6 +99,12 @@ irregular way. Flexible learners restored coverage. In this library's
 one simulated design with 3,200 rows, flexible learners covered close to 95%. Main-terms learners
 did too in the default form but fell short in the faster pooled form, and the study records them as
 a side measurement rather than a test, so one design cannot clear them in general.
+
+`result.diagnostics.learners()` runs the learner checks on this fit. Each refit keeps the working
+model the fit selected, so it reads how the estimate responds to the learners for the same
+target, and it keeps the same share of the trial and of the external rows. No study has measured
+these checks on this method
+([checks on mediation, survival and point treatment models](methods-learners.md#checks-on-mediation-survival-and-point-treatment-models)).
 
 In the printed summary, read the estimate and its interval first. For a continuous outcome such
 as `score`, the interval uses a t distribution, with its degrees of freedom in the `df` column,

@@ -24,7 +24,7 @@ from tests.studies.evidence.schema import REPLICATE_COLUMNS
 
 COMPARED = canonical_tmle.STUDY
 REFERENCE = str(COMPARED.reference)
-REASON = "the R runs wait in the local queue; owner X99"
+REASON = "the R runs wait in the local queue; owner X94"
 
 
 def _uncompared() -> StudyRecord:

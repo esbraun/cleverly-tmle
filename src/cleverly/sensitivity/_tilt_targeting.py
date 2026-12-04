@@ -614,6 +614,10 @@ def targeted_tilt_estimates(
         y, d, a = scaled[at], observed[at], received[at]
         w = weights[at] / (1.0 if rows is None else float(np.mean(weights[at])))
         cluster = None if data.cluster is None else np.asarray(data.cluster)[at]
+        # A replicate design gives each tilted estimate its linearized replicate variance, as
+        # the fit's own estimates carry (cleverly.inference.replicate).
+        design = getattr(data, "replicates", None)
+        replicates = design if design is None or rows is None else design.subset(rows)
 
         def cut(out: TiltSolve) -> TiltSolve:
             if rows is None:
@@ -664,6 +668,7 @@ def targeted_tilt_estimates(
                 ic,
                 n=size,
                 cluster=cluster,
+                replicates=replicates,
                 scale=scale,
                 alpha=alpha,
                 log_psi=log_psi,
@@ -685,6 +690,7 @@ def targeted_tilt_estimates(
                     *unscale(arm_psi, arm_curve, scaler, "level"),
                     n=size,
                     cluster=cluster,
+                    replicates=replicates,
                     scale="level",
                     alpha=alpha,
                     covariance_rule=reported.covariance_rule,

@@ -1,0 +1,3 @@
+pilot whole: 4120 keys into /tmp/lal-pilot
+{"stops": [], "g4s": "no switch: the declared rule keeps P-ok-SDR", "family": {"items": {"G1": 0.9928656062250275, "G6": 0.9928656062250275, "G8": 0.998918300532816, "G4s": 0.998918300532816, "G3a": 0.995, "G4a": 0.995, "G10": 0.997635211871672, "G2": 0.9999999999999994, "G5": 0.9999999999999992, "G7": 0.9999999997614115, "G9": 0.9999999999999994}, "product": 0.9715357880490976}}
+pilot whole wrote /tmp/lal-pilot; complete: True

@@ -17,6 +17,7 @@ from cleverly import CapabilityError
 from cleverly._summary import vocabulary
 from cleverly.datasets import navigation_protocol
 from cleverly.validation import BoundedAdjustmentOutcome, GaussianAdjustmentOutcome, refute
+from cleverly.validation.nuisance import _critical_value
 from tests.unit.tutorial_semantics import (
     EXAMPLES,
     ROOT,
@@ -278,8 +279,17 @@ def check(namespace: dict[str, Any]) -> None:
     assert covers(given_up, offer_all - screen)
     assert given_up.std_error < min(regimes[OFFER_ALL].std_error, regimes[SCREEN].std_error)
 
-    # "`needs attention` is empty" on the regime fit.
-    assert not namespace["regime_assessment"].attention
+    # "One check needs attention, the models": the outcome slope "0.954, with an interval of 0.93
+    # to 0.98 that excludes 1" on the regime fit.
+    regime_assessment = namespace["regime_assessment"]
+    assert tuple(item.name for item in regime_assessment.attention) == ("nuisance_models",)
+    nuisance = regime_assessment.report("nuisance_models")
+    outcome = nuisance["outcome"].metrics
+    half = _critical_value(nuisance._family_size) * outcome["calibration_slope_se"]
+    assert round(outcome["calibration_slope"], 3) == 0.954
+    assert round(outcome["calibration_slope"] - half, 2) == 0.93
+    assert round(outcome["calibration_slope"] + half, 2) == 0.98
+    assert round(outcome["calibration_slope_se"], 3) == 0.011
     rows = namespace["regime_support"].regimes
     # Offer to all has the smallest ratio effective n and the largest ratio.
     assert rows["offer to all"].effective_sample_size == min(
@@ -305,7 +315,7 @@ def check(namespace: dict[str, Any]) -> None:
     # The model checks, the overlap figure, and the truncation curve of the Details.
     stored = stored_output(NOTEBOOK, "regime-support")
     assert "treatment model calibration slope: 0.935 (standard error 0.054)" in stored
-    assert "outcome model regression slope: 0.954" in stored
+    assert "outcome model calibration slope:   0.954 (standard error 0.011)" in stored
     assert "not offered  below 0.05: 2.6%" in stored and "offered      below 0.05: 0.2%" in stored
     assert namespace["overlap_fig"].axes
     assert "truncation curve, screen: largest move 0.18 standard errors" in stored
@@ -392,9 +402,15 @@ def check(namespace: dict[str, Any]) -> None:
     assert covers(tilt, double_odds)
     assert 0.85 <= (tilt.psi - double_odds) / tilt.std_error < 0.95
     incremental = namespace["incremental_assessment"]
-    assert not incremental.attention
+    # "The models need attention for the same outcome model slope as the plans' fit."
+    assert tuple(item.name for item in incremental.attention) == ("nuisance_models",)
+    plans_outcome = namespace["regime_assessment"].report("nuisance_models")["outcome"]
+    nudge_outcome = incremental.report("nuisance_models")["outcome"]
+    assert round(nudge_outcome.metrics["calibration_slope"], 3) == round(
+        plans_outcome.metrics["calibration_slope"], 3
+    )
     stored = stored_output(NOTEBOOK, "incremental-fit")
-    assert "checks that need attention: none" in stored
+    assert "checks that need attention: ('nuisance_models',)" in stored
     # "The slope, 0.94 (standard error 0.05), is close to 1".
     assert "treatment model calibration slope: 0.94 (standard error 0.05)" in stored
     # "The check marks both rows as solved, with each score below 0.01 of its threshold."

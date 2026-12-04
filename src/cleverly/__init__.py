@@ -42,8 +42,10 @@ from .assessment import (
     TruncationCurve,
     ValidationReport,
 )
+from .data import ReplicateDesign
 from .estimators.atmle_result import AdaptiveTMLEResult
 from .estimators.serialize import load
+from .estimators.two_phase import CaseControl
 from .exceptions import (
     CapabilityError,
     CleverlyError,
@@ -87,6 +89,8 @@ from .methods import (
     MethodAvailability,
     ModelSpec,
     ParametricGFormulaMethod,
+    RieszTargeting,
+    RieszTMLEMethod,
     Runtime,
     SDRMethod,
     Targeting,
@@ -111,6 +115,7 @@ from .study import (
     IdentifiedEffect,
     IncrementalEffect,
     IncrementalMean,
+    IncrementalMediation,
     InterventionalMediation,
     LearnedRuleContrast,
     LearnedRuleValue,
@@ -149,6 +154,7 @@ __all__ = [
     "AssessmentStatus",
     "BackdoorMeanContrast",
     "CapabilityError",
+    "CaseControl",
     "CausalResult",
     "CausalStudy",
     "CleverlyError",
@@ -177,6 +183,7 @@ __all__ = [
     "InSampleLearnerWarning",
     "IncrementalEffect",
     "IncrementalMean",
+    "IncrementalMediation",
     "Inference",
     "InterventionalMediation",
     "LearnedRuleContrast",
@@ -212,6 +219,9 @@ __all__ = [
     "RegimeMean",
     "Repeated",
     "Replayability",
+    "ReplicateDesign",
+    "RieszTMLEMethod",
+    "RieszTargeting",
     "RiskRatio",
     "Runtime",
     "SDRMethod",

@@ -384,6 +384,128 @@ bundle = CausalStudy(
 `treatment_support=` and `dose_atoms=` then take a mapping from the amount's column to its
 declaration, such as `treatment_support={"dose": Support(0.0, 10.0)}`.
 
+## Two-phase and case-control samples
+
+Some studies measure their costly columns only on a sample chosen by design. Fixed weights
+(`weights=`) reweight that sample, but they treat it as the whole data: the rows that were never
+measured drop out, and the interval ignores how the sample was drawn. The point `TMLE` reads two
+such designs directly and estimates the effect in the population the sample was drawn from.
+
+### A cohort with a measured subsample
+
+In a two-phase study, every unit of a cohort has some columns recorded, the phase-one columns.
+A subsample, phase two, then has the remaining columns measured. The chance of entering phase two
+may depend on any phase-one column, the outcome included, so a case-cohort study that measures
+every case and a share of the other units is one such design. Declare the 0/1 phase-two column
+with `phase_two=`, the columns recorded on every row with `phase_one=`, and the known chance of
+selection with `sampling_probability=`. A column measured only in phase two may be missing on the
+other rows:
+
+```python
+import numpy as np
+from sklearn.linear_model import LogisticRegression
+
+from cleverly import ATE, CausalStudy, PointTreatment
+from cleverly.datasets import make_binary_outcome
+
+cohort, _ = make_binary_outcome(n=2000, seed=3)
+rng = np.random.default_rng(3)
+cohort["pi"] = np.where(cohort["Y"] == 1, 0.8, 0.3)
+cohort["C"] = (rng.random(len(cohort)) < cohort["pi"]).astype(float)
+cohort.loc[cohort["C"] == 0.0, ["A", "W3"]] = np.nan
+
+two_phase_study = CausalStudy(
+    cohort,
+    design=PointTreatment(
+        outcome="Y",
+        treatment="A",
+        adjustment=("W1", "W2", "W3"),
+        phase_two="C",
+        phase_one=("W1", "W2", "Y"),
+        sampling_probability="pi",
+    ),
+)
+two_phase_effect = two_phase_study.estimate(
+    ATE(),
+    outcome_learner=LogisticRegression(max_iter=1000),
+    treatment_learner=LogisticRegression(max_iter=1000),
+    cross_fit=False,
+    random_state=0,
+)
+```
+
+The fit first estimates the effect on the phase-two rows, each weighted by one over its chance of
+selection. It then predicts each unit's contribution to the estimate from its phase-one columns,
+adjusts the chances of selection until the weighted phase-two rows match the whole cohort on those
+predictions, and estimates again. The unmeasured rows enter the interval through their phase-one
+columns, so it is narrower than the weighted fit's when those columns predict the outcome well.
+
+Leave out `sampling_probability=` when the chance is not known: the fit then estimates it from the
+phase-one columns. Units sampled with certainty, such as every case of a case-cohort study, are
+declared with `certain=`, a 0/1 column that is a function of the phase-one columns. The outcome
+cannot be that column itself, so copy it into a separate 0/1 column, list the copy in `phase_one=`
+and pass it as `certain=`. The fit estimates the selection chance with `sampling_learner=` and
+the phase-one predictions with `phase_one_learner=`, which `estimate` takes beside the other
+learners ([settings](settings.md)). Each defaults to the default library.
+
+The design needs two conditions. Selection may depend only on the phase-one columns, and each unit
+is selected on its own, given those columns. A phase two drawn as a fixed number of units without
+replacement is not covered by the interval.
+
+### Cases and controls sampled separately
+
+A case-control study draws a set number of cases, units with the outcome, and a set number of
+controls, units without it. The share of cases in the sample is a choice of the design, so the
+sample cannot tell how common the outcome is. The fit needs that prevalence from outside the
+sample, for example from a registry, and the outcome must be 0/1. Declare it with
+`CaseControl(prevalence=...)`:
+
+```python
+import pandas as pd
+
+from cleverly import CaseControl
+
+population, _ = make_binary_outcome(n=2000, seed=6)
+prevalence = float(population["Y"].mean())
+cases = population[population["Y"] == 1].sample(frac=0.3, random_state=6)
+controls = population[population["Y"] == 0].sample(frac=0.6, random_state=6)
+case_control_sample = pd.concat([cases, controls], ignore_index=True)
+
+case_control_study = CausalStudy(
+    case_control_sample,
+    design=PointTreatment(
+        outcome="Y",
+        treatment="A",
+        adjustment=("W1", "W2", "W3"),
+        case_control=CaseControl(prevalence=prevalence),
+    ),
+)
+case_control_effect = case_control_study.estimate(
+    ATE(),
+    outcome_learner=LogisticRegression(max_iter=1000),
+    treatment_learner=LogisticRegression(max_iter=1000),
+    cross_fit=False,
+    random_state=0,
+)
+```
+
+The fit weights the cases and the controls so that they stand for the population, and its
+interval treats the two counts as fixed. When the prevalence was estimated in a separate sample,
+pass its standard error as `prevalence_se=`, and the interval adds that uncertainty. A matched
+study draws the controls of each case from units that share its level of a discrete column, such
+as an age band. Declare the column that names each matched set with `matched_set=`, the matching
+column with `matched_on=`, and the prevalence within each level with `prevalence_given_match=`, a
+mapping from level to probability. The matched sets are then the independent units of the
+interval.
+
+Both designs run on the point `TMLE` alone, for the arm means, their contrasts, the effect on the
+treated or the untreated, and shifts of a continuous dose. Many other options refuse before any
+model is fit. Validation studies cover an in-sample fit of a binary outcome: the arm means and
+their contrasts of a binary treatment in both designs with the prevalence given exactly, and a shift of a dose whose density is known in a two-phase
+cohort. Those fits read supported, and the others the designs admit read experimental.
+[Two-phase and case-control samples](../technical-reference/point-treatment-tmle.md#two-phase-and-case-control-samples)
+gives the estimator, its conditions and every refusal.
+
 ## Designs with their own guide
 
 Two designs change more than the column roles, so each has its own pages. `TrialWithExternalData`
@@ -398,7 +520,8 @@ times](survival.md) introduces.
 
 `MediatedTreatment` declares a treatment given once whose effect runs partly through mediators:
 it names the mediator columns and, if there is one, a yes/no mediator-outcome confounder that the
-treatment changes. [Direct and indirect effects](mediation.md) declares and fits it.
+treatment changes. [Direct and indirect effects](mediation.md) declares and fits it, for a set
+treatment or for a change in the odds of a yes/no treatment (`IncrementalMediation`).
 
 ## Change one field of a design
 
@@ -437,3 +560,87 @@ within which one person's treatment can change another's outcome, such as a hous
 Sampling weights change the population represented by the empirical distribution. MSM projection
 weights change the definition of the projection. Clever covariates weight observations inside an
 estimating equation. These three roles are deliberately separate.
+
+### Replicate-weight designs
+
+Many national surveys publish replicate weights: extra weight columns, each a perturbed copy of
+the survey weight, that let you compute a standard error without seeing the full sampling design.
+Pass them with `replicates=`. The survey weight column still sets the population the answer
+describes, so the estimate does not change. Only its standard error, interval and p-value come
+from the replicate columns.
+
+```python
+import numpy as np
+from scipy.linalg import hadamard
+
+from cleverly import CausalStudy, PointTreatment, ReplicateDesign
+
+# Sixteen strata of two primary sampling units (PSUs), as the survey would supply them.
+psu = np.arange(len(frame)) % 32
+frame["stratum"], frame["psu"] = psu // 2, psu
+half = hadamard(32)[:, 1:17][:, psu // 2].T > 0
+columns = []
+for r in range(32):
+    keep = (psu % 2 == 0) == half[:, r]
+    frame[f"brr{r}"] = frame["sampling_weight"] * np.where(keep, 2.0, 0.0)
+    columns.append(f"brr{r}")
+
+study = CausalStudy(
+    frame,
+    design=PointTreatment(
+        outcome="Y",
+        treatment="A",
+        adjustment=("W1", "W2", "W3"),
+        weights="sampling_weight",
+        cluster="psu",
+        replicates=ReplicateDesign(columns=tuple(columns), type="BRR", strata="stratum", degf=16),
+    ),
+)
+```
+
+- `type` names how the agency built the columns: `"BRR"`, `"Fay"` (with `rho=`), the jackknives
+  `"JK1"` and `"JKn"`, the `"bootstrap"`, or `"other"` with the constants from the agency's
+  documentation. The type fixes the constants that turn the columns into a variance.
+- `cluster` names the PSU, or the masked pseudo-PSU of a public-use file. Without it the PSUs are
+  read from which rows each column zeroes or up-weights.
+- `strata=` names the design strata, which also keep each PSU whole and balanced when the fit
+  splits the rows into folds. `degf=` declares the design's degrees of freedom from the agency's
+  documentation, and caps the count the package makes.
+
+Intervals use a t distribution on the design's degrees of freedom. `Inference(replicate_variance=)`
+chooses how the columns are read ([settings](settings.md)). The default applies each column to
+every row's contribution to the estimate, which costs no refit. `"refit"` fits the whole estimator
+again under each column. Its theory needs regression-model nuisances (a fixed number of
+parameters) fitted in sample and at least 15 degrees of freedom, so it refuses other fits.
+
+The same declaration works on the longitudinal and survival designs (`LongitudinalTreatment`,
+`LongPanel` and a binned `TimeToEvent`), where `LTMLE`, `SDR` and `IPSI` read it. Each replicate
+column must hold one value per person. The refit there runs only on `LTMLE`, in sample, with
+regression models in every role
+([longitudinal fits](../technical-reference/replicate-weights.md#longitudinal-and-survival-fits)).
+
+The two agree when every regression model is right. Choose `"refit"` when you fit in sample with
+regression models that may be wrong, because only the refit counts the uncertainty those models
+add. Keep the default for cross-fitted or machine-learning fits
+([replicate weights](../technical-reference/replicate-weights.md#when-to-choose-the-refit)).
+
+The validation study of replicate fits, `replicate-weight-tmle`, supports the arm means and the ATE
+of `TMLE` with fixed weights, the outcome model fitted separately in each arm
+(`outcome_by_arm=True`) and at least 15 design degrees of freedom. The default variance is
+supported on BRR, Fay, JKn and bootstrap replicates, in sample or cross-fitted, and on JK1
+cross-fitted only. The bootstrap needs more than 15 strata to reach that df. The refit is
+supported in sample on BRR, Fay and JKn. A second study, `replicate-weight-ltmle`, supports
+`LTMLE` over time in sample on BRR and JKn by either variance, with fixed weights, no dropout, two
+yes-or-no treatment decisions, a yes-or-no outcome at the end and fixed treatment plans.
+Other replicate fits read experimental
+([which fits it covers](../technical-reference/replicate-weights.md#validation)).
+
+With `weights_estimated=True`, a replicate fit reads experimental. Its interval needs each
+replicate column to repeat the whole weighting that made the weights, such as recalibrating to
+the same totals, and cleverly cannot check that. The study measured post-stratified weights
+only: with every replicate recalibrated the interval was calibrated, and without recalibration
+the standard error came out about 1.6 times too large. Raking, regression calibration and
+nonresponse models were not measured.
+
+[Scope and refusals](../technical-reference/scope-and-refusals.md) lists the declarations the
+package refuses and why.

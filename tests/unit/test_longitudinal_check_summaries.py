@@ -169,10 +169,13 @@ def test_the_models_name_each_omission_and_each_metric() -> None:
         f"every regimen at time 1, treatment model: AUC {treatment['auc']:.3f}, "
         f"calibration slope {treatment['calibration_slope']:.3f}."
     )
+    # A cross-fitted iterated regression also prints its tested fold-intercept slope (X130 C).
     iterated = next(row for row in check.rows if row.role == "pseudo_outcome")
-    assert f"always at time 1, iterated outcome model: R2 {iterated.model.metrics['r2']:.3f}." in (
-        lines
-    )
+    metrics = iterated.model.metrics
+    assert (
+        f"always at time 1, iterated outcome model: calibration slope "
+        f"{metrics['calibration_slope']:.3f}, R2 {metrics['r2']:.3f}."
+    ) in lines
 
 
 def test_an_omission_names_its_time_point_regimen_and_folds() -> None:

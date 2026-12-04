@@ -375,13 +375,16 @@ reports no interval.
 How few clusters an interval can rest on depends on the estimate. Simulation studies measured this
 difference, on a cross-fitted fit with two time points, dropout and parametric models such as these,
 at every count from 4 clusters, so it reads `supported` here. They measured the mean under each of
-the two plans, which `RegimeMean` reports, from 9 clusters. With the default learner library the
-fit reads `experimental` below 20 clusters. Any other estimate, such as a plan that depends on
-`L2`, reads `experimental` below 40 clusters, because no study measured it with fewer. [Few clusters](../technical-reference/inference.md#few-clusters) gives the floor for each
-kind of fit, and the
-[few-cluster floor study](../technical-reference/method-evidence/few-cluster-floor-cross-fitted-ltmle.md)
-and the [plan-mean study](../technical-reference/method-evidence/few-cluster-arm-means-cross-fitted-ltmle.md)
-hold the measurements.
+the two plans, which `RegimeMean` reports, from 9 clusters. With a flexible learner (anything but a
+parametric model), the default library included, the fit reads `experimental` below 40 clusters. Any
+other estimate, such as a plan that depends on `L2`, also reads `experimental` below 40 clusters,
+because no study measured it with fewer. [Few
+clusters](../technical-reference/inference.md#few-clusters) gives the floor for each kind of fit,
+and the [few-cluster floor
+study](../technical-reference/method-evidence/few-cluster-floor-cross-fitted-ltmle.md) and the
+[plan-mean
+study](../technical-reference/method-evidence/few-cluster-arm-means-cross-fitted-ltmle.md) hold the
+measurements.
 
 The second line uses `cluster_variance="jackknife"`, which refits the whole analysis once for each
 clinic left out, here 12 times, and reads the standard error from the spread of those refits. Its
@@ -405,6 +408,17 @@ When a model fitted to the same data produced the weights, such as a nonresponse
 `weights_estimated=True`. `cleverly` never sees the weight model and treats the weights as fixed
 numbers, so the flag changes no number and the standard error still leaves out that model's error.
 The fit then reads `experimental`.
+
+A survey that publishes replicate weights, extra weight columns that each perturb the survey
+weight, takes them with `replicates=` on the same design, one value per person in each column
+([replicate-weight designs](data-design.md#replicate-weight-designs)). The standard error then
+comes from those columns, on the survey's degrees of freedom, in place of the cluster rule.
+`LTMLE`, `SDR` and `IPSI` read them; the baselines such as `SequentialGComputation` refuse them.
+A validation study supports `LTMLE` fitted without cross-fitting (`n_folds=1`) on BRR and JKn
+replicates, by either variance, with fixed weights, no dropout, two yes-or-no treatment decisions,
+a yes-or-no outcome at the end and fixed treatment plans. Other replicate fits over time, such as
+more decisions or a rule that reads the person's history, are marked `experimental`
+([which fits it covers](../technical-reference/replicate-weights.md#validation)).
 
 The [discharge to readmission tutorial](../examples/discharge-to-readmission.ipynb) fits a
 clustered program of two decisions at 100 care teams and compares its interval with a fit that

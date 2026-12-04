@@ -60,6 +60,19 @@ IN_SAMPLE_N: Final[int] = 1_000
 #: carry over.  The functionals design test checks it against that study's record.
 FUNCTIONALS_N: Final[int] = 1_000
 
+#: Whether every risk and risk difference reads the Student t at its curve's moment degrees of
+#: freedom (:attr:`~cleverly.inference.ParameterEstimate.curve_t_reference`). X6 part (a2) sets
+#: it from the ship rule of ``continuous-survival-early-interval``; its design test ties it to the
+#: committed verdict.
+CURVE_T_RISKS: Final[bool] = False
+
+#: Whether a risk ratio and a restricted mean (stored, or from ``ratio()``, ``rmtl()`` and
+#: ``rmst()``) read the Student t at their curve's moment degrees of freedom
+#: (:attr:`~cleverly.inference.ParameterEstimate.curve_t_reference`). X6 part (a2) sets it from
+#: the ``functionals`` verdict of ``continuous-survival-early-interval``, which needs ``ships``;
+#: the t did not ship, so it is false; its design test ties it to the committed verdict.
+CURVE_T_FUNCTIONALS: Final[bool] = False
+
 #: The study that measures the default interval's sparse-cell floors (X6 part (a)).
 VARIANCE_STUDY: Final[str] = "continuous-survival-variance"
 
@@ -1029,6 +1042,10 @@ def build_estimates(
         name: str, value: float, curve: FloatArray, row: FloatArray, scale: str, q: int, **kw: Any
     ) -> ParameterEstimate:
         relative_sd = float(influence_row(name, curve).variance_rel_sd)
+        # Every risk and risk difference reads the curve's t while CURVE_T_RISKS (X6 (a2)); a
+        # ratio or restricted mean only when CURVE_T_FUNCTIONALS.
+        risk = q < K and scale != "ratio"
+        t_reference = CURVE_T_RISKS if risk else CURVE_T_FUNCTIONALS
         extra: dict[str, Any] = {}
         if matrix is not None:
             gradients[name] = row
@@ -1045,6 +1062,7 @@ def build_estimates(
             alpha=alpha,
             rule_widened=False,
             support=support(scale, q, relative_sd),
+            curve_t_reference=t_reference,
             **kw,
             **extra,
         )
@@ -1162,6 +1180,15 @@ def build_estimates(
     return out, covariance
 
 
+def _functional_t(derived: ParameterEstimate) -> bool:
+    """Whether a derived ratio or transformed contrast keeps the curve's t reference.
+
+    It keeps the flag its inputs gave it only while :data:`CURVE_T_FUNCTIONALS` is true, so a
+    ratio of two risks reads the normal reference unless the functionals verdict ships the t.
+    """
+    return bool(CURVE_T_FUNCTIONALS and derived.curve_t_reference)
+
+
 class _TargetedRisks:
     """The reading of targeted risks shared by the continuous-time survival results.
 
@@ -1274,6 +1301,7 @@ class _TargetedRisks:
             bounds=derived.bounds,
             outcome_family=derived.outcome_family,
             range_interval=derived.range_interval,
+            curve_t_reference=derived.curve_t_reference,
             predictable_variance=covariance.quadratic(gradient),
         )
         return replace(rebuilt, transform=derived.transform)
@@ -1388,6 +1416,11 @@ class _TargetedRisks:
         support = combine_support(
             [self._contrast_support, *(self.estimates[key].support for key in names)]
         )
+        if scale == "ratio":
+            # A ratio on the log scale reads the curve's t only once X6 (a2) has measured
+            # ratios (CURVE_T_FUNCTIONALS). Any other contrast of risks keeps the t of its
+            # inputs, a transformed one on the transformed scale as ``transform_estimate`` does.
+            return replace(derived, support=support, curve_t_reference=_functional_t(derived))
         return replace(derived, support=support)
 
     def _ratio(
@@ -1447,7 +1480,9 @@ class _TargetedRisks:
                     contrast_name("rr_regimen", first[0], second[0], first[1], first[2])
                 )
                 if stored is not None:
-                    return replace(derived, support=stored.support)
+                    return replace(
+                        derived, support=stored.support, curve_t_reference=_functional_t(derived)
+                    )
         support = combine_support(
             [
                 self._ratio_support,
@@ -1455,7 +1490,7 @@ class _TargetedRisks:
                 self.estimates[denominator].support,
             ]
         )
-        return replace(derived, support=support)
+        return replace(derived, support=support, curve_t_reference=_functional_t(derived))
 
     def _frame(self) -> Any:
         rows = [estimate.to_dict() for estimate in self.estimates.values()]
@@ -1729,7 +1764,12 @@ class ContinuousSurvivalResult(_TargetedRisks, Mapping[str, ParameterEstimate]):
         the variance is :math:`h^\\top \\hat\\Sigma_{pv} h` with :math:`h` the function's gradient
         over the targeted levels, raised over the influence-curve variance as for a stored
         estimate, with the switch read on the derived curve.  No registered study measures such
-        a function, so the result reads ``experimental``.
+        a function, so the result reads ``experimental``.  The interval reads the t of its
+        inputs' curves (:attr:`~cleverly.inference.ParameterEstimate.curve_t_reference`) when
+        every input reads it, whatever function it computes, a transformed contrast on its
+        transformed scale; ``scale="ratio"`` keeps the normal reference unless
+        ``CURVE_T_FUNCTIONALS`` is on. No estimate of a default fit reads the t, which did not
+        ship, so a default contrast reads the normal reference.
 
         Parameters
         ----------
@@ -1892,6 +1932,7 @@ class ContinuousSurvivalResult(_TargetedRisks, Mapping[str, ParameterEstimate]):
             rule_widened=False,
             support=stored.support,
             covariance_rule=stored.covariance_rule,
+            curve_t_reference=stored.curve_t_reference,
             predictable_variance=None if record is None else record.predictable_variance,
         )
 
@@ -2067,6 +2108,7 @@ class ContinuousSurvivalResult(_TargetedRisks, Mapping[str, ParameterEstimate]):
                     "last_time_floor_share": float(record.last_time_floor_share),
                     "jump_bound_share": float(record.jump_bound_share),
                     "jump_bound_at_risk_share": float(record.jump_bound_at_risk_share),
+                    "survival_underflow_share": float(record.survival_underflow_share),
                     "frozen_share": float(record.frozen_share),
                     "off_grid_share": float(record.off_grid_share),
                     "cross_fitted": bool(record.cross_fitted),

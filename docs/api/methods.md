@@ -19,6 +19,8 @@ runtime behavior. Pass the configured object to `IdentifiedEffect.estimate()`.
    cleverly.GComputationMethod
    cleverly.IPWMethod
    cleverly.ParametricGFormulaMethod
+   cleverly.RieszTMLEMethod
+   cleverly.RieszTargeting
    cleverly.ModelSpec
    cleverly.CrossFitting
    cleverly.SplitPlan
@@ -27,6 +29,41 @@ runtime behavior. Pass the configured object to `IdentifiedEffect.estimate()`.
    cleverly.Runtime
    cleverly.MethodAvailability
    cleverly.MethodAvailabilities
+```
+
+## Riesz-representer TMLE
+
+`RieszTMLEMethod` (`method="riesz_tmle"`) targets each stage of a nested linear functional with a
+Riesz representer, the weight that turns a residual into the functional's correction. The
+representer is learned without a treatment model (`DirectRiesz`, the default), built from the
+fitted mechanisms (`AnalyticRepresenter`), or supplied (`ProvidedRepresenter`, whose fit is not
+built yet and refuses). A custom linear
+functional is a `NestedFunctional` of `FunctionalStage` objects, stored innermost first.
+`effect.available_methods()` says which questions the method fits and why it refuses the rest.
+
+A point fit returns a `RieszResult`, the point-treatment result with one `RieszStageFit` per
+member and stage: the representer at the observed and the intervention state, the regression
+before and after the fluctuation, and the solver's record. A fit over several time points returns
+the longitudinal result, and each regimen's fit there holds one `RieszStageFit` per node in
+`stages`, innermost first. Each stage's `components` holds its factors as `Component` records:
+on an analytic fit the treatment, observation and censoring factors, whose product is the
+representer, and on a direct fit the one learned factor.
+[Riesz-representer TMLE](../technical-reference/riesz-tmle.md) states the estimator.
+
+```{eval-rst}
+.. autosummary::
+   :nosignatures:
+
+   cleverly.riesz.AnalyticRepresenter
+   cleverly.riesz.DirectRiesz
+   cleverly.riesz.ProvidedRepresenter
+   cleverly.riesz.NestedFunctional
+   cleverly.riesz.FunctionalStage
+   cleverly.riesz.Evaluation
+   cleverly.riesz.StageRows
+   cleverly.riesz.RieszResult
+   cleverly.riesz.RieszStageFit
+   cleverly.riesz.Component
 ```
 
 ## Longitudinal estimator classes
@@ -47,7 +84,8 @@ the column roles, as the [longitudinal guide](../user-guide/longitudinal.md) doe
 
 `StructuralNestedMean` has no method object, so you construct it directly or call `snmm()`. Its
 `fit()` and `snmm()` return a `StructuralNestedMeanResult`, whose `check_model()` returns a
-`StructuralModelCheck`.
+`StructuralModelCheck`. `BlipProjection` has no method object either: construct it directly or
+call `blip_projection()`, and both return a `BlipProjectionResult`.
 
 ```{eval-rst}
 .. autosummary::
@@ -65,6 +103,9 @@ the column roles, as the [longitudinal guide](../user-guide/longitudinal.md) doe
    cleverly.longitudinal.StructuralNestedMeanResult
    cleverly.longitudinal.StructuralModelCheck
    cleverly.longitudinal.snmm
+   cleverly.longitudinal.BlipProjection
+   cleverly.longitudinal.BlipProjectionResult
+   cleverly.longitudinal.blip_projection
 ```
 
 ## Continuous-time survival
@@ -73,7 +114,10 @@ On `TimeToEvent(grid="continuous")`, `TMLEMethod` builds `ContinuousSurvivalTMLE
 TMLE of each cause's risk under each arm with no time grid. You can also construct it directly
 with the target times and call `fit()` on one row per unit. Its result is a
 `ContinuousSurvivalResult`, whose `record` is a `ContinuousSurvivalRecord`. `CoxHazard` is the
-hazard learner of its default libraries.
+hazard learner of its default libraries. `censored_pit(result)` checks the fitted all-cause
+survival and censoring curves against the observed times and returns one `CensoredPIT` per curve;
+`result.diagnostics.nuisance_models()` holds those readings and a `RiskCalibration` table of
+predicted against observed risk at each target time and cause.
 
 ```{eval-rst}
 .. autosummary::
@@ -83,6 +127,9 @@ hazard learner of its default libraries.
    cleverly.survival.ContinuousSurvivalResult
    cleverly.survival.ContinuousSurvivalRecord
    cleverly.survival.CoxHazard
+   cleverly.survival.CensoredPIT
+   cleverly.survival.RiskCalibration
+   cleverly.survival.diagnostics.censored_pit
 ```
 
 ## Continuous-time longitudinal

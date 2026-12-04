@@ -6,9 +6,11 @@ A mediation analysis splits the effect of a point treatment $A$ on an outcome $Y
 runs through mediators $M$ and a part that does not. `MediationTMLE` estimates the static
 interventional direct and indirect effects of Díaz, Hejazi, Rudolph and van der Laan (2021), cited
 here as [1], with an optional binary mediator-outcome confounder $Z$ that the treatment affects. It
-also estimates the natural direct and indirect effects when no such confounder exists. Every
-locator of [1] on this page is an arXiv:1912.09936v2 locator, marked "(arXiv)". The published
-*Biometrika* text was not available to read, so the page does not say whether it differs.
+also estimates the natural direct and indirect effects when no such confounder exists, and the
+incremental direct and indirect effects of Hejazi, Rudolph, van der Laan and Díaz (2023), cited
+here as [2], under interventions that multiply the odds of treatment. Every locator of [1] on this
+page is an arXiv:1912.09936v2 locator, marked "(arXiv)". The published *Biometrika* text was not
+available to read, so the page does not say whether it differs.
 
 | claim | status |
 | --- | --- |
@@ -19,10 +21,12 @@ locator of [1] on this page is an arXiv:1912.09936v2 locator, marked "(arXiv)". 
 | three or more treatment levels, or an in-sample fit (`cross_fit=False`) | runs and reads `experimental` |
 | a natural effect with $Z$ declared | refused: not identified |
 | a confounder $Z$ with more than two values | refused, [F43](../roadmap.md#f43-mediation-with-a-non-binary-intermediate-confounder) |
-| incremental (IPSI) mediation effects of Hejazi, Rudolph, van der Laan and Díaz (2023) | not built, [X5](../roadmap.md#x5-natural-and-interventional-mediation-effects) |
+| the incremental blocks $\theta_{1,0}$, $\theta_{1,\delta}$ and $\theta_{2,\delta}$ and the effects `de_ipsi`, `ie_ipsi` and `te_ipsi` of [2], with or without $Z$, binary treatment, cross-fitted | ships, `supported` for a binary outcome. A bounded continuous outcome reads `experimental` |
+| incremental effects on the ratio scale, or of a treatment with more than two levels | refused |
 
-The [user guide](../user-guide/mediation.md) runs an analysis end to end, and
-[the validation study](method-evidence/mediation-effects.md) gives the evidence and its limits.
+The [user guide](../user-guide/mediation.md) runs an analysis end to end. The validation studies
+give the evidence and its limits: [static and natural effects](method-evidence/mediation-effects.md)
+and [incremental effects](method-evidence/incremental-mediation-effects.md).
 
 ## Estimands
 
@@ -182,7 +186,9 @@ finite law of `tests/discrete_law_mediation.py`, with $g$ and $q$ wrong, the enu
 of $\theta(1,0)$ is $-2.7306 \times 10^{-3}$, the corrected form equals it to $10^{-15}$, and the
 typeset form gives $8.498 \times 10^{-4}$ (`TestClosedForm` in
 `tests/unit/test_remainder_mediation.py`). A correction to [1] was published (*Biometrika*
-111(2):723–726); it was not read, and this page does not rely on it.
+111(2):723–726, doi:10.1093/biomet/asae009). Its corrected Theorem 2 agrees with the remainder
+above, and its corrected Lemma 2 (p. 724) withdraws the claim of consistency whenever $v$, $b$
+and $u$ are consistent, which the enumeration below also finds.
 
 The table enumerates every single and pairwise misspecification on the finite law, for the one-step
 limit and for the TMLE limit under the weighted submodel; $p$ means every pseudo-regression wrong at
@@ -225,13 +231,138 @@ not the pseudo-regressions $u$ and $v$ and not the rate condition. Every term of
 of two errors, and no nuisance regresses on an estimated index, so the remainder has no linear
 term.
 
+## Incremental effects
+
+### Estimands and identification
+
+For a binary treatment, write $D_\delta(w) = \delta g(1 \mid w) + 1 - g(1 \mid w)$ and
+$g_\delta(1 \mid w) = \delta g(1 \mid w) / D_\delta(w)$, the propensity with its odds multiplied
+by $\delta$, as `Incremental(delta)` defines it. With
+$u(m, a, w) = \sum_z b(a, z, m, w)\, q(z \mid a, w)$, the blocks of [2], Theorem 2.1, are
+
+$$
+\theta_{1,\delta} = E \sum_a g_\delta(a \mid W)\, E[u(M, a, W) \mid A = a, W], \qquad
+\theta_{2,\delta} = E \sum_a g_\delta(a \mid W)\, E[u(M, a, W) \mid W],
+$$
+
+and $\theta_{1,0}$ is $\theta_{1,\delta}$ at $\delta = 1$. In $\theta_{1,\delta}$ the treatment is
+drawn from $g_\delta$ and $Z$ and $M$ follow it; in $\theta_{2,\delta}$ the mediators keep their
+law under the observed treatment mechanism. $\theta_{1,0}$ equals $E[Y]$ only without $Z$, and the
+fit never uses $E[Y]$ as its estimate (mutation M16). `IncrementalMediation(interventions=)` takes
+one or more `Incremental` interventions, each with its own name `L`, and the fit reports
+`ey_med_ipsi[natural]` ($\theta_{1,0}$), `ey_med_ipsi[L]` ($\theta_{1,\delta}$) and
+`ey_med_ipsi[L|natural mediator]` ($\theta_{2,\delta}$), with the effects
+
+| effect | definition |
+| --- | --- |
+| `de_ipsi[L]` | $\theta_{2,\delta} - \theta_{1,0}$ |
+| `ie_ipsi[L]` | $\theta_{1,\delta} - \theta_{2,\delta}$ |
+| `te_ipsi[L]` | $\theta_{1,\delta} - \theta_{1,0}$, the sum of the two |
+
+[2] reports $\psi_D = \theta_{1,0} - \theta_{2,\delta}$ and $\psi_I = \theta_{2,\delta} -
+\theta_{1,\delta}$, natural course minus intervention. `cleverly` reports intervention minus
+natural course, as its other incremental effects do, so `de_ipsi` and `ie_ipsi` are the negatives
+of $\psi_D$ and $\psi_I$. Without $Z$, $\theta_{1,\delta}$ is the incremental mean of Kennedy
+(2019).
+
+The blocks are identified under the three no-confounding conditions of the static effects and
+[2]'s Assumption A3 (Section 2.3): $0 < g(1 \mid w) < 1$, and $p(m \mid a, w) > 0$ and
+$p(m \mid a, z, w) > 0$ wherever $p(m \mid w) > 0$. The odds shift keeps the intervention inside
+the treatment support, so $\delta$ adds no positivity condition of its own. The incremental effects
+need no cross-world condition.
+
+### Efficient influence function and estimator
+
+[2], Theorem 3.1 with Lemma 3.4, gives the efficient influence function of each block. It reads
+$g$, $q$, $h$, $r$ and $b$, and the pseudo-regressions
+$\bar u(a, w) = E[u(M, a, W) \mid A = a, W]$,
+$\Delta v(a, w) = E[b(a, 1, M, W) - b(a, 0, M, W) \mid A = a, W]$,
+$\Delta s(a, w) = E[b(a, 1, M, W) - b(a, 0, M, W) \mid W]$ and
+$q_2(w) = E[u(M, 1, W) - u(M, 0, W) \mid W]$. `tests/unit/test_mediation_incremental.py` checks each
+block's influence curve against a numerical Gateaux derivative on the finite law, with and without
+$Z$.
+
+The fit is a cross-fitted TMLE after [2], supplement S4, with ten folds by default and one fold
+draw and one set of initial nuisances for every block and every $\delta$. Each fold fits the
+pseudo-regressions on its training rows from its own initial models; `pseudo_learner` fits all
+four. Each pass of the targeting loop then tilts:
+
+1. $g$, one logistic submodel with one column per block: $q_1(W)$ for $\theta_{1,0}$,
+   $\delta q_1(W) / D_\delta(W)^2$ for $\theta_{1,\delta}$ and $\delta q_2(W) / D_\delta(W)^2$ for
+   $\theta_{2,\delta}$, with $q_1 = \bar u(1, \cdot) - \bar u(0, \cdot)$. The supplement's typeset
+   covariates span only the last two kinds and leave the $\theta_{1,0}$ score of $g$ unsolved
+   (mutation M13);
+2. $\bar u$ for each $\theta_{1,\cdot}$ block, on the pseudo-outcome $u$ at the current $b$ and
+   $q$;
+3. $q$ for each block, along its clever covariate;
+4. $b$ for each block, along a constant column with the block's clever covariate, which is
+   nonnegative and carries the density ratios $q / r$ and $g_\delta / h$, as the regression weight.
+
+$h$, $r$, $\Delta v$, $\Delta s$ and $q_2$ stay at their initial out-of-fold fits, and the
+influence curve reads the same fits, so the solved scores are the scores of the influence
+function.
+
+The loop repeats until every score passes the relative rule at `Targeting(tol=)`
+(default $10^{-10}$). A `max_iter` left at its default of 20 resolves to 2,000 passes
+(`MediationTMLE.resolved_max_iter`), and a loop still unsolved after its passes refuses the fit,
+naming the unsolved scores and `Targeting(max_iter=)` as the setting to raise. The multi-column $g$
+tilt is solved in a rank-revealed basis. The estimate of each block is the substitution of [2],
+eq. (4.21), at that block's tilted nuisances, and `de_ipsi + ie_ipsi = te_ipsi` holds exactly.
+$g$ is not truncated; $h$ and $r$ are truncated below at the resolved `g_bounds`.
+
+The $b$ tilt is weighted because a declared check found the pooled multi-column $b$ tilt
+under-covering: on law S with the true $h$ and $r$, its direct and indirect effects covered 0.90
+to 0.915 against the one-step estimator's 0.94 to 0.95 on the same fits
+([the incremental study](method-evidence/incremental-mediation-effects.md#the-targeting-submodel)).
+Mutation M21 keeps the pooled form.
+
+### Robustness and rate conditions
+
+The remainder is [2]'s Lemma S2. Given the static supplement's defect, its typeset form is not
+relied on; `TestIPSIRobustnessTable` in `tests/unit/test_remainder_mediation.py` enumerates every
+single and pairwise misspecification on a finite law with eight levels of $W$, at
+$\delta \in \{0.5, 2\}$, and pins each signed value. $p$ means every pseudo-regression wrong at once.
+
+| wrong nuisances | verdict |
+| --- | --- |
+| none; $q$, $h$, $r$, $b$ or $p$ alone | consistent |
+| $q+h$, $q+r$, $h+r$, $h+p$, $r+p$, $b+p$ | consistent |
+| $g$ alone, $g+h$, $g+r$, $g+q$, $g+b$, $g+p$, $q+b$, $q+p$, $h+b$, $r+b$ | fails |
+
+Every consistent configuration needs the correct $g$, as [2], Lemma 3.7, states. A wrong $g$ alone
+fails, but the $g$ tilt removes its error along the directions the influence function reads, so
+the bias is second order as the error vanishes: `TestIPSISecondOrder` shows the $g$-only TMLE bias
+over $t^2$ converging along $g_t = \operatorname{expit}(\operatorname{logit} g - 2 t W_1 W_2)$, and
+the bias without the $g$ tilt (mutation M12) over $t$.
+
+The interval needs [2], Theorem 4.1: a bounded influence function and the product rates of the
+nuisance errors in its condition C2, to which the enumeration above adds
+$\lVert \hat g - g \rVert \lVert \hat q - q \rVert$ (the $g+q$ row fails), as for the static
+effects. Its condition C4 as printed is identically zero, so it cannot be the condition meant;
+$\lVert \hat g - g \rVert^2 = o_P(n^{-1/2})$ is a sufficient condition in place of C4
+[derivation], not a necessary one: the paper evidently meant the weaker
+$P\{\int e^{\delta a}(\hat g - g)\, d\kappa\}^2 = o_P(n^{-1/2})$. The enumeration that checks the
+amended remainder runs against `cleverly`'s own influence function
+(`tests/discrete_law_mediation.py`), so it is evidence for both and not an independent
+derivation of either. No study measures either condition; the
+[slow-g study](method-evidence/incremental-mediation-effects-slow-g.md) reports coverage along one
+direction of $g$ error and makes no claim about it. The package cannot check these rates for a
+user's learners.
+
 ## Learners and the support label
 
 The user picks the six learners: `treatment_learner` ($g$), `intermediate_learner` ($q$),
 `outcome_learner` ($b$), `mediated_treatment_learner` ($h$), `mediated_intermediate_learner`
-($r$), and `pseudo_learner`, which fits $u$ and $v$ on a real-valued target. Validating them is the
-user's job; tools that check every model of a mediation fit are planned and not built. The
-support label reads no learner. A fit reads `supported` when it is cross-fitted, has two treatment
+($r$), and `pseudo_learner`, which fits $u$ and $v$ and, for the incremental effects, $\bar u$,
+$\Delta v$, $\Delta s$ and $q_2$, each on a real-valued target. Validating them is the
+user's job. `result.diagnostics.learners()` reads them: the calibration slopes, the history test
+of $g$, $h$, $q$ and $r$, drift, the overfit gap, the swaps and the subsample ladder
+([learner checks on the remaining families](validation-methods.md#refutation-operations)).
+A flag on $h$ or $r$ matters only beside an outcome-regression error, by the remainder above. On
+law S at $n = 2000$ the history test flagged an $h$ fitted without $M_1$ on all 200 data sets,
+where the calibration slope flagged none
+([the registered study](method-evidence/learner-assessment-families.md)). The support label
+reads no learner. A fit reads `supported` when it is cross-fitted, has two treatment
 levels, and its functional and outcome type are among those `MEDIATION_MEASURED` lists, on a scale
 `MEDIATION_MEASURED_SCALES` lists for the functional:
 
@@ -240,18 +371,24 @@ levels, and its functional and outcome type are among those `MEDIATION_MEASURED`
 | interventional | binary | `mediation-static`, laws S and Sv |
 | interventional | bounded continuous | `mediation-static`, law S-cont, calibration cells only |
 | natural | binary | `mediation-static`, law S0, difference scale only |
+| incremental | binary | `mediation-incremental`, laws S and S0, difference scale only |
 
 The natural effects on the ratio scale read `experimental`, with a reason that names the missing
 ratio row; the blocks of that fit are measured and read `supported`. The registered study
 validates the interval with correctly specified nuisances, so the label claims an interval that
-holds under the rate conditions above, which a user checks for their own learners. Any other
+holds under the rate conditions of [Rate conditions](#rate-conditions) for the static effects and
+of [Robustness and rate conditions](#robustness-and-rate-conditions) for the incremental effects,
+which a user checks for their own learners. Any other
 configuration reads `experimental` with each reason.
 
 ## Differences from `medoutcon` and `medshift`
 
-R `medoutcon` at `307b576` implements [1] and is the declared comparator of the study; its runs are
-pending. The differences below are documented, not disagreements. Each is a reading of its source,
-not a measured gap.
+R `medoutcon` at `307b576` implements [1] and is the comparator of the
+[study](method-evidence/mediation-effects.md), where every paired row passes. The differences below
+are documented, not disagreements. Each is a reading of its source, not a measured gap. One more is
+a defect of that commit: its `fit_nuisance_v` labels the two outcome curves of a binary $Z$ by order
+of first appearance, so a fold whose first training row has $Z = 1$ swaps them in the targeting.
+The study hands it rows sorted by $Z$.
 
 | `medoutcon` | `cleverly` |
 | --- | --- |
@@ -262,11 +399,10 @@ not a measured gap.
 | a tilt coefficient above 2 in absolute value, or an unconverged tilt, set to zero; the convergence test reads a signed mean score | every tilt solved to its score under the relative rule, and an unsolved tilt refuses the fit |
 | `effect = "pm"`, a proportion mediated, for the natural effects | no proportion mediated |
 
-R `medshift` at `0ae0572` implements the incremental effects of Hejazi et al. (2023) without an
-intermediate confounder. `cleverly` does not ship those effects yet, so `medshift` compares against
-nothing here. When they ship, its effects carry the paper's sign, natural course minus
-intervention, which is the negative of the intervention-minus-natural sign `cleverly` uses for its
-other incremental effects.
+R `medshift` at `0ae0572` implements the incremental effects of [2] without an intermediate
+confounder and is the declared comparator of the incremental study, on law S0; its runs are
+pending. Its effects carry the paper's sign, natural course minus intervention, the negative of
+`cleverly`'s `de_ipsi` and `ie_ipsi` (mutation M15 swaps the sign).
 
 ## Refusals
 
@@ -287,3 +423,13 @@ mediation fit with its code and roadmap item.
 - The gated [`mediation-static` study](method-evidence/mediation-effects.md): primary rows on laws S
   and S0, calibration, robustness, rate, type I error, power, targeting necessity and the submodel
   witness.
+- `tests/unit/test_mediation_incremental.py`: the incremental engine on the finite law, the
+  Gateaux check of its influence curves, the covered and uncovered errors, the pass cap and M15.
+  `TestIPSIRobustnessTable`, `TestIPSISecondOrder` and `TestIPSIMutations` in
+  `tests/unit/test_remainder_mediation.py` pin the incremental robustness table, the second-order
+  $g$ bias and M12 to M14 and M18.
+- The gated [`mediation-incremental` study](method-evidence/incremental-mediation-effects.md):
+  primary rows on laws S and S0, calibration, robustness, the necessity of the $g$ tilt and of
+  targeting, type I error and power. The reporting
+  [slow-g study](method-evidence/incremental-mediation-effects-slow-g.md) publishes coverage with a
+  slowly learned $g$.
