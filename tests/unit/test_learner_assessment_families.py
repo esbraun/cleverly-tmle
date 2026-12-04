@@ -1206,6 +1206,11 @@ def test_t8_every_reading_names_its_limits_and_its_remainder(
     names = {check.name for check in report.checks}
     assert {"calibration", "overfit_gap", "drift", "swaps", "subsample", "history"} <= names
     for check in report.checks:
+        if check.name == "reassignment":
+            # A3's law covers point binary treatments; every family here refuses it before any
+            # refit, with its own fail-only text (tests/unit/test_reassignment.py).
+            assert check.status == "refused", check.reading
+            continue
         text = " ".join((check.reading, check.would_show, check.cannot_show)).lower()
         assert not any(word in text for word in _PASS_WORDS), (check.name, text)
         if check.name == "subsample":

@@ -1078,6 +1078,13 @@ def reassignment_refusal(
         return refusal
     if family == "longitudinal":
         return _later_part("a longitudinal fit", "C")
+    if family != "point":
+        # The families X130 Part D reaches run the learner tools but have no reassignment law.
+        return _gap(
+            f"the reassignment law for a {family.replace('_', ' ')} fit is not built (X130); A3 "
+            "covers point binary treatments.",
+            alternative="Read the out-of-fold nuisance fits with diagnostics.nuisance_models().",
+        )
     data = result.data
     if family == "point" and not bool(getattr(data, "has_arms", True)):
         return _later_part("a continuous treatment")
