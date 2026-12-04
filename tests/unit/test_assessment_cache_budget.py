@@ -1022,6 +1022,11 @@ _DIRECT_FITS = {
     "_curve_assessment.py": (1, "effect-modification refit rows; the curve cache is unused"),
     "estimators/_working_basis.py": (1, "fit time"),
     "estimators/atmle.py": (1, "fit time"),
+    "estimators/mediation.py": (
+        1,
+        "learners(): the share refit of the whole mediation estimator, whose nuisances go "
+        "through fit_learner",
+    ),
     "estimators/ep.py": (2, "fit time"),
     "estimators/tmle.py": (1, "fit time"),
     "interventions/fitted.py": (1, "fit time: the user's fit, one call per outer fold"),

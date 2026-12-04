@@ -733,7 +733,7 @@ status.
 | `stability` | not declared | not declared | not declared | not declared | not declared | not declared | not declared | runs | not declared | not declared |
 | `modifier_stability` | not declared | not declared | not declared | not declared | not declared | not declared | not declared | runs | not declared | not declared |
 | `targeting_curve` | not declared | not declared | not declared | not declared | not declared | not declared | not declared | runs | not declared | not declared |
-| `learners` | runs with `checks=` | runs with `checks=` | unavailable | unavailable | unavailable | unavailable | unavailable | unavailable | unavailable | unavailable |
+| `learners` | runs with `checks=` | runs with `checks=` | unavailable | runs with `checks=` | runs with `checks=` | runs with `checks=` | runs with `checks=` | runs with `checks=` | unavailable | runs with `checks=` |
 
 The methods row lists the `method=` values of each family; in the `longitudinal` column `tmle` is
 `LTMLE`. A `riesz_tmle` fit declares its family's operations, and its own rules then refuse some
