@@ -1,0 +1,21 @@
+{
+ "head": "2e42ef13245f8976175f7facd99990b72718ad9b",
+ "required_commit": "5947e94d4d7c6c99aaf75ebc282d7a07509eb090",
+ "versions": {
+  "python": "3.13.14",
+  "numpy": "2.5.4",
+  "scipy": "1.18.1",
+  "pandas": "3.1.1",
+  "scikit-learn": "1.9.1",
+  "joblib": "1.6.0"
+ },
+ "threads": {
+  "OMP_NUM_THREADS": "1",
+  "OPENBLAS_NUM_THREADS": "1",
+  "MKL_NUM_THREADS": "1",
+  "VECLIB_MAXIMUM_THREADS": "1",
+  "NUMEXPR_NUM_THREADS": "1"
+ },
+ "seconds": 0.0,
+ "drift_misses": {}
+}
