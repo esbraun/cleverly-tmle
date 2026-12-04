@@ -770,23 +770,18 @@ def covariate_balance(
                 "estimand= chooses the point-treatment weights (ate, att, atc); a fit over time "
                 "is weighted by its treatment and censoring models at each node, so leave it out."
             )
-        given = [
-            name
-            for name, value in (
-                ("functions", functions),
-                ("draws", draws),
-                ("random_state", random_state),
-            )
-            if value is not None
-        ]
-        if given:
+        if functions is not None:
             raise ValueError(
-                f"{'=, '.join(given)}= set the null bands of a point-treatment fit; the balance "
-                "of a fit over time carries no bands yet, so leave them out."
+                "functions= declares balance functions of a point-treatment fit's covariate "
+                "frame; a fit over time compares the covariates recorded up to each node, so "
+                "leave it out."
             )
+        draws = check_draws(draws)
         if not float(threshold) > 0.0:
             raise ValueError(f"threshold must be positive; got {threshold!r}")
-        return balance_over_time(result, threshold=float(threshold))
+        return balance_over_time(
+            result, threshold=float(threshold), draws=draws, random_state=random_state
+        )
     direct = getattr(result.nuisance, "riesz", None) is not None
     if not direct and not result.nuisance.fits_treatment:
         raise CapabilityError.from_refusal(NATURAL_COURSE_SUPPORT_REFUSAL)

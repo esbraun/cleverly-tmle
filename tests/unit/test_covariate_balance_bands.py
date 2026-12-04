@@ -833,12 +833,14 @@ def test_a_dropped_column_and_a_broken_categorical_are_refused() -> None:
 
 
 def test_functions_on_a_fit_over_time_raise() -> None:
+    """X132 Part B: functions= stays refused over time; draws= is checked as on a point fit."""
     from tests.unit._capability_sweep_support import fit_ltmle
 
     result = _quiet(fit_ltmle)
-    for keyword in ({"functions": {"a": lambda f: f}}, {"draws": 100}, {"random_state": 1}):
-        with pytest.raises(ValueError, match="carries no bands"):
-            covariate_balance(result, **keyword)
+    with pytest.raises(ValueError, match="compares the covariates recorded up to each node"):
+        covariate_balance(result, functions={"a": lambda f: f})
+    with pytest.raises(ValueError, match="at least 0"):
+        covariate_balance(result, draws=-1)
 
 
 def test_declared_rows_appear_on_an_uncovered_fit() -> None:
