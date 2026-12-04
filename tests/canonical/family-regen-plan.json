@@ -36,13 +36,100 @@
         },
         "carried_property_rows_sha256": "484305c1d6a04070353df260c4cd07d2bfccc72fa93510d0f225a2ff85203e7a",
         "commit": "0a2939433ad1ea1dbd71201eb0e81813ab783f7a",
+        "generated_with": {
+          "reference": null,
+          "shards": [
+            {
+              "commit": "f203d7a3c833a616cfea093f64c7b1408ff9e52c",
+              "invocations": 1,
+              "machine": {
+                "blas": [
+                  "openblas 0.3.31.dev SkylakeX",
+                  "openblas 0.3.34.237.2 SkylakeX"
+                ],
+                "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+              },
+              "seconds": 8183.0,
+              "shard": "1/4"
+            },
+            {
+              "commit": "f203d7a3c833a616cfea093f64c7b1408ff9e52c",
+              "invocations": 1,
+              "machine": {
+                "blas": [
+                  "openblas 0.3.31.dev SkylakeX",
+                  "openblas 0.3.34.237.2 SkylakeX"
+                ],
+                "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+              },
+              "seconds": 7648.1,
+              "shard": "2/4"
+            },
+            {
+              "commit": "f203d7a3c833a616cfea093f64c7b1408ff9e52c",
+              "invocations": 1,
+              "machine": {
+                "blas": [
+                  "openblas 0.3.31.dev SkylakeX",
+                  "openblas 0.3.34.237.2 SkylakeX"
+                ],
+                "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+              },
+              "seconds": 7236.5,
+              "shard": "3/4"
+            },
+            {
+              "commit": "f203d7a3c833a616cfea093f64c7b1408ff9e52c",
+              "invocations": 1,
+              "machine": {
+                "blas": [
+                  "openblas 0.3.31.dev SkylakeX",
+                  "openblas 0.3.34.237.2 SkylakeX"
+                ],
+                "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+              },
+              "seconds": 7042.9,
+              "shard": "4/4"
+            }
+          ],
+          "subject": {
+            "cleverly_commit": "f203d7a3c833a616cfea093f64c7b1408ff9e52c",
+            "cleverly_version": "0.2.10",
+            "cleverly_worktree_clean": true,
+            "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e",
+            "implementation": "cleverly-learner-assessment-families",
+            "joblib": "1.6.0",
+            "numpy": "2.5.5",
+            "pandas": "3.1.2",
+            "python": "3.13.14",
+            "scikit_learn": "1.9.1",
+            "scipy": "1.18.1"
+          }
+        },
         "manifest_sha256": "cf9516aae0f42b3b8e461fc9d07282e8d72c8098113b7044eb0e92a3568cd553",
-        "property_csv_sha256": "707cfd73d6fe151ced373145c134bec9c7d971dfd7ca6cff66b089943563690a"
+        "property_csv_sha256": "707cfd73d6fe151ced373145c134bec9c7d971dfd7ca6cff66b089943563690a",
+        "study_module_sha256": {
+          "tests/studies/_learner_assessment_dose_rules.py": "355defe111c43d658a2d1e5a0a173d30c5e68527b183ba807afeddbcf21ed2a9",
+          "tests/studies/_learner_assessment_families_cells.py": "b9a8e6c55324c15009481cbe198c7fb77dc453205cf8871fac934599832e75ef",
+          "tests/studies/_learner_assessment_families_laws.py": "13d84eb9719132292a04fc35680de279ad276a386f31f9bb4ec29a58f2d9d6f8",
+          "tests/studies/_learner_assessment_families_rules.py": "a0dbbc8d75222ee6dcfc16f6c5a3e382c6196df76ece2b43b3119d37465f6aa4",
+          "tests/studies/_learner_assessment_laws.py": "987d6e0bc850b1149c3dc451de8cbfb289a6b0de864864e404d1b8ee5fff1b83",
+          "tests/studies/_learner_assessment_longitudinal_laws.py": "281a93e981380384665022c6fd483116ac20688971a8b3e0e292d88ab70665b2",
+          "tests/studies/_learner_assessment_longitudinal_rules.py": "82ca7f8e280da9d50bce3542a724b136f651e158eeb2a11709a744a228efd9a1",
+          "tests/studies/_learner_assessment_rules.py": "3a94566e3864ff52a7644b29540e9f71254a5680895c8540931f52f27e2306c8",
+          "tests/studies/_mediation_static_law.py": "80bddf1e04d007b3b024f09e1da458d83274557cf92c78435e585e4eea57fa15",
+          "tests/studies/continuous_survival_law.py": "7d62d21e1e9dad2106e87ea08889df501d922ed65e1a2885b2973cadb71f4418",
+          "tests/studies/evidence/properties.py": "00f607611544bd299570d65373bc557831548e57dc7841a141f4aabe3292245b",
+          "tests/studies/evidence/property_verdicts.py": "34206a93293cf5406689cdc7dc44fa32afb6d24383d4709c6c4c44bcdbcac790",
+          "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+          "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5",
+          "tests/studies/learner_assessment_families.py": "9316b87188b7bfacd427cbdb7111decfaca5e8e87e8cbc09eb4497c404dd8526",
+          "tests/studies/learner_assessment_families_properties.py": "53b50cf23bea4c746243a485502ed1d004fccb8b636dbc8aa39f3e6d2a60ca2e"
+        }
       },
       "printed": {
         "moving": [
-          "c_p1_slope_rate_gdrop",
-          "rules"
+          "c_p1_slope_rate_gdrop"
         ],
         "recomputed": [
           "c_p1_slope_rate_gdrop",
@@ -85,23 +172,23 @@
           "drift/P-bslow": 1,
           "drift/P-ok-CS": 1,
           "drift/P-ok-M": 1,
-          "history/P-gSL-CS": 5,
-          "history/P-gdrop-CS": 5,
-          "history/P-hSL": 5,
-          "history/P-hdrop": 5,
-          "history/P-ok-CS": 5,
-          "history/P-ok-M": 5,
-          "history_small/P-hdrop": 5,
+          "history/P-gSL-CS": 10,
+          "history/P-gdrop-CS": 10,
+          "history/P-hSL": 10,
+          "history/P-hdrop": 10,
+          "history/P-ok-CS": 10,
+          "history/P-ok-M": 10,
+          "history_small/P-hdrop": 10,
           "ladder/P-bSL": 1,
           "ladder/P-ins-M": 1,
           "ladder/P-ok-CS": 1,
           "ladder/P-ok-M": 1,
-          "oracle/oracle-CS": 5,
-          "oracle/oracle-L1": 5,
-          "oracle/oracle-M": 5
+          "oracle/oracle-CS": 10,
+          "oracle/oracle-L1": 10,
+          "oracle/oracle-M": 10
         },
-        "keys": 79,
-        "keys_sha256": "5b7f0a02279f8e1c018ce35bffcc0005317cba9f37f4dc9667faebd7b002c474"
+        "keys": 129,
+        "keys_sha256": "c2febd57304e9ce0b84ee93debc1b549442a41b3ff6e51f4dc0f06dc7025588e"
       }
     },
     "learner-assessment-longitudinal": {
@@ -117,8 +204,91 @@
         },
         "carried_property_rows_sha256": "b41bf7cfab507d33ae25f29e67b57a8b2a70b74f15e997609c99e8fa9f8e1d7d",
         "commit": "3e438c786059414b61100cded0f234955a09f51d",
+        "generated_with": {
+          "reference": null,
+          "shards": [
+            {
+              "commit": "b31ed81962b4768f24c2f6f9409c872517e3b11b",
+              "invocations": 1,
+              "machine": {
+                "blas": [
+                  "openblas 0.3.31.dev SkylakeX",
+                  "openblas 0.3.34.237.2 SkylakeX"
+                ],
+                "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+              },
+              "seconds": 12503.2,
+              "shard": "1/4"
+            },
+            {
+              "commit": "b31ed81962b4768f24c2f6f9409c872517e3b11b",
+              "invocations": 1,
+              "machine": {
+                "blas": [
+                  "openblas 0.3.31.dev SkylakeX",
+                  "openblas 0.3.34.237.2 SkylakeX"
+                ],
+                "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+              },
+              "seconds": 2585.2,
+              "shard": "2/4"
+            },
+            {
+              "commit": "b31ed81962b4768f24c2f6f9409c872517e3b11b",
+              "invocations": 1,
+              "machine": {
+                "blas": [
+                  "openblas 0.3.31.dev SkylakeX",
+                  "openblas 0.3.34.237.2 SkylakeX"
+                ],
+                "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+              },
+              "seconds": 10510.2,
+              "shard": "3/4"
+            },
+            {
+              "commit": "b31ed81962b4768f24c2f6f9409c872517e3b11b",
+              "invocations": 1,
+              "machine": {
+                "blas": [
+                  "openblas 0.3.31.dev SkylakeX",
+                  "openblas 0.3.34.237.2 SkylakeX"
+                ],
+                "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+              },
+              "seconds": 11997.0,
+              "shard": "4/4"
+            }
+          ],
+          "subject": {
+            "cleverly_commit": "b31ed81962b4768f24c2f6f9409c872517e3b11b",
+            "cleverly_version": "0.2.10",
+            "cleverly_worktree_clean": true,
+            "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e",
+            "implementation": "cleverly-learner-assessment-longitudinal",
+            "joblib": "1.6.0",
+            "numpy": "2.5.5",
+            "pandas": "3.1.2",
+            "python": "3.13.14",
+            "scikit_learn": "1.9.1",
+            "scipy": "1.18.1"
+          }
+        },
         "manifest_sha256": "6fc966f67debeb3a54335bd7cc4404ea1fd69a8e97022b6ff2605afdba7ad0fa",
-        "property_csv_sha256": "654fbcd5ffff5dc2b667e8563ef4712bce66fc7786d6ede245d62c13e2f2c667"
+        "property_csv_sha256": "654fbcd5ffff5dc2b667e8563ef4712bce66fc7786d6ede245d62c13e2f2c667",
+        "study_module_sha256": {
+          "tests/studies/_learner_assessment_longitudinal_cells.py": "aaaffeca347a1e48fb140e043d4c103ff0ed4058d841c9736df2175950473a92",
+          "tests/studies/_learner_assessment_longitudinal_laws.py": "281a93e981380384665022c6fd483116ac20688971a8b3e0e292d88ab70665b2",
+          "tests/studies/_learner_assessment_longitudinal_rules.py": "82ca7f8e280da9d50bce3542a724b136f651e158eeb2a11709a744a228efd9a1",
+          "tests/studies/_learner_assessment_longitudinal_witnesses.py": "9dc52cfae14d449b8cd90eeefe1ed92a4844588226a3869b51391d7bf703ae51",
+          "tests/studies/_learner_assessment_rules.py": "3a94566e3864ff52a7644b29540e9f71254a5680895c8540931f52f27e2306c8",
+          "tests/studies/evidence/properties.py": "00f607611544bd299570d65373bc557831548e57dc7841a141f4aabe3292245b",
+          "tests/studies/evidence/property_verdicts.py": "1f09b47342c974a67a9c4415660590c55625b1f884f73acd78fa3a23ad5a1297",
+          "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+          "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5",
+          "tests/studies/learner_assessment_longitudinal.py": "8362fc27d1464fc6bab31877cff032de64af7d08fbd6b6b6e29293d231ccd37b",
+          "tests/studies/learner_assessment_longitudinal_properties.py": "1d12659752c55c6d5cc7419a2ea6aa23d514b0925a64921464fd3263802cab89"
+        }
       },
       "printed": {
         "moving": [
@@ -222,4 +392,3 @@
     }
   }
 }
-

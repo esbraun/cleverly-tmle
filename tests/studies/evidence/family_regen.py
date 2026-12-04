@@ -3,8 +3,10 @@
 X132 adds inverse-weight members to the calibration family of ``nuisance_models()`` and of
 ``learners()``'s calibration check (``NuisanceDiagnostics._family_size``). The slope rule's
 critical value is Bonferroni over that family, so each slope flag of a learner-assessment study
-moves, and nothing else does. This module rebuilds exactly those rows and keeps every other
-published byte, under the procedure of ``docs/development/testing-strategy.md`` "Targeted
+moves; no other cell of these studies reads anything X132 changes. The source also moved
+between the baseline runs and this rerun for other rows (the record gives the audit range), so
+the reuse boundary rests on the replay below, not on the code audit alone. This module rebuilds
+exactly those rows and keeps every other published byte, under the procedure of ``docs/development/testing-strategy.md`` "Targeted
 reruns" and the record of ``docs/development/method-benchmarking.md`` "Targeted regeneration
 record".
 
@@ -26,13 +28,19 @@ variable other than 1.
 
 **Analysis.** ``analyse --output DIR`` holds every witness row, and every row of a selected
 key outside its moved cells, to the committed row: discrete fields exactly, numeric fields
-within :data:`REPLAY_TOLERANCE`. One miss stops the study, which then takes a complete rerun.
+within :data:`REPLAY_TOLERANCE`. A moved cell is replayed too: its flag recomputed from the
+refit's slopes and SEs at the old family (the slopes alone) must be the committed flag, the
+printed columns recomputed from those old-family readings and the committed rows must be the
+committed columns, and a flag may only move from flagged to not flagged (the critical value
+only grows). One miss stops the run, which then takes a complete rerun of the study.
 It splices the moved rows, recomputes ``properties.csv`` through the regeneration driver's
 steps, and ``printed.csv``'s columns that read the replaced keys (:attr:`Spec.recomputed`;
 the others are carried), writes the slope readings sidecar and the composite manifest of mode
 :data:`MODE`. Before any of that it reruns the same analysis on the committed rows and refuses
-unless it reproduces the committed ``properties.csv`` and ``printed.csv``. ``--install`` copies
-the result into ``tests/canonical``::
+unless it reproduces the committed ``properties.csv`` and reads the committed ``printed.csv``
+back to its bytes. ``--install`` copies every study's result into ``tests/canonical`` once all
+of them pass; ``--smoke`` analyses the keys a smoke fitted, without the checks that need every
+key, and never installs::
 
     python -m tests.studies.evidence.family_regen plan --write
     python -m tests.studies.evidence.family_regen fit --output DIR --jobs 4
@@ -150,7 +158,7 @@ def _families_witnesses(kind: str, pipeline: str) -> int:
         return 1
     if kind == "direct":
         return 2
-    return 5
+    return 10
 
 
 _L1 = ("P-ok-L1", "P-gSL-L1", "P-gdrop-L1")
@@ -216,7 +224,8 @@ SPECS: Mapping[str, Spec] = {
                 "family",
                 "rules",
             ),
-            moving=("c_p1_slope_rate_gdrop", "rules"),
+            # No families rule reads a slope cell, so the rules column is held, not moved.
+            moving=("c_p1_slope_rate_gdrop",),
         ),
     )
 }
@@ -307,6 +316,8 @@ def build_plan() -> dict[str, Any]:
             "baseline": {
                 "commit": _git("log", "-1", "--format=%H", "--", str(manifest_path)),
                 "manifest_sha256": digest(manifest_path.read_bytes()),
+                "generated_with": manifest["generated_with"],
+                "study_module_sha256": manifest["study_module_sha256"],
                 "artifact_sha256": dict(manifest["sha256"]),
                 "property_csv_sha256": digest(csv_text(rows)),
                 "carried_property_rows_sha256": carried_digest(spec, rows),
@@ -374,7 +385,14 @@ def _fit_one(task: tuple[str, Key, str]) -> tuple[str, Key, float]:
 
 
 def run_key() -> dict[str, Any]:
-    return {key: value for key, value in provenance().items() if key != "cleverly_version"}
+    """The provenance a resumed fit must match: the tree, the runtime, the machine and the
+    hash of every module that determines a refit's result."""
+    from tests.canonical.sharded_run import machine
+
+    found = {key: value for key, value in provenance().items() if key != "cleverly_version"}
+    found["machine"] = machine()
+    found["module_sha256"] = {slug: _module_hashes(spec) for slug, spec in SPECS.items()}
+    return found
 
 
 def _guard(output: Path, smoke: bool = False) -> dict[str, Any]:
@@ -384,6 +402,7 @@ def _guard(output: Path, smoke: bool = False) -> dict[str, Any]:
     found = run_key()
     if not found["cleverly_worktree_clean"] and not smoke:
         raise SystemExit("refused: the tree is dirty")
+    found["smoke"] = smoke
     marker = output / "run.json"
     if marker.exists():
         earlier = json.loads(marker.read_bytes())
@@ -436,7 +455,9 @@ def _now() -> str:
 # ---- the analysis -------------------------------------------------------------------------------
 
 
-def _load(output: Path, slug: str, keys: Sequence[Key]) -> list[dict[str, Any]]:
+def _load(
+    output: Path, slug: str, keys: Sequence[Key], *, partial: bool = False
+) -> list[dict[str, Any]]:
     found = []
     missing = []
     for key in keys:
@@ -445,8 +466,11 @@ def _load(output: Path, slug: str, keys: Sequence[Key]) -> list[dict[str, Any]]:
             missing.append(key)
             continue
         with gzip.open(path, "rb") as handle:
-            found.append(pickle.load(handle))
-    if missing:
+            entry = pickle.load(handle)
+        if tuple(entry["key"]) != tuple(key):
+            raise SystemExit(f"refused: {path} holds {entry['key']}, not {key}")
+        found.append(entry)
+    if missing and not partial:
         raise SystemExit(f"refused: {slug} lacks {len(missing)} keys, first {missing[0]}")
     return found
 
@@ -540,11 +564,16 @@ def _samples(fitted: Sequence[dict[str, Any]]) -> dict[tuple[str, str], list[dic
 
 
 def printed(
-    spec: Spec, rows: pd.DataFrame, fitted: Sequence[dict[str, Any]], committed: pd.DataFrame
+    spec: Spec,
+    rows: pd.DataFrame,
+    fitted: Sequence[dict[str, Any]],
+    committed: pd.DataFrame,
+    moving: Sequence[str] | None = None,
 ) -> tuple[pd.DataFrame, list[str]]:
     """``printed.csv``: the recomputed columns from ``rows`` and the refits' readings, every
-    other column carried; and the recomputed columns outside :attr:`Spec.moving` that differ
-    from the committed value (replay misses)."""
+    other column carried; and the recomputed columns outside ``moving`` (default
+    :attr:`Spec.moving`) that differ from the committed value (replay misses)."""
+    moving = spec.moving if moving is None else tuple(moving)
     study, properties = spec.modules()
     fresh = properties.printed_frame(rows, _samples(fitted), study.require_pilot_record())
     fresh = fresh.set_index("column")
@@ -554,7 +583,7 @@ def printed(
         if column not in spec.recomputed:
             continue
         value = fresh.loc[column, "value"]
-        if column not in spec.moving and not _same_json(value, committed["value"].iloc[at]):
+        if column not in moving and not _same_json(value, committed["value"].iloc[at]):
             misses.append(column)
         out.iloc[at, out.columns.get_loc("value")] = value
     return out, misses
@@ -575,10 +604,70 @@ def _same_json(new: str, old: str) -> bool:
     return walk(json.loads(new), json.loads(old))
 
 
+def _at_family(calibration: Mapping[str, Any], family: int) -> dict[str, Any]:
+    """A slope reading recomputed at ``family``: its critical value and its flags."""
+    from cleverly.validation.nuisance import _critical_value
+
+    slopes, ses = calibration["slopes"], calibration["ses"]
+    critical = float(_critical_value(family)) if slopes else float("nan")
+
+    def hit(name: str) -> bool:
+        return bool(abs(slopes[name] - 1.0) > critical * ses.get(name, math.inf))
+
+    out = {**calibration, "family": family, "critical": critical}
+    if "regression_flagged" in calibration:
+        out["regression_flagged"] = any(hit(n) for n in slopes if n.startswith("regression"))
+        out["mechanism_flagged"] = any(hit(n) for n in slopes if not n.startswith("regression"))
+    if "flagged" in calibration:
+        out["flagged"] = sorted(n for n in slopes if hit(n))
+    return out
+
+
+def at_old_family(entry: Mapping[str, Any]) -> dict[str, Any]:
+    """A refit's entry with its slope reading at the family before X132: the slopes alone."""
+    calibration = entry["sample"]["calibration"]
+    old = _at_family(calibration, len(calibration["slopes"]))
+    return {**entry, "sample": {**entry["sample"], "calibration": old}}
+
+
+def old_family_misses(
+    spec: Spec, fitted: Sequence[dict[str, Any]], committed: pd.DataFrame
+) -> list[dict[str, Any]]:
+    """The moved cells whose flag at the old family is not the committed flag, or whose new
+    flag is set where the old one was not (the critical value only grows)."""
+    study, properties = spec.modules()
+    indexed = committed.set_index(["property", "cell", "replicate"])["rejected"]
+    misses = []
+    for entry in fitted:
+        kind, pipeline, index = entry["key"][:3]
+        old = properties.flags(kind, pipeline, at_old_family(entry)["sample"])
+        new = properties.flags(kind, pipeline, entry["sample"])
+        names = study.cell_names(kind, pipeline)
+        for cell, was, now in zip(names, old, new, strict=False):
+            if not spec.moved(cell):
+                continue
+            committed_flag = bool(indexed.loc[(study.FAMILIES[kind], cell, int(index))])
+            if bool(was) != committed_flag or (now and not was):
+                misses.append(
+                    {
+                        "key": list(entry["key"]),
+                        "cell": cell,
+                        "committed": committed_flag,
+                        "old_family": bool(was),
+                        "new_family": bool(now),
+                    }
+                )
+    return misses
+
+
 def slope_readings(fitted: Sequence[dict[str, Any]]) -> pd.DataFrame:
+    """Every slope of every replaced key with its SE, family and critical value, and for K3's
+    keys the recalibration companion ``b`` of each slope."""
     rows = []
     for entry in fitted:
-        calibration = entry["sample"].get("calibration") or {}
+        sample = entry["sample"]
+        calibration = sample.get("calibration") or {}
+        companion = (sample.get("k3") or {}).get("b") or {}
         for name, slope in (calibration.get("slopes") or {}).items():
             rows.append(
                 {
@@ -590,16 +679,59 @@ def slope_readings(fitted: Sequence[dict[str, Any]]) -> pd.DataFrame:
                     "std_error": float(calibration["ses"][name]),
                     "family": int(calibration["family"]),
                     "critical": float(calibration["critical"]),
+                    "k3_b": float(companion.get(name, math.nan)),
                 }
             )
     return pd.DataFrame(rows)
 
 
-def analyse(output: Path, slugs: Sequence[str], install: bool) -> dict[str, Any]:
+RUNTIME_FIELDS = ("python", "numpy", "scipy", "pandas", "scikit_learn", "joblib")
+
+
+def runtime_differences(baseline: Mapping[str, Any], run: Mapping[str, Any]) -> dict[str, Any]:
+    """Each runtime field where the refit differs from the baseline run, and both machines."""
+    subject = baseline.get("subject", {})
+    shards = baseline.get("shards") or []
+    return {
+        "versions": {
+            name: [subject.get(name), run.get(name)]
+            for name in (*RUNTIME_FIELDS, "dependency_lock_sha256")
+            if subject.get(name) != run.get(name)
+        },
+        "baseline_machines": sorted(
+            {json.dumps(shard.get("machine"), sort_keys=True) for shard in shards}
+        ),
+        "refit_machine": run.get("machine"),
+    }
+
+
+def audit_range(baseline_commit: str, head: str) -> dict[str, Any]:
+    """The source change between the baseline run's commit and the refit's commit."""
+    try:
+        stat = _git("diff", "--shortstat", baseline_commit, head, "--", "src", "tests/studies")
+    except Exception as error:
+        stat = f"unavailable: {type(error).__name__}"
+    return {"from": baseline_commit, "to": head, "shortstat": stat}
+
+
+def analyse(
+    output: Path, slugs: Sequence[str], install: bool, smoke: bool = False
+) -> dict[str, Any]:
+    if install and smoke:
+        raise SystemExit("refused: a smoke never installs")
     plan_bytes = PLAN_PATH.read_bytes()
     plan = json.loads(plan_bytes)
     marker = json.loads((output / "run.json").read_bytes())
+    if not smoke:
+        here = run_key()
+        if marker.get("smoke") or not marker["cleverly_worktree_clean"]:
+            raise SystemExit("refused: the fit was a smoke or ran on a dirty tree")
+        if not here["cleverly_worktree_clean"] or here["module_sha256"] != marker["module_sha256"]:
+            raise SystemExit(
+                "refused: the analysis tree is dirty or its modules differ from the fit's"
+            )
     report: dict[str, Any] = {}
+    targets: list[tuple[Spec, Path]] = []
     for slug in slugs:
         spec = SPECS[slug]
         entry = plan["studies"][slug]
@@ -620,23 +752,37 @@ def analyse(output: Path, slugs: Sequence[str], install: bool) -> dict[str, Any]
             != entry["baseline"]["artifact_sha256"]["properties.csv"]
         ):
             raise SystemExit(f"refused: {slug}: the analysis does not reproduce properties.csv")
-        selected = _load(output, slug, selected_keys(spec))
-        witnesses = _load(output, slug, witness_keys(spec))
+        selected = _load(output, slug, selected_keys(spec), partial=smoke)
+        witnesses = _load(output, slug, witness_keys(spec), partial=smoke)
         witness_misses, _ = replay_misses(spec, witnesses, committed, selected=False)
         key_misses, moved = replay_misses(spec, selected, committed, selected=True)
-        if witness_misses or key_misses:
-            report[slug] = {"witness_misses": witness_misses[:50], "key_misses": key_misses[:50]}
-            (output / f"{slug}-replay-miss.json").write_text(json.dumps(report[slug], indent=2))
+        flag_misses = old_family_misses(spec, selected, committed)
+        old_printed_misses: list[str] = []
+        if not smoke:
+            # Every recomputed column, the moving ones included, from the committed rows and
+            # the old-family readings must be the committed column.
+            _, old_printed_misses = printed(
+                spec, committed, [at_old_family(e) for e in selected], committed_printed, ()
+            )
+        if witness_misses or key_misses or flag_misses or old_printed_misses:
+            found = {
+                "witness_misses": witness_misses[:50],
+                "key_misses": key_misses[:50],
+                "old_family_misses": flag_misses[:50],
+                "old_family_printed_misses": old_printed_misses,
+            }
+            (output / f"{slug}-replay-miss.json").write_text(json.dumps(found, indent=2))
             raise SystemExit(
                 f"stop: {slug} replay missed ({len(witness_misses)} witness rows, "
-                f"{len(key_misses)} selected rows); the study takes a complete rerun"
+                f"{len(key_misses)} selected rows, {len(flag_misses)} old-family flags, "
+                f"printed {old_printed_misses}); the study takes a complete rerun"
             )
         rows = splice(spec, committed, selected)
         if carried_digest(spec, rows) != entry["baseline"]["carried_property_rows_sha256"]:
             raise SystemExit(f"refused: {slug}: a carried row moved")
         new_summary = summary(spec, rows)
         new_printed, printed_misses = printed(spec, rows, selected, committed_printed)
-        if printed_misses:
+        if printed_misses and not smoke:
             raise SystemExit(f"stop: {slug}: printed columns {printed_misses} moved")
         changed = _changed_verdicts(baseline_summary, new_summary)
         target = output / slug / "artifacts"
@@ -647,37 +793,49 @@ def analyse(output: Path, slugs: Sequence[str], install: bool) -> dict[str, Any]
         write_csv(new_printed, target / "printed.csv")
         write_rows(slope_readings(selected), target / SIDECAR)
         seconds = sum(e["seconds"] for e in selected) + sum(e["seconds"] for e in witnesses)
+        baseline_manifest = json.loads(manifest_path.read_bytes())
+        generated_with = baseline_manifest["generated_with"]
         record = {
             "mode": MODE,
             "plan_sha256": digest(plan_bytes),
-            "baseline": {
-                **entry["baseline"],
-                "generated_with": json.loads(manifest_path.read_bytes())["generated_with"],
-            },
+            "baseline": {**entry["baseline"]},
             "selection": entry["selection"],
             "replacement": {
                 **marker,
-                "module_sha256": _module_hashes(spec),
                 "command": "python -m tests.studies.evidence.family_regen fit",
+                # Any exception in a refit stops the run, so a published run lost no key.
                 "fit_failures": 0,
                 "cpu_seconds": round(seconds, 1),
+                "fit_log": (output / "run.log").read_text(encoding="utf-8").splitlines(),
+                "runtime_differences": runtime_differences(generated_with, marker),
+                "audit_range": audit_range(
+                    generated_with["subject"]["cleverly_commit"], marker["cleverly_commit"]
+                ),
             },
             "replay": {
                 "witness_keys": len(witnesses),
                 "selected_keys": len(selected),
                 "misses": 0,
+                "old_family_flag_misses": 0,
+                "old_family_printed_misses": 0,
                 "moved_flags": _moved_counts(moved),
             },
             "analysis": {
-                "runtime": run_key(),
+                "runtime": {k: v for k, v in run_key().items() if k != "module_sha256"},
                 "changed_verdicts": changed,
                 "printed_recomputed": list(spec.recomputed),
+                "printed_moving": list(spec.moving),
+                "pilot_record_note": (
+                    "the pilot record's caps and switches were derived at the old family; "
+                    "they are not re-derived"
+                ),
             },
             "composite_property_csv_sha256": digest(csv_text(rows)),
             "carried_property_rows_sha256": entry["baseline"]["carried_property_rows_sha256"],
         }
         _write_json(target / RECORD, record)
-        manifest = json.loads(manifest_path.read_bytes())
+        manifest = dict(baseline_manifest)
+        manifest["sha256"] = dict(baseline_manifest["sha256"])
         for name in ("property-replicates.parquet", "properties.csv", "printed.csv"):
             manifest["sha256"][name] = digest((target / name).read_bytes())
         manifest["generation_mode"] = MODE
@@ -708,13 +866,16 @@ def analyse(output: Path, slugs: Sequence[str], install: bool) -> dict[str, Any]
         ]
         (target / "run.log").write_text("\n".join(lines), encoding="utf-8")
         report[slug] = {"changed_verdicts": changed, "moved_flags": _moved_counts(moved)}
-        if install:
+        targets.append((spec, target))
+    _write_json(output / "analysis.json", report)
+    # Every study passed: only now does anything enter the tree.
+    if install:
+        for spec, target in targets:
             for path in target.rglob("*"):
                 if path.is_file():
                     destination = spec.path / path.relative_to(target)
                     destination.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(path, destination)
-    _write_json(output / "analysis.json", report)
     return report
 
 
@@ -769,24 +930,49 @@ def _write_json(path: Path, value: Any) -> None:
 
 def validate(slug: str) -> list[str]:
     """Findings against an installed composite: the manifest names the plan, the record and
-    the sidecar by digest, and the committed rows outside the replaced keys are the baseline's
-    rows."""
+    the sidecar by digest, keeps the baseline's historical fields and untouched artifact
+    hashes, the record matches the plan and replayed with no miss, and the committed rows
+    outside the replaced keys are the baseline's rows."""
     spec = SPECS[slug]
     manifest = json.loads((spec.path / "manifest.json").read_bytes())
-    findings = []
-    composite = manifest.get("composite", {})
     if manifest.get("generation_mode") != MODE:
         return [f"{slug}: the manifest is not a {MODE} composite"]
+    findings = []
+    composite = manifest["composite"]
     plan_bytes = PLAN_PATH.read_bytes()
+    entry = json.loads(plan_bytes)["studies"][slug]
+    baseline = entry["baseline"]
     if composite.get("plan_sha256") != digest(plan_bytes):
         findings.append(f"{slug}: the plan changed after the run")
     for name in ("record", "sidecar"):
         if digest((spec.path / composite[name]).read_bytes()) != composite[f"{name}_sha256"]:
             findings.append(f"{slug}: {composite[name]} does not hash as the manifest says")
+    if manifest["generated_with"] != baseline["generated_with"]:
+        findings.append(f"{slug}: the historical producer was restamped")
+    if manifest["study_module_sha256"] != baseline["study_module_sha256"]:
+        findings.append(f"{slug}: the historical module hashes were restamped")
+    replaced = {"property-replicates.parquet", "properties.csv", "printed.csv"}
+    for name, expected in baseline["artifact_sha256"].items():
+        if name not in replaced and manifest["sha256"].get(name) != expected:
+            findings.append(f"{slug}: {name} is not the baseline's")
+    for name, expected in manifest["sha256"].items():
+        if digest((spec.path / name).read_bytes()) != expected:
+            findings.append(f"{slug}: {name} does not hash as the manifest says")
+    record = json.loads((spec.path / composite["record"]).read_bytes())
+    if record["selection"] != entry["selection"] or record["baseline"] != baseline:
+        findings.append(f"{slug}: the record's selection or baseline is not the plan's")
+    replay = record["replay"]
+    if (
+        replay["misses"]
+        or replay["old_family_flag_misses"]
+        or replay["old_family_printed_misses"]
+        or replay["selected_keys"] != entry["selection"]["keys"]
+        or replay["witness_keys"] != entry["witnesses"]["keys"]
+    ):
+        findings.append(f"{slug}: the record does not show a complete replay with no miss")
     rows = _committed_rows(spec)
     if digest(csv_text(rows)) != composite["composite_property_csv_sha256"]:
         findings.append(f"{slug}: the rows are not the composite's rows")
-    baseline = json.loads(plan_bytes)["studies"][slug]["baseline"]
     if carried_digest(spec, rows) != baseline["carried_property_rows_sha256"]:
         findings.append(f"{slug}: a row outside the replaced keys moved")
     return findings
@@ -809,6 +995,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     go.add_argument("--output", type=Path, required=True)
     go.add_argument("--study", choices=sorted(SPECS), action="append")
     go.add_argument("--install", action="store_true")
+    go.add_argument("--smoke", action="store_true", help="analyse a smoke's keys; never installs")
     arguments = parser.parse_args(argv)
     if arguments.command == "plan":
         plan = build_plan()
@@ -821,7 +1008,8 @@ def main(argv: Sequence[str] | None = None) -> None:
     if arguments.command == "fit":
         fit(arguments.output, arguments.jobs, slugs, arguments.smoke)
         return
-    print(json.dumps(analyse(arguments.output, slugs, arguments.install), sort_keys=True))
+    report = analyse(arguments.output, slugs, arguments.install, arguments.smoke)
+    print(json.dumps(report, sort_keys=True))
 
 
 if __name__ == "__main__":

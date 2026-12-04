@@ -33,6 +33,8 @@ def test_the_plan_names_the_keys_the_specs_select(slug: str) -> None:
 
 @pytest.mark.parametrize("slug", sorted(regen.SPECS))
 def test_a_study_is_its_plan_baseline_or_its_validated_composite(slug: str) -> None:
+    """A composite validates; the baseline producer still holds the baseline bytes. A later
+    complete rerun names another producer, and then no targeted sidecar may outlive it."""
     entry = _plan()["studies"][slug]
     spec = regen.SPECS[slug]
     manifest_bytes = (spec.path / "manifest.json").read_bytes()
@@ -40,9 +42,13 @@ def test_a_study_is_its_plan_baseline_or_its_validated_composite(slug: str) -> N
     if manifest.get("generation_mode") == regen.MODE:
         assert regen.validate(slug) == []
         return
-    assert regen.digest(manifest_bytes) == entry["baseline"]["manifest_sha256"], (
-        f"{slug} changed after the plan without its targeted regeneration"
+    assert not (spec.path / "family_regen").exists(), (
+        f"{slug} was rerun in full: delete its stale family_regen/ directory"
     )
+    if manifest["generated_with"] == entry["baseline"]["generated_with"]:
+        assert regen.digest(manifest_bytes) == entry["baseline"]["manifest_sha256"], (
+            f"{slug} changed after the plan without its targeted regeneration"
+        )
 
 
 def _entry(spec: regen.Spec, key: regen.Key, committed: pd.DataFrame) -> dict[str, Any]:
@@ -90,3 +96,25 @@ def test_the_splice_moves_only_the_moved_cells() -> None:
     changed = (spliced["rejected"] != committed["rejected"]).sum()
     assert changed == len(entry["rows"]) == 2
     assert regen.carried_digest(spec, spliced) == regen.carried_digest(spec, committed)
+
+
+def test_the_old_family_replay_catches_a_flag_the_old_rule_did_not_set() -> None:
+    spec = regen.SPECS["learner-assessment-longitudinal"]
+    committed = regen._committed_rows(spec)
+    key = next(k for k in regen.selected_keys(spec) if k[0] == "slope" and k[1] == "P-ok-SL")
+    entry = _entry(spec, key, committed)
+    flag = bool(entry["rows"][0]["rejected"])
+    # A reading whose only slope is far from 1 flags at every family; one at 1 never does.
+    slope = 50.0 if not flag else 1.0
+    entry["sample"] = {
+        "calibration": {
+            "slopes": {"regression[t=1]": slope},
+            "ses": {"regression[t=1]": 1.0},
+            "family": 3,
+            "critical": 0.0,
+            "regression_flagged": False,
+            "mechanism_flagged": False,
+        }
+    }
+    misses = regen.old_family_misses(spec, [entry], committed)
+    assert len(misses) == 1 and misses[0]["committed"] is flag
