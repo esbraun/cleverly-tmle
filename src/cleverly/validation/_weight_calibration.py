@@ -1515,10 +1515,11 @@ def inverse_weight_calibration(
     the members are each node's treatment factor on each regimen's followers (split by arm,
     weighted by a stochastic policy's probability of the arm, or the tilt of an incremental
     node), each node's censoring and competing factors, and per regimen the increments of the
-    cumulative inverse weight in groups of the weight they can reach. The members share one
-    Bonferroni family with the calibration slopes of
-    :meth:`~cleverly.assessment.DiagnosticsFacade.nuisance_models`. A member is a finding or
-    nothing: ``passed`` is ``False`` or ``None``.
+    cumulative inverse weight in groups of the weight they can reach. On a blip projection they
+    are each node fit's members, named by the node, and the pre-node retention's factors and
+    their running product. The members share one Bonferroni family with the calibration slopes
+    of :meth:`~cleverly.assessment.DiagnosticsFacade.nuisance_models` (of the node fits on a
+    blip projection). A member is a finding or nothing: ``passed`` is ``False`` or ``None``.
 
     On independent rows the p-value is ``(1 + k)/(B + 1)`` over ``B`` redraws of each level's
     indicator from the score, exact for a declared mechanism; on an out-of-fold learned score
@@ -1530,11 +1531,11 @@ def inverse_weight_calibration(
 
     Parameters
     ----------
-    result : TMLEResult or LongitudinalResult
-        A point fit of ``TMLE``, ``CTMLE`` or ``DRTMLE`` with an arm-coded treatment, or a
+    result : TMLEResult, LongitudinalResult or BlipProjectionResult
+        A point fit of ``TMLE``, ``CTMLE`` or ``DRTMLE`` with an arm-coded treatment, a
         longitudinal fit of ``LTMLE``, ``SDR``, ``IPSI``, ``SurvivalDRTMLE``, an analytic
         ``RieszLTMLE`` or ``SurvivalCTMLE`` (whose collaborative members print numbers
-        only).
+        only), or a blip projection.
     random_state : int or None, default=None
         The seed of the redraws. ``None`` uses the fit's seed, or fresh entropy on an unseeded
         fit; the seed used is recorded in ``seed``. On a seeded fit the default call reads the
