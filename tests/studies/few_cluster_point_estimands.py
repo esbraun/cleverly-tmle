@@ -1411,6 +1411,7 @@ PRIMARY_ESTIMAND: Final[str] = "att"
 PRIMARY_CANDIDATES: Final[tuple[int, ...]] = (10, 20, 39)
 PRIMARY_CLUSTERS: Final[int] = PRIMARY_CANDIDATES[0]
 SCENARIO: Final[str] = f"point_estimands_{PRIMARY_LAW}_j{PRIMARY_CLUSTERS}"
+PRIMARY_N: Final[int] = 10 * PRIMARY_CLUSTERS
 
 
 def arm_cells(row: Any) -> list[tuple[str, str]]:
@@ -1442,7 +1443,7 @@ STUDY = StudyRecord(
     anchor="the-clustered-interval-floors-of-the-other-point-estimates",
     scenarios={SCENARIO: (PRIMARY_ESTIMAND,)},
     replicates=PRIMARY_REPLICATES,
-    n=10 * PRIMARY_CLUSTERS,
+    n=PRIMARY_N,
     seed=SEED,
     resampling_seed=RESAMPLING_SEED,
     margins=Margins(),
@@ -1471,6 +1472,19 @@ STUDY = StudyRecord(
     publication_policy="reporting",
     record_kind="moments",
 )
+
+
+#: The declared configuration the manifest records beside the run.
+CONFIGURATION: Final[dict[str, Any]] = {
+    "fits": dict(CONFIGURATIONS),
+    "ladders": {family: list(counts) for family, counts in LADDERS.items()},
+    "property_replicates": PROPERTY_REPLICATES,
+    "audit_replicates": AUDIT_REPLICATES,
+    "drtmle_positivity_bounds": list(POSITIVITY_BOUNDS),
+    "drtmle_max_replacements": MAX_REPLACEMENTS,
+    "record_kind": "moments",
+    "primary": f"{SCENARIO}: {PRIMARY_FIT}, {PRIMARY_ESTIMAND}, {PRIMARY_CLUSTERS} clusters",
+}
 
 
 def registered_floors() -> dict[tuple[str, str], int]:
@@ -1511,8 +1525,10 @@ def cleverly_rows(
     from tests.studies.canonical_cvtmle import rows_from_result
 
     result = fit_result(PRIMARY_FIT, "plain", PRIMARY_LAW, frame, len(frame) // 10)
+    # The primary law's cluster sizes vary by draw, so its row count does; the record's ``n`` is
+    # the declared nominal size of 10 clusters of mean size 10.
     chosen = types.SimpleNamespace(
-        estimates={PRIMARY_ESTIMAND: result.estimates[PRIMARY_ESTIMAND]}, n=result.n
+        estimates={PRIMARY_ESTIMAND: result.estimates[PRIMARY_ESTIMAND]}, n=PRIMARY_N
     )
     return rows_from_result(STUDY, chosen, truth, scenario, replicate)
 
