@@ -2,7 +2,8 @@
 
 A two-arm fit prints one table, a three-arm fit one per arm against the others. Fits are
 compact and in sample with linear and logistic learners, so their tables carry no null band;
-the declared pilot's fixed score gets bands from treatment redraws (X132).
+the declared pilot's fixed score gets bands from treatment redraws (X132), and a declaration of
+a constant half for a treatment that follows a covariate leaves that covariate a finding.
 """
 
 from __future__ import annotations
@@ -11,6 +12,8 @@ import functools
 import warnings
 from typing import Any
 
+import numpy as np
+import pandas as pd
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly import ATE, CausalStudy, PointTreatment
@@ -75,6 +78,42 @@ def declared() -> CovariateBalance:
     return covariate_balance(result)
 
 
+@functools.cache
+def wrong_declaration() -> CovariateBalance:
+    """A declared constant half while the treatment follows ``W1``: ``W1`` is a finding."""
+    rng = np.random.default_rng(11)
+    n = 500
+    w1, w2 = rng.normal(size=n), rng.normal(size=n)
+    chance = 1.0 / (1.0 + np.exp(-(0.5 * w1 - 0.4 * w2)))
+    frame = pd.DataFrame(
+        {
+            "W1": w1,
+            "W2": w2,
+            "arm": (rng.random(n) < chance).astype(float),
+            "p0": 0.5,
+            "p1": 0.5,
+        }
+    )
+    frame["Y"] = (rng.random(n) < 0.3 + 0.2 * frame["arm"]).astype(float)
+    study = CausalStudy(
+        frame,
+        design=PointTreatment(
+            outcome="Y",
+            treatment="arm",
+            adjustment=("W1", "W2"),
+            treatment_probabilities={0: "p0", 1: "p1"},
+        ),
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = study.identify(ATE()).estimate(
+            outcome_learner=LogisticRegression(max_iter=1000), cross_fit=False, random_state=0
+        )
+    balance = covariate_balance(result)
+    assert balance.findings, "the wrong declaration must leave a finding"
+    return balance
+
+
 def read_balance(balance: CovariateBalance, text: str) -> None:
     """Assert that every number a balance summary prints equals the object's.
 
@@ -125,4 +164,5 @@ FIXTURES = {
     "balance_two_arms": _case(two_arms),
     "balance_three_arms": _case(three_arms),
     "balance_declared": _case(declared),
+    "balance_wrong_declaration": _case(wrong_declaration),
 }

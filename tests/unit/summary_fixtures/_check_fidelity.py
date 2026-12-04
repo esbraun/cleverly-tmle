@@ -698,6 +698,15 @@ def read_models(check: Any, text: str) -> None:
     assert list(tables) == expected_titles, (list(tables), expected_titles)
 
 
+#: The words of each inverse-weight reference, written out here so a row printed with
+#: another row's reference fails.
+_REFERENCE_WORDS = {
+    "redraw": "redraws",
+    "chi_square_clustered": "chi-square, clustered",
+    "chi_square_large": "chi-square, above the cap",
+}
+
+
 def _read_weight_table(reading: Any, table: tuple[list[str], list[list[str]]]) -> None:
     """Assert that the inverse-weight table prints each member's ``to_frame()`` values."""
     frame = reading.to_frame()
@@ -714,6 +723,12 @@ def _read_weight_table(reading: Any, table: tuple[list[str], list[list[str]]]) -
             if key == "df":
                 assert (shown == vocabulary.MISSING) == (record["df"] == 0), (row, record)
                 assert shown == vocabulary.MISSING or int(shown) == record["df"], (row, record)
+                continue
+            if key == "reference":
+                # The one word column: the reference the p-value was read against.
+                wanted = record["reference"]
+                words = vocabulary.MISSING if wanted is None else _REFERENCE_WORDS[wanted]
+                assert shown == words, (row, record)
                 continue
             assert close(shown, float(record[key])), (key, shown, record)
 

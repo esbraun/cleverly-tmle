@@ -32,9 +32,9 @@ from dataclasses import dataclass, replace
 from typing import Final, Literal
 
 import numpy as np
-from scipy import stats
 
 from .._typing import BoolArray, FloatArray, IntArray
+from ..inference.delta import reference_quantiles, two_sided_pvalues
 
 __all__ = [
     "BALANCE_ALPHA",
@@ -783,7 +783,7 @@ def normal_p(observed: FloatArray, centre: FloatArray, se: FloatArray) -> FloatA
         The p-values.
     """
     with np.errstate(divide="ignore", invalid="ignore"):
-        return 2.0 * stats.norm.sf(np.abs(observed - centre) / se)
+        return two_sided_pvalues((observed - centre) / se)
 
 
 def critical_value(family: int) -> float:
@@ -799,7 +799,7 @@ def critical_value(family: int) -> float:
     float
         The critical value.
     """
-    return float(stats.norm.isf(BALANCE_ALPHA / (2 * family)))
+    return float(reference_quantiles(BALANCE_ALPHA / family))
 
 
 def level_text(family: int) -> str:
