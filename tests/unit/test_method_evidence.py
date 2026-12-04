@@ -3521,6 +3521,12 @@ TRUTH_BOUND_ELSEWHERE: dict[str, str] = {
         "test_learner_assessment_reassignment_run.py::test_every_property_truth_is_declared binds "
         "every committed row"
     ),
+    "learner-assessment-longitudinal": (
+        "most of its rows read a learner check's flag, which no law integrates, and its direct "
+        "rows read LC's, LM's or the IPSI truth; tests/unit/"
+        "test_learner_assessment_longitudinal_design.py::"
+        "test_every_committed_property_truth_is_its_law_s_own binds every committed row"
+    ),
     "learner-assessment-dose": (
         "most of its rows read a learner check against its null (rho = 1, a zero moment or "
         "move), which no law integrates; tests/unit/test_learner_assessment_dose_design.py::"

@@ -11,6 +11,7 @@ for the pilot, the shards, a resume from checkpoints and the pilot merge's refus
 
 from __future__ import annotations
 
+import functools
 import json
 from pathlib import Path
 from typing import Any
@@ -685,6 +686,56 @@ def test_the_pilot_verdicts_read_the_rows() -> None:
     # Every synthetic key took one second, so the pilot costs one second per key.
     total = sum(study.counts_of(study.PILOT).values())
     assert found["pilot_cpu_hours"]["total"] == pytest.approx(total / 3600)
+
+
+# ---- the committed truths ---------------------------------------------------------------------
+
+
+def _committed_truth(family: str, cell: str) -> float:
+    """The truth a committed row must carry: the law's own value on a direct simulation (LC's
+    ``E[Y^always]``, LM's ``psi`` or the declared IPSI contrast), else 0, the value of a flag
+    under its null."""
+    if family != study.FAMILIES["direct"]:
+        return 0.0
+    pipeline = cell.split("__", 1)[0]
+    spec = laws.PIPELINES[pipeline]
+    if spec.law == "LM":
+        return laws.LM_PSI
+    if spec.method == "ipsi":
+        # The module's autouse fixture stands in for ``properties.ipsi_truth``; read the law.
+        return _declared_ipsi_contrast()
+    return laws.LC_ALWAYS
+
+
+@functools.cache
+def _declared_ipsi_contrast() -> float:
+    return float(laws.ipsi_truth(study.seed_of("ipsi_truth", "truth"))["contrast"])
+
+
+def test_every_committed_property_truth_is_its_law_s_own() -> None:
+    # The generic truth-binding test of ``test_method_evidence`` reads a law's ``truth()``
+    # integral, and most of this study's rows read a tool's flag rather than an estimand, so
+    # the binding is stated here, on every committed row.
+    from tests.studies.evidence.manifest import read_rows
+
+    rows = read_rows(study.STUDY.artifact("property-replicates.parquet"))
+    for (family, cell), group in rows.groupby(["property", "cell"]):
+        expected = _committed_truth(str(family), str(cell))
+        assert np.allclose(group["truth"].to_numpy(dtype=float), expected, rtol=1e-12), (
+            family,
+            cell,
+        )
+
+
+def test_a_displaced_truth_is_found() -> None:
+    # Deliberate mutation: each law's truth on another law's direct row must differ.
+    direct = study.FAMILIES["direct"]
+    truths = {
+        _committed_truth(direct, cell)
+        for cell in ("P-ok__n1000", "P-dok__n1000", "P-ok-IPSI__n1000")
+    }
+    assert len(truths) == 3
+    assert _committed_truth(study.FAMILIES["history"], "P-ok__history") == 0.0
 
 
 # ---- the controls the property differential cannot perturb --------------------------------------

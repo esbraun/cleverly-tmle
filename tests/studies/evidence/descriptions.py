@@ -16641,8 +16641,7 @@ STUDY_SCENARIOS[(_LAL_SLUG, "LC")] = (
     "time-varying covariate and outcome, n = 1,000"
 )
 STUDY_ESTIMANDS[(_LAL_SLUG, "always_vs_never")] = (
-    "the mean outcome under always treated minus never treated, exactly 2.18 - 0.20 = 1.98 "
-    "under LC"
+    "the mean outcome under always treated minus never treated, exactly 2.18 - 0.20 = 1.98 under LC"
 )
 PROPERTIES.update(
     {
@@ -16708,8 +16707,7 @@ _LAL_PIPELINES = {
     "P-gSL": "P-gSL, LTMLE with Super Learner treatment and censoring mechanisms",
     "P-gdrop": "P-gdrop, LTMLE with a treatment mechanism without the current covariate",
     "P-gdrop-IPSI": "P-gdrop-IPSI, IPSI with a treatment mechanism without the current covariate",
-    "P-overfit": "P-overfit, LTMLE with 1-nearest-neighbour outcome and pseudo-outcome "
-    "regressions",
+    "P-overfit": "P-overfit, LTMLE with 1-nearest-neighbour outcome and pseudo-outcome regressions",
     "P-overfit-last": "P-overfit-last, LTMLE with a 1-nearest-neighbour outcome regression at the "
     "last node",
     "P-ins": "P-ins, LTMLE with in-sample random-forest regressions",
@@ -16886,7 +16884,9 @@ STUDY_CELLS.update(
         },
         **{
             (_LAL_SLUG, "longitudinal_direct", f"{pipeline}__n{n}"): (
-                f"{_LAL_PIPELINES[pipeline]}: the direct simulation at n = {n:,}, 2,000 draws",
+                f"{_LAL_PIPELINES[pipeline]}: the direct simulation at n = {n:,}, 2,000 draws, "
+                "against LC's mean under always treated (2.18), LM's psi (1.54) or the declared "
+                "IPSI contrast",
                 _LAL_REPORTED,
             )
             for pipeline, n in (
