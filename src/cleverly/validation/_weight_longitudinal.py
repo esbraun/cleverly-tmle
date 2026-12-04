@@ -87,6 +87,8 @@ __all__ = [
     "RatioRows",
     "attach_longitudinal_weights",
     "bernoulli_law",
+    "blip_members",
+    "blip_weight_reading",
     "cumulative_rows",
     "longitudinal_members",
     "ratio_groups",
@@ -593,6 +595,9 @@ class _Spec:
     regimens: list[str]
     build: Callable[[str, dict[str, Any]], InverseWeightTest]
     naming: Callable[[list[str]], str]
+    #: The content of a single-step member (mechanism, indicator, score, weights), so that a
+    #: blip projection's identical members of two fits are tested once.
+    fingerprint: bytes | None = None
 
 
 def _regimens_text(labels: Sequence[str]) -> str:
@@ -607,6 +612,11 @@ def _hash(*arrays: Any) -> bytes:
         digest = zlib.crc32(data, digest)
         parts.append(len(data))
     return digest.to_bytes(4, "little") + bytes(str(parts), "ascii")
+
+
+def _fingerprint(mechanism: str, level: str, *arrays: Any) -> bytes:
+    """The content key of a single-step member."""
+    return f"{mechanism}:{level}:".encode() + _hash(*arrays)
 
 
 def _level(data: Any, time: int, code: int) -> str:
@@ -683,9 +693,31 @@ def longitudinal_members(
     InverseWeightCalibration
         The reading.
     """
-    from ..utils.random import resolve_assessment_seed
-    from .nuisance import CALIBRATION_FAMILY_ALPHA
+    collected = _collect(result, floor=floor, prefix="")
+    return _finish(
+        result,
+        [collected],
+        slopes=slopes,
+        floor=floor,
+        seed=seed,
+        draws=draws,
+        statistics=statistics,
+    )
 
+
+@dataclass
+class _Collected:
+    """The member specs of one fit, before the family is known."""
+
+    named: list[tuple[str, _Spec]]
+    omissions: list[str]
+    extra: list[str]
+    clustered: bool
+    in_sample: bool
+
+
+def _collect(result: Any, *, floor: float, prefix: str) -> _Collected:
+    """Every member spec of one longitudinal fit, each named with ``prefix``."""
     data = result.data
     mechanism = result.mechanism
     config = result.config
@@ -707,7 +739,7 @@ def longitudinal_members(
     def add(key: tuple[Any, ...], regimen: str, build: Any, naming: Any) -> None:
         spec = specs.get(key)
         if spec is None:
-            specs[key] = _Spec(key, [regimen], build, naming)
+            specs[key] = _Spec(key, [regimen], build, naming, getattr(build, "fingerprint", None))
         elif regimen not in spec.regimens:
             spec.regimens.append(regimen)
 
@@ -754,6 +786,7 @@ def longitudinal_members(
             )
             return replace(test, node=node)
 
+        build.fingerprint = _fingerprint(mechanism_, level, d, s, w)  # type: ignore[attr-defined]
         return build
 
     # The prefix the bound moved, per plan: the share each member prints.
@@ -1009,10 +1042,54 @@ def longitudinal_members(
             lambda labels: f"cumulative ({_regimens_text(labels)})",
         )
 
-    named = [(spec.naming(spec.regimens), spec) for spec in specs.values()]
+    named = [(prefix + spec.naming(spec.regimens), spec) for spec in specs.values()]
+    extra: list[str] = []
+    if _variant(result) == "SurvivalDRTMLE":
+        extra.append(IW_SURVIVAL_DRTMLE)
+    if mechanism.ratio_trims:
+        extra.append(IW_TRIM)
+    if obs.size and not np.allclose(obs, obs[0]):
+        from ._weight_calibration import IW_WEIGHTED
+
+        extra.append(IW_WEIGHTED)
+    return _Collected(
+        named=named,
+        omissions=[prefix + text for text in omissions],
+        extra=extra,
+        clustered=cluster is not None,
+        in_sample=in_sample,
+    )
+
+
+def _finish(
+    result: Any,
+    parts: Sequence[_Collected],
+    *,
+    slopes: int,
+    floor: float,
+    seed: int | None,
+    draws: int | None,
+    statistics: bool,
+) -> InverseWeightCalibration:
+    """One family over the members of ``parts`` and ``slopes`` slopes."""
+    from ..utils.random import resolve_assessment_seed
+    from .nuisance import CALIBRATION_FAMILY_ALPHA
+
+    named: list[tuple[str, _Spec]] = []
+    seen: set[bytes] = set()
+    for part in parts:
+        for name, spec in part.named:
+            if spec.fingerprint is not None:
+                if spec.fingerprint in seen:
+                    continue
+                seen.add(spec.fingerprint)
+            named.append((name, spec))
+    omissions = [text for part in parts for text in part.omissions]
+    clustered = any(part.clustered for part in parts)
+    in_sample = all(part.in_sample for part in parts)
+
     eligible = [spec.build(name, {"statistics": False}) for name, spec in named]
     family = slopes + sum(test.tested for test in eligible)
-    clustered = cluster is not None
     work_rows = (
         0
         if clustered
@@ -1036,17 +1113,15 @@ def longitudinal_members(
     extra: list[str] = [IW_FOLLOWERS]
     if any(test.mechanism == "cumulative" for test in tests):
         extra.append(IW_CUMULATIVE_REDRAW)
-    if _variant(result) == "SurvivalDRTMLE":
-        extra.append(IW_SURVIVAL_DRTMLE)
-    if mechanism.ratio_trims:
-        extra.append(IW_TRIM)
+    from ._weight_calibration import IW_CLIPPED, IW_WEIGHTED
+
+    pooled = [text for part in parts for text in part.extra]
+    for text in (IW_SURVIVAL_DRTMLE, IW_TRIM):
+        if text in pooled:
+            extra.append(text)
     if any(test.clipped_share > 0.0 for test in tests):
-        from ._weight_calibration import IW_CLIPPED
-
         extra.append(IW_CLIPPED)
-    if obs.size and not np.allclose(obs, obs[0]):
-        from ._weight_calibration import IW_WEIGHTED
-
+    if IW_WEIGHTED in pooled:
         extra.append(IW_WEIGHTED)
     seconds = forced_seconds(family, work_rows) if reference == "chi_square_large" else None
     return InverseWeightCalibration(
@@ -1062,7 +1137,231 @@ def longitudinal_members(
         reference=reference,
         draws=chosen if reference == "redraw" else None,
         seed=root,
-        backend=data.backend,
+        backend=result.data.backend,
+    )
+
+
+def blip_members(
+    result: Any,
+    *,
+    slopes: int,
+    floor: float = IW_FLOOR,
+    seed: int | None = None,
+    draws: int | None = None,
+    statistics: bool = True,
+) -> InverseWeightCalibration:
+    """Every member of a blip projection, tested in one family with ``slopes`` slopes.
+
+    Each node fit is a longitudinal fit with its own mechanism, so its members are built as
+    :func:`longitudinal_members` builds them, named with the node. The projection also divides
+    by the pre-node retention ``1 / pi_bar_{t-1}``, fitted on the full panel: its censoring
+    (and competing) factors before the last node are members of their own, with the cumulative
+    member over those steps (plan B sec. 1.1 item 6).
+
+    Parameters
+    ----------
+    result : BlipProjectionResult
+        The projection.
+    slopes : int
+        The calibration slopes of the node fits.
+    floor : float
+        The expected-count floor of the groups.
+    seed : int or None
+        An explicit seed for the redraws, or ``None`` for the fit's.
+    draws : int or None
+        ``draws=`` of :func:`~cleverly.validation.inverse_weight_calibration`.
+    statistics : bool
+        ``False`` builds each member's eligibility and groups only.
+
+    Returns
+    -------
+    InverseWeightCalibration
+        The reading.
+    """
+    parts = [
+        _collect(fit, floor=floor, prefix=f"node {declared.time}: ")
+        for declared, fit in zip(result.config.nodes, result.node_fits, strict=True)
+    ]
+    retention = _retention_collect(result, floor=floor)
+    if retention is not None:
+        parts.append(retention)
+    return _finish(
+        result,
+        parts,
+        slopes=slopes,
+        floor=floor,
+        seed=seed,
+        draws=draws,
+        statistics=statistics,
+    )
+
+
+def blip_weight_reading(
+    result: Any, *, seed: int | None = None, draws: int | None = None
+) -> InverseWeightCalibration:
+    """A blip projection's reading, filed on the result so that every caller shares it.
+
+    ``learners()``'s calibration check and :func:`inverse_weight_calibration` with no seed
+    print the same redraw p-values, on an unseeded fit too.
+
+    Parameters
+    ----------
+    result : BlipProjectionResult
+        The projection.
+    seed : int or None
+        An explicit seed, or ``None`` for the fit's.
+    draws : int or None
+        ``draws=``.
+
+    Returns
+    -------
+    InverseWeightCalibration
+        The reading.
+    """
+    from .._assessment_cache import _cached
+    from ._learner_families import blip_calibration_reports
+
+    def compute() -> InverseWeightCalibration:
+        tested, _, _ = blip_calibration_reports(result)
+        return blip_members(result, slopes=len(tested), seed=seed, draws=draws)
+
+    return _cached(result, "diagnostics.blip_weight_calibration", (seed, draws), {}, compute)
+
+
+def _retention_collect(result: Any, *, floor: float) -> _Collected | None:
+    """The pre-node retention of a blip projection: per step, and cumulative."""
+    retention = getattr(result, "retention", None)
+    if retention is None or retention.factors.shape[1] == 0:
+        return None
+    data = result.data
+    obs = np.asarray(data.weights, dtype=float)
+    cluster = None if data.cluster is None else np.asarray(data.cluster)
+    lower = float((getattr(result.config, "g_bounds", None) or (0.0, 1.0))[0])
+    bounds = (lower, 1.0)
+    in_sample = int(result.folds.n_folds) <= 1
+    learned = IW_LONGITUDINAL_IN_SAMPLE if in_sample else None
+    factors = np.asarray(retention.factors, dtype=float)
+    competing = None if retention.competing is None else np.asarray(retention.competing)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        alone = (
+            factors
+            if competing is None
+            else np.where(competing > 0.0, factors / np.where(competing > 0.0, competing, 1.0), 1.0)
+        )
+    moved = np.asarray(np.cumprod(factors, axis=1) != retention.cumulative, dtype=bool)
+    known = set(retention.known_nodes)
+    constant = set(retention.constant_nodes)
+    eliminated = bool(getattr(data, "eliminated", ())) and data.retained is not None
+    pairs = PairBuilder(obs, cluster, moved)
+    named: list[tuple[str, _Spec]] = []
+    omissions: list[str] = []
+    any_learned = False
+
+    def single(
+        mechanism_: Mechanism,
+        level: str,
+        role: Role,
+        indicator: FloatArray,
+        score: FloatArray,
+        rows: BoolArray,
+        clipped: BoolArray,
+        omission: str | None,
+        node: int,
+    ) -> Callable[[str, dict[str, Any]], InverseWeightTest]:
+        def build(name: str, options: dict[str, Any]) -> InverseWeightTest:
+            test = member(
+                name,
+                mechanism_,
+                level,
+                role,
+                indicator[rows],
+                score[rows],
+                obs[rows],
+                None if cluster is None else cluster[rows],
+                bound=bounds,
+                clipped=clipped[rows],
+                omission=omission,
+                floor=floor,
+                **options,
+            )
+            return replace(test, node=node)
+
+        build.fingerprint = _fingerprint(  # type: ignore[attr-defined]
+            mechanism_, level, indicator[rows], score[rows], obs[rows]
+        )
+        return build
+
+    for t in range(1, factors.shape[1] + 1):
+        at_risk = np.asarray(
+            data.uncensored_through(t - 1) & data.event_free_through(t - 1), dtype=bool
+        ) & (obs > 0)
+        declared = t in known
+        role: Role = "declared" if declared else "estimated"
+        omission = None if declared else learned
+        if data.censoring_names:
+            score = np.nan_to_num(alone[:, t - 1], nan=1.0)
+            labels = np.nan_to_num(np.asarray(data.censoring_target[:, t - 1], dtype=float))
+            if t in constant and np.all(score[at_risk] >= 1.0):
+                omissions.append(f"pre-node censoring[{t}] {IW_NO_CENSORED}.")
+            else:
+                any_learned = any_learned or not declared
+                build = single(
+                    "censoring", "retained", role, labels, score, at_risk, moved[:, t - 1],
+                    omission, t,
+                )  # fmt: skip
+                named.append(
+                    (
+                        f"pre-node censoring[{t}] retention",
+                        _Spec(("pre", t), [""], build, str, getattr(build, "fingerprint", None)),
+                    )
+                )
+                p, r = bernoulli_law(score)
+                pairs.step(at_risk, labels.astype(np.int64), p, r, t)
+        if eliminated and competing is not None:
+            passed = at_risk & np.asarray(data.retained[:, t - 1], dtype=bool)
+            score = np.nan_to_num(competing[:, t - 1], nan=1.0)
+            labels = np.nan_to_num(np.asarray(data.uncensored[:, t - 1], dtype=float))
+            if np.all(score[passed] >= 1.0):
+                omissions.append(f"pre-node competing[{t}] {IW_NO_COMPETING}.")
+            else:
+                any_learned = True
+                build = single(
+                    "competing", "no competing event", "estimated", labels, score, passed,
+                    moved[:, t - 1] & passed, learned, t,
+                )  # fmt: skip
+                named.append(
+                    (
+                        f"pre-node competing[{t}] retention",
+                        _Spec(("pre-c", t), [""], build, str, getattr(build, "fingerprint", None)),
+                    )
+                )
+                p, r = bernoulli_law(score)
+                pairs.step(passed, labels.astype(np.int64), p, r, t)
+    steps = len(named)
+    if steps > 1:
+        # One step's cumulative member is that step's member.
+        rows_ = pairs.rows()
+        role_c: Role = "estimated" if any_learned else "declared"
+        reason = learned if any_learned else None
+
+        def cumulative(name: str, options: dict[str, Any]) -> InverseWeightTest:
+            return ratio_member(
+                name, "cumulative", "retained", role_c, rows_, bound=bounds, omission=reason,
+                floor=floor, **options,
+            )  # fmt: skip
+
+        named.append(("pre-node cumulative retention", _Spec(("pre-cum",), [""], cumulative, str)))
+    extra: list[str] = []
+    if obs.size and not np.allclose(obs, obs[0]):
+        from ._weight_calibration import IW_WEIGHTED
+
+        extra.append(IW_WEIGHTED)
+    return _Collected(
+        named=named,
+        omissions=omissions,
+        extra=extra,
+        clustered=cluster is not None,
+        in_sample=in_sample,
     )
 
 

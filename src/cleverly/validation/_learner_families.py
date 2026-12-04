@@ -1488,6 +1488,16 @@ BLIP_RETENTION_OMISSION: Final = (
 )
 
 
+#: The calibration check's line on the pre-node retention, which it tests as members.
+BLIP_RETENTION_MEMBERS: Final = (
+    "The pre-node retention fit (the censoring before each node, fitted on the full panel) is "
+    "tested as inverse-weight members in the same family: each step's factor (once, where a "
+    "node fit reads the same model) and, over two or more steps, their running product; its "
+    "error enters the projection through the weight 1 / pi_bar_{t-1}, which has no "
+    "calibration slope of its own."
+)
+
+
 def is_blip(result: Any) -> bool:
     """Whether ``result`` is a blip projection."""
     return str(getattr(result, "assessment_family", "")) == "blip"

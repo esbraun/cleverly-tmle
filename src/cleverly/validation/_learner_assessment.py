@@ -917,6 +917,8 @@ def _calibration_check(result: Any, estimand: str | None = None) -> LearnerCheck
         members = () if reading_ is None else reading_.tests
         family = len(tested) if reading_ is None else reading_.family_size
     elif families.is_blip(result):
+        from ._weight_longitudinal import blip_weight_reading
+
         tested_list, names, pseudo_lines = families.blip_calibration_reports(result)
         tested = tuple(tested_list)
         evaluation = (
@@ -924,7 +926,15 @@ def _calibration_check(result: Any, estimand: str | None = None) -> LearnerCheck
             if all(longitudinal.in_sample(fit) for fit in result.node_fits)
             else "out_of_fold"
         )
-        family = len(tested)
+        # The node fits' members and the pre-node retention's join the slopes in one family
+        # (X132 Part B), so the retention is tested here, as members.
+        reading_ = blip_weight_reading(result)
+        members = reading_.tests
+        family = reading_.family_size
+        pseudo_lines = [
+            families.BLIP_RETENTION_MEMBERS if line == families.BLIP_RETENTION_OMISSION else line
+            for line in pseudo_lines
+        ]
     else:
         # A point fit reads the cached facade answer, so this check, run_all and
         # validate_result share one reading and print the same redraw p-values, on an

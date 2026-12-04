@@ -1005,7 +1005,6 @@ FAMILY_REFUSALS = {
             "continuous_survival",
             "continuous_longitudinal",
             "effect_modification",
-            "blip",
             "exposure_ranking",
         )
     },
@@ -1055,7 +1054,6 @@ TEXTS = {
     "effect_modification": "a effect_modification fit",
     "point effect modification": "refuses a effect_modification fit: the inverse-weight "
     "calibration of this family is Part C of X132.",
-    "blip": "a blip fit",
     "exposure_ranking": "a exposure_ranking fit",
     "dose_response": "reads the probability of a treatment arm, and a dose-response fit has a "
     "continuous treatment.",

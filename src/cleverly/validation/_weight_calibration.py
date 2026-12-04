@@ -1601,7 +1601,11 @@ def inverse_weight_calibration(
             result, _longitudinal_nuisances(result), seed=random_state, draws=draws
         )
         assert report.weight_calibration is not None
-        return report.weight_calibration  # type: ignore[no-any-return]
+        return report.weight_calibration
+    if str(getattr(result, "assessment_family", "point")) == "blip":
+        from ._weight_longitudinal import blip_weight_reading
+
+        return blip_weight_reading(result, seed=random_state, draws=draws)
     reading = _nuisance_diagnostics(
         result, weight_seed=random_state, weight_draws=draws
     ).weight_calibration

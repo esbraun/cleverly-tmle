@@ -86,8 +86,9 @@ def weight_tools_refusal(
         ``CTMLE`` or ``DRTMLE`` with an arm-coded treatment and no sampling or replicate
         design, and on a longitudinal fit of ``LTMLE``, ``SDR``, ``IPSI``,
         ``SurvivalCTMLE``, ``SurvivalDRTMLE`` or an analytic ``RieszLTMLE``, whose members
-        omit the nodes they cannot read (X132 Part B). Every other fit gets the record of
-        X132's refusal tables.
+        omit the nodes they cannot read, and on a blip projection, whose node fits and
+        pre-node retention are read (X132 Part B). Every other fit gets the record of X132's
+        refusal tables.
     """
     family = str(getattr(result, "assessment_family", "point"))
     method = _fitted_method(result)
@@ -115,6 +116,8 @@ def weight_tools_refusal(
                 ),
             )
         return None
+    if family == "blip":
+        return None
     if family == "dose_response":
         return Refusal(
             RefusalReason.INVALID_DECLARATION,
@@ -123,7 +126,7 @@ def weight_tools_refusal(
         )
     if family != "point":
         # mediation, continuous_survival, continuous_longitudinal, augmented_trial,
-        # effect_modification (the EP learner), blip and exposure_ranking.
+        # effect_modification (the EP learner) and exposure_ranking.
         return _gap(_part_c(what, family))
     if method == "adaptive_iptw":
         return _redirect(what, method, _REDIRECTS[("point", "adaptive_iptw")])

@@ -1090,12 +1090,24 @@ def test_t1_blip_reads_every_node_in_one_family(blip_fit: Any) -> None:
     assert "node 1: treatment[t=1]" in by["history"].reading
     assert by["history"].flagged in (True, False)
     assert report.estimand == next(iter(blip_fit))
+    # X132 Part B: each node fit's inverse-weight members join the slopes in one family.
+    from cleverly.validation import inverse_weight_calibration
+
+    reading = inverse_weight_calibration(blip_fit)
+    slopes, _, _ = families.blip_calibration_reports(blip_fit)
+    tested = sum(test.tested for test in reading.tests)
+    assert reading.family_size == len(slopes) + tested
+    assert by["calibration"].values["family_size"] == reading.family_size
+    assert {test.name.split(":")[0] for test in reading.tests} == {"node 1", "node 2"}
+    assert "node 2: treatment[1] arm 1" in by["calibration"].reading
 
 
-def test_t1_censored_blip_tests_node_censoring_and_names_the_retention_omission() -> None:
-    """Censoring before a node: each node's censoring model is tested; the retention fit is
-    named as untested, with how its error enters the projection."""
+def test_t1_censored_blip_tests_the_retention_as_members() -> None:
+    """Censoring before a node: each node's censoring model is tested; the pre-node retention
+    is tested as inverse-weight members by the calibration check (X132 Part B) and named as
+    untested by the history check, with how its error enters the projection."""
     from cleverly.validation import _learner_longitudinal as longitudinal
+    from cleverly.validation import _weight_longitudinal as weights
 
     result = _blip(1000, censored=True)
     assert result.retention is not None
@@ -1103,9 +1115,21 @@ def test_t1_censored_blip_tests_node_censoring_and_names_the_retention_omission(
     by = {check.name: check for check in report.checks}
     assert "node 2: censoring[t=1]" in by["calibration"].reading
     assert "node 2: censoring[t=1]" in by["history"].reading
-    for check in by.values():
-        assert families.BLIP_RETENTION_OMISSION in check.reading
+    assert families.BLIP_RETENTION_MEMBERS in by["calibration"].reading
+    assert families.BLIP_RETENTION_OMISSION not in by["calibration"].reading
+    assert families.BLIP_RETENTION_OMISSION in by["history"].reading
     assert by["history"].cannot_show == longitudinal.HISTORY_CANNOT_SHOW
+    # The retention at node 1 is the model node 1's fit reads (same rows, design and split),
+    # so it is tested once: its member's statistic equals node 1's censoring member's.
+    retention = weights._retention_collect(result, floor=weights.IW_FLOOR)
+    assert retention is not None
+    ((name, spec),) = retention.named
+    assert name == "pre-node censoring[1] retention"
+    own = spec.build(name, {"statistics": True, "family": 1, "seed": 0})
+    reading = weights.blip_members(result, slopes=0, seed=0)
+    (node,) = [t for t in reading.tests if t.name == "node 1: censoring[1] retention"]
+    assert own.statistic == pytest.approx(node.statistic, rel=1e-12)
+    assert not any(t.name.startswith("pre-node") for t in reading.tests)
 
 
 @pytest.mark.filterwarnings("ignore::RuntimeWarning")
