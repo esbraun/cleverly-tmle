@@ -434,6 +434,7 @@ STUDY = StudyRecord(
         "tests/studies/evidence/property_verdicts.py",
         "tests/studies/evidence/schema.py",
         "tests/studies/evidence/seeds.py",
+        "tests/studies/point_study_helpers.py",
     ),
     runner_module="tests.studies.inverse_weight_calibration",
     properties_module="tests.studies.inverse_weight_calibration_properties",
