@@ -44,8 +44,9 @@ large      L0H    oracle, n = 10^5, three fits   5,000   B2N (m = 4, m = 20, bou
 L1_large   L1     oracle score alone, n = 10^5   40,000  S1N (gated: P0-d admitted the gated form)
 =========  =====  =============================  ======  =========================================
 
-**Gates** (plan 5.3): one-sided 99% Clopper-Pearson bounds, ``beta.ppf(0.99, k + 1, R - k)`` for
-a ceiling and ``beta.ppf(0.01, k, R - k + 1)`` for a floor; B1 reads the 99% percentile bootstrap
+**Gates** (plan 5.3): one-sided 99% Clopper-Pearson bounds, the beta quantile at 0.99 with shapes
+``(k + 1, R - k)`` for a ceiling and at 0.01 with shapes ``(k, R - k + 1)`` for a floor, each from
+``cleverly.utils.quantiles.beta_quantile``; B1 reads the 99% percentile bootstrap
 interval of the ratio of the mean null-form SE of ``W1`` to the SD of its SMD, inside
 [0.93, 1.07]. A reading the fit cannot make (an untested member, a table without bands) counts
 on the unfavourable side of its gate: a rejection under a ceiling, none under a floor.
@@ -106,11 +107,12 @@ from unittest import mock
 
 import numpy as np
 import pandas as pd
-from scipy import optimize, stats
+from scipy import stats
 from threadpoolctl import threadpool_limits
 
 from cleverly.estimators import TMLE
 from cleverly.sensitivity import _balance_bands, covariate_balance
+from cleverly.utils.quantiles import beta_quantile
 from cleverly.validation import _weight_calibration as iw
 from cleverly.validation.nuisance import nuisance_diagnostics
 from tests.parallel import STUDY_JOBS
@@ -978,46 +980,21 @@ def draw_and_fit(*, replicates: int, n: int, n_jobs: int = STUDY_JOBS) -> replic
 # ---- the gates ----------------------------------------------------------------------------------
 
 
-#: How far ``beta.cdf`` of a returned quantile may sit from its level before it is re-solved.
-_QUANTILE_CHECK: Final[float] = 1e-7
-
-
-def _beta_quantile(level: float, a: np.ndarray, b: np.ndarray) -> np.ndarray:
-    """``beta.ppf(level, a, b)``, re-solved by bracketing wherever ``beta.cdf`` disagrees.
-
-    SciPy's inverse incomplete beta returns isolated wrong values for some large arguments
-    (``beta.ppf(0.99, 1000, 20201)`` gives 0.125 against 0.0506 under scipy 1.18), which would
-    break a gate's monotone pass set and could flip a verdict. Each quantile is checked against
-    ``beta.cdf`` and re-solved by ``brentq`` where it misses.
-    """
-    a, b = np.broadcast_arrays(np.asarray(a, dtype=float), np.asarray(b, dtype=float))
-    shape = a.shape
-    a, b = a.reshape(-1), b.reshape(-1)
-    with np.errstate(invalid="ignore"):
-        value = np.asarray(stats.beta.ppf(level, a, b), dtype=float).copy()
-        valid = (a > 0) & (b > 0)
-        miss = valid & (np.abs(stats.beta.cdf(value, a, b) - level) > _QUANTILE_CHECK)
-    for index in np.flatnonzero(miss):
-        value[index] = optimize.brentq(
-            lambda x, p=float(a[index]), q=float(b[index]): stats.beta.cdf(x, p, q) - level,
-            0.0,
-            1.0,
-            xtol=1e-15,
-        )
-    return value.reshape(shape)
-
-
 def upper_bound(k: int | np.ndarray, r: int) -> Any:
-    """The one-sided 99% Clopper-Pearson upper bound, ``beta.ppf(0.99, k + 1, R - k)`` (1 at k = R)."""
+    """The one-sided 99% Clopper-Pearson upper bound, the beta quantile at 0.99 with shapes
+    ``(k + 1, R - k)`` (1 at k = R), taken through :func:`cleverly.utils.quantiles.beta_quantile`.
+    """
     k = np.asarray(k)
-    value = _beta_quantile(0.99, k + 1, r - k)
+    value = beta_quantile(0.99, k + 1, r - k)
     return np.where(k >= r, 1.0, value)
 
 
 def lower_bound(k: int | np.ndarray, r: int) -> Any:
-    """The one-sided 99% Clopper-Pearson lower bound, ``beta.ppf(0.01, k, R - k + 1)`` (0 at k = 0)."""
+    """The one-sided 99% Clopper-Pearson lower bound, the beta quantile at 0.01 with shapes
+    ``(k, R - k + 1)`` (0 at k = 0), taken through :func:`cleverly.utils.quantiles.beta_quantile`.
+    """
     k = np.asarray(k)
-    value = _beta_quantile(0.01, k, r - k + 1)
+    value = beta_quantile(0.01, k, r - k + 1)
     return np.where(k <= 0, 0.0, value)
 
 

@@ -22,6 +22,7 @@ import pytest
 from scipy import stats
 
 from cleverly.sensitivity import _balance_bands as bands
+from cleverly.utils.quantiles import beta_quantile
 from cleverly.validation import _weight_calibration as iw
 from tests.studies import _inverse_weight_laws as laws
 from tests.studies import calibration_slope_warning as slope_study
@@ -175,8 +176,8 @@ def test_the_library_s_large_call_form_is_the_one_p0_d_admits() -> None:
 
 
 def test_the_bounds_are_one_sided_99_percent_clopper_pearson() -> None:
-    assert float(study.upper_bound(160, 3200)) == pytest.approx(stats.beta.ppf(0.99, 161, 3040))
-    assert float(study.lower_bound(480, 3200)) == pytest.approx(stats.beta.ppf(0.01, 480, 2721))
+    assert float(study.upper_bound(160, 3200)) == pytest.approx(beta_quantile(0.99, 161, 3040))
+    assert float(study.lower_bound(480, 3200)) == pytest.approx(beta_quantile(0.01, 480, 2721))
     assert float(study.lower_bound(0, 100)) == 0.0 and float(study.upper_bound(100, 100)) == 1.0
     # S3c's floor at P0-e's 0.15 reads about 0.134 (plan 5.3).
     assert float(study.lower_bound(480, 3200)) == pytest.approx(0.1356, abs=1e-3)
@@ -625,7 +626,7 @@ def test_the_predictive_pass_probability_is_the_posterior_average() -> None:
     cell = study.CELLS["B2C__m4"]
     exact = study.predictive_pass_probability(cell, 120, 2_000, 5_600)
     nodes = (np.arange(20_000) + 0.5) / 20_000
-    rates = stats.beta.ppf(nodes, 120.5, 1_880.5)
+    rates = beta_quantile(nodes, 120.5, 1_880.5)
     dense = float(np.mean(study.pass_probabilities(cell, rates, 5_600)))
     assert exact == pytest.approx(dense, abs=2e-4)
     assert exact < study.pass_probability(cell, 0.06, 5_600) - 0.1
@@ -756,9 +757,9 @@ def test_the_pilot_balance_key_reads_findings_from_the_bands(group: str) -> None
 
 
 def test_the_bounds_survive_scipys_wrong_beta_quantiles() -> None:
-    """SciPy's ``beta.ppf(0.99, 1000, 20201)`` returns 0.125 (scipy 1.18) where the quantile is
-    0.0506; the bound re-solves it, so a ceiling's pass set stays contiguous at the declared
-    counts."""
+    """SciPy's beta quantile at 0.99 with shapes ``(1000, 20201)`` returns 0.125 (scipy 1.18)
+    where the quantile is 0.0506; the bound takes it through ``beta_quantile``, which re-solves
+    it, so a ceiling's pass set stays contiguous at the declared counts."""
     k = np.array([998, 999, 1000])
     high = study.upper_bound(k, 21_200)
     assert np.all(np.diff(high) > 0) and float(high[1]) == pytest.approx(0.0506172, abs=1e-6)
