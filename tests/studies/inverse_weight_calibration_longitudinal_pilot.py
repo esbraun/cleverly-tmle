@@ -10,20 +10,32 @@ group reads either.
 ===================  ======  ====================================================================
 group                keys    what it reads
 ===================  ======  ====================================================================
-``orc-LB0``          22,000  an oracle LTMLE fit (declared treatment and retention factors) and
-``orc-LB3``          each    ``nuisance_models()``'s inverse-weight family: each member's p-value,
-                             the family-wise finding, the family size, the pooled form (d)
-``orc-LB3s``         2,000   the same on steep scores, recorded
+``orc-LB0``          57,500  an oracle LTMLE fit (declared treatment and retention factors): on
+``orc-LB3``          each    every key, the cumulative members at the learned fits' family
+                             (:data:`LEARNED_FAMILY`, gate (ii)) and the weight's 99th percentile;
+                             on the first :data:`FULL_KEYS`, also ``nuisance_models()``'s family:
+                             each member's p-value, statistic and df, the family-wise finding
+                             (gate (i)), the family size, the pooled form (d)
+``orc-LB3s``         2,000   the full reading on steep scores, recorded
+``orc-LB6``          2,000   the full reading with LB6's stochastic plan, recorded (policy size)
 ``bal-LB0``          500     an oracle fit's ``covariate_balance``: each banded row's p-value and
 ``bal-LB3``          each    finding, the family size, the reference, the timing
+``bal-LB0-<n>``,     20      the same at ``n`` 1000 and 4000 on LB0 and at every ``n`` on LB1
+``bal-LB1-<n>``      each    (5.2 (e): the over-time family size and the fallback share)
 ``fit-LB1-<d>-<n>``  300     cross-fitted main-terms GLM fits (5 folds) on LB1 at each rung ``d``
                      each    and ``n``: node 2's calibration slope and interval, each member's
-                             p-value and finding, the pooled form
-``fit-LB4-<c>-<n>``  300     the same on LB4 at each rung ``c``
-                     each
+                             p-value and finding, the pooled form; the rungs share their data
+                             sets (common random numbers)
+``fit-LB4-<c>-<n>``  300     the same on LB4 at each rung ``c``, with node 2's learner the
+                     each    projection that omits ``L_1`` (:class:`~tests.studies.\
+                             _inverse_weight_longitudinal_laws.LaggedProjection`)
+``fit-LB5``          300     LB0 with the censoring learner omitting ``A_t`` (detection)
 ``fit-LB0-glm``      1,000   the same on LB0 (false alarm, the pooled form's size)
-``fit-LB0-flex``     200     the same with a gradient-boosting learner (information)
+``fit-LB0-flex``     200     the same with a shallow regularized booster (information)
 ===================  ======  ====================================================================
+
+LB5's competing factor and LB2 (IPSI) are read in the declared study only: the engine takes no
+declared competing factor, so its size cannot be read on oracle scores here.
 
 **Running.** ``python -m tests.studies.inverse_weight_calibration_longitudinal_pilot run
 --output DIR --jobs J --part oracle|balance|fits [--shard i/k] [--count K --smoke]``. Each
@@ -67,6 +79,18 @@ SIZES: Final[tuple[int, ...]] = (1000, 2000, 4000)
 FOLDS: Final[int] = 5
 #: The family-wise error rate of the calibration family.
 ALPHA: Final[float] = 0.05
+#: The calibration family of a learned fit of these laws: 12 slopes and 11 members. Gate (ii)
+#: reads the cumulative members at ``0.05 / LEARNED_FAMILY``, the tail a learned fit decides in
+#: (an oracle fit's family has the 11 members alone); the fit groups record their family, and
+#: the summary checks it.
+LEARNED_FAMILY: Final[int] = 23
+#: Oracle keys that also read the full family (gate (i), R = 10,000, plan 5.2).
+FULL_KEYS: Final[int] = 10_000
+#: Oracle keys per gated law: 2,500 per member of the learned family, so that each cumulative
+#: gate's expected count is 125 and the four pass together with probability about 0.98.
+ORACLE_KEYS: Final[int] = 2_500 * LEARNED_FAMILY
+#: Keys of each extra balance cell of 5.2 (e).
+BALANCE_EXTRA: Final[int] = 20
 
 
 @dataclass(frozen=True)
@@ -80,25 +104,44 @@ class PilotGroup:
     value: float | None = None
     n: int = laws.N
     learner: str = "glm"
+    #: The label the data seeds read; rungs of one ladder share it (common random numbers).
+    seed_label: str | None = None
+    #: Keys that read the full family (oracle groups).
+    full: int = 0
+
+    @property
+    def seeds(self) -> str:
+        return self.name if self.seed_label is None else self.seed_label
 
 
 def _groups() -> dict[str, PilotGroup]:
     out = [
-        PilotGroup("orc-LB0", "oracle", "LB0", 22_000),
-        PilotGroup("orc-LB3", "oracle", "LB3", 22_000),
-        PilotGroup("orc-LB3s", "oracle", "LB3s", 2_000),
+        PilotGroup("orc-LB0", "oracle", "LB0", ORACLE_KEYS, full=FULL_KEYS),
+        PilotGroup("orc-LB3", "oracle", "LB3", ORACLE_KEYS, full=FULL_KEYS),
+        PilotGroup("orc-LB3s", "oracle", "LB3s", 2_000, full=2_000),
+        PilotGroup("orc-LB6", "oracle", "LB6", 2_000, full=2_000),
         PilotGroup("bal-LB0", "balance", "LB0", 500),
         PilotGroup("bal-LB3", "balance", "LB3", 500),
         *(
-            PilotGroup(f"fit-LB1-{d:g}-{n}", "fit", "LB1", 300, d, n)
+            PilotGroup(f"bal-LB0-{n}", "balance", "LB0", BALANCE_EXTRA, n=n)
+            for n in SIZES
+            if n != laws.N
+        ),
+        *(
+            PilotGroup(f"bal-LB1-{n}", "balance", "LB1", BALANCE_EXTRA, laws.LB1_LADDER[0], n)
+            for n in SIZES
+        ),
+        *(
+            PilotGroup(f"fit-LB1-{d:g}-{n}", "fit", "LB1", 300, d, n, seed_label=f"fit-LB1-{n}")
             for d in laws.LB1_LADDER
             for n in SIZES
         ),
         *(
-            PilotGroup(f"fit-LB4-{c:g}-{n}", "fit", "LB4", 300, c, n)
+            PilotGroup(f"fit-LB4-{c:g}-{n}", "fit", "LB4", 300, c, n, "projection", f"fit-LB4-{n}")
             for c in laws.LB4_LADDER
             for n in SIZES
         ),
+        PilotGroup("fit-LB5", "fit", "LB5", 300, learner="omit"),
         PilotGroup("fit-LB0-glm", "fit", "LB0", 1_000),
         PilotGroup("fit-LB0-flex", "fit", "LB0", 200, learner="flex"),
     ]
@@ -149,30 +192,52 @@ def _learners(kind: str) -> dict[str, Any]:
     if kind == "flex":
         from sklearn.ensemble import HistGradientBoostingClassifier
 
-        classifier: Any = HistGradientBoostingClassifier(max_iter=100, random_state=0)
+        # A shallow regularized booster: a bare one is miscalibrated below 10,000 rows
+        # (guide/studies.md), and the cell would read only that.
+        classifier: Any = HistGradientBoostingClassifier(
+            max_depth=2,
+            learning_rate=0.05,
+            min_samples_leaf=50,
+            max_iter=300,
+            early_stopping=True,
+            random_state=0,
+        )
     else:
         classifier = GLM(family="binomial")
+    treatment = laws.LaggedProjection() if kind == "projection" else classifier
+    censoring = laws.OmitTreatment() if kind == "omit" else classifier
     return {
         "outcome_learner": LinearRegression(),
-        "treatment_learner": classifier,
-        "censoring_learner": classifier,
+        "treatment_learner": treatment,
+        "censoring_learner": censoring,
     }
 
 
-def _fit(spec: PilotGroup, index: int, stream: str, *, oracle: bool) -> Any:
+def _draw(spec: PilotGroup, index: int, stream: str) -> tuple[pd.DataFrame, Any, Any]:
+    return laws.simulate(
+        laws.law(spec.law, spec.value), spec.n, sample_seed(stream, spec.seeds, index)
+    )
+
+
+def _fit(
+    spec: PilotGroup,
+    index: int,
+    stream: str,
+    *,
+    oracle: bool,
+    drawn: tuple[pd.DataFrame, Any, Any] | None = None,
+) -> Any:
     from cleverly.longitudinal import LTMLE
 
-    frame, g, r = laws.simulate(
-        laws.law(spec.law, spec.value), spec.n, sample_seed(stream, spec.name, index)
-    )
+    frame, g, r = _draw(spec, index, stream) if drawn is None else drawn
     declared = {"treatment_probabilities": g, "censoring_probabilities": r} if oracle else {}
     estimator = LTMLE(
-        laws.REGIMENS,
+        laws.regimens(spec.law),
         **_learners(spec.learner),
         n_folds=1 if oracle else FOLDS,
         g_bounds=laws.G_BOUNDS,
         q_bounds=None if oracle else laws.Q_BOUNDS,
-        random_state=fit_seed(stream, spec.name, index),
+        random_state=fit_seed(stream, spec.seeds, index),
     )
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -189,6 +254,8 @@ def _members(reading: Any) -> dict[str, Any]:
             "tested": bool(test.tested),
             "finding": bool(test.tested and math.isfinite(p) and p < alpha),
             "mechanism": str(test.mechanism),
+            "statistic": float(test.statistic) if math.isfinite(test.statistic) else None,
+            "df": int(test.df),
         }
     return out
 
@@ -237,24 +304,64 @@ def pooled(result: Any, family: int, seed: int) -> dict[str, Any]:
     return out
 
 
+def cumulative_at(result: Any, family: int) -> dict[str, Any]:
+    """Each cumulative member of ``result`` built as in a family of ``family`` members: its
+    redraws and level are a learned fit's (gate (ii)), its statistic the fit's own."""
+    from cleverly.utils.random import resolve_assessment_seed
+    from cleverly.validation import _weight_longitudinal as weights
+
+    collected = weights._collect(result, floor=weights.IW_FLOOR, prefix="")
+    eligible = [spec.build(name, {"statistics": False}) for name, spec in collected.named]
+    work_rows = sum(
+        sum(group.n for group in test.groups)
+        for test in eligible
+        if test.groups and test.omission != weights.IW_FEW_CLUSTERS
+    )
+    reference, chosen = weights.draw_plan(family, work_rows, None, clustered=False)
+    options = {
+        "family": family,
+        "draws": None,
+        "seed": resolve_assessment_seed(result, None),
+        "work_rows": work_rows,
+    }
+    out: dict[str, Any] = {"reference": reference, "draws": chosen}
+    for name, spec in collected.named:
+        if spec.key[0] != "cumulative":
+            continue
+        test = spec.build(name, dict(options))
+        p = float(test.p_value)
+        out[name] = {"p": p if math.isfinite(p) else None, "tested": bool(test.tested)}
+    return out
+
+
 def oracle_record(spec: PilotGroup, index: int, stream: str) -> dict[str, Any]:
     started = time.perf_counter()
-    result = _fit(spec, index, stream, oracle=True)
+    frame, g, r = drawn = _draw(spec, index, stream)
+    result = _fit(spec, index, stream, oracle=True, drawn=drawn)
     fitted = time.perf_counter()
-    reading = result.diagnostics.nuisance_models().weight_calibration
-    read = time.perf_counter()
-    members = _members(reading)
-    payload = {
-        "family": int(reading.family_size),
-        "reference": reading.reference,
-        "draws": reading.draws,
-        "members": members,
-        "any": any(m["finding"] for m in members.values()),
-        "pooled": pooled(result, int(reading.family_size), fit_seed(stream, spec.name, index)),
+    learned = cumulative_at(result, LEARNED_FAMILY)
+    cumulated = time.perf_counter()
+    payload: dict[str, Any] = {
+        "learned": learned,
+        "weight_p99": laws.weight_p99(g, r, frame),
         "seconds_fit": fitted - started,
-        "seconds_reading": read - fitted,
+        "seconds_cumulative": cumulated - fitted,
+        "full": index < spec.full,
     }
-    return {"payload": json.dumps(payload, sort_keys=True)}
+    if index < spec.full:
+        reading = result.diagnostics.nuisance_models().weight_calibration
+        read = time.perf_counter()
+        members = _members(reading)
+        payload.update(
+            family=int(reading.family_size),
+            reference=reading.reference,
+            draws=reading.draws,
+            members=members,
+            any=any(m["finding"] for m in members.values()),
+            pooled=pooled(result, int(reading.family_size), fit_seed(stream, spec.seeds, index)),
+            seconds_reading=read - cumulated,
+        )
+    return {"payload": json.dumps(clean(payload), sort_keys=True)}
 
 
 def balance_record(spec: PilotGroup, index: int, stream: str) -> dict[str, Any]:
@@ -277,6 +384,7 @@ def balance_record(spec: PilotGroup, index: int, stream: str) -> dict[str, Any]:
         if math.isfinite(row.smd_null_low)
     ]
     payload = {
+        "n": spec.n,
         "family": int(table.family_size),
         "reference": table.reference,
         "draws": table.draws,
@@ -292,12 +400,13 @@ def fit_record(spec: PilotGroup, index: int, stream: str) -> dict[str, Any]:
     result = _fit(spec, index, stream, oracle=False)
     fitted = time.perf_counter()
     report = result.diagnostics.learners(
-        checks=("calibration",), random_state=fit_seed(stream, spec.name, index)
+        checks=("calibration",), random_state=fit_seed(stream, spec.seeds, index)
     )
     read = time.perf_counter()
     (check,) = [c for c in report.checks if c.name == "calibration"]
     values = {k: float(v) for k, v in dict(check.values).items()}
     reading = result.diagnostics.nuisance_models().weight_calibration
+    modelled = time.perf_counter()
     members = _members(reading)
     family = int(values["family_size"])
     slopes = {
@@ -311,11 +420,12 @@ def fit_record(spec: PilotGroup, index: int, stream: str) -> dict[str, Any]:
         "slopes": slopes,
         "flagged": check.flagged,
         "any_member": any(m["finding"] for m in members.values()),
-        "pooled": pooled(result, family, fit_seed(stream, spec.name, index)),
+        "pooled": pooled(result, family, fit_seed(stream, spec.seeds, index)),
         "seconds_fit": fitted - started,
         "seconds_reading": read - fitted,
+        "seconds_nuisance_models": modelled - read,
     }
-    return {"payload": json.dumps(payload, sort_keys=True)}
+    return {"payload": json.dumps(clean(payload), sort_keys=True)}
 
 
 # ---- chunks and the run -------------------------------------------------------------------------
@@ -488,38 +598,91 @@ def _member_rates(payloads: list[dict[str, Any]], level: float | None = None) ->
     return out
 
 
+def _learned_rates(payloads: list[dict[str, Any]], level: float) -> dict[str, Any]:
+    names = sorted({k for p in payloads for k in p["learned"] if k.startswith("cumulative")})
+    out = {}
+    for name in names:
+        hits = [
+            p["learned"][name]["p"] is None or p["learned"][name]["p"] < level
+            for p in payloads
+            if p["learned"].get(name, {}).get("tested")
+        ]
+        out[name] = _rate(hits)
+    return out
+
+
+def _quantile_summary(values: Sequence[float]) -> dict[str, Any]:
+    finite = [v for v in values if v is not None and math.isfinite(v)]
+    if not finite:
+        return {"n": 0}
+    q = np.quantile(finite, [0.1, 0.5, 0.9])
+    return {"n": len(finite), "q10": float(q[0]), "median": float(q[1]), "q90": float(q[2])}
+
+
 def gate_oracle(records: pd.DataFrame, group: str) -> dict[str, Any]:
+    """Gate (i) on the full keys, gate (ii) on every key at the learned family's level."""
     payloads = _payloads(records, group)
     if not payloads:
         return {"available": False}
-    families = sorted({p["family"] for p in payloads})
-    family = families[-1]
-    alpha_prime = ALPHA / family
-    any_rate = _rate([p["any"] for p in payloads])
-    cumulative = {
-        name: rate
-        for name, rate in _member_rates(payloads, alpha_prime).items()
-        if name.startswith("cumulative")
-    }
+    full = [p for p in payloads if p["full"]]
+    families = sorted({p["family"] for p in full})
+    any_rate = _rate([p["any"] for p in full])
+    alpha_prime = ALPHA / LEARNED_FAMILY
+    cumulative = _learned_rates(payloads, alpha_prime)
     cumulative_pass = all(
-        r["replicates"] >= 2000 * family
+        r["replicates"] >= 2000 * LEARNED_FAMILY
         and r["high"] <= CUMULATIVE_HIGH * alpha_prime
         and r["low"] >= CUMULATIVE_LOW * alpha_prime
         for r in cumulative.values()
     )
+    family_wise_pass = bool(any_rate["high"] is not None and any_rate["high"] <= FAMILY_CEILING)
     return {
         "available": True,
         "families": families,
+        "learned_family": LEARNED_FAMILY,
+        "learned_references": sorted({str(p["learned"]["reference"]) for p in payloads}),
         "family_wise": any_rate,
-        "family_wise_pass": bool(
-            any_rate["high"] is not None and any_rate["high"] <= FAMILY_CEILING
-        ),
+        "family_wise_pass": family_wise_pass,
         "cumulative": cumulative,
         "cumulative_pass": bool(cumulative and cumulative_pass),
-        "members_at_alpha": _member_rates(payloads, ALPHA),
-        "members_at_family": _member_rates(payloads),
-        "pooled_at_family": _pooled_rates(payloads),
-        "seconds_reading": float(np.median([p["seconds_reading"] for p in payloads])),
+        # 5.2 (a): what ships as numbers only when a gate fails, read by code.
+        "numbers_only": {
+            "cumulative": not (cumulative and cumulative_pass),
+            "inverse_weight_members": not family_wise_pass,
+        },
+        "cumulative_at_oracle_family": {
+            name: rate
+            for name, rate in _member_rates(full).items()
+            if name.startswith("cumulative")
+        },
+        "members_at_alpha": _member_rates(full, ALPHA),
+        "members_at_family": _member_rates(full),
+        "pooled_at_family": _pooled_rates(full),
+        "weight_p99": _quantile_summary([p["weight_p99"] for p in payloads]),
+        "seconds_fit": float(np.median([p["seconds_fit"] for p in payloads])),
+        "seconds_cumulative": float(np.median([p["seconds_cumulative"] for p in payloads])),
+        "seconds_reading": float(np.median([p["seconds_reading"] for p in full])) if full else None,
+    }
+
+
+def balance_summary(payloads: list[dict[str, Any]]) -> dict[str, Any]:
+    """A balance cell: family-wise rate, family sizes, references, timing and per-row rates."""
+    rows: dict[str, list[bool]] = {}
+    for p in payloads:
+        cut = ALPHA / max(int(p["family"]), 1)
+        for row in p["rows"]:
+            name = f"{row['diagnostic']} {row['exposure']} {row['covariate']} {row['history']}"
+            rows.setdefault(name, []).append(row["p"] is not None and row["p"] < cut)
+    per_row = {name: _rate(hits) for name, hits in sorted(rows.items())}
+    rates = [r["rate"] for r in per_row.values() if r["rate"] is not None]
+    return {
+        "family_wise": _rate([p["any"] for p in payloads]),
+        "families": sorted({p["family"] for p in payloads}),
+        "references": sorted({str(p["reference"]) for p in payloads}),
+        "fallback_share": float(np.mean([p["reference"] != "randomization" for p in payloads])),
+        "seconds": float(np.median([p["seconds"] for p in payloads])),
+        "per_row": per_row,
+        "per_row_largest": max(rates) if rates else None,
     }
 
 
@@ -594,24 +757,18 @@ def ladder(records: pd.DataFrame, law: str, rungs: Sequence[float]) -> dict[str,
 
 def summarize(records: pd.DataFrame) -> dict[str, Any]:
     """Every gate and decision of P0-B, read by code."""
-    oracle = {g: gate_oracle(records, g) for g in ("orc-LB0", "orc-LB3", "orc-LB3s")}
+    oracle = {g: gate_oracle(records, g) for g in PARTS["oracle"]}
     balance = {}
-    for group in ("bal-LB0", "bal-LB3"):
+    for group in PARTS["balance"]:
         payloads = _payloads(records, group)
         if payloads:
-            balance[group] = {
-                "family_wise": _rate([p["any"] for p in payloads]),
-                "families": sorted({p["family"] for p in payloads}),
-                "references": sorted({str(p["reference"]) for p in payloads}),
-                "fallback_share": float(
-                    np.mean([p["reference"] != "randomization" for p in payloads])
-                ),
-                "seconds": float(np.median([p["seconds"] for p in payloads])),
-            }
+            balance[group] = balance_summary(payloads)
     lb1 = ladder(records, "LB1", laws.LB1_LADDER)
     lb4 = ladder(records, "LB4", laws.LB4_LADDER)
     glm = _payloads(records, "fit-LB0-glm")
     flex = _payloads(records, "fit-LB0-flex")
+    lb5 = _payloads(records, "fit-LB5")
+    fit_families = sorted({p["family"] for g in PARTS["fits"] for p in _payloads(records, g)})
 
     def chosen_lb1() -> float | None:
         best = None
@@ -668,6 +825,20 @@ def summarize(records: pd.DataFrame) -> dict[str, Any]:
         }
         if flex
         else None,
+        "lb5": {
+            "members": _member_rates(lb5),
+            "censoring_any": _rate(
+                [
+                    any(m["finding"] for k, m in p["members"].items() if k.startswith("censoring"))
+                    for p in lb5
+                ]
+            ),
+        }
+        if lb5
+        else None,
+        # Gate (ii) reads LEARNED_FAMILY; the learned fits' own families, which should equal it.
+        "fit_families": fit_families,
+        "learned_family_holds": fit_families in ([], [LEARNED_FAMILY]),
         "decisions": {"lb1_interaction": d, "lb4_lagged": c, "members": pooled_choice},
         "stop": stop,
     }

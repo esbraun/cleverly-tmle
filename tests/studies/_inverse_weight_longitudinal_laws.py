@@ -19,7 +19,14 @@ LB1    node 2 adds ``d L_2 A_1`` (P0-B's ladder of ``d``)           per-node and
 LB3    ``beta_0 = -1.5``                                            size with heavy weights
 LB3s   ``beta_1 = 2.5``                                             redraw size on steep scores
 LB4    node 2 adds ``c L_1`` (P0-B's ladder of ``c``)               cumulative detection only
+LB5    none; the fitted censoring model omits ``A_t``               censoring member's detection
+LB6    none; a stochastic policy at node 2 (arm 1 with 0.5)         policy members' size
 =====  ===========================================================  ==============================
+
+On LB4 the node-2 treatment learner is :class:`LaggedProjection`: flexible in ``L_2``, interacted
+with ``A_1``, and blind to ``L_1``, so it fits the projection ``E[g_2 | L_2, A_1]`` (plan 5.1).
+A main-terms GLM on the full history would be the true model there. On LB5 the censoring learner
+is :class:`OmitTreatment`, a main-terms logistic without ``A_t``.
 
 :func:`simulate` returns the frame and the true factors at each row's observed history, the
 arrays ``treatment_probabilities=`` and ``censoring_probabilities=`` of
@@ -35,6 +42,7 @@ from typing import Any, Final
 import numpy as np
 import pandas as pd
 from scipy.special import expit
+from sklearn.base import BaseEstimator, ClassifierMixin
 
 NODES: Final[int] = 3
 N: Final[int] = 2_000
@@ -55,6 +63,11 @@ COLUMNS: Final[dict[str, Any]] = {
     "censoring": list(CENSORING),
 }
 REGIMENS: Final[dict[str, int]] = {"always": 1, "never": 0}
+#: LB6's policy: arm 1 with this probability at node 2, the always regimen's arm elsewhere.
+LB6_POLICY: Final[float] = 0.5
+#: The width of node 2's treatment design, ``[W, L_1, L_2, A_1]``; the only treatment or
+#: censoring design of this panel with four columns (treatment 2, 4, 6; censoring 3, 5, 7).
+NODE2_WIDTH: Final[int] = 4
 #: The bounds every fit uses: low enough that no declared cumulative factor is moved.
 G_BOUNDS: Final[tuple[float, float]] = (1e-6, 1.0)
 #: The outcome bounds a cross-fitted fit declares: far outside ``Y``'s range under every law
@@ -99,7 +112,83 @@ def law(name: str, value: float | None = None) -> Law:
         return Law("LB3s", beta_1=2.5)
     if name == "LB4":
         return Law("LB4", lagged=float(LB4_LADDER[0] if value is None else value))
+    if name in ("LB5", "LB6"):
+        return Law(name)
     raise ValueError(f"unknown law {name!r}")
+
+
+def _policy_density(rows: Any) -> Any:
+    """LB6's node-2 policy: arm 1 with :data:`LB6_POLICY`, on every row."""
+    return np.tile([1.0 - LB6_POLICY, LB6_POLICY], (len(rows), 1))
+
+
+def regimens(name: str) -> dict[str, Any]:
+    """The regimens law ``name`` fits: always and never, and on LB6 a stochastic plan."""
+    if name != "LB6":
+        return dict(REGIMENS)
+    from cleverly.interventions import Stochastic
+    from cleverly.longitudinal import DynamicRegimen
+
+    node = Stochastic(_policy_density, "half", density_kind="known")
+    return {**REGIMENS, "half": DynamicRegimen("half", (1, node, 1))}
+
+
+def _logistic(x: Any, y: Any, sample_weight: Any) -> Any:
+    from sklearn.linear_model import LogisticRegression
+
+    return LogisticRegression(C=1e6, max_iter=5000).fit(x, y, sample_weight=sample_weight)
+
+
+class LaggedProjection(ClassifierMixin, BaseEstimator):
+    """LB4's treatment learner: on node 2's design (four columns, ``[W, L_1, L_2, A_1]``), a
+    logistic in ``W``, a cubic spline of ``L_2`` (five knots), ``A_1`` and ``A_1`` times the
+    spline, without ``L_1``; on every other node a main-terms logistic."""
+
+    def _features(self, x: Any) -> Any:
+        x = np.asarray(x, dtype=float)
+        if x.shape[1] != NODE2_WIDTH:
+            return x
+        basis = self.spline_.transform(x[:, [2]])
+        return np.column_stack([x[:, 0], basis, x[:, 3], x[:, [3]] * basis])
+
+    def fit(self, x: Any, y: Any, sample_weight: Any = None) -> LaggedProjection:
+        from sklearn.preprocessing import SplineTransformer
+
+        x = np.asarray(x, dtype=float)
+        self.spline_ = SplineTransformer(n_knots=5, degree=3, include_bias=False)
+        if x.shape[1] == NODE2_WIDTH:
+            self.spline_.fit(x[:, [2]])
+        self.model_ = _logistic(self._features(x), y, sample_weight)
+        self.classes_ = self.model_.classes_
+        return self
+
+    def predict_proba(self, x: Any) -> Any:
+        return self.model_.predict_proba(self._features(x))
+
+
+class OmitTreatment(ClassifierMixin, BaseEstimator):
+    """LB5's censoring learner: a main-terms logistic without the design's last column, which
+    is ``A_t`` on every censoring design of this panel."""
+
+    def fit(self, x: Any, y: Any, sample_weight: Any = None) -> OmitTreatment:
+        self.model_ = _logistic(np.asarray(x, dtype=float)[:, :-1], y, sample_weight)
+        self.classes_ = self.model_.classes_
+        return self
+
+    def predict_proba(self, x: Any) -> Any:
+        return self.model_.predict_proba(np.asarray(x, dtype=float)[:, :-1])
+
+
+def weight_p99(g: Any, r: Any, frame: pd.DataFrame) -> float:
+    """The 99th percentile of the always regimen's cumulative weight ``prod 1 / (g_t r_t)`` on
+    the units that follow it to the end (plan 5.1's heavy-weight measure)."""
+    follows = np.ones(len(frame), dtype=bool)
+    for t in range(1, NODES + 1):
+        follows &= (frame[f"A{t}"].to_numpy() == 1) & (frame[f"C{t}"].to_numpy() == 1)
+    if not follows.any():
+        return float("nan")
+    weights = 1.0 / np.prod(np.asarray(g) * np.asarray(r), axis=1)
+    return float(np.quantile(weights[follows], 0.99))
 
 
 def treatment_score(spec: Law, t: int, l_now: Any, l_first: Any, a_before: Any) -> Any:
@@ -150,13 +239,17 @@ __all__ = [
     "G_BOUNDS",
     "LB1_LADDER",
     "LB4_LADDER",
+    "LB6_POLICY",
     "NODES",
     "Q_BOUNDS",
     "REGIMENS",
+    "LaggedProjection",
     "Law",
     "N",
     "law",
+    "regimens",
     "retention_score",
     "simulate",
     "treatment_score",
+    "weight_p99",
 ]
