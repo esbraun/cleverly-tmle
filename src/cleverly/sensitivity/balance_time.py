@@ -258,6 +258,9 @@ class BalanceOverTime:
         The seed of the redraws; passing it back as ``random_state=`` replays the bands.
     reference : {"randomization", "normal_clustered", "normal_large"} or None, default=None
         The null law of the bands, or ``None`` when no band is computed.
+    min_expected_count : float or None, default=None
+        ``e_min``: the expected count of each group under the fitted law a stratum needs for
+        its rows to join the family, or ``None`` when no row has a null law.
 
     Attributes
     ----------
@@ -316,6 +319,7 @@ class BalanceOverTime:
     resolution: float | None = None
     seed: int | None = None
     reference: Literal["randomization", "normal_clustered", "normal_large"] | None = None
+    min_expected_count: float | None = None
 
     @property
     def findings(self) -> tuple[TimeBalanceRow, ...]:
@@ -1548,6 +1552,7 @@ def _with_time_bands(
         resolution=resolution(bands.draws),
         seed=bands.seed,
         reference=bands.reference,
+        min_expected_count=bands.e_min,
     )
 
 

@@ -6,7 +6,7 @@ import math
 from typing import TYPE_CHECKING, Any
 
 from . import Cell, Summary, SummarySection, SummaryTable, note, vocabulary
-from ._render import count_text, number_text
+from ._render import count_text, number_text, pvalue_text
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from ..sensitivity.balance_time import BalanceOverTime
@@ -45,6 +45,42 @@ def _exposure_words(group: dict[str, Any], diagnostic: str, many: bool) -> str:
     return str(group["exposure"])
 
 
+def _finding_texts(balance: BalanceOverTime) -> list[str]:
+    return [
+        vocabulary.BALANCE_TIME_FINDING_LINE.format(
+            covariate=row.covariate,
+            exposure=row.exposure,
+            history=f" ({row.history})" if row.history else "",
+            value=number_text(row.smd_weighted, _DECIMALS),
+            low=number_text(row.smd_null_low, _DECIMALS),
+            high=number_text(row.smd_null_high, _DECIMALS),
+            p=pvalue_text(row.smd_weighted_p),
+        )
+        for row in balance.findings
+    ]
+
+
+def _tested_text(balance: BalanceOverTime) -> str:
+    family = max(balance.family_size, 1)
+    return vocabulary.NOTE_TEXTS["balance_time_tested"].format(
+        alpha=f"{0.05 / family:.2g}",
+        family=balance.family_size,
+        e_min=f"{balance.min_expected_count or 0.0:.1f}",
+        level=balance.band_level,
+    )
+
+
+def _reference_text(balance: BalanceOverTime) -> str:
+    texts = vocabulary.BALANCE_TIME_REFERENCE_TEXTS
+    if balance.reference != "randomization":
+        return texts[str(balance.reference)]
+    return texts["randomization"].format(
+        draws=count_text(balance.draws),
+        resolution=f"{balance.resolution:.2g}",
+        seed=balance.seed,
+    )
+
+
 def balance_time_summary(balance: BalanceOverTime, detail: str) -> Summary:
     """Build the summary of a balance over time.
 
@@ -69,6 +105,16 @@ def balance_time_summary(balance: BalanceOverTime, detail: str) -> Summary:
         (vocabulary.ROWS, count_text(balance.n)),
         (vocabulary.BALANCE_TIME_TREATMENTS, ", ".join(balance.treatments)),
     ]
+    tested = balance.reference is not None
+    if tested:
+        header.insert(
+            -1,
+            (
+                vocabulary.BALANCE_FINDINGS,
+                f"{len(balance.findings)} of {count_text(balance.family_size)}",
+            ),
+        )
+        header.insert(-2, (vocabulary.FAMILY_LEVEL, str(balance.band_level)))
     tables = []
     every: list[dict[str, Any]] = []
     for diagnostic in balance.diagnostics:
@@ -119,10 +165,30 @@ def balance_time_summary(balance: BalanceOverTime, detail: str) -> Summary:
             before=before, after=after, total=len(every), threshold=f"{threshold:g}"
         )
     texts = vocabulary.NOTE_TEXTS
-    notes = [
-        note("balance_time_descriptive", texts["balance_time_descriptive"]),
-        note("balance_time_averaged", texts["balance_time_averaged"]),
-    ]
+    notes = []
+    if tested:
+        reading += vocabulary.BALANCE_TIME_TESTED_READING.format(
+            findings=len(balance.findings), family=balance.family_size
+        )
+        sentences = _finding_texts(balance)
+        if sentences:
+            notes.append(note("balance_time_finding", " ".join(sentences)))
+    notes.extend(
+        [
+            note(
+                "balance_time_descriptive",
+                texts["balance_time_descriptive"].format(
+                    test="" if tested else " and carry no interval or test"
+                ),
+            ),
+            note("balance_time_averaged", texts["balance_time_averaged"]),
+        ]
+    )
+    if tested:
+        notes.append(note("balance_time_tested", _tested_text(balance)))
+        notes.append(note("balance_time_reference", _reference_text(balance)))
+    if balance.band_note:
+        notes.append(note("balance_time_band", balance.band_note))
     if balance.limits is not None:
         notes.append(
             note(
