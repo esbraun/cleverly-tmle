@@ -723,6 +723,20 @@ pipelines and a detection rate on misspecified ones.
 | the pilot's committed rows (`tests/canonical/reassignment_pilot`, recomputed by `tests/unit/test_reassignment_pilot.py`) | that the readings separated a misspecified pipeline from valid ones for continuous and binary outcomes, and that the standard-error ratio separated an in-sample pipeline whose SE is too small; the registered study replaced it as the source of the registry rows | rates at the registered study's counts; any fit outside the rows' scope, such as DRTMLE, C-TMLE, the ATT, ATC, levels and ratios; laws other than the two pilot laws |
 | the [registered study](method-evidence/learner-assessment-reassignment.md) (`tests/studies/learner_assessment_reassignment.py`, its rows in `tests/canonical/learner_assessment_reassignment/run`, recomputed by `tests/unit/test_learner_assessment_reassignment_run.py`; the design in `tests/unit/test_learner_assessment_reassignment_design.py`) | the user-visible false fails of valid witnesses at each gated size against caps that hold a family-wise level of 0.95 at a 2% rate, detection of a misspecified pipeline, the SE-ratio verdict, and two controls that must fail; every rule held as declared, and its arms are the cells of the nine non-exact `reassignment` registry rows, whose scope the test checks lies inside them | a fit outside the rows' scope: a continuous outcome outside 1,000 to 4,000 rows or with more than six covariates per 4,000 rows above 1,000 rows, a binary one at any size but 4,000 or with fewer than 565 events or non-events in an arm, DRTMLE, C-TMLE, the ATT, ATC, levels and ratios; laws other than L1 and L2 |
 
+## Inverse-weight calibration and the balance bands
+
+The [inverse-weight calibration](validation-methods.md#inverse-weight-calibration) test of
+`diagnostics.nuisance_models()` and the
+[null bands](validation-methods.md#covariate-balance-and-its-null-bands) of `covariate_balance`
+are diagnostics, not targets. Each reading is a finding or nothing, so the evidence they need is a
+level on oracle scores, a false-finding rate on a correct learner and a detection rate on a
+misspecified one.
+
+| instrument | what it checks | what it cannot see |
+| --- | --- | --- |
+| `tests/unit/test_weight_calibration.py` and `tests/unit/test_covariate_balance_bands.py`, exact computations | the moments, the null variance with and without clusters, the statistic and the redraw p-value against hand computations and the enumerated null law of six rows; each arm's own column, the realised-arm read, the cluster cross term, the recorded-treatment mask, the unclipped score and the plug-in centre, each with a mutation that fails; the seed rules, the family counts and every omission and refusal | the level and power on a learned score, which no exact law fixes |
+| the [registered study](method-evidence/inverse-weight-calibration.md) (`tests/studies/inverse_weight_calibration.py`, its gates recomputed by `tests/unit/test_inverse_weight_calibration_design.py`) | size of the test and the bands on oracle scores with independent rows, clusters, weights and calls above the work cap; the shipped rule's false-finding rate on oracle scores and on a correct logistic; detection of miscalibrated low-score weights on a law where the calibration slope is near 1, and of an omitted interaction; the printed SE scale; three controls that must fail. All 19 gated cells pass | a comparator, which no maintained package offers; point binary treatments outside these laws; the categorical, missingness and intermediate members and the CV-TMLE, `CTMLE` and `DRTMLE` paths, which the unit witnesses cover without a measured rate; and whether a reading with no finding means the weights are right, which no test of finitely many groups or functions can show |
+
 ## A simulated law is an instrument too, and it can be wrong the same way
 
 A coverage study is only evidence if the number it calls the truth is the number an adjusted

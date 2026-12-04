@@ -151,7 +151,7 @@ The readiness labels are defined under
 | [X94](#x94-pytorch-training-core-and-deep-ltmle) PyTorch training core and Deep LTMLE | 5 | published support for targeting from a network's initial fit; no theorem that a network meets the rate conditions, so an interval rests on cross-fitting and the stated rate assumption. The package ships no network nuisance learner: part (a), the training core, is accepted on unit tests, part (b) is dropped, and part (c)'s study measured the joint fit's interval as conservative, so its fits read experimental. `keep_learners` on the refusing compositions stays open | the shipped [learner library](technical-reference/nuisance-learners.md) and `LTMLE` per-node targeting |
 | [X130](#x130-learner-assessment-tools) Learner-assessment tools | 5 | Part A and Part B's dose checks ship: a published source for subsampling; the drift bound is this item's derivation. Part A3 ships the reassignment plasmode for a point binary treatment; its [registered study](technical-reference/method-evidence/learner-assessment-reassignment.md) licenses its verdicts. The reassignment law for a dose, an observation process and a cluster (A4) is open. Parts C and D extend the tools to further families | the shipped `refute` tests and `nuisance_diagnostics` |
 | [X131](#x131-calibration-of-the-continuous-time-survival-and-censoring-curves) Calibration of the continuous-time survival and censoring curves | 5 | Part A ships: the censored PIT of Haider et al. (2020) in an interval form derived in this item, exact for steps and ties; the registered study `survival-calibration-continuous` licenses its verdict on ten-fold cross-fitted fits inside its scope. Parts B and C have no plan yet | the shipped `ContinuousSurvivalTMLE` record and `nuisance_models()` |
-| [X132](#x132-inverse-weight-calibration-and-tested-balance) Inverse-weight calibration and tested balance | 5 | natural extension: a binned moment test of each fitted score's calibration on the inverse-weight scale (van der Laan, Lin, Carone and Luedtke 2025, sec. 2.2) and a test of the weighted SMDs against the null that the fitted score is the propensity. Part A plans the point family; Parts B and C the longitudinal and remaining families | the shipped `nuisance_diagnostics` calibration family and `covariate_balance` |
+| [X132](#x132-inverse-weight-calibration-and-tested-balance) Inverse-weight calibration and tested balance | 5 | natural extension: a binned moment test of each fitted score's calibration on the inverse-weight scale (van der Laan, Lin, Carone and Luedtke 2025, sec. 2.2) and a test of the weighted SMDs against the null that the fitted score is the propensity. Part A ships for the point family; its [registered study](technical-reference/method-evidence/inverse-weight-calibration.md) licenses the measured rates. Parts B and C, the longitudinal and remaining families, have no plan yet | the shipped `nuisance_diagnostics` calibration family and `covariate_balance` |
 
 ### Riesz representers
 
@@ -1625,9 +1625,12 @@ registered study passes its gated cells under a declaration fixed after its pilo
 state any change to existing critical values; and the docs quote the measured false-alarm and
 detection rates, say what a reading cannot show, and lead with the user's ownership of the learners.
 
-Part A is in progress: the inverse-weight calibration and its refusals are built and unit-tested;
-the balance tests and the registered study are not yet. The calibration-slope rule's family grows
-with it, so the calibration-slope study's property cells are regenerated in the same change.
+Part A ships: the inverse-weight calibration, the balance bands and their refusals are built and
+unit-tested, and the registered
+[inverse-weight calibration study](technical-reference/method-evidence/inverse-weight-calibration.md)
+passes its 19 gated cells. The calibration-slope rule's family grows with it, and the
+calibration-slope study's property cells were regenerated in the same change. Parts B and C have
+no plan yet.
 
 ### X82. Refutation and sensitivity checks for every estimator
 

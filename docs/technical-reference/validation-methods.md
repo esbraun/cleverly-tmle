@@ -256,8 +256,17 @@ fitted scores fixed. Its size there is measured, not guaranteed. An unpenalized 
 logistic nearly solves the balance equations of its own terms, so the test is conservative on
 those rows and informative mainly on other functions, which is what `functions=` is for. A
 flexible learner's out-of-fold weights can fail the bands on most fits of a law it could
-represent; that describes those weights, not the law or the learner. No measured size or power
-is quoted yet: the registered study of X132 Part A is pending.
+represent; that describes those weights, not the law or the learner.
+
+The registered
+[inverse-weight calibration study](method-evidence/inverse-weight-calibration.md) measured the
+family's any-finding rate at 0.0436 on oracle scores, 0.0477 and 0.0504 under the clustered
+reference and 0.0466 to 0.0516 under the large-call reference, all gated at 0.075. On a correct
+main-terms logistic with $W_1 W_2$ and $W_1^2$ declared, the redraw reference rejected on 0.0260 of
+fits; the large-call normal reference serves learned scores above the cap with no measured
+learned-score rate. The declared $W_1 W_2$ row of an omitted interaction was a finding on 0.9110
+of fits. The package default library, as information only, gave a finding on 0.0067 of its fits
+on a law it could represent.
 
 A normal reference with the empirical influence-curve variance was rejected: it under-covers where
 the weights are heavy, because the variance estimate is small when few heavy-weight rows land in a
@@ -756,7 +765,7 @@ with $h = 1\{\cdot \in g\}$).
 | statistic | the Wald statistic $W = M^\top V^{+} M$ on $r$ groups. Unclustered, $V$ is diagonal and $r$ is the number of groups. Clustered, eigenvalues below $10^{-10}$ times the largest leave the rank, and one below $-10^{-10}$ times the largest gives `IW_NOT_PSD` |
 | reference (`reference = "redraw"`) | on independent rows, the law of $W$ under $D^*_i \sim \operatorname{Bernoulli}(s_i)$ drawn afresh, with the groups and $V$ held, since they read scores and weights only: $p = (1 + k)/(B + 1)$, with $k$ the draws whose $W^*$ is at least $W$ (ties counted), recorded as `exceedances`. Exact at every $B$ on a fixed score (a declared mechanism); on an out-of-fold learned score the redraw holds the score fixed. A member is a finding when $20 K (1 + k) < B + 1$, the integer form of $p < 0.05/K$. $B = \max(2000, 400 K)$ |
 | cost and cap | each draw costs one uniform per row redrawn, about 5.5 ns. Without `draws=`, a reading runs while $B$ times the rows redrawn by all its members stays within `_IW_DRAW_CAP` $= 2 \cdot 10^9$ drawn indicators (about 11 s on one thread). Above it $B$ is reduced to the largest count within the cap, down to $200 K$, and the resolution $1/(B + 1)$ is printed. For a binary fit at $K = 4$ the reduction starts at $n = 5 \cdot 10^5$ |
-| large-call fallback (`"chi_square_large"`) | below $200 K$ redraws the reading uses the chi-square reference on $r$ degrees of freedom and prints a note with the time forced redraws would take. At $n = 2000$ the chi-square tail over-rejects at the member level on a heavy-tailed law (an earlier pilot: 0.0160 at 0.0125 on L1 oracle scores), which is why the redraw reference serves independent rows. At $n = 10^5$ the pilot P0 measured the fallback's member-level rate at 0.0128 at 0.0125 on L1 oracle scores (128 of 10,000 draws, 99% upper bound 0.0157), within the 0.01875 ceiling, so its members give findings at $p < 0.05/K$. Cell S1N of the declared `inverse-weight-calibration` study gates that rate at 40,000 draws; if it turns red, the fallback prints the statistic with no finding. `draws=` forces redraws past the cap |
+| large-call fallback (`"chi_square_large"`) | below $200 K$ redraws the reading uses the chi-square reference on $r$ degrees of freedom and prints a note with the time forced redraws would take. At $n = 2000$ the chi-square tail over-rejects at the member level on a heavy-tailed law (an earlier pilot: 0.0160 at 0.0125 on L1 oracle scores), which is why the redraw reference serves independent rows. At $n = 10^5$ the pilot P0 measured the fallback's member-level rate at 0.0128 at 0.0125 on L1 oracle scores (128 of 10,000 draws, 99% upper bound 0.0157), within the 0.01875 ceiling, so its members give findings at $p < 0.05/K$. Cell S1N of the registered [`inverse-weight-calibration` study](method-evidence/inverse-weight-calibration.md) gated that rate at 40,000 draws and measured 0.0138, within the ceiling. `draws=` forces redraws past the cap |
 | clustered (`"chi_square_clustered"`) | the chi-square reference with the within-cluster term, because independent redraws would ignore the within-cluster dependence the cross-products estimate. Its member-level rate is disclosed, not gated: P0 measured 0.0090, 0.0140 and 0.0125 at $0.0125$ for $\sigma_b = 2$, 2.5 and 3 on law LC. `draws > 0` on a clustered fit raises `ValueError` |
 | seed | the explicit `random_state`, then the fit's seed, then fresh entropy, which is noted and recorded in `seed`. Each member draws from `SeedSequence([seed, IW_TAG, crc32(name)])`, so its p-value depends neither on the member order nor on another member's draws. `nuisance_models()` takes no argument: it resolves the fit's seed the same way, so passing the recorded seed reproduces its p-values. Neither chi-square reference resolves a seed. `draws=0` gives the statistics with no p-value; any other value below $20 K$ raises `ValueError` |
 | descriptive size | `chi_square_error` is $\sum_g p_g \bar r_g^2$ with $\bar r_g$ the weighted mean of $D/s - 1$ in group $g$, a coarsening of the source's eq. (1). `chi_square_error_null` is its expectation under the null. Neither is tested |
@@ -803,8 +812,16 @@ terms, so on learned scores the balance test is conservative there. The redraw p
 only for a fixed score; on a learned one its size is what the registered study measures.
 
 With weights, the null variance is exact when the score is
-the propensity and approximate when the weights carry information about its error. No measured
-size or power is quoted yet: the registered study of X132 Part A is pending.
+the propensity and approximate when the weights carry information about its error.
+
+The registered [inverse-weight calibration study](method-evidence/inverse-weight-calibration.md)
+gates the level and the detection rate. On oracle scores `propensity[1]` rejected at 0.05 in
+0.0499 of fits with independent rows, 0.0473 with clusters and 0.0525 with weights, and the shipped
+four-member rule gave a finding on 0.0165. On a correct main-terms logistic it gave a finding on
+0.0025 of fits, and with 18 covariates on 0.0120. On a misspecified logistic whose calibration
+slope stays near 1, it detected the miscalibrated low-score weights on 0.9970 of fits, where the
+slope rule gave no finding. The default library's rate, information only, was 0.0033. No
+comparator exists, so the study rests on oracle laws and controls.
 
 | witness | what it checks |
 | --- | --- |
