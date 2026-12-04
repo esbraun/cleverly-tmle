@@ -1097,9 +1097,8 @@ def reassignment_refusal(
         if getattr(data, "two_phase", None) is not None:
             return design.TWO_PHASE_GENERATED_REFUSAL
         return design.CASE_CONTROL_GENERATED_REFUSAL
-    # A replicate-weight design is a weighted fit. The learner tools' replicate record names
-    # share refits and a subsample reference that this test does not make, so the fit meets the
-    # weighted-fit text, which names what does break here.
+    # A replicate-weight design is a weighted fit, so it meets the weighted-fit text, which
+    # names what breaks here.
     replicates = getattr(data, "replicates", None) is not None
     if refusal is not None and not replicates:
         return refusal
