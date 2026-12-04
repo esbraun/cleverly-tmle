@@ -202,6 +202,8 @@ CURRENT: dict[str, str] = {
     "27b00fcb)",
     "learner-assessment-dose": "run under the shipped intervals (X130 Part B declared run at "
     "b7003652)",
+    "learner-assessment-families": "run under the shipped intervals (X130 Part D declared run "
+    "at f203d7a3)",
     "learner-assessment-longitudinal": "run under the shipped intervals (X130 Part C declared "
     "run at b31ed819)",
     "inverse-weight-calibration": "run under the shipped intervals (X132 Part A declared run at "

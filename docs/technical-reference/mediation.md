@@ -186,7 +186,9 @@ finite law of `tests/discrete_law_mediation.py`, with $g$ and $q$ wrong, the enu
 of $\theta(1,0)$ is $-2.7306 \times 10^{-3}$, the corrected form equals it to $10^{-15}$, and the
 typeset form gives $8.498 \times 10^{-4}$ (`TestClosedForm` in
 `tests/unit/test_remainder_mediation.py`). A correction to [1] was published (*Biometrika*
-111(2):723–726); it was not read, and this page does not rely on it.
+111(2):723–726, doi:10.1093/biomet/asae009). Its corrected Theorem 2 agrees with the remainder
+above, and its corrected Lemma 2 (p. 724) withdraws the claim of consistency whenever $v$, $b$
+and $u$ are consistent, which the enumeration below also finds.
 
 The table enumerates every single and pairwise misspecification on the finite law, for the one-step
 limit and for the TMLE limit under the weighted submodel; $p$ means every pseudo-regression wrong at
@@ -333,9 +335,16 @@ the bias is second order as the error vanishes: `TestIPSISecondOrder` shows the 
 over $t^2$ converging along $g_t = \operatorname{expit}(\operatorname{logit} g - 2 t W_1 W_2)$, and
 the bias without the $g$ tilt (mutation M12) over $t$.
 
-The interval needs [2], Theorem 4.1: a bounded influence function, the product rates of the
-nuisance errors, and its condition C4 on the error of $\hat g$ integrated against the
-pseudo-regressions. No study measures C4; the
+The interval needs [2], Theorem 4.1: a bounded influence function and the product rates of the
+nuisance errors in its condition C2, to which the enumeration above adds
+$\lVert \hat g - g \rVert \lVert \hat q - q \rVert$ (the $g+q$ row fails), as for the static
+effects. Its condition C4 as printed is identically zero, so it cannot be the condition meant;
+$\lVert \hat g - g \rVert^2 = o_P(n^{-1/2})$ is a sufficient condition in place of C4
+[derivation], not a necessary one: the paper evidently meant the weaker
+$P\{\int e^{\delta a}(\hat g - g)\, d\kappa\}^2 = o_P(n^{-1/2})$. The enumeration that checks the
+amended remainder runs against `cleverly`'s own influence function
+(`tests/discrete_law_mediation.py`), so it is evidence for both and not an independent
+derivation of either. No study measures either condition; the
 [slow-g study](method-evidence/incremental-mediation-effects-slow-g.md) reports coverage along one
 direction of $g$ error and makes no claim about it. The package cannot check these rates for a
 user's learners.
@@ -346,8 +355,14 @@ The user picks the six learners: `treatment_learner` ($g$), `intermediate_learne
 `outcome_learner` ($b$), `mediated_treatment_learner` ($h$), `mediated_intermediate_learner`
 ($r$), and `pseudo_learner`, which fits $u$ and $v$ and, for the incremental effects, $\bar u$,
 $\Delta v$, $\Delta s$ and $q_2$, each on a real-valued target. Validating them is the
-user's job; tools that check every model of a mediation fit are planned and not built. The
-support label reads no learner. A fit reads `supported` when it is cross-fitted, has two treatment
+user's job. `result.diagnostics.learners()` reads them: the calibration slopes, the history test
+of $g$, $h$, $q$ and $r$, drift, the overfit gap, the swaps and the subsample ladder
+([learner checks on the remaining families](validation-methods.md#refutation-operations)).
+A flag on $h$ or $r$ matters only beside an outcome-regression error, by the remainder above. On
+law S at $n = 2000$ the history test flagged an $h$ fitted without $M_1$ on all 200 data sets,
+where the calibration slope flagged none
+([the registered study](method-evidence/learner-assessment-families.md)). The support label
+reads no learner. A fit reads `supported` when it is cross-fitted, has two treatment
 levels, and its functional and outcome type are among those `MEDIATION_MEASURED` lists, on a scale
 `MEDIATION_MEASURED_SCALES` lists for the functional:
 

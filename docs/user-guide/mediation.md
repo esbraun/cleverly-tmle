@@ -30,7 +30,8 @@ of Díaz et al. (2021) state, or for the incremental effects the
 Hejazi et al. (2023). The package cannot check that for you. `result.validate()`
 checks the out-of-fold fits of the first five models, but not the `pseudo_learner` regressions or
 the closeness condition. Validate every model as you would any
-prediction model, on held-out data; a tool that checks all six for you is planned.
+prediction model, on held-out data; [check the learners](#check-the-learners) shows what
+`result.diagnostics.learners()` reads for you.
 
 ## Estimate the interventional effects
 
@@ -86,6 +87,25 @@ mediators were drawn as if untreated, and the other two rows of that form read t
 
 The fit splits the rows into ten folds by default, and each row's predictions come from models
 trained without it. A continuous outcome needs its known range, `q_bounds=(lower, upper)`.
+
+## Check the learners
+
+`result.diagnostics.learners()` reads the six models through their effect on the estimate. The
+calibration check tests the out-of-fold treatment, mediator and outcome models and the
+pseudo-regressions in one family. The history test asks whether the residuals of each binary
+mechanism (`g`, `h`, `q` and `r`) still depend on the covariates the model was given.
+
+```python
+report = result.diagnostics.learners(checks=("calibration", "history"), random_state=0)
+print(report.summary())
+```
+
+A flag says a model misses structure in its inputs. Its error reaches the estimate only multiplied
+by the outcome regression's error, so a flag is not a biased estimate, and no flag does not
+certify the model. Leave out `checks=` for the defaults, which add the overfit gap, the drift and
+the learner swaps, each a refit of the fit; `plan_only=True` counts those refits first. The
+[learner checks](../technical-reference/nuisance-learners.md#checks-of-one-fits-learners) page
+lists what each check reads.
 
 ## Natural effects without a confounder
 

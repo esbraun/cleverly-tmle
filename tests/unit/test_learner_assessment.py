@@ -595,10 +595,10 @@ def test_a_refused_subsample_check_reads_refused_and_runs_nothing(
 
 
 @pytest.mark.parametrize("kind", ["continuous_survival"])
-def test_the_ladder_is_refused_on_later_part_families(kind: str) -> None:
-    # Part D (here continuous survival) adds the ladder with its own tests; until then a tuple
-    # subset_fraction raises the X130 gap before any refit. Part C's longitudinal fits run it
-    # (tests/unit/test_learner_assessment_longitudinal.py, T10).
+def test_refute_redirects_the_ladder_of_a_part_d_family(kind: str) -> None:
+    # X130 Part D reads the ladder of these families in learners(), which keeps each unit's
+    # fold label; refute's tuple subset_fraction redirects there before any refit. Part C's
+    # longitudinal fits run it (tests/unit/test_learner_assessment_longitudinal.py, T10).
     from tests.unit._capability_sweep_support import KINDS
 
     fit = KINDS[kind].build()
@@ -607,9 +607,8 @@ def test_the_ladder_is_refused_on_later_part_families(kind: str) -> None:
         refute(
             fit, estimand=estimand, tests=("subset",), subset_fraction=(0.7, 0.3), n_replicates=3
         )
-    assert caught.value.refusal.reason is RefusalReason.IMPLEMENTATION_GAP
-    assert caught.value.refusal.roadmap == "X130"
-    assert "the learner tools for" in str(caught.value)
+    assert caught.value.refusal.reason is RefusalReason.API_REDIRECTION
+    assert "diagnostics.learners(checks=('subsample',))" in str(caught.value)
     # The scalar subset test is not refused for an X130 reason. The sweep's
     # small survival fit may still refuse it for a data reason (an arm loses a cause's events
     # in a subsample), which is not this row's refusal.
@@ -666,84 +665,55 @@ def replicate_fit(request: pytest.FixtureRequest) -> Any:
     return _replicate_fit(request.param)
 
 
-def test_a_replicate_weight_fit_is_refused_on_every_learner_surface(replicate_fit: Any) -> None:
-    # Thinning rows or recovered PSUs across the design gives readings for a different design
-    # from the one the replicate columns describe, so every surface refuses before any refit.
-    from cleverly.validation._learner_refusals import (
-        REPLICATE_DESIGN_CONDITION,
-        learner_tools_refusal,
-    )
+def test_a_replicate_weight_fit_runs_the_learner_tools_on_whole_psus(
+    replicate_fit: Any,
+) -> None:
+    # X130 Part D: the share refits thin whole PSUs, the replicate columns of a kept PSU still
+    # describe it, and a refit-route fit's refits read the linearized variance. The ladder
+    # refuses as a check status (R-D9), and refute redirects nothing: it refuses with R-D9 too.
+    from cleverly.validation import _learner_families as families
+    from cleverly.validation._learner_refusals import learner_tools_refusal
 
     assert replicate_fit.data.replicates is not None
-    for checks in (None, "all", ("subsample",), ("calibration",), ("drift", "swaps")):
-        for plan_only in (False, True):
-            with pytest.raises(CapabilityError) as caught:
-                replicate_fit.diagnostics.learners(checks=checks, plan_only=plan_only)
-            refusal = caught.value.refusal
-            assert refusal.reason is RefusalReason.IMPLEMENTATION_GAP
-            assert refusal.roadmap == "X130"
-            assert REPLICATE_DESIGN_CONDITION.format(what="learners()") in refusal.condition
-            assert "design-unit thinning" in refusal.condition
-            assert "Part D of X130" in refusal.condition
-            assert refusal.alternative == (
-                "Read the out-of-fold nuisance fits with diagnostics.nuisance_models()."
-            )
-    row = replicate_fit.diagnostics.capability("learners")
-    assert not row.available and row.refusal == learner_tools_refusal(replicate_fit, "learners()")
+    assert learner_tools_refusal(replicate_fit, "learners()") is None
+    assert replicate_fit.diagnostics.capability("learners").available
+    report = replicate_fit.diagnostics.learners(checks=("calibration", "subsample"), random_state=0)
+    by = {check.name: check for check in report.checks}
+    assert by["calibration"].status == "ran"
+    assert by["subsample"].status == "refused"
+    assert by["subsample"].reading == families.REPLICATE_LADDER_REFUSAL
     request = {"estimand": "ate", "tests": ("subset",), "subset_fraction": (0.7, 0.3)}
-    ladder = REPLICATE_DESIGN_CONDITION.format(what="the subset ladder (a tuple subset_fraction)")
     for call in (refute, planned_refits):
         with pytest.raises(CapabilityError) as other:
             call(replicate_fit, n_replicates=3, **request)
-        assert other.value.refusal.condition == ladder
+        assert other.value.refusal.roadmap == "X130"
+    design = families.design_thinning(replicate_fit.data)
+    assert design is not None and design.kind == "replicate"
+    # Sixteen PSUs of twelve rows: the design unit is the PSU, not the row.
+    assert int(design.groups.max()) + 1 == 16
 
 
-def test_a_replicate_weight_refusal_fires_before_any_refit(
-    replicate_fit: Any, monkeypatch: pytest.MonkeyPatch
+def test_a_replicate_weight_fit_plans_its_refits_on_the_linearized_route(
+    replicate_fit: Any,
 ) -> None:
-    learner_module = importlib.import_module("cleverly.validation._learner_assessment")
-    refusal_module = importlib.import_module("cleverly.validation._learner_refusals")
-    refits: list[int] = []
-    original = learner_module._refit
+    from cleverly.validation._learner_assessment import _base_estimator
 
-    def counted(*args: Any, **kwargs: Any) -> Any:
-        refits.append(1)
-        return original(*args, **kwargs)
-
-    monkeypatch.setattr(learner_module, "_refit", counted)
-    # The facade caches its rows, so the guard and its mutation are read on the call itself.
-    with pytest.raises(CapabilityError, match="replicate weights"):
-        learner_assessment(replicate_fit, checks=("overfit_gap", "swaps"))
-    assert refits == []
-    # Mutation control: without the guard the same calls plan and run refits under the
-    # replicate design (and a refit route fit refits every replicate column inside each).
-    real = refusal_module.learner_tools_refusal
-    monkeypatch.setattr(
-        refusal_module,
-        "learner_tools_refusal",
-        lambda result, what="": None if result is replicate_fit else real(result, what),
-    )
     planned = learner_assessment(replicate_fit, checks=("drift", "swaps"), plan_only=True)
     assert planned.planned_refits > 0
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        learner_assessment(replicate_fit, checks=("swaps",))
-    assert refits
+    # A refit-route fit would refit every replicate column inside each refit.
+    assert _base_estimator(replicate_fit).replicate_variance == "linearized"
 
 
-def test_learners_are_refused_on_a_blip_projection() -> None:
-    # Part D reaches the blip family; until then the row reads unavailable and the call raises
-    # the X130 gap instead of reaching for a point fit's nuisance record.
+def test_learners_run_on_a_blip_projection() -> None:
+    # X130 Part D reaches the blip family: the row is available and calibration reads every
+    # node fit (tests/unit/test_learner_assessment_families.py covers the checks).
     from tests.unit._capability_sweep_support import KINDS
 
     fit = KINDS["blip_projection"].build()
     row = fit.diagnostics.capability("learners")
-    assert not row.available and row.refusal.roadmap == "X130"
-    with pytest.raises(CapabilityError) as caught:
-        fit.diagnostics.learners(checks=("calibration",))
-    assert caught.value.refusal.reason is RefusalReason.IMPLEMENTATION_GAP
-    assert caught.value.refusal.roadmap == "X130"
-    assert "Part D" in str(caught.value)
+    assert row.available
+    report = fit.diagnostics.learners(checks=("calibration",))
+    assert report.checks[0].name == "calibration"
 
 
 def test_the_plot_draws_the_drift_ladder() -> None:

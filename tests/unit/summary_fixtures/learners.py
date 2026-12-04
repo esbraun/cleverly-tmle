@@ -5,7 +5,8 @@ the training-size drift, the swaps, the subsample ladder, and the reassignment p
 fewest draws it accepts. A second fixture plans the default checks without running them.
 A third runs Part B's dose checks, the density coverage test and the ratio balance check, on a
 density-route shift fit of a continuous dose, so their notes fire too. A fourth runs Part C's
-history test on a cross-fitted longitudinal fit, so its note fires.
+history test on a cross-fitted longitudinal fit, so its note fires. A fifth reads an effect curve,
+which routes the checks to the fit whose nuisances it read, so the route note fires (Part D).
 """
 
 from __future__ import annotations
@@ -122,6 +123,16 @@ def history_check() -> Any:
 
 
 @functools.cache
+def routed_curve() -> Any:
+    """Calibration on a projection effect curve, read through its producing fit (Part D)."""
+    from .conditional import curve_plain
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return curve_plain().diagnostics.learners(checks=("calibration",), random_state=0)
+
+
+@functools.cache
 def planned() -> Any:
     """The default checks counted, not run."""
     return _fit().diagnostics.learners(plan_only=True)
@@ -167,5 +178,9 @@ FIXTURES = {
     "learners_dose_checks": _case(dose_checks),
     "learners_history": Case(
         history_check, names=("W1", "W2", "L2", "A1", "A2"), fidelity=read_learners
+    ),
+    # Calibration alone prints its reading as a note, so the full summary adds no section.
+    "learners_routed_curve": Case(
+        routed_curve, names=("age", "W2"), fidelity=read_learners, sectioned=False
     ),
 }

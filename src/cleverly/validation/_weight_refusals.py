@@ -19,7 +19,7 @@ from __future__ import annotations
 from typing import Any, Final
 
 from .._refusal import Refusal, RefusalReason
-from ._learner_refusals import _REDIRECTS, _fitted_method, _sampling_design
+from ._learner_refusals import _REDIRECTS, _fitted_method
 
 __all__ = [
     "CONTINUOUS_TREATMENT_CONDITION",
@@ -41,6 +41,13 @@ CONTINUOUS_TREATMENT_CONDITION: Final = (
 )
 
 _GAP_ALTERNATIVE: Final = "Read the out-of-fold nuisance fits with diagnostics.nuisance_models()."
+
+
+def _sampling_design(data: Any) -> bool:
+    """Whether ``data`` is a two-phase or case-control sample."""
+    return getattr(data, "two_phase", None) is not None or (
+        getattr(data, "case_control", None) is not None
+    )
 
 
 def _gap(condition: str, alternative: str = _GAP_ALTERNATIVE) -> Refusal:

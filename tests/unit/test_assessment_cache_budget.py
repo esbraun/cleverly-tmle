@@ -894,6 +894,10 @@ _SAFE = {
         "the history and density checks' child ints, which learner_assessment passes from "
         "resolve_assessment_seed"
     ),
+    ("validation/_learner_families.py", "default_rng(seed)"): (
+        "the history test's, the ladders' and the share draws' child ints, which "
+        "learner_assessment passes from resolve_assessment_seed"
+    ),
     ("validation/_learner_longitudinal.py", "default_rng(0)"): (
         "constant: the redraw-rate timing block, whose values are never read"
     ),
@@ -1027,6 +1031,11 @@ _DIRECT_FITS = {
     "_curve_assessment.py": (1, "effect-modification refit rows; the curve cache is unused"),
     "estimators/_working_basis.py": (1, "fit time"),
     "estimators/atmle.py": (1, "fit time"),
+    "estimators/mediation.py": (
+        1,
+        "learners(): the share refit of the whole mediation estimator, whose nuisances go "
+        "through fit_learner",
+    ),
     "estimators/ep.py": (2, "fit time"),
     "estimators/tmle.py": (1, "fit time"),
     "interventions/fitted.py": (1, "fit time: the user's fit, one call per outer fold"),

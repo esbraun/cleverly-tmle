@@ -1298,7 +1298,18 @@ def _learners_rows() -> tuple[AssessmentCapability, ...]:
                     "swaps, read through their effect on the estimate"
                 ),
                 methods=POINT_METHODS_WITH_IPTW if family == "point" else None,
-                requires_replay="refit_nuisances" if refusal is None else None,
+                # A continuous-time longitudinal fit's checks read its stored treatment
+                # rows and each refit check refuses itself (X130 R-D2); a mediation
+                # artifact without its estimator, or an ATMLE fit without working models,
+                # still reads calibration and history, and its refit checks refuse (R-D3,
+                # R-D7). An ATMLE refit runs through the learner tools' own adapter.
+                requires_replay=(
+                    "refit_nuisances"
+                    if refusal is None
+                    and family
+                    not in (CONTINUOUS_LONGITUDINAL_FAMILY, "mediation", AUGMENTED_TRIAL_FAMILY)
+                    else None
+                ),
                 # The default checks refit tens of times, and a swap to the default library
                 # costs a Super Learner fit per seed, so a combined report runs them only when
                 # the caller names the checks it pays for.
@@ -1455,6 +1466,25 @@ def _curve_fit_wide_rules(
 
     method = getattr(result, "fitted_method", None)
     tools = curve_tools_refusal(method)
+    if bool(
+        getattr(getattr(result, "fit", None), "data", None) and result.fit.data.has_intermediate
+    ):
+        # A controlled direct effect projection: every held-out tool builds the total effect's
+        # pseudo-outcome, so each row refuses but ``learners``, which reads the producing fit
+        # and builds no curve pseudo-outcome (X130 Part D plan, sec. 1.2.4).
+        from .effect_modification import CDE_CURVE_TOOLS_REFUSAL
+
+        return tuple(
+            row
+            if row.operation == "learners"
+            else replace(
+                row,
+                available=False,
+                status=AssessmentStatus.UNAVAILABLE,
+                refusal=CDE_CURVE_TOOLS_REFUSAL,
+            )
+            for row in rows
+        )
     resolved = []
     for row in rows:
         if row.operation == "truncation_curve" and not _is_ep_curve(result):
@@ -2548,9 +2578,13 @@ def replayability(result: Any) -> Replayability:
     if _family(result) == "effect_modification":
         return _curve_replayability(result)
     if _family(result) == "mediation":
-        # A mediation fit keeps its blocks' estimates, each fold's models and the solved
-        # tilts. It keeps no estimator configuration, so nothing refits, retargets or reruns.
-        return Replayability(True, False, False, False, False, ("estimator configuration",))
+        # A mediation fit keeps its blocks' estimates, each fold's models, the solved tilts
+        # and its estimator, so its nuisances refit (MediationResult.refit). Nothing
+        # retargets in place.
+        held = getattr(result, "estimator", None) is not None
+        return Replayability(
+            True, False, False, held, False, () if held else ("estimator configuration",)
+        )
     if _family(result) == "dose_response":
         # A dose-response fit keeps its pairs' estimates, support records, scores and the
         # outcome regression at the observed dose. It keeps no estimator, data or node
@@ -4645,7 +4679,9 @@ class DiagnosticsFacade(_CapabilityFacade):
         read them. The default checks are the outcome calibration, the overfit gap, the
         training-size drift and the learner swaps. On a continuous dose the defaults add the
         density coverage tests where the fit stores a dose density and the ratio balance check
-        where it declares a policy. ``checks=("subsample",)`` adds the subsample ladder,
+        where it declares a policy. On a cross-fitted, unweighted arm-coded point fit and on a
+        longitudinal fit they add the history test of each estimated binary or categorical
+        mechanism. ``checks=("subsample",)`` adds the subsample ladder,
         ``checks=("reassignment",)`` adds the reassignment plasmode, which reports a confident
         fail or nothing (its ``flagged`` is ``True`` or ``None``), and
         ``plan_only=True`` counts the refits without running them. No check certifies a
@@ -4661,7 +4697,8 @@ class DiagnosticsFacade(_CapabilityFacade):
             :class:`~cleverly.validation.ReassignmentLaw`), ``random_state``,
             ``plan_only`` (count the refits without fitting), ``density_points`` and
             ``coverage_basis`` (the coverage tests' local points and basis), and
-            ``balance_functions`` (bounded functions added to the balance check's).
+            ``balance_functions`` (bounded functions added to the balance check's) and
+            ``history_basis`` (the history test's regressors).
 
         Returns
         -------

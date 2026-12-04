@@ -1594,6 +1594,35 @@ class TestPublishedVerdicts:
                     f"{row.cell} publishes passed={row.passed} against its own rule"
                 )
 
+        # ``learner-assessment-families`` (X130 Part D): as the dose study, each gated row
+        # reads a rule across cells (a binomial count against a range or a pilot cap, a pair of
+        # Clopper-Pearson intervals, an exact identity), recomputed from the committed rows by
+        # the study's own ``verdicts``. Only a gated rule's own cell is positive; the comparisons
+        # its rules read are readings.
+        families = published["property"].isin(
+            {"families_history", "families_oracle", "families_ladder"}
+        )
+        if families.any():
+            module = study.properties()
+            from tests.studies import learner_assessment_families as families_study
+
+            record = families_study.PILOT_RECORD
+            rows = read_rows(study.artifact("property-replicates.parquet"))
+            shown = module.verdicts(rows, record)
+            expected_families = {
+                cell: bool(shown[rule]["passed"])
+                for rule, cell in module.rule_cells(record).items()
+                if shown.get(rule, {}).get("gated")
+            }
+            for row in published.loc[families].itertuples():
+                key = (row.property, row.cell)
+                assert row.role != "positive" or key in expected_families, (
+                    f"{row.cell} is gated by no rule this test recomputes"
+                )
+                assert bool(row.passed) is expected_families.get(key, True), (
+                    f"{row.cell} publishes passed={row.passed} against its own rule"
+                )
+
         # ``learner-assessment-reassignment`` (X130 A3): each rule reads a count over an arm's
         # samples, or their mean bias, and its rule cell is checked against the readings and the
         # entries it summarizes, so its verdict is recomputed from the committed rows by the
@@ -2882,6 +2911,11 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         "dose_coverage",
         "dose_balance",
         "dose_ladder",
+        # X130 Part D: the families study's level, detection, guard and separation rules and
+        # their gated-to-fail controls.  Checked row by row below.
+        "families_oracle",
+        "families_history",
+        "families_ladder",
         # X130 A3: the reassignment study's false-alarm, detection, keep and SE-ratio rules and
         # its gated-to-fail controls.  Checked row by row below.
         "reassignment_rules",
@@ -3178,6 +3212,11 @@ DIAGNOSTIC_PROPERTIES = frozenset(
         # X130 Part B: the dose study's drift readings and direct simulations.
         "dose_drift",
         "dose_status",
+        # X130 Part D: the families study's drift readings, direct simulations and the printed
+        # n = 1,000 detection line.
+        "families_drift",
+        "families_direct",
+        "families_history_small",
         # X130 A3: the reassignment study's per-sample readings and entry simulations, which
         # its rules read through ``reassignment_rules``.
         "reassignment_readings",
@@ -3593,6 +3632,12 @@ TRUTH_BOUND_ELSEWHERE: dict[str, str] = {
         "move), which no law integrates; tests/unit/test_learner_assessment_dose_design.py::"
         "test_every_committed_property_truth_is_its_law_s_own binds every committed row"
     ),
+    "learner-assessment-families": (
+        "most of its rows read a learner check against its null (a flag, an error of zero, a "
+        "slope of one), which no law integrates; tests/unit/"
+        "test_learner_assessment_families_design.py::"
+        "test_every_committed_property_truth_is_its_law_s_own binds every committed row"
+    ),
 }
 TRUTH_BOUND = tuple(
     study
@@ -3795,6 +3840,10 @@ STREAM_SEEDED_STUDIES: dict[str, str] = {
     "learner-assessment-dose": (
         "tests/unit/test_learner_assessment_dose_design.py::"
         "test_seeds_are_distinct_across_families_and_sets"
+    ),
+    "learner-assessment-families": (
+        "tests/unit/test_learner_assessment_families_design.py::"
+        "test_seeds_are_off_the_probes_and_distinct_across_stages"
     ),
     "learner-assessment-longitudinal": (
         "tests/unit/test_learner_assessment_longitudinal_design.py::"
@@ -5853,6 +5902,27 @@ NOT_ACCOUNTABLE_CLAUSES = frozenset(
         ("dose_ladder", "G5 on Q-ins__top"),
         ("dose_ladder", "G6 on Q-ins-C__top"),
         ("dose_ladder", "G9 on Q-ins-M__top"),
+        # learner-assessment-families: as the dose study, each gated row reads a binomial count
+        # against a declared range or a pilot cap, a pair of Clopper-Pearson intervals or an
+        # exact identity across cells, and a lost data set has no candidate value to defend.
+        ("families_oracle", "G1 on oracle-M__target"),
+        ("families_oracle", "G5 on oracle-CS__target"),
+        ("families_oracle", "G8 on oracle-L1__target"),
+        ("families_history", "G2 on P-hdrop__history"),
+        ("families_history", "G6 on P-gdrop-CS__history"),
+        ("families_history", "G10 on P-gdrop-L1__history"),
+        ("families_history", "G3a on P-hSL__family"),
+        ("families_history", "G7a on P-gSL-CS__family"),
+        ("families_history", "G11a on P-gSL-L1__family"),
+        ("families_history", "K1 on P-hdrop__K1"),
+        ("families_history", "K2 on P-hdrop__K2"),
+        ("families_history", "K3 on P-gdrop-CS__K3"),
+        ("families_history", "K4 on P-gdrop-CS__K4"),
+        ("families_history", "K5 on P-gdrop-L1__K5"),
+        ("families_history", "K5' on P-gdrop-L1__K5'"),
+        ("families_history", "K6 on P-gdrop-L1__K6"),
+        ("families_ladder", "G4 on P-ins-M__upward"),
+        ("families_ladder", "G4' on P-ins-M__scaled"),
         # learner-assessment-longitudinal: as the dose study, each gated row reads a binomial
         # count against a declared range or cap, a pair of Clopper-Pearson intervals or an exact
         # identity across cells, and a lost data set has no candidate value to defend.

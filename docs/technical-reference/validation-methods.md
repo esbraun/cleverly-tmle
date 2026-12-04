@@ -916,7 +916,7 @@ status.
 | `stability` | not declared | not declared | not declared | not declared | not declared | not declared | not declared | runs | not declared | not declared |
 | `modifier_stability` | not declared | not declared | not declared | not declared | not declared | not declared | not declared | runs | not declared | not declared |
 | `targeting_curve` | not declared | not declared | not declared | not declared | not declared | not declared | not declared | runs | not declared | not declared |
-| `learners` | runs with `checks=` | runs with `checks=` | unavailable | unavailable | unavailable | unavailable | unavailable | unavailable | unavailable | unavailable |
+| `learners` | runs with `checks=` | runs with `checks=` | unavailable | runs with `checks=` | runs with `checks=` | runs with `checks=` | runs with `checks=` | runs with `checks=` | unavailable | runs with `checks=` |
 
 The methods row lists the `method=` values of each family; in the `longitudinal` column `tmle` is
 `LTMLE`. A `riesz_tmle` fit declares its family's operations, and its own rules then refuse some
@@ -4270,6 +4270,101 @@ by the estimator, such as an in-sample continuous outcome without `q_bounds` swi
 cross-fitting (R-C6). The density checks on a fit with no continuous node refuse (R-C10), and the
 role refits of an uncensored incremental fit at $\delta = 1$ refuse (R-C11).
 [Scope and refusals](scope-and-refusals.md) gives each text.
+
+#### Learner checks on the remaining families
+
+X130 Part D carries `learners()` to a static or incremental `MediationTMLE` fit, a
+continuous-time survival fit, a continuous-time longitudinal fit (calibration and a per-visit
+history test of the treatment mechanism only), a blip projection, an effect curve through the fit
+that produced it, an augmented trial (`ATMLE`), and point fits on two-phase, case-control and
+replicate-weight samples (`src/cleverly/validation/_learner_families.py`). On a point `TMLE`,
+`CTMLE` or `DRTMLE` fit, `checks=None` now adds the history test of each estimated binary
+mechanism; on `CTMLE` the selected propensity is read with numbers only, since the estimator
+chose it. No check prints that a learner is adequate. The exact checks are in
+`tests/unit/test_learner_assessment_families.py`.
+
+**Where each nuisance error enters.** A flag on one nuisance can show a problem in that nuisance,
+never that the estimate is biased, because each family's remainder is a sum of products.
+
+| family | remainder | what follows for a flag |
+| --- | --- | --- |
+| static mediation | Díaz, Hejazi, Rudolph and van der Laan (2021), Theorem 2 as corrected (Biometrika 2024, p. 724) | $h$ and $r$ enter only multiplied by the outcome regression's error, so a flag on either matters only beside an outcome-regression error |
+| incremental mediation | Hejazi, Rudolph, van der Laan and Díaz (2023), Theorem 4.1, as amended on the [mediation page](mediation.md#robustness-and-rate-conditions) | the products listed there |
+| continuous-time survival | Rytgaard, Eriksson and van der Laan (2023), Lemma 1 (p. 3045) and bound (VI.16) of the supplement; uniform over target times [derivation] | the propensity enters only multiplied by the hazards' errors |
+| continuous-time longitudinal | Rytgaard, Gerds and van der Laan (2022) | the treatment mechanism's place in the remainder is not read; the readings name the nuisances and claim no product form |
+| blip projection | the longitudinal TMLE remainder per node panel, through the pre-node retention weight | as the longitudinal learner checks above |
+| augmented trial | van der Laan, Qiu, Tarp and van der Laan (2026), Theorem 1: with the working model held, a refit is the TMLE of one fixed parameter | the refit checks read the nuisances' response for that parameter |
+
+**The history test on these mechanisms** [derivation]. The statistic, the redraw reference, the
+redraw count, the sequential stop and the one-row-per-cluster rule are those of
+the longitudinal learner checks above. What each family adds is the stored
+array, the rows and the window each mechanism reads, every one before any probability bound:
+
+| family | mechanisms | window |
+| --- | --- | --- |
+| static mediation | $g(a \mid W)$; $h(a \mid M, W)$; $q(1 \mid a, W)$ and $r(1 \mid a, M, W)$ when $Z$ is binary | $W$; $(M, W)$; $(A, W)$; $(A, M, W)$ |
+| continuous-time survival | the propensity $\pi(1 \mid L)$ | $L$ |
+| continuous-time longitudinal | $P(A_k = 1 \mid \text{history})$ at each decision visit, on the units deciding there | the visit's history |
+| augmented trial | the treatment, source and missingness mechanisms the fit estimates | each mechanism's covariates |
+| point | the propensity, missingness and intermediate mechanisms the fit estimates | each mechanism's declared covariates |
+
+A mechanism fitted on a reduction of its window can be calibrated given that reduction, so the
+calibration slope does not see it (Zhao et al. 2021, Thm. 1); the history test's default basis
+spans the whole window for that reason.
+
+**Share refits: stratified unit thinning** [derivation]. Drift's share refits keep one global set
+of units, and every learner fit in every role and fold trains on that set intersected with its
+rows. Each unit carries a key from the check's seed stream; within each design stratum $s$ (one
+stratum when the fit has no design) the $\lfloor f n_s \rfloor$ units with the smallest keys are
+kept, so the shares are nested.
+
+A share at which a non-empty stratum would keep no unit, or too
+few for positivity, is omitted and named before any refit. The design strata are the phase-two
+sampling strata of a two-phase fit, the outcome strata of case-control design I (whose weights
+are recomputed from the kept counts), whole matched sets in design II, the PSUs within their
+survey strata on replicate weights, and the trial and external rows of an augmented trial.
+
+No published source studies subsampling of these designs: the rule rests on one line, that uniform
+thinning within each stratum keeps each stratum's conditional law of the training units, and the
+units keep their weights. The estimate and its variance are always computed on every row.
+
+On a continuous-time survival fit the hazard library's and the default propensity's selections rerun
+on the kept units, so drift includes their response; drift's 80 refits on a default-library fit
+take minutes, so run `plan_only=True` first. An augmented trial's refits hold the fit's working
+models fixed.
+
+**The ladder on these families** [derivation]. A mediation, continuous-time survival or blip fit
+subsamples rows (whole units on a panel) with their fold labels against Part A's reference. A
+two-phase or case-control design I fit subsamples within the design's strata and reads against
+the per-stratum reference $\sum_h W_h^2 S_h^2 (1/m_h - 1/n_h)$ at the counts actually kept, with
+$S_h^2$ the within-stratum variance of the influence contributions ($n_h - 1$ denominator). It is
+exact for design I, whose stratum weights are fixed, and exact to first order for two-phase, up
+to an $O(1/m)$ rounding shift.
+
+Case-control design II drops whole matched sets and reads the
+clustered reference over sets. A replicate-weight fit refuses the ladder, because no predicted
+spread is derived for part of the survey's sampling units. Every rung is a reading with no
+verdict.
+
+**Evidence.** The registered
+[learner-assessment study on the remaining families](method-evidence/learner-assessment-families.md)
+measures the history test and the ladder at three laws, each at one size: law S (the static
+mediation law, $n = 2000$, three covariates, two mediators), law CS (continuous-time survival,
+$n = 1000$, four baseline covariates) and law L1 (a point fit, $n = 1000$, six covariates). On
+the true mechanisms the history test rejected the target mechanism on 4.6%, 5.6% and 5.7% of
+1,000 data sets. It flagged a mechanism fitted without a variable it depends on in all 200 data
+sets on each law, at $n = 2000$ on law S, while the calibration slope flagged those at most 1%
+of the time. At $n = 1000$ it flagged the same mediation mechanism on 69.5%.
+
+On law S the ladder rejected an in-sample pipeline, whose SE is about 11% short, with $\rho > 1$
+on 50.5% of data sets, against 5.5% for the cross-fitted one. On law CS no SE-short pipeline was
+found, so the continuous-time survival ladder gives no verdict. The valid pipeline rejected with
+$\rho > 1$ on 11% and with $\rho < 1$ on 9.5% at the 0.7 rung, with five folds. The
+registered refutation study's 0.080 to 0.095 for the subset rule was measured with ten folds and
+the default learners, so the two are not one configuration. Every other family and design runs
+with exact wiring tests and no rate claimed.
+
+[Scope and refusals](scope-and-refusals.md) gives each refusal's text.
 
 #### Refuting a sample of the units
 

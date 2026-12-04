@@ -223,6 +223,10 @@ UNSPLIT_LOOPS = {
         "raise on no seed, and then runs the checks; the registered run at b31ed819 fitted "
         "this way (X130 Part C)"
     ),
+    ("learner_assessment_families_properties", "_fit_key"): (
+        "study.sample draws the key's data set from the declared laws and then runs the "
+        "checks, as Part C's loop does; the registered run fitted this way (X130 Part D)"
+    ),
 }
 
 

@@ -196,7 +196,17 @@ def draw_folds(data: MediationData, n_folds: int, cross_fit: bool, seed: int | N
 def _fit(
     learner: Any, design: FloatArray, target: FloatArray, weights: FloatArray, rows: IntArray
 ) -> Any:
-    return fit_learner(learner, design[rows], target[rows], weights[rows], warn_unweighted=False)
+    # ``units`` names each training record's row, so a learner check's share wrapper keeps
+    # one global set of rows across every role and fold (X130 Part D plan, sec. 2.4); every
+    # other learner drops it.
+    return fit_learner(
+        learner,
+        design[rows],
+        target[rows],
+        weights[rows],
+        units=np.asarray(rows, dtype=np.int64),
+        warn_unweighted=False,
+    )
 
 
 def _classes(target: FloatArray, task_classification: bool) -> FloatArray:

@@ -668,9 +668,8 @@ class TestRefusals:
         assert refusal == getattr(two_phase, record)
 
     def test_a_replicate_weight_design_meets_the_weighted_fit_text(self) -> None:
-        # The learner tools' replicate record names share refits and a subsample reference,
-        # which this test does not make; a replicate design is a weighted fit, and that text
-        # names what breaks here. The learner tools themselves still refuse with their record.
+        # A replicate design is a weighted fit, and that text names what breaks here. The
+        # learner tools themselves run on it, thinning whole PSUs (X130 Part D).
         from cleverly.validation._learner_refusals import learner_tools_refusal
         from tests.unit.test_learner_assessment import _replicate_fit
 
@@ -680,7 +679,7 @@ class TestRefusals:
         assert refusal.roadmap == "X82"
         assert refusal.condition.startswith("reassignment keeps each row once")
         tools = learner_tools_refusal(fit, "the reassignment test")
-        assert tools is not None and "replicate weights" in tools.condition
+        assert tools is None
 
     def test_a_result_with_no_identification_metadata_says_so(self, continuous: Any) -> None:
         bare = replace(continuous, parameter_keys={})

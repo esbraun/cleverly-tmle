@@ -446,9 +446,13 @@ records it on the returned row.
 On a fit with a cap tuned from the data, `result.diagnostics.tuning()` reports the cap each fold
 chose and how close it sits to the edge cases the [policies guide](policies.md) names. Like
 `influence()`, it is a direct call outside `run_all()`.
+
 `result.diagnostics.learners(checks=...)` checks the prediction models through refits of the
 estimate. The combined report lists it as deferred, because its cost depends on the checks you
 choose ([choosing and checking learners](methods-learners.md#choosing-and-checking-learners)).
+It runs on point, longitudinal, blip, trial-with-external-data, continuous-time, mediation and
+effect-curve fits; a curve's checks read the fit it came from
+([checks on mediation, survival and point treatment models](methods-learners.md#checks-on-mediation-survival-and-point-treatment-models)).
 
 ### More on the combined report
 
@@ -547,6 +551,8 @@ confounder and the outcome, and of the treatment and the confounder given the me
 not check the `pseudo_learner` regressions. `covariate_balance` refuses the fit, because its rows
 are weighted by three models together and no balance under those weights is built. The truncation
 curve and the refutation tests are not available for it yet, and the report says so on each row.
+`result.diagnostics.learners(checks=...)` runs on it: a mediation fit keeps its estimator, so its
+nuisance models refit for the learner checks.
 `result.inner_codes` counts, for each correction step, the codes its inner solver recorded, such as
 `singular_hessian` for an ill-conditioned step; a recorded code never ends the fit.
 
