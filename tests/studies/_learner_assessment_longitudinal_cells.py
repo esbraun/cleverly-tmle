@@ -100,7 +100,10 @@ def _slope_reading(check: Any) -> dict[str, Any]:
     values = dict(check.values)
     slopes = {k[: -len("_slope")]: float(v) for k, v in values.items() if k.endswith("_slope")}
     ses = {k[: -len("_slope_se")]: float(v) for k, v in values.items() if k.endswith("_slope_se")}
-    critical = float(_critical_value(len(slopes))) if slopes else float("nan")
+    # The family the check tests in: the slopes and the inverse-weight members together
+    # (X132), read from the check rather than recounted.
+    family = int(values.get("family_size", len(slopes)))
+    critical = float(_critical_value(family)) if slopes else float("nan")
 
     def flagged(names: list[str]) -> bool:
         return any(abs(slopes[name] - 1.0) > critical * ses[name] for name in names)
@@ -110,6 +113,7 @@ def _slope_reading(check: Any) -> dict[str, Any]:
     return {
         "slopes": slopes,
         "ses": ses,
+        "family": family,
         "critical": critical,
         "regression_flagged": flagged(regression),
         "mechanism_flagged": flagged(mechanism),
