@@ -671,6 +671,10 @@ class _Walker:
         increment = increment * step
         candidate = T.tilt_jumps(state.jumps, increment)
         del increment
+        if held is not None:
+            # A held pair keeps its current jumps exactly (the tilt of a zero increment rounds
+            # them by an ulp).
+            candidate = np.where(held[:, None, :, None], state.jumps, candidate)
         # A trial step can take a survival to zero, where the score divides 0 by 0; the walk
         # rejects such a trial, so its warning carries nothing.
         with np.errstate(divide="ignore", invalid="ignore"):
@@ -679,6 +683,12 @@ class _Walker:
         low = survival[..., -1] < floor
         if deep is not None:
             low |= deep.low(state.problem.arm, candidate, survival)
+        if held is not None:
+            # A held pair stays at its accepted fit, so it is never low on the retry.  Read
+            # against the floor, the pair that sets it (the initial fit's lowest survival, from
+            # another pass's rounding) can sit an ulp below it, which rejected every retry and
+            # stalled the walk at the initial fit.
+            low &= ~held
         del candidate, survival, incidence
         overflowed = False
         if reach is not None:
