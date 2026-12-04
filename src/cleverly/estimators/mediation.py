@@ -1015,13 +1015,17 @@ class MediationTMLE:
         PlannedFits
             One row per nuisance role.
         """
+        return self._plan(data, nominal=False)
+
+    def _plan(self, data: MediationData, *, nominal: bool) -> PlannedFits:
+        """The record of :meth:`_planned_fits`, on this estimator's split and seed."""
         self._check_functional(data)
         incremental = self.functional == "incremental"
         treated, control = (1, 0) if incremental else self._codes(data)
         blocks = ((treated, treated), (treated, control), (control, control))
         y = self._outcome(data)
         learners = self._learners(data)
-        folds = draw_folds(data, self.n_folds, self.cross_fit, self.random_state)
+        folds = self._folds(data)
         seed_fixed = self.random_state is not None
         treatment = np.asarray(data.treatment, dtype=float)
         z = None if data.confounder is None else np.asarray(data.confounder, dtype=float)
@@ -1093,6 +1097,7 @@ class MediationTMLE:
                     learner,
                     None if target is None else target[train],
                     seed_fixed=seed_fixed,
+                    nominal=nominal,
                 )
                 builder.add(role, f"{what}, per fold", learner_name(spec), count.scaled(times))
         return builder.build("realized" if seed_fixed else "one draw")
@@ -1289,6 +1294,12 @@ class MediationTMLE:
         MediationResult
             The refitted blocks and effects.
         """
+        return self._refit_estimator(data, random_state, frozen_folds).fit(data)
+
+    def _refit_estimator(
+        self, data: MediationData, random_state: int | None, frozen_folds: Any
+    ) -> MediationTMLE:
+        """The copy :meth:`refit` fits: this estimator's settings, the seed and the split."""
         estimator = copy.copy(self)
         if random_state is not None:
             estimator.random_state = random_state
@@ -1306,7 +1317,22 @@ class MediationTMLE:
                 reason=RefusalReason.INVALID_DECLARATION,
             )
         estimator._frozen_folds = frozen_folds
-        return estimator.fit(data)
+        return estimator
+
+    def _planned_refit(
+        self,
+        data: MediationData,
+        *,
+        random_state: int | None = None,
+        frozen_folds: Any = None,
+        nominal: bool = False,
+    ) -> PlannedFits:
+        """The learner fits :meth:`refit` would make on the same arguments, counted unfitted.
+
+        :func:`cleverly._planned_fits.refit_plan` reads it.  ``nominal`` counts at the
+        learners' nominal counts.
+        """
+        return self._refit_estimator(data, random_state, frozen_folds)._plan(data, nominal=nominal)
 
     def _folds(self, data: MediationData) -> Any:
         frozen = getattr(self, "_frozen_folds", None)
