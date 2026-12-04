@@ -6,7 +6,7 @@
     "subject": {
       "implementation": "cleverly",
       "cleverly_version": "0.2.9",
-      "cleverly_commit": "70253b4753c595acbd2f38db087930c4773c10db",
+      "cleverly_commit": "fda49c30c9a4b9878495eb8c93253b49c2464394",
       "cleverly_worktree_clean": true,
       "python": "3.13.14",
       "numpy": "2.5.4",
@@ -123,7 +123,7 @@
     }
   },
   "study_module_sha256": {
-    "tests/studies/few_cluster_point_estimands.py": "14549166583796f188d0a1eb42462cae71c9f386c6eaf2ce0538998bfdbdf098",
+    "tests/studies/few_cluster_point_estimands.py": "806ffa7307e670eb9e1f0d41df1284340c6ead95f5ba685fa4d0d908cde182bc",
     "tests/studies/few_cluster_point_estimands_properties.py": "3c0a14530f13bb4783748aeff995bf09f387162bb76fc5b8b2d02f5ecb4f48bd",
     "tests/studies/few_cluster_point_estimands_pilot.py": "0b651b575744e5a33b6dfb7abbfb371c0a4af6e5908ce0f6767d843fc77598e4",
     "tests/studies/few_cluster_point_laws.py": "2e08aad70cf9ff24d82a1ebff5e03840e35b06f6e1347a386aca3736c4c9dcd3",
@@ -135,7 +135,19 @@
     "tests/studies/evidence/properties.py": "00f607611544bd299570d65373bc557831548e57dc7841a141f4aabe3292245b",
     "tests/studies/evidence/property_failures.py": "22781bdff2033eaac470fdc53b5c5f0ff02befee6d16f5885f6c492ad732285e",
     "tests/studies/evidence/property_verdicts.py": "5ac52a45167aa12cf2151ff976af808818638e98d48fbaa8b80c6cb22b92c113",
-    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5",
+    "tests/conftest.py": "adc49522e1ef002218997a0c50e16bf9bcf7415fa0fdfb484e3feecbb8f428a7",
+    "tests/studies/_learned_rule_law.py": "e2db2a8cf5db1850c1d484f41fe2fd081a2ccf83c464abfcad0f093da840d7ab",
+    "tests/studies/canonical_cvtmle.py": "1967aa13254ebc671e7ec655dfcb9040a69e931de85c525d4723cc9a80b10330",
+    "tests/studies/canonical_drtmle.py": "fde32c3244ee3866a063359a9568ce5a485a231784b2461f1be3cb88428a7f41",
+    "tests/studies/canonical_ltmle.py": "38549ae22bb68f170bd78174fbd9e04ad663dd67c6da0c95e06df32ff2903a74",
+    "tests/studies/canonical_tmle.py": "47243f46f3cdbb833897e0d07fcfae4ca75d9f92b8955154f4494a50013f6368",
+    "tests/studies/clustered_few_cluster_properties.py": "97287debbd6fd6e7ea94daf6b8c9fc1012332775179c38ffc7b60de9fd168f18",
+    "tests/studies/clustered_few_cluster_tmle.py": "6bc58e54d6779199f42aca0dd078ff0feb8f4509d7c5c7b3704f4b96098d947d",
+    "tests/studies/clustered_unequal_cvtmle.py": "9a9686c21ae257317164241bcd22cfc08df63659640827776a8ded8bf0367e6b",
+    "tests/studies/clustered_unequal_laws.py": "77f9cd1715ec793992e35ff65f79ebec5bb43b580008ed516e51d8a429b1e6fd",
+    "tests/studies/fractional_glm.py": "aa9091c113f82c135a5479e2c16eb9ef3cf46b5e22f4d1188f21f60fb3f4dcbb",
+    "tests/studies/point_study_helpers.py": "f374431920b1cc358a99413d5738174e000a46ded1c1d8b183cb282fadeddbbd"
   },
   "reference_sha256": {},
   "sha256": {

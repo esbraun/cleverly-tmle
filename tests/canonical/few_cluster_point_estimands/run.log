@@ -1,18 +1,18 @@
 === few-cluster-point-estimands declared run
 command: /home/user/cleverly-run/.venv/bin/python tests/canonical/few_cluster_point_estimands/regenerate.py --output /root/x54-primary-scratch --jobs 4
-commit: 70253b4753c595acbd2f38db087930c4773c10db; upstream 70253b4753c595acbd2f38db087930c4773c10db
+commit: fda49c30c9a4b9878495eb8c93253b49c2464394; upstream fda49c30c9a4b9878495eb8c93253b49c2464394
 clean tree: True
 cleverly 0.2.9 from /home/user/cleverly-run/src/cleverly/__init__.py
 python 3.13.14; numpy 2.5.4; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
 installed distributions: 117, sha256 bb9eb63db07dc0b627f7b98803baea54f200738789af9d71a5472283fef5aafc
 threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
 cores: 4
-started: 2026-12-04T20:23:28+00:00
-finished: 2026-12-04T20:23:56+00:00
-wall seconds: 27.7
+started: 2026-12-04T20:34:17+00:00
+finished: 2026-12-04T20:34:44+00:00
+wall seconds: 26.8
 exit code: 0
 sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
-sha256 manifest.json: badaf97b50723f88916945d28057e9a2a780581e8f7e6cd07cb0557a4020ebe0
+sha256 manifest.json: 29df7b1efbc3010967268b2d0473e16f5fe1e063a285103974bc5e5a1fc852b0
 sha256 performance-tests.csv: 198f8bd1583cfe8bac84d9061c7efae06d980324d9bcf88e49849a992aebb356
 sha256 properties.csv: a71cef6641343991f87afe2a17c33564897eb8e3661108c59c1ea975bb58c049
 sha256 property-audit-rows.parquet: d73acf185b610be0384d5d2f45474e0a88462d974af8da3055509dfdf10cc997
