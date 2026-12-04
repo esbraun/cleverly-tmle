@@ -1519,17 +1519,44 @@ def cleverly_rows(
     frame: pd.DataFrame, truth: Mapping[str, float], scenario: str, replicate: int
 ) -> list[dict[str, Any]]:
     """The primary rows of one draw: the package's interval of :data:`PRIMARY_ESTIMAND` from
-    :data:`PRIMARY_FIT`, as a user receives it."""
+    :data:`PRIMARY_FIT`, as a user receives it.
+
+    A draw whose estimate withholds its interval (an arm with one outcome value, F41) is a miss
+    under the declared cell rule (plan 5.0: withheld draws count as misses). Its row carries the
+    degenerate interval at the point, which covers only a truth equal to the point, and the
+    retained plug-in standard error, as ``small-sample-wald`` publishes a withheld primary row.
+    """
     import types
 
     from tests.studies.canonical_cvtmle import rows_from_result
 
     result = fit_result(PRIMARY_FIT, "plain", PRIMARY_LAW, frame, len(frame) // 10)
+    estimate = result.estimates[PRIMARY_ESTIMAND]
+    if not estimate.supplies_inference:
+        psi, reference = float(estimate.psi), float(truth[PRIMARY_ESTIMAND])
+        if estimate.scale == "ratio":
+            raise ValueError(f"a withheld ratio primary is not declared: {estimate}")
+        return [
+            {
+                "implementation": STUDY.implementation,
+                "scenario": scenario,
+                "replicate": replicate,
+                "n": PRIMARY_N,
+                "estimand": PRIMARY_ESTIMAND,
+                "truth": reference,
+                "estimate": psi,
+                "inference_estimate": psi,
+                "std_error": float(estimate.plugin_std_error),
+                "ci_lower": psi,
+                "ci_upper": psi,
+                "inference_scale": "identity",
+                "covered": int(psi == reference),
+                "initial_estimate": math.nan,
+            }
+        ]
     # The primary law's cluster sizes vary by draw, so its row count does; the record's ``n`` is
     # the declared nominal size of 10 clusters of mean size 10.
-    chosen = types.SimpleNamespace(
-        estimates={PRIMARY_ESTIMAND: result.estimates[PRIMARY_ESTIMAND]}, n=PRIMARY_N
-    )
+    chosen = types.SimpleNamespace(estimates={PRIMARY_ESTIMAND: estimate}, n=PRIMARY_N)
     return rows_from_result(STUDY, chosen, truth, scenario, replicate)
 
 

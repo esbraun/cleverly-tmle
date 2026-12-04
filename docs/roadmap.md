@@ -2556,12 +2556,13 @@ floor is the smallest count from which every count of
 [`few-cluster-floor-tmle`](technical-reference/method-evidence/few-cluster-floor-tmle.md),
 [`few-cluster-floor-stacked`](technical-reference/method-evidence/few-cluster-floor-stacked.md) or
 [`few-cluster-floor-cross-fitted-ltmle`](technical-reference/method-evidence/few-cluster-floor-cross-fitted-ltmle.md)
-passes. Those cells read one contrast, so the floor holds for it alone. The two arm means take the
-arm-mean floor of
-[`few-cluster-arm-means`](technical-reference/method-evidence/few-cluster-arm-means.md) or
+passes, and for the point families also of
+[`few-cluster-point-estimands`](technical-reference/method-evidence/few-cluster-point-estimands.md).
+Those cells read one contrast, so the floor holds for it alone. Every other point estimate takes
+its kind's floor from `few-cluster-point-estimands`, the `LTMLE` arm means take the arm-mean floor
+of [`few-cluster-arm-means`](technical-reference/method-evidence/few-cluster-arm-means.md) or
 [`few-cluster-arm-means-cross-fitted-ltmle`](technical-reference/method-evidence/few-cluster-arm-means-cross-fitted-ltmle.md),
-and every other estimate keeps 10 (point treatment) or 20 (longitudinal) under
-`"few_cluster_estimand_plugin"`.
+and every estimate no study measured reads 40 under `"unmeasured_estimand_plugin"`.
 
 | kept claim | kind | missing argument |
 | --- | --- | --- |
@@ -2572,12 +2573,13 @@ cell the `X54-cluster-floor` or `X54-estimand-floor` owner holds.
 
 | fit and estimate | measured limit | source |
 | --- | --- | --- |
-| in-sample `TMLE`, ATE | 4 and 5 clusters fail the coverage floor with either mechanism; floor 6 | `few-cluster-floor-tmle` |
-| stacked cross-fitted `TMLE`, ATE | at the default bounds, 4 and 5 clusters fail: the five-covariate estimated fit loses 546 of 4,000 draws to a singular or separated GLM at 4 and covers 0.833; floor 6. It holds for a declared mechanism and for an estimated one at `g_bounds="auto"` or at fixed bounds at least as wide as `(0.01, 0.99)`; a narrower fixed bound keeps 10 | `few-cluster-floor-stacked` |
+| in-sample `TMLE`, ATE | 4 and 5 clusters fail the coverage floor with either mechanism (`few-cluster-floor-tmle`); on `unequal_share` the ATE covers 0.886 to 0.904 at 6 to 8 clusters; floor 9 | `few-cluster-floor-tmle`, `few-cluster-point-estimands` |
+| stacked cross-fitted `TMLE`, ATE | at the default bounds, 4 and 5 clusters fail: the five-covariate estimated fit loses 546 of 4,000 draws to a singular or separated GLM at 4 and covers 0.833 (`few-cluster-floor-stacked`); on `unequal_share` it covers 0.897 to 0.907 at 6, and its IID control on `unequal_arms` is red at 7 and 8; floor 9. It holds for a declared mechanism and for an estimated one at `g_bounds="auto"` or at fixed bounds at least as wide as `(0.01, 0.99)`; a narrower fixed bound keeps 10 | `few-cluster-floor-stacked`, `few-cluster-point-estimands` |
 | fold-evaluated `TMLE`, ATE | 4 and 5 clusters fail the coverage floor, and the IID controls stay red to 7; floor 8 | `few-cluster-floor-tmle` |
-| cross-fitted `DRTMLE` with a declared mechanism, ATE | 4 clusters fail the coverage floor, and the IID controls stay red to 7; floor 8 | `few-cluster-floor-tmle` |
+| cross-fitted `DRTMLE` with a declared mechanism, ATE | 4 clusters fail the coverage floor, and the IID controls stay red to 7 (`few-cluster-floor-tmle`); at 8 clusters of `equal10_share` the positive's SE-ratio upper end is 4.93 on heavy-tailed standard errors; floor 9 | `few-cluster-floor-tmle`, `few-cluster-point-estimands` |
 | in-sample `LTMLE`, always against never | 4 and 5 clusters fail the coverage floor; floor 6 | `few-cluster-floor-tmle` |
-| in-sample and stacked `TMLE`, arm means | positives red below 10, on `unequal_arms` up to 9 (stacked `ey1` covers 0.905 at 8); arm-mean floor 10, the default | `few-cluster-arm-means` |
+| in-sample and stacked `TMLE`, arm means | positives red below 10, on `unequal_arms` up to 9 (stacked `ey1` covers 0.905 at 8), and red at 10 clusters on `unequal_share` and `unequal_arms` in `few-cluster-point-estimands` (`ey0` covers 0.906 to 0.908); arm-mean floor 15 | `few-cluster-arm-means`, `few-cluster-point-estimands` |
+| point `TMLE` and `DRTMLE`, every other estimate kind | each kind's floor and its reds are on the study page; at 40: in-sample and stacked learned-rule means and natural contrasts, incremental-propensity and tilt means, identity-link working-model coefficients, and the fold-evaluated attributable fraction | `few-cluster-point-estimands` |
 | fold-evaluated `TMLE`, arm means | every count from 8 passes; arm-mean floor 8 | `few-cluster-arm-means` |
 | cross-fitted `DRTMLE` with a declared mechanism, arm means | the IID control of `ey1` at 10 clusters of `equal10_arms` cannot be read: its positive's SE-ratio upper end is 1.82, above 1.20; arm-mean floor 15 | `few-cluster-arm-means` |
 | in-sample `LTMLE`, arm means | `ey_regimen[never]` on `unequal_arms` covers 0.908 at 11 clusters; arm-mean floor 12 | `few-cluster-arm-means` |
