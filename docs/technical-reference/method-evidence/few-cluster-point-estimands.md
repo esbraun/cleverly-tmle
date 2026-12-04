@@ -268,7 +268,9 @@ clause for the estimate, reads `control unpowered by law` and moves no floor.
 **Licensing of the first clause.** The first control clause can only fail where the IID SE
 understates the cluster SE, which needs cluster dependence in the estimate. Before the run, the
 pilot read each estimate's paired ratio on each law, and a law licenses the clause for an estimate
-when the ratio is at most 0.70 at every pilot count. Every key needs a licensed law of each size
+when the ratio is at most 0.70 at every pilot count.
+
+Every key needs a licensed law of each size
 type. Six keys reached one by raising the law's cluster latent one or two declared steps, and
 those step-law cells join the run for that key only. For 13 keys no step licensed one size type
 (`terminal`): `DRTMLE` `stratum_ate`, `stratum_paf`, `stratum_par` and `stratum_ey_obs`;
