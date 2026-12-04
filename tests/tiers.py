@@ -128,6 +128,7 @@ ONCE: frozenset[str] = frozenset(
         "evidence_property_helpers",
         "execute_notebook",
         "failure_accounting",
+        "family_regen",
         "few_cluster_adaptive_design",
         "few_cluster_arm_means_design",
         "few_cluster_arm_means_ltmle_design",
