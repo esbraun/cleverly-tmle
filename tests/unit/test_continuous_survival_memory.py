@@ -437,9 +437,13 @@ def test_the_nuisance_phase_bounds_wide_cox_fits(
         assert quadratic > 4 * grown
     else:
         # A narrow design, where the per-row vectors of the Cox fit dominate: the term stays
-        # within 2.25 times the growth, and with one covariate it misses the growth without them.
+        # within 2.25 times the growth, and with one covariate and one fitted model it misses the
+        # growth without them.  With ten folds of three causes the fitted models' baselines,
+        # counted in full though the threaded fits hold only some of them at the peak, leave more
+        # slack than those vectors (Python 3.12 grew by 1.13 to 1.18 MB against 1.15 MB without
+        # them), so that case's control is the baselines' one above.
         assert term <= 2.25 * grown
-        if covariates == 1:
+        if covariates == 1 and shape["folds"] * shape["causes"] == 1:
             assert budget - 24 * 8 * shape["train_size"] < grown
 
 
