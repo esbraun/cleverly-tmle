@@ -624,20 +624,23 @@ def stagewise_lines(result: Any) -> list[str]:
 # ------------------------------------------------------------------ calibration
 
 
-def calibration_reports(result: Any) -> tuple[list[Any], list[str]]:
+def calibration_reports(result: Any, report: Any = None) -> tuple[list[Any], list[str]]:
     """The tested reports of the longitudinal calibration family, and their display names.
 
     Every mechanism report with a tested slope (treatment, censoring, competing, hazard and a
     binary end outcome), every sequential regression with a tested slope (cross-fitted fits
     only, against the fold's own composed target), and one one-vs-rest report per
-    non-reference level at a node with more than two levels.
+    non-reference level at a node with more than two levels. ``report`` is the fit's
+    :class:`~cleverly.validation.longitudinal.LongitudinalNuisanceDiagnostics` when the caller
+    holds it.
     """
     from .longitudinal import _longitudinal_nuisances
     from .nuisance import _binary_report
 
     if in_sample(result):
         return [], []
-    report = _longitudinal_nuisances(result)
+    if report is None:
+        report = _longitudinal_nuisances(result)
     label = slope_label(result)
     tested: list[Any] = []
     names: list[str] = []

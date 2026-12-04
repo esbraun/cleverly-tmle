@@ -83,7 +83,11 @@ __all__ = [
     "IW_SURVIVAL_DRTMLE",
     "IW_TILT_ONE",
     "IW_TRIM",
+    "PairBuilder",
     "RatioRows",
+    "attach_longitudinal_weights",
+    "bernoulli_law",
+    "cumulative_rows",
     "longitudinal_members",
     "ratio_groups",
     "ratio_member",
@@ -960,7 +964,7 @@ def longitudinal_members(
                     None if ckn else learned,
                     t,
                 )
-                add(("censoring", t), "", build, lambda labels, t=t: f"censoring[{t}]")
+                add(("censoring", t), "", build, lambda labels, t=t: f"censoring[{t}] retention")
                 if getattr(data, "eliminated", ()) and data.retained is not None:
                     if t in mechanism.no_competing_nodes:
                         omissions.append(f"competing[{t}] {IW_NO_COMPETING}.")
@@ -978,7 +982,12 @@ def longitudinal_members(
                             learned,
                             t,
                         )
-                        add(("competing", t), "", build, lambda labels, t=t: f"competing[{t}]")
+                        add(
+                            ("competing", t),
+                            "",
+                            build,
+                            lambda labels, t=t: f"competing[{t}] retention",
+                        )
 
     for plan in plans:
         build = _cumulative_builder(
@@ -1100,6 +1109,123 @@ def _mixed_members(
         )
 
 
+def bernoulli_law(score: FloatArray) -> tuple[FloatArray, FloatArray]:
+    """``(probabilities, ratios)`` of the ratio ``D / s``: labels ``(0, 1)`` with laws
+    ``(1 - s, s)`` and ratios ``(0, 1 / s)``.
+
+    Parameters
+    ----------
+    score : ndarray
+        ``(n,)`` the score.
+
+    Returns
+    -------
+    tuple of ndarray
+        Two ``(n, 2)`` arrays.
+    """
+    s = np.asarray(score, dtype=float)
+    p = np.column_stack([1.0 - s, s])
+    with np.errstate(divide="ignore"):
+        r = np.column_stack([np.zeros_like(s), np.where(s > 0.0, 1.0 / s, np.inf)])
+    return p, r
+
+
+class PairBuilder:
+    r"""The unit-step pairs of a cumulative member, built step by step in time order.
+
+    Each :meth:`step` adds the pairs of the units that reach it, with weight
+    :math:`w M_{k-1}` and stratifier :math:`\Omega = M_{k-1} \max_y \rho(y)`, and then
+    multiplies each unit's running weight by its observed ratio.
+
+    Parameters
+    ----------
+    weights : ndarray
+        ``(n,)`` observation weights.
+    cluster : ndarray or None
+        ``(n,)`` cluster codes, or ``None``.
+    moved : ndarray
+        ``(n, T)`` whether the bound moved each unit's cumulative prefix at each node.
+    """
+
+    def __init__(self, weights: FloatArray, cluster: IntArray | None, moved: BoolArray) -> None:
+        self.obs = np.asarray(weights, dtype=float)
+        self.cluster = cluster
+        self.moved = moved
+        self.running = np.ones(self.obs.size)
+        self.width = 2
+        self.parts: dict[str, list[Any]] = {
+            key: [] for key in ("label", "p", "r", "w", "z", "unit", "cluster", "clipped")
+        }
+
+    def step(self, rows: BoolArray, label: IntArray, p: FloatArray, r: FloatArray, t: int) -> None:
+        """Add the pairs of one step.
+
+        Parameters
+        ----------
+        rows : ndarray
+            ``(n,)`` the units that reach the step.
+        label : ndarray
+            ``(n,)`` each unit's observed label column.
+        p : ndarray
+            ``(n, K)`` the step's fitted laws.
+        r : ndarray
+            ``(n, K)`` the step's ratios.
+        t : int
+            The node, counted from one.
+        """
+        index = np.flatnonzero(rows)
+        if index.size == 0:
+            return
+        earlier = self.running[index]
+        pr, rr = p[index], r[index]
+        labels = np.asarray(label)[index]
+        top = np.max(np.where(pr > 0.0, rr, 0.0), axis=1)
+        self.parts["label"].append(labels)
+        self.parts["p"].append(pr)
+        self.parts["r"].append(rr)
+        self.parts["w"].append(self.obs[index] * earlier)
+        self.parts["z"].append(earlier * top)
+        self.parts["unit"].append(index)
+        self.parts["cluster"].append(None if self.cluster is None else self.cluster[index])
+        self.parts["clipped"].append(self.moved[index, t - 1])
+        self.width = max(self.width, pr.shape[1])
+        observed = pr[np.arange(index.size), labels]
+        rho = np.where(observed > 0.0, rr[np.arange(index.size), labels], np.inf)
+        updated = self.running.copy()
+        updated[index] = earlier * rho
+        self.running = updated
+
+    def rows(self) -> RatioRows:
+        """The pairs, in the order the steps added them.
+
+        Returns
+        -------
+        RatioRows
+            The pairs.
+        """
+        width = self.width
+
+        def padded(blocks: list[FloatArray]) -> FloatArray:
+            if not blocks:
+                return np.zeros((0, width))
+            return np.vstack([np.pad(b, ((0, 0), (0, width - b.shape[1]))) for b in blocks])
+
+        def joined(key: str, dtype: Any) -> Any:
+            values = self.parts[key]
+            return np.concatenate(values).astype(dtype) if values else np.zeros(0, dtype=dtype)
+
+        return RatioRows(
+            label=joined("label", np.int64),
+            probabilities=padded(self.parts["p"]),
+            ratios=padded(self.parts["r"]),
+            weights=joined("w", float),
+            stratifier=joined("z", float),
+            unit=joined("unit", np.int64),
+            cluster=None if self.cluster is None else joined("cluster", np.int64),
+            clipped=joined("clipped", bool),
+        )
+
+
 def cumulative_rows(
     result: Any, plan: Any, scores: Any = None, moved: BoolArray | None = None
 ) -> tuple[RatioRows, Role, bool]:
@@ -1135,43 +1261,11 @@ def cumulative_rows(
     obs = np.asarray(data.weights, dtype=float)
     cluster = None if data.cluster is None else np.asarray(data.cluster)
     masks = plan.masks(data)
-    running = np.ones(n)
-    parts: dict[str, list[Any]] = {
-        key: [] for key in ("label", "p", "r", "w", "z", "unit", "cluster", "clipped")
-    }
-    width = 2
     any_learned = False
     shift = np.zeros((n, int(data.n_times)), dtype=bool) if moved is None else moved
-
-    def step(rows: BoolArray, label: IntArray, p: FloatArray, r: FloatArray, t: int) -> None:
-        nonlocal running, width
-        index = np.flatnonzero(rows)
-        if index.size == 0:
-            return
-        earlier = running[index]
-        pr, rr = p[index], r[index]
-        top = np.max(np.where(pr > 0.0, rr, 0.0), axis=1)
-        parts["label"].append(label[index])
-        parts["p"].append(pr)
-        parts["r"].append(rr)
-        parts["w"].append(obs[index] * earlier)
-        parts["z"].append(earlier * top)
-        parts["unit"].append(index)
-        parts["cluster"].append(None if cluster is None else cluster[index])
-        parts["clipped"].append(shift[index, t - 1])
-        width = max(width, pr.shape[1])
-        observed = pr[np.arange(index.size), label[index]]
-        rho = np.where(observed > 0.0, rr[np.arange(index.size), label[index]], np.inf)
-        updated = running.copy()
-        updated[index] = earlier * rho
-        running = updated
-
-    def binary(score: FloatArray) -> tuple[FloatArray, FloatArray]:
-        s = np.asarray(score, dtype=float)
-        p = np.column_stack([1.0 - s, s])
-        with np.errstate(divide="ignore"):
-            r = np.column_stack([np.zeros_like(s), np.where(s > 0.0, 1.0 / s, np.inf)])
-        return p, r
+    pairs = PairBuilder(obs, cluster, shift)
+    step = pairs.step
+    binary = bernoulli_law
 
     for t in range(1, int(data.n_times) + 1):
         at_risk = np.asarray(masks.at_risk(t), dtype=bool) & (obs > 0)
@@ -1230,27 +1324,7 @@ def cumulative_rows(
                 step(passed, labels.astype(np.int64), p, r, t)
                 any_learned = True
 
-    def padded(blocks: list[FloatArray]) -> FloatArray:
-        return np.vstack(
-            [np.pad(b, ((0, 0), (0, width - b.shape[1]))) for b in blocks]
-            if blocks
-            else [np.zeros((0, width))]
-        )
-
-    def joined(key: str, dtype: Any) -> Any:
-        values = parts[key]
-        return np.concatenate(values).astype(dtype) if values else np.zeros(0, dtype=dtype)
-
-    rows_ = RatioRows(
-        label=joined("label", np.int64),
-        probabilities=padded(parts["p"]),
-        ratios=padded(parts["r"]),
-        weights=joined("w", float),
-        stratifier=joined("z", float),
-        unit=joined("unit", np.int64),
-        cluster=None if cluster is None else joined("cluster", np.int64),
-        clipped=joined("clipped", bool),
-    )
+    rows_ = pairs.rows()
     role: Role = "estimated" if any_learned else "declared"
     return rows_, role, any_learned
 
@@ -1307,3 +1381,47 @@ def _cumulative_builder(
         )
 
     return build
+
+
+def attach_longitudinal_weights(
+    result: Any,
+    report: Any,
+    *,
+    statistics: bool = True,
+    seed: int | None = None,
+    draws: int | None = None,
+) -> Any:
+    """``report`` with the fit's inverse-weight reading, or the refusal's text in its place.
+
+    The family is the fit's tested calibration slopes (X130 Part C's longitudinal family)
+    and the tested members.
+
+    Parameters
+    ----------
+    result : LongitudinalResult
+        The fit.
+    report : LongitudinalNuisanceDiagnostics
+        Its nuisance report.
+    statistics : bool
+        ``False`` builds the members' eligibility and groups only.
+    seed : int or None
+        The redraws' seed; ``None`` resolves the fit's.
+    draws : int or None
+        ``draws=``.
+
+    Returns
+    -------
+    LongitudinalNuisanceDiagnostics
+        The report with ``weight_calibration`` or ``weight_calibration_omission`` set.
+    """
+    from ._learner_longitudinal import calibration_reports
+    from ._weight_refusals import weight_tools_refusal
+
+    refusal = weight_tools_refusal(result)
+    if refusal is not None:
+        return replace(report, weight_calibration_omission=refusal.message())
+    slopes, _ = calibration_reports(result, report)
+    reading = longitudinal_members(
+        result, slopes=len(slopes), seed=seed, draws=draws, statistics=statistics
+    )
+    return replace(report, weight_calibration=reading)

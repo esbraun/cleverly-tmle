@@ -6,7 +6,10 @@ The tools are the inverse-weight calibration of
 :func:`~cleverly.sensitivity.covariate_balance`. Like the learner tools of X130
 (:mod:`cleverly.validation._learner_refusals`), they cover TMLE estimators only: a non-TMLE
 fit is redirected to its TMLE counterpart. A TMLE family that a later part of X132 reaches
-refuses with :attr:`~cleverly._refusal.RefusalReason.IMPLEMENTATION_GAP`.
+refuses with :attr:`~cleverly._refusal.RefusalReason.IMPLEMENTATION_GAP`. Part B reads
+longitudinal fits: a g-computation fit and a sequential IPW fit are refused, a direct Riesz
+fit is redirected to its representers, and every other longitudinal fit runs, with the nodes
+its members cannot read omitted with their reasons.
 
 One function answers for every surface, so a raise, an omission and a note quote one text.
 ``what`` names the surface: ``"inverse_weight_calibration()"`` on a raise, ``"the
@@ -81,7 +84,10 @@ def weight_tools_refusal(
     Refusal or None
         ``None`` on a point fit of ``TMLE`` (cross-fitted, in sample, repeated, CV-TMLE),
         ``CTMLE`` or ``DRTMLE`` with an arm-coded treatment and no sampling or replicate
-        design. Every other fit gets the record of X132 Part A's refusal table.
+        design, and on a longitudinal fit of ``LTMLE``, ``SDR``, ``IPSI``,
+        ``SurvivalCTMLE``, ``SurvivalDRTMLE`` or an analytic ``RieszLTMLE``, whose members
+        omit the nodes they cannot read (X132 Part B). Every other fit gets the record of
+        X132's refusal tables.
     """
     family = str(getattr(result, "assessment_family", "point"))
     method = _fitted_method(result)
@@ -96,12 +102,19 @@ def weight_tools_refusal(
             )
         if method == "ipw":
             return _redirect(what, method, _REDIRECTS[("longitudinal", "ipw")])
-        return _gap(
-            f"{what} refuses a longitudinal fit: the per-node inverse weights and their "
-            "cumulative product are Part B of X132.",
-            "Read the per-node treatment and censoring models with "
-            "diagnostics.nuisance_models(), and the untested balance with covariate_balance().",
-        )
+        from ..riesz.assessment import strategy
+
+        if strategy(result) == "direct":
+            return Refusal(
+                RefusalReason.API_REDIRECTION,
+                f"{what} reads a fitted treatment mechanism, and a direct riesz_tmle fit learns "
+                "each node's representer without one.",
+                alternative=(
+                    "Read the representers' held-out balance with "
+                    "diagnostics.nuisance_models().representer_frame()."
+                ),
+            )
+        return None
     if family == "dose_response":
         return Refusal(
             RefusalReason.INVALID_DECLARATION,

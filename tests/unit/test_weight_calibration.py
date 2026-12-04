@@ -998,9 +998,6 @@ FAMILY_REFUSALS = {
         RefusalReason.INVALID_DECLARATION,
         None,
     ),
-    "LTMLE": (_stand_in("longitudinal", "tmle"), RefusalReason.IMPLEMENTATION_GAP, "X132"),
-    "SDR": (_stand_in("longitudinal", "sdr"), RefusalReason.IMPLEMENTATION_GAP, "X132"),
-    "IPSI": (_stand_in("longitudinal", "ipsi"), RefusalReason.IMPLEMENTATION_GAP, "X132"),
     **{
         family: (_stand_in(family), RefusalReason.IMPLEMENTATION_GAP, "X132")
         for family in (
@@ -1051,10 +1048,6 @@ TEXTS = {
     "g-computation": "reads a fit's treatment model; a g-computation or parametric g-formula "
     "fit estimates none.",
     "parametric g-formula": "a g-computation or parametric g-formula fit estimates none.",
-    "LTMLE": "refuses a longitudinal fit: the per-node inverse weights and their cumulative "
-    "product are Part B of X132.",
-    "SDR": "Part B of X132.",
-    "IPSI": "Part B of X132.",
     "mediation": "refuses a mediation fit: the inverse-weight calibration of this family is "
     "Part C of X132.",
     "continuous_survival": "a continuous_survival fit",

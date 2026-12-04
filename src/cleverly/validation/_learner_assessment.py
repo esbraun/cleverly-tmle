@@ -906,12 +906,16 @@ def _calibration_check(result: Any, estimand: str | None = None) -> LearnerCheck
     members: tuple[Any, ...] = ()
     pseudo_lines: list[str] = []
     if longitudinal.is_longitudinal(result):
-        # Longitudinal fits carry no inverse-weight reading yet (X132 Part B), so the family
-        # is the tested slopes alone.
-        tested_list, names = longitudinal.calibration_reports(result)
+        # The members are read from the cached facade answer (X132 Part B), as a point fit's
+        # are, so this check and nuisance_models() print the same redraw p-values; they join
+        # the tested slopes in one family.
+        cached = result.diagnostics.nuisance_models()
+        tested_list, names = longitudinal.calibration_reports(result, cached)
         tested = tuple(tested_list)
         evaluation = "in_sample" if longitudinal.in_sample(result) else "out_of_fold"
-        family = len(tested)
+        reading_ = cached.weight_calibration
+        members = () if reading_ is None else reading_.tests
+        family = len(tested) if reading_ is None else reading_.family_size
     elif families.is_blip(result):
         tested_list, names, pseudo_lines = families.blip_calibration_reports(result)
         tested = tuple(tested_list)
@@ -944,7 +948,7 @@ def _calibration_check(result: Any, estimand: str | None = None) -> LearnerCheck
             family = report._family_size
             reading_ = report.weight_calibration
             members = () if reading_ is None else reading_.tests
-    values: dict[str, float] = {}
+    values: dict[str, float] = {"family_size": float(family)}
     lines: list[str] = []
     found = False
     for model, display in zip(tested, names, strict=True):

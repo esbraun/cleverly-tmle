@@ -4200,9 +4200,11 @@ class DiagnosticsFacade(_CapabilityFacade):
         NuisanceDiagnostics or LongitudinalNuisanceDiagnostics
             Held-out diagnostics for point or sequential nuisance models. Point-treatment
             reports also retain C-TMLE selection state and pair repeated-split spread with
-            each reported standard error when those artifacts exist. A point TMLE report
-            carries the inverse-weight calibration reading (``weight_calibration``), whose
-            findings join the calibration-slope findings in one Bonferroni family.
+            each reported standard error when those artifacts exist. A point TMLE report and
+            a longitudinal one carry the inverse-weight calibration reading
+            (``weight_calibration``), whose findings join the calibration-slope findings in
+            one Bonferroni family; on a longitudinal fit it reads each node's factors and
+            each regimen's cumulative weight.
         """
         self._require("nuisance_models")
 
@@ -4228,7 +4230,11 @@ class DiagnosticsFacade(_CapabilityFacade):
 
                 return dose_nuisance_report(self._result)
             if _family(self._result) == "longitudinal":
-                return _longitudinal_nuisances(self._result)
+                from .validation._weight_longitudinal import attach_longitudinal_weights
+
+                return attach_longitudinal_weights(
+                    self._result, _longitudinal_nuisances(self._result)
+                )
             from .validation.nuisance import nuisance_diagnostics
 
             return nuisance_diagnostics(self._result)

@@ -1505,13 +1505,17 @@ def _cannot_show(
 def inverse_weight_calibration(
     result: Any, random_state: int | None = None, draws: int | None = None
 ) -> InverseWeightCalibration:
-    """Test whether the inverse weights of a point TMLE fit are calibrated.
+    """Test whether the inverse weights of a point or longitudinal TMLE fit are calibrated.
 
     For each mechanism level the clever covariate divides by (each treatment arm, the
     probability that the outcome or the treatment is recorded, the targeted intermediate
     level), the binned moments of :math:`D/s - 1` over groups of the unclipped score, a Wald
     statistic with the null variance of independent rows plus the fit's within-cluster term,
-    and the binned chi-square calibration error as a descriptive size. The members share one
+    and the binned chi-square calibration error as a descriptive size. On a longitudinal fit
+    the members are each node's treatment factor on each regimen's followers (split by arm,
+    weighted by a stochastic policy's probability of the arm, or the tilt of an incremental
+    node), each node's censoring and competing factors, and per regimen the increments of the
+    cumulative inverse weight in groups of the weight they can reach. The members share one
     Bonferroni family with the calibration slopes of
     :meth:`~cleverly.assessment.DiagnosticsFacade.nuisance_models`. A member is a finding or
     nothing: ``passed`` is ``False`` or ``None``.
@@ -1526,8 +1530,11 @@ def inverse_weight_calibration(
 
     Parameters
     ----------
-    result : TMLEResult
-        A point fit of ``TMLE``, ``CTMLE`` or ``DRTMLE`` with an arm-coded treatment.
+    result : TMLEResult or LongitudinalResult
+        A point fit of ``TMLE``, ``CTMLE`` or ``DRTMLE`` with an arm-coded treatment, or a
+        longitudinal fit of ``LTMLE``, ``SDR``, ``IPSI``, ``SurvivalDRTMLE``, an analytic
+        ``RieszLTMLE`` or ``SurvivalCTMLE`` (whose collaborative members print numbers
+        only).
     random_state : int or None, default=None
         The seed of the redraws. ``None`` uses the fit's seed, or fresh entropy on an unseeded
         fit; the seed used is recorded in ``seed``. On a seeded fit the default call reads the
@@ -1548,8 +1555,8 @@ def inverse_weight_calibration(
     Raises
     ------
     CapabilityError
-        On a fit the tools do not read: a non-TMLE estimator, a longitudinal or other later
-        family, a sampling or replicate-weight design, a continuous treatment, or a direct
+        On a fit the tools do not read: a non-TMLE estimator, a later family (Part C), a
+        sampling or replicate-weight design, a continuous point treatment, or a direct
         ``riesz_tmle`` fit. The record names the reason and an alternative.
     ValueError
         When ``draws`` is negative, positive and below ``20 m``, or positive on a clustered
@@ -1586,6 +1593,15 @@ def inverse_weight_calibration(
     refusal = weight_tools_refusal(result, "inverse_weight_calibration()")
     if refusal is not None:
         raise CapabilityError.from_refusal(refusal)
+    if str(getattr(result, "assessment_family", "point")) == "longitudinal":
+        from ._weight_longitudinal import attach_longitudinal_weights
+        from .longitudinal import _longitudinal_nuisances
+
+        report = attach_longitudinal_weights(
+            result, _longitudinal_nuisances(result), seed=random_state, draws=draws
+        )
+        assert report.weight_calibration is not None
+        return report.weight_calibration  # type: ignore[no-any-return]
     reading = _nuisance_diagnostics(
         result, weight_seed=random_state, weight_draws=draws
     ).weight_calibration
