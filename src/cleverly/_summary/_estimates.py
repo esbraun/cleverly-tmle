@@ -172,7 +172,9 @@ def df_cell(estimate: ParameterEstimate) -> Cell:
     """
     if estimate.reference_df is not None:
         return Cell(estimate.reference_df, str(estimate.reference_df))
-    if estimate.interval_scale == "skew_t" and estimate.effective_df is not None:
+    if (
+        estimate.interval_scale == "skew_t" or estimate.curve_t_reference
+    ) and estimate.effective_df is not None:
         df = float(estimate.effective_df)
         return Cell(df, f"{df:.1f}" if df < DF_SHOWN_BELOW else f"{DF_SHOWN_BELOW:.0f}+")
     return Cell(None, "normal")
@@ -215,11 +217,16 @@ def estimates_table(
         and estimate.interval_scale == "skew_t"
         and estimate.effective_df is not None
     ]
+    curve_t = [
+        name
+        for name, estimate in items
+        if inferential[name] and estimate.curve_t_reference and estimate.effective_df is not None
+    ]
     items_by_name = dict(items)
     # The df column shows when a df is small enough to matter: a t reference, or a
     # skew-widened t below DF_SHOWN_BELOW degrees of freedom.
     df_column = t_reference or any(
-        float(items_by_name[name].effective_df) < DF_SHOWN_BELOW for name in skewed
+        float(items_by_name[name].effective_df) < DF_SHOWN_BELOW for name in (*skewed, *curve_t)
     )
     experimental = [
         name for name, estimate in items if estimate.support.label == vocabulary.EXPERIMENTAL
@@ -408,6 +415,15 @@ def estimates_table(
                 "skew_widened",
                 vocabulary.NOTE_TEXTS[text].format(
                     names=_names(skewed), df_floor=f"{DF_SHOWN_BELOW:.0f}"
+                ),
+            )
+        )
+    if curve_t and df_column:
+        notes.append(
+            note(
+                "curve_t",
+                vocabulary.NOTE_TEXTS["curve_t"].format(
+                    names=_names(curve_t), df_floor=f"{DF_SHOWN_BELOW:.0f}"
                 ),
             )
         )

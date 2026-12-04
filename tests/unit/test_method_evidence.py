@@ -114,6 +114,13 @@ GATED_OFF_GRID: dict[str, str] = {
         "(ship-rule.csv, floors.csv), not from a property family. It declares no property cell "
         "and no comparator, so the switched variance has no grid row of its own"
     ),
+    "continuous-survival-early-interval": (
+        "its 48 median and upper-quartile rows of four cells gated the declared run of 646e7bc4 "
+        "under the candidate t interval, and its ship rule and controls are computed from the "
+        "stored readings (ship-rule.csv, variant-readings.csv), not from a property family. It "
+        "declares no property cell and no comparator, and the t did not ship, so it has no grid "
+        "row"
+    ),
     "continuous-survival-bootstrap": (
         "its 12 percentile rows at the median and upper quartile gated the declared run of "
         "f43bf6af by the primary rule; its calibration rule, shrunk-SE control, paired Wald "
@@ -440,6 +447,7 @@ class TestArtifacts:
         self, study: StudyRecord
     ) -> None:
         """A partial run may not overwrite a historical producer with its new source."""
+        from tests.studies import continuous_survival_underflow_rerun as underflow_rerun
         from tests.studies.evidence import band_rerun
         from tests.studies.evidence.seed_repair import (
             PLAN_PATH,
@@ -483,6 +491,9 @@ class TestArtifacts:
         if manifest["generation_mode"] == band_rerun.MODE:
             band_plan = band_rerun.PLAN_PATH.read_bytes()
             band_rerun.validate_composite_manifest(manifest, band_plan)
+            assert (
+                band_rerun.overlay_subject_findings(study.slug, study.artifacts, manifest) == []
+            ), "a reference overlay changed the subject's rows"
             rows = read_rows(study.artifact("property-replicates.parquet"))
             assert digest(csv_text(rows)) == manifest["composite"]["composite_property_csv_sha256"]
             moved = json.loads(band_plan)["studies"][study.slug]["moved_cells"]
@@ -490,6 +501,39 @@ class TestArtifacts:
                 band_rerun.carried_digest(rows, moved)
                 == manifest["composite"]["carried_property_rows_sha256"]
             ), "a band rerun changed a row its band does not determine"
+            return
+        if manifest["generation_mode"] == underflow_rerun.MODE:
+            underflow_plan = underflow_rerun.PLAN_PATH.read_bytes()
+            underflow_rerun.validate_composite_manifest(manifest, underflow_plan)
+            entry = json.loads(underflow_plan)["studies"][study.slug]
+            rows = underflow_rerun.read_row_file(entry["kind"], study.artifact(entry["row_file"]))
+            assert (
+                underflow_rerun.carried_digest(entry["kind"], rows, entry["keys"])
+                == entry["carried_rows_sha256"]
+            ), "the underflow rerun changed a row outside its replaced keys"
+            if entry["kind"] == "property":
+                # The stamped counts are the records' own: none left, every count zero.
+                records = property_failures.read(
+                    study.artifact(property_failures.PROPERTY_FAILURES)
+                )
+                stamped = property_failures.stamp(rows, records)
+                if records is None:
+                    stamped = stamped.assign(failed_replicates=0)
+                assert stamped["failed_replicates"].tolist() == rows["failed_replicates"].tolist()
+            record = json.loads(underflow_rerun.RECORD_PATH.read_bytes())
+            assert (
+                digest(underflow_rerun.RECORD_PATH.read_bytes())
+                == (json.loads(underflow_plan)["record"]["sha256"])
+            ), "the rerun record changed after the plan"
+            for cell, replicate, refit in underflow_rerun.replacements(record, study.slug):
+                mine = rows.loc[underflow_rerun.key_mask(entry["kind"], rows, [(cell, replicate)])]
+                order = ["cell"] if entry["kind"] == "property" else ["estimand"]
+                expected = refit.loc[:, list(mine.columns)].sort_values(order, ignore_index=True)
+                mine = mine.sort_values(order, ignore_index=True).astype(expected.dtypes)
+                # A refit's rows enter as the record holds them, every column, bit for bit.
+                assert csv_text(mine) == csv_text(expected), (
+                    f"{cell}/{replicate}: the installed rows are not the recorded refit"
+                )
             return
         plan_raw = PLAN_PATH.read_bytes()
         validate_composite_manifest(manifest, plan_raw)
@@ -1299,6 +1343,26 @@ class TestPublishedVerdicts:
                     f"{row.cell} publishes passed={row.passed} against its own count {count}"
                 )
 
+        pit = published.loc[published["property"] == "censored_pit"]
+        if not pit.empty:
+            declared = study.runner()
+            for row in pit.itertuples():
+                name, reading = str(row.cell).split("__", 1)
+                cell = declared.CELLS[name]
+                role = declared.READING if reading == "either" else cell.role(reading)
+                count = round(row.rejection_rate * row.replicates)
+                if role == declared.SIZE:
+                    expected = declared.size_passes(count, int(row.replicates))
+                elif role == declared.POWER:
+                    floor = declared.MUTATION_FLOOR if cell.mutation else declared.POWER_FLOOR
+                    expected = declared.power_passes(count, int(row.replicates), floor)
+                else:
+                    assert row.role == property_verdicts.DIAGNOSTIC_ROLE, row.cell
+                    expected = True
+                assert bool(row.passed) is expected, (
+                    f"{row.cell} publishes passed={row.passed} against its own count {count}"
+                )
+
         relative = published.loc[
             published["property"].isin({"refuter_size_relative", "refuter_mutation"})
         ]
@@ -1500,6 +1564,23 @@ class TestPublishedVerdicts:
                     f"{row.cell} is gated by no rule this test recomputes"
                 )
                 assert bool(row.passed) is bool(expected_dose.get(key, True)), (
+                    f"{row.cell} publishes passed={row.passed} against its own rule"
+                )
+
+        # ``learner-assessment-reassignment`` (X130 A3): each rule reads a count over an arm's
+        # samples, or their mean bias, and its rule cell is checked against the readings and the
+        # entries it summarizes, so its verdict is recomputed from the committed rows by the
+        # study's own rule functions; the readings and entries are diagnostic.
+        reassignment = published["property"] == "reassignment_rules"
+        if reassignment.any():
+            module = study.properties()
+            rows = read_rows(study.artifact("property-replicates.parquet"))
+            verdicts = module.rule_verdicts(rows)
+            expected_rules = {cell: verdicts[rule] for rule, cell in module.RULE_CELLS.items()}
+            for row in published.loc[reassignment].itertuples():
+                key = (row.property, row.cell)
+                assert key in expected_rules, f"{row.cell} is gated by no rule this test recomputes"
+                assert bool(row.passed) is bool(expected_rules[key]), (
                     f"{row.cell} publishes passed={row.passed} against its own rule"
                 )
 
@@ -2603,6 +2684,10 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         # partner carries the diagnostic role; a mutation row to its count and that interval.
         "refuter_size_relative",
         "refuter_mutation",
+        # X131 Part A: each censored PIT size row answers to its own Wilson upper limit, each
+        # power or mutation row to its own Wilson lower limit (checked below against the
+        # study's declared gates); the D-cell size, blind-spot and "either" rows are readings.
+        "censored_pit",
         # X45's positive cells answer to the calibration rule at one simulated history per
         # unit; its removed-share rows carry the diagnostic role.
         "monte_carlo_accounting",
@@ -2743,6 +2828,9 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         "dose_coverage",
         "dose_balance",
         "dose_ladder",
+        # X130 A3: the reassignment study's false-alarm, detection, keep and SE-ratio rules and
+        # its gated-to-fail controls.  Checked row by row below.
+        "reassignment_rules",
         "residual_necessity",
         # X76 (c), the patience study: a stop share or a share of models without W1 against
         # its floor, and the paired greedy difference against 0.25 whole-path SDs.
@@ -3021,6 +3109,10 @@ DIAGNOSTIC_PROPERTIES = frozenset(
         # X130 Part B: the dose study's drift readings and direct simulations.
         "dose_drift",
         "dose_status",
+        # X130 A3: the reassignment study's per-sample readings and entry simulations, which
+        # its rules read through ``reassignment_rules``.
+        "reassignment_readings",
+        "reassignment_entries",
         # X33's bounded fits on the parameters the bounds do not gate, and the unbounded fits on
         # the same draws, each reported with no verdict.
         "reported_calibration",
@@ -3405,6 +3497,12 @@ TRUTH_BOUND_ELSEWHERE: dict[str, str] = {
         "tests/unit/test_mediation_incremental_design.py::"
         "test_every_committed_property_truth_is_its_law_s_own binds every published row"
     ),
+    "learner-assessment-reassignment": (
+        "its rows map a committed run's per-sample readings, whose truths are a reading's "
+        "band centre or a count, and no draw of a law; tests/unit/"
+        "test_learner_assessment_reassignment_run.py::test_every_property_truth_is_declared binds "
+        "every committed row"
+    ),
     "learner-assessment-dose": (
         "most of its rows read a learner check against its null (rho = 1, a zero moment or "
         "move), which no law integrates; tests/unit/test_learner_assessment_dose_design.py::"
@@ -3601,6 +3699,10 @@ INERT_REFERENCE_MOVE = 1e-6
 #: pipeline and the index), so ``(law, seed)`` does not identify a stream. Each names the test
 #: that checks every key's seed is distinct instead.
 STREAM_SEEDED_STUDIES: dict[str, str] = {
+    "learner-assessment-reassignment": (
+        "tests/unit/test_learner_assessment_reassignment_run.py::"
+        "test_the_run_seeds_are_distinct_across_blocks_and_entries"
+    ),
     "learner-assessment-dose": (
         "tests/unit/test_learner_assessment_dose_design.py::"
         "test_seeds_are_distinct_across_families_and_sets"
@@ -5658,6 +5760,29 @@ NOT_ACCOUNTABLE_CLAUSES = frozenset(
         ("dose_ladder", "G5 on Q-ins__top"),
         ("dose_ladder", "G6 on Q-ins-C__top"),
         ("dose_ladder", "G9 on Q-ins-M__top"),
+        # learner-assessment-reassignment: each rule reads a count over an arm's samples or
+        # their mean bias, and a lost sample has no candidate value the study can defend.
+        ("reassignment_rules", "G1 L1-1000 on L1-1000-P-mis__detect"),
+        ("reassignment_rules", "G2 L1-1000 on L1-1000-P-ok2__false_alarm"),
+        ("reassignment_rules", "G3 L1-1000 on L1-1000-P-qg__false_alarm"),
+        ("reassignment_rules", "G4 L1-1000 on L1-1000-P-mis__keep"),
+        ("reassignment_rules", "c1 L1-1000 on L1-1000-P-mis-main__c1"),
+        ("reassignment_rules", "c2 L1-1000 on L1-1000-P-qg__plain_fail"),
+        ("reassignment_rules", "G1 L1-4000 on L1-4000-P-mis__detect"),
+        ("reassignment_rules", "G2 L1-4000 on L1-4000-P-ok2__false_alarm"),
+        ("reassignment_rules", "G2 L1-4000 P-ok4 on L1-4000-P-ok4__false_alarm"),
+        ("reassignment_rules", "G3 L1-4000 on L1-4000-P-qg__false_alarm"),
+        ("reassignment_rules", "G4 L1-4000 on L1-4000-P-mis__keep"),
+        ("reassignment_rules", "c1 L1-4000 on L1-4000-P-mis-main__c1"),
+        ("reassignment_rules", "c2 L1-4000 on L1-4000-P-qg__plain_fail"),
+        ("reassignment_rules", "B1 L2-4000 on L2-4000-P-mis__detect"),
+        ("reassignment_rules", "B2 L2-4000 P-ok3 on L2-4000-P-ok3__false_alarm"),
+        ("reassignment_rules", "B2 L2-4000 P-ok4 on L2-4000-P-ok4__false_alarm"),
+        ("reassignment_rules", "B3 L2-4000 on L2-4000-P-qg__false_alarm"),
+        ("reassignment_rules", "B4 L2-4000 on L2-4000-P-mis__keep"),
+        ("reassignment_rules", "B5 L2-1000 on L2-1000-P-qg__false_alarm"),
+        ("reassignment_rules", "c1 L2-4000 on L2-4000-P-mis-main__c1"),
+        ("reassignment_rules", "S6 on L1-1000-P-ins__below"),
     }
 )
 

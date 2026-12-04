@@ -1842,6 +1842,8 @@ stochastic-regimes,targeting_necessity,bias equivalent,bias
 stochastic-regimes,targeting_necessity,least displacement over labels,control_concentrated
 stochastic-regimes,type_i_error,coverage floor,coverage/0.5
 stochastic-regimes,type_i_error,rejection ceiling,rejection/0.1
+survival-calibration-continuous,censored_pit,power: Wilson lower at least its floor,se_low
+survival-calibration-continuous,censored_pit,size: Wilson upper at most 0.075,rejection/0.1
 survival-dr-tmle,double_robustness,bias discriminated,pair_collapse
 survival-dr-tmle,double_robustness,bias equivalent,bias
 survival-dr-tmle,double_robustness,se ratio in union band,se/0.05
@@ -2366,6 +2368,27 @@ case-control-known-prevalence,interval_calibration,noise se ratio below band,se_
 case-control-known-prevalence,interval_calibration,se ratio above band,se_low
 case-control-known-prevalence,interval_calibration,se ratio below band,se_high
 case-control-known-prevalence,interval_calibration,se ratio in calibration band,affine
+learner-assessment-reassignment,reassignment_rules,B1 L2-4000 on L2-4000-P-mis__detect,affine
+learner-assessment-reassignment,reassignment_rules,B2 L2-4000 P-ok3 on L2-4000-P-ok3__false_alarm,se_low
+learner-assessment-reassignment,reassignment_rules,B2 L2-4000 P-ok4 on L2-4000-P-ok4__false_alarm,se_low
+learner-assessment-reassignment,reassignment_rules,B3 L2-4000 on L2-4000-P-qg__false_alarm,se_low
+learner-assessment-reassignment,reassignment_rules,B4 L2-4000 on L2-4000-P-mis__keep,se_low
+learner-assessment-reassignment,reassignment_rules,B5 L2-1000 on L2-1000-P-qg__false_alarm,se_low
+learner-assessment-reassignment,reassignment_rules,G1 L1-1000 on L1-1000-P-mis__detect,se_high
+learner-assessment-reassignment,reassignment_rules,G1 L1-4000 on L1-4000-P-mis__detect,rejection/0.01
+learner-assessment-reassignment,reassignment_rules,G2 L1-1000 on L1-1000-P-ok2__false_alarm,se_low
+learner-assessment-reassignment,reassignment_rules,G2 L1-4000 P-ok4 on L1-4000-P-ok4__false_alarm,se_low
+learner-assessment-reassignment,reassignment_rules,G2 L1-4000 on L1-4000-P-ok2__false_alarm,se_low
+learner-assessment-reassignment,reassignment_rules,G3 L1-1000 on L1-1000-P-qg__false_alarm,se_low
+learner-assessment-reassignment,reassignment_rules,G3 L1-4000 on L1-4000-P-qg__false_alarm,se_low
+learner-assessment-reassignment,reassignment_rules,G4 L1-1000 on L1-1000-P-mis__keep,se_low
+learner-assessment-reassignment,reassignment_rules,G4 L1-4000 on L1-4000-P-mis__keep,se_low
+learner-assessment-reassignment,reassignment_rules,S6 on L1-1000-P-ins__below,se_low
+learner-assessment-reassignment,reassignment_rules,c1 L1-1000 on L1-1000-P-mis-main__c1,se_low
+learner-assessment-reassignment,reassignment_rules,c1 L1-4000 on L1-4000-P-mis-main__c1,se_low
+learner-assessment-reassignment,reassignment_rules,c1 L2-4000 on L2-4000-P-mis-main__c1,se_low
+learner-assessment-reassignment,reassignment_rules,c2 L1-1000 on L1-1000-P-qg__plain_fail,se_low
+learner-assessment-reassignment,reassignment_rules,c2 L1-4000 on L1-4000-P-qg__plain_fail,se_low
 two-phase-tmle,design_bias,bias discriminated,control_diffuse
 two-phase-tmle,interval_calibration,coverage in calibration band,shift/0.7
 two-phase-tmle,interval_calibration,noise se ratio below band,se_high

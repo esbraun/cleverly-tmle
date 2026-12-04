@@ -16,6 +16,7 @@ import numpy as np
 import pandas as pd
 
 from cleverly.data import CausalData
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies.evidence import property_failures as pf
 from tests.studies.evidence.inference import (
     Interval,
@@ -117,11 +118,11 @@ def power_cell_pass_probability(
     is at least :data:`MINIMUM_POWER`.  At a true rejection probability ``power`` over
     ``replicates`` replications this is a binomial tail.
     """
-    from scipy.stats import beta, binom
+    from scipy.stats import binom
 
     successes = np.arange(1, replicates + 1)
     tail = (1.0 - confidence_level) / 2.0
-    lower = beta.ppf(tail, successes, replicates - successes + 1)
+    lower = beta_quantile(tail, successes, replicates - successes + 1)
     passing = successes[lower >= MINIMUM_POWER]
     if passing.size == 0:
         return 0.0

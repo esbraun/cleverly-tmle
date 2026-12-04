@@ -70,6 +70,7 @@ import pandas as pd
 from scipy import stats
 from scipy.special import expit
 
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies import clustered_unequal_laws as laws
 from tests.studies import few_cluster_floor as floor
 from tests.studies import few_cluster_floor_tmle as source
@@ -424,7 +425,7 @@ def lower_end(hits: int, draws: int) -> float:
     """The lower end of the two-sided :data:`ADEQUATE_CONFIDENCE` Clopper-Pearson interval."""
     if hits == 0:
         return 0.0
-    return float(stats.beta.ppf((1.0 - ADEQUATE_CONFIDENCE) / 2.0, hits, draws - hits + 1))
+    return float(beta_quantile((1.0 - ADEQUATE_CONFIDENCE) / 2.0, hits, draws - hits + 1))
 
 
 def holm_adjusted(pvalues: Sequence[float]) -> np.ndarray:

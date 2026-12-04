@@ -87,6 +87,7 @@ import numpy as np
 import pandas as pd
 from scipy.stats import beta, binom, norm
 
+from cleverly.utils.quantiles import beta_quantile
 from tests.parallel import STUDY_JOBS
 from tests.studies import canonical_mtp_policy_variance as study
 from tests.studies import mtp_boundaries_common as law_b
@@ -903,7 +904,7 @@ PROBE5_ROWS_OF: dict[tuple[str, str, str], str] = {
 def max_covered(replicates: int, ceiling: float, level: float = 0.99) -> int:
     """The most covered replicates whose Clopper-Pearson upper bound falls below ``ceiling``."""
     covered = np.arange(replicates)
-    upper = beta.ppf(1 - (1 - level) / 2, covered + 1, replicates - covered)
+    upper = beta_quantile(1 - (1 - level) / 2, covered + 1, replicates - covered)
     below = covered[upper < ceiling]
     return int(below.max()) if below.size else -1
 
@@ -911,7 +912,7 @@ def max_covered(replicates: int, ceiling: float, level: float = 0.99) -> int:
 def min_covered(replicates: int, floor: float, level: float = 0.99) -> int:
     """The fewest covered replicates whose Clopper-Pearson lower bound reaches ``floor``."""
     covered = np.arange(1, replicates + 1)
-    lower = beta.ppf((1 - level) / 2, covered, replicates - covered + 1)
+    lower = beta_quantile((1 - level) / 2, covered, replicates - covered + 1)
     above = covered[lower >= floor]
     return int(above.min()) if above.size else replicates + 1
 

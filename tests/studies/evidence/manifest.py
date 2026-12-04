@@ -619,12 +619,15 @@ def write_manifest(
     configuration: Mapping[str, Any] | None = None,
     subject_provenance: Mapping[str, Any] | None = None,
     module_hashes: Mapping[str, str] | None = None,
+    carried: Mapping[str, Any] | None = None,
 ) -> None:
     """Write the artefact manifest for one study.
 
     ``subject_provenance`` and ``module_hashes`` replace the subject's provenance and the study
     module hashes of this checkout.  A reference-only run (X59) passes the committed ones,
-    because its subject rows are the committed run's.
+    because its subject rows are the committed run's.  ``carried`` holds the committed
+    manifest's top-level records of how those rows were made that a reference-only run does
+    not remake (a band rerun's ``generation_mode`` and ``composite``), copied unchanged.
 
     Inside :func:`declared_stack`, a manifest that records this checkout's provenance also
     records ``generated_with.declared_stack``: the study's declared versions and each one the
@@ -722,6 +725,7 @@ def write_manifest(
         ),
         "reference_sha256": {} if pending else reference_hashes(files),
         "sha256": hashes(artifacts),
+        **dict(carried or {}),
     }
     if pending:
         payload["comparator"] = {

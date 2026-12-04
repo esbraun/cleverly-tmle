@@ -148,6 +148,9 @@ categorized API tables.
    cleverly.survival.ContinuousSurvivalResult
    cleverly.survival.ContinuousSurvivalRecord
    cleverly.survival.CoxHazard
+   cleverly.survival.CensoredPIT
+   cleverly.survival.RiskCalibration
+   cleverly.survival.diagnostics.censored_pit
    cleverly.survival.ContinuousLongitudinalTMLE
    cleverly.survival.ContinuousLongitudinalData
    cleverly.survival.ContinuousLongitudinalResult
@@ -317,6 +320,9 @@ categorized API tables.
    cleverly.validation.PlannedRefitTest
    cleverly.validation.RefutationCheckpoint
    cleverly.validation.RefutationProgress
+   cleverly.validation.ReassignmentLaw
+   cleverly.validation.FrozenReassignment
+   cleverly.validation.PropensitySelection
    cleverly.validation.LearnerAssessment
    cleverly.validation.LearnerCheck
    cleverly.validation.CoverageStudy

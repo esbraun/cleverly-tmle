@@ -62,6 +62,7 @@ from sklearn.ensemble import RandomForestClassifier
 
 from cleverly.estimators import TMLE
 from cleverly.inference import Transform, constant_outcome_cells, wald_ci
+from cleverly.utils.quantiles import beta_quantile
 from tests.parallel import STUDY_JOBS
 from tests.studies import canonical_composite_drtmle as composite
 from tests.studies import canonical_multi_arm_mar_drtmle as multi_arm_mar
@@ -826,7 +827,7 @@ def _lower_limits(replicates: int, level: float = MARGINS.confidence_level) -> n
     counts = np.arange(replicates + 1)
     tail = (1.0 - level) / 2.0
     return np.where(
-        counts > 0, stats.beta.ppf(tail, np.maximum(counts, 1), replicates - counts + 1), 0.0
+        counts > 0, beta_quantile(tail, np.maximum(counts, 1), replicates - counts + 1), 0.0
     )
 
 
@@ -848,7 +849,7 @@ def two_leg_pass(coverage: float, replicates: int = 2_000, withheld: float = 0.0
         covers = np.arange(count + 1)
         upper = np.where(
             covers < count,
-            stats.beta.ppf(1.0 - tail, covers + 1, np.maximum(count - covers, 1)),
+            beta_quantile(1.0 - tail, covers + 1, np.maximum(count - covers, 1)),
             1.0,
         )
         mass = stats.binom.pmf(covers, count, coverage)
@@ -865,7 +866,7 @@ def lower_leg_pass(coverage: float, replicates: int = 2_000, floor: float = NON_
 
 def gain_passes(b: int, c: int, level: float = PAIRED_GAIN_LEVEL) -> bool:
     """Whether the exact conditional one-sided lower bound of ``b / (b + c)`` is above 1/2."""
-    return bool(b > 0 and stats.beta.ppf(1.0 - level, b, c + 1) > 0.5)
+    return bool(b > 0 and beta_quantile(1.0 - level, b, c + 1) > 0.5)
 
 
 def paired_gain_power(

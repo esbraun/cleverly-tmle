@@ -36,6 +36,7 @@ matplotlib.use("Agg")
 
 import matplotlib.pyplot as plt
 from matplotlib.figure import Figure
+from matplotlib.text import Text
 from scipy.special import expit
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
@@ -68,6 +69,7 @@ from cleverly.estimators.dose_response import DoseResponse, DoseResponseTMLE
 from cleverly.exceptions import CapabilityError
 from cleverly.learners import GLM
 from cleverly.longitudinal import LTMLE, BlipProjection, StructuralNestedMean
+from cleverly.plotting import _core
 from tests.unit import _capability_sweep_support as sweep
 from tests.unit import _mtp_route_kinds as mtp_route_kinds
 from tests.unit import _riesz_kinds as riesz_kinds
@@ -898,7 +900,7 @@ EXPECTED: dict[str, dict[str, str]] = {
         "weights": "draws",
         "balance": "draws",
         "learners": "draws",
-        "calibration": "CapabilityError: calibration() draws a nuisance report's",
+        "calibration": "draws",
         "repeats": "CapabilityError: repeats() draws the estimate of",
         "bootstrap": "draws",
     },
@@ -1090,7 +1092,7 @@ EXPECTED: dict[str, dict[str, str]] = {
         "weights": "draws",
         "balance": "draws",
         "learners": "draws",
-        "calibration": "CapabilityError: calibration() draws a nuisance report's",
+        "calibration": "draws",
         "repeats": "CapabilityError: repeats() draws the estimate of",
         "bootstrap": "ValueError: this fit holds no bootstrap",
     },
@@ -1116,7 +1118,7 @@ EXPECTED: dict[str, dict[str, str]] = {
         "weights": "draws",
         "balance": "draws",
         "learners": "draws",
-        "calibration": "CapabilityError: calibration() draws a nuisance report's",
+        "calibration": "draws",
         "repeats": "CapabilityError: repeats() draws the estimate of",
         "bootstrap": "draws",
     },
@@ -1128,7 +1130,7 @@ EXPECTED: dict[str, dict[str, str]] = {
         "weights": "draws",
         "balance": "draws",
         "learners": "draws",
-        "calibration": "CapabilityError: calibration() draws a nuisance report's",
+        "calibration": "draws",
         "repeats": "CapabilityError: repeats() draws the estimate of",
         "bootstrap": "ValueError: this fit holds no bootstrap",
     },
@@ -1140,7 +1142,7 @@ EXPECTED: dict[str, dict[str, str]] = {
         "weights": "draws",
         "balance": "draws",
         "learners": "draws",
-        "calibration": "CapabilityError: calibration() draws a nuisance report's",
+        "calibration": "draws",
         "repeats": "CapabilityError: repeats() draws the estimate of",
         "bootstrap": "ValueError: this fit holds no bootstrap",
     },
@@ -1959,10 +1961,15 @@ def test_repeats_draws_each_adaptive_iptw_draw(fits: Any) -> None:
 
 
 @_SHARED
-def test_calibration_does_not_call_a_hazard_library_a_continuous_outcome(fits: Any) -> None:
-    with pytest.raises(CapabilityError) as caught:
-        plotting.calibration(fits("continuous_survival"))
-    assert "continuous outcome" not in str(caught.value)
+def test_calibration_draws_a_continuous_survival_fits_censored_pit(fits: Any) -> None:
+    """One PIT panel per fitted curve, each with its test (or why it is withheld) above."""
+    fig = plotting.calibration(fits("continuous_survival"))
+    titles = [axis.get_title(loc="left") for axis in fig.axes]
+    assert titles == ["All-cause survival curve", "Censoring curve"]
+    subtitle = [t.get_text() for t in fig.findobj(Text) if t.get_gid() == _core.GID_SUBTITLE]
+    assert subtitle[0].startswith("All-cause survival curve: ")
+    assert "; Censoring curve: " in subtitle[0]
+    plt.close(fig)
 
 
 @_SHARED

@@ -199,6 +199,7 @@ def _record_fields(fit: Fit) -> dict[str, Any]:
             "last_time_floor_share",
             "jump_bound_share",
             "jump_bound_at_risk_share",
+            "survival_underflow_share",
             "frozen_share",
             "off_grid_share",
             "grid_size",
@@ -644,6 +645,134 @@ class Exclusive(Wrapped):
                 cls._inside -= 1
 
 
+class ExclusiveFit(Wrapped):
+    """A user learner that records whether two threads were ever inside its fit at once."""
+
+    overlapped = False
+    _inside = 0
+    _guard = threading.Lock()
+
+    def fit(self, X: Any, time_: Any, event: Any) -> ExclusiveFit:
+        cls = type(self)
+        with cls._guard:
+            cls._inside += 1
+            if cls._inside > 1:
+                cls.overlapped = True
+        try:
+            time.sleep(0.01)  # long enough that a second thread arrives while the first is in
+            super().fit(X, time_, event)
+            return self
+        finally:
+            with cls._guard:
+                cls._inside -= 1
+
+
+@pytest.mark.parametrize("locked", [True, False])
+def test_a_user_learner_s_nuisance_fits_never_overlap(
+    locked: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """X139 A4: the nuisance jobs of a user learner hold the walk's learner lock.
+
+    Mutation control: without the lock, the cause and censoring jobs fit at once.
+    """
+    if not locked:
+        monkeypatch.setattr(engine, "_LEARNER_LOCK", contextlib.nullcontext())
+    extra = {"hazard_library": [ExclusiveFit()], "censoring_library": [ExclusiveFit()]}
+    ExclusiveFit.overlapped = False
+    three = _fit("two causes", rows=37, resident=0.0, n_jobs=3, **extra)
+    assert ExclusiveFit.overlapped is not locked
+    if locked:
+        one = _fit("two causes", rows=37, resident=0.0, **extra)
+        assert _bitwise(_record_fields(three), _record_fields(one)) == []
+
+
+class ExclusiveClassifier(BaseEstimator):  # type: ignore[misc]
+    """A user treatment learner sharing ``ExclusiveFit``'s record of overlapping fits."""
+
+    def fit(self, X: Any, y: Any) -> ExclusiveClassifier:
+        from sklearn.linear_model import LogisticRegression
+
+        cls = ExclusiveFit
+        with cls._guard:
+            cls._inside += 1
+            if cls._inside > 1:
+                cls.overlapped = True
+        try:
+            # Long enough that a later fold's treatment job starts while this one is inside.
+            time.sleep(0.2)
+            self.model_ = LogisticRegression().fit(X, y)
+            self.classes_ = self.model_.classes_
+            return self
+        finally:
+            with cls._guard:
+                cls._inside -= 1
+
+    def predict_proba(self, X: Any) -> np.ndarray:
+        return np.asarray(self.model_.predict_proba(X))
+
+
+@pytest.mark.parametrize("locked", [True, False])
+def test_a_user_treatment_learner_s_fits_never_overlap(
+    locked: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """X139 A4: each fold's treatment job holds the learner lock for a user treatment learner.
+
+    The hazards are the shipped ones, so only the three folds' treatment jobs could overlap;
+    without the lock (mutation control) they do.
+    """
+    if not locked:
+        monkeypatch.setattr(engine, "_LEARNER_LOCK", contextlib.nullcontext())
+    ExclusiveFit.overlapped = False
+    extra = {"treatment_learner": ExclusiveClassifier(), "cross_fit": True}
+    three = _fit("two causes", rows=37, resident=0.0, n_jobs=3, **extra)
+    assert ExclusiveFit.overlapped is not locked
+    if locked:
+        one = _fit("two causes", rows=37, resident=0.0, **extra)
+        assert _bitwise(_record_fields(three), _record_fields(one)) == []
+
+
+def test_the_nuisance_jobs_warnings_reach_the_caller_in_job_order(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """X139 A4: at n_jobs 3 the jobs finish out of order; their warnings arrive in job order."""
+    from cleverly._warnings import recording
+    from cleverly._warnings import warn as package_warn
+
+    select = engine.select_hazard
+    propensity = engine._fit_propensity
+
+    def slow_select(library: Any, X: Any, time_: Any, event: Any, inner: Any) -> Any:
+        events = int(np.sum(event))
+        time.sleep(0.003 * (events % 5))  # the jobs finish in an order of their own
+        # The package warns once per message, so each job's names its training rows and events.
+        rows = int(np.flatnonzero(event).sum())
+        package_warn(f"hazard {len(time_)} {events} {rows} {float(np.sum(time_)):.9g}", UserWarning)
+        return select(library, X, time_, event, inner)
+
+    def slow_propensity(*args: Any) -> Any:
+        package_warn(f"treatment {int(np.argmax(args[4]))}", UserWarning)
+        return propensity(*args)
+
+    monkeypatch.setattr(engine, "select_hazard", slow_select)
+    monkeypatch.setattr(engine, "_fit_propensity", slow_propensity)
+    seen = {}
+    fits = {}
+    for jobs in (1, 3):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            with recording() as records:
+                fits[jobs] = _fit("two causes", rows=37, resident=0.0, n_jobs=jobs, cross_fit=True)
+        seen[jobs] = [
+            str(record.message)
+            for record in records
+            if str(record.message).startswith(("hazard", "treatment"))
+        ]
+    # Three folds, each with two causes, the censoring and the treatment.
+    assert len(seen[1]) == 3 * 4, " | ".join(seen[1])
+    assert seen[3] == seen[1]
+    assert _bitwise(_record_fields(fits[3]), _record_fields(fits[1])) == []
+
+
 @pytest.mark.parametrize("name", ["two causes", "three causes", "restricted mean", "accepted hold"])
 @pytest.mark.parametrize("resident", [0.0, 0.5, 1.0])
 def test_threads_change_no_bit(name: str, resident: float) -> None:
@@ -691,6 +820,9 @@ def test_threads_change_no_bit_with_two_blas_threads(monkeypatch: pytest.MonkeyP
 
         for_blocks(count, observed, commit, n_jobs)
 
+    # The walk alone: the engine binds ``for_blocks`` by name for its nuisance jobs, which run
+    # under the package's own thread limit (tested below), so this patch sees only the walk's
+    # blocks, which must run at the caller's setting.
     monkeypatch.setattr(_chunked, "for_blocks", watched)
     with threadpoolctl.threadpool_limits(2, user_api="blas"):
         caller = blas()
@@ -753,8 +885,9 @@ def test_a_block_error_under_threads_reaches_the_caller(monkeypatch: pytest.Monk
         _fit("two causes", rows=37, resident=0.0, n_jobs=2)
 
 
-def test_for_blocks_commits_in_block_order_with_a_bounded_lead() -> None:
-    """R2: commits run in block order on the caller, at most 2 n_jobs blocks ahead."""
+@pytest.mark.parametrize("batch", [None, 1, 5, 40])
+def test_for_blocks_commits_in_block_order_with_a_bounded_lead(batch: int | None) -> None:
+    """R2: commits run in block order on the caller, at most one batch ahead (2 n_jobs)."""
     started: list[int] = []
     committed: list[int] = []
     lead: list[int] = []
@@ -773,14 +906,17 @@ def test_for_blocks_commits_in_block_order_with_a_bounded_lead() -> None:
         assert value == k * k
         committed.append(k)
 
-    _chunked.for_blocks(40, work, commit, n_jobs=3)
+    _chunked.for_blocks(40, work, commit, n_jobs=3, batch=batch)
     assert committed == list(range(40))
     assert sorted(started) == list(range(40))
-    assert max(lead) < 2 * 3
+    assert max(lead) < (2 * 3 if batch is None else batch)
 
 
+@pytest.mark.parametrize("batch", [None, 1, 12])
 @pytest.mark.parametrize("n_jobs", [1, 3])
-def test_each_block_s_warnings_reach_the_caller_in_block_order(n_jobs: int) -> None:
+def test_each_block_s_warnings_reach_the_caller_in_block_order(
+    n_jobs: int, batch: int | None
+) -> None:
     """Threads finish out of order; their package warnings are merged in block order."""
     from cleverly._warnings import recording
     from cleverly._warnings import warn as package_warn
@@ -793,8 +929,35 @@ def test_each_block_s_warnings_reach_the_caller_in_block_order(n_jobs: int) -> N
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         with recording() as records:
-            _chunked.for_blocks(12, work, lambda k, value: None, n_jobs=n_jobs)
+            _chunked.for_blocks(12, work, lambda k, value: None, n_jobs=n_jobs, batch=batch)
     assert [record.message for record in records] == [f"block {k}" for k in range(12)]
+
+
+def test_one_batch_raises_the_earliest_failure_with_its_frames_cleared() -> None:
+    """All blocks in one batch: the earliest failing block's error is raised, in block order,
+    after the batch, and a failed block keeps no frame locals (its arrays)."""
+    import weakref
+
+    held: list[Any] = []
+
+    class Block:
+        pass
+
+    def work(k: int) -> int:
+        block = Block()
+        held.append(weakref.ref(block))
+        time.sleep(0.002 * (11 - k))  # the later failure finishes first
+        if k in (4, 9):
+            raise RuntimeError(f"block {k}")
+        del block
+        return k
+
+    committed: list[int] = []
+    with pytest.raises(RuntimeError, match="block 4") as caught:
+        _chunked.for_blocks(12, work, lambda k, value: committed.append(k), n_jobs=3, batch=12)
+    assert committed == [0, 1, 2, 3]
+    assert caught.value.__traceback__ is not None
+    assert all(ref() is None for ref in held)
 
 
 @pytest.mark.parametrize("value", [0, -2, 1.5, True, "2"])
@@ -1376,11 +1539,12 @@ def test_a_bounded_pair_takes_its_own_walk_floor(monkeypatch: pytest.MonkeyPatch
 
 
 def test_a_bounded_survival_that_underflows_is_refused() -> None:
-    """Rows with ``w0 < -1.8`` jump by 30 per cause at every time: each cell is bounded to
-    1 - 1e-8, and the survival, 1e-8 to the power of the times, underflows."""
+    """Rows with ``w0 < -1.8`` jump by 30 per cause at every time, at both arms: each cell is
+    bounded to 1 - 1e-8, and the survival, 1e-8 to the power of the times, underflows at the
+    received arm of such a row before its own time, where the score divides by it."""
     name = "two causes"
     extra = {"hazard_library": [Wrapped("refuse", 1.0)], "censoring_library": [Wrapped()]}
-    with pytest.raises(DataError, match="survival falls below") as caught:
+    with pytest.raises(DataError, match="falls below 1e-250 by its own observed time") as caught:
         _fit(name, rows=ROWS, **extra)
     # The refusal names the bound, since a refused fit returns nothing to warn about.
     message = str(caught.value)
@@ -1434,3 +1598,39 @@ def test_a_kept_block_takes_each_step_in_its_own_arrays(monkeypatch: pytest.Monk
     assert stepped
     for calls in seen.values():
         assert len({address for _, address in calls}) == 1, calls
+
+
+def test_the_nuisance_fits_run_under_the_thread_limit_and_restore_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """X139 A4: each nuisance fit runs under the package's native limit, at any ``n_jobs``.
+
+    The caller's BLAS setting is back once the fit returns, and the result does not depend on
+    ``n_jobs`` because every fit sees the same limit.
+    """
+    threadpoolctl = pytest.importorskip("threadpoolctl")
+    from cleverly.survival import cox
+
+    def blas() -> set[int]:
+        return {
+            info["num_threads"]
+            for info in threadpoolctl.threadpool_info()
+            if info["user_api"] == "blas"
+        }
+
+    inside: list[set[int]] = []
+    select = cox.select_hazard
+
+    def watched(*args: Any, **kwargs: Any) -> Any:
+        inside.append(blas())
+        return select(*args, **kwargs)
+
+    if not blas():
+        pytest.skip("threadpoolctl reports no BLAS pool to limit")
+    monkeypatch.setattr(engine, "select_hazard", watched)
+    with threadpoolctl.threadpool_limits(2, user_api="blas"):
+        one = _fit("two causes", rows=37, resident=0.0)
+        two = _fit("two causes", rows=37, resident=0.0, n_jobs=2)
+        assert blas() == {2}
+    assert inside and all(seen == {1} for seen in inside)
+    assert _bitwise(_record_fields(two), _record_fields(one)) == []

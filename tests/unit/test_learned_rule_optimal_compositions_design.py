@@ -17,9 +17,10 @@ import pandas as pd
 import pytest
 from scipy.integrate import quad
 from scipy.optimize import brentq
-from scipy.stats import beta, binom, norm
+from scipy.stats import binom, norm
 
 from cleverly._support_rows import point_row
+from cleverly.utils.quantiles import beta_quantile
 from tests.canonical import learned_rule_run
 from tests.studies import _learned_rule_intermediate_law as zlaw
 from tests.studies import _learned_rule_optimal_compositions_law as law
@@ -302,7 +303,7 @@ def target_control_power(
     critical = base.CRITICAL * se_ratio
     covered = norm.cdf(critical - z) - norm.cdf(-critical - z)
     hits = np.arange(replicates + 1)
-    upper = np.where(hits < replicates, beta.ppf(0.995, hits + 1, replicates - hits), 1.0)
+    upper = np.where(hits < replicates, beta_quantile(0.995, hits + 1, replicates - hits), 1.0)
     floor = study.STUDY.margins.calibration_coverage[0]
     return float(np.sum(binom.pmf(hits, replicates, covered) * (upper < floor)))
 

@@ -780,6 +780,9 @@ def registered() -> tuple[StudyRecord, ...]:
         STUDY as CONTINUOUS_SURVIVAL_BOOTSTRAP_CROSS_FITTED,
     )
     from tests.studies.continuous_survival_causes import STUDY as CONTINUOUS_SURVIVAL_CAUSES
+    from tests.studies.continuous_survival_early_interval import (
+        STUDY as CONTINUOUS_SURVIVAL_EARLY_INTERVAL,
+    )
     from tests.studies.continuous_survival_functionals import (
         STUDY as CONTINUOUS_SURVIVAL_FUNCTIONALS,
     )
@@ -838,6 +841,9 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.learned_rule_strata import STUDY as LEARNED_RULE_STRATA
     from tests.studies.learner_assessment_dose import STUDY as LEARNER_ASSESSMENT_DOSE
     from tests.studies.learner_assessment_point import STUDY as LEARNER_ASSESSMENT_POINT
+    from tests.studies.learner_assessment_reassignment_record import (
+        STUDY as LEARNER_ASSESSMENT_REASSIGNMENT,
+    )
     from tests.studies.longitudinal_repeated_crossfit import STUDY as LONGITUDINAL_REPEATED_CROSSFIT
     from tests.studies.marginal_bound_coverage import STUDY as MARGINAL_BOUND_LIMIT_COVERAGE
     from tests.studies.mediation_incremental import STUDY as MEDIATION_INCREMENTAL
@@ -877,6 +883,9 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.separable_effects import STUDY as SEPARABLE_EFFECTS
     from tests.studies.small_sample_wald import STUDY as SMALL_SAMPLE_WALD
     from tests.studies.stratified_drtmle_foldwise import STUDY as STRATIFIED_DRTMLE_FOLDWISE
+    from tests.studies.survival_calibration_continuous import (
+        STUDY as SURVIVAL_CALIBRATION_CONTINUOUS,
+    )
     from tests.studies.survival_ctmle import STUDY as SURVIVAL_CTMLE
     from tests.studies.survival_dr_tmle import STUDY as SURVIVAL_DR_TMLE
     from tests.studies.targeting_curves import STUDY as TARGETING_CURVES
@@ -952,6 +961,7 @@ def registered() -> tuple[StudyRecord, ...]:
         EP_ASSESSMENT,
         LEARNER_ASSESSMENT_POINT,
         LEARNER_ASSESSMENT_DOSE,
+        LEARNER_ASSESSMENT_REASSIGNMENT,
         LEARNED_RULE_EP,
         LEARNED_RULE_EP_DECLARED,
         ELIMINATED_COMPETING_EVENTS,
@@ -966,6 +976,7 @@ def registered() -> tuple[StudyRecord, ...]:
         CONTINUOUS_SURVIVAL,
         CONTINUOUS_SURVIVAL_FUNCTIONALS,
         CONTINUOUS_SURVIVAL_VARIANCE,
+        CONTINUOUS_SURVIVAL_EARLY_INTERVAL,
         CONTINUOUS_SURVIVAL_CAUSES,
         CONTINUOUS_SURVIVAL_BOOTSTRAP,
         CONTINUOUS_SURVIVAL_BOOTSTRAP_CROSS_FITTED,
@@ -1081,6 +1092,7 @@ def registered() -> tuple[StudyRecord, ...]:
         REFUTER_CALIBRATION_BAND,
         REFUTER_CALIBRATION_CONTINUOUS_SURVIVAL,
         REFUTER_SAMPLED,
+        SURVIVAL_CALIBRATION_CONTINUOUS,
         DEFAULT_SIMULTANEOUS_BANDS,
         BAND_T_REFERENCE,
         BAND_T_REFERENCE_HELD_OUT,

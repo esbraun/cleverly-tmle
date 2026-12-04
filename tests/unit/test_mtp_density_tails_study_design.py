@@ -29,8 +29,9 @@ import numpy as np
 import pandas as pd
 import pytest
 from scipy.integrate import quad
-from scipy.stats import beta, betabinom, binom, norm, poisson
+from scipy.stats import betabinom, binom, norm, poisson
 
+from cleverly.utils.quantiles import beta_quantile
 from tests import mtp_density_tails_law as law
 from tests.studies import canonical_mtp_density_tails as study
 from tests.studies import mtp_density_tails_fits as fits
@@ -560,7 +561,7 @@ def _coverage_control_power(coverage: float, replicates: int) -> float:
     alpha = 1.0 - MARGINS.confidence_level
     counts = np.arange(replicates + 1)
     upper = np.where(
-        counts == replicates, 1.0, beta.ppf(1 - alpha / 2, counts + 1, replicates - counts)
+        counts == replicates, 1.0, beta_quantile(1 - alpha / 2, counts + 1, replicates - counts)
     )
     return float(binom.pmf(counts, replicates, coverage)[upper < floor].sum())
 
@@ -768,8 +769,8 @@ def departure(rows: pd.DataFrame, label: str, covered: int) -> bool:
     index = rng.integers(0, len(rows), (2_000, len(rows)))
     ratios = se[index].mean(axis=1) / estimate[index].std(axis=1, ddof=1)
     low, high = np.quantile(ratios, [0.005, 0.995])
-    c_low = beta.ppf(0.005, covered, len(rows) - covered + 1) if covered else 0.0
-    c_high = beta.ppf(0.995, covered + 1, len(rows) - covered) if covered < len(rows) else 1.0
+    c_low = beta_quantile(0.005, covered, len(rows) - covered + 1) if covered else 0.0
+    c_high = beta_quantile(0.995, covered + 1, len(rows) - covered) if covered < len(rows) else 1.0
     return bool(low > 1.0 or high < 1.0 or c_low > 0.95 or c_high < 0.95)
 
 

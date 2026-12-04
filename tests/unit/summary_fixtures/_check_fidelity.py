@@ -168,7 +168,16 @@ _RESULTS = {
     "passed": vocabulary.CHECK_RESULTS["passed"],
     "failed": vocabulary.CHECK_RESULTS["failed"],
     "descriptive": vocabulary.CHECK_RESULTS["descriptive"],
+    "no_confident_fail": vocabulary.CHECK_RESULTS["no_confident_fail"],
+    "no_verdict": vocabulary.CHECK_RESULTS["no_verdict"],
 }
+
+#: The tests whose only verdict is a confident fail (``_refute_summary._FAIL_ONLY_TESTS``).
+_FAIL_ONLY_TESTS = frozenset({"reassignment"})
+
+
+def _fail_only_kind(test: Any) -> bool:
+    return bool(test.fail_only) or test.name in _FAIL_ONLY_TESTS
 
 
 def read_refutation(report: Any, text: str) -> None:
@@ -195,6 +204,11 @@ def read_refutation(report: Any, text: str) -> None:
     assert (min(repeats), max(repeats)) == (min(counts), max(counts)), (repeats, counts)
     verdict = report.passed
     expected = "descriptive" if verdict is None else ("passed" if verdict else "failed")
+    # A report whose only open tests are fail-only reads "no confident fail", or "no verdict"
+    # when none of them reached its verdict, not descriptive.
+    open_tests = [t for t in report.tests if t.passed is None]
+    if verdict is None and all(_fail_only_kind(t) for t in open_tests):
+        expected = "no_confident_fail" if any(t.fail_only for t in open_tests) else "no_verdict"
     assert facts[vocabulary.RESULT] == _RESULTS[expected]
 
     tables = text_tables(text)
@@ -213,7 +227,10 @@ def read_refutation(report: Any, text: str) -> None:
                 row,
                 record["expectation"],
             )
-        assert row[4] == _RESULTS[str(record["verdict"])], (row, record["verdict"])
+        shown = str(record["verdict"])
+        if shown == "descriptive" and _fail_only_kind(test):
+            shown = "no_verdict"
+        assert row[4] == _RESULTS[shown], (row, record["verdict"])
 
     for title, labels, rows in tables[1:]:
         if title == vocabulary.STATISTICS_TITLE:
@@ -262,7 +279,12 @@ def _read_readings(names: dict[str, Any], labels: list[str], rows: list[list[str
         assert close(low, reading.lower) and close(high, reading.upper), (row, reading)
         band_low, band_high = _numbers(row[4])
         assert close(band_low, reading.band[0]) and close(band_high, reading.band[1]), row
-        assert row[5] == ("yes" if reading.inside else "no"), (row, reading)
+        if reading.carries_verdict is None:
+            assert row[5] == ("yes" if reading.inside else "no"), (row, reading)
+        elif reading.lower > reading.band[1] or reading.upper < reading.band[0]:
+            assert row[5] == "outside", (row, reading)
+        else:
+            assert row[5] == ("inside" if reading.inside else "uncertain"), (row, reading)
 
 
 # ----------------------------------------------------------------- equations and corrections
