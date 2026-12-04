@@ -19,12 +19,13 @@ LB1    node 2 adds ``d L_2 A_1`` (P0-B's ladder of ``d``)           per-node and
 LB3    ``beta_0 = -1.5``                                            size with heavy weights
 LB3s   ``beta_1 = 2.5``                                             redraw size on steep scores
 LB4    node 2 adds ``c L_1`` (P0-B's ladder of ``c``)               cumulative detection only
-LB5    none; the fitted censoring model omits ``A_t``               censoring member's detection
+LB5    retention reads ``A_t`` at -1.5; the censoring learner omits  cumulative detection
+       ``A_t``
 LB6    none; a stochastic policy at node 2 (arm 1 with 0.5)         policy members' size
 =====  ===========================================================  ==============================
 
-On LB4 the node-2 treatment learner is :class:`LaggedProjection`: flexible in ``L_2``, interacted
-with ``A_1``, and blind to ``L_1``, so it fits the projection ``E[g_2 | L_2, A_1]`` (plan 5.1).
+On LB4 the node-2 treatment learner is :class:`LaggedProjection`: main terms in ``W``, ``L_2``
+and ``A_1``, blind to ``L_1``, so it approximates the projection ``E[g_2 | L_2, A_1]`` (plan 5.1).
 A main-terms GLM on the full history would be the true model there. On LB5 the censoring learner
 is :class:`OmitTreatment`, a main-terms logistic without ``A_t``.
 
@@ -51,7 +52,11 @@ BETA_1: Final[float] = 1.2
 LAG: Final[float] = 0.6
 #: P0-B's ladders: LB1's interaction ``d`` and LB4's lagged coefficient ``c``.
 LB1_LADDER: Final[tuple[float, ...]] = (-1.0, -1.5, -2.0)
-LB4_LADDER: Final[tuple[float, ...]] = (-1.0, -1.5, -2.0)
+LB4_LADDER: Final[tuple[float, ...]] = (-1.0, -1.5, -2.0, -2.5)
+#: The coefficient of ``A_t`` in the retention law, and LB5's (a censoring learner that omits
+#: ``A_t`` then misses a large effect; the cumulative member reads it per regimen).
+RETENTION_A: Final[float] = 0.5
+LB5_RETENTION_A: Final[float] = -1.5
 TREATMENT: Final[tuple[str, ...]] = tuple(f"A{t}" for t in range(1, NODES + 1))
 CENSORING: Final[tuple[str, ...]] = tuple(f"C{t}" for t in range(1, NODES + 1))
 TIME_VARYING: Final[tuple[str, ...]] = tuple(f"L{t}" for t in range(1, NODES + 1))
@@ -91,6 +96,8 @@ class Law:
         LB1's ``d``: node 2's coefficient of ``L_2 A_1``.
     lagged : float
         LB4's ``c``: node 2's coefficient of ``L_1``.
+    retention_a : float
+        The coefficient of ``A_t`` in the retention law (LB5 strengthens it).
     """
 
     name: str
@@ -98,6 +105,7 @@ class Law:
     beta_1: float = BETA_1
     interaction: float = 0.0
     lagged: float = 0.0
+    retention_a: float = RETENTION_A
 
 
 def law(name: str, value: float | None = None) -> Law:
@@ -112,7 +120,9 @@ def law(name: str, value: float | None = None) -> Law:
         return Law("LB3s", beta_1=2.5)
     if name == "LB4":
         return Law("LB4", lagged=float(LB4_LADDER[0] if value is None else value))
-    if name in ("LB5", "LB6"):
+    if name == "LB5":
+        return Law(name, retention_a=LB5_RETENTION_A if value is None else float(value))
+    if name == "LB6":
         return Law(name)
     raise ValueError(f"unknown law {name!r}")
 
@@ -141,23 +151,18 @@ def _logistic(x: Any, y: Any, sample_weight: Any) -> Any:
 
 class LaggedProjection(ClassifierMixin, BaseEstimator):
     """LB4's treatment learner: on node 2's design (four columns, ``[W, L_1, L_2, A_1]``), a
-    logistic in ``W``, a cubic spline of ``L_2`` (five knots), ``A_1`` and ``A_1`` times the
-    spline, without ``L_1``; on every other node a main-terms logistic."""
+    main-terms logistic in ``W``, ``L_2`` and ``A_1`` without ``L_1``; on every other node a
+    main-terms logistic. A spline of ``L_2`` by ``A_1`` was tried and rejected: its variance
+    made node 2's per-node member reject at 0.11 at ``c = -2`` (repeat study review)."""
 
     def _features(self, x: Any) -> Any:
         x = np.asarray(x, dtype=float)
         if x.shape[1] != NODE2_WIDTH:
             return x
-        basis = self.spline_.transform(x[:, [2]])
-        return np.column_stack([x[:, 0], basis, x[:, 3], x[:, [3]] * basis])
+        return x[:, [0, 2, 3]]
 
     def fit(self, x: Any, y: Any, sample_weight: Any = None) -> LaggedProjection:
-        from sklearn.preprocessing import SplineTransformer
-
         x = np.asarray(x, dtype=float)
-        self.spline_ = SplineTransformer(n_knots=5, degree=3, include_bias=False)
-        if x.shape[1] == NODE2_WIDTH:
-            self.spline_.fit(x[:, [2]])
         self.model_ = _logistic(self._features(x), y, sample_weight)
         self.classes_ = self.model_.classes_
         return self
@@ -199,9 +204,9 @@ def treatment_score(spec: Law, t: int, l_now: Any, l_first: Any, a_before: Any) 
     return expit(eta)
 
 
-def retention_score(l_now: Any, a_now: Any) -> Any:
+def retention_score(l_now: Any, a_now: Any, coefficient: float = RETENTION_A) -> Any:
     """``P(C_t = 1 | H_t, A_t)``."""
-    return expit(2.0 - 0.5 * l_now + 0.5 * a_now)
+    return expit(2.0 - 0.5 * l_now + coefficient * a_now)
 
 
 def simulate(spec: Law, n: int, seed: int) -> tuple[pd.DataFrame, np.ndarray, np.ndarray]:
@@ -218,7 +223,7 @@ def simulate(spec: Law, n: int, seed: int) -> tuple[pd.DataFrame, np.ndarray, np
     for t in range(1, NODES + 1):
         score = treatment_score(spec, t, l_now, l_first, a_before)
         a = (rng.random(n) < score).astype(float)
-        keep = retention_score(l_now, a)
+        keep = retention_score(l_now, a, spec.retention_a)
         stays = rng.random(n) < keep
         g[:, t - 1] = np.where(here, score, 0.5)
         r[:, t - 1] = np.where(here, keep, 1.0)
@@ -239,10 +244,12 @@ __all__ = [
     "G_BOUNDS",
     "LB1_LADDER",
     "LB4_LADDER",
+    "LB5_RETENTION_A",
     "LB6_POLICY",
     "NODES",
     "Q_BOUNDS",
     "REGIMENS",
+    "RETENTION_A",
     "LaggedProjection",
     "Law",
     "N",

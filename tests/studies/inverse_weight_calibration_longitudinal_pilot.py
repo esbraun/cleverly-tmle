@@ -29,7 +29,8 @@ group                keys    what it reads
 ``fit-LB4-<c>-<n>``  300     the same on LB4 at each rung ``c``, with node 2's learner the
                      each    projection that omits ``L_1`` (:class:`~tests.studies.\
                              _inverse_weight_longitudinal_laws.LaggedProjection`)
-``fit-LB5``          300     LB0 with the censoring learner omitting ``A_t`` (detection)
+``fit-LB5``          300     LB5 (retention reads ``A_t`` at -1.5) with the censoring learner
+                     each    omitting ``A_t``: the cumulative members' detection
 ``fit-LB0-glm``      1,000   the same on LB0 (false alarm, the pooled form's size)
 ``fit-LB0-flex``     200     the same with a shallow regularized booster (information)
 ===================  ======  ====================================================================
@@ -87,7 +88,8 @@ LEARNED_FAMILY: Final[int] = 23
 #: Oracle keys that also read the full family (gate (i), R = 10,000, plan 5.2).
 FULL_KEYS: Final[int] = 10_000
 #: Oracle keys per gated law: 2,500 per member of the learned family, so that each cumulative
-#: gate's expected count is 125 and the four pass together with probability about 0.98.
+#: gate's expected count is 125 and the six gates (two family-wise, four cumulative) pass
+#: together with probability about 0.98.
 ORACLE_KEYS: Final[int] = 2_500 * LEARNED_FAMILY
 #: Keys of each extra balance cell of 5.2 (e).
 BALANCE_EXTRA: Final[int] = 20
@@ -399,14 +401,16 @@ def fit_record(spec: PilotGroup, index: int, stream: str) -> dict[str, Any]:
     started = time.perf_counter()
     result = _fit(spec, index, stream, oracle=False)
     fitted = time.perf_counter()
+    # nuisance_models() first: learners() then reads its cached reading, so the two timings
+    # split the inverse-weight family from the slopes.
+    reading = result.diagnostics.nuisance_models().weight_calibration
+    modelled = time.perf_counter()
     report = result.diagnostics.learners(
         checks=("calibration",), random_state=fit_seed(stream, spec.seeds, index)
     )
     read = time.perf_counter()
     (check,) = [c for c in report.checks if c.name == "calibration"]
     values = {k: float(v) for k, v in dict(check.values).items()}
-    reading = result.diagnostics.nuisance_models().weight_calibration
-    modelled = time.perf_counter()
     members = _members(reading)
     family = int(values["family_size"])
     slopes = {
@@ -422,8 +426,8 @@ def fit_record(spec: PilotGroup, index: int, stream: str) -> dict[str, Any]:
         "any_member": any(m["finding"] for m in members.values()),
         "pooled": pooled(result, family, fit_seed(stream, spec.seeds, index)),
         "seconds_fit": fitted - started,
-        "seconds_reading": read - fitted,
-        "seconds_nuisance_models": modelled - read,
+        "seconds_reading": read - modelled,
+        "seconds_nuisance_models": modelled - fitted,
     }
     return {"payload": json.dumps(clean(payload), sort_keys=True)}
 
@@ -619,8 +623,13 @@ def _quantile_summary(values: Sequence[float]) -> dict[str, Any]:
     return {"n": len(finite), "q10": float(q[0]), "median": float(q[1]), "q90": float(q[2])}
 
 
+#: The oracle groups the gates read; the others are recorded.
+GATED: Final[tuple[str, ...]] = ("orc-LB0", "orc-LB3")
+
+
 def gate_oracle(records: pd.DataFrame, group: str) -> dict[str, Any]:
-    """Gate (i) on the full keys, gate (ii) on every key at the learned family's level."""
+    """Gate (i) on the full keys, gate (ii) on every key at the learned family's level; on a
+    recorded group (not in :data:`GATED`) the same rates with no verdict."""
     payloads = _payloads(records, group)
     if not payloads:
         return {"available": False}
@@ -636,20 +645,24 @@ def gate_oracle(records: pd.DataFrame, group: str) -> dict[str, Any]:
         for r in cumulative.values()
     )
     family_wise_pass = bool(any_rate["high"] is not None and any_rate["high"] <= FAMILY_CEILING)
+    gated = group in GATED
     return {
         "available": True,
+        "gated": gated,
         "families": families,
         "learned_family": LEARNED_FAMILY,
         "learned_references": sorted({str(p["learned"]["reference"]) for p in payloads}),
         "family_wise": any_rate,
-        "family_wise_pass": family_wise_pass,
+        "family_wise_pass": family_wise_pass if gated else None,
         "cumulative": cumulative,
-        "cumulative_pass": bool(cumulative and cumulative_pass),
+        "cumulative_pass": bool(cumulative and cumulative_pass) if gated else None,
         # 5.2 (a): what ships as numbers only when a gate fails, read by code.
         "numbers_only": {
             "cumulative": not (cumulative and cumulative_pass),
             "inverse_weight_members": not family_wise_pass,
-        },
+        }
+        if gated
+        else None,
         "cumulative_at_oracle_family": {
             name: rate
             for name, rate in _member_rates(full).items()
@@ -803,10 +816,13 @@ def summarize(records: pd.DataFrame) -> dict[str, Any]:
         pooled_choice = "pooled" if pooled_ok else "per_node"
     stop = [
         name
-        for name in ("orc-LB0", "orc-LB3")
+        for name in GATED
         if oracle[name].get("available")
         and not (oracle[name]["family_wise_pass"] and oracle[name]["cumulative_pass"])
     ]
+    if fit_families not in ([], [LEARNED_FAMILY]):
+        # Gate (ii) read the cumulative members at the wrong family: its verdict does not hold.
+        stop.append(f"learned family {fit_families} is not {LEARNED_FAMILY}")
     return {
         "oracle": oracle,
         "balance": balance,
@@ -827,6 +843,12 @@ def summarize(records: pd.DataFrame) -> dict[str, Any]:
         else None,
         "lb5": {
             "members": _member_rates(lb5),
+            "cumulative_any": _rate(
+                [
+                    any(m["finding"] for k, m in p["members"].items() if k.startswith("cumulative"))
+                    for p in lb5
+                ]
+            ),
             "censoring_any": _rate(
                 [
                     any(m["finding"] for k, m in p["members"].items() if k.startswith("censoring"))
