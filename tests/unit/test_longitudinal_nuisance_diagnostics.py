@@ -186,8 +186,13 @@ def test_binary_rows_read_the_fits_folds_and_linear_rows_a_regression_slope(
             assert "calibration_slope_se" in row.model.metrics
             assert "regression_slope" not in row.model.metrics
         else:
+            # A cross-fitted conditional-mean row also carries the fold-intercept slope
+            # tested against its fold's composed target (X130 Part C); an in-sample row keeps
+            # the untested ``regression_slope`` alone.
             assert "regression_slope" in row.model.metrics
-            assert "calibration_slope" not in row.model.metrics
+            tested = row.evaluation == "out_of_fold"
+            assert ("calibration_slope" in row.model.metrics) == tested
+            assert ("calibration_slope_se" in row.model.metrics) == tested
 
     treatment = _row(report, "treatment", time=1)
     data = weighted_result.data

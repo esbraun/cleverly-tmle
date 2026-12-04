@@ -1527,8 +1527,9 @@ def _continuous_report(
     With ``folds``, the report also carries the tested calibration slope of
     :func:`_linear_recalibration`, its standard error summed over ``cluster`` (``None``: each
     row its own cluster), and the reason when either is missing.  The point-treatment outcome
-    regression passes them.  The longitudinal and dose-response reports do not, so they keep
-    the untested ``regression_slope`` alone.
+    regression passes them, and so does a cross-fitted longitudinal regression.  The
+    dose-response report and an in-sample longitudinal one do not, so they keep the untested
+    ``regression_slope`` alone.
     """
     index = slice(None) if mask is None else np.asarray(mask, dtype=bool)
     p = np.asarray(predicted, dtype=float)[index]

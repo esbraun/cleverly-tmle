@@ -4,7 +4,8 @@ One small GLM fit runs every check, so each check's note fires: calibration, the
 the training-size drift, the swaps, the subsample ladder, and the reassignment plasmode at the
 fewest draws it accepts. A second fixture plans the default checks without running them.
 A third runs Part B's dose checks, the density coverage test and the ratio balance check, on a
-density-route shift fit of a continuous dose, so their notes fire too.
+density-route shift fit of a continuous dose, so their notes fire too. A fourth runs Part C's
+history test on a cross-fitted longitudinal fit, so its note fires.
 """
 
 from __future__ import annotations
@@ -111,6 +112,16 @@ def dose_checks() -> Any:
 
 
 @functools.cache
+def history_check() -> Any:
+    """Part C's history test on the longitudinal summary fixtures' cross-fitted LTMLE fit."""
+    from .longitudinal import means
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return means().diagnostics.learners(checks=("history",), random_state=0)
+
+
+@functools.cache
 def planned() -> Any:
     """The default checks counted, not run."""
     return _fit().diagnostics.learners(plan_only=True)
@@ -154,4 +165,7 @@ FIXTURES = {
     # Planned checks carry no detail, so the full summary adds no section.
     "learners_planned": Case(planned, names=_COVARIATES, fidelity=read_learners, sectioned=False),
     "learners_dose_checks": _case(dose_checks),
+    "learners_history": Case(
+        history_check, names=("W1", "W2", "L2", "A1", "A2"), fidelity=read_learners
+    ),
 }
