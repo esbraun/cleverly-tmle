@@ -38,12 +38,18 @@ MIRROR_TOLERANCE = 1e-9
 #: stopped at sklearn's default tolerance, so the BLAS kernel a runner's CPU selects moves the
 #: refit: forcing OpenBLAS's Haswell, Zen, Sandybridge, Prescott or Nehalem kernel moves these three
 #: replicates by up to ``2.9e-9`` (estimate) and ``8.8e-9`` (standard error), and replicates 3 to
-#: 9 by up to ``7.5e-7``, against ``0`` on the SkylakeX kernel that wrote the record.  The mirror
+#: 9 (not in the fast tier) by up to ``7.5e-7``, against ``0`` on the SkylakeX kernel that wrote
+#: the record.  The mirror
 #: is exact against its own refit on every kernel, so that drift is the subject's, not the
 #: mirror's.  G1 is the bound the record's parity reads (an input whose refit drifts further would
 #: fail G1 on ``lmtp``'s account), and a real change to the subject or the draw moves a row by far
-#: more (the declared mutations move the mirror by at least ``1.15e-4``).
-REFIT_TOLERANCE = G1_TOLERANCE
+#: more (the declared mutations move the mirror by at least ``1.15e-4``).  This is not
+#: ``reference.REFIT_TOLERANCE`` (``1e-9``), which still refuses to build R inputs from a drifted
+#: refit; this test checks the mirror, not where the inputs can be built.  On a Haswell or Zen
+#: kernel that refusal stops replicate 2 of both scenarios, so build the R inputs on a host whose
+#: OpenBLAS selects SkylakeX, or with ``OPENBLAS_CORETYPE=SkylakeX`` (the module's bytes are the
+#: ones the provenance revisions record, so the hint lives here).
+COMMITTED_TOLERANCE = G1_TOLERANCE
 RUNNER = ROOT / "tests" / "canonical" / "mtp_pricing_censored" / "run_study.R"
 
 
@@ -79,8 +85,8 @@ def test_the_mirror_of_lmtp_matches_the_committed_subject(scenario: str, replica
         assert abs(estimate - float(refit.psi)) <= MIRROR_TOLERANCE, name
         assert abs(std_error - float(refit.std_error)) <= MIRROR_TOLERANCE, name
         row = _committed().loc[(scenario, replicate, name)]
-        assert abs(float(refit.psi) - row["estimate"]) <= REFIT_TOLERANCE, name
-        assert abs(float(refit.std_error) - row["std_error"]) <= REFIT_TOLERANCE, name
+        assert abs(float(refit.psi) - row["estimate"]) <= COMMITTED_TOLERANCE, name
+        assert abs(float(refit.std_error) - row["std_error"]) <= COMMITTED_TOLERANCE, name
 
 
 @pytest.mark.parametrize("scenario", sorted(study.SCENARIOS))
