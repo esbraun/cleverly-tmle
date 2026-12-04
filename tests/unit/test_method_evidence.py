@@ -5782,6 +5782,27 @@ NOT_ACCOUNTABLE_CLAUSES = frozenset(
         ("dose_ladder", "G5 on Q-ins__top"),
         ("dose_ladder", "G6 on Q-ins-C__top"),
         ("dose_ladder", "G9 on Q-ins-M__top"),
+        # learner-assessment-longitudinal: as the dose study, each gated row reads a binomial
+        # count against a declared range or cap, a pair of Clopper-Pearson intervals or an exact
+        # identity across cells, and a lost data set has no candidate value to defend.
+        ("longitudinal_balance", "G9 on P-rdrop__balance"),
+        ("longitudinal_balance", "K5 on P-rdrop__K5"),
+        ("longitudinal_balance_oracle", "G8 on oracle__balance"),
+        ("longitudinal_balance_oracle", "K6 on oracle__K6"),
+        ("longitudinal_coverage_oracle", "G6 on oracle__node"),
+        ("longitudinal_density", "G7 on P-ddrop__density"),
+        ("longitudinal_density", "K4 on P-ddrop__K4"),
+        ("longitudinal_history", "G2 on P-gdrop__history"),
+        ("longitudinal_history", "G3a on P-gSL__history"),
+        ("longitudinal_history", "K1 on P-gdrop__K1"),
+        ("longitudinal_history", "K2 on P-gdrop__K2"),
+        ("longitudinal_history_oracle", "G1 on oracle__node"),
+        ("longitudinal_ladder", "G10 on P-ins__upward"),
+        ("longitudinal_ladder", "G10' on P-ins__scaled"),
+        ("longitudinal_slope", "G4a on P-ok-SL__slope"),
+        ("longitudinal_slope", "G4s on P-ok-SDR__slope"),
+        ("longitudinal_slope", "G5 on P-overfit__slope"),
+        ("longitudinal_slope", "K3 on P-overfit__K3"),
         # learner-assessment-reassignment: each rule reads a count over an arm's samples or
         # their mean bias, and a lost sample has no candidate value the study can defend.
         ("reassignment_rules", "G1 L1-1000 on L1-1000-P-mis__detect"),

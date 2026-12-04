@@ -687,6 +687,54 @@ def test_the_pilot_verdicts_read_the_rows() -> None:
     assert found["pilot_cpu_hours"]["total"] == pytest.approx(total / 3600)
 
 
+# ---- the controls the property differential cannot perturb --------------------------------------
+
+#: The controls whose binding the property differential states as an ``unperturbed input``
+#: (``tests/canonical/clause-binding-reasons.csv``): K1 and K2 read P-gdrop's fits on a basis
+#: that cannot see the dropped covariate, so no perturbation of the committed rows moves them.
+UNPERTURBED_CONTROLS = {
+    "K1": (study.FAMILIES["history"], "P-gdrop__K1"),
+    "K2": (study.FAMILIES["history"], "P-gdrop__K2"),
+}
+
+
+def control_witness_rows() -> list[pd.DataFrame]:
+    """The rows that bind K1 and K2: the differential's rows of the study (its committed rows),
+    then each control's cell flagged on every data set.
+
+    ``clause-binding-reasons.csv`` names this function in each control's ``unperturbed input``
+    reason. On the committed rows each control fails the detection rule, so it holds; with every
+    data set flagged its count detects, and the control alone fails its cell.
+    """
+    from tests.canonical import property_differential as differential
+
+    base = differential.subject_rows(study.STUDY.slug)
+    frames = [base.copy()]
+    for family, cell in UNPERTURBED_CONTROLS.values():
+        flagged = base.copy()
+        where = (flagged["property"] == family) & (flagged["cell"] == cell)
+        flagged.loc[where, "rejected"] = 1
+        flagged.loc[where, "covered"] = 0
+        frames.append(flagged)
+    return frames
+
+
+@pytest.mark.parametrize("rule", sorted(UNPERTURBED_CONTROLS))
+def test_each_unperturbed_control_is_bound_by_its_witness_rows(rule: str) -> None:
+    """Each control passes on the committed rows and alone decides a failure on its flagged
+    frame, and the rule agrees with the study on every frame."""
+    from tests.studies.evidence import property_failures as pf
+
+    family, cell = UNPERTURBED_CONTROLS[rule]
+    clause = f"{rule} on {cell}"
+    frames = control_witness_rows()
+    with pf.reduced(study.STUDY) as cheap:
+        assert pf.decides_both_ways(properties, cheap, frames, family, clause) == []
+        # Mutation control: the passing frame alone binds nothing.
+        alone = pf.decides_both_ways(properties, cheap, frames[:1], family, clause)
+    assert any("not both" in problem for problem in alone), alone
+
+
 # ---- the driver ---------------------------------------------------------------------------------
 
 
