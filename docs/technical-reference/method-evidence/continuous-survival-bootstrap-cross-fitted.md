@@ -8,7 +8,7 @@ states the construction, its failure rule and its support labels. No external im
 bootstraps this estimator, so no canonical implementation is compared.
 
 The declared run at commit 9a480a64 kept 998 of 1,000 fits, and a targeted rerun added one more
-([Failed fits](#failed-fits)). On every one of the 18 rows the percentile interval covers 0.927 to
+and refitted 18 it had kept ([Failed fits](#failed-fits)). On every one of the 18 rows the percentile interval covers 0.927 to
 0.960 of the time, with an SE ratio of 0.965 to 1.044, and
 every row meets the in-sample study's primary rule as a reading. Nothing here is gated, and the
 interval still reads `experimental`: no theorem covers a bootstrap of a cross-fitted fit with a
@@ -70,7 +70,8 @@ bootstrap SE by 0.85.
 All 18 rows meet the primary rule on 999 fits. Coverage runs from 0.927 to 0.960, the SE ratio
 from 0.965 to 1.044, and the largest standardized bias is 0.074 SD, at the control arm's risk of
 cause 1 at $t = 0.46$. Each interval below is a 99% interval, read from the per-fit intervals of
-the declared run's 998 fits (`calibration.csv`); the added fit is not in them.
+the declared run's 998 fits (`calibration.csv`); the added fit is not in them, and the 18 kept
+fits the rerun refitted keep the declared run's readings there.
 
 | reading | result |
 | --- | --- |
@@ -108,11 +109,18 @@ a targeted rerun put its rows in the record (`tests/studies/continuous_survival_
 `manifest.json`). One fit is lost now, inside the declared bound of 1%, 10 fits
 (`failure-accounting.csv`). The bound is published and gates nothing.
 
-The rerun replaced only the withheld fit. A fit the record kept may have lost up to 5 of its
-500 refits to the same refusal, and its committed rows do not say which. Those refits stay
-unidentified until the screen of every bootstrap fit
-(`tests/studies/continuous_survival_bootstrap_screen.py`) runs, so the record's accounting of the
-narrowed refusal is complete for withheld fits only.
+A fit the record kept could also have lost up to 5 of its 500 refits to the same refusal. The
+screen of every bootstrap fit (`tests/studies/continuous_survival_bootstrap_screen.py`) found 18
+such fits, each with 1 to 5 such refits, and the rerun refits them with every refit and replaces
+their rows, so the record's accounting covers every fit the change moved.
+
+`calibration.csv` reads
+per-fit intervals that the committed rows do not hold, so for those 18 fits it keeps the declared
+run's readings, and the added fit is not in it; it carries no verdict. In
+`targeting-readings.csv` a kept fit keeps its run time, and its jump-bound counts are corrected
+by the refits it had lost. Records fit before the held-pair retry fix (#996) may contain rare
+stalled bootstrap refits. Slice checks found none in about 2,500 refits per bootstrap study, and
+the inherited fits are not claimed to match the current code exactly.
 
 ## What the result does not set
 
