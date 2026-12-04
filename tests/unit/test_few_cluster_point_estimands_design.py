@@ -424,3 +424,42 @@ def test_a_draw_outside_the_drtmle_bounds_is_replaced_for_drtmle_only(monkeypatc
     assert rows.attrs["replaced"] == [
         {"law": key[0], "option": key[1], "clusters": key[2], "replicate": 0, "replacements": 1}
     ]
+
+
+def test_a_key_resumes_from_its_completed_blocks(tmp_path, monkeypatch):
+    """A key cut off mid-fit (a runner machine restart) resumes from its last completed block
+    of replicates and reads the same rows, lost and replaced records as an uninterrupted run."""
+    key = ("equal10_arms", "plain", 8)
+    monkeypatch.setattr(study, "ROW_CHUNK", 3)
+    whole = study.key_rows(key, stream="pilot", replicates=7)
+    real = study.fit_rows
+
+    def stop_at_five(fit, option, name, clusters, replicate, frame, *, requested):
+        if replicate == 5:
+            raise KeyboardInterrupt
+        return real(fit, option, name, clusters, replicate, frame, requested=requested)
+
+    monkeypatch.setattr(study, "fit_rows", stop_at_five)
+    with pytest.raises(KeyboardInterrupt):
+        study.key_rows(key, stream="pilot", replicates=7, checkpoint=tmp_path)
+    assert sorted(p.name for p in tmp_path.glob("*.parquet")) == ["chunk-000000.parquet"]
+    calls: list[int] = []
+
+    def count(fit, option, name, clusters, replicate, frame, *, requested):
+        calls.append(replicate)
+        return real(fit, option, name, clusters, replicate, frame, requested=requested)
+
+    monkeypatch.setattr(study, "fit_rows", count)
+    resumed = study.key_rows(key, stream="pilot", replicates=7, checkpoint=tmp_path)
+    assert min(calls) == 3
+    columns = [c for c in whole.columns if c != "cpu_seconds"]
+    pd.testing.assert_frame_equal(
+        resumed[columns].reset_index(drop=True),
+        whole[columns].reset_index(drop=True),
+        check_dtype=False,
+    )
+    assert resumed.attrs["lost"] == whole.attrs["lost"]
+    assert resumed.attrs["replaced"] == whole.attrs["replaced"]
+    calls.clear()
+    again = study.key_rows(key, stream="pilot", replicates=7, checkpoint=tmp_path)
+    assert calls == [] and len(again) == len(whole)

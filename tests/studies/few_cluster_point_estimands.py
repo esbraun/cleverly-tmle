@@ -34,6 +34,7 @@ from __future__ import annotations
 import dataclasses
 import functools
 import math
+import shutil
 import warnings
 from collections.abc import Callable
 from typing import Any, Final
@@ -936,14 +937,27 @@ ROW_CHUNK: Final[int] = 200
 
 
 def key_rows(
-    key: tuple[str, str, int], *, stream: str, replicates: int, every_fit: bool = False
+    key: tuple[str, str, int],
+    *,
+    stream: str,
+    replicates: int,
+    every_fit: bool = False,
+    checkpoint: Any = None,
 ) -> pd.DataFrame:
     """Every arm row of every draw of one key, each draw fitted by every configuration that
     runs it, with each fit's CPU seconds. A fit that raises writes no arm row at that draw (a
     lost draw of each of its cells, counted from ``requested_replicates``) and one row in the
     frame's ``attrs["lost"]``. On a clause-1 step law only the declared cells are fitted
-    (:data:`CLAUSE_ONE_STEP_CELLS`), unless ``every_fit`` (the step pilot, :func:`run_steps`)."""
+    (:data:`CLAUSE_ONE_STEP_CELLS`), unless ``every_fit`` (the step pilot, :func:`run_steps`).
+
+    With a ``checkpoint`` directory, each block of :data:`ROW_CHUNK` replicates is written there
+    when it completes (``chunk-<start>.json`` with its lost and replaced records, then
+    ``chunk-<start>.parquet`` as the completion mark), and a call finds the completed blocks and
+    fits from the first missing one. Every draw is seeded by its replicate, so a resumed key
+    reads the same rows as an uninterrupted one."""
+    import json
     import time
+    from pathlib import Path
 
     name, option, clusters = key
     rows: list[dict[str, Any]] = []
@@ -954,10 +968,35 @@ def key_rows(
         fits = [f for f in fits if step_estimands(f, name)]
     replaced: list[dict[str, Any]] = []
     frames: list[pd.DataFrame] = []
-    for replicate in range(replicates):
-        if replicate and replicate % ROW_CHUNK == 0:  # bounded memory: dicts into frames
-            frames.append(pd.DataFrame(rows))
-            rows = []
+    folder = None if checkpoint is None else Path(checkpoint)
+    start = 0
+    if folder is not None:
+        folder.mkdir(parents=True, exist_ok=True)
+        while start < replicates and (folder / f"chunk-{start:06d}.parquet").exists():
+            frames.append(pd.read_parquet(folder / f"chunk-{start:06d}.parquet"))
+            records = json.loads((folder / f"chunk-{start:06d}.json").read_text())
+            lost += records["lost"]
+            replaced += records["replaced"]
+            start += ROW_CHUNK
+    marks = (len(lost), len(replaced))
+
+    def flush(first: int) -> None:
+        # Bounded memory (dicts into a frame) and, with a checkpoint, one completed block.
+        nonlocal rows, marks
+        block = pd.DataFrame(rows)
+        frames.append(block)
+        rows = []
+        if folder is not None:
+            stem = folder / f"chunk-{first:06d}"
+            records = {"lost": lost[marks[0] :], "replaced": replaced[marks[1] :]}
+            stem.with_suffix(".json").write_text(json.dumps(records))
+            block.to_parquet(stem.with_suffix(".partial"), index=False)
+            stem.with_suffix(".partial").replace(stem.with_suffix(".parquet"))
+        marks = (len(lost), len(replaced))
+
+    for replicate in range(start, replicates):
+        if replicate > start and replicate % ROW_CHUNK == 0:
+            flush(replicate - ROW_CHUNK)
         frame = draw(name, clusters, option, draw_seed(name, option, clusters, replicate, stream))
         known: pd.DataFrame | None = None
         for fit in fits:
@@ -1021,7 +1060,8 @@ def key_rows(
                         "estimand": estimand,
                     }
                 )
-    frames.append(pd.DataFrame(rows))
+    if start < replicates:
+        flush(start + (replicates - 1 - start) // ROW_CHUNK * ROW_CHUNK)
     out = pd.concat([f for f in frames if not f.empty] or frames, ignore_index=True)
     out.attrs["lost"] = lost
     out.attrs["replaced"] = replaced
@@ -1202,7 +1242,8 @@ def run_shard(
             rows = pd.read_parquet(rows_path)
             replaced = pd.read_csv(replaced_path)
         else:
-            rows = key_rows(key, stream=stream, replicates=replicates)
+            chunks = scratch_root / f"{label}.chunks"
+            rows = key_rows(key, stream=stream, replicates=replicates, checkpoint=chunks)
             lost = pd.DataFrame(rows.attrs["lost"], columns=list(LOST_COLUMNS))
             replaced = replaced_frame(rows)
             rows.to_parquet(rows_path.with_suffix(".partial"), index=False)
@@ -1242,6 +1283,7 @@ def run_shard(
         rows_path.unlink(missing_ok=True)
         lost_path.unlink(missing_ok=True)
         replaced_path.unlink(missing_ok=True)
+        shutil.rmtree(scratch_root / f"{label}.chunks", ignore_errors=True)
     return [key_label(k) for k in chosen]
 
 
