@@ -207,7 +207,7 @@ def check(namespace: dict[str, Any]) -> None:
     assessment = namespace["assessment"]
     assert tuple(item.name for item in assessment.attention) == ("nuisance_models",)
     outcome = namespace["nuisance"]["outcome"].metrics
-    half = _critical_value(len(namespace["nuisance"]._calibration_tested))
+    half = _critical_value(namespace["nuisance"]._family_size)
     half *= outcome["calibration_slope_se"]
     assert round(outcome["calibration_slope"], 2) == 0.96
     assert round(outcome["calibration_slope"] - half, 2) == 0.94
@@ -318,7 +318,7 @@ def _check_team_uncertainty(namespace: dict[str, Any]) -> None:
     assert 105 < kish < 115
     assert figure_title(namespace["influence_fig"]) == "Concentration of the uncertainty"
 
-    # Team sensitivity: no attention row; the robustness value 0.115 is below the first fit's,
+    # Team sensitivity: the robustness value 0.115 is below the first fit's,
     # and its limit value is below it.
     # "the interval that treats patients as independent missed the truth too often, and the one
     # with teams declared did not": the registered cells' direction.
@@ -327,7 +327,7 @@ def _check_team_uncertainty(namespace: dict[str, Any]) -> None:
     )
     coverage = study.set_index("cell")["coverage"]
     assert coverage["iid_control"] < 0.9 < coverage["cluster_robust"]
-    assert namespace["team_attention"] == ()
+    _check_team_weights(namespace)
     robustness = namespace["team_robustness"]
     assert 0.10 < robustness["rv"] < 0.13
     assert 0 < robustness["rva"] < robustness["rv"] < namespace["robustness"]["rv"]
@@ -381,6 +381,51 @@ def _check_robustness(namespace: dict[str, Any]) -> None:
     break_even = namespace["break_even"]
     assert 0.22 < break_even < 0.24 and round(break_even, 2) == 0.23
     assert abs(namespace["lower_end"](break_even)) < 1e-6
+
+
+def _check_team_weights(namespace: dict[str, Any]) -> None:
+    """The team fit's one attention row: the offered arm's inverse weights.
+
+    "the same test on the true chances does not flag" and "its chances come out slightly more
+    extreme than the true ones at both ends": the law's propensity is
+    expit(0.3 W1 + 0.6 W2) (``clustered_dgp``), the model the fit uses, so the finding reads the
+    out-of-fold weights and not the model's form.
+    """
+    from scipy.special import expit
+
+    from cleverly.validation._weight_calibration import member
+
+    assert namespace["team_attention"] == ("nuisance_models",)
+    clustered = namespace["clustered"]
+    reading = clustered.diagnostics.nuisance_models().weight_calibration
+    found = [test for test in reading.tests if test.finding]
+    assert [test.name for test in found] == ["propensity[1]"]
+    assert round(found[0].statistic, 1) == 24.3 and found[0].df == 10
+    assert found[0].p_value < reading.level == pytest.approx(0.0125)
+
+    frame = namespace["team_frame"]
+    offered = np.asarray(frame["transition_navigation"], dtype=float)
+    teams = np.asarray(frame["navigator_team"])
+    true = expit(
+        0.3 * np.asarray(frame["patient_trait_1"]) + 0.6 * np.asarray(frame["patient_trait_2"])
+    )
+    for indicator, score in ((offered, true), (1.0 - offered, 1.0 - true)):
+        oracle = member(
+            "oracle",
+            "propensity",
+            "1",
+            "declared",
+            indicator,
+            score,
+            np.ones(len(score)),
+            teams,
+            bound=(0.0, 1.0),
+            clipped=np.zeros(len(score), dtype=bool),
+        )
+        assert oracle.p_value > reading.level
+    fitted = np.asarray(clustered.nuisance.propensity.arm(1.0), dtype=float)
+    low, high = fitted <= np.quantile(fitted, 0.1), fitted >= np.quantile(fitted, 0.9)
+    assert fitted[low].mean() < true[low].mean() and fitted[high].mean() > true[high].mean()
 
 
 def _check_team_bootstrap(namespace: dict[str, Any]) -> None:

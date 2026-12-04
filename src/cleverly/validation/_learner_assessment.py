@@ -849,10 +849,34 @@ def _dose_predictions(data: Any, nuisance: Any) -> dict[str, np.ndarray]:
 # ------------------------------------------------------------------ the checks
 
 
-def _nuisance_report(result: Any) -> Any:
-    """The fit's nuisance report: the point fit's, or a mediation fit's own."""
+def _reference_words(member: Any) -> str:
+    """How a member's p-value was computed, as the check's line prints it."""
+    if member.reference is None:
+        return ""
+    return vocabulary.WEIGHT_BY[member.reference].format(draws=f"{member.draws or 0:,}")
+
+
+def _is_family_fit(result: Any) -> bool:
+    """A mediation, continuous-time or augmented-trial fit, whose report is its family's own."""
     from . import _learner_families as families
-    from .nuisance import nuisance_diagnostics
+
+    return bool(
+        families.is_mediation(result)
+        or families.is_continuous_survival(result)
+        or families.is_continuous_longitudinal(result)
+        or families.is_augmented_trial(result)
+    )
+
+
+def _nuisance_report(result: Any) -> Any:
+    """The fit's nuisance report: the point fit's slopes and risks, or a family fit's own.
+
+    A point fit's report skips the inverse-weight reading (it builds the members' eligibility,
+    so the family size stays right, and runs no statistic, draw or seed resolution); the
+    calibration check reads the members from the cached facade answer instead.
+    """
+    from . import _learner_families as families
+    from .nuisance import _nuisance_diagnostics
 
     if families.is_mediation(result):
         from ..estimators._mediation_assessment import mediation_nuisance_report
@@ -864,7 +888,7 @@ def _nuisance_report(result: Any) -> Any:
         return families.cl_propensity_report(result)
     if families.is_augmented_trial(result):
         return families.atmle_nuisance_report(result)
-    return nuisance_diagnostics(result)
+    return _nuisance_diagnostics(result, weight_reading=False)
 
 
 def _has_slope(model: Any) -> bool:
@@ -879,11 +903,15 @@ def _calibration_check(result: Any, estimand: str | None = None) -> LearnerCheck
     from .nuisance import _calibration_parts, _critical_value
 
     names: list[str]
+    members: tuple[Any, ...] = ()
     pseudo_lines: list[str] = []
     if longitudinal.is_longitudinal(result):
+        # Longitudinal fits carry no inverse-weight reading yet (X132 Part B), so the family
+        # is the tested slopes alone.
         tested_list, names = longitudinal.calibration_reports(result)
         tested = tuple(tested_list)
         evaluation = "in_sample" if longitudinal.in_sample(result) else "out_of_fold"
+        family = len(tested)
     elif families.is_blip(result):
         tested_list, names, pseudo_lines = families.blip_calibration_reports(result)
         tested = tuple(tested_list)
@@ -892,8 +920,13 @@ def _calibration_check(result: Any, estimand: str | None = None) -> LearnerCheck
             if all(longitudinal.in_sample(fit) for fit in result.node_fits)
             else "out_of_fold"
         )
+        family = len(tested)
     else:
-        report = _nuisance_report(result)
+        # A point fit reads the cached facade answer, so this check, run_all and
+        # validate_result share one reading and print the same redraw p-values, on an
+        # unseeded fit too. A family fit carries no inverse-weight reading (X132 Part C).
+        family_fit = _is_family_fit(result)
+        report = _nuisance_report(result) if family_fit else result.diagnostics.nuisance_models()
         tested = report._calibration_tested
         if families.is_mediation(result):
             # The static pseudo-regressions' tested slopes join the family (plan 2.3).
@@ -905,16 +938,22 @@ def _calibration_check(result: Any, estimand: str | None = None) -> LearnerCheck
             pseudo_lines = [families.CL_INTENSITY_OMISSION]
         names = [model.name for model in tested]
         evaluation = report.evaluation
+        if family_fit:
+            family = len(tested)
+        else:
+            family = report._family_size
+            reading_ = report.weight_calibration
+            members = () if reading_ is None else reading_.tests
     values: dict[str, float] = {}
     lines: list[str] = []
     found = False
     for model, display in zip(tested, names, strict=True):
         slope = float(model.metrics["calibration_slope"])
         se = float(model.metrics["calibration_slope_se"])
-        half = _critical_value(len(tested)) * se
+        half = _critical_value(family) * se
         values[f"{display}_slope"] = slope
         values[f"{display}_slope_se"] = se
-        parts = _calibration_parts(model, len(tested))
+        parts = _calibration_parts(model, family)
         # The shared rule gates at 0 for the propensity's low-AUC note; here an interval
         # wholly below 0, predictions that move against what they predict, is a finding too.
         reversed_ = slope + half < 0.0
@@ -929,14 +968,34 @@ def _calibration_check(result: Any, estimand: str | None = None) -> LearnerCheck
                 else ""
             )
         )
-    if not tested:
+    for member in members:
+        if not member.tested:
+            continue
+        values[f"{member.name}_iw_wald"] = member.statistic
+        values[f"{member.name}_iw_df"] = float(member.df)
+        values[f"{member.name}_iw_p"] = member.p_value
+        values[f"{member.name}_iw_draws"] = (
+            float("nan") if member.draws is None else float(member.draws)
+        )
+        found = found or member.finding
+        lines.append(
+            f"{member.name} inverse weights: "
+            + (
+                f"Wald {member.statistic:.1f} on {member.df} groups, "
+                f"p {member.p_value:.2g}{_reference_words(member)}"
+                if member.omission is None
+                else f"no statistic ({member.omission})"
+            )
+            + (" - a finding" if member.finding else "")
+        )
+    if not family:
         reading = (
             "No model was tested: the predictions are in sample, or no model carries a slope."
             if evaluation == "in_sample"
             else "No model carries a tested slope."
         )
     else:
-        reading = f"{len(tested)} tested model(s), Bonferroni family: " + "; ".join(lines) + "."
+        reading = f"{family} tested model(s), Bonferroni family: " + "; ".join(lines) + "."
     detail: tuple[str, ...] = ()
     if pseudo_lines:
         reading += " " + " ".join(pseudo_lines)
@@ -948,22 +1007,28 @@ def _calibration_check(result: Any, estimand: str | None = None) -> LearnerCheck
         name="calibration",
         status="ran",
         measured=(
-            "The calibration slope of each out-of-fold model: a recalibration of the "
-            "label or outcome on the prediction with one intercept per fold."
+            "The calibration slope of each out-of-fold model, a recalibration of the label or "
+            "outcome on the prediction with one intercept per fold, and the inverse-weight "
+            "calibration of each score the estimator divides by, a Wald test of the binned "
+            "moments of the level's indicator over the score, referred to redraws of the "
+            "indicator from the score (the chi-square reference on a clustered fit or above "
+            "the redraw cap), all in one Bonferroni family."
         ),
         reading=reading,
         would_show=(
             "A slope whose interval excludes 1 and lies above 0 says the predictions are more "
             "extreme or more moderate than the outcomes they predict; one wholly below 0 says "
             "they move against them. An interval that reaches 0 shows no detectable signal and "
-            "is no finding."
+            "is no finding. An inverse-weight finding says one over the score is not "
+            "calibrated within groups of the score, weighted where the weights are largest."
         ),
         cannot_show=(
-            "A slope of 1 is necessary, not sufficient: a learner can be calibrated and still "
-            "be the wrong function of the covariates, or too slow for the estimator's rate."
+            "A slope of 1 and calibrated inverse weights are necessary, not sufficient: a "
+            "learner can be calibrated and still be the wrong function of the covariates, or "
+            "too slow for the estimator's rate."
         ),
         values=values,
-        flagged=found if tested else None,
+        flagged=found if family else None,
         detail=detail,
     )
 

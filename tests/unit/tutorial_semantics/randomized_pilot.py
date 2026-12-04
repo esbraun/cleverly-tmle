@@ -52,7 +52,6 @@ NARRATION_SOURCES: dict[str, dict[str, str]] = {
         "0.193": "association",
         "0.795": "association",
         "0.2": "association",
-        "0.8": "association",
     },
     "interpret": {"0.119": "sensitivity", "2.13": "sensitivity"},
 }
@@ -167,6 +166,17 @@ def _check_draw(namespace: dict[str, Any]) -> None:
     burden = table.loc["medication_burden"]
     assert after["medication_burden"] < burden["before weighting"] < 0.0
     assert abs(after["medication_burden"] - (-0.118)) < 5e-4
+    # "Medication burden's -0.118 falls just outside its band": the exact test at the family
+    # level flags it and nothing else, and the other three sit inside their bands.
+    assert balance.family_size == 4 and balance.band_level == "98.8%"
+    assert balance.reference == "randomization" and balance.draws == 3_200
+    assert [row.covariate for row in balance.findings] == ["medication_burden"]
+    assert burden["after weighting"] < burden["band low"] < 0.0 < burden["band high"]
+    assert burden["p-value"] < 0.05 / balance.family_size
+    others = table.drop(index="medication_burden")
+    assert (others["band low"] < others["after weighting"]).all()
+    assert (others["after weighting"] < others["band high"]).all()
+    assert (others["p-value"] > 0.05 / balance.family_size).all()
     _assert_balance_log()
 
 

@@ -76,6 +76,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from ..estimators._nuisance import NuisanceEstimates
     from ..estimators.base import TMLEResult
     from ..estimators.ctmle import CTMLEDerivativeFit, CTMLEOutcomeAdaptiveFit, CTMLESelection
+    from ._weight_calibration import InverseWeightCalibration, InverseWeightTest
 
 __all__ = [
     "NO_OUTCOME_REGRESSION",
@@ -444,8 +445,7 @@ def _is_binary_propensity(model: NuisanceModelReport) -> bool:
     count rather than on a positivity problem.
 
     Extending the AUC rules to a K-armed fit needs its own thresholds and its own
-    evidence, exactly as :func:`_at_realised_treatment` records for the mechanism it
-    reads.  Named here so the asymmetry with :func:`_is_propensity` reads as the
+    evidence.  Named here so the asymmetry with :func:`_is_propensity` reads as the
     pre-existing scope it is, rather than as something a reader has to rediscover.
     """
     return model.name == "propensity"
@@ -511,8 +511,8 @@ class ModelFinding:
     ----------
     code : str
         The summary's warning code for the finding.
-    model : NuisanceModelReport
-        The model the finding is about.
+    model : NuisanceModelReport or InverseWeightTest
+        The model, or the inverse-weight member, the finding is about.
     text : str
         The sentence :attr:`NuisanceDiagnostics.findings` lists.
     numbers : dict of str to Any
@@ -520,7 +520,7 @@ class ModelFinding:
     """
 
     code: str
-    model: NuisanceModelReport
+    model: NuisanceModelReport | InverseWeightTest
     text: str
     numbers: dict[str, Any]
 
@@ -582,6 +582,12 @@ class NuisanceDiagnostics:
         :doc:`inference reference </technical-reference/inference>` lists. Read here
         rather than off ``treatment_role``, which reads ``"collaborative_working_model"``
         for the outcome-adaptive path as well, and that path has a status of its own.
+    weight_calibration : InverseWeightCalibration or None
+        The inverse-weight calibration of every mechanism the fit divides by
+        (:func:`~cleverly.validation.inverse_weight_calibration`), whose tested members share
+        the calibration slopes' Bonferroni family. ``None`` on a fit the tools refuse.
+    weight_calibration_omission : str or None
+        Why ``weight_calibration`` is ``None``: the refusal's text, or ``None``.
     """
 
     models: tuple[NuisanceModelReport, ...]
@@ -617,6 +623,8 @@ class NuisanceDiagnostics:
     #: Keyed on what the estimates declare rather than on :attr:`treatment_role`, which
     #: cannot tell a selector path from the outcome-adaptive one.
     inference: InferenceStatus = "influence_curve"
+    weight_calibration: InverseWeightCalibration | None = field(default=None, compare=False)
+    weight_calibration_omission: str | None = None
 
     def __getitem__(self, name: str) -> NuisanceModelReport:
         for model in self.models:
@@ -684,6 +692,58 @@ class NuisanceDiagnostics:
         """
         payload = dict(self[name].calibration)
         return emit_frame(payload, data, backend=self.backend)
+
+    def weight_calibration_frame(self, data: Any = None) -> Any:
+        """Return one row per inverse-weight member.
+
+        Parameters
+        ----------
+        data : Any
+            A dataframe or fitted container whose backend to match. ``None`` uses the
+            backend recorded on this object.
+
+        Returns
+        -------
+        dataframe
+            :meth:`~cleverly.validation.InverseWeightCalibration.to_frame`.
+
+        Raises
+        ------
+        ValueError
+            When the fit has no inverse-weight reading; the message gives the reason.
+        """
+        return self._weights().to_frame(data)
+
+    def weight_groups_frame(self, name: str, data: Any = None) -> Any:
+        """Return one row per group of one inverse-weight member.
+
+        Parameters
+        ----------
+        name : str
+            The member, such as ``"propensity[1]"``.
+        data : Any
+            A dataframe or fitted container whose backend to match. ``None`` uses the
+            backend recorded on this object.
+
+        Returns
+        -------
+        dataframe
+            :meth:`~cleverly.validation.InverseWeightCalibration.groups_frame`.
+
+        Raises
+        ------
+        ValueError
+            When the fit has no inverse-weight reading; the message gives the reason.
+        """
+        return self._weights().groups_frame(name, data)
+
+    def _weights(self) -> InverseWeightCalibration:
+        if self.weight_calibration is None:
+            raise ValueError(
+                "this fit has no inverse-weight reading: "
+                f"{self.weight_calibration_omission or 'none was built'}"
+            )
+        return self.weight_calibration
 
     def repeat_spread_frame(self, data: Any = None) -> Any:
         """Return one split-sensitivity row per reported parameter.
@@ -786,6 +846,19 @@ class NuisanceDiagnostics:
         )
 
     @property
+    def _family_size(self) -> int:
+        """The Bonferroni family of the calibration rule: tested slopes and tested members.
+
+        The calibration slopes of :attr:`_calibration_tested` and the inverse-weight members
+        whose label-free eligibility holds (out of fold or declared, not selected, at least 40
+        clusters when clustered, one group formed) share
+        :data:`CALIBRATION_FAMILY_ALPHA`. A slope finding uses :math:`z_{1 - \alpha/(2m)}` and
+        a member finding needs :math:`p < \alpha/m`.
+        """
+        members = 0 if self.weight_calibration is None else len(self.weight_calibration.tested)
+        return len(self._calibration_tested) + members
+
+    @property
     def findings(self) -> tuple[str, ...]:
         """Return findings that meet an existing diagnostic warning rule.
 
@@ -801,6 +874,7 @@ class NuisanceDiagnostics:
         """Each finding with the numbers the summary's warning for it reads."""
         found: list[ModelFinding] = []
         tested = self._calibration_tested
+        family = self._family_size
         for model in self.models:
             auc = model.metrics.get("auc")
             if _is_binary_propensity(model) and auc is not None and auc > 0.9:
@@ -826,9 +900,9 @@ class NuisanceDiagnostics:
                     )
                 )
             if model in tested:
-                parts = _calibration_parts(model, len(tested))
+                parts = _calibration_parts(model, family)
                 if parts is not None:
-                    text = _calibration_finding(model, len(tested))
+                    text = _calibration_finding(model, family)
                     assert text is not None
                     found.append(ModelFinding("calibration_finding", model, text, parts))
             mean_weight = model.learner_weights.get("mean", 0.0)
@@ -855,6 +929,20 @@ class NuisanceDiagnostics:
                         {"r2": r2},
                     )
                 )
+        if self.weight_calibration is not None:
+            from ._weight_calibration import weight_finding
+
+            reading = self.weight_calibration
+            found.extend(
+                ModelFinding(
+                    "inverse_weight_finding",
+                    test,
+                    weight_finding(test, reading.level),
+                    {"level": reading.level},
+                )
+                for test in reading.tests
+                if test.finding
+            )
         return found
 
     @property
@@ -915,26 +1003,35 @@ class NuisanceDiagnostics:
         return nuisance_repr(self)
 
 
-def _at_realised_treatment(data: CausalData, mechanism: FloatArray) -> FloatArray:
+def _at_realised_treatment(
+    data: CausalData, nuisance: NuisanceEstimates, mechanism: Literal["missingness", "intermediate"]
+) -> FloatArray:
     r"""A per-treatment mechanism read at the treatment each unit actually received.
 
     That is the prediction a calibration report has an outcome to compare against: the
     model was fitted on :math:`(A_i, W_i)`, so it is :math:`\hat\pi(A_i, W_i)` that
-    :math:`\Delta_i` is evidence about, not the value at some other arm.
+    :math:`\Delta_i` is evidence about, not the value at some other arm. The intermediate
+    mechanism is read as :math:`P(Z = 1 \mid A, W)`, the probability of the label the report
+    compares it with.
 
-    On a ``policies=`` fit the mechanism is ``(n, S + 1)`` and column ``0`` *is* the value at
-    the row's own dose, so there is nothing to select.  Reading ``[:, 1]`` there would
-    silently report the mechanism at some shift's assigned dose against the observed
-    outcome, selected by ``dose == 1.0`` -- a plausible number for a quantity nobody asked
-    for.
+    On an arm-coded fit the read is the realised-arm accessor of the nuisances
+    (:meth:`~cleverly.estimators._nuisance.NuisanceEstimates.missingness_at_realised_arm` and
+    its intermediate twin), which reads each arm's own column for every arm and gives
+    ``NaN`` at a row whose treatment matches no arm. On a ``policies=`` fit the mechanism is
+    ``(n, S + 1)`` and column ``0`` *is* the value at the row's own dose, so there is nothing
+    to select.  Reading ``[:, 1]`` there would silently report the mechanism at some shift's
+    assigned dose against the observed outcome.
     """
-    values = np.asarray(mechanism, dtype=float)
+    values = nuisance.missingness if mechanism == "missingness" else nuisance.intermediate
     if not data.has_arms:
-        return np.asarray(values[:, 0], dtype=float)
-    # Binary-only, as it has always been: a K-armed fit reports arm 0's value for every
-    # row outside arms 0 and 1. Pre-existing and out of scope here; named so it is not
-    # mistaken for something this branch introduced.
-    return np.asarray(np.where(data.treatment == 1.0, values[:, 1], values[:, 0]), dtype=float)
+        return np.asarray(np.asarray(values, dtype=float)[:, 0], dtype=float)
+    realised = (
+        nuisance.missingness_at_realised_arm(data.treatment)
+        if mechanism == "missingness"
+        else nuisance.intermediate_at_realised_arm(data.treatment, 1.0)
+    )
+    assert realised is not None
+    return np.asarray(realised, dtype=float)
 
 
 def observed_cells(data: Any, cells: Any) -> np.ndarray:
@@ -1024,10 +1121,46 @@ def _cell_reports(data: Any, nuisance: Any, folds: IntArray) -> list[NuisanceMod
 def nuisance_diagnostics(result: TMLEResult) -> NuisanceDiagnostics:
     """Fit diagnostics for every nuisance model in the fit.
 
+    On a point TMLE fit the report carries the inverse-weight reading, whose redraws use the
+    fit's seed, or fresh entropy on an unseeded fit, and record it.
+
     Parameters
     ----------
     result : TMLEResult
         A fitted result.
+
+    Returns
+    -------
+    NuisanceDiagnostics
+        One report per nuisance model, read off the stored fits.
+    """
+    return _nuisance_diagnostics(result)
+
+
+def _nuisance_diagnostics(
+    result: TMLEResult,
+    *,
+    weight_reading: bool = True,
+    weight_seed: int | None = None,
+    weight_draws: int | None = None,
+) -> NuisanceDiagnostics:
+    """:func:`nuisance_diagnostics`, with the inverse-weight reading's private controls.
+
+    The standalone :func:`~cleverly.validation.inverse_weight_calibration` passes its seed and
+    draws. The overfit-gap check needs only the family size and passes
+    ``weight_reading=False``.
+
+    Parameters
+    ----------
+    result : TMLEResult
+        A fitted result.
+    weight_reading : bool
+        ``False`` builds the members' label-free eligibility and groups, with no statistic, no
+        draw and no seed resolved, which keeps the family size exact.
+    weight_seed : int or None
+        The seed of the redraws; ``None`` resolves the fit's seed, else fresh entropy.
+    weight_draws : int or None
+        The redraw count; ``None`` takes the default within the work cap.
 
     Returns
     -------
@@ -1141,7 +1274,7 @@ def nuisance_diagnostics(result: TMLEResult) -> NuisanceDiagnostics:
         models.append(
             _binary_report(
                 "missingness",
-                _at_realised_treatment(data, nuisance.missingness),
+                _at_realised_treatment(data, nuisance, "missingness"),
                 data.observed.astype(float),
                 data.weights,
                 nuisance.diagnostics.get("missingness"),
@@ -1153,16 +1286,16 @@ def nuisance_diagnostics(result: TMLEResult) -> NuisanceDiagnostics:
         )
 
     if nuisance.intermediate is not None and data.intermediate is not None:
-        arm_probability = _at_realised_treatment(data, nuisance.intermediate)
         models.append(
             _binary_report(
                 "intermediate",
-                arm_probability,
+                _at_realised_treatment(data, nuisance, "intermediate"),
                 data.intermediate,
                 data.weights,
                 nuisance.diagnostics.get("intermediate"),
                 folds=folds,
                 cluster=data.cluster,
+                mask=recorded,
             )
         )
 
@@ -1211,7 +1344,19 @@ def nuisance_diagnostics(result: TMLEResult) -> NuisanceDiagnostics:
     route = result.config.ratio_route
     evaluation: EvaluationBasis = "in_sample" if nuisance.folds.is_single else "out_of_fold"
     exact = _slope_one_reports(result, models) if evaluation == "in_sample" else frozenset()
-    return NuisanceDiagnostics(
+    role: TreatmentModelRole | None = (
+        None
+        if not nuisance.fits_treatment
+        else "collaborative_working_model"
+        # A C-TMLE0 mechanism is fitted for the treatment law, as the ordinary TMLE's.
+        if collaborative and not isinstance(selection, CTMLEDerivativeFit)
+        else "declared_treatment_law"
+        if nuisance.treatment_mechanism == "known"
+        else "estimated_treatment_law"
+        if data.has_arms
+        else None
+    )
+    checked = NuisanceDiagnostics(
         models=tuple(
             replace(model, evaluation=evaluation, slope_one_in_sample=model.name in exact)
             for model in models
@@ -1220,18 +1365,7 @@ def nuisance_diagnostics(result: TMLEResult) -> NuisanceDiagnostics:
         n_repeats=result.n_repeats,
         backend=result.data.backend,
         selection=selection,
-        treatment_role=(
-            None
-            if not nuisance.fits_treatment
-            else "collaborative_working_model"
-            # A C-TMLE0 mechanism is fitted for the treatment law, as the ordinary TMLE's.
-            if collaborative and not isinstance(selection, CTMLEDerivativeFit)
-            else "declared_treatment_law"
-            if nuisance.treatment_mechanism == "known"
-            else "estimated_treatment_law"
-            if data.has_arms
-            else None
-        ),
+        treatment_role=role,
         repeat_spread=spread_rows,
         selection_omission=selection_omission,
         repeat_spread_omission=spread_omission,
@@ -1246,6 +1380,44 @@ def nuisance_diagnostics(result: TMLEResult) -> NuisanceDiagnostics:
         representers=representer_rows(result),
         inference=result.inference_status,
     )
+    return _with_weight_calibration(
+        result,
+        checked,
+        statistics=weight_reading,
+        seed=weight_seed,
+        draws=weight_draws,
+    )
+
+
+def _with_weight_calibration(
+    result: TMLEResult,
+    report: NuisanceDiagnostics,
+    *,
+    statistics: bool,
+    seed: int | None,
+    draws: int | None,
+) -> NuisanceDiagnostics:
+    """The report with its inverse-weight reading, or the refusal's text in its place.
+
+    Built after the reports, so a refused fit pays nothing for it, and from the reports'
+    tested slopes, which the members join in one Bonferroni family. ``statistics=False``
+    branches before any seed is resolved.
+    """
+    from ._weight_calibration import members
+    from ._weight_refusals import weight_tools_refusal
+
+    refusal = weight_tools_refusal(result)
+    if refusal is not None:
+        return replace(report, weight_calibration_omission=refusal.message())
+    reading = members(
+        result,
+        treatment_role=report.treatment_role,
+        slopes=len(report._calibration_tested),
+        seed=seed,
+        draws=draws,
+        statistics=statistics,
+    )
+    return replace(report, weight_calibration=reading)
 
 
 def _spread_rows(result: TMLEResult) -> tuple[tuple[RepeatSpreadRow, ...], str | None]:

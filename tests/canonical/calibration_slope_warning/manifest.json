@@ -5,14 +5,16 @@
   "generated_with": {
     "subject": {
       "implementation": "cleverly-calibration-slope-rule",
-      "cleverly_version": "0.1.2",
-      "cleverly_commit": "87b13e7d0a07964c56422c69dacf3dd78602b4c9",
-      "cleverly_worktree_clean": false,
-      "python": "3.11.13",
-      "numpy": "2.4.6",
-      "scipy": "1.17.1",
-      "pandas": "3.0.5",
-      "scikit_learn": "1.9.0"
+      "cleverly_version": "0.2.10",
+      "cleverly_commit": "12405ff59641c3c34deec8c5d8f6898f5c4f286f",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.5.5",
+      "scipy": "1.18.1",
+      "pandas": "3.1.2",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
     },
     "reference": null
   },
@@ -22,6 +24,9 @@
     "seed": 20261501,
     "resampling_seed": 20261502,
     "publication_policy": "reporting",
+    "failure_bound": {
+      "cleverly-calibration-slope-rule": 0.01
+    },
     "scenarios": {
       "calibrated_weak": [
         "propensity_calibration_slope"
@@ -30,7 +35,7 @@
         "propensity_calibration_slope"
       ]
     },
-    "fit": "TMLE(n_folds=3, simultaneous=False, estimands=('ate',), random_state=<sample seed>) at n = 2000; the outcome learner returns the known regression, so each fit tests two models (K = 2)",
+    "fit": "TMLE(n_folds=3, simultaneous=False, estimands=('ate',), random_state=<sample seed>) at n = 2000; the outcome learner returns the known regression; each fit tests four models (the treatment and outcome slopes and each arm's inverse weight, K = 4)",
     "outcome": "Y ~ Bernoulli(expit(0.5 A + 0.5 W1 - 0.25))",
     "laws": {
       "calibrated_weak": {
@@ -129,6 +134,7 @@
     "fixed_band_control": "the same fits; rejected = the pooled one-intercept recalibration slope of the propensity or the outcome lies outside [0.7, 1.4], as the package computed it before RM15",
     "power_row": "truth = the limit slope 1 / scale; covered = the rule's interval covers it; rejected = the report has a calibration-slope finding",
     "warnings": "PositivityWarning is filtered in each fit; the strong and tempered laws raise it on the truncation bounds, which the diagnostics do not read",
+    "property_failure_bound": 0.01,
     "margins": {
       "confidence_level": 0.99,
       "alpha": 0.05,
@@ -156,20 +162,20 @@
     }
   },
   "study_module_sha256": {
-    "tests/studies/calibration_slope_warning.py": "b53d4a471be015a125da1864a1a05abe3fc11a7cdc6e99764a987324f440e78d",
-    "tests/studies/calibration_slope_warning_properties.py": "b0d3df74010b9b495d47b1db60bed5b9ce544346d691726cacf82199e60775fa",
-    "tests/studies/evidence/properties.py": "276dabf582abae126f1ad00900e8eb3ab53eff8d50decab476e5d7c4d84d4296",
-    "tests/studies/evidence/property_verdicts.py": "d0f76edf934a8569d3f0346a0536ba2cf6ded4d595bcf1256bedc3b7c3e1cacc",
-    "tests/studies/evidence/schema.py": "e278cf870eccda458f47e6d635c1e9e9b9a678e142d9aeee446d85148642b94d",
-    "tests/studies/evidence/seeds.py": "34abef03afd187540b6f9c163beb261b7a71eb1a1ff545de6a2dcc1ec8c3a1b9"
+    "tests/studies/calibration_slope_warning.py": "d858c6bc7d396642ae5ccb7ade92722a3707049c268061246a6c1ef62ba35e29",
+    "tests/studies/calibration_slope_warning_properties.py": "585972c5e3aab7f523d4ae2b8cd38c21a29eb4326f26ac739b76982e6e1ad916",
+    "tests/studies/evidence/properties.py": "00f607611544bd299570d65373bc557831548e57dc7841a141f4aabe3292245b",
+    "tests/studies/evidence/property_verdicts.py": "34206a93293cf5406689cdc7dc44fa32afb6d24383d4709c6c4c44bcdbcac790",
+    "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
   },
   "reference_sha256": {},
   "sha256": {
-    "replicates.parquet": "a38889b99214cb8a0b313dc8ca2977ba432e1e61196bd149835f45711615e06a",
+    "replicates.parquet": "fbd8ee61363fa3599dc105efb88577ec4112c06063255ce0fa6aa4b42aff5e46",
     "summary.csv": "32594e9e34c91fd4dd88c72d286df680b1650d2031f473befa71bc6c36d3b93c",
     "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
-    "performance-tests.csv": "4faeea5c52c28969250ee3701ac5453fbb287399e7287a4faa39044b4db25c64",
-    "property-replicates.parquet": "0fdcae76737ef4faf5fd73c4158c128922e0fed880fc45b5800af58ca70223b9",
-    "properties.csv": "a0e5a577dde8c4f0eaef8b253231940282115ab8b147c4bcffbd0f2c115b0d59"
+    "performance-tests.csv": "4c6fc05101aad75c3f2fd87ce853ebd8d5451c9e52592e4197b1833647b9dedf",
+    "property-replicates.parquet": "4580e8dde92806a632d969f59b1a6d70ca521343a9bc47da20ac4f7d2b6aea11",
+    "properties.csv": "7f4735169c508b090e0ed2b8ccb84949551d2dc3e936e625bb75608c7cba8c9e"
   }
 }

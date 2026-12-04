@@ -422,6 +422,23 @@ def test_overfit_gap_is_small_for_a_glm_and_large_for_one_neighbour(glm: Any) ->
     assert large.values["estimate_in_sample"] != large.values["estimate_cross_fitted"]
 
 
+def test_the_overfit_gap_reads_the_skip_form_and_draws_nothing(
+    glm: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The gap reads only slope metrics, so both of its nuisance readings take the skip form
+    (``weight_reading=False``): no inverse-weight redraw on the fit or on its refit."""
+    from cleverly.validation import _weight_calibration as iw
+
+    draws: list[int] = []
+    shipped = iw._member_draws
+    monkeypatch.setattr(
+        iw, "_member_draws", lambda lay, b, rng: draws.append(b) or shipped(lay, b, rng)
+    )
+    check = learner_assessment(glm, checks=("overfit_gap",))["overfit_gap"]
+    assert check.values, check
+    assert draws == []
+
+
 def test_a_swap_to_the_same_learner_matches_the_baseline(glm: Any) -> None:
     swaps = learner_assessment(
         glm,
@@ -507,13 +524,26 @@ def test_calibration_sums_over_clusters_and_widens_with_the_family() -> None:
     # The clustered fit folds by cluster, so the slopes differ a little; ten rows sharing
     # their score make the cluster sandwich well over the row one.
     assert clusters["outcome_slope_se"] > 1.5 * rows["outcome_slope_se"]
-    # The interval is the slope plus or minus the Bonferroni value for the tested family.
+    # The interval is the slope plus or minus the Bonferroni value for the tested family,
+    # which counts the two slopes and the two arms' inverse-weight members (X132): 120
+    # clusters clear the 40-cluster floor, so both members are in the family.
     tested = [key[: -len("_slope")] for key in clusters if key.endswith("_slope")]
-    assert len(tested) == 2
+    members = [key[: -len("_iw_wald")] for key in clusters if key.endswith("_iw_wald")]
+    assert len(tested) == 2 and members == ["propensity[0]", "propensity[1]"]
+    family = len(tested) + len(members)
+    assert checks["clusters"].reading.startswith(f"{family} tested model(s)")
     for name in tested:
         slope, se = clusters[f"{name}_slope"], clusters[f"{name}_slope_se"]
-        half = stats.norm.ppf(1.0 - 0.05 / (2 * len(tested))) * se
+        half = stats.norm.ppf(1.0 - 0.05 / (2 * family)) * se
         assert f"interval {slope - half:.3f} to {slope + half:.3f}" in checks["clusters"].reading
+        # Mutation control: the slopes' count alone gives a narrower interval, not printed.
+        narrow = stats.norm.ppf(1.0 - 0.05 / (2 * len(tested))) * se
+        assert f"interval {slope - narrow:.3f} " not in checks["clusters"].reading
+    for name in members:
+        assert f"{name} inverse weights: Wald" in checks["clusters"].reading
+        # A clustered fit keeps the chi-square reference: no redraws.
+        assert np.isnan(clusters[f"{name}_iw_draws"])
+        assert "by the chi-square reference" in checks["clusters"].reading
     assert _critical_value(2) > _critical_value(1) == pytest.approx(stats.norm.ppf(0.975))
 
 

@@ -16985,6 +16985,213 @@ for _lar_law, _lar_n, _lar_pipeline in (
         _LAR_REPORTED,
     )
 
+#: ``inverse-weight-calibration`` (X132 Part A): the inverse-weight calibration test of
+#: ``diagnostics.nuisance_models()`` and the null bands of ``covariate_balance``. The laws, groups
+#: and cells are those of ``tests/studies/inverse_weight_calibration.py`` and
+#: ``tests/studies/_inverse_weight_laws.py``, which this module does not import, so they are
+#: restated here; ``tests/unit/test_method_evidence.py`` checks that every published cell has a
+#: description.
+_IWC_SLUG = "inverse-weight-calibration"
+IMPLEMENTATIONS["cleverly-inverse-weight-calibration"] = (
+    "`cleverly` ten-fold cross-fitted `TMLE` whose treatment learner returns L0's propensity and "
+    "whose outcome learner returns the known regression, the primary phase of the inverse-weight "
+    "calibration study: a sanity row on the law"
+)
+STUDY_SCENARIOS[(_IWC_SLUG, "L0")] = (
+    "law L0: two standard normal covariates, logit pi0 = -1 + 0.8 W1 + 0.8 W2, "
+    "Y ~ Bernoulli(expit(0.5 A + 0.5 W1 - 0.25)), n = 2,000"
+)
+STUDY_ESTIMANDS[(_IWC_SLUG, "ate")] = "the average treatment effect, by Gauss-Hermite quadrature"
+PROPERTIES.update(
+    {
+        "inverse_weight": (
+            "the inverse-weight calibration test holds its level on oracle scores, gives few "
+            "findings on a correct learner, detects miscalibrated weights, and its controls fail "
+            "as declared"
+        ),
+        "balance": (
+            "the null bands of the weighted SMDs hold their level on oracle and learned scores, "
+            "the printed scale matches the SMD's spread, the test detects an omitted interaction, "
+            "and its control fails as declared"
+        ),
+    }
+)
+_IWC_CEILING = "rejection upper bound at or below {bound}"
+_IWC_FLOOR = "rejection lower bound at or above {bound}"
+_IWC_READING = "reported with no verdict"
+_IWC_GROUPS = {
+    "L0_oracle": "L0, the oracle treatment learner, 16,000 fits",
+    "LC_oracle": (
+        "LC, L0 with a cluster intercept of SD 2 in 200 clusters of 10, the oracle learner fitted "
+        "with clusters, 40,000 fits"
+    ),
+    "LW_oracle": "LW, L0 with weights 1 + 1{W1 > 0}, the oracle learner, 3,200 fits",
+    "L0_logit": "L0, a main-terms logistic treatment learner (correct), 2,000 fits",
+    "L1_logit": (
+        "L1, L0 with a 0.8 W1 W2 interaction, a main-terms logistic learner (misspecified, slope "
+        "near 1), 1,000 fits"
+    ),
+    "L2_logit": (
+        "L2, logit pi0 = 0.3 W1 + 0.3 W2 + 0.18 W1 W2, a main-terms logistic learner, 1,000 fits"
+    ),
+    "LH_logit": "LH, L0 with 16 null covariates, a main-terms logistic on all 18, 1,000 fits",
+    "L0_flex": "L0, the package default learner library, 300 fits",
+    "large": (
+        "L0 at n = 100,000, a cross-fitted fit whose treatment learner returns the propensity, "
+        "above the balance work cap, 5,000 fits"
+    ),
+    "L1_large": "L1's oracle score at n = 100,000, the statistic alone, 40,000 draws",
+}
+_IWC_CELLS = {
+    "S1": (
+        "L0_oracle",
+        "`propensity[1]` rejects at 0.05 under the redraw reference",
+        _IWC_CEILING.format(bound="0.075"),
+    ),
+    "S2": (
+        "L0_oracle",
+        "any inverse-weight finding under the shipped rule, four members",
+        _IWC_CEILING.format(bound="0.05"),
+    ),
+    "S3": (
+        "LC_oracle",
+        "`propensity[1]` rejects at 0.05 under the clustered chi-square reference",
+        _IWC_CEILING.format(bound="0.075"),
+    ),
+    "S3c": (
+        "LC_oracle",
+        "control: the same statistic with the within-cluster cross term dropped rejects at 0.05",
+        "rejection lower bound above 0.075",
+    ),
+    "S4": (
+        "LW_oracle",
+        "`propensity[1]` rejects at 0.05 under the weighted redraw reference",
+        _IWC_CEILING.format(bound="0.075"),
+    ),
+    "F1": (
+        "L0_logit",
+        "any inverse-weight finding under the shipped rule, four members",
+        _IWC_CEILING.format(bound="0.05"),
+    ),
+    "M1": (
+        "L0_logit",
+        "control: the observed statistic weighs arm 1 by 1/(1 - s) while the redraw reference "
+        "stays shipped; any finding of the mutated statistic",
+        _IWC_FLOOR.format(bound="0.80"),
+    ),
+    "D1": (
+        "L1_logit",
+        "any inverse-weight finding under the shipped rule, four members",
+        _IWC_FLOOR.format(bound="0.80"),
+    ),
+    "B1": (
+        "L0_oracle",
+        "the ratio of the mean null-form SE of W1's weighted SMD to the SD of that SMD",
+        "99% bootstrap interval inside 0.93 to 1.07",
+    ),
+    "B2": (
+        "L0_oracle",
+        "any balance finding on W1 and W2 under the redraw reference",
+        _IWC_CEILING.format(bound="0.075"),
+    ),
+    "B2C__m2": (
+        "LC_oracle",
+        "any balance finding on W1 and W2 under the clustered normal reference",
+        _IWC_CEILING.format(bound="0.075"),
+    ),
+    "B2C__m4": (
+        "LC_oracle",
+        "any balance finding on W1, W2, W1*W2 and W1^2 under the clustered normal reference",
+        _IWC_CEILING.format(bound="0.075"),
+    ),
+    "B2N__m4": (
+        "large",
+        "any balance finding on W1, W2, W1*W2 and W1^2 under the large-call normal reference",
+        _IWC_CEILING.format(bound="0.075"),
+    ),
+    "B2N__m20": (
+        "large",
+        "any balance finding on 20 rows (16 null covariates added) under the large-call normal "
+        "reference",
+        _IWC_CEILING.format(bound="0.075"),
+    ),
+    "B2N__bound": (
+        "large",
+        "any balance finding on four rows with a fixed bound of 0.05, centred at the plug-in",
+        _IWC_CEILING.format(bound="0.075"),
+    ),
+    "B2N__control": (
+        "large",
+        "control: the bound-0.05 statistic centred at 0 instead of the plug-in",
+        _IWC_FLOOR.format(bound="0.50"),
+    ),
+    "B2L": (
+        "L0_logit",
+        "any balance finding on W1, W2, W1*W2 and W1^2 under the redraw reference",
+        _IWC_CEILING.format(bound="0.075"),
+    ),
+    "B3": (
+        "L2_logit",
+        "the declared W1*W2 row is a balance finding, three rows",
+        _IWC_FLOOR.format(bound="0.80"),
+    ),
+    "C1": ("L1_logit", "the calibration-slope rule's propensity finding", _IWC_READING),
+    "C2": (
+        "L1_logit",
+        "the unweighted residual D - s on the same groups at 0.05/4",
+        _IWC_READING,
+    ),
+    "C3__member": ("LH_logit", "`propensity[1]` rejects at 0.05", _IWC_READING),
+    "C3__rule": (
+        "LH_logit",
+        "any inverse-weight finding under the shipped rule",
+        _IWC_READING,
+    ),
+    "C3__slope": ("LH_logit", "any calibration-slope finding", _IWC_READING),
+    "C3b": (
+        "LH_logit",
+        "any balance finding on the 18 covariates and W1*W2 and W1^2",
+        _IWC_READING,
+    ),
+    "C5__rule": (
+        "L0_flex",
+        "any inverse-weight finding under the shipped rule, information only",
+        _IWC_READING,
+    ),
+    "C5__balance2": (
+        "L0_flex",
+        "any balance finding on W1 and W2, information only",
+        _IWC_READING,
+    ),
+    "C5__balance4": (
+        "L0_flex",
+        "any balance finding on W1, W2, W1*W2 and W1^2, information only",
+        _IWC_READING,
+    ),
+    "C4": ("L0_oracle", "`propensity[1]` rejects at the member level 0.05/4", _IWC_READING),
+    "C4__cluster": (
+        "LC_oracle",
+        "`propensity[1]` rejects at 0.05/4 under the clustered chi-square reference",
+        _IWC_READING,
+    ),
+    "C4__learned": (
+        "L0_logit",
+        "`propensity[1]` rejects at 0.05/4 under the redraw reference on a learned score",
+        _IWC_READING,
+    ),
+    "S1N": (
+        "L1_large",
+        "`propensity[1]` rejects at the member level 0.0125 under the large-call chi-square "
+        "fallback",
+        _IWC_CEILING.format(bound="0.01875"),
+    ),
+}
+_IWC_BALANCE = {"B1", "B2", "B2C__m2", "B2C__m4", "B2N__m4", "B2N__m20", "B2N__bound"}
+_IWC_BALANCE |= {"B2N__control", "B2L", "B3", "C3b", "C5__balance2", "C5__balance4"}
+for _iwc_cell, (_iwc_group, _iwc_what, _iwc_rule) in _IWC_CELLS.items():
+    STUDY_CELLS[
+        _IWC_SLUG, "balance" if _iwc_cell in _IWC_BALANCE else "inverse_weight", _iwc_cell
+    ] = (f"{_IWC_GROUPS[_iwc_group]}: {_iwc_what}", _iwc_rule)
 
 #: ``learner-assessment-longitudinal`` (X130 Part C): the history test of each binary node
 #: mechanism, the sequential-regression slopes, the per-node coverage and balance checks of a

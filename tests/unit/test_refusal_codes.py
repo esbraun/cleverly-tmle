@@ -332,6 +332,12 @@ BUILTIN_ALLOWED: dict[tuple[str, str], str] = {
     "__init__ does not store an argument under its own name breaks the scikit-learn estimator "
     "convention; it is a malformed learner object, not a composition the library declines",
     (
+        "src/cleverly/validation/nuisance.py",
+        "this fit has no inverse-weight reading",
+    ): "an accessor of a built report asked for a table the report does not hold; the "
+    "refusal itself is the reading's omission, and inverse_weight_calibration() raises it as "
+    "a CapabilityError with its reason code",
+    (
         "src/cleverly/inference/influence.py",
         "the replicate variance replaces the centred curve variance only",
     ): "make_estimate internal invariant: only the survival engines pass the switched rule or "

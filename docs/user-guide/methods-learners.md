@@ -494,7 +494,8 @@ Before you report, check your learners on your data with these tools:
   training-size drift, learner swaps, the subsample ladder and the reassignment check
   ([run the learner checks](#run-the-learner-checks)).
 - `result.diagnostics.nuisance_models()` shows each model's error (out of fold on a cross-fitted
-  fit, in sample otherwise), the calibration of the treatment model and the Super Learner's weights
+  fit, in sample otherwise), the calibration of the treatment model and of its inverse weights, and
+  the Super Learner's weights
   ([read a calibration-slope finding](assessment.md#read-a-calibration-slope-finding)).
 - `result.diagnostics.refute(tests=("plasmode",))`, where the fit allows it
   ([which fits](refutation.md#which-fits-take-a-generated-outcome)), simulates data that resample
@@ -628,7 +629,7 @@ without fitting.
 
 | check | what it reads | refits | what it cannot show |
 | --- | --- | --- | --- |
-| `"calibration"` | whether each model's out-of-fold predictions are too extreme or too moderate (a calibration slope of 1) | none | a calibrated model can still be the wrong function of the covariates |
+| `"calibration"` | whether each model's out-of-fold predictions are too extreme or too moderate (a calibration slope of 1), and whether one over each predicted chance is calibrated within groups of that chance ([read an inverse-weight finding](assessment.md#read-an-inverse-weight-finding)) | none | a calibrated model can still be the wrong function of the covariates |
 | `"overfit_gap"` | the estimate and each model's error with in-sample instead of cross-fitted predictions, or the reverse | 1 | a small gap does not show the cross-fitted estimate is unbiased |
 | `"drift"` | how far the estimate moves when every model trains on a half or a quarter of its rows; a large move means the models are still learning at this sample size | 10 to 80, stopping once the move is measured to 0.05 standard errors, plus 1 when the fit set no `random_state` | a model that settles on the wrong answer does not drift |
 | `"swaps"` | how far the estimate moves when you swap in other learners, against its own spread across seeds | 3 per learner set, plus 3 | which learner is right |

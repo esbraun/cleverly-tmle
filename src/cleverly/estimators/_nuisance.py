@@ -1006,13 +1006,47 @@ class NuisanceEstimates:
         Returns
         -------
         ndarray or None
-            The per-row response probability, or ``None`` when ``missingness`` is unset.
+            The per-row response probability, ``NaN`` at a row whose treatment matches no arm
+            (an unrecorded treatment), or ``None`` when ``missingness`` is unset.
         """
         if self.missingness is None:
             return None
-        matrix = np.asarray(self.missingness, dtype=float)
+        return self._at_realised_arm(np.asarray(self.missingness, dtype=float), treatment)
+
+    def intermediate_at_realised_arm(
+        self, treatment: FloatArray, level: float
+    ) -> FloatArray | None:
+        """``P(Z = level | A, W)`` read at each row's *own* treatment, ``(n,)``, untruncated.
+
+        The twin of :meth:`missingness_at_realised_arm` for the intermediate mechanism, with
+        the ``z`` / ``1 - z`` convention of :meth:`intermediate_density`.
+
+        Parameters
+        ----------
+        treatment : ndarray
+            The realised treatment codes, ``(n,)``.
+        level : float
+            The level of the intermediate variable, 0 or 1.
+
+        Returns
+        -------
+        ndarray or None
+            The per-row probability, ``NaN`` at a row whose treatment matches no arm, or
+            ``None`` when ``intermediate`` is unset.
+        """
+        probabilities = self.intermediate_density(level, 0.0)
+        if probabilities is None:
+            return None
+        return self._at_realised_arm(np.asarray(probabilities, dtype=float), treatment)
+
+    def _at_realised_arm(self, matrix: FloatArray, treatment: FloatArray) -> FloatArray:
+        """Column ``arm`` of ``matrix`` at each row whose treatment is ``arm``, ``NaN`` elsewhere.
+
+        ``NaN`` rather than 0 at an unmatched row, so a reader that forgets the
+        recorded-treatment mask gets a missing value and not a probability of 0.
+        """
         observed = np.asarray(treatment, dtype=float).reshape(-1)
-        realised = np.zeros(observed.shape[0], dtype=float)
+        realised = np.full(observed.shape[0], np.nan, dtype=float)
         for column, arm in enumerate(self.arms):
             mask = observed == arm
             realised[mask] = matrix[mask, column]

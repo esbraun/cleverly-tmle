@@ -16,6 +16,7 @@ a reviewer should see requested, not a side effect of producing a CSV.
 from __future__ import annotations
 
 import argparse
+import functools
 import math
 import re
 from collections.abc import Sequence
@@ -238,6 +239,43 @@ def agreement_table(record: StudyRecord, data: dict[str, pd.DataFrame]) -> list[
     return [lead, "", *_table(AGREEMENT_COLUMNS, rows)]
 
 
+#: ``inverse-weight-calibration`` (X132 Part A), and the families its gates read.
+_IWC_SLUG = "inverse-weight-calibration"
+_IWC_FAMILIES = frozenset({"inverse_weight", "balance"})
+
+
+@functools.cache
+def _iwc_gates(path: str) -> pd.DataFrame:
+    return pd.read_csv(path).set_index("cell")
+
+
+def _iwc_measured(row: Any, record: StudyRecord) -> str:
+    """The count and the bound the gate reads, from the study's ``gates.csv``.
+
+    A ceiling prints the one-sided 99% Clopper-Pearson upper bound, a floor the lower bound, B1
+    its 99% percentile bootstrap interval, and a reading (no verdict) the two-sided 99%
+    interval of ``properties.csv``.
+    """
+    assert str(row.property) in _IWC_FAMILIES, row.property
+    gates = _iwc_gates(str(record.artifact("gates.csv")))
+    gate = gates.loc[str(row.cell)]
+    if gate["rule"] == "ratio":
+        return (
+            f"SE ratio {render(float(gate['rate']))}, 99% bootstrap interval "
+            f"{_interval(gate['low'], gate['high'])}"
+        )
+    count, replicates = int(gate["rejections"]), int(gate["replicates"])
+    head = f"{count:,} of {replicates:,}, rate {render(float(gate['rate']))}"
+    if gate["rule"] == "ceiling":
+        return f"{head}, 99% upper bound {render(float(gate['high']))}"
+    if gate["rule"] in {"floor", "above"}:
+        return f"{head}, 99% lower bound {render(float(gate['low']))}"
+    return (
+        f"{head}, two-sided 99% interval "
+        f"{_interval(row.rejection_ci_lower, row.rejection_ci_upper)}"
+    )
+
+
 def property_table(record: StudyRecord, data: dict[str, pd.DataFrame]) -> list[str]:
     """One row per property cell, with the endpoint its own verdict was read from.
 
@@ -266,7 +304,11 @@ def property_table(record: StudyRecord, data: dict[str, pd.DataFrame]) -> list[s
                 str(row.role),
                 tested,
                 required,
-                measured(row) + _ladder_sides(row, data),
+                (
+                    _iwc_measured(row, record)
+                    if record.slug == _IWC_SLUG
+                    else measured(row) + _ladder_sides(row, data)
+                ),
                 _property_verdict(row),
             )
         )
@@ -1245,6 +1287,12 @@ def measured(row: Any) -> str:
         return (
             f"{count} of {replicates} samples outside the band, mean reading "
             f"{render(float(row.mean_estimate))}"
+        )
+    if family in _IWC_FAMILIES:
+        # Read only through :func:`_iwc_measured`, which the property table calls for the one
+        # study that declares these families; another study reusing a name must get its own.
+        raise ValueError(
+            f"{family!r} is rendered for {_IWC_SLUG!r} only; give this study its own branch"
         )
     if family.startswith("families_"):
         # ``learner-assessment-families`` (X130 Part D): a flag cell prints the share of data

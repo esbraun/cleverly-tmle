@@ -166,6 +166,11 @@ time point, or whose rows come from a trial and an external source.
   differences in one panel. `forest` puts a plan's restricted mean, in time units, in the same
   level panel as its risks, since it groups rows by scale only; read the axis with that in mind.
 
+- `balance` on a point fit whose table has null bands draws each band as a thin line beside the
+  filled marker, multiplied by the sign of the difference so it sits on the absolute scale: a
+  marker outside its line is a finding. Pass the `CovariateBalance` itself so the figure draws
+  that table's bands, with its seed, rather than computing them again
+  ([null bands](../technical-reference/validation-methods.md#covariate-balance-and-its-null-bands)).
 - `balance` draws a longitudinal, time-to-event or continuous-time survival fit's covariate
   balance over time, which `covariate_balance` computes. At each treatment time it compares the
   covariates recorded so far across the treatment, among units with the same earlier treatments,

@@ -641,31 +641,35 @@ class TestTheRule:
         assert nuisance_module._calibration_finding(model, 1) is None
 
     def test_w9_the_level_is_split_over_the_eligible_models(self) -> None:
-        """Two eligible models test at 97.5% each, and one alone at 95%.
+        """The family counts the tested slopes and the tested inverse-weight members (X132).
 
-        The propensity slope sits 2.1 standard errors below 1, between the two critical
-        values 1.960 and 2.241.  The outcome model leaves the count when its standard error
-        is missing, which is the one change between the two reports.
+        The fit tests both treatment arms' inverse weights, so two tested slopes make a family
+        of 4 (98.75% each, z 2.4977) and one slope a family of 3 (98.33%, z 2.3940). The
+        propensity slope sits 2.4 standard errors below 1, between the two critical values, so
+        it is a finding at 3 and not at 4. The outcome model leaves the count when its standard
+        error is missing, which is the one change between the two reports.
         """
         result = _fit(_law(600, 2, (1.0, -0.5), seed=1), _logistic(), seed=1)
         base = result.diagnostics.nuisance_models()
+        assert len(base.weight_calibration.tested) == 2
         two = _with_metrics(
-            _with_metrics(base, "propensity", calibration_slope=0.79, calibration_slope_se=0.1),
+            _with_metrics(base, "propensity", calibration_slope=0.76, calibration_slope_se=0.1),
             "outcome",
             calibration_slope=1.0,
             calibration_slope_se=0.1,
         )
         one = _with_metrics(two, "outcome", calibration_slope_se=float("nan"))
+        assert (two._family_size, one._family_size) == (4, 3)
 
         assert _calibration_notes(two) == []
         notes = _calibration_notes(one)
         assert len(notes) == 1
-        assert "95.0% interval" in notes[0]
+        assert "98.3% interval" in notes[0]
 
         far = _with_metrics(two, "propensity", calibration_slope=0.5)
         notes = _calibration_notes(far)
         assert len(notes) == 1
-        assert "97.5% interval" in notes[0]
+        assert "98.8% interval" in notes[0]
 
     def test_w10_an_in_sample_fit_carries_no_test(self) -> None:
         """An unpenalized logistic model with an intercept has an in-sample slope of 1.
@@ -871,7 +875,7 @@ class TestTheSurfaces:
             assert column in table.columns
         calibration = summary.note("calibration").text
         assert "one intercept per fold" in calibration
-        assert "97.5% interval" in calibration
+        assert "98.8% interval" in calibration
 
         in_sample = _fit(_law(600, 2, (1.0, -0.5), seed=5), _logistic(), seed=5, cross_fit=False)
         calibration = in_sample.diagnostics.nuisance_models().summary().note("calibration").text

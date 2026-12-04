@@ -402,7 +402,7 @@ It is not the short-SE direction, which is $\rho > 1$.
 
 | check | measures | flag rule | blind to |
 | --- | --- | --- | --- |
-| `calibration` | the calibration slope of each out-of-fold nuisance, with one intercept per fold | a Bonferroni interval over the tested models that lies above 0 and excludes 1, or lies wholly below 0 | a calibrated learner that is the wrong function of the covariates, or too slow |
+| `calibration` | the calibration slope of each out-of-fold nuisance, with one intercept per fold, and the [inverse-weight calibration](validation-methods.md#inverse-weight-calibration) of each treatment, response and intermediate score: a binned moment of $D/s - 1$ on groups of the score, a Wald statistic with its null variance referred to redraws of the level's indicator from the score (the chi-square reference on a clustered fit or above the redraw cap; above the cap its member-level rate at 0.0125 was 0.0128 on a heavy-tailed law at $n = 10^5$ in the pilot) | one Bonferroni family over the slopes and the inverse-weight members: a slope interval that lies above 0 and excludes 1, or lies wholly below 0; an inverse-weight p-value below $0.05/K$ | a calibrated learner that is the wrong function of the covariates, or too slow; opposite miscalibrations in two folds |
 | `overfit_gap` | one refit with the other evaluation (in sample if the fit is cross-fitted, and the reverse): the estimate gap and each nuisance's in-sample to out-of-fold risk ratio | none; descriptive | bias of the cross-fitted estimate |
 | `drift` | $\Delta(f)$, the mean change of the estimate when every learner trains on a random share $f \in \{1/2, 1/4\}$ of its training rows, on the fit's own folds and seeds. Draws start at 5 per share and stop at a 95% half-width of 0.05 SE or 40 draws | none; a reading: $\Delta(1/2)$ and $\Delta(1/4)$ with their 95% intervals, and the extrapolation | a learner that converges to the wrong function |
 | `swaps` | the shift and SE ratio of each alternative learner set over 3 seeds, against the fit's own set at the same seeds | none; descriptive | which learner is right |
@@ -467,8 +467,11 @@ risk, descriptively.
 
 The library validates estimators, not nuisance learners. The analyst brings the nuisance learners,
 owns their validation, and checks them with the library's tools: the [nuisance model
-quality](validation-methods.md#nuisance-model-quality) report, the generated-outcome and plasmode
-refutations, and `CoverageStudy` on a law like the data. The unit tests above establish that each
+quality](validation-methods.md#nuisance-model-quality) report with its [inverse-weight
+calibration](validation-methods.md#inverse-weight-calibration), the generated-outcome and plasmode
+refutations, and `CoverageStudy` on a law like the data. No check reports that a learner passed: the
+inverse-weight calibration reads `passed` as `False` or `None`, because calibration within groups of
+the score is a necessary condition only. The unit tests above establish that each
 learner the library ships computes what its construction states. The studies measure estimators on
 their own laws with their own learners, and a learner failure one of them measured is stated beside
 the method as information. Neither kind certifies a learner on a user's law, because the rate

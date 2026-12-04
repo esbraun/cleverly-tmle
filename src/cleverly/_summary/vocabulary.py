@@ -1628,6 +1628,9 @@ T3_MODEL_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "representer": "note",
         "representer_flag": "warning",
         "representer_only": "note",
+        "inverse_weight_finding": "warning",
+        "inverse_weight": "note",
+        "inverse_weight_cannot_show": "note",
     }
 )
 NOTE_CODES = MappingProxyType({**NOTE_CODES, **T3_MODEL_NOTE_CODES})
@@ -1691,9 +1694,98 @@ T3_MODEL_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "A direct Riesz representer is learned without a treatment, censoring or "
             "missingness model, so none is listed; representer_frame() describes the weights."
         ),
+        "inverse_weight_finding": "{sentences}",
+        "inverse_weight": "{sentences}",
+        "inverse_weight_cannot_show": "{sentences}",
     }
 )
 NOTE_TEXTS = MappingProxyType({**NOTE_TEXTS, **T3_MODEL_NOTE_TEXTS})
+
+#: Sentences of the ``inverse_weight_finding`` warning, one per member that is a finding.
+WEIGHT_FINDING: Final = (
+    "The {model}'s inverse weights are not calibrated within groups of its score (Wald "
+    "{statistic} on {df} groups, p-value {p}{by}, below the family level {level}){where}. "
+    "Review the learner before you change the model."
+)
+WEIGHT_FINDING_WHERE: Final = "; the largest departure, z {z}, is at scores {lower} to {upper}"
+WEIGHT_CONTRADICTION: Final = (
+    "The {model}'s score is 0 or 1 at {count} rows whose observed level it rules out, so it "
+    "cannot be the probability of that level. Review the learner before you change the model."
+)
+
+#: Sentences of the ``inverse_weight`` note.
+WEIGHT_METHOD: Final = (
+    "The inverse-weight rows test whether one over each score is calibrated within groups of "
+    "that score: in each group the weighted mean of the level's indicator over the score, "
+    "minus {one}, is {zero} when it is. The error column is the binned chi-square calibration "
+    "error and null is its expected value when the score is calibrated; neither is tested."
+)
+WEIGHT_FAMILY: Final = (
+    "A finding needs a p-value below {level}, a Bonferroni level over {family} tested "
+    "{models}, the calibration slopes and the inverse-weight rows together."
+)
+WEIGHT_REDRAW: Final = (
+    "The p-values count the redraws of each level's indicator from its score, {draws} per "
+    "model, whose statistic reaches the observed one (resolution {resolution}, seed {seed}; "
+    "pass the seed to inverse_weight_calibration as random_state= to replay them)."
+)
+WEIGHT_CHI_SQUARE: Final = (
+    "The p-values use the chi-square reference with the within-cluster term, because "
+    "independent redraws would ignore the dependence within a cluster."
+)
+WEIGHT_NO_REFERENCE: Final = "The statistics carry no p-value: draws=0 was passed."
+WEIGHT_BY: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "redraw": " by {draws} redraws",
+        "chi_square_clustered": " by the chi-square reference",
+        "chi_square_large": " by the chi-square reference above the redraw cap",
+    }
+)
+WEIGHT_REFERENCE_WORDS: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "redraw": "redraws",
+        "chi_square_clustered": "chi-square, clustered",
+        "chi_square_large": "chi-square, above the cap",
+    }
+)
+WEIGHT_UNTESTED: Final = "The {model}'s inverse weights are not in the family: {reason}."
+WEIGHT_NOT_PSD: Final = (
+    "The {model}'s inverse weights stay in the family with no finding: {reason}."
+)
+WEIGHT_DECLARED: Final = (
+    "The declared treatment probabilities are tested against the treatment each row received, "
+    "on every fit, because nothing was fitted."
+)
+WEIGHT_CLIPPED: Final = (
+    "The bound [{low}, {high}] moved {share} of the {model}'s rows; the clipped column gives "
+    "the share."
+)
+WEIGHT_ABSENT: Final = "The {model} has no inverse-weight row: {reason}."
+
+#: Table title and columns of the inverse-weight rows.
+WEIGHT_TABLE: Final = "Inverse-weight calibration"
+WEIGHT_COLUMNS: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "statistic": "Wald",
+        "df": "df",
+        "p_value": "p-value",
+        "reference": "reference",
+        "largest_z": "largest z",
+        "chi_square_error": "error",
+        "chi_square_error_null": "null",
+        "clipped_share": "clipped",
+    }
+)
+
+#: The standalone reading's title, header labels and group lines.
+INVERSE_WEIGHT_TITLE: Final = "Inverse-weight calibration"
+FAMILY_LEVEL: Final = "Family level"
+HEADER_LABELS = HEADER_LABELS | {FAMILY_LEVEL}
+WEIGHT_GROUPS: Final = "Groups of the score"
+WEIGHT_GROUP_LINE: Final = (
+    "{model}: scores {lower} to {upper}, {n} rows, expected {expected}, observed {observed}, z {z}"
+)
+WEIGHT_NO_GROUPS: Final = "No member formed a group."
 
 #: Sentences of the ``calibration`` note.
 CALIBRATION_IN_SAMPLE: Final = (
@@ -1808,6 +1900,7 @@ MODEL_OMISSIONS: Final[Mapping[str, str]] = MappingProxyType(
             "those predictions clipped at 1e-12, so each held-out row of the other class "
             "adds log(1e12), about 27.6, to the row's sum."
         ),
+        "weights": "The inverse weights are not tested: {reason}",
     }
 )
 MODEL_NOTHING_OMITTED: Final = "The fit reported every model this check reads."
@@ -4957,11 +5050,30 @@ BALANCE_COLUMNS: Final[tuple[str, ...]] = (
     "before weighting",
     "after weighting",
 )
+#: The columns of a table with null bands (X132).
+BALANCE_BAND_COLUMNS: Final[tuple[str, ...]] = (
+    "covariate",
+    "before weighting",
+    "after weighting",
+    "null band",
+    "p-value",
+)
+BALANCE_FINDINGS: Final = "Findings"
+HEADER_LABELS = HEADER_LABELS | {
+    BALANCE_TREATMENT,
+    BALANCE_WEIGHTS_FOR,
+    BALANCE_COVARIATES,
+    BALANCE_HELD_AGAINST,
+    BALANCE_LARGEST,
+    BALANCE_FINDINGS,
+}
 BALANCE_MEANS_TITLE: Final = "Group means and spread"
 BALANCE_MEANS_LINE: Final = (
     "{covariate}: mean {group} in the first group and {rest} in the second; {group_weighted} "
     "and {rest_weighted} after weighting; spread {spread}"
 )
+#: Added to a means line where the row has a null band.
+BALANCE_SE_PART: Final = "; null-band scale {se}"
 #: Whose weights a balance uses, in words, keyed by its estimand.
 BALANCE_ESTIMAND_WORDS: Final[Mapping[str, str]] = MappingProxyType(
     {
@@ -5043,6 +5155,7 @@ BALANCE_PROBABILITY_WORDS: Final[Mapping[str, Mapping[str, str]]] = MappingProxy
                 "prob": "the fit's probability",
                 "weights": "the fitted weights",
                 "cause": "the treatment model has not made the groups alike on it",
+                "score": "fitted score",
             }
         ),
         "declared": MappingProxyType(
@@ -5052,6 +5165,7 @@ BALANCE_PROBABILITY_WORDS: Final[Mapping[str, Mapping[str, str]]] = MappingProxy
                 "weights": "the weights from the declared probabilities",
                 "cause": "weighting by the declared probabilities has not made the groups "
                 "alike on it",
+                "score": "declared probability",
             }
         ),
         "representer": MappingProxyType(
@@ -5060,6 +5174,7 @@ BALANCE_PROBABILITY_WORDS: Final[Mapping[str, Mapping[str, str]]] = MappingProxy
                 "prob": "the learned representer",
                 "weights": "the learned representer's weights",
                 "cause": "the learned representer has not made the groups alike on it",
+                "score": "learned representer",
             }
         ),
     }
@@ -5090,6 +5205,12 @@ BALANCE_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "balance_weights": "note",
         "balance_rest": "note",
         "balance_unlisted": "note",
+        "balance_finding": "warning",
+        "balance_tested": "note",
+        "balance_family": "note",
+        "balance_reference": "note",
+        "balance_band": "note",
+        "balance_cannot_show": "note",
     }
 )
 NOTE_CODES = MappingProxyType({**NOTE_CODES, **BALANCE_NOTE_CODES})
@@ -5110,7 +5231,58 @@ BALANCE_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "Balance on covariates that were not adjusted for is not shown, and small "
             "differences on these do not show it."
         ),
+        "balance_finding": "{sentences}",
+        "balance_tested": (
+            "These differences describe the data and {weights}. Each is the mean in the first "
+            "group minus the mean in the second, divided by {spread}. Each difference after "
+            "weighting is tested against the null that the {score} is the treatment's "
+            "probability given the covariates; its null band is the range that null produces "
+            "at the family level, not an interval for the difference."
+        ),
+        "balance_family": (
+            "A row is a finding when its p-value is below {alpha}, a Bonferroni level over the "
+            "{family} rows with a finite difference and scale, so each band holds {level} of "
+            "the null law and a difference outside its band is a finding."
+        ),
+        "balance_reference": "{sentences}",
+        "balance_band": "{text}",
+        "balance_cannot_show": "{sentences}",
     }
+)
+
+#: Sentences of the ``balance_finding`` warning, one per row outside its band.
+BALANCE_FINDING_LINE: Final = (
+    "{row}: the difference after weighting, {value}, lies outside its null band [{low}, "
+    "{high}] (p-value {p}), so {cause}."
+)
+#: Sentences of the ``balance_reference`` note, by reference.
+BALANCE_REFERENCE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "randomization": (
+            "The reference is {draws} redraws of every row's treatment from the unclipped "
+            "score, each with the clipped weights and the difference recomputed; the p-values "
+            "move in steps of {resolution}. Pass random_state={seed} to replay these bands."
+        ),
+        "declared": (
+            "Because the probabilities are declared, the observed treatments are exchangeable "
+            "with the redraws and the p-value is exact."
+        ),
+        "normal_clustered": (
+            "The reference is normal, centred at the plug-in null mean (the difference with "
+            "each arm indicator replaced by its score), with the null-form standard error "
+            "plus the within-cluster cross-products, because the null does not say how "
+            "treatments depend within a cluster; no draws or seed."
+        ),
+        "normal_large": (
+            "The reference is normal, centred at the plug-in null mean (the difference with "
+            "each arm indicator replaced by its score), with the null-form standard error; "
+            "no draws or seed."
+        ),
+    }
+)
+#: The reading's added sentence on a table with bands.
+BALANCE_TESTED_READING: Final = (
+    " {findings} of {family} differences after weighting lie outside their null bands."
 )
 NOTE_TEXTS = MappingProxyType({**NOTE_TEXTS, **BALANCE_NOTE_TEXTS})
 

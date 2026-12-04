@@ -911,6 +911,15 @@ _SAFE = {
     ("interventions/_rule_learners.py", "SeedSequence([int(seed)"): "list seed",
     ("estimators/ep.py", "SeedSequence(entropy)"): "list seed",
     ("estimators/atmle.py", "default_rng(random_state)"): "seed resolved by its only caller",
+    ("sensitivity/_balance_bands.py", "SeedSequence([int(seed), BALANCE_TAG])"): (
+        "list seed: resolve_assessment_seed's root with the balance tag"
+    ),
+    ("validation/_weight_calibration.py", "SeedSequence([int(seed), IW_TAG, key])"): (
+        "list seed: resolve_assessment_seed's root with the inverse-weight tag and the member key"
+    ),
+    ("validation/_weight_calibration.py", "default_rng(sequence)"): (
+        "the member's SeedSequence on the line above"
+    ),
     ("exposure_ranking.py", "default_rng(seed).standard_normal"): (
         "multiplier_seed, validated as an integer by _check_adjustment"
     ),

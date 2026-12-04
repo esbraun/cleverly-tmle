@@ -151,6 +151,7 @@ The readiness labels are defined under
 | [X94](#x94-pytorch-training-core-and-deep-ltmle) PyTorch training core and Deep LTMLE | 5 | published support for targeting from a network's initial fit; no theorem that a network meets the rate conditions, so an interval rests on cross-fitting and the stated rate assumption. The package ships no network nuisance learner: part (a), the training core, is accepted on unit tests, part (b) is dropped, and part (c)'s study measured the joint fit's interval as conservative, so its fits read experimental. `keep_learners` on the refusing compositions stays open | the shipped [learner library](technical-reference/nuisance-learners.md) and `LTMLE` per-node targeting |
 | [X130](#x130-learner-assessment-tools) Learner-assessment tools | 5 | Parts A, B, C and D ship: a published source for subsampling; the drift bound is this item's derivation. Part A3 ships the reassignment plasmode for a point binary treatment; its [registered study](technical-reference/method-evidence/learner-assessment-reassignment.md) licenses its verdicts. The reassignment law for a dose, an observation process and a cluster (A4) is open. Part C's checks over time and Part D's checks on the remaining families have registered studies ([longitudinal](technical-reference/method-evidence/learner-assessment-longitudinal.md), [families](technical-reference/method-evidence/learner-assessment-families.md)); dose-response storage and checks remain (D2) | the shipped `refute` tests and `nuisance_diagnostics` |
 | [X131](#x131-calibration-of-the-continuous-time-survival-and-censoring-curves) Calibration of the continuous-time survival and censoring curves | 5 | Part A ships: the censored PIT of Haider et al. (2020) in an interval form derived in this item, exact for steps and ties; the registered study `survival-calibration-continuous` licenses its verdict on ten-fold cross-fitted fits inside its scope. Parts B and C have no plan yet | the shipped `ContinuousSurvivalTMLE` record and `nuisance_models()` |
+| [X132](#x132-inverse-weight-calibration-and-tested-balance) Inverse-weight calibration and tested balance | 5 | natural extension: a binned moment test of each fitted score's calibration on the inverse-weight scale (van der Laan, Lin, Carone and Luedtke 2025, sec. 2.2) and a test of the weighted SMDs against the null that the fitted score is the propensity. Part A ships for the point family; its [registered study](technical-reference/method-evidence/inverse-weight-calibration.md) licenses the measured rates. Parts B and C, the longitudinal and remaining families, have no plan yet | the shipped `nuisance_diagnostics` calibration family and `covariate_balance` |
 
 ### Riesz representers
 
@@ -1584,6 +1585,18 @@ they have no bearing on it. The registered
 passes every gated rule. The reassignment law over time is not built (A3 covers a point binary
 treatment), and replicate weights and the remaining families are Part D.
 
+Part D ships the tools on static and incremental mediation, continuous-time survival, blip
+projections, effect curves (through the fit that produced them), augmented trials (with the
+working models held) and point fits on two-phase, case-control and replicate-weight samples,
+with share refits drawn within the design's strata
+([learner checks on the remaining families](technical-reference/validation-methods.md#refutation-operations)).
+A continuous-time longitudinal fit gets calibration and a per-visit history test of its treatment
+mechanism; its refit checks wait for X105 (d). On a point `TMLE`, `CTMLE` or `DRTMLE` fit the
+default checks add the history test of each estimated binary mechanism. The registered
+[families study](technical-reference/method-evidence/learner-assessment-families.md) passes every
+gated rule at its three laws; the continuous-time survival ladder gives no verdict, because no
+SE-short pipeline was found there. Dose-response storage and checks remain (D2).
+
 ### X131. Calibration of the continuous-time survival and censoring curves
 
 The user owns the validation of their hazard and censoring learners; this item ships checks of
@@ -1603,17 +1616,44 @@ count and censoring burden; any other reading prints its p-value with `passed=No
 measured the omitted interaction as a blind spot, which Part B addresses. `censored_pit()` on a
 longitudinal or continuous-time longitudinal fit refuses with this item's id until Part C.
 
-Part D ships the tools on static and incremental mediation, continuous-time survival, blip
-projections, effect curves (through the fit that produced them), augmented trials (with the
-working models held) and point fits on two-phase, case-control and replicate-weight samples,
-with share refits drawn within the design's strata
-([learner checks on the remaining families](technical-reference/validation-methods.md#refutation-operations)).
-A continuous-time longitudinal fit gets calibration and a per-visit history test of its treatment
-mechanism; its refit checks wait for X105 (d). On a point `TMLE`, `CTMLE` or `DRTMLE` fit the
-default checks add the history test of each estimated binary mechanism. The registered
-[families study](technical-reference/method-evidence/learner-assessment-families.md) passes every
-gated rule at its three laws; the continuous-time survival ladder gives no verdict, because no
-SE-short pipeline was found there. Dose-response storage and checks remain (D2).
+### X132. Inverse-weight calibration and tested balance
+
+The clever covariate divides by the inverse weight, not by the propensity. This item tests whether
+the weights a TMLE fit used are calibrated within strata of the fitted score, the definition of
+inverse-weight calibration in van der Laan, Lin, Carone and Luedtke (2025, sec. 2.2), and gives the
+weighted standardized mean differences of `covariate_balance` a test and a null band. It never recalibrates the
+weights and never reports that a learner is adequate: a reading is a finding or nothing. It covers
+TMLE estimators only; a non-TMLE fit is redirected to its TMLE counterpart.
+
+| part | request | the evidence that accepts it |
+| --- | --- | --- |
+| (A) | on point fits of `TMLE` (cross-fitted, in sample, repeated, CV-TMLE), `CTMLE` and `DRTMLE` with a binary or categorical treatment: the inverse-weight calibration of each arm of the treatment mechanism and of the missingness and intermediate mechanisms, in one Bonferroni family with the calibration slopes; a test and null band for each weighted SMD of `covariate_balance`, with declared balance functions | unit witnesses with a mutation control for each arm, denominator, realised-arm read, cluster term and spread term, and a registered study of size on oracle scores, false alarm on a correct learner, detection on a misspecified learner whose calibration slope is 1, and the balance tests' size on oracle scores and on functions a learned score does not fit as terms, their scale and their detection, with a flexible learner's rates as information |
+| (B) | the longitudinal families (`LTMLE`, `SurvivalCTMLE`, `SurvivalDRTMLE`, `SDR`, `IPSI`): each node's treatment, censoring and competing mechanisms and the cumulative product, and bands for `balance_over_time` on those fits | a derivation of the cumulative-product identity, then the same kind of evidence on a longitudinal law |
+| (C) | the mediation, continuous-time, augmented-trial and effect-modification families, bands for `balance_over_time` on continuous-time survival fits, sampling and replicate-weight designs, and the placement of the EP learner | the same kind of evidence, family by family, or a refusal with its reason |
+
+**Eligibility.** Natural extension. The tested moment is the source's definition with the indicator
+of a finite partition of the score as the test function; the statistic is a Wald statistic with
+the null variance of independent Bernoulli rows plus the empirical within-cluster term, referred to
+its law under redraws of the indicator from the score (a chi-square reference on clustered fits and
+above the work cap); the balance
+test's reference is the SMD's law under Monte Carlo redraws of the treatment from the score,
+exact for a declared mechanism and measured on out-of-fold learned scores (a normal reference with
+the null variance on clustered fits and on calls above the work cap). No
+step needs a new limit theorem. A collaborative C-TMLE mechanism, selected on the rows it is read on, gets descriptive
+numbers only, because no level guarantee covers a selected mechanism.
+
+**Definition of done.** For each part: every refused composition has a test of its refusal and
+text; every arm, denominator, mask and cluster term has a nonzero witness or a mutation control; the
+registered study passes its gated cells under a declaration fixed after its pilot; the release notes
+state any change to existing critical values; and the docs quote the measured false-alarm and
+detection rates, say what a reading cannot show, and lead with the user's ownership of the learners.
+
+Part A ships: the inverse-weight calibration, the balance bands and their refusals are built and
+unit-tested, and the registered
+[inverse-weight calibration study](technical-reference/method-evidence/inverse-weight-calibration.md)
+passes its 19 gated cells. The calibration-slope rule's family grows with it, and the
+calibration-slope study's property cells were regenerated in the same change. Parts B and C have
+no plan yet.
 
 ### X82. Refutation and sensitivity checks for every estimator
 

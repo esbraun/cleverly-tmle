@@ -634,6 +634,8 @@ AREAS: tuple[Area, ...] = (
             S + "validation/_score_summary.py",
             S + "validation/_nuisance_summary.py",
             S + "validation/_longitudinal_summary.py",
+            S + "validation/_weight_calibration.py",
+            S + "validation/_weight_refusals.py",
         ),
         (UG + "assessment.md",),
         see=(TR + "validation-methods.md", API + "sensitivity-validation.md"),
@@ -695,6 +697,7 @@ AREAS: tuple[Area, ...] = (
         "balance and overlap checks",
         (
             S + "sensitivity/balance.py",
+            S + "sensitivity/_balance_bands.py",
             S + "sensitivity/balance_time.py",
             S + "sensitivity/positivity.py",
             S + "sensitivity/_positivity_summary.py",

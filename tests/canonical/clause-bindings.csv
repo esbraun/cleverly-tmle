@@ -764,6 +764,11 @@ incremental-interventions,treatment_score_necessity,control below calibration ba
 incremental-interventions,treatment_score_necessity,full curve in efficiency band,se_low
 incremental-interventions,type_i_error,coverage floor,coverage/0.5
 incremental-interventions,type_i_error,rejection ceiling,rejection/0.1
+inverse-weight-calibration,balance,"B1: 99% bootstrap interval of the SE ratio in [0.93, 1.07]",none
+inverse-weight-calibration,balance,ceiling: 99% upper bound at most its ceiling,none
+inverse-weight-calibration,balance,floor: 99% lower bound at least (S3c: above) its floor,se_low
+inverse-weight-calibration,inverse_weight,ceiling: 99% upper bound at most its ceiling,none
+inverse-weight-calibration,inverse_weight,floor: 99% lower bound at least (S3c: above) its floor,se_low
 isotonic-binding,binding_witness,share floor,positive_diffuse
 isotonic-binding,interval_calibration,coverage in calibration band,bias
 isotonic-binding,interval_calibration,noise se ratio below band,se_high

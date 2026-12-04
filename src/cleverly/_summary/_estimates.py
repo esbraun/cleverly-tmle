@@ -69,11 +69,21 @@ _ROADMAP_SENTENCE = re.compile(r"\s*\b[A-Z]{1,2}\d+[a-z]? in docs/roadmap\.md\b[
 _ROADMAP_PAREN = re.compile(r"\s*\(\s*(?:roadmap\s+)?[A-Z]{1,2}\d+[a-z]?(?:\s+part\s+[a-z])?\s*\)")
 
 
+#: A part of a roadmap item named in a refusal, such as ``"Part C of X132"``.
+_ROADMAP_PART = re.compile(r"\bPart [A-Z] of [A-Z]{1,2}\d+[a-z]?\b")
+
+
+def _later_work(match: re.Match[str]) -> str:
+    before = match.string[: match.start()].rstrip()
+    return "Later work" if not before or before.endswith((".", ":")) else "later work"
+
+
 def without_roadmap(text: str) -> str:
     """Library prose with its roadmap pointers taken out.
 
-    Only a sentence of the form ``"X58 in docs/roadmap.md ..."`` and an id in parentheses
-    go; a bare name such as a column called ``X1`` stays as written.
+    Only a sentence of the form ``"X58 in docs/roadmap.md ..."``, an id in parentheses and
+    a named part of an item (``"Part C of X132"``, which reads ``"later work"``) go; a bare
+    name such as a column called ``X1`` stays as written.
 
     Parameters
     ----------
@@ -85,7 +95,8 @@ def without_roadmap(text: str) -> str:
     str
         The text without the pointers.
     """
-    return _ROADMAP_PAREN.sub("", _ROADMAP_SENTENCE.sub("", text)).strip()
+    text = _ROADMAP_PAREN.sub("", _ROADMAP_SENTENCE.sub("", text))
+    return _ROADMAP_PART.sub(_later_work, text).strip()
 
 
 def plain_support_reason(reason: str) -> str:

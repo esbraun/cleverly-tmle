@@ -1714,7 +1714,7 @@ def test_the_documented_seed_fit_prints_every_row_it_ran():
     outcome = nuisance["outcome"].metrics
     predicted = np.asarray(fitted.nuisance.outcome.observed, dtype=float)
     assert np.any((predicted <= 0.0) | (predicted >= 1.0))
-    z = _critical_value(len(nuisance._calibration_tested))
+    z = _critical_value(nuisance._family_size)
     assert outcome["calibration_slope"] - z * outcome["calibration_slope_se"] <= 0.0
 
     # The nonzero witness for completeness: two groups are larger than a head of two.
