@@ -840,6 +840,9 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.learned_rule_stacked import STUDY as LEARNED_RULE_STACKED
     from tests.studies.learned_rule_strata import STUDY as LEARNED_RULE_STRATA
     from tests.studies.learner_assessment_dose import STUDY as LEARNER_ASSESSMENT_DOSE
+    from tests.studies.learner_assessment_longitudinal import (
+        STUDY as LEARNER_ASSESSMENT_LONGITUDINAL,
+    )
     from tests.studies.learner_assessment_point import STUDY as LEARNER_ASSESSMENT_POINT
     from tests.studies.learner_assessment_reassignment_record import (
         STUDY as LEARNER_ASSESSMENT_REASSIGNMENT,
@@ -958,6 +961,7 @@ def registered() -> tuple[StudyRecord, ...]:
         EP_ASSESSMENT,
         LEARNER_ASSESSMENT_POINT,
         LEARNER_ASSESSMENT_DOSE,
+        LEARNER_ASSESSMENT_LONGITUDINAL,
         LEARNER_ASSESSMENT_REASSIGNMENT,
         LEARNED_RULE_EP,
         LEARNED_RULE_EP_DECLARED,
