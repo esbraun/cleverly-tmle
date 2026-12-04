@@ -36,7 +36,7 @@ import functools
 import math
 import shutil
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any, Final
 
 import numpy as np
@@ -1309,6 +1309,7 @@ def combine(output: Any) -> dict[str, pd.DataFrame]:
                 )
         for name in (
             "property-moments.parquet",
+            "property-audit-rows.parquet",
             "pilot-draws.parquet",
             "key.csv",
             "property-replacements.csv",
@@ -1327,6 +1328,53 @@ def combine(output: Any) -> dict[str, pd.DataFrame]:
         )
     out["properties.csv"] = summary.sort_values(["property", "cell"], ignore_index=True)
     return out
+
+
+#: The run's per-key timing, committed beside the record (``key.csv`` of every key).
+PROPERTY_TIMING: Final[str] = "property-timing.csv"
+#: Each key's floor, route and red count (test 15).
+POINT_FLOORS: Final[str] = "point-floors.csv"
+
+
+def write_record(output: Any, artifacts: Any = None) -> None:
+    """Combine the finished property run at ``output`` and write the committed record into
+    ``artifacts`` (default ``STUDY.artifacts``): the summary, the failure accounting and
+    records, the cell moments and the audit block (in parts), the replacements, the timing and
+    the floors (plan 5.7's combine step)."""
+    from pathlib import Path
+
+    from tests.studies import few_cluster_point_estimands_properties as properties
+    from tests.studies.evidence.manifest import write_csv, write_rows
+
+    here = Path(artifacts) if artifacts is not None else STUDY.artifacts
+    record = combine(output)
+    write_csv(record["properties.csv"], here / "properties.csv")
+    for name, order in (
+        ("property-failure-accounting.csv", ["property", "cell", "leg"]),
+        ("property-failures.csv", None),
+        ("property-replacements.csv", list(REPLACED_COLUMNS)),
+    ):
+        frame = record[name]
+        if order is not None:
+            frame = frame.sort_values(order, ignore_index=True)
+        write_csv(frame, here / name)
+    write_rows(
+        record["property-moments.parquet"].sort_values(["cell", "block"], ignore_index=True),
+        here / "property-moments.parquet",
+    )
+    write_rows(
+        record["property-audit-rows.parquet"].sort_values(
+            ["estimate_cell", "replicate"], ignore_index=True
+        ),
+        here / "property-audit-rows.parquet",
+    )
+    write_csv(
+        record["key.csv"].sort_values(["law", "option", "clusters"], ignore_index=True),
+        here / PROPERTY_TIMING,
+    )
+    lost = floor.accounting_failures(here)
+    routes = properties.routes(record["properties.csv"], lost)
+    write_csv(properties.floor_table(routes), here / POINT_FLOORS)
 
 
 #: The columns of a key's lost-fit table.
@@ -1421,7 +1469,52 @@ STUDY = StudyRecord(
     properties_module="tests.studies.few_cluster_point_estimands_properties",
     property_cells={FAMILY: published_cells()},
     publication_policy="reporting",
+    record_kind="moments",
 )
+
+
+# ------------------------------------------------------------------------------------ primary
+
+
+def draw_from_seed(scenario: str, n: int, seed: int) -> tuple[pd.DataFrame, dict[str, float]]:
+    """One primary draw: ``n // 10`` clusters of :data:`PRIMARY_LAW` (plan 5.0, the primary
+    rule's pick from the pilot; ``pilot-sizing.csv``'s ``primary`` row)."""
+    if scenario != SCENARIO:
+        raise KeyError(scenario)
+    seed_frame = draw(PRIMARY_LAW, n // 10, "plain", seed)
+    return seed_frame, {PRIMARY_ESTIMAND: truths("plain", law(PRIMARY_LAW))[PRIMARY_ESTIMAND]}
+
+
+def draw_scenario(scenario: str, n: int, replicate: int) -> tuple[pd.DataFrame, dict[str, float]]:
+    """Replication ``replicate`` of the primary from this study's seed stream."""
+    from tests.studies.evidence.seeds import draw_replicate
+
+    return draw_replicate(STUDY, draw_from_seed, scenario, n, replicate)
+
+
+def cleverly_rows(
+    frame: pd.DataFrame, truth: Mapping[str, float], scenario: str, replicate: int
+) -> list[dict[str, Any]]:
+    """The primary rows of one draw: the package's interval of :data:`PRIMARY_ESTIMAND` from
+    :data:`PRIMARY_FIT`, as a user receives it."""
+    import types
+
+    from tests.studies.canonical_cvtmle import rows_from_result
+
+    result = fit_result(PRIMARY_FIT, "plain", PRIMARY_LAW, frame, len(frame) // 10)
+    chosen = types.SimpleNamespace(
+        estimates={PRIMARY_ESTIMAND: result.estimates[PRIMARY_ESTIMAND]}, n=result.n
+    )
+    return rows_from_result(STUDY, chosen, truth, scenario, replicate)
+
+
+def draw_and_fit(*, replicates: int, n: int, n_jobs: int = 1) -> Any:
+    """Draw and fit every declared primary replication."""
+    from tests.studies.canonical_cvtmle import fitted_rows
+
+    return fitted_rows(
+        STUDY, draw_scenario, cleverly_rows, replicates=replicates, n=n, n_jobs=n_jobs
+    )
 
 
 def step_keys() -> list[tuple[str, str, int]]:
@@ -1585,12 +1678,20 @@ def main() -> None:
         help="run the learned-rule witness mutation (design review point 5) instead",
     )
     parser.add_argument(
+        "--combine",
+        action="store_true",
+        help="combine the finished property run at --output into the committed record",
+    )
+    parser.add_argument(
         "--keys",
         type=Path,
         default=None,
         help="a CSV of law,option,clusters: fit only these draw keys (a pilot rerun)",
     )
     args = parser.parse_args()
+    if args.combine:
+        write_record(args.output)
+        return
     if args.witness_mutation:
         run_witness_mutation(args.output)
         return

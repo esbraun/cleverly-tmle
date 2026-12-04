@@ -292,6 +292,14 @@ class StudyRecord:
     #: a ``generate_property_artifacts`` hook.  A record that declares them must have the
     #: hook, and the regeneration driver writes and hashes each one.
     property_artifacts: tuple[str, ...] = ()
+    #: How the property record is committed. ``"replicates"``: every property row, in
+    #: ``property-replicates.parquet``. ``"moments"`` (X54 (l) plan 5.7, rev 6.1): a sharded
+    #: study too large to commit its rows, which commits the in-shard summary, the additive cell
+    #: moments (``property-moments.parquet``), the audit block of replicates 0 to 99
+    #: (``property-audit-rows.parquet``) and its draw replacements; its regeneration is the
+    #: module's own sharded run and combine, and the driver reuses the committed record. Every
+    #: shared reader of ``property-replicates.parquet`` refuses or skips a moments record.
+    record_kind: str = "replicates"
     #: Further committed result files supplied by a study-specific ``extra_artifacts`` hook.
     extra_artifacts: tuple[str, ...] = ()
     #: Whether each replication row carries its own truth.
