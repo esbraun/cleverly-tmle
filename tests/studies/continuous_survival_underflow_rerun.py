@@ -2001,13 +2001,11 @@ def validate_composite_manifest(manifest: dict[str, Any], plan_raw: bytes) -> No
     producers = replacement["producers"]
     if set(producers) != set(SECTIONS):
         raise ValueError(f"the replacement producers are not one per section of {SECTIONS}")
-    for section, producer in producers.items():
+    for part, producer in producers.items():
         if producer.get("cleverly_worktree_clean") is not True and not producer.get(
             "worktree_note"
         ):
-            raise ValueError(
-                f"the {section} producer is not a clean commit and says nothing of why"
-            )
+            raise ValueError(f"the {part} producer is not a clean commit and says nothing of why")
     if replacement["witness_misses"]:
         raise ValueError("a witness missed its committed rows")
     analysis = section["analysis"]

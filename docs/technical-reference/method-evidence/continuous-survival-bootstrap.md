@@ -100,8 +100,8 @@ cell that X6 (a2) owns.
 
 ### The jump bound in the refits
 
-The [jump bound](../continuous-time-survival.md#the-jump-bound) acted in at least one refit of 573
-of the 3,199 fits, a mean of 0.73 refits per fit of 500, and in no original fit
+The [jump bound](../continuous-time-survival.md#the-jump-bound) acted in at least one refit of 576
+of the 3,199 fits, a mean of 0.75 refits per fit of 500, and in no original fit
 (`targeting-readings.csv`).
 
 ## Failed fits
@@ -122,23 +122,25 @@ committed failure counts. The engine has since narrowed that refusal to a unit w
 the arm it received underflows by its own observed time ([Survivals that
 underflow](../continuous-time-survival.md#survivals-that-underflow)).
 
-Refitted under the narrowed refusal, replicate 2,894 loses no refit of 500, and a targeted rerun put
-its rows in the record (`tests/studies/continuous_survival_underflow_rerun.py`, `manifest.json`).
-A fit the record kept could also have lost up to 5 of its 500 refits to the same refusal. The
-screen of every bootstrap fit (`tests/studies/continuous_survival_bootstrap_screen.py`) found 32
-such fits, each with 1 to 5 such refits, and the rerun refits them with every refit and replaces
-their rows, so the record's accounting covers every fit the change moved.
+Refitted under the narrowed refusal, replicate 2,894 loses no refit of 500, and a targeted rerun
+put its rows in the record (`tests/studies/continuous_survival_underflow_rerun.py`,
+`manifest.json`). A fit the record kept could also have lost up to 5 of its 500 refits to the same
+refusal. The screen of every bootstrap fit
+(`tests/studies/continuous_survival_bootstrap_screen.py`) found 32 such fits, each with 1 to 5 such
+refits, and the rerun refits them with every refit and replaces their rows, so the record's
+accounting covers every fit the change moved. None of the 33 refitted fits lost a refit, and no
+verdict moved.
 
 The calibration, early-time and paired tables read per-fit intervals that the committed rows do not
 hold, so for those 32 fits they keep the declared run's readings, and the added fit is not in them;
 none of the three carries a verdict.
 
-In `targeting-readings.csv` a kept fit keeps its run time. Its jump-bound counts are either
-corrected by the bounded refits among those it had lost, or kept at the declared run's values;
-`bootstrap_readings` in the rerun record says which. The correction assumes that the fit's other
-refits are unchanged, which nothing committed can show: the rerun checks only that no corrected
-count falls below zero and that replicate 2,894 here and replicate 543 of the cross-fitted study
-count as many bounded refits as the earlier rerun did.
+In `targeting-readings.csv` a kept fit keeps its run time. Its jump-bound counts are corrected by
+the bounded refits among those it had lost (the rerun record's `bootstrap_readings` mode is
+`corrected`). The correction assumes that the fit's other refits are unchanged, which nothing
+committed can show; the rerun checked only that no corrected count fell below zero and that
+replicate 2,894 here and replicate 543 of the cross-fitted study count as many bounded refits as
+the earlier rerun did.
 
 Records fit before the held-pair retry fix (#996) may contain rare stalled bootstrap refits. Slice
 checks found none in about 2,500 refits per bootstrap study, and the inherited fits are not claimed

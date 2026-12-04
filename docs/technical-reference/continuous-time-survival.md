@@ -196,12 +196,12 @@ bootstrap fit (`tests/studies/continuous_survival_bootstrap_screen.py`) ran each
 pass, where that refusal was raised, and found 120 such refits in 52 fits: the two withheld fits
 and 50 kept ones, each of which lost 1 to 5 refits.
 
-A targeted rerun
-(`tests/studies/continuous_survival_underflow_rerun.py`) put the recorded failures' rows in the
-six records and refits all 52 bootstrap fits with every refit, so the records' accounting covers
-every fit the change moved. Bootstrap records fit before the held-pair retry fix (#996) may
-contain rare stalled refits. Slice checks found none in about 2,500 refits per bootstrap study,
-and the inherited fits are not claimed to match the current code exactly.
+A targeted rerun (`tests/studies/continuous_survival_underflow_rerun.py`) put the recorded
+failures' rows in the six records and refits all 52 bootstrap fits with every refit, so the
+records' accounting covers every fit the change moved. No refit of the 52 failed, and no verdict
+moved. Bootstrap records fit before the held-pair retry fix (#996) may contain rare stalled refits.
+Slice checks found none in about 2,500 refits per bootstrap study, and the inherited fits are not
+claimed to match the current code exactly.
 
 ## The one-step walk
 
