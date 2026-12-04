@@ -1,0 +1,442 @@
+{
+  "schema_version": 2,
+  "study": "inverse-weight calibration",
+  "slug": "inverse-weight-calibration",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly-inverse-weight-calibration",
+      "cleverly_version": "0.2.10",
+      "cleverly_commit": "9ae9e6bcd5d43f18d973d473dbf99d8adbc568a3",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.5.4",
+      "scipy": "1.18.1",
+      "pandas": "3.1.1",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+    },
+    "reference": null,
+    "shards": [
+      {
+        "shard": "1/4",
+        "commit": "9ae9e6bcd5d43f18d973d473dbf99d8adbc568a3",
+        "seconds": 1803.6,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+        }
+      },
+      {
+        "shard": "2/4",
+        "commit": "9ae9e6bcd5d43f18d973d473dbf99d8adbc568a3",
+        "seconds": 1898.8,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      },
+      {
+        "shard": "3/4",
+        "commit": "9ae9e6bcd5d43f18d973d473dbf99d8adbc568a3",
+        "seconds": 2276.2,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      },
+      {
+        "shard": "4/4",
+        "commit": "9ae9e6bcd5d43f18d973d473dbf99d8adbc568a3",
+        "seconds": 2219.9,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      }
+    ]
+  },
+  "configuration": {
+    "replicates": 1000,
+    "n": 2000,
+    "seed": 2026120321,
+    "resampling_seed": 2026120322,
+    "publication_policy": "gated",
+    "failure_bound": {
+      "cleverly-inverse-weight-calibration": 0.01
+    },
+    "scenarios": {
+      "L0": [
+        "ate"
+      ]
+    },
+    "fit": "TMLE(n_folds=10, estimands=('ate',), random_state=<fit seed>) at n = 2000 (10^5 for the large group); the outcome learner returns the known regression",
+    "outcome": "Y ~ Bernoulli(expit(0.5 A + 0.5 W1 - 0.25))",
+    "declared": {
+      "L1_interaction": 0.8,
+      "LC_sigma_b": 2.0,
+      "L2_interaction": 0.18
+    },
+    "floor": 10.0,
+    "groups": {
+      "L0_oracle": {
+        "law": "L0",
+        "learner": "oracle",
+        "replicates": 16000,
+        "balance": [
+          "bal2"
+        ],
+        "inverse_weight": true,
+        "n": 2000
+      },
+      "LC_oracle": {
+        "law": "LC",
+        "learner": "oracle",
+        "replicates": 40000,
+        "balance": [
+          "balc2",
+          "balc4"
+        ],
+        "inverse_weight": true,
+        "n": 2000
+      },
+      "LW_oracle": {
+        "law": "LW",
+        "learner": "oracle",
+        "replicates": 3200,
+        "balance": [],
+        "inverse_weight": true,
+        "n": 2000
+      },
+      "L0_logit": {
+        "law": "L0",
+        "learner": "logistic",
+        "replicates": 2000,
+        "balance": [
+          "bal4"
+        ],
+        "inverse_weight": true,
+        "n": 2000
+      },
+      "L1_logit": {
+        "law": "L1",
+        "learner": "logistic",
+        "replicates": 1000,
+        "balance": [],
+        "inverse_weight": true,
+        "n": 2000
+      },
+      "L2_logit": {
+        "law": "L2",
+        "learner": "logistic",
+        "replicates": 1000,
+        "balance": [
+          "bal3"
+        ],
+        "inverse_weight": false,
+        "n": 2000
+      },
+      "LH_logit": {
+        "law": "LH",
+        "learner": "logistic",
+        "replicates": 1000,
+        "balance": [
+          "bal20"
+        ],
+        "inverse_weight": true,
+        "n": 2000
+      },
+      "L0_flex": {
+        "law": "L0",
+        "learner": "library",
+        "replicates": 300,
+        "balance": [
+          "bal2",
+          "bal4"
+        ],
+        "inverse_weight": true,
+        "n": 2000
+      },
+      "large": {
+        "law": "L0H",
+        "learner": "oracle",
+        "replicates": 5000,
+        "balance": [],
+        "inverse_weight": false,
+        "n": 100000
+      },
+      "L1_large": {
+        "law": "L1",
+        "learner": "oracle",
+        "replicates": 40000,
+        "balance": [],
+        "inverse_weight": false,
+        "n": 100000
+      }
+    },
+    "cells": {
+      "S1": {
+        "group": "L0_oracle",
+        "column": "p1_rej",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S2": {
+        "group": "L0_oracle",
+        "column": "iw_any",
+        "rule": "ceiling",
+        "bound": 0.05
+      },
+      "S3": {
+        "group": "LC_oracle",
+        "column": "p1_rej",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S3c": {
+        "group": "LC_oracle",
+        "column": "p1_nocross_rej",
+        "rule": "above",
+        "bound": 0.075
+      },
+      "S4": {
+        "group": "LW_oracle",
+        "column": "p1_rej",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "F1": {
+        "group": "L0_logit",
+        "column": "iw_any",
+        "rule": "ceiling",
+        "bound": 0.05
+      },
+      "M1": {
+        "group": "L0_logit",
+        "column": "iw_mut_any",
+        "rule": "floor",
+        "bound": 0.8
+      },
+      "D1": {
+        "group": "L1_logit",
+        "column": "iw_any",
+        "rule": "floor",
+        "bound": 0.8
+      },
+      "B1": {
+        "group": "L0_oracle",
+        "column": "w1_smd",
+        "rule": "ratio",
+        "bound": 0.93
+      },
+      "B2": {
+        "group": "L0_oracle",
+        "column": "bal2_any",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "B2C__m2": {
+        "group": "LC_oracle",
+        "column": "balc2_any",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "B2C__m4": {
+        "group": "LC_oracle",
+        "column": "balc4_any",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "B2N__m4": {
+        "group": "large",
+        "column": "lg4_any",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "B2N__m20": {
+        "group": "large",
+        "column": "lg20_any",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "B2N__bound": {
+        "group": "large",
+        "column": "lgb_any",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "B2N__control": {
+        "group": "large",
+        "column": "lgb_control",
+        "rule": "floor",
+        "bound": 0.5
+      },
+      "B2L": {
+        "group": "L0_logit",
+        "column": "bal4_any",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "B3": {
+        "group": "L2_logit",
+        "column": "b3_finding",
+        "rule": "floor",
+        "bound": 0.8
+      },
+      "C1": {
+        "group": "L1_logit",
+        "column": "slope_finding",
+        "rule": "reading",
+        "bound": null
+      },
+      "C2": {
+        "group": "L1_logit",
+        "column": "unweighted_any",
+        "rule": "reading",
+        "bound": null
+      },
+      "C3__member": {
+        "group": "LH_logit",
+        "column": "p1_rej",
+        "rule": "reading",
+        "bound": null
+      },
+      "C3__rule": {
+        "group": "LH_logit",
+        "column": "iw_any",
+        "rule": "reading",
+        "bound": null
+      },
+      "C3__slope": {
+        "group": "LH_logit",
+        "column": "slope_any",
+        "rule": "reading",
+        "bound": null
+      },
+      "C3b": {
+        "group": "LH_logit",
+        "column": "bal20_any",
+        "rule": "reading",
+        "bound": null
+      },
+      "C5__rule": {
+        "group": "L0_flex",
+        "column": "iw_any",
+        "rule": "reading",
+        "bound": null
+      },
+      "C5__balance2": {
+        "group": "L0_flex",
+        "column": "bal2_any",
+        "rule": "reading",
+        "bound": null
+      },
+      "C5__balance4": {
+        "group": "L0_flex",
+        "column": "bal4_any",
+        "rule": "reading",
+        "bound": null
+      },
+      "C4": {
+        "group": "L0_oracle",
+        "column": "p1_rej_member",
+        "rule": "reading",
+        "bound": null
+      },
+      "C4__cluster": {
+        "group": "LC_oracle",
+        "column": "p1_rej_member",
+        "rule": "reading",
+        "bound": null
+      },
+      "C4__learned": {
+        "group": "L0_logit",
+        "column": "p1_rej_member",
+        "rule": "reading",
+        "bound": null
+      },
+      "S1N": {
+        "group": "L1_large",
+        "column": "p1_large_rej",
+        "rule": "ceiling",
+        "bound": 0.01875
+      }
+    },
+    "gates": "one-sided 99% Clopper-Pearson; B1 99% percentile bootstrap in [0.93, 1.07]",
+    "unreadable": "a rejection under a ceiling, none under a floor",
+    "streams": {
+      "L0_oracle": "x132-L0_oracle",
+      "LC_oracle": "x132-LC_oracle",
+      "LW_oracle": "x132-LW_oracle",
+      "L0_logit": "x132-L0_logit",
+      "L1_logit": "x132-L1_logit",
+      "L2_logit": "x132-L2_logit",
+      "LH_logit": "x132-LH_logit",
+      "L0_flex": "x132-L0_flex",
+      "large": "x132-large",
+      "L1_large": "x132-L1_large"
+    },
+    "property_failure_bound": 0.01,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.25,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "tests/studies/inverse_weight_calibration.py": "36bf85007e97caa789327a4657a1d1fdfab617b38e8ac510ad445ac381d50119",
+    "tests/studies/inverse_weight_calibration_properties.py": "11844b6726afe467ee72863ca119f7f93e68a4758a311aefc96531efe1d00641",
+    "tests/studies/_inverse_weight_laws.py": "a80eb46555b1b1ed072d0ada019b6d8646045133b620f6c00843fb63ba16b361",
+    "tests/studies/evidence/properties.py": "00f607611544bd299570d65373bc557831548e57dc7841a141f4aabe3292245b",
+    "tests/studies/evidence/property_verdicts.py": "34206a93293cf5406689cdc7dc44fa32afb6d24383d4709c6c4c44bcdbcac790",
+    "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5",
+    "tests/studies/point_study_helpers.py": "f374431920b1cc358a99413d5738174e000a46ded1c1d8b183cb282fadeddbbd"
+  },
+  "reference_sha256": {},
+  "sha256": {
+    "replicates.parquet": "467c072be940c3a0dc51b66370de69bad8f2e558ed6e437c5b7b0317bc8f2c5f",
+    "summary.csv": "7f09cf7b0918f6e6ec93b5f499cbaedc0c0b07cb4ed7e8cef9ad5303ecf894b0",
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
+    "performance-tests.csv": "11ce9ca91c3cf541dce2db8a1b3a62b9377adccd7993f58b270709c49dd8596a",
+    "property-replicates.parquet": "b9a90e20fc816aaad57218095e6469a4a129f9f58e15a745c433a8f41e84bef1",
+    "properties.csv": "2bfac0d95b809540797721b0e41fdd55768c4306468e913d72d58a46063425b4",
+    "gates.csv": "ec7ce36901c2fb4af9e1a91982f6e749b6ccebacba1826a1328713ff7c847775"
+  }
+}
