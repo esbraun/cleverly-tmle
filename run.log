@@ -2,3 +2,4 @@
 done b1/2893 (witness): 412.66 s, 508.6 MB, failure ''
 done b2/542 (witness): 1096.25 s, 511.1 MB, failure ''
 done b2/86 (witness): 1094.05 s, 497.9 MB, failure ''
+stopped: the drift gate missed: {'b2/86': ['truth ate_regimen[treated vs control, cause1 @ t=0.46]: -0.02112977615153462 -> -0.021129776151534593', 'truth ate_regimen[treated vs control, cause2 @ t=0.46]: -0.03143170764574143 -> -0.031431707645741436', 'truth ate_regimen[treated vs control, cause2 @ t=1.12]: -0.059738508392301826 -> -0.0597385083923018', 'truth cif_regimen[control, cause1 @ t=0.46]: 0.1343074471836492 -> 0.13430744718364918', 'truth cif_regimen[control, cause2 @ t=0.46]: 0.08494872122795043 -> 0.08494872122795044', 'truth cif_regimen[control, cause2 @ t=1.12]: 0.17579954326860106 -> 0.17579954326860103', 'truth cif_regimen[treated, cause2 @ t=0.46]: 0.053517013582209 -> 0.053517013582209005']}
