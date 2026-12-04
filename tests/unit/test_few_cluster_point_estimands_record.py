@@ -213,6 +213,13 @@ def test_the_delta_ends_agree_with_the_committed_bootstrap(cells: pd.DataFrame) 
     assert exceptions == {"se": SE_EXCEPTIONS, "paired": PAIRED_EXCEPTIONS}
 
 
+def _counts(values: np.ndarray) -> bool:
+    """Whether a moment column holds counts (whole numbers), compared exactly."""
+    numbers = values.astype(float)
+    finite = numbers[np.isfinite(numbers)]
+    return bool(np.array_equal(finite, np.round(finite)))
+
+
 def test_the_audit_block_rebuilds_its_moments(moments: pd.DataFrame, summary: pd.DataFrame) -> None:
     """Check 3: on every 400th estimate cell, the arm rows rebuilt from the audit block give the
     committed block-0 moments exactly; every cell's replicate checksums are those of the
@@ -232,8 +239,15 @@ def test_the_audit_block_rebuilds_its_moments(moments: pd.DataFrame, summary: pd
             # their order; the shifted powers carry it.
             scale = block0.loc[sample, "ps2"].to_numpy()
             assert np.allclose(left, right, rtol=1e-10, atol=1e-12 * scale.max()), column
-        else:
+        elif _counts(right):
             assert np.array_equal(left, right, equal_nan=True), column
+        else:
+            # A sum of powers of the errors or SEs: the CI runner's libm and summation order
+            # move its last bits (pe3 differed there), so it is held at plan 5.7's tolerance;
+            # every count and extremum above stays exact.
+            finite = np.nan_to_num(np.abs(right.astype(float)), nan=0.0)
+            atol = 1e-12 * max(float(finite.max()), 1.0)
+            assert np.allclose(left, right, rtol=1e-10, atol=atol, equal_nan=True), column
 
     whole = fm.combine([moments], blocks=False).set_index("cell")
     lost = _lost_replicates()
