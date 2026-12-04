@@ -1584,6 +1584,29 @@ class TestPublishedVerdicts:
                     f"{row.cell} publishes passed={row.passed} against its own rule"
                 )
 
+        # ``inverse-weight-calibration`` (X132 Part A): a rate cell's verdict is its one-sided
+        # 99% Clopper-Pearson bound against its ceiling or floor, recomputed here from its own
+        # count by the study's rule; B1's is its bootstrap interval in ``gates.csv`` against
+        # the band. The readings named C are diagnostic.
+        weights = published["property"].isin({"inverse_weight", "balance"})
+        if weights.any() and study.slug == "inverse-weight-calibration":
+            declared = study.runner()
+            gates = pd.read_csv(study.artifact(declared.GATES_ARTIFACT)).set_index("cell")
+            for row in published.loc[weights].itertuples():
+                cell = declared.CELLS[str(row.cell)]
+                if not cell.gated:
+                    assert row.role == property_verdicts.DIAGNOSTIC_ROLE, row.cell
+                    expected = True
+                elif cell.rule == declared.RATIO:
+                    low, high = gates.loc[cell.name, ["low", "high"]]
+                    expected = declared.RATIO_BAND[0] <= low and high <= declared.RATIO_BAND[1]
+                else:
+                    count = round(row.rejection_rate * row.replicates)
+                    expected = declared.passes(cell, count, int(row.replicates))
+                assert bool(row.passed) is bool(expected), (
+                    f"{row.cell} publishes passed={row.passed} against its own rule"
+                )
+
         gain = published.loc[
             (published["property"] == "efficiency_gain")
             & published["role"].isin(["positive", "control"])
@@ -2831,6 +2854,11 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         # X130 A3: the reassignment study's false-alarm, detection, keep and SE-ratio rules and
         # its gated-to-fail controls.  Checked row by row below.
         "reassignment_rules",
+        # X132 Part A: the inverse-weight calibration and balance-band study's size, false
+        # finding, detection and SE-scale gates and its gated-to-fail controls.  Checked row
+        # by row below.
+        "inverse_weight",
+        "balance",
         "residual_necessity",
         # X76 (c), the patience study: a stop share or a share of models without W1 against
         # its floor, and the paired greedy difference against 0.25 whole-path SDs.
@@ -3477,6 +3505,11 @@ DECLARED_CELLS = "declared_cells"
 #: Studies whose ``declared_cells`` serve the property differential and whose truths are not
 #: a ``dgp.truth()`` integral, each with the test that binds its committed truths instead.
 TRUTH_BOUND_ELSEWHERE: dict[str, str] = {
+    "inverse-weight-calibration": (
+        "a rate cell's truth is the nominal level 0.05 and B1's the SMD's null centre 0, which "
+        "no draw of a law integrates; tests/unit/test_inverse_weight_calibration_design.py::"
+        "test_every_committed_property_truth_is_declared binds every committed row"
+    ),
     "variable-importance": (
         "its FWER rows carry the level and its FDR rows q m0 / m, which no law integrates; "
         "tests/unit/test_variable_importance_design.py::"
@@ -3699,6 +3732,10 @@ INERT_REFERENCE_MOVE = 1e-6
 #: pipeline and the index), so ``(law, seed)`` does not identify a stream. Each names the test
 #: that checks every key's seed is distinct instead.
 STREAM_SEEDED_STUDIES: dict[str, str] = {
+    "inverse-weight-calibration": (
+        "tests/unit/test_inverse_weight_calibration_design.py::"
+        "test_every_sample_seed_of_the_run_and_the_pilot_is_distinct"
+    ),
     "learner-assessment-reassignment": (
         "tests/unit/test_learner_assessment_reassignment_run.py::"
         "test_the_run_seeds_are_distinct_across_blocks_and_entries"
@@ -5788,7 +5825,6 @@ NOT_ACCOUNTABLE_CLAUSES = frozenset(
 
 #: The property modules with no committed rows, which declare their cells but publish none.
 UNCOMMITTED_MODULES: tuple[str, ...] = (
-    "tests.studies.inverse_weight_calibration_properties",
     "tests.studies.mtp_density_tails_properties",
     "tests.studies.replicate_weight_tmle_properties",
     "tests.studies.variable_importance_properties",

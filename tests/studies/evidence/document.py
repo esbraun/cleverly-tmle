@@ -1246,6 +1246,18 @@ def measured(row: Any) -> str:
             f"{count} of {replicates} samples outside the band, mean reading "
             f"{render(float(row.mean_estimate))}"
         )
+    if family in {"inverse_weight", "balance"}:
+        # ``inverse-weight-calibration`` (X132 Part A): a rate cell prints its count of fits
+        # and its rate with a two-sided 99% interval (the gate reads the one-sided bound in
+        # ``gates.csv``); B1 prints the SE ratio, whose bootstrap interval the gate table holds.
+        if str(row.cell) == "B1":
+            return f"SE ratio {render(float(row.se_ratio))}"
+        replicates = int(row.replicates)
+        count = round(float(row.rejection_rate) * replicates)
+        return (
+            f"{count:,} of {replicates:,}, rate {render(float(row.rejection_rate))}, 99% interval "
+            f"{_interval(row.rejection_ci_lower, row.rejection_ci_upper)}"
+        )
     if family == "dose_status":
         # Each pipeline's direct simulation, reported with no verdict.
         return (

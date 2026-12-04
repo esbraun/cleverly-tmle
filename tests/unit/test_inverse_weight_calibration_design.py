@@ -377,6 +377,25 @@ def test_every_sample_seed_of_the_run_and_the_pilot_is_distinct() -> None:
     assert len(set(seeds)) == len(seeds)
 
 
+def test_every_committed_property_truth_is_declared() -> None:
+    """Every committed row's truth is its cell's own: B1's SMD centre 0 under the null, and the
+    nominal level 0.05 for every rate cell. ``test_method_evidence.py`` defers to this test,
+    because a rate cell's truth is a level and no draw of a law integrates to it."""
+    from tests.studies.evidence.manifest import read_row_columns
+
+    rows = read_row_columns(
+        study.STUDY.artifact("property-replicates.parquet"), ("property", "cell", "truth")
+    )
+    found = rows.groupby(["property", "cell"], observed=True)["truth"].agg(["min", "max"])
+    expected = {
+        (cell.family, name): 0.0 if cell.rule == study.RATIO else study.LEVEL
+        for name, cell in study.CELLS.items()
+    }
+    assert {(str(p), str(c)) for p, c in found.index} == set(expected)
+    for (family, cell), (low, high) in found.iterrows():
+        assert low == high == expected[str(family), str(cell)], cell
+
+
 def test_the_streams_are_named_and_distinct() -> None:
     streams = [*study.STREAMS.values(), study.PILOT_STREAM, study.SMOKE_STREAM]
     assert len(set(streams)) == len(streams)

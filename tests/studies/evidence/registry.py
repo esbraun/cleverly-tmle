@@ -810,6 +810,7 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.fold_evaluated_cvtmle import STUDY as FOLD_EVALUATED_CVTMLE
     from tests.studies.fold_evaluated_strata import STUDY as FOLD_EVALUATED_STRATA
     from tests.studies.fold_targeted_cvtmle import STUDY as FOLD_TARGETED_CVTMLE
+    from tests.studies.inverse_weight_calibration import STUDY as INVERSE_WEIGHT_CALIBRATION
     from tests.studies.known_score_att import STUDY as KNOWN_SCORE_ATT
     from tests.studies.learned_regimen_ltmle import STUDY as LEARNED_REGIMEN_LTMLE
     from tests.studies.learned_regimen_ltmle_three_node import (
@@ -1087,6 +1088,7 @@ def registered() -> tuple[StudyRecord, ...]:
         MARGINAL_BOUND_LIMIT_COVERAGE,
         LEARNED_RULE_OVB_LIMITS,
         CALIBRATION_SLOPE_WARNING,
+        INVERSE_WEIGHT_CALIBRATION,
         REFUTER_CALIBRATION_LONGITUDINAL,
         REFUTER_CALIBRATION_POINT,
         REFUTER_CALIBRATION_BAND,
