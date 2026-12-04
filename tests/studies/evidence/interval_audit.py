@@ -789,6 +789,9 @@ def screen_row(
     (:mod:`~tests.studies.evidence.verification`), only those property cells are screened, and
     the verdicts are recomputed on the groups that hold a moved cell: the budget rests on each
     verdict reading its own group alone.  The counts then describe the subset, not the study.
+
+    A moments record (``record_kind="moments"``) commits no per-draw property rows, so only its
+    truth rows are screened.
     """
     slug = record.slug
     if slug in RERUN:

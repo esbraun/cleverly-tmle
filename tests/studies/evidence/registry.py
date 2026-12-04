@@ -595,6 +595,24 @@ class StudyRecord:
         return import_module(self.properties_module)
 
 
+#: The committed property files of a moments record (``record_kind="moments"``), in place of
+#: ``property-replicates.parquet``: the cell moments, the audit block's per-draw rows and the
+#: draw replacements. The study's own module writes them with ``pandas``, not through
+#: ``manifest.write_rows``.
+MOMENT_RECORD_FILES: tuple[str, ...] = (
+    "property-moments.parquet",
+    "property-audit-rows.parquet",
+    "property-replacements.csv",
+)
+
+
+def property_record_files(record: StudyRecord) -> tuple[str, ...]:
+    """The committed files that hold ``record``'s property draws, by its ``record_kind``."""
+    if record.record_kind == "moments":
+        return MOMENT_RECORD_FILES
+    return ("property-replicates.parquet",)
+
+
 def registered() -> tuple[StudyRecord, ...]:
     """Every registered study, in registration order.
 

@@ -74,7 +74,12 @@ from tests.studies.evidence.manifest import (
 from tests.studies.evidence.performance import independent_performance_tests, summarize
 from tests.studies.evidence.properties import TRUTH_ABSOLUTE_FLOOR
 from tests.studies.evidence.red_cells import ACCEPTED_BY_EXCEPTION, OWNERS
-from tests.studies.evidence.registry import ROOT, StudyRecord, registered
+from tests.studies.evidence.registry import (
+    ROOT,
+    StudyRecord,
+    property_record_files,
+    registered,
+)
 from tests.studies.evidence.schema import truth_on_inference_scale, validate_replicates
 from tests.studies.evidence.seeds import replicate_seed
 
@@ -331,6 +336,18 @@ def _verified_part(study: StudyRecord, frame: pd.DataFrame) -> pd.DataFrame:
 COLUMN_WISE_ROWS = 1_000_000
 
 
+#: Why a check that reads a study's per-draw property rows skips a moments record
+#: (``record_kind="moments"``, X54 (l) plan 5.7): it commits no such rows, and
+#: ``tests/unit/test_few_cluster_point_estimands_record.py`` recomputes its verdicts, floors,
+#: audit block and failure accounting from the moments it commits.
+MOMENTS_RECORD = "a moments record commits no per-draw property rows; its record test reads it"
+
+
+def _skip_a_moments_record(study: StudyRecord) -> None:
+    if study.record_kind == "moments":
+        pytest.skip(MOMENTS_RECORD)
+
+
 @_one_study_at_a_time
 def _property_rows(slug: str) -> pd.DataFrame:
     """Load immutable property rows once per study and worker, as :func:`_artifacts` read them.
@@ -338,6 +355,7 @@ def _property_rows(slug: str) -> pd.DataFrame:
     A study with a verification budget is read on its verified cells alone.
     """
     study = STUDY_BY_SLUG[slug]
+    _skip_a_moments_record(study)
     cells = _verified(study)
     if cells is None:
         return _artifacts(slug)["property_replicates"]
@@ -350,6 +368,7 @@ def _property_columns(study: StudyRecord, columns: tuple[str, ...]) -> pd.DataFr
     The rows of a study of tens of millions take gigabytes whole, and a check of the keys,
     the replicate ids or the truths reads a few columns of them.
     """
+    _skip_a_moments_record(study)
     return read_row_columns(study.artifact("property-replicates.parquet"), columns)
 
 
@@ -393,6 +412,7 @@ def _property_summary(slug: str) -> pd.DataFrame:
     accounting, which a separate test recomputes from the rows and the records.
     """
     study = STUDY_BY_SLUG[slug]
+    _skip_a_moments_record(study)
     return property_failures.correct_properties(
         _complete_case_summary(slug),
         _verified_part(study, _property_accounting(study)),
@@ -523,7 +543,10 @@ class TestArtifacts:
         compares the decoded table, its schema and its codec and not the bytes.  The manifest
         hash fixes the bytes of the committed file.
         """
-        names = ["replicates.parquet", "property-replicates.parquet"]
+        # A moments record's own files are written by its module, not by ``write_rows``.
+        names = ["replicates.parquet"]
+        if study.record_kind == "replicates":
+            names.append("property-replicates.parquet")
         witnesses = study.artifact(property_failures.PROPERTY_WITNESSES)
         if witnesses.exists():
             names.append(witnesses.name)
@@ -580,7 +603,7 @@ class TestArtifacts:
         # A row file published in parts is hashed part by part.
         assert set(manifest["sha256"]) == {
             part.name
-            for name in ("replicates.parquet", "property-replicates.parquet")
+            for name in ("replicates.parquet", *property_record_files(study))
             for part in row_parts(study.artifact(name))
         } | {
             "summary.csv",
@@ -4230,6 +4253,13 @@ class TestThePublishedTestTables:
         if name == "properties" and not study.property_cells:
             pytest.skip("study declares no property cell")
         rows = pipe_table(study.document_path, columns, section=study.anchor)
+        if name == "properties" and study.record_kind == "moments":
+            # A moments record publishes one row per floor key of its floor table.
+            keys = pd.read_csv(study.artifact("point-floors.csv"), keep_default_na=False)
+            assert sorted(row["result"] for row in rows) == sorted(
+                "reported" if int(unowned) == 0 else "**unowned red**" for unowned in keys.unowned
+            ), f"{study.slug}'s key rows are not its committed floor table"
+            return
         frame = _artifacts(study.slug)[artifact]
         assert len(rows) == len(frame), (
             f"{study.slug}'s {name} table publishes {len(rows)} rows against {len(frame)} "
@@ -4292,12 +4322,25 @@ class TestThePublishedTestTables:
                         resolve(str(key))
                     except descriptions.Undescribed as absent:
                         undescribed.append(str(absent))
-        for family, cell, role in sorted(
-            {
+        # A moments record publishes its floor keys, whose words its renderer writes; only its
+        # families must be described.
+        published = (
+            set()
+            if study.record_kind == "moments"
+            else {
                 (str(row.property), str(row.cell), str(row.role))
                 for row in data["properties"].itertuples()
             }
-        ):
+        )
+        moment_families = (
+            sorted(set(data["properties"]["property"])) if study.record_kind == "moments" else []
+        )
+        for name in moment_families:
+            try:
+                descriptions.claim(str(name))
+            except descriptions.Undescribed as absent:
+                undescribed.append(str(absent))
+        for family, cell, role in sorted(published):
             try:
                 descriptions.claim(family)
             except descriptions.Undescribed as absent:
@@ -5095,6 +5138,10 @@ def _differential(study: StudyRecord, summary: pd.DataFrame, rows: pd.DataFrame)
 
 class TestPropertyFailures:
     """RM39 part b2: the property failure records, their stamps and their accounting."""
+
+    @pytest.fixture(autouse=True)
+    def _rows(self, study: StudyRecord) -> None:
+        _skip_a_moments_record(study)
 
     def test_the_property_failure_files_exist_together(self, study: StudyRecord) -> None:
         present = {
