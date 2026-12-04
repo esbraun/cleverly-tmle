@@ -318,13 +318,19 @@ def test_a_witness_entry_stops_on_drift() -> None:
     assert underflow.check_entry("b1/19", {**entry, "misses": []}, reference)
 
 
-def test_the_readings_correction_falls_back_where_its_assumption_fails() -> None:
+def test_the_readings_correction_falls_back_where_its_assumption_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     rows = _rows().assign(jump_bounded_refits=2.0).to_dict(orient="records")
     kept = {"role": "replacement", "tag": underflow.KEPT, "flagged_bounded": 1, "rows": rows}
     assert underflow.readings_mode({"b1/1": kept}) == ("corrected", [])
     mode, misses = underflow.readings_mode({"b1/1": {**kept, "flagged_bounded": 3}})
     assert mode == "carried" and misses
-    old = float(underflow._rows_986("b1", 2894)["jump_bounded_refits"].iloc[0])
+    # #986's rows are read from the history, which a shallow checkout lacks.
+    old = 4.0
+    monkeypatch.setattr(
+        underflow, "_rows_986", lambda which, replicate: _rows().assign(jump_bounded_refits=old)
+    )
     same = _rows().assign(jump_bounded_refits=old).to_dict(orient="records")
     withheld = {"role": "replacement", "tag": underflow.WITHHELD, "flagged_bounded": 0,
                 "rows": same}  # fmt: skip
