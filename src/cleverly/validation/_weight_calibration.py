@@ -310,7 +310,15 @@ IW_WEIGHTED: Final = (
     "approximate when the weights carry information about its error."
 )
 
-Mechanism = Literal["propensity", "missingness", "treatment_observation", "intermediate"]
+Mechanism = Literal[
+    "propensity",
+    "missingness",
+    "treatment_observation",
+    "intermediate",
+    "censoring",
+    "competing",
+    "cumulative",
+]
 Role = Literal["estimated", "declared", "collaborative_working_model"]
 Reference = Literal["redraw", "chi_square_clustered", "chi_square_large"]
 
@@ -357,11 +365,16 @@ class InverseWeightTest:
     ----------
     name : str
         The member's name, such as ``"propensity[1]"`` or ``"missingness"``.
-    mechanism : {"propensity", "missingness", "treatment_observation", "intermediate"}
-        The mechanism the clever covariate divides by.
+    mechanism : str
+        The mechanism the clever covariate divides by: ``"propensity"``, ``"missingness"``,
+        ``"treatment_observation"``, ``"intermediate"``, ``"censoring"``, ``"competing"`` or
+        ``"cumulative"``. On a longitudinal fit ``"censoring"``
+        and ``"competing"`` are a node's retention factors, and ``"cumulative"`` the
+        increments of a regimen's cumulative inverse weight.
     level : str
         The level the score is the probability of: the arm, ``"recorded"``, or the targeted
-        intermediate level.
+        intermediate level; ``"tilt"`` for an incremental node's tilt and the regimen's
+        label for a cumulative member.
     role : {"estimated", "declared", "collaborative_working_model"}
         Whether the score was fitted, declared, or selected by a collaborative search.
     statistic : float
@@ -401,6 +414,9 @@ class InverseWeightTest:
         The redraws ``B`` under ``"redraw"``, else ``None``.
     exceedances : int or None
         The redraws ``k`` whose statistic reached the observed one, else ``None``.
+    node : int or None
+        The node, counted from one, of a longitudinal member; ``None`` on a point fit and on
+        a cumulative member.
     """
 
     name: str
@@ -423,6 +439,7 @@ class InverseWeightTest:
     reference: Reference | None = None
     draws: int | None = None
     exceedances: int | None = None
+    node: int | None = None
 
     @property
     def largest(self) -> WeightGroup | None:
