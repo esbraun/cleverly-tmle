@@ -53,3 +53,28 @@ done b1/2635 (replacement): 487.23 s, 464.0 MB, failure ''
 done b1/2770 (replacement): 465.02 s, 463.2 MB, failure ''
 done b1/2719 (replacement): 674.32 s, 461.0 MB, failure ''
 done b1/2812 (replacement): 480.48 s, 462.6 MB, failure ''
+done b1/2838 (replacement): 443.78 s, 464.9 MB, failure ''
+done b1/2894 (replacement): 507.68 s, 465.7 MB, failure ''
+done b1/2986 (replacement): 546.04 s, 467.8 MB, failure ''
+done b1/3019 (replacement): 451.02 s, 467.9 MB, failure ''
+{
+ "head": "6e4c3ee061036ce6a7fd6832f343e116cf47b8ad",
+ "required_commit": "5947e94d4d7c6c99aaf75ebc282d7a07509eb090",
+ "versions": {
+  "python": "3.13.14",
+  "numpy": "2.5.4",
+  "scipy": "1.18.1",
+  "pandas": "3.1.1",
+  "scikit-learn": "1.9.1",
+  "joblib": "1.6.0"
+ },
+ "threads": {
+  "OMP_NUM_THREADS": "1",
+  "OPENBLAS_NUM_THREADS": "1",
+  "MKL_NUM_THREADS": "1",
+  "VECLIB_MAXIMUM_THREADS": "1",
+  "NUMEXPR_NUM_THREADS": "1"
+ },
+ "seconds": 23487.9,
+ "drift_misses": {}
+}

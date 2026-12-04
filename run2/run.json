@@ -16,6 +16,6 @@
   "VECLIB_MAXIMUM_THREADS": "1",
   "NUMEXPR_NUM_THREADS": "1"
  },
- "seconds": 0.0,
+ "seconds": 23487.9,
  "drift_misses": {}
 }
