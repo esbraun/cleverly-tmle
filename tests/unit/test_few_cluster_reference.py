@@ -460,9 +460,14 @@ class TestEveryEstimateCarriesItsReference:
             # An LTMLE fit needs 20 clusters for an interval, so its kinds read 22 clusters.
         clusters = 22 if kind.startswith("LTMLE") else 12
         result = SWEEP[kind](clusters)
-        # An estimate no study measured below 40 clusters shows its interval under the
-        # unmeasured label (X54 (l)); the reference is the same.
-        assert result.inference_status in ("influence_curve", "unmeasured_estimand_plugin")
+        # An estimate whose floor lies above 12 clusters (S-l1 measured the IPSI, regime and
+        # three-arm floors there, X54 (l)), or that no study measured, shows its interval under
+        # its label; the reference is the same.
+        assert result.inference_status in (
+            "influence_curve",
+            "unmeasured_estimand_plugin",
+            "few_cluster_estimand_plugin",
+        )
         assert all(estimate.supplies_inference for estimate in result.estimates.values())
         assert result.estimates
         assert set(reference_dfs(result).values()) == {clusters - 2}, reference_dfs(result)
