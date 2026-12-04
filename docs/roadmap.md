@@ -150,6 +150,7 @@ The readiness labels are defined under
 | --- | --- | --- | --- |
 | [X94](#x94-pytorch-training-core-and-deep-ltmle) PyTorch training core and Deep LTMLE | 5 | published support for targeting from a network's initial fit; no theorem that a network meets the rate conditions, so an interval rests on cross-fitting and the stated rate assumption. The package ships no network nuisance learner: part (a), the training core, is accepted on unit tests, part (b) is dropped, and part (c)'s study measured the joint fit's interval as conservative, so its fits read experimental. `keep_learners` on the refusing compositions stays open | the shipped [learner library](technical-reference/nuisance-learners.md) and `LTMLE` per-node targeting |
 | [X130](#x130-learner-assessment-tools) Learner-assessment tools | 5 | Part A and Part B's dose checks ship: a published source for subsampling; the drift bound is this item's derivation. Part A3 ships the reassignment plasmode for a point binary treatment; its [registered study](technical-reference/method-evidence/learner-assessment-reassignment.md) licenses its verdicts. The reassignment law for a dose, an observation process and a cluster (A4) is open. Parts C and D extend the tools to further families | the shipped `refute` tests and `nuisance_diagnostics` |
+| [X131](#x131-calibration-of-the-continuous-time-survival-and-censoring-curves) Calibration of the continuous-time survival and censoring curves | 5 | Part A ships: the censored PIT of Haider et al. (2020) in an interval form derived in this item, exact for steps and ties; the registered study `survival-calibration-continuous` licenses its verdict on ten-fold cross-fitted fits inside its scope. Parts B and C have no plan yet | the shipped `ContinuousSurvivalTMLE` record and `nuisance_models()` |
 
 ### Riesz representers
 
@@ -1571,6 +1572,25 @@ every gated rule. Sampling designs and replicate-weight designs refuse with this
 (Part D, which for replicate weights needs design-unit thinning). Part B shipped without the
 reassignment law, which A3 builds for a point binary treatment only; the law for a dose, an
 observation process and a cluster is open as part A4.
+
+### X131. Calibration of the continuous-time survival and censoring curves
+
+The user owns the validation of their hazard and censoring learners; this item ships checks of
+the curves a continuous-time fit used, read off its record with no refit.
+
+| part | request | the evidence that accepts it |
+| --- | --- | --- |
+| (A) | the censored PIT of the all-cause survival curve and of the censoring curve of a `ContinuousSurvivalTMLE` fit: each row's interval contribution, the low bins merged, and a Wald test centred at the null, in `nuisance_models().calibration` and `cleverly.plotting.calibration`; the descriptive time-t table of predicted against IPCW observed risk | exact-law unit witnesses with mutation controls, and the registered study `survival-calibration-continuous`, which measures the test's size on ten-fold cross-fitted fits and on the true curves, and its power on laws with a wrong event or censoring model |
+| (B) | a local test that reads the curves' calibration within regions of the covariates, which the global test of Part A cannot see (an omitted interaction passes it) | a published or derived null law of the local statistic, unit witnesses, and a registered study |
+| (C) | the censored PIT of the `longitudinal` and `continuous_longitudinal` families, whose node-wise hazards and censoring need their own construction | a derivation of the interval contributions for those families, unit witnesses, and a registered study |
+
+Part A ships ([the censored PIT](technical-reference/continuous-time-survival.md#calibration-of-the-fitted-curves)).
+Its [registered study](technical-reference/method-evidence/survival-calibration-continuous.md),
+Python property evidence with no comparator, licenses the rules `censored_pit/survival` and
+`censored_pit/censoring` on ten-fold cross-fitted fits with $n \ge 2000$ inside its covariate
+count and censoring burden; any other reading prints its p-value with `passed=None`. The study
+measured the omitted interaction as a blind spot, which Part B addresses. `censored_pit()` on a
+longitudinal or continuous-time longitudinal fit refuses with this item's id until Part C.
 
 ### X82. Refutation and sensitivity checks for every estimator
 

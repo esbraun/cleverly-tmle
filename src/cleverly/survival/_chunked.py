@@ -968,9 +968,11 @@ def run_walk(
         passes += 1
         outcomes = []
         for e in range(len(sizes)):
+            # No name outlives the pass for the trial arrays: a bound name would keep two
+            # (n, P) arrays alive through the next pass and the final one, which the memory
+            # model does not count.
             if lows[e].any():
-                judged = retried[e][0]
-                outcomes.append(Outcome(lows[e], still[e], _length(judged, metric)))
+                outcomes.append(Outcome(lows[e], still[e], _length(retried[e][0], metric)))
             else:
                 outcomes.append(Outcome(None, False, _length(tried[e][0], metric)))
         decision = ladder_decision(
@@ -990,8 +992,7 @@ def run_walk(
         if decision.accepted is not None:
             e = decision.accepted
             held = lows[e].any()
-            chosen = retried[e] if held else tried[e]
-            evaluation = T.summarize(*chosen)
+            evaluation = T.summarize(*(retried[e] if held else tried[e]))
             walker.accepted.append(
                 Accepted(v, sizes[e], np.flatnonzero(lows[e].ravel()) if held else None)
             )

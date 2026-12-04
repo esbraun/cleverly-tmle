@@ -331,6 +331,8 @@ ONCE: frozenset[str] = frozenset(
         "support_dispositions",
         "support_measurement",
         "support_rows",
+        "survival_calibration_continuous_design",
+        "survival_calibration_continuous_registry",
         "survival_ctmle_study_design",
         "survival_dr_tmle_design",
         "survival_node_bounds_design",

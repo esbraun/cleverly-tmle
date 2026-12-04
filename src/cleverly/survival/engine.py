@@ -331,6 +331,33 @@ class ContinuousSurvivalRecord:
         before any bound. No estimate reads it; the covariate balance of a unit whose event
         was observed before a target time does
         (:func:`~cleverly.sensitivity.covariate_balance`).
+    survival_before_time : ndarray
+        ``(n,)`` each row's estimated probability of no event of any cause before its own
+        observed time, at the arm it received, :math:`\\hat S(\\tau_i^- \\mid A_i, L_i) =
+        \\prod_{u < \\tau_i}\\{1 - \\sum_j d\\hat\\Lambda_j(u \\mid A_i, L_i)\\}` with
+        :math:`\\tau_i = \\min(\\tilde T_i, u_M)`, read on the walk's initial hazards after
+        the jump bound. Predicted as :attr:`p1` is. A row followed past :math:`u_M` holds
+        :math:`\\hat S(u_M^-)`. The censored PIT
+        (:func:`~cleverly.survival.diagnostics.censored_pit`) reads it.
+    survival_through_time : ndarray
+        ``(n,)`` the same product through the row's own time,
+        :math:`\\hat S(\\tau_i \\mid A_i, L_i) = \\prod_{u \\le \\tau_i}\\{1 - \\sum_j
+        d\\hat\\Lambda_j(u \\mid A_i, L_i)\\}`. A row followed past :math:`u_M` holds
+        :math:`\\hat S(u_M)`.
+    retention_through_time : ndarray
+        ``(n,)`` each row's estimated probability of remaining uncensored through its own
+        observed time, at the arm it received, :math:`\\hat S_c(\\tau_i \\mid A_i, L_i) =
+        \\prod_{u \\le \\tau_i}\\{1 - d\\hat\\Lambda_c(u \\mid A_i, L_i)\\}`, the companion of
+        :attr:`retention_at_time`. A row followed past :math:`u_M` holds
+        :math:`\\hat S_c(u_M)`.
+    risk_at_targets : ndarray
+        ``(J, n, n_target_times)`` each row's estimated risk of each cause by each target
+        time at the arm it received, :math:`\\hat F_j(t_k \\mid A_i, L_i) = \\sum_{u \\le
+        t_k} \\hat S(u^- \\mid A_i, L_i)\\, d\\hat\\Lambda_j(u \\mid A_i, L_i)`, on the walk's
+        initial hazards. Axis 0 is the cause, in cause order. Predicted as :attr:`p1` is.
+    grid_end : float
+        :math:`u_M`, the grid's last time: the largest observed time at or before the last
+        target time, or the last restricted horizon when that is later.
     """
 
     hazards: tuple[HazardSelection, ...]
@@ -357,6 +384,11 @@ class ContinuousSurvivalRecord:
     retention_before: FloatArray
     weight_floor: float
     retention_at_time: FloatArray
+    survival_before_time: FloatArray
+    survival_through_time: FloatArray
+    retention_through_time: FloatArray
+    risk_at_targets: FloatArray
+    grid_end: float
 
 
 #: The inverse L1 penalties of the lasso members of the treatment-model library.
@@ -1632,6 +1664,14 @@ class ContinuousSurvivalTMLE:
         through = np.minimum(np.searchsorted(grid, T, side="right") - 1, grid.size - 1)
         retention_at_targets = np.empty((2, n, len(self.horizons)))
         retention_at_time = np.empty(n)
+        retention_through_time = np.empty(n)
+        # The all-cause survival and the cause risks at the received arm, which the censored
+        # PIT and the time-t risk table read (survival/diagnostics.py).
+        survival_before_time = np.empty(n)
+        survival_through_time = np.empty(n)
+        risk_at_targets = np.zeros((J, n, len(self.horizons)))
+        # Which grid times each target time's risk sums over.
+        upto = (np.arange(grid.size)[:, None] <= target_index[None, :]).astype(float)
         lowest = np.empty(n)
         jumping = np.zeros(grid.size, dtype=bool)
         combined = False
@@ -1691,6 +1731,26 @@ class ContinuousSurvivalTMLE:
             del rows, reached, at_time
             # A NaN jump is not zero, so its time stays on the walk's grid.
             jumping |= (dlam != 0).any(axis=(0, 1, 2))
+            rows = np.arange(hi - lo)
+            arm = A[lo:hi]
+            first = own[lo:hi] == 0
+            survival_before_time[lo:hi] = np.where(
+                first, 1.0, survival[arm, rows, np.maximum(own[lo:hi] - 1, 0)]
+            )
+            survival_through_time[lo:hi] = survival[arm, rows, through[lo:hi]]
+            if not combined:
+                # F_j(t_k) sums S(u-) dLambda_j(u) over the grid times u <= t_k, at the arm
+                # each row received. One einsum per arm holds no (J, block, M) temporary, so
+                # the pass stays within the memory model's initial phase.
+                for a in (0, 1):
+                    mask = (arm == a).astype(float)
+                    risk_at_targets[:, lo:hi] += np.einsum(
+                        "r,rm,jrm,mk->jrk",
+                        mask,
+                        survival[a, :, :-1],
+                        dlam[a, :, :, 1:],
+                        upto[1:],
+                    ) + np.einsum("r,jr,k->jrk", mask, dlam[a, :, :, 0], upto[0])
             del dlam, total, survival
             retention = np.cumprod(
                 1.0 - np.clip(hazards.censoring_jumps(lo, hi), 0.0, 1.0), axis=-1
@@ -1703,7 +1763,8 @@ class ContinuousSurvivalTMLE:
             at_targets = retention[..., np.maximum(before, 0)]
             at_targets[..., before < 0] = 1.0
             retention_at_targets[:, lo:hi] = at_targets
-            retention_at_time[lo:hi] = retention_before[A[lo:hi], np.arange(hi - lo), own[lo:hi]]
+            retention_at_time[lo:hi] = retention_before[A[lo:hi], rows, own[lo:hi]]
+            retention_through_time[lo:hi] = retention[A[lo:hi], rows, through[lo:hi]]
             del retention, retention_before, product, at_targets
         if combined:
             raise DataError(
@@ -1755,6 +1816,10 @@ class ContinuousSurvivalTMLE:
             p1=p1,
             retention_at_targets=retention_at_targets,
             retention_at_time=retention_at_time,
+            retention_through_time=retention_through_time,
+            survival_before_time=survival_before_time,
+            survival_through_time=survival_through_time,
+            risk_at_targets=risk_at_targets,
             hazard_records=tuple(hazard_records),
             censoring_record=censoring_record,
             propensity_record=propensity_record,
@@ -1878,6 +1943,11 @@ class ContinuousSurvivalTMLE:
             retention_before=initial.retention_at_targets.copy(),
             weight_floor=float(floor),
             retention_at_time=initial.retention_at_time.copy(),
+            survival_before_time=initial.survival_before_time.copy(),
+            survival_through_time=initial.survival_through_time.copy(),
+            retention_through_time=initial.retention_through_time.copy(),
+            risk_at_targets=initial.risk_at_targets.copy(),
+            grid_end=float(grid[-1]),
         )
         J = len(initial.causes)
         restricted = self.restricted_horizons
@@ -1964,6 +2034,10 @@ class _Initial:
     p1: FloatArray
     retention_at_targets: FloatArray
     retention_at_time: FloatArray
+    retention_through_time: FloatArray
+    survival_before_time: FloatArray
+    survival_through_time: FloatArray
+    risk_at_targets: FloatArray
     hazard_records: tuple[HazardSelection, ...]
     censoring_record: HazardSelection
     propensity_record: PropensitySelection | None

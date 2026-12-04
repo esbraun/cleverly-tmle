@@ -440,7 +440,9 @@ def test_the_bootstrap_holds_the_result_beside_one_replicate_per_worker() -> Non
     replicate = memory.peak_bytes(
         **_shape(train_size=1_000, simultaneous=False, n_jobs=1, n_bootstrap=0, bootstrap_workers=1)
     ).bytes
-    held = memory.bootstrap_held(n=1_000, estimates=24, rows=3, covariates=4, n_bootstrap=500)
+    held = memory.bootstrap_held(
+        n=1_000, causes=2, estimates=24, rows=3, covariates=4, n_bootstrap=500
+    )
     fixed = one.phases["nuisance"] - memory.peak_bytes(**_shape(n_bootstrap=0)).phases["nuisance"]
     assert fixed == 0
     assert two.phases["bootstrap"] - one.phases["bootstrap"] == replicate
