@@ -225,7 +225,11 @@ def _sources(
     """The banded exposures, every layer with its candidate count, and the candidate total."""
     index = {
         _row_key(
-            row.diagnostic, row.exposure, row.history, row.contrast, row.covariate,
+            row.diagnostic,
+            row.exposure,
+            row.history,
+            row.contrast,
+            row.covariate,
             row.covariate_node,
         ): position
         for position, row in enumerate(rows)
@@ -248,8 +252,8 @@ def _sources(
             law = np.asarray(exposure.law[inside], dtype=float)
             history = exposure.history_labels.get(int(stratum), "")
             groups: dict[bytes, list[int]] = {}
-            for position, (_, _, column) in enumerate(exposure.covariates):
-                finite = np.isfinite(column[inside])
+            for position, (_, _, values) in enumerate(exposure.covariates):
+                finite = np.isfinite(values[inside])
                 if finite.sum() < 2:
                     continue
                 groups.setdefault(finite.tobytes(), []).append(position)
@@ -452,7 +456,8 @@ def _normal(
     for layer, _ in every:
         if not layer.eligible.any():
             continue
-        form = null_form(layer.lay, layer.treatment, layer.cluster)
+        cluster = None if layer.cluster is None else np.asarray(layer.cluster, dtype=float)
+        form = null_form(layer.lay, layer.treatment, cluster)
         values = observed[id(layer)]
         p = normal_p(values, form.centre, form.se)
         for position, key in enumerate(layer.keys):
@@ -474,9 +479,7 @@ def _normal(
     return out
 
 
-def stratum_null_draws(
-    stratum: _Stratum, draws: int, rng: np.random.Generator
-) -> list[FloatArray]:
+def stratum_null_draws(stratum: _Stratum, draws: int, rng: np.random.Generator) -> list[FloatArray]:
     """The weighted SMDs of every layer of one stratum under ``draws`` redraws of the labels.
 
     One label vector per draw is drawn over the stratum's rows from the law, so every layer of
@@ -535,8 +538,7 @@ def _redraws(
                     out["high"][key] = float(band_high[position])
                     out["p"][key] = randomization_p(h, lo, draws)
                     out["finding"][key] = bool(
-                        math.isfinite(float(values[position]))
-                        and is_finding(h, lo, draws, family)
+                        math.isfinite(float(values[position])) and is_finding(h, lo, draws, family)
                     )
     return out
 

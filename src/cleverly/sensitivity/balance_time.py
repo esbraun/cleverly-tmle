@@ -1430,7 +1430,9 @@ def _no_band_note(reason: str) -> str:
     return f"No null band is computed: {text[:1].lower()}{text[1:]}."
 
 
-def _band_omissions(result: Any, exposures: Sequence[_Exposure]) -> tuple[str | None, dict[int, str]]:
+def _band_omissions(
+    result: Any, exposures: Sequence[_Exposure]
+) -> tuple[str | None, dict[int, str]]:
     """Why the whole call, or each exposure, carries no band (X132 plan B sec. 2.7)."""
     from ..validation._weight_calibration import IW_FEW_CLUSTERS, IW_MIN_CLUSTERS, IW_SELECTED
     from ..validation._weight_longitudinal import IW_LONGITUDINAL_IN_SAMPLE
