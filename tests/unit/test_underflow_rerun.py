@@ -57,8 +57,18 @@ def _record(manifest: dict[str, Any]) -> None:
     manifest["composite"]["replacement"]["record"]["sha256"] = "8" * 64
 
 
-def _silent_producer(manifest: dict[str, Any]) -> None:
-    manifest["composite"]["replacement"]["producer"].pop("worktree_note")
+def _silent_producer(section: str) -> Any:
+    def mutate(manifest: dict[str, Any]) -> None:
+        producer = manifest["composite"]["replacement"]["producers"][section]
+        producer["cleverly_worktree_clean"] = False
+        producer.pop("worktree_note", None)
+
+    mutate.__name__ = f"_silent_{section}_producer"
+    return mutate
+
+
+def _missing_section(manifest: dict[str, Any]) -> None:
+    del manifest["composite"]["replacement"]["producers"]["bootstrap"]
 
 
 def _carried_table(manifest: dict[str, Any]) -> None:
@@ -68,7 +78,16 @@ def _carried_table(manifest: dict[str, Any]) -> None:
 
 @pytest.mark.parametrize(
     "mutate",
-    [_restamp, _baseline_artifact, _keys, _receipt, _record, _silent_producer, _carried_table],
+    [
+        _restamp,
+        _baseline_artifact,
+        _keys,
+        _receipt,
+        _record,
+        *(_silent_producer(section) for section in underflow.SECTIONS),
+        _missing_section,
+        _carried_table,
+    ],
     ids=lambda mutate: mutate.__name__.lstrip("_"),
 )
 def test_the_composite_gate_refuses_each_mutation(mutate: Any) -> None:

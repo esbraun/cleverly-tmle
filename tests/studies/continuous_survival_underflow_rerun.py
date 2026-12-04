@@ -465,6 +465,9 @@ CARRIED_TABLES: dict[str, tuple[str, ...]] = {
     B1: ("calibration.csv", "early-time.csv", "paired-wald.csv"),
     B2: ("calibration.csv",),
 }
+#: The record's sections, each with its own producer (``record["producers"]``): ``primary``
+#: holds the four studies' replacement fits, ``bootstrap`` the bootstrap leg's fits.
+SECTIONS = ("primary", "bootstrap")
 #: The owner of an artifact the composite writes or keeps.
 REPLACED, ANALYSIS, BASELINE_OWNER, REMOVED = "composite_rows", "analysis", "baseline", "removed"
 #: The manifest fields the composite keeps from the baseline.
@@ -968,7 +971,7 @@ def install(n_jobs: int) -> dict[str, Any]:
             "replacement": {
                 "reason": REASONS[slug],
                 "keys": entry["keys"],
-                "producer": record["environment"],
+                "producers": record["producers"],
                 "record": plan["record"],
                 "replay_tolerance": record["plan"]["replay_tolerance"],
                 "witness_misses": record["analysis"][slug]["witness_misses"],
@@ -987,7 +990,8 @@ def validate_composite_manifest(manifest: dict[str, Any], plan_raw: bytes) -> No
 
     The embedded baseline is the plan's, no historical field is restamped, every artifact the
     composite keeps hashes as the baseline's, the keys are the plan's, and the producer of the
-    replacement rows is the committed record the plan hashes.
+    replacement rows is the committed record the plan hashes, and each section's producer
+    (:data:`SECTIONS`) is a clean commit or says why not.
     """
     if manifest.get("generation_mode") != MODE:
         raise ValueError("not an underflow-rerun composite")
@@ -1031,9 +1035,16 @@ def validate_composite_manifest(manifest: dict[str, Any], plan_raw: bytes) -> No
     replacement = section["replacement"]
     if replacement["keys"] != entry["keys"] or replacement["record"] != plan["record"]:
         raise ValueError("the replacement keys or record differ from the plan")
-    producer = replacement["producer"]
-    if producer.get("cleverly_worktree_clean") is not True and not producer.get("worktree_note"):
-        raise ValueError("the replacement producer is not a clean commit and says nothing of why")
+    producers = replacement["producers"]
+    if set(producers) != set(SECTIONS):
+        raise ValueError(f"the replacement producers are not one per section of {SECTIONS}")
+    for section, producer in producers.items():
+        if producer.get("cleverly_worktree_clean") is not True and not producer.get(
+            "worktree_note"
+        ):
+            raise ValueError(
+                f"the {section} producer is not a clean commit and says nothing of why"
+            )
     if replacement["witness_misses"]:
         raise ValueError("a witness missed its committed rows")
     analysis = section["analysis"]
