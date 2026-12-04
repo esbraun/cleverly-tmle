@@ -3459,6 +3459,15 @@ The generic instruments are described in
 [sensitivity and validation methods](validation-methods.md#how-the-library-certifies-itself). Five
 things about *this* method are not generic.
 
+**The learner checks include the history test.** On a point `TMLE`, `CTMLE` or `DRTMLE` fit,
+`result.diagnostics.learners()` with its default checks runs the history test of each estimated
+binary mechanism (the propensity, and missingness or an intermediate where the fit has one) given
+its declared covariates; on `CTMLE` the selected propensity is read with numbers only. On a
+two-phase or case-control sample the share refits thin within the design's strata
+([learner checks on the remaining families](validation-methods.md#refutation-operations)). On the law of the
+[families study](method-evidence/learner-assessment-families.md) at $n = 1000$ with six covariates, the test flagged a propensity fitted
+without one covariate it depends on in all 200 data sets, where the calibration slope flagged 1%.
+
 **Two arms cannot distinguish arm-keyed code from two-column code.** A law with three arms can, and
 its labels sort into a different order than they were written in, so a helper that equates an arm
 code with an arm position fails rather than passes. Every multi-arm claim is made on that law.

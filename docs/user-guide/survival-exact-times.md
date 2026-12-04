@@ -140,6 +140,13 @@ default 20 refits, and a time by which 43% to 79% of the events have happened. E
 subset test fails about one fit in eleven with nothing wrong. Every other reading prints its
 numbers with no pass or fail, as this two-refit example does.
 
+`exact_risks.diagnostics.learners()` checks the models themselves: whether the treatment model is
+calibrated given every covariate it was given, and how far the risks move when every model trains
+on half or a quarter of the people
+([checks on mediation, survival and point treatment models](methods-learners.md#checks-on-mediation-survival-and-point-treatment-models)).
+Each smaller refit chooses its hazard models again, so call it with `plan_only=True` first to
+count the refits.
+
 The plots draw the risks and the same checks from what the fit kept:
 
 ```python

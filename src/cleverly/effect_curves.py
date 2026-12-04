@@ -769,9 +769,11 @@ class EffectCurveResult:
 
         The summaries read the fit this curve came from and each refit reruns its estimator,
         so a curve that keeps neither refuses them through its replay gate.
-        ``diagnostics.capabilities`` lists the rows.  A controlled direct effect projection
-        refuses before any refit (``CDE_CURVE_TOOLS_REFUSAL``): the held-out checks build the
-        total effect's pseudo-outcome.  On a curve of a per-arm C-TMLE projection the five
+        ``diagnostics.capabilities`` lists the rows.  On a controlled direct effect
+        projection every row but ``learners`` refuses before any refit
+        (``CDE_CURVE_TOOLS_REFUSAL``): the held-out checks build the total effect's
+        pseudo-outcome.  ``learners`` reads the producing fit, which builds no curve
+        pseudo-outcome.  On a curve of a per-arm C-TMLE projection the five
         held-out rows refuse (``CTMLE_CURVE_TOOLS_REFUSAL``), because its estimate reads the
         outcome-adaptive design.  On a curve of a DR-TMLE projection they refuse
         (``DRTMLE_CURVE_TOOLS_REFUSAL``), because its estimate also solves the reduced-regression
@@ -779,9 +781,7 @@ class EffectCurveResult:
         read the producing fit still answer.
         """
         from ._curve_assessment import CurveDiagnostics
-        from .effect_modification import refuse_cde_curve_tools
 
-        refuse_cde_curve_tools(getattr(self.fit, "data", None))
         return CurveDiagnostics(self)
 
     @property

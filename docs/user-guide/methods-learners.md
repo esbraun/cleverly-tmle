@@ -533,12 +533,11 @@ because a learner that settles on the wrong answer does not drift.
 runs on a point-treatment TMLE fit of a yes-or-no or categorical treatment, collaborative and
 DR-TMLE included, on a TMLE fit of a continuous dose, alone or as one component of a treatment
 with several columns, and on a longitudinal TMLE, sequentially doubly robust or incremental fit
-([checks on treatments over time](#checks-on-treatments-over-time)). Other methods refuse it and
-name the TMLE fit to use instead. A fit of a two-phase or case-control sample refuses it too,
-because the refits treat every row as a draw from one population, which such a sample is not. So
-does a fit with survey replicate weights (`replicates=`), on one time point or several: the checks
-refit on a random part of the sample, and the replicate columns describe the full sample, not that
-part. Refits that keep the survey's own sampling units are planned
+([checks on treatments over time](#checks-on-treatments-over-time)). It also runs on mediation,
+continuous-time survival and longitudinal fits, blip projections, trials with external data and
+effect curves, and on two-phase, case-control and survey replicate-weight samples, where each
+refit keeps the same part of every stratum of the design (whole survey sampling units or matched
+sets where the design samples them). Other methods refuse it and name the TMLE fit to use instead
 ([refusals](../technical-reference/scope-and-refusals.md)).
 
 ```python
@@ -635,18 +634,72 @@ without fitting.
 | `"swaps"` | how far the estimate moves when you swap in other learners, against its own spread across seeds | 3 per learner set, plus 3 | which learner is right |
 | `"density"` | on a dose fit, whether the out-of-fold dose density is calibrated given the covariates (a global test, and local tests that say where to look) | none | a miscalibration along a direction the regression does not read, such as an interaction |
 | `"ratio_balance"` | on a dose fit, whether the estimated policy ratio balances bounded functions of the dose and the covariates | none | a ratio wrong only along functions it does not read |
-| `"history"` | on a fit over time, whether each estimated yes-or-no or categorical treatment, censoring or competing-event model is calibrated given the declared history window | none | a miscalibration along a direction the history basis does not read, such as an interaction |
+| `"history"` | on a fit over time, whether each estimated yes-or-no or categorical treatment, censoring or competing-event model is calibrated given the declared history window; on a point, mediation or continuous-time survival fit, the same for each estimated yes-or-no treatment, missingness or mediator model given its covariates | none | a miscalibration along a direction the history basis does not read, such as an interaction |
 | `"subsample"` | whether the reported standard error matches the scatter of refits on random subsets of the rows, at 70% and at a small share | 120 per subset size | bias |
 | `"reassignment"` | whether your whole analysis recovers a known effect on your own rows and outcomes, with the treatment redrawn ([below](#check-your-pipeline-on-your-own-outcomes)) | 400, plus 70 model fits to build the simulation | a pass: it reports a confident fail or nothing |
 
-The first four run by default, on a dose fit the density and balance checks too, and on a fit
-over time the history test, where they apply. `checks="all"` adds the two expensive ones, the subset ladder of the
+The first four run by default, on a dose fit the density and balance checks too, and the history
+test on a fit over time and on each estimated yes-or-no model of a point fit, where they apply. `checks="all"` adds the two expensive ones, the subset ladder of the
 [refutation tests](refutation.md#run-the-default-checks) and the reassignment check. `alternatives=` chooses the swaps. A single learner replaces both nuisance learners, so it must
 suit both tasks (`GLM()` does); a mapping by role swaps each one, as in
 `alternatives={"forest": {"outcome": RandomForestRegressor(), "treatment": RandomForestClassifier()}}`.
 Without it the check swaps to the default library and to `GLM` where they differ from yours. A combined report (`result.assess()`) lists these checks but leaves them unrun until you
 call `learners()` with `checks=`. [Learners as nuisance models](../technical-reference/nuisance-learners.md)
 states what each check assumes and which checks have a flag rule.
+
+### Checks on mediation, survival and point treatment models
+
+On a point-treatment fit the default checks now include the history test of each estimated
+yes-or-no model (the treatment, and missingness or an intermediate variable where the fit has
+one). It asks whether the model is calibrated given every covariate it was given, which the
+calibration slope cannot see when the model leaves a covariate out. On a collaborative fit the
+selected treatment model is read with numbers only, because the estimator chose it. On a
+mediation fit the test reads the treatment model and the models of the treatment and the
+mediator-outcome confounder given the mediators; on a continuous-time survival fit, the
+treatment model.
+
+A simulation study measured these checks at three settings only
+([the families study](../technical-reference/method-evidence/learner-assessment-families.md)).
+Each setting has one sample size and one number of covariates: a mediation law with 2,000 rows,
+three covariates and two mediators; a continuous-time survival law with 1,000 rows and four
+baseline covariates; and a point-treatment law with 1,000 rows and six covariates. Given the
+true models, the history test rejected 4.6% to 5.7% of data sets.
+
+- **A model that leaves out a variable it depends on.** On the point law, a treatment model
+  fitted without one covariate the treatment depends on was flagged on all 200 data sets; the calibration slope flagged
+  it on 1%. On the survival law, a treatment model fitted on two of the four covariates was
+  flagged on all 200, and the slope on none. On the mediation law, the model of the treatment
+  given the mediators, fitted without one mediator, was flagged on all 200 at 2,000 rows and on
+  69.5% at 1,000 rows, and the slope flagged it on none.
+- **Adaptive treatment models.** A Super Learner treatment model was flagged on none of 200 data
+  sets on the point and survival laws; its average error against the true model was 0.0755 and
+  0.0505, against 0.0713 and 0.0340 for a correctly specified model. On the mediation law a Super
+  Learner model of the treatment given the mediators had an average error of 0.0461, more than
+  three times the correctly specified model's 0.0128, and the test flagged it on none. That is a
+  rate for a model with that error, not a false-alarm rate.
+- **Correctly specified models** were flagged rarely (none to 1% of data sets): a cross-fitted
+  parametric model reads conservatively.
+
+On a mediation fit, a flag on the model of the treatment or of the confounder given the
+mediators matters only when the outcome model is also wrong, because their errors enter the
+estimate multiplied together ([learner checks on the remaining families](../technical-reference/validation-methods.md#refutation-operations)).
+
+The subsample ladder also runs on these fits. On the mediation law, a pipeline whose outcome
+model was fitted in sample, with a standard error about 11% too small, was rejected with
+$\rho > 1$ on 50.5% of data sets, against 5.5% for the cross-fitted pipeline. A cross-fitted
+Super Learner outcome model, whose standard error matched its spread (ratio 1.03), was rejected
+with $\rho > 1$ on 11%. On the survival law the ladder gives no pass or fail. A cross-fitted
+pipeline with five folds was rejected with $\rho > 1$ on 11% and with $\rho < 1$ on 9.5%, while
+the [refutation study](../technical-reference/method-evidence/refuter-calibration-continuous-survival.md)
+measured 8.0% to 9.5% for the subset rule with ten folds and the default learners. Drift on a
+survival fit reruns the hazard and treatment model selections on each smaller sample and takes
+minutes, so call `learners(plan_only=True)` first to count the refits.
+
+Blip projections, effect curves, trials with external data, continuous-time longitudinal fits
+and two-phase, case-control and replicate-weight samples run the same tools, with their wiring
+checked by exact unit tests and no rate measured. Nothing is measured outside the three laws
+above at their sample sizes and covariate counts, nor for natural or incremental mediation
+effects, more than two competing causes, or a restricted time horizon.
 
 ### Checks on treatments over time
 

@@ -1078,6 +1078,13 @@ def reassignment_refusal(
         return refusal
     if family == "longitudinal":
         return _later_part("a longitudinal fit", "C")
+    if family != "point":
+        # The families X130 Part D reaches run the learner tools but have no reassignment law.
+        return _gap(
+            f"the reassignment law for a {family.replace('_', ' ')} fit is not built (X130); A3 "
+            "covers point binary treatments.",
+            alternative="Read the out-of-fold nuisance fits with diagnostics.nuisance_models().",
+        )
     data = result.data
     if family == "point" and not bool(getattr(data, "has_arms", True)):
         return _later_part("a continuous treatment")
@@ -1090,9 +1097,8 @@ def reassignment_refusal(
         if getattr(data, "two_phase", None) is not None:
             return design.TWO_PHASE_GENERATED_REFUSAL
         return design.CASE_CONTROL_GENERATED_REFUSAL
-    # A replicate-weight design is a weighted fit. The learner tools' replicate record names
-    # share refits and a subsample reference that this test does not make, so the fit meets the
-    # weighted-fit text, which names what does break here.
+    # A replicate-weight design is a weighted fit, so it meets the weighted-fit text, which
+    # names what breaks here.
     replicates = getattr(data, "replicates", None) is not None
     if refusal is not None and not replicates:
         return refusal

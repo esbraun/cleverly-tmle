@@ -113,6 +113,22 @@ def _gap(text: str) -> CapabilityError:
     )
 
 
+def treatment_learner_refusal(treatment_learner: Any, *, cross_fit: bool) -> CapabilityError | None:
+    """The refusal of a user treatment learner without cross-fitting, or ``None``.
+
+    The constructor raises it; the learner tools quote it before an in-sample refit.
+    """
+    if treatment_learner is None or cross_fit:
+        return None
+    return _gap(
+        "A user treatment learner needs cross_fit=True: without cross-fitting every "
+        "nuisance is fitted and predicted on the same rows, and the interval assumes a "
+        "finite parametric model there (a Donsker class), which the default "
+        "main-terms and L1 logistic selection is. A flexible learner fitted in sample "
+        "pushes the propensities to 0 and 1."
+    )
+
+
 ROADMAP: Final = "roadmap X6"
 #: A survival at a unit's received arm below this by its own observed time is refused: the
 #: score divides a nonzero residual by it there (:data:`._targeting.SURVIVAL_UNDERFLOW`).
@@ -660,14 +676,9 @@ class ContinuousSurvivalTMLE:
             raise ValueError("norm is 'covariance', 'variance' or 'euclidean'")
         if variance not in ("switched", "influence_curve"):
             raise ValueError("variance is 'switched' or 'influence_curve'")
-        if treatment_learner is not None and not cross_fit:
-            raise _gap(
-                "A user treatment learner needs cross_fit=True: without cross-fitting every "
-                "nuisance is fitted and predicted on the same rows, and the interval assumes a "
-                "finite parametric model there (a Donsker class), which the default "
-                "main-terms and L1 logistic selection is. A flexible learner fitted in sample "
-                "pushes the propensities to 0 and 1."
-            )
+        refused = treatment_learner_refusal(treatment_learner, cross_fit=cross_fit)
+        if refused is not None:
+            raise refused
         self.horizons = times
         self.restricted_horizons = restricted
         self.arms = None if arms is None else dict(arms)
@@ -711,6 +722,10 @@ class ContinuousSurvivalTMLE:
         self._fold_plan: FoldPlan | None = None
         #: The plan a refit was given in place of its draws, so a replay passes it again.
         self._plan_override: FoldPlan | None = None
+        #: Private to the learner checks (X130 Part D plan, sec. 2.4): the units every
+        #: hazard, censoring and propensity fit trains on, as a mask over rows; the estimate
+        #: and its variance are computed on every row. ``None`` trains on every row.
+        self._training_units: Any = None
 
     # ------------------------------------------------------------------ inputs
 
@@ -1019,6 +1034,7 @@ class ContinuousSurvivalTMLE:
             )
             bands = replace(bands, support=BAND_SUPPORT)
         stored = self._copy(seed)
+        stored._training_units = None
         stored._outer_folds = initial.folds.copy()
         stored._fold_override = None if folds is None else initial.folds.copy()
         stored._fold_plan = initial.plan
@@ -1561,13 +1577,26 @@ class ContinuousSurvivalTMLE:
         censoring_record: HazardSelection | None = None
         propensity_record: PropensitySelection | None = None
         inner_labels: list[IntArray] = []
+        kept_units = self._training_units
+        if kept_units is not None:
+            kept_units = np.asarray(kept_units, dtype=bool)
+            if kept_units.shape != (n,):
+                raise ValueError(
+                    f"the learner checks' kept units cover {kept_units.size} rows; the data "
+                    f"hold {n}"
+                )
         # Every fold's inner labels are drawn first, in fold order, so the generator is read as
         # it always was; the fits below read no generator, so their order and threads change
         # nothing they return.
         fold_values = np.unique(folds)
+        train_masks: list[np.ndarray] = []
         for position, fold in enumerate(fold_values):
             train = folds != fold if self.cross_fit else np.ones(n, dtype=bool)
             if plan is None:
+                if kept_units is not None:
+                    # The learner checks' share: every fit trains on the kept units of its
+                    # rows, and the selections' inner folds are drawn on those units.
+                    train = train & kept_units
                 inner = _stratified_folds(D[train], self.learner_folds, rng)
             else:
                 inner = plan.inner[position].copy()
@@ -1575,7 +1604,15 @@ class ContinuousSurvivalTMLE:
                     raise ValueError(
                         "a frozen fold plan's inner labels do not fit its outer labels"
                     )
+                if kept_units is not None:
+                    # The plan's inner labels restricted to the kept units: the selections'
+                    # inner folds on the kept units, and the plan itself at share 1. The
+                    # restriction is nested across shares; at a small share an inner fold can
+                    # lose every event, and that refit fails and is counted as failed.
+                    inner = inner[kept_units[train]]
+                    train = train & kept_units
             inner_labels.append(inner.copy())
+            train_masks.append(train)
         # One job per fold and model: each cause's hazard, the censoring hazard, the treatment.
         jobs = [
             (position, kind)
@@ -1587,7 +1624,7 @@ class ContinuousSurvivalTMLE:
             position, kind = jobs[k]
             fold = fold_values[position]
             predict = folds == fold
-            train = ~predict if self.cross_fit else np.ones(n, dtype=bool)
+            train = train_masks[position]
             inner = inner_labels[position]
             if kind == "treatment":
                 return _fit_propensity(self.treatment_learner, L, A, train, predict, inner, seed)

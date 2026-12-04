@@ -219,6 +219,13 @@ class StaticTargeting:
         (mutations M5, M6 and M8).
     folds_v : tuple
         Each fold's fitted ``v`` regression of each block, for the fold-dependency check.
+    v_target : ndarray or None
+        ``(n, B)`` each row's ``v`` pseudo-outcome of block ``k`` from its own validation
+        fold's models (the target the fold's ``v`` regression was trained against on the other
+        rows), which the learner checks' tested slope reads (X130 Part D plan, sec. 2.3).
+    v_observed : ndarray or None
+        ``(n, B)`` each row's out-of-fold ``v`` prediction at its own ``(A, W)``, before any
+        bound.
     """
 
     psi: FloatArray
@@ -227,6 +234,8 @@ class StaticTargeting:
     bound: float
     final: dict[str, float]
     folds_v: tuple[tuple[object, ...], ...] = field(repr=False)
+    v_target: FloatArray | None = field(default=None, repr=False)
+    v_observed: FloatArray | None = field(default=None, repr=False)
 
 
 def _level(prob_one: FloatArray, z: FloatArray | int) -> FloatArray:
@@ -538,11 +547,15 @@ def target_static(
     final: dict[str, float] = {}
     v_fits: list[list[object]] = [[] for _ in range(nuisance.folds.n_folds)]
     observed_design = arm_design(data, treatment, covariates)
+    v_target = np.empty((n, len(blocks)))
+    v_observed = np.empty((n, len(blocks)))
     for k, (treated, control) in enumerate(blocks):
         tilted = applied(k, view, nuisance.oof_du)
         pseudo = _pseudo_outcome(tilted, treated, has_z)
         at_control = arm_design(data, np.full(n, float(control)), covariates)
         predictions = []
+        targets: list[FloatArray] = []
+        observed_predictions: list[FloatArray] = []
         for fold in range(nuisance.folds.n_folds):
             # Fold j's pseudo-outcome: its own initial models and block k's pooled
             # coefficients, on its own training rows (plan 2.3 step 6).
@@ -554,10 +567,15 @@ def target_static(
                 observed_design[train],
                 target[train],
                 weights[train],
+                units=np.asarray(train, dtype=np.int64),
                 warn_unweighted=False,
             )
             v_fits[fold].append(model)
             predictions.append(np.clip(predict_mean(model, at_control, "regression"), 0.0, 1.0))
+            targets.append(target)
+            observed_predictions.append(predict_mean(model, observed_design, "regression"))
+        v_target[:, k] = out_of_fold(nuisance.folds, targets)
+        v_observed[:, k] = out_of_fold(nuisance.folds, observed_predictions)
         v_initial = shrink_probabilities(out_of_fold(nuisance.folds, predictions), alpha)
         clever_v = (treatment == control) / clever.g[:, control]
         if submodel == "pooled":
@@ -595,6 +613,8 @@ def target_static(
         bound=bound,
         final=final,
         folds_v=tuple(tuple(fits) for fits in v_fits),
+        v_target=v_target,
+        v_observed=v_observed,
     )
 
 

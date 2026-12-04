@@ -2918,8 +2918,14 @@ general](#targeted-learning-in-general).
   $q$ errors. Exact enumeration on a finite law gives the corrected form
   (`tests/unit/test_remainder_mediation.py`), and the configuration "$(b, u, v)$ right" of
   supplement Lemma 2(i) is not robust when $g$ and $q$ are both wrong. A correction follows at
-  *Biometrika* 111(2):723–726, DOI [10.1093/biomet/asae009](https://doi.org/10.1093/biomet/asae009);
-  it was not read, and no claim of this package rests on it.
+  *Biometrika* 111(2):723–726, DOI [10.1093/biomet/asae009](https://doi.org/10.1093/biomet/asae009),
+  read first-hand for roadmap item X130 Part D. It restates Theorem 2, Lemma 2 and Theorem 5. Its
+  corrected Theorem 2 (pp. 723–724) agrees with `cleverly`'s corrected remainder, adds the product
+  $\lVert \hat g - g \rVert \lVert \hat q - q \rVert$ to the rate condition, and requires positivity
+  of the true and estimated $g(a^* \mid W)$, $r(Z \mid a', M, W)$ and $h(a' \mid M, W)$; its
+  corrected Lemma 2 (p. 724) withdraws the claim of consistency whenever $v$, $b$ and $u$ are
+  consistent. The learner checks read $h$ and $r$ as entering the remainder only multiplied by
+  the outcome regression's error, from this theorem.
 - Tchetgen Tchetgen & Shpitser (2012), [*Semiparametric theory for causal mediation analysis:
   efficiency bounds, multiple robustness and sensitivity analysis*](https://doi.org/10.1214/12-AOS990),
   *Annals of Statistics* 40(3):1816–1845, DOI 10.1214/12-AOS990. Read first-hand in the published
@@ -3048,8 +3054,12 @@ support a shipped claim. Each item states the remaining source work.
 - Rytgaard, Eriksson & van der Laan (2023), [*Estimation of time-specific intervention effects on
   continuously distributed time-to-event outcomes by targeted maximum likelihood
   estimation*](https://doi.org/10.1111/biom.13856), *Biometrics* 79(4):3038–3049, DOI
-  10.1111/biom.13856. This is the construction the `concrete` package implements. Cited by roadmap
-  item X6.
+  10.1111/biom.13856. This is the construction the `concrete` package implements. Read
+  first-hand with its Supporting Information for X130 Part D: the remainder is zero when the
+  propensity and censoring survival are correct on $(0, \tau)$ or every cause-specific hazard is
+  (p. 3045), and by Lemma 1 (p. 3045) and bound (VI.16) of the supplement (p. 31) it is
+  $o_P(n^{-1/2})$ when $G = S^c(t-)\pi$ and each hazard converge faster than $n^{-1/4}$, so the
+  propensity enters only multiplied by the hazards' errors. Cited by roadmap items X6 and X130.
 - Hejazi, van der Laan, Janes, Gilbert & Benkeser (2021), [*Efficient nonparametric inference on
   the effects of stochastic interventions under two-phase sampling, with applications to vaccine
   efficacy trials*](https://doi.org/10.1111/biom.13375), *Biometrics* 77(4):1241–1253, DOI
@@ -3147,8 +3157,12 @@ not a shipped claim.
   no difference of substance. Theorem 2.1 identifies the incremental (IPSI) mediation effects under
   Assumptions A2 to A6, Section 2.3, with A3 the mediator positivity. Theorem 3.1 with Lemma 3.4
   gives the efficient influence function of a binary treatment, and Theorems 4.1 and 4.2 the
-  one-step and TMLE under conditions C1, C2 and C4. The g-tilt covariates of supplement S4 leave
-  out the $g$ score of $\theta_{1,0}$. Its sign, natural course minus intervention, is the negative
+  one-step and TMLE under conditions C1, C2 and C4. As printed, C2 omits the product of the $g$
+  and $q$ errors (in `cleverly`'s letters) and C4 is identically zero; the
+  [mediation page](technical-reference/mediation.md#robustness-and-rate-conditions) adds the
+  product and states $\lVert \hat g - g \rVert^2 = o_P(n^{-1/2})$ as a sufficient condition in
+  place of C4, a derivation checked by enumeration (X130 Part D). The g-tilt covariates of
+  supplement S4 leave out the $g$ score of $\theta_{1,0}$. Its sign, natural course minus intervention, is the negative
   of the one `cleverly` uses for its incremental effects. Cited by roadmap item
   [X5](roadmap.md#x5-natural-and-interventional-mediation-effects), which holds the unshipped
   incremental effects.

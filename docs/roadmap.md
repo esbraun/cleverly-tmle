@@ -149,7 +149,7 @@ The readiness labels are defined under
 | item | tier | readiness | depends on |
 | --- | --- | --- | --- |
 | [X94](#x94-pytorch-training-core-and-deep-ltmle) PyTorch training core and Deep LTMLE | 5 | published support for targeting from a network's initial fit; no theorem that a network meets the rate conditions, so an interval rests on cross-fitting and the stated rate assumption. The package ships no network nuisance learner: part (a), the training core, is accepted on unit tests, part (b) is dropped, and part (c)'s study measured the joint fit's interval as conservative, so its fits read experimental. `keep_learners` on the refusing compositions stays open | the shipped [learner library](technical-reference/nuisance-learners.md) and `LTMLE` per-node targeting |
-| [X130](#x130-learner-assessment-tools) Learner-assessment tools | 5 | Parts A, B and C ship: a published source for subsampling; the drift bound is this item's derivation. Part A3 ships the reassignment plasmode for a point binary treatment; its [registered study](technical-reference/method-evidence/learner-assessment-reassignment.md) licenses its verdicts. The reassignment law for a dose, an observation process and a cluster (A4) is open. Part C's checks over time have a [registered study](technical-reference/method-evidence/learner-assessment-longitudinal.md). Part D extends the tools to further families | the shipped `refute` tests and `nuisance_diagnostics` |
+| [X130](#x130-learner-assessment-tools) Learner-assessment tools | 5 | Parts A, B, C and D ship: a published source for subsampling; the drift bound is this item's derivation. Part A3 ships the reassignment plasmode for a point binary treatment; its [registered study](technical-reference/method-evidence/learner-assessment-reassignment.md) licenses its verdicts. The reassignment law for a dose, an observation process and a cluster (A4) is open. Part C's checks over time and Part D's checks on the remaining families have registered studies ([longitudinal](technical-reference/method-evidence/learner-assessment-longitudinal.md), [families](technical-reference/method-evidence/learner-assessment-families.md)); dose-response storage and checks remain (D2) | the shipped `refute` tests and `nuisance_diagnostics` |
 | [X131](#x131-calibration-of-the-continuous-time-survival-and-censoring-curves) Calibration of the continuous-time survival and censoring curves | 5 | Part A ships: the censored PIT of Haider et al. (2020) in an interval form derived in this item, exact for steps and ties; the registered study `survival-calibration-continuous` licenses its verdict on ten-fold cross-fitted fits inside its scope. Parts B and C have no plan yet | the shipped `ContinuousSurvivalTMLE` record and `nuisance_models()` |
 
 ### Riesz representers
@@ -1568,10 +1568,10 @@ Part B ships the tools on point `TMLE` fits of a continuous dose, alone or in a 
 treatment, with observation processes and clusters, and the `density` and `ratio_balance`
 checks ([the dose checks](technical-reference/validation-methods.md#refutation-operations)). The
 registered [dose study](technical-reference/method-evidence/learner-assessment-dose.md) passes
-every gated rule. Sampling designs and replicate-weight designs refuse with this item's id
-(Part D, which for replicate weights needs design-unit thinning). Part B shipped without the
-reassignment law, which A3 builds for a point binary treatment only; the law for a dose, an
-observation process and a cluster is open as part A4.
+every gated rule. Part D runs them on sampling designs and replicate-weight designs, with the
+share drawn within the design's strata; the learned plasmode on a dose waits for A3.
+Part B shipped without the reassignment law, which A3 builds for a point binary treatment only;
+the law for a dose, an observation process and a cluster is open as part A4.
 
 Part C ships the tools on `LTMLE`, `SDR` and `IPSI` fits over time
 ([refutation operations](technical-reference/validation-methods.md#refutation-operations), "Longitudinal learner checks"):
@@ -1602,6 +1602,18 @@ Python property evidence with no comparator, licenses the rules `censored_pit/su
 count and censoring burden; any other reading prints its p-value with `passed=None`. The study
 measured the omitted interaction as a blind spot, which Part B addresses. `censored_pit()` on a
 longitudinal or continuous-time longitudinal fit refuses with this item's id until Part C.
+
+Part D ships the tools on static and incremental mediation, continuous-time survival, blip
+projections, effect curves (through the fit that produced them), augmented trials (with the
+working models held) and point fits on two-phase, case-control and replicate-weight samples,
+with share refits drawn within the design's strata
+([learner checks on the remaining families](technical-reference/validation-methods.md#refutation-operations)).
+A continuous-time longitudinal fit gets calibration and a per-visit history test of its treatment
+mechanism; its refit checks wait for X105 (d). On a point `TMLE`, `CTMLE` or `DRTMLE` fit the
+default checks add the history test of each estimated binary mechanism. The registered
+[families study](technical-reference/method-evidence/learner-assessment-families.md) passes every
+gated rule at its three laws; the continuous-time survival ladder gives no verdict, because no
+SE-short pipeline was found there. Dose-response storage and checks remain (D2).
 
 ### X82. Refutation and sensitivity checks for every estimator
 

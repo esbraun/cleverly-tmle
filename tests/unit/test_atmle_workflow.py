@@ -288,6 +288,7 @@ def test_the_assessment_reads_the_fit_and_refuses_every_bound(result: AdaptiveTM
         "nuisance_models",
         "score_equations",
         "corrections",
+        "learners",
     }
     assert result.diagnostics.score_equations().passed
     assert result.diagnostics.corrections().converged

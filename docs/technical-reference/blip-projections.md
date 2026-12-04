@@ -295,6 +295,12 @@ declarations that name no blip.
 The overlap, weight, learner and calibration plots redirect to `result.node_fit(t)`, a
 `LongitudinalResult` on which each draws. The forest and influence plots draw the coefficients.
 
+`result.diagnostics.learners()` reads each node panel's learners as on a longitudinal fit, plus
+the pre-node retention and stage-B regressions; its share refits keep whole panel units across
+node panels, and the subsample ladder of `learners(checks=("subsample",))` draws whole units
+([learner checks on the remaining families](validation-methods.md#refutation-operations)). Exact unit tests check the wiring, and no
+rate is measured on a blip projection.
+
 ## Status
 
 The registered, gated [blip projection study](method-evidence/blip-projection.md) passes all 75

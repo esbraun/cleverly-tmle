@@ -192,6 +192,7 @@ ONCE: frozenset[str] = frozenset(
         "learned_rule_study_harness",
         "learned_weighted_tmle_method_study",
         "learner_assessment_dose_design",
+        "learner_assessment_families_design",
         "learner_assessment_longitudinal_design",
         "learner_assessment_point_design",
         "learner_assessment_reassignment_design",
@@ -364,6 +365,7 @@ ONCE: frozenset[str] = frozenset(
 #: on every interpreter.
 EVERY_WITH_STUDY_IMPORTS: frozenset[str] = frozenset(
     {
+        "learner_assessment_families",
         "learner_assessment_longitudinal",
         "refusal_codes",
         "estimand_floors",

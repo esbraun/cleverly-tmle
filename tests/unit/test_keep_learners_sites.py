@@ -38,6 +38,7 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("cleverly.estimators.atmle", "_select"): "A-TMLE's working dictionary, not a learner",
     ("cleverly.estimators.ep", "_nuisances"): "EP's inner TMLE, an engine_fit of the outer store",
     ("cleverly.estimators.ep", "refit"): _CHECK,
+    ("cleverly.estimators.mediation", "refit"): "a mediation refit, which refuses keep_learners",
     ("cleverly.estimators.tmle", "tmle"): _ESTIMATOR,
     ("cleverly.exposure_ranking", "rank_exposures"): "a ranking, which refuses keep_learners",
     ("cleverly.study", "_estimate_mediation"): "a mediation fit, which refuses keep_learners",

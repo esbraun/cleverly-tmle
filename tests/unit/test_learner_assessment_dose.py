@@ -25,7 +25,7 @@ from sklearn.pipeline import Pipeline
 
 from cleverly.data import CausalData
 from cleverly.estimators import TMLE
-from cleverly.exceptions import CapabilityError, RefusalReason
+from cleverly.exceptions import CapabilityError
 from cleverly.interventions import JointPolicy, Shift
 from cleverly.learners import _training_share
 from cleverly.learners._fitting import fit_learner
@@ -41,7 +41,6 @@ from cleverly.validation._learner_assessment import (
     _shared_estimator,
     learner_assessment,
 )
-from cleverly.validation._learner_refusals import SAMPLING_DESIGN_CONDITION
 
 pytestmark = [
     pytest.mark.filterwarnings("ignore"),
@@ -279,19 +278,13 @@ def test_t1_the_ladder_runs_on_a_dose(name: str) -> None:
 
 
 @pytest.mark.parametrize("name", ["tmle_two_phase", "tmle_case_control"])
-def test_t1_a_sampling_design_is_refused_with_rb2(name: str) -> None:
+def test_t1_a_sampling_design_runs_the_learner_tools(name: str) -> None:
+    # X130 Part D (1.2.7) lifts R-B2: the row is available and the tuple ladder redirects to
+    # learners(), which thins within the design strata (test_learner_assessment_families.py).
     fit = kind(name)
-    with pytest.raises(CapabilityError) as caught:
-        fit.diagnostics.learners()
-    refusal = caught.value.refusal
-    assert refusal.reason is RefusalReason.IMPLEMENTATION_GAP
-    assert refusal.roadmap == "X130"
-    assert SAMPLING_DESIGN_CONDITION.format(what="learners()") in str(caught.value)
-    assert refusal.alternative == (
-        "Read the out-of-fold nuisance fits with diagnostics.nuisance_models()."
-    )
-    row = fit.diagnostics.capability("learners")
-    assert not row.available and row.refusal.roadmap == "X130"
+    assert fit.diagnostics.capability("learners").available
+    report = fit.diagnostics.learners(checks=("calibration",))
+    assert report.checks[0].name == "calibration"
     estimand = next(iter(fit.estimates))
     request = {"estimand": estimand, "tests": ("subset",), "subset_fraction": (0.7, 0.3)}
     with pytest.raises(CapabilityError, match="sampling design"):

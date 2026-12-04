@@ -346,9 +346,23 @@ The user brings the nuisance learners and owns their validation. The package kee
 certified or failed learners, and a support label never reads the learner beyond the family rules
 below. `result.diagnostics.learners()` (`src/cleverly/validation/_learner_assessment.py`) is the
 tool for that validation on a point-treatment `TMLE`, `CTMLE` or `DRTMLE` fit of an arm-coded treatment, on a point `TMLE` fit of a continuous dose, alone or as a component of a vector treatment, and on a longitudinal `LTMLE`, `SDR` or `IPSI` fit ([refutation operations](validation-methods.md#refutation-operations), "Longitudinal learner checks"). A fit of another method is refused with its TMLE
-counterpart named, and the sampling designs (two-phase and case-control), the replicate-weight designs, point or longitudinal (which need design-unit thinning), and the families that
-X130's later parts cover (augmented trials, effect modification, continuous-time
-survival and longitudinal, dose response, mediation and blip projections) are refused as an implementation gap. Each check reads the learners through
+counterpart named, and dose response, which a later part of X130 covers, is refused as an
+implementation gap.
+
+X130 Part D reaches a mediation fit (static or incremental), a continuous-time
+survival fit, a continuous-time longitudinal fit (calibration and a per-visit history test of the
+treatment mechanism only; its refit checks wait for roadmap X105 (d)), a blip projection, and a
+projection effect curve, whose checks read `curve.fit` (a controlled direct effect curve too,
+whose other diagnostics refuse); an EP curve's checks read its
+`nuisance_fit`. It also reaches an augmented trial, whose refits hold the fit's working models, and
+two-phase, case-control and replicate-weight samples, whose shares are drawn within the design's
+strata (whole PSUs or matched sets where the design samples them); the replicate-weight ladder
+refuses. On a point fit, `checks=None` adds the history test of each estimated binary
+mechanism, and on `CTMLE` the selected propensity is read with numbers only
+(`src/cleverly/validation/_learner_families.py`, pinned by
+`tests/unit/test_learner_assessment_families.py`;
+[learner checks on the remaining families](validation-methods.md#refutation-operations)).
+Each check reads the learners through
 their effect on the estimate, in units of the fit's standard error, and states what it cannot
 show. None returns a verdict that a learner is adequate.
 
@@ -368,6 +382,16 @@ fitted without a variable it depends on and the regression slopes an overfitted 
 that the ladder separates an in-sample `LTMLE` pipeline from a cross-fitted one. The valid
 pipelines' ladders rejected upward often there too (71 of 200 `LTMLE` fits at the 0.7 rung).
 
+The registered [learner-assessment study on the remaining families](method-evidence/learner-assessment-families.md)
+measures the history test at three laws: static mediation at $n = 2000$ with three covariates
+and two mediators, continuous-time survival at $n = 1000$ with four baseline covariates, and a
+point fit at $n = 1000$ with six covariates. On the true mechanisms it rejected on 4.6% to 5.7%
+of 1,000 data sets. It flagged a mechanism fitted without a variable it depends on in all 200
+data sets of each law, where the calibration slope flagged at most 1%, and on 69.5% of the
+mediation data sets at $n = 1000$. On mediation the ladder rejected an in-sample pipeline with
+$\rho > 1$ on 50.5% of data sets against 5.5% for a cross-fitted one; the continuous-time survival
+ladder gives no verdict. Nothing outside those laws, sizes and covariate counts is measured.
+
 On that study, a flag reads the treatment model, not the estimate: a hazard density that
 cannot represent the true dose was flagged on 16% of data sets while its pipeline's
 interval covered 97% of the time, and it went unflagged on the other 84%, so no flag is not a
@@ -384,7 +408,7 @@ It is not the short-SE direction, which is $\rho > 1$.
 | `swaps` | the shift and SE ratio of each alternative learner set over 3 seeds, against the fit's own set at the same seeds | none; descriptive | which learner is right |
 | `density` | on a dose fit, the global and local coverage tests of the out-of-fold dose density (Zhao et al. 2021, Alg. 3 and Alg. 1) | the global Monte Carlo p-value at most 0.05, Bonferroni over the factors of a vector dose | a miscalibration the basis does not span, such as an interaction; [the dose checks](validation-methods.md#refutation-operations) |
 | `ratio_balance` | on a dose fit, the balance identity $E[r(A, W) h(A, W)] = E[h(d(A, W), W)]$ of each policy component over bounded functions $h$ | a moment beyond the Bonferroni-$t$ critical value | a ratio wrong only along functions outside the set |
-| `history` | on a longitudinal fit, the residual of each estimated binary or categorical node mechanism projected on a fixed basis of its history window, $S = n^{-1} \sum_k \lVert Q^\top e_k \rVert^2$, against labels redrawn from the fitted mechanism held fixed | the Monte Carlo p-value at most $0.05/k$ over the $k$ node models, with $M + 1 = \max(200, \lceil 20k/0.05 \rceil)$ redraws and a sequential stop at 20 strict exceedances | a miscalibration the basis does not span, such as an interaction; a cross-fitted parametric mechanism in the directions its model spans; [refutation operations](validation-methods.md#refutation-operations), "Longitudinal learner checks" |
+| `history` | on a longitudinal fit, and on the estimated binary mechanisms of point, mediation, continuous-time survival and augmented-trial fits, the residual of each estimated binary or categorical mechanism projected on a fixed basis of its history window, $S = n^{-1} \sum_k \lVert Q^\top e_k \rVert^2$, against labels redrawn from the fitted mechanism held fixed | the Monte Carlo p-value at most $0.05/k$ over the $k$ node models, with $M + 1 = \max(200, \lceil 20k/0.05 \rceil)$ redraws and a sequential stop at 20 strict exceedances | a miscalibration the basis does not span, such as an interaction; a cross-fitted parametric mechanism in the directions its model spans; [longitudinal learner checks](validation-methods.md#refutation-operations) and [the remaining families](validation-methods.md#refutation-operations) |
 | `subsample` | the `subset` refutation at fraction 0.7 and a small fraction $b/n$, $b = \max(200, \lceil n^{2/3} \rceil)$ when $4b \le n$, 120 draws each | none: a ladder is a reading, because the scatter ratio varies across data sets enough that a valid pipeline is often rejected; each rung's ratio, interval and p-value are printed | bias |
 | `reassignment` | the `reassignment` refutation, 400 draws: bias, SE ratio and coverage of the pipeline on its own rows with a treatment drawn from a cross-fitted propensity model of the real one, against the exact truth | fail-only: inside the registered study's scope, a reading wholly outside its band, with an interval widened by the withheld variance, is a confident fail and sets `flagged`; otherwise `flagged` is `None`, never `False` | the outcome model when the generated propensity is one the fit's own propensity model already fits; structure no candidate propensity model can represent |
 

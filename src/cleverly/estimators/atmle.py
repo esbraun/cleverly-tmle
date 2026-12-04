@@ -1633,6 +1633,18 @@ class AdaptiveTMLEFit:
     fitted_learners : FittedLearners or None, default=None
         Each fold's fitted nuisance learners under ``keep_learners=True``
         (:class:`~cleverly.learners.kept.FittedLearners`), else ``None``.
+    out_of_fold : Nuisances or None, default=None
+        The cross-fitted nuisance values on each row, as the targeting started from (the
+        probabilities within ``probability_bounds``); the learner checks read ``theta``,
+        ``qt``, ``q`` and ``g_delta`` from it.
+    source_raw : ndarray of float or None, default=None
+        ``(n, 2)``: the cross-fitted ``Pi(W, 0)`` and ``Pi(W, 1)`` before
+        ``probability_bounds``; the second column is 1 when the external data are controls
+        only.
+    missingness_raw : ndarray of float or None, default=None
+        The cross-fitted ``P(Delta = 1 | S, W, A)`` at each row's own ``(S, A)`` before the
+        lower bound, when outcomes can be missing; ``out_of_fold.g_delta`` is the bounded value
+        the targeting reads.
     """
 
     estimate: float
@@ -1654,6 +1666,32 @@ class AdaptiveTMLEFit:
     source_probability: FloatArray
     probability_bounds: tuple[float, float]
     fitted_learners: FittedLearners | None = None
+    out_of_fold: Nuisances | None = None
+    source_raw: FloatArray | None = None
+    missingness_raw: FloatArray | None = None
+
+
+@dataclass(frozen=True)
+class Raw:
+    """The nuisance predictions before ``probability_bounds``, on a set of rows.
+
+    Parameters
+    ----------
+    pibar : ndarray of float
+        ``pi(W)``; ``nan`` where not fitted.
+    g : ndarray of float
+        ``g(1 | W)``.
+    source : ndarray of float
+        ``(n, 2)``: ``Pi(W, 0)`` and ``Pi(W, 1)``; the second column is 1 when the external
+        data are controls only.
+    g_delta : ndarray of float or None, default=None
+        ``P(Delta = 1 | S, W, A)`` at the row's own ``(S, A)``, when outcomes can be missing.
+    """
+
+    pibar: FloatArray
+    g: FloatArray
+    source: FloatArray
+    g_delta: FloatArray | None = None
 
 
 @dataclass(frozen=True)
@@ -1676,11 +1714,18 @@ class _Learners:
 
 
 def _fit(
-    learner: Learner, x: FloatArray, y: FloatArray, task: Task, nuisance: str, role: str
+    learner: Learner,
+    x: FloatArray,
+    y: FloatArray,
+    task: Task,
+    nuisance: str,
+    role: str,
+    units: IntArray | None = None,
 ) -> Learner:
+    """Fit one nuisance; ``units`` is each training row's index, the unit a share thins."""
     target = y.astype(int) if task == "classification" else y
     with kept_as(nuisance=nuisance, role=role):
-        return fit_learner(learner, x, target, warn_unweighted=False)
+        return fit_learner(learner, x, target, units=units, warn_unweighted=False)
 
 
 def _predict(model: Learner, x: FloatArray, task: Task) -> FloatArray:
@@ -1696,12 +1741,12 @@ def _nuisances_on(
     controls_only: bool,
     bounds: tuple[float, float],
     with_pibar: bool,
-) -> tuple[Nuisances, FloatArray, FloatArray]:
-    """Fit every nuisance on ``train`` and predict it on ``rows``; also the raw ``pi`` and ``g``.
+) -> tuple[Nuisances, Raw]:
+    """Fit every nuisance on ``train`` and predict it on ``rows``; also the raw values.
 
     The raw values are the predictions before ``bounds``: ``pibar`` (``nan`` without
-    ``with_pibar``) and ``g(1 | W)``.  They are returned for the diagnostics and the
-    stored record only; nothing downstream of the targeting reads them.
+    ``with_pibar``), ``g(1 | W)`` and ``Pi(W, 0)``, ``Pi(W, 1)``.  They are returned for the
+    diagnostics and the stored record only; nothing downstream of the targeting reads them.
     """
     low, high = bounds
     w, a, s = data.w, data.a, data.s
@@ -1712,16 +1757,24 @@ def _nuisances_on(
         return np.column_stack([x, np.broadcast_to(np.asarray(arm, float), (x.shape[0],))])
 
     g_model = _fit(
-        learners.treatment, w[train], a[train], "classification", "g", "treatment_learner"
+        learners.treatment, w[train], a[train], "classification", "g", "treatment_learner", train
     )
     raw_g = _predict(g_model, at, "classification")
     g = np.clip(raw_g, low, high)
     if controls_only:
         controls = train[a[train] == 0.0]
         pi_model = _fit(
-            learners.source, w[controls], s[controls], "classification", "pi", "source_learner"
+            learners.source,
+            w[controls],
+            s[controls],
+            "classification",
+            "pi",
+            "source_learner",
+            controls,
         )
-        source0 = np.clip(_predict(pi_model, at, "classification"), low, high)
+        raw_source0 = _predict(pi_model, at, "classification")
+        raw_source1 = np.ones(rows.size)
+        source0 = np.clip(raw_source0, low, high)
         source1 = np.ones(rows.size)
     else:
         pi_model = _fit(
@@ -1731,12 +1784,15 @@ def _nuisances_on(
             "classification",
             "pi",
             "source_learner",
+            train,
         )
-        source0 = np.clip(_predict(pi_model, with_arm(at, 0.0), "classification"), low, high)
-        source1 = np.clip(_predict(pi_model, with_arm(at, 1.0), "classification"), low, high)
+        raw_source0 = _predict(pi_model, with_arm(at, 0.0), "classification")
+        raw_source1 = _predict(pi_model, with_arm(at, 1.0), "classification")
+        source0 = np.clip(raw_source0, low, high)
+        source1 = np.clip(raw_source1, low, high)
     if with_pibar:
         bar_model = _fit(
-            learners.source, w[train], s[train], "classification", "pibar", "source_learner"
+            learners.source, w[train], s[train], "classification", "pibar", "source_learner", train
         )
         raw_pibar = _predict(bar_model, at, "classification")
     else:
@@ -1745,7 +1801,13 @@ def _nuisances_on(
     own = a[rows]
     if data.observed is None:
         theta_model = _fit(
-            learners.outcome, w[train], data.y[train], outcome_task, "theta", "outcome_learner"
+            learners.outcome,
+            w[train],
+            data.y[train],
+            outcome_task,
+            "theta",
+            "outcome_learner",
+            train,
         )
         qt_model = _fit(
             learners.outcome,
@@ -1754,10 +1816,12 @@ def _nuisances_on(
             outcome_task,
             "qt",
             "outcome_learner",
+            train,
         )
         theta = _predict(theta_model, at, outcome_task)
         qt = _predict(qt_model, with_arm(at, own), outcome_task)
-        return Nuisances(g, theta, source0, source1, qt, pibar), raw_pibar, raw_g
+        raw = Raw(raw_pibar, raw_g, np.column_stack([raw_source0, raw_source1]))
+        return Nuisances(g, theta, source0, source1, qt, pibar), raw
     if learners.missingness is None:
         raise ValueError("missing outcomes need a missingness learner")
     seen = train[data.observed[train]]
@@ -1779,6 +1843,7 @@ def _nuisances_on(
         outcome_task,
         "q",
         "outcome_learner",
+        seen,
     )
     delta_model = _fit(
         learners.missingness,
@@ -1787,6 +1852,7 @@ def _nuisances_on(
         "classification",
         "delta",
         "missingness_learner",
+        train,
     )
     q = {
         (member, arm): _predict(q_model, design(at, member, arm), outcome_task)
@@ -1798,8 +1864,10 @@ def _nuisances_on(
     theta = g * qt1 + (1.0 - g) * qt0
     qt = np.where(own == 1.0, qt1, qt0)
     q_own = _predict(q_model, design(at, s[rows], own), outcome_task)
-    g_delta = np.clip(_predict(delta_model, design(at, s[rows], own), "classification"), low, 1.0)
-    return Nuisances(g, theta, source0, source1, qt, pibar, q_own, g_delta), raw_pibar, raw_g
+    raw_g_delta = _predict(delta_model, design(at, s[rows], own), "classification")
+    g_delta = np.clip(raw_g_delta, low, 1.0)
+    raw = Raw(raw_pibar, raw_g, np.column_stack([raw_source0, raw_source1]), raw_g_delta)
+    return Nuisances(g, theta, source0, source1, qt, pibar, q_own, g_delta), raw
 
 
 def _stack(pieces: Sequence[tuple[IntArray, Nuisances]], n: int) -> Nuisances:
@@ -2164,11 +2232,18 @@ def _fit_kept(
     inner_folds: int,
     random_state: int,
     outcome_family: Literal["gaussian", "binomial"],
+    working_models: Sequence[WorkingModel] | None = None,
 ) -> AdaptiveTMLEFit:
     """Fit :func:`fit_adaptive_tmle` on inputs :func:`check_adaptive_inputs` already checked.
 
     The study's trial fit runs the check in the prefix it shares with its preview, so it
     enters here and the check runs once per fit.
+
+    ``working_models``, private to the learner tools (X130 Part D plan 3.5), holds a fit's
+    selections: each selection keeps that model's dictionary and selected columns, so
+    :func:`select_working_model` is skipped, and the least-squares refit, the targeting and
+    the inference run with the given models. A refit then targets the fit's own projection
+    ``Psi_{M_w}``.
     """
     y, a, s, w = checked.y, checked.a, checked.s, checked.w
     seen, split = checked.seen, checked.split
@@ -2190,11 +2265,13 @@ def _fit_kept(
     out_of_fold: list[tuple[IntArray, Nuisances]] = []
     raw_pibar = np.full(n, np.nan)
     raw_g = np.full(n, np.nan)
+    raw_source = np.full((n, 2), np.nan)
+    raw_missingness = None if data.observed is None else np.full(n, np.nan)
     for v in range(split.n_folds):
         held = np.flatnonzero(assignment == v)
         train = every if split.n_folds == 1 else np.flatnonzero(assignment != v)
         with held_out(v, split):
-            values, raw, raw_treatment = _nuisances_on(
+            values, raw = _nuisances_on(
                 data,
                 learners,
                 train,
@@ -2204,8 +2281,11 @@ def _fit_kept(
                 with_pibar=True,
             )
         out_of_fold.append((held, values))
-        raw_pibar[held] = raw
-        raw_g[held] = raw_treatment
+        raw_pibar[held] = raw.pibar
+        raw_g[held] = raw.g
+        raw_source[held] = raw.source
+        if raw_missingness is not None and raw.g_delta is not None:
+            raw_missingness[held] = raw.g_delta
     cross_fitted = _stack(out_of_fold, n)
     seeds = np.random.default_rng(random_state).integers(0, 2**32 - 1, size=split.n_folds + 1)
     selections: list[tuple[int | None, IntArray, Nuisances, IntArray]] = []
@@ -2216,7 +2296,7 @@ def _fit_kept(
                 both = np.flatnonzero((assignment == u) | (assignment == v))
                 train = np.flatnonzero((assignment != u) & (assignment != v))
                 with held_out(u, split), held_out(v, split):
-                    values, _, _ = _nuisances_on(
+                    values, _ = _nuisances_on(
                         data,
                         learners,
                         train,
@@ -2243,18 +2323,27 @@ def _fit_kept(
     units: list[WorkingUnit] = []
     trains: list[WorkingUnit] = []
     models: list[tuple[int | None, WorkingDictionary, Selection, Selection, IntArray, int]] = []
-    for index, (fold, rows, values, evaluation) in enumerate(selections):
-        inner = stratified_partition(
-            data.s[rows],
-            data.y[rows],
-            None if data.observed is None else data.observed[rows],
-            data.family,
-            inner_folds,
-            int(seeds[index]),
-        ).assignment
-        dictionary, effect, bias = _select(
-            data, rows, values, inner, controls_only, basis, random_state, force_arm
+    if working_models is not None and len(working_models) != len(selections):
+        raise ValueError(
+            f"{len(working_models)} frozen working models for {len(selections)} selections"
         )
+    for index, (fold, rows, values, evaluation) in enumerate(selections):
+        if working_models is not None:
+            frozen = working_models[index]
+            dictionary, effect, bias = frozen.dictionary, frozen.effect, frozen.bias
+            inner = np.asarray(frozen.inner)
+        else:
+            inner = stratified_partition(
+                data.s[rows],
+                data.y[rows],
+                None if data.observed is None else data.observed[rows],
+                data.family,
+                inner_folds,
+                int(seeds[index]),
+            ).assignment
+            dictionary, effect, bias = _select(
+                data, rows, values, inner, controls_only, basis, random_state, force_arm
+            )
         units.append(
             _unit(
                 data,
@@ -2273,7 +2362,7 @@ def _fit_kept(
         targeted = _target_cv(units, trains, models, population, data.y.size)
     else:
         targeted = _target_pooled(units, population, data.y.size)
-    return _assemble(
+    assembled = _assemble(
         data,
         targeted,
         models,
@@ -2286,6 +2375,12 @@ def _fit_kept(
         n_external_treated,
         raw_g=raw_g,
         bounds=g_bounds,
+    )
+    return replace(
+        assembled,
+        out_of_fold=cross_fitted,
+        source_raw=raw_source,
+        missingness_raw=raw_missingness,
     )
 
 

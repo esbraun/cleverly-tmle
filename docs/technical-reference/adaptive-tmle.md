@@ -438,6 +438,13 @@ refit selects its own working model, and no sensitivity bound, because the bound
 point-treatment fit and not a projection onto a selected working model ([Refusals](#refusals)). `support()`, `score_equations()`, `nuisance_models()` and
 `corrections()` read the stored fit, and `result.assess()` collects them.
 
+**The learner checks hold the working model.** `result.diagnostics.learners()` reads the outcome,
+treatment, source and missingness learners. Its refits hold the fit's selected working models
+fixed, so each refit is the TMLE of the same $\Psi_w$ and the checks read the nuisances' response
+for one parameter; trial and external rows are separate strata of the share refits, so neither
+sample can vanish ([learner checks on the remaining families](validation-methods.md#refutation-operations)). Exact unit tests check the
+wiring, and no rate is measured.
+
 **The efficiency gain depends on the external difference.** The gain over the trial alone needs the
 lasso to drop every arm-shift column of the bias model. The efficiency contrast of the trial study
 gates a gain on the law with no external difference and reports none on its laws whose difference

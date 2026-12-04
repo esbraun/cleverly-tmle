@@ -24,8 +24,6 @@ from typing import Any, Final, Literal
 
 import numpy as np
 
-from .._warnings import warn as _warn
-
 __all__ = [
     "HISTORY_CANNOT_SHOW",
     "IPSI_CENSORED_LINE",
@@ -144,13 +142,13 @@ HISTORY_CANNOT_SHOW: Final = (
     "propensity term; drift and the swaps read the estimate's response."
 )
 
-#: The carry-over sentence of every sequential-regression slope (plan sec. 2.3, m1).
+#: The carry-over sentence of every sequential-regression slope (plan sec. 2.3).
 CARRY_OVER_LINE: Final = (
     "A slope flag at node t can come from overfitting at a later node; read the later nodes' "
     "slopes first."
 )
 
-#: The conservative direction of a cross-fitted parametric slope (plan sec. 2.3, M1).
+#: The conservative direction of a cross-fitted parametric slope (plan sec. 2.3).
 CROSS_FIT_SLOPE_LINE: Final = (
     "For a cross-fitted parametric regression the other folds' score equations make the "
     "stitched residuals nearly orthogonal to its regressors, so its slope reads attenuated and "
@@ -416,7 +414,7 @@ def shared_estimator(result: Any, share: float, seed: int) -> Any:
     falls back to the wrapped treatment learner, and an unset competing learner to the
     censoring learner. A set ``pseudo_learner`` is wrapped as it is; an unset one is resolved
     from the outcome learner and wrapped only where the estimator fits a pseudo regression
-    (X130 Part C plan, sec. 2.2, M3).
+    (X130 Part C plan, sec. 2.2).
     """
     from ..learners._training_share import _TrainingShare
     from ..learners.super_learner import resolve_learner
@@ -462,17 +460,28 @@ def shared_estimator(result: Any, share: float, seed: int) -> Any:
 
 def drift_lines(result: Any, thinned: Sequence[bool]) -> list[str]:
     """The drift's longitudinal detail lines: thinning, and what the variants rerun."""
-    lines = [
-        "Every learner fit of a share refit (each node, role and fold, and every pooled or "
-        "long-format fit) drew whole panel units (whole clusters on a clustered fit), each "
-        "kept with probability f, so a node's regression and the later node's regression that "
-        "composed its target train on the same units"
-        + (
-            f"; {sum(thinned)} of {len(thinned)} share fits were padded to keep a class."
-            if any(thinned)
-            else "."
-        )
-    ]
+    from ._learner_families import design_thinning
+
+    if design_thinning(result.data) is not None:
+        # A replicate panel thins by the design's fixed-count rule, not by Bernoulli keys.
+        lines = [
+            "Every learner fit of a share refit (each node, role and fold, and every pooled or "
+            "long-format fit) drew one global set of whole PSUs, floor(f n_s) of each design "
+            "stratum, so a node's regression and the later node's regression that composed its "
+            "target train on the same units."
+        ]
+    else:
+        lines = [
+            "Every learner fit of a share refit (each node, role and fold, and every pooled or "
+            "long-format fit) drew whole panel units (whole clusters on a clustered fit), each "
+            "kept with probability f, so a node's regression and the later node's regression that "
+            "composed its target train on the same units"
+            + (
+                f"; {sum(thinned)} of {len(thinned)} share fits were padded to keep a class."
+                if any(thinned)
+                else "."
+            )
+        ]
     name = variant(result)
     if name == "SurvivalCTMLE":
         lines.append(
@@ -932,14 +941,7 @@ def history_check(
     would_show: str,
 ) -> Any:
     """The history test of every binary or categorical node mechanism (plan sec. 2.4)."""
-    from ._density_checks import (
-        COVERAGE_MIN_CLUSTERS,
-        HISTORY_LEVEL,
-        family_draws,
-        history_test,
-        one_row_per_cluster,
-    )
-    from ._learner_assessment import LearnerCheck, _indicator_flags
+    from ._learner_assessment import LearnerCheck
 
     def refused(reading: str) -> Any:
         return LearnerCheck(
@@ -962,140 +964,27 @@ def history_check(
     data = result.data
     if bool(getattr(data, "is_weighted", False)):
         return refused(RC5_WEIGHTED_HISTORY)
-    cluster = getattr(data, "cluster", None)
-    if cluster is not None:
-        clusters = len(np.unique(np.asarray(cluster)))
-        if clusters < COVERAGE_MIN_CLUSTERS:
-            return refused(
-                "Refused: on a clustered fit the history test reads one row per cluster, and "
-                f"{clusters} clusters are fewer than the 100 it needs."
-            )
+    from ._learner_families import run_history
+
     window = basis if basis == "full" else None
-    models = node_models(result, window)
-    testable = [model for model in models if model.omission is None]
-    omissions = {model.name: model.omission for model in models if model.omission is not None}
-    if not testable:
-        return refused(
-            "Refused: no node mechanism is estimated and binary or categorical"
-            + (f" ({'; '.join(f'{k}: {v}' for k, v in omissions.items())})" if omissions else "")
-            + "."
-        )
-    draws = family_draws(len(testable))
-    rng = np.random.default_rng(seed)
-    estimates: dict[str, float] = {}
-    sizes: dict[str, int] = {}
-    widths: dict[str, int] = {}
-    for model in testable:
-        assert model.x is not None and model.probabilities is not None
-        x = model.x[model.rows]
-        flags = _indicator_flags(x) if x.size else []
-        width = _basis_columns(x, flags, basis)
-        sizes[model.name] = int(model.rows.sum())
-        widths[model.name] = width
-        estimates[model.name] = redraw_seconds(
-            sizes[model.name], width, draws, model.probabilities.shape[1] - 1
-        )
-    total = float(sum(estimates.values()))
-    slow = {
-        name: seconds for name, seconds in estimates.items() if seconds > REDRAW_WARNING_SECONDS
-    }
-    estimate_line = (
-        f"Estimated redraw time at most {total:.0f} s ({draws} redraws per node, "
-        f"{len(testable)} node models)."
-    )
-    if plan_only:
-        per_node = "; ".join(
-            f"{name}: n_t = {sizes[name]}, dim(B) = {widths[name]}, at most {draws} projections"
-            for name in sizes
-        )
-        return LearnerCheck(
-            name="history",
-            status="planned",
-            measured=measured,
-            reading=f"Plans the history test of {len(testable)} node model(s); no refit. "
-            + estimate_line
-            + f" {per_node}.",
-            would_show=would_show,
-            cannot_show=HISTORY_CANNOT_SHOW,
-            values={"max_draws": float(draws), "redraw_seconds": total},
-        )
-    for name, seconds in slow.items():
-        _warn(
-            f"the history test of {name} may take about {seconds / 60:.0f} minutes before it "
-            f"stops (n_t = {sizes[name]}, dim(B) = {widths[name]}, M = {draws}); pass checks= "
-            "without 'history', or a callable history_basis with fewer columns.",
-            UserWarning,
-            stacklevel=4,
-        )
-    pvalues: dict[str, float] = {}
-    lines: list[str] = []
-    detail: list[str] = []
-    values: dict[str, float] = {"max_draws": float(draws), "node_models": float(len(testable))}
-    for model in testable:
-        assert model.x is not None and model.probabilities is not None
-        assert model.labels is not None
-        rows = np.flatnonzero(model.rows)
-        if cluster is not None:
-            kept = one_row_per_cluster(np.asarray(cluster)[rows], rng)
-            rows = rows[kept]
-        x = model.x[rows]
-        flags = _indicator_flags(x) if x.size else []
-        test = history_test(
-            model.labels[rows],
-            model.probabilities[rows],
-            x,
-            flags,
-            rng,
-            draws=draws,
-            basis=basis if callable(basis) else None,
-        )
-        pvalues[model.name] = test.pvalue
-        adjusted = min(1.0, len(testable) * test.pvalue)
-        values[f"history_statistic[{model.name}]"] = test.statistic
-        values[f"history_pvalue[{model.name}]"] = test.pvalue
-        values[f"history_adjusted[{model.name}]"] = adjusted
-        values[f"history_ratio[{model.name}]"] = (
-            test.statistic / test.null_mean if test.null_mean > 0 else float("nan")
-        )
-        values[f"history_draws[{model.name}]"] = float(test.draws)
-        lines.append(
-            f"{model.name}: S = {test.statistic:.4g}, adjusted p = {adjusted:.3g}"
-            + (" (sequential, plug-in redraw)" if test.stopped else "")
-        )
-        detail.append(
-            f"{model.name}: {test.rows} rows{' (one per cluster)' if cluster is not None else ''}"
-            f", basis {test.basis} ({test.columns} columns), {test.draws} of {test.max_draws} "
-            f"redraws, S / mean S* = {values[f'history_ratio[{model.name}]']:.3f}."
-        )
-    threshold = HISTORY_LEVEL / len(testable)
-    flagged_nodes = [name for name, p in pvalues.items() if p <= threshold]
-    reading = (
-        f"Bonferroni over {len(testable)} node model(s), {draws} redraws at most per node: "
-        + "; ".join(lines)
-        + "."
-        + (f" Flagged: {', '.join(flagged_nodes)}." if flagged_nodes else "")
-        + " p-values above the family threshold are sequential estimates where marked. The "
-        "history test keeps its own 5% family."
-    )
-    if omissions:
-        reading += " Not tested: " + "; ".join(f"{k} ({v})" for k, v in omissions.items()) + "."
+    after: list[str] = []
     if getattr(data, "markov_order", None) is not None:
-        reading += " " + (MARKOV_FULL_LINE if basis == "full" else MARKOV_WINDOW_LINE)
+        after.append(MARKOV_FULL_LINE if basis == "full" else MARKOV_WINDOW_LINE)
     case = ipsi_delta_one(result, estimand)
     if case is not None:
-        reading += " " + " ".join(ipsi_lines(result, estimand))
+        after.append(" ".join(ipsi_lines(result, estimand)))
     elif method(result) == "ipsi":
-        reading += " " + IPSI_HISTORY_LINE
-    return LearnerCheck(
-        name="history",
-        status="ran",
+        after.append(IPSI_HISTORY_LINE)
+    return run_history(
+        node_models(result, window),
+        cluster=getattr(data, "cluster", None),
+        seed=seed,
+        plan_only=plan_only,
+        basis=basis,
         measured=measured,
-        reading=reading,
         would_show=would_show,
         cannot_show=HISTORY_CANNOT_SHOW,
-        values=values,
-        flagged=bool(flagged_nodes),
-        detail=(estimate_line, *detail),
+        lines_after=after,
     )
 
 

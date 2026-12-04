@@ -661,6 +661,7 @@ row. A move to `gated` is a separate registry decision.
 | [Projection methods (DR-TMLE, per-arm C-TMLE)](projection-methods.md) | 22 | 0 |
 | [learner-assessment readings](learner-assessment-point.md) | 5 | 0 |
 | [learner-assessment readings on a dose](learner-assessment-dose.md) | 22 | 0 |
+| [learner-assessment readings on the remaining families](learner-assessment-families.md) | 18 | 0 |
 | [learner-assessment readings on longitudinal fits](learner-assessment-longitudinal.md) | 19 | 0 |
 | [reassignment plasmode readings](learner-assessment-reassignment.md) | 23 | 0 |
 | [collaborative TMLE of a risk curve](survival-ctmle.md) | 14 | 0 |
