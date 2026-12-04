@@ -1118,28 +1118,49 @@ def _cell_reports(data: Any, nuisance: Any, folds: IntArray) -> list[NuisanceMod
     ]
 
 
-# The underscored keywords are private seams for the learner checks and the study; the public
-# docstring documents ``result`` only.
-def nuisance_diagnostics(  # numpydoc ignore=PR01
-    result: TMLEResult,
-    *,
-    _weight_reading: bool = True,
-    _weight_seed: int | None = None,
-    _weight_draws: int | None = None,
-) -> NuisanceDiagnostics:
+def nuisance_diagnostics(result: TMLEResult) -> NuisanceDiagnostics:
     """Fit diagnostics for every nuisance model in the fit.
 
     On a point TMLE fit the report carries the inverse-weight reading, whose redraws use the
-    fit's seed, or fresh entropy on an unseeded fit, and record it. The private keywords serve
-    the standalone :func:`~cleverly.validation.inverse_weight_calibration`, which passes its
-    seed and draws, and the overfit-gap check, which needs only the family size and passes
-    ``_weight_reading=False``: the members' label-free eligibility and groups, with no
-    statistic, no draw and no seed resolved.
+    fit's seed, or fresh entropy on an unseeded fit, and record it.
 
     Parameters
     ----------
     result : TMLEResult
         A fitted result.
+
+    Returns
+    -------
+    NuisanceDiagnostics
+        One report per nuisance model, read off the stored fits.
+    """
+    return _nuisance_diagnostics(result)
+
+
+def _nuisance_diagnostics(
+    result: TMLEResult,
+    *,
+    weight_reading: bool = True,
+    weight_seed: int | None = None,
+    weight_draws: int | None = None,
+) -> NuisanceDiagnostics:
+    """:func:`nuisance_diagnostics`, with the inverse-weight reading's private controls.
+
+    The standalone :func:`~cleverly.validation.inverse_weight_calibration` passes its seed and
+    draws. The overfit-gap check needs only the family size and passes
+    ``weight_reading=False``.
+
+    Parameters
+    ----------
+    result : TMLEResult
+        A fitted result.
+    weight_reading : bool
+        ``False`` builds the members' label-free eligibility and groups, with no statistic, no
+        draw and no seed resolved, which keeps the family size exact.
+    weight_seed : int or None
+        The seed of the redraws; ``None`` resolves the fit's seed, else fresh entropy.
+    weight_draws : int or None
+        The redraw count; ``None`` takes the default within the work cap.
 
     Returns
     -------
@@ -1362,9 +1383,9 @@ def nuisance_diagnostics(  # numpydoc ignore=PR01
     return _with_weight_calibration(
         result,
         checked,
-        statistics=_weight_reading,
-        seed=_weight_seed,
-        draws=_weight_draws,
+        statistics=weight_reading,
+        seed=weight_seed,
+        draws=weight_draws,
     )
 
 

@@ -1562,15 +1562,15 @@ def inverse_weight_calibration(
     """
     from .._trial_family import refuse_augmented_trial
     from ._weight_refusals import weight_tools_refusal
-    from .nuisance import nuisance_diagnostics
+    from .nuisance import _nuisance_diagnostics
 
     # Every public entry point refuses an adaptive trial fit first, as nuisance_diagnostics does.
     refuse_augmented_trial(result, "inverse_weight_calibration", "report")
     refusal = weight_tools_refusal(result, "inverse_weight_calibration()")
     if refusal is not None:
         raise CapabilityError.from_refusal(refusal)
-    reading = nuisance_diagnostics(
-        result, _weight_seed=random_state, _weight_draws=draws
+    reading = _nuisance_diagnostics(
+        result, weight_seed=random_state, weight_draws=draws
     ).weight_calibration
     assert reading is not None
     return reading

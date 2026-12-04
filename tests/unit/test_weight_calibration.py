@@ -1629,7 +1629,7 @@ def test_32j_the_draw_routine_reproduces_the_observed_statistic() -> None:
 def test_32k_the_skip_form_keeps_the_family_and_draws_nothing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """(k) ``_weight_reading=False`` gives the full reading's family size on fits with 2 and with
+    """(k) ``weight_reading=False`` gives the full reading's family size on fits with 2 and with
     4 tested members, runs no draw, resolves no seed and records ``seed=None``. The slope
     study's own ``read`` is held to the skip form in
     ``tests/unit/test_inverse_weight_calibration_design.py``, the overfit gap in
@@ -1649,7 +1649,7 @@ def test_32k_the_skip_form_keeps_the_family_and_draws_nothing(
         assert calls, "the full reading draws"
         calls.clear()
         with recording_marks() as marks:
-            skip = nuisance_module.nuisance_diagnostics(fit, _weight_reading=False)
+            skip = nuisance_module._nuisance_diagnostics(fit, weight_reading=False)
         assert calls == [] and "entropy" not in marks
         whole, bare = full.weight_calibration, skip.weight_calibration
         assert len(whole.tested) == len(bare.tested) == tested
@@ -1661,5 +1661,5 @@ def test_32k_the_skip_form_keeps_the_family_and_draws_nothing(
     # On an unseeded fit the skip form notes no fresh entropy.
     unseeded = _unseeded_fit()
     with recording_marks() as marks:
-        quiet = nuisance_module.nuisance_diagnostics(unseeded, _weight_reading=False)
+        quiet = nuisance_module._nuisance_diagnostics(unseeded, weight_reading=False)
     assert "entropy" not in marks and quiet.weight_calibration.seed is None

@@ -426,7 +426,7 @@ def test_the_overfit_gap_reads_the_skip_form_and_draws_nothing(
     glm: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The gap reads only slope metrics, so both of its nuisance readings take the skip form
-    (``_weight_reading=False``): no inverse-weight redraw on the fit or on its refit."""
+    (``weight_reading=False``): no inverse-weight redraw on the fit or on its refit."""
     from cleverly.validation import _weight_calibration as iw
 
     draws: list[int] = []

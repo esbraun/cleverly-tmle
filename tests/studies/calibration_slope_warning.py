@@ -40,7 +40,7 @@ from cleverly.utils.bounds import logit
 from cleverly.validation.nuisance import (
     CALIBRATION_FAMILY_ALPHA,
     _critical_value,
-    nuisance_diagnostics,
+    _nuisance_diagnostics,
 )
 from tests.parallel import STUDY_JOBS
 from tests.studies.evidence import replication
@@ -364,7 +364,7 @@ def read(result: Any) -> Reading:
     family size the slope's critical value reads, with no statistic or redraw, so the read costs
     what it did before the redraw reference and its slope findings are the full reading's.
     """
-    report = nuisance_diagnostics(result, _weight_reading=False)
+    report = _nuisance_diagnostics(result, weight_reading=False)
     propensity = report["propensity"].metrics
     # The package's own family size, the tested slopes and the tested inverse-weight members
     # (X132), so the coverage below reads the level the rule used rather than a second

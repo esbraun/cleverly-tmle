@@ -785,7 +785,7 @@ def _risk(report: Any) -> dict[str, float]:
 
 def _overfit_gap_check(result: Any, estimand: str, seed: int, plan_only: bool) -> LearnerCheck:
     from ..learners.crossfit import resolve_n_folds
-    from .nuisance import nuisance_diagnostics
+    from .nuisance import _nuisance_diagnostics
 
     estimator = copy.copy(_base_estimator(result))
     in_sample = bool(result.nuisance.folds.is_single)
@@ -897,8 +897,8 @@ def _overfit_gap_check(result: Any, estimand: str, seed: int, plan_only: bool) -
     gap = (point_in - point_cf) / se
     # Slopes and risks only: the skip form builds the members' label-free eligibility, so the
     # family size stays right, and runs no statistic, draw or seed resolution.
-    first = nuisance_diagnostics(result, _weight_reading=False)
-    second = nuisance_diagnostics(refitted, _weight_reading=False)
+    first = _nuisance_diagnostics(result, weight_reading=False)
+    second = _nuisance_diagnostics(refitted, weight_reading=False)
     risk_first, risk_second = _risk(first), _risk(second)
     risk_in, risk_cf = (risk_first, risk_second) if in_sample else (risk_second, risk_first)
     values = {"gap_se": gap, "estimate_in_sample": psi_in, "estimate_cross_fitted": psi_cf}
