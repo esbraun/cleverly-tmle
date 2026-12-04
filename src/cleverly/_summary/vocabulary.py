@@ -5685,6 +5685,7 @@ LEARNER_CHECK_NAMES: Final[Mapping[str, str]] = MappingProxyType(
         "swaps": "learner swaps",
         "density": "density coverage",
         "ratio_balance": "ratio balance",
+        "history": "history test",
         "subsample": "subsample ladder",
         "reassignment": "reassigned treatment",
     }
@@ -5703,6 +5704,7 @@ LEARNER_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "learner_swaps": "note",
         "learner_density": "note",
         "learner_ratio_balance": "note",
+        "learner_history": "note",
         "learner_subsample": "note",
         "learner_reassignment": "note",
         "learner_scope": "note",

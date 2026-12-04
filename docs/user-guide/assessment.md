@@ -701,8 +701,11 @@ quality](../technical-reference/validation-methods.md#nuisance-model-quality) li
 A categorical treatment row uses `kind="multinomial probability"` and an empty calibration table.
 The report does not turn the top class's predicted chance into a yes/no calibration for one favoured
 arm. A yes/no row reports `calibration_slope` and `calibration_slope_se`. An outcome or
-pseudo-outcome row with a continuous target reports its linear slope as `regression_slope`. The
-report of a treatment over time applies no calibration rule.
+pseudo-outcome row with a continuous target reports its linear slope as `regression_slope`. On an
+out-of-fold fit each slope is read with one intercept for each fold, and a pseudo-outcome row reads
+it against the target its own fold built. The report of a treatment over time applies no calibration
+rule; `result.diagnostics.learners()` tests these slopes ([checks on treatments over
+time](methods-learners.md#checks-on-treatments-over-time)).
 
 On a collaborative TMLE fit or an outcome-adaptive fit, which choose the treatment model's
 covariates from the data, `nuisance.selection` keeps the whole record of that choice, and

@@ -42,7 +42,6 @@ _REDIRECTS: Final = {
 
 #: The X130 part that reaches each family the first part does not.
 _LATER_PARTS: Final = {
-    "longitudinal": "C",
     "augmented_trial": "D",
     "effect_modification": "D",
     "continuous_survival": "D",
@@ -114,9 +113,10 @@ def learner_tools_refusal(result: Any, what: str = "the learner tools") -> Refus
     -------
     Refusal or None
         The record, or ``None`` on a point TMLE, CTMLE or DRTMLE fit, of an arm-coded
-        treatment or of a continuous dose (alone or as a component of a vector). A point fit
-        with a sampling design (two-phase or case-control) or with replicate weights is Part
-        D's gap.
+        treatment or of a continuous dose (alone or as a component of a vector), and on a
+        longitudinal ``LTMLE``, ``SDR``, ``IPSI`` or ``RieszLTMLE`` fit and the collaborative
+        and drift-corrected survival variants. A point fit with a sampling design (two-phase or
+        case-control) and a point or longitudinal fit with replicate weights are Part D's gap.
     """
     family = str(getattr(result, "assessment_family", "point"))
     method = _fitted_method(result)
@@ -138,7 +138,7 @@ def learner_tools_refusal(result: Any, what: str = "the learner tools") -> Refus
             alternative="Read the out-of-fold nuisance fits with diagnostics.nuisance_models().",
             roadmap="X130",
         )
-    if family == "point" and data is not None and getattr(data, "replicates", None) is not None:
+    if family in {"point", "longitudinal"} and getattr(data, "replicates", None) is not None:
         return Refusal(
             RefusalReason.IMPLEMENTATION_GAP,
             REPLICATE_DESIGN_CONDITION.format(what=what),
@@ -157,7 +157,7 @@ SAMPLING_DESIGN_CONDITION: Final = (
 )
 
 
-#: The refusal of a point fit with replicate weights (``replicates=``).
+#: The refusal of a point or longitudinal fit with replicate weights (``replicates=``).
 REPLICATE_DESIGN_CONDITION: Final = (
     "{what} refuses a fit with replicate weights (replicates=): the share refits and the "
     "subsample reference thin the rows or their sampling units at random, across the design's "

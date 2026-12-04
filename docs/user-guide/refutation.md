@@ -77,9 +77,10 @@ long as one fit on a large one.
   is a reason to look further
   ([refutation operations](../technical-reference/validation-methods.md#refutation-operations)).
   A tuple such as `subset_fraction=(0.7, 0.2)` refits at each share and prints the same reading at
-  each one, with no pass or fail on any fit. A fit with survey replicate weights refuses the
-  tuple, because it would refit on a random part of the survey's sampling units, which the
-  replicate columns do not describe. On a two-phase or case-control sample the tuple is
+  each one, with no pass or fail on any fit. On a fit over time each refit keeps whole people
+  across every time point. A fit with survey replicate weights refuses the tuple, because it would
+  refit on a random part of the survey's sampling units, which the replicate columns do not
+  describe. On a two-phase or case-control sample the tuple is
   refused, and the single share still runs, but its predicted spread treats every row as a draw
   from one population, which such a sample is not, so it does not account for the design.
 
@@ -571,7 +572,10 @@ draws a new treatment history for every unit, so every plan contrast should be a
 [simulation study](../technical-reference/method-evidence/refuter-calibration-longitudinal.md)
 backs a pass or fail for the placebo and negative-control tests on the fits it covers, and other
 fits print their numbers without one. The subset test prints its reading with no pass or fail on
-every longitudinal fit, for the reason given under the subset test above.
+every longitudinal fit, for the reason given under the subset test above, and a tuple of shares
+runs on longitudinal TMLE, sequentially doubly robust and incremental fits. On an incremental fit
+whose tilts are all 1 and whose people are never censored, the estimate is the mean of the
+outcome, and the reading says it reads that mean's standard error.
 The "Longitudinal refutation" part of
 [refutation operations](../technical-reference/validation-methods.md#refutation-operations) lists
 every test.

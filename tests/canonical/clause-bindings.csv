@@ -989,6 +989,22 @@ learner-assessment-dose,dose_oracle,G1 on D1__coverage,se_low
 learner-assessment-dose,dose_oracle,G3 on D1__balance,rejection/0.1
 learner-assessment-dose,dose_oracle,G7 on D1-C__coverage,se_low
 learner-assessment-dose,dose_oracle,G8 on D1-C__balance,rejection/0.1
+learner-assessment-longitudinal,longitudinal_balance,G9 on P-rdrop__balance,se_low
+learner-assessment-longitudinal,longitudinal_balance,K5 on P-rdrop__K5,positive_diffuse
+learner-assessment-longitudinal,longitudinal_balance_oracle,G8 on oracle__balance,rejection/0.1
+learner-assessment-longitudinal,longitudinal_balance_oracle,K6 on oracle__K6,se_low
+learner-assessment-longitudinal,longitudinal_coverage_oracle,G6 on oracle__node,se_low
+learner-assessment-longitudinal,longitudinal_density,G7 on P-ddrop__density,se_low
+learner-assessment-longitudinal,longitudinal_density,K4 on P-ddrop__K4,positive_diffuse
+learner-assessment-longitudinal,longitudinal_history,G2 on P-gdrop__history,se_low
+learner-assessment-longitudinal,longitudinal_history,G3a on P-gSL__history,rejection/0.5
+learner-assessment-longitudinal,longitudinal_history_oracle,G1 on oracle__node,se_low
+learner-assessment-longitudinal,longitudinal_ladder,G10 on P-ins__upward,se_low
+learner-assessment-longitudinal,longitudinal_ladder,G10' on P-ins__scaled,rejection/0.01
+learner-assessment-longitudinal,longitudinal_slope,G4a on P-ok-SL__slope,rejection/0.5
+learner-assessment-longitudinal,longitudinal_slope,G4s on P-ok-SDR__slope,rejection/0.1
+learner-assessment-longitudinal,longitudinal_slope,G5 on P-overfit__slope,se_low
+learner-assessment-longitudinal,longitudinal_slope,K3 on P-overfit__K3,dilate/even
 learner-assessment-point,learner_ladder,scaled-SE arithmetic,affine
 learner-assessment-point,learner_ladder,separation of P-ins from P-ok at the top rung,se_high
 long-horizon-categorical-ltmle,categorical_probability_necessity,bias discriminated,pair_collapse

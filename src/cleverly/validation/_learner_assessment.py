@@ -23,6 +23,12 @@ inadequate, and what it cannot show. None of them says that a learner is adequat
 - **Ratio balance** (a policy on a continuous dose, X130 Part B) reads each policy component's
   out-of-fold density ratio against the identity ``E[r h(A, W)] = E[h(d(A, W), W)]`` over
   bounded functions. No refit.
+- **History test** (a longitudinal fit, X130 Part C) regresses each binary or categorical node
+  mechanism's out-of-fold residual on a fixed basis of the node's history, against labels
+  redrawn from the fitted mechanism. No refit.
+
+On a longitudinal fit every check reads the pipeline per node; the longitudinal pieces live in
+:mod:`cleverly.validation._learner_longitudinal`.
 
 The pure statistics of the two dose checks live in :mod:`cleverly.validation._density_checks`.
 The opt-in checks, the subsample ladder and the reassignment plasmode, run through
@@ -90,13 +96,18 @@ DEFAULT_CHECKS: Final = ("calibration", "overfit_gap", "drift", "swaps")
 #: policy. Neither refits.
 DOSE_CHECKS: Final = ("density", "ratio_balance")
 
+#: The check ``checks=None`` adds on a longitudinal fit with an estimated binary or categorical
+#: node mechanism. It does not refit.
+HISTORY_CHECK: Final = "history"
+
 #: Every check ``learners()`` knows, in report order. ``checks="all"`` runs the default checks,
-#: the dose checks that apply, ``"subsample"`` and ``"reassignment"``.
-ALL_CHECKS: Final = (*DEFAULT_CHECKS, *DOSE_CHECKS, "subsample", "reassignment")
+#: the dose and history checks that apply, ``"subsample"`` and ``"reassignment"``.
+ALL_CHECKS: Final = (*DEFAULT_CHECKS, *DOSE_CHECKS, HISTORY_CHECK, "subsample", "reassignment")
 
 #: The order the root seed is split in. A check that joins draws after the ones before it, so
-#: they keep their seeds.
-_SEED_ORDER: Final = (*DEFAULT_CHECKS, "subsample", *DOSE_CHECKS, "reassignment")
+#: they keep their seeds: the dose checks after Part A's, then the history test, then the
+#: reassignment check.
+_SEED_ORDER: Final = (*DEFAULT_CHECKS, "subsample", *DOSE_CHECKS, HISTORY_CHECK, "reassignment")
 
 #: The blind-spot sentence every drift reading prints.
 DRIFT_BLIND_SPOT: Final = (
@@ -115,7 +126,8 @@ class LearnerCheck:
     ----------
     name : str
         The check: ``"calibration"``, ``"overfit_gap"``, ``"drift"``, ``"swaps"``,
-        ``"density"``, ``"ratio_balance"``, ``"subsample"`` or ``"reassignment"``.
+        ``"density"``, ``"ratio_balance"``, ``"history"``, ``"subsample"`` or
+        ``"reassignment"``.
     status : {"ran", "planned", "refused", "failed"}
         Whether it ran, was only planned (``plan_only=True`` or an opt-in check not asked
         for), was refused on this fit, or failed in every refit.
@@ -319,11 +331,12 @@ class LearnerAssessment:
         )
 
     def plot(self, **kwargs: Any) -> Any:
-        """Draw the drift ladder, when drift ran, and the PIT histogram of each dose density.
+        """Draw the drift ladder, the PIT histogram of each density, and the history p-values.
 
-        The density check records a PIT histogram for every dose density it read, tested or
-        not (an in-sample, weighted or few-cluster fit draws it with no test); each gets a
-        panel after the drift ladder.
+        The density check records a PIT histogram for every dose or node density it read,
+        tested or not (an in-sample, weighted or few-cluster fit draws it with no test); each
+        gets a panel after the drift ladder. When the history test ran, a last panel draws each
+        node model's Bonferroni-adjusted p-value against 0.05.
 
         Parameters
         ----------
@@ -339,14 +352,26 @@ class LearnerAssessment:
 
         drift = next((c for c in self.checks if c.name == "drift" and c.status == "ran"), None)
         histograms = _pit_histograms(self)
-        panels = (drift is not None) + len(histograms)
+        history = _history_pvalues(self)
+        panels = (drift is not None) + len(histograms) + bool(history)
         if panels <= 1 and not histograms:
             fig, ax = plt.subplots(**kwargs)
             axes = [ax]
         else:
             fig, grid = plt.subplots(1, panels, squeeze=False, **kwargs)
             axes = list(grid[0])
+        if history:
+            ax = axes.pop()
+            names = list(history)
+            ax.barh(range(len(names)), [history[name] for name in names])
+            ax.set_yticks(range(len(names)), names)
+            ax.axvline(0.05, color="grey", linestyle=":", linewidth=0.8)
+            ax.set_xlim(0.0, 1.0)
+            ax.set_xlabel("adjusted p-value")
+            ax.set_title("History test")
         if drift is None and not histograms:
+            if history:
+                return fig
             axes[0].text(0.5, 0.5, "drift did not run", ha="center")
             axes[0].set_axis_off()
             return fig
@@ -387,6 +412,20 @@ class LearnerAssessment:
 
     def _repr_html_(self) -> str:
         return self.summary().as_html()
+
+
+def _history_pvalues(assessment: LearnerAssessment) -> dict[str, float]:
+    """The adjusted p-value of each node model the history test read, by name."""
+    history = next(
+        (c for c in assessment.checks if c.name == HISTORY_CHECK and c.status == "ran"), None
+    )
+    if history is None:
+        return {}
+    return {
+        key.removeprefix("history_adjusted[")[:-1]: float(value)
+        for key, value in history.values.items()
+        if key.startswith("history_adjusted[")
+    }
 
 
 def _pit_histograms(assessment: LearnerAssessment) -> dict[str, list[float]]:
@@ -430,6 +469,10 @@ def _base_estimator(result: Any) -> Any:
 def _shared_estimator(result: Any, share: float, seed: int) -> Any:
     """A copy of the fit's estimator whose role learners train on ``share`` of their rows."""
     from ..learners.super_learner import resolve_learner
+    from . import _learner_longitudinal as longitudinal
+
+    if longitudinal.is_longitudinal(result):
+        return longitudinal.shared_estimator(result, share, seed)
 
     estimator = copy.copy(_base_estimator(result))
     outcome_task: _Task = "classification" if result.data.family == "binomial" else "regression"
@@ -598,6 +641,10 @@ def _value(refitted: Any, estimand: str) -> tuple[float, float] | None:
 
 def _predictions(refitted: Any) -> dict[str, np.ndarray]:
     """The first draw's out-of-fold predictions, per nuisance."""
+    from . import _learner_longitudinal as longitudinal
+
+    if longitudinal.is_longitudinal(refitted):
+        return longitudinal.predictions(refitted)
     nuisance = refitted.nuisance
     found: dict[str, np.ndarray] = {}
     outcome = getattr(nuisance, "outcome", None)
@@ -682,32 +729,45 @@ def _reference_words(member: Any) -> str:
     return vocabulary.WEIGHT_BY[member.reference].format(draws=f"{member.draws or 0:,}")
 
 
-def _calibration_check(result: Any) -> LearnerCheck:
+def _calibration_check(result: Any, estimand: str | None = None) -> LearnerCheck:
+    from . import _learner_longitudinal as longitudinal
     from .nuisance import _calibration_parts, _critical_value
 
-    # The cached facade answer, so this check, run_all and validate_result share one reading
-    # and print the same redraw p-values, on an unseeded fit too.
-    report = result.diagnostics.nuisance_models()
-    tested = report._calibration_tested
-    family = report._family_size
-    reading_ = report.weight_calibration
-    members = () if reading_ is None else reading_.tests
+    names: list[str]
+    members: tuple[Any, ...] = ()
+    if longitudinal.is_longitudinal(result):
+        # Longitudinal fits carry no inverse-weight reading yet (X132 Part B), so the family
+        # is the tested slopes alone.
+        tested_list, names = longitudinal.calibration_reports(result)
+        tested = tuple(tested_list)
+        evaluation = "in_sample" if longitudinal.in_sample(result) else "out_of_fold"
+        family = len(tested)
+    else:
+        # The cached facade answer, so this check, run_all and validate_result share one
+        # reading and print the same redraw p-values, on an unseeded fit too.
+        report = result.diagnostics.nuisance_models()
+        tested = report._calibration_tested
+        names = [model.name for model in tested]
+        evaluation = report.evaluation
+        family = report._family_size
+        reading_ = report.weight_calibration
+        members = () if reading_ is None else reading_.tests
     values: dict[str, float] = {}
     lines: list[str] = []
     found = False
-    for model in tested:
+    for model, display in zip(tested, names, strict=True):
         slope = float(model.metrics["calibration_slope"])
         se = float(model.metrics["calibration_slope_se"])
         half = _critical_value(family) * se
-        values[f"{model.name}_slope"] = slope
-        values[f"{model.name}_slope_se"] = se
+        values[f"{display}_slope"] = slope
+        values[f"{display}_slope_se"] = se
         parts = _calibration_parts(model, family)
         # The shared rule gates at 0 for the propensity's low-AUC note; here an interval
         # wholly below 0, predictions that move against what they predict, is a finding too.
         reversed_ = slope + half < 0.0
         found = found or parts is not None or reversed_
         lines.append(
-            f"{model.name}: slope {slope:.3f} (interval {slope - half:.3f} to {slope + half:.3f})"
+            f"{display}: slope {slope:.3f} (interval {slope - half:.3f} to {slope + half:.3f})"
             + (
                 " - a finding"
                 if parts is not None
@@ -739,11 +799,16 @@ def _calibration_check(result: Any) -> LearnerCheck:
     if not family:
         reading = (
             "No model was tested: the predictions are in sample, or no model carries a slope."
-            if report.evaluation == "in_sample"
+            if evaluation == "in_sample"
             else "No model carries a tested slope."
         )
     else:
         reading = f"{family} tested model(s), Bonferroni family: " + "; ".join(lines) + "."
+    detail: tuple[str, ...] = ()
+    if longitudinal.is_longitudinal(result):
+        alias = estimand if estimand is not None else longitudinal.default_estimand(result)
+        reading += " " + " ".join(longitudinal.calibration_lines(result, alias))
+        detail = tuple(longitudinal.stagewise_lines(result))
     return LearnerCheck(
         name="calibration",
         status="ran",
@@ -770,6 +835,7 @@ def _calibration_check(result: Any) -> LearnerCheck:
         ),
         values=values,
         flagged=found if family else None,
+        detail=detail,
     )
 
 
@@ -783,10 +849,113 @@ def _risk(report: Any) -> dict[str, float]:
     return risks
 
 
+_GAP_WOULD_SHOW: Final = (
+    "A large gap says the in-sample version of this pipeline depends on how the learners "
+    "fit their own training rows, the empirical-process (Donsker) failure that an "
+    "in-sample fit needs to rule out."
+)
+_GAP_CANNOT_SHOW: Final = (
+    "No verdict: a small gap does not show that the cross-fitted estimate is unbiased."
+)
+
+
+def _longitudinal_gap_check(result: Any, estimand: str, seed: int, plan_only: bool) -> LearnerCheck:
+    """The overfit gap on a longitudinal fit: one refit at the other fold count, its per-node
+    risk ratios, and R-C6 for a refit the estimator refuses before any learner."""
+    from . import _learner_longitudinal as longitudinal
+
+    estimator, other = longitudinal.gap_estimator(result)
+    measured = (
+        f"One {other} refit with the same learners: the estimate gap (in sample minus "
+        "cross-fitted) in units of the fit's SE, and each node model's in-sample to "
+        "out-of-fold risk ratio."
+    )
+    refusal = longitudinal.preflight(estimator, result.data)
+    if refusal is not None:
+        return LearnerCheck(
+            name="overfit_gap",
+            status="refused",
+            measured=measured,
+            reading=f"Refused before any refit: {refusal}",
+            would_show=_GAP_WOULD_SHOW,
+            cannot_show=_GAP_CANNOT_SHOW,
+        )
+    if plan_only:
+        return LearnerCheck(
+            name="overfit_gap",
+            status="planned",
+            measured=f"One {other} refit with the same learners.",
+            reading=f"Plans 1 refit ({other}, n_folds={estimator.n_folds}).",
+            would_show="",
+            cannot_show="",
+            refits=1,
+            values={"refit_folds": float(estimator.n_folds)},
+        )
+    repeats = getattr(result, "repeats", None) or ()
+    options = {"frozen_seeds": [repeats[0].seed]} if repeats and repeats[0].seed is not None else {}
+    fit_seed = _fit_seed(result)
+    refitted = _refit(
+        result, estimator, seed=seed if fit_seed is None else fit_seed, options=options, replicate=0
+    )
+    if isinstance(refitted, ReplicationFailure):
+        return LearnerCheck(
+            name="overfit_gap",
+            status="failed",
+            measured=measured,
+            reading=f"The {other} refit failed: {refitted.error_type}: {refitted.message}",
+            would_show=_GAP_WOULD_SHOW,
+            cannot_show=_GAP_CANNOT_SHOW,
+            refits=1,
+        )
+    original = result[estimand]
+    se = float(original.plugin_std_error)
+    in_sample = longitudinal.in_sample(result)
+    other_value = float(refitted[estimand].psi)
+    psi_in, psi_cf = (
+        (float(original.psi), other_value) if in_sample else (other_value, float(original.psi))
+    )
+    point_other = _point(refitted[estimand])
+    point_in, point_cf = (
+        (_point(original), point_other) if in_sample else (point_other, _point(original))
+    )
+    gap = (point_in - point_cf) / se
+    risk_first, risk_second = longitudinal.risks(result), longitudinal.risks(refitted)
+    risk_in, risk_cf = (risk_first, risk_second) if in_sample else (risk_second, risk_first)
+    values = {"gap_se": gap, "estimate_in_sample": psi_in, "estimate_cross_fitted": psi_cf}
+    ratios: list[tuple[float, str]] = []
+    for name in risk_cf:
+        if name in risk_in and risk_cf[name] > 0:
+            ratio = risk_in[name] / risk_cf[name]
+            values[f"{name}_risk_ratio"] = ratio
+            ratios.append((ratio, name))
+    ratios.sort(key=lambda item: abs(math.log(item[0])) if item[0] > 0 else math.inf, reverse=True)
+    reading = f"Estimate gap {gap:+.2f} SE (in sample {psi_in:.4g}, cross-fitted {psi_cf:.4g})."
+    if ratios:
+        reading += (
+            " The five risk ratios farthest from 1 (in sample to out of fold): "
+            + ", ".join(f"{name} {ratio:.3f}" for ratio, name in ratios[:5])
+            + "."
+        )
+    return LearnerCheck(
+        name="overfit_gap",
+        status="ran",
+        measured=measured,
+        reading=reading,
+        would_show=_GAP_WOULD_SHOW,
+        cannot_show=_GAP_CANNOT_SHOW,
+        refits=1,
+        values=values,
+        detail=tuple(f"{name}: risk ratio {ratio:.4f}" for ratio, name in ratios),
+    )
+
+
 def _overfit_gap_check(result: Any, estimand: str, seed: int, plan_only: bool) -> LearnerCheck:
     from ..learners.crossfit import resolve_n_folds
+    from . import _learner_longitudinal as longitudinal
     from .nuisance import _nuisance_diagnostics
 
+    if longitudinal.is_longitudinal(result):
+        return _longitudinal_gap_check(result, estimand, seed, plan_only)
     estimator = copy.copy(_base_estimator(result))
     in_sample = bool(result.nuisance.folds.is_single)
     if in_sample:
@@ -1144,7 +1313,14 @@ def _drift_check(result: Any, estimand: str, seed: int, plan_only: bool) -> Lear
             "DRTMLE: the share applies to the outcome and treatment learners; the secondary "
             "regressions rerun on all rows as part of the targeting."
         )
-    if result.nuisance.folds.is_single:
+    from . import _learner_longitudinal as longitudinal
+
+    if longitudinal.is_longitudinal(result):
+        detail.extend(longitudinal.drift_lines(result, thinned))
+        values["padded_share_fits"] = float(sum(thinned))
+        values["unit_thinned_share_fits"] = float(len(thinned))
+        thinned = []
+    if _is_in_sample(result):
         detail.append(
             "In sample: the training rows are the evaluation rows, so the drift mixes the "
             "remainder with the change of the in-sample empirical-process term. Read the "
@@ -1181,6 +1357,15 @@ def _drift_check(result: Any, estimand: str, seed: int, plan_only: bool) -> Lear
         values=values,
         detail=tuple(detail),
     )
+
+
+def _is_in_sample(result: Any) -> bool:
+    """Whether the fit's nuisances were fitted in sample."""
+    from . import _learner_longitudinal as longitudinal
+
+    if longitudinal.is_longitudinal(result):
+        return longitudinal.in_sample(result)
+    return bool(result.nuisance.folds.is_single)
 
 
 def _same_learner(left: Any, right: Any) -> bool:
@@ -1300,15 +1485,30 @@ def _swaps_check(
             cannot_show=cannot_show,
             refits=refits_planned if plan_only else 0,
         )
+    from . import _learner_longitudinal as longitudinal
+
     original = result[estimand]
     se = float(original.plugin_std_error)
     seeds = [int(s) for s in np.random.default_rng(seed).integers(0, 2**31 - 1, size=SWAP_SEEDS)]
     sets = {"baseline": _base_estimator(result)}
-    sets.update({name: _swapped_estimator(result, learner) for name, learner in chosen.items()})
+    refused: dict[str, str] = {}
+    serves: dict[str, list[str]] = {}
+    if longitudinal.is_longitudinal(result):
+        for name, learner in chosen.items():
+            sets[name], serves[name] = longitudinal.swapped_estimator(result, learner)
+            # A swap the estimator refuses before its first learner (an explicit pseudo
+            # learner on a hazard fit without covariates after baseline) is reported with the
+            # estimator's text, not refitted.
+            text = longitudinal.preflight(sets[name], result.data)
+            if text is not None:
+                refused[name] = text
+    else:
+        sets.update({name: _swapped_estimator(result, learner) for name, learner in chosen.items()})
     estimates: dict[str, list[tuple[float, float]]] = {name: [] for name in sets}
     failures: dict[str, list[str]] = {name: [] for name in sets}
-    refused: dict[str, str] = {}
     for name in chosen:
+        if name in refused:
+            continue
         # An alternative the estimator refuses before its first learner (a bin_design learner
         # on a requested classifier route) is reported with the estimator's text, not refitted.
         check = getattr(sets[name], "_refit_configuration_refusal", None)
@@ -1354,7 +1554,11 @@ def _swaps_check(
             ratio = float(np.mean([s for _, s in got])) / se
             values[f"{name}_shift_se"] = shift
             values[f"{name}_se_ratio"] = ratio
-            lines.append(f"{name}: shift {shift:+.3f} SE, SE ratio {ratio:.3f}.")
+            lines.append(
+                f"{name}: shift {shift:+.3f} SE, SE ratio {ratio:.3f}"
+                + (f" ({'; '.join(serves[name])})" if serves.get(name) else "")
+                + "."
+            )
     else:
         lines.append("Every baseline refit failed.")
     lines.extend(_route_sentences(result, chosen))
@@ -1904,6 +2108,45 @@ def _balance_check(
     )
 
 
+#: What the history test measures (X130 Part C plan, sec. 2.4).
+_HISTORY_MEASURED: Final = (
+    "History test of each binary or categorical node mechanism: the out-of-fold residual of "
+    "each non-reference level, projected on a fixed spline basis of the node's history window "
+    "(S = (1/n) sum (P_B e)^2), against labels redrawn from the fitted mechanism held fixed, a "
+    "plug-in redraw null with no refit, exact only for a true mechanism fixed apart from the "
+    "labels. M + 1 = max(200, ceil(20 k / 0.05)) redraws for k node models, stopped once 20 "
+    "redraws strictly exceed S."
+)
+_HISTORY_WOULD_SHOW: Final = (
+    "An adjusted p-value at or below 0.05 says the node's mechanism is miscalibrated given the "
+    "history window by more than this n can hide, against a plug-in redraw reference, including "
+    "a propensity fitted on fewer history columns than the treatment depends on, which the "
+    "calibration slope cannot see."
+)
+_DENSITY_MEASURED_NODES: Final = (
+    "Coverage tests of each continuous node's out-of-fold density (Zhao et al. 2021, Alg. 3) on "
+    "its rows at risk: the probability integral transform regressed on a fixed spline basis of "
+    "the node's history window (and, at a mixed node, the components the chain rule conditions "
+    "on), against uniforms redrawn independently, M by the family rule of the history test."
+)
+_DENSITY_WOULD_SHOW: Final = (
+    "A p-value at or below the family threshold says the node's fitted density is "
+    "miscalibrated along its history, including a density fitted on fewer history columns "
+    "than the dose depends on."
+)
+_BALANCE_MEASURED_NODES: Final = (
+    "Ratio balance per continuous policy node: for each bounded function h of the dose and the "
+    "node's history window, the mean over the rows at risk of r_t h(A_t, H_t) - "
+    "h(d_t(A_t, H_t), H_t), which is zero for the true ratio; a sandwich SE over units or "
+    "clusters, and a Bonferroni critical value on Student's t over every moment of every node."
+)
+_BALANCE_WOULD_SHOW: Final = (
+    "A moment beyond the critical value says the node's estimated ratio does not reweight the "
+    "observed dose to the policy's along that function, such as a ratio fitted on fewer history "
+    "columns than the dose depends on."
+)
+
+
 def _dose_checks_apply(result: Any) -> tuple[str, ...]:
     """The dose checks ``checks=None`` adds: each where the fit stores what it reads."""
     data = getattr(result, "data", None)
@@ -2048,19 +2291,22 @@ def learner_assessment(
     density_points: Any = None,
     coverage_basis: Any = None,
     balance_functions: Mapping[str, Any] | None = None,
+    history_basis: Any = None,
 ) -> LearnerAssessment:
     """Run the learner checks; see :meth:`~cleverly.assessment.DiagnosticsFacade.learners`.
 
     Parameters
     ----------
-    result : TMLEResult
-        A point fit.
+    result : TMLEResult or LongitudinalResult
+        A point or longitudinal fit.
     checks : sequence of str, str or None
         The checks, ``"all"``, or ``None`` for the cheap and moderate ones (on a continuous
-        dose, with the dose checks that apply). ``"all"`` is ``None``'s checks and
-        ``"subsample"``.
+        dose or node, with the dose checks that apply; on a longitudinal fit with an estimated
+        binary or categorical node mechanism, with ``"history"``). ``"all"`` is ``None``'s
+        checks and ``"subsample"``.
     estimand : str or None
-        The reported alias the checks read. ``None`` reads the first.
+        The reported alias the checks read. ``None`` reads the first; on an IPSI fit, the first
+        whose tilt is not all at ``delta = 1``.
     alternatives : mapping or None
         Name to learner (or role to learner mapping) for the swaps. ``None`` swaps to the
         library default and to ``GLM`` where they differ from the fit's.
@@ -2082,24 +2328,40 @@ def learner_assessment(
         no longer exact. Needs the ``"density"`` check.
     balance_functions : mapping of str to callable or None
         Bounded functions ``(dose, covariates, components) -> (n,)`` added to the default
-        balance functions. Needs the ``"ratio_balance"`` check.
+        balance functions (on a longitudinal fit ``(dose, history, node) -> (n_t,)`` on the
+        node's rows at risk). Needs the ``"ratio_balance"`` check.
+    history_basis : {"full"}, callable or None
+        The history test's regressors. ``None`` reads the window the data declare (the full
+        history, or the ``markov_order`` window); ``"full"`` reads the full history even under
+        ``markov_order``; a callable ``H -> B(H)``, fixed before the residuals are seen, replaces
+        the default basis of the window. Needs the ``"history"`` check.
 
     Returns
     -------
     LearnerAssessment
         The checks.
     """
+    from . import _learner_longitudinal as longitudinal
     from ._learner_refusals import learner_tools_refusal
 
     refusal = learner_tools_refusal(result, "diagnostics.learners()")
     if refusal is not None:
         raise CapabilityError.from_refusal(refusal)
+    is_longitudinal = longitudinal.is_longitudinal(result)
+    applies = (
+        (
+            *longitudinal.dose_checks_apply(result),
+            *((HISTORY_CHECK,) if longitudinal.history_applies(result) else ()),
+        )
+        if is_longitudinal
+        else _dose_checks_apply(result)
+    )
     if checks is None:
-        requested: tuple[str, ...] = (*DEFAULT_CHECKS, *_dose_checks_apply(result))
+        requested: tuple[str, ...] = (*DEFAULT_CHECKS, *applies)
     elif isinstance(checks, str):
         # "all" adds the expensive checks; a dose check that does not apply stays out, and is
         # refused with its reason only when it is requested by name.
-        everything = (*DEFAULT_CHECKS, *_dose_checks_apply(result), "subsample", "reassignment")
+        everything = (*DEFAULT_CHECKS, *applies, "subsample", "reassignment")
         requested = everything if checks == "all" else (checks,)
     else:
         requested = tuple(checks)
@@ -2110,6 +2372,7 @@ def learner_assessment(
         ("density_points", density_points, "density"),
         ("coverage_basis", coverage_basis, "density"),
         ("balance_functions", balance_functions, "ratio_balance"),
+        ("history_basis", history_basis, HISTORY_CHECK),
     ):
         if value is not None and check not in requested:
             raise ValueError(f"{keyword} applies to the {check!r} check, which was not requested")
@@ -2123,8 +2386,15 @@ def learner_assessment(
             "request an estimand the fit reports, for example the policy means of "
             "ModifiedTreatmentPolicy in place of a one-policy ModifiedTreatmentPolicyEffect"
         )
+    if HISTORY_CHECK in requested and not is_longitudinal:
+        raise ValueError(
+            "the 'history' check reads a longitudinal fit's node mechanisms; this fit is not "
+            "longitudinal, so the calibration check reads its propensity"
+        )
+    if history_basis is not None and not (history_basis == "full" or callable(history_basis)):
+        raise ValueError(f"history_basis must be 'full', a callable or None; got {history_basis!r}")
     if estimand is None:
-        estimand = aliases[0]
+        estimand = longitudinal.default_estimand(result) if is_longitudinal else aliases[0]
     elif estimand not in result.estimates:
         raise KeyError(f"the fit reports no estimand {estimand!r}; it reports {aliases}")
     # An explicit seed wins, ``None`` inherits the fit's own, and an unseeded fit draws one
@@ -2137,8 +2407,46 @@ def learner_assessment(
     for name in ALL_CHECKS:
         if name not in requested:
             continue
+        status = (
+            longitudinal.refit_refusal(result, name, estimand)
+            if is_longitudinal and name in ("overfit_gap", "drift", "swaps", "subsample")
+            else None
+        )
         if name == "calibration":
-            found.append(_calibration_check(result))
+            found.append(_calibration_check(result, estimand))
+        elif name == HISTORY_CHECK:
+            found.append(
+                longitudinal.history_check(
+                    result,
+                    estimand,
+                    seed_of[name],
+                    plan_only,
+                    basis=history_basis,
+                    measured=_HISTORY_MEASURED,
+                    would_show=_HISTORY_WOULD_SHOW,
+                )
+            )
+        elif name == "density" and is_longitudinal:
+            found.append(
+                longitudinal.density_check(
+                    result,
+                    seed_of[name],
+                    plan_only,
+                    basis=coverage_basis,
+                    measured=_DENSITY_MEASURED_NODES,
+                    would_show=_DENSITY_WOULD_SHOW,
+                )
+            )
+        elif name == "ratio_balance" and is_longitudinal:
+            found.append(
+                longitudinal.balance_check(
+                    result,
+                    plan_only,
+                    functions=balance_functions,
+                    measured=_BALANCE_MEASURED_NODES,
+                    would_show=_BALANCE_WOULD_SHOW,
+                )
+            )
         elif name == "density":
             found.append(
                 _density_check(
@@ -2147,6 +2455,17 @@ def learner_assessment(
             )
         elif name == "ratio_balance":
             found.append(_balance_check(result, plan_only, functions=balance_functions))
+        elif status is not None:
+            found.append(
+                LearnerCheck(
+                    name=name,
+                    status="refused",
+                    measured="Refits of the fit.",
+                    reading=status,
+                    would_show="",
+                    cannot_show="",
+                )
+            )
         elif precomputed is not None:
             found.append(
                 LearnerCheck(
@@ -2232,11 +2551,23 @@ def _subsample_check(result: Any, *, estimand: str, seed: int, plan_only: bool) 
     report = refute(result, random_state=seed, **request)
     test = report.tests[0]
     base = _subsample_planned(planned, "")
+    from . import _learner_longitudinal as longitudinal
+
+    reading = _opt_in_reading(test)
+    if longitudinal.is_longitudinal(result):
+        line = longitudinal.ladder_line(result, estimand)
+        if line is not None:
+            reading += " " + line
+        if longitudinal.variant(result) == "SurvivalCTMLE":
+            reading += (
+                " The collaborative fit reports no standard error, so the ladder reads its "
+                "plug-in spread and makes no separation claim."
+            )
     return LearnerCheck(
         name="subsample",
         status="ran",
         measured=base.measured,
-        reading=_opt_in_reading(test),
+        reading=reading,
         would_show=base.would_show,
         cannot_show=base.cannot_show,
         refits=planned,
