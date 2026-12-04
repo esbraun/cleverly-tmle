@@ -238,7 +238,10 @@ STUDY = StudyRecord(
             for kind in ("stacked_initial", "stacked_declared")
         ),
     },
-    publication_policy="gated",
+    # Reporting, declared before the run (plans rows/X94/sd-declaration.md section 4a): the
+    # pilot predicts red JS rows with no defect (a conservative SE and a learner-remainder
+    # bias), and a red row with no defect stays red under reporting with an owner row.
+    publication_policy="reporting",
 )
 
 CONFIGURATION = {

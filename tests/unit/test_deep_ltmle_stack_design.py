@@ -545,6 +545,8 @@ class TestTheRecord:
 
         record = study.STUDY
         assert record.properties_module == "tests.studies.deep_ltmle_stack_properties"
+        # The pilot predicts no-defect red JS rows, which publish under reporting with an owner.
+        assert record.publication_policy == "reporting"
         required = _required_from(record.runner_module, record.properties_module)
         assert required <= set(record.modules), sorted(required - set(record.modules))
         assert len(set(record.modules)) == len(record.modules)
