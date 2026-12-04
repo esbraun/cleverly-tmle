@@ -174,3 +174,95 @@ __all__: Sequence[str] = (
     "summarize_properties",
     "summarize_shard",
 )
+
+
+# ------------------------------------------------------------------------------------ floors
+
+#: The control arm of an estimate cell (the positive is ``floor.REFERENCE_ARM``).
+CONTROL_ARM: Final[str] = "iid_t_control"
+
+
+def floor_cells(
+    summary: pd.DataFrame,
+) -> dict[tuple[str, str], dict[tuple[str, str, str, int], tuple[dict, dict]]]:
+    """Per key ``(family, kind)``, its estimate cells as :func:`~tests.studies.few_cluster_floor.kind_floor`
+    reads them: ``(configuration, law, estimand, count)`` to the positive and control summary
+    rows, the configuration being ``fit-option`` (one estimand can come from several options)."""
+    rows = summary.loc[summary["property"] == FAMILY].set_index("cell")
+    out: dict[tuple[str, str], dict[tuple[str, str, str, int], tuple[dict, dict]]] = {}
+    for cell in study.declared_cells().itertuples():
+        fit, option, name, clusters = (
+            str(cell.fit),
+            str(cell.option),
+            str(cell.law),
+            int(cell.clusters),
+        )
+        estimand = str(cell.estimand)
+        positive = study.cell_name(fit, option, estimand, name, clusters, floor.REFERENCE_ARM)
+        control = study.cell_name(fit, option, estimand, name, clusters, CONTROL_ARM)
+        pair = (
+            {"cell": positive, **rows.loc[positive].to_dict()},
+            {"cell": control, **rows.loc[control].to_dict()},
+        )
+        key = (study.family_of(fit), str(cell.kind))
+        out.setdefault(key, {})[(f"{fit}-{option}", name, estimand, clusters)] = pair
+    return out
+
+
+def routes(
+    summary: pd.DataFrame, lost: frozenset[str] = frozenset()
+) -> dict[tuple[str, str], floor.Route]:
+    """Every key's floor, route and red owners (plan 5.0, 5.4; test 15).
+
+    A transfer key (a family's ``ate``, its ``arm_mean``) reads
+    :func:`~tests.studies.few_cluster_floor.transfer_floor` against its shipped floor; every
+    other key reads :func:`~tests.studies.few_cluster_floor.kind_floor` from the family's
+    contrast floor. Clause 1 gates on the declared licensing (``clause_one_licensing`` of the
+    committed ``pilot-clause-one.csv`` and the joining step cells, design review M4): a key
+    with no licensed estimate gates it nowhere."""
+    from tests.studies import few_cluster_point_estimands_pilot as pilot
+
+    licensing = pilot.clause_one_licensing(
+        pd.read_csv(STUDY.artifacts / pilot.CLAUSE_ONE, keep_default_na=False, na_values=[""])
+    )
+    out: dict[tuple[str, str], floor.Route] = {}
+    for (family, kind), cells in sorted(floor_cells(summary).items()):
+        settings = {
+            "family": family,
+            "kind": kind,
+            "contrast_floor": pilot.contrast_floor(family, kind),
+            "ladder": study.LADDERS[family],
+            "owner": study.RED_OWNER,
+            "prefix": FAMILY,
+            "clause_one_laws": {kind: licensing.get((family, kind), ())},
+            "lost": frozenset(name.rsplit("/", 1)[-1] for name in lost),
+        }
+        shipped = pilot.shipped_floor(family, kind)
+        if shipped is not None:
+            out[(family, kind)] = floor.transfer_floor(cells, shipped=shipped, **settings)
+        else:
+            out[(family, kind)] = floor.kind_floor(
+                cells, anchor=pilot.contrast_floor(family, kind), **settings
+            )
+    return out
+
+
+def floor_table(routes_: dict[tuple[str, str], floor.Route]) -> pd.DataFrame:
+    """``point-floors.csv``: each key's package family, floor, route and shipped floor."""
+    from tests.studies import few_cluster_point_estimands_pilot as pilot
+
+    return pd.DataFrame(
+        [
+            {
+                "family": family,
+                "package_family": study.PACKAGE_FAMILIES[family],
+                "kind": kind,
+                "floor": route.floor,
+                "route": route.route,
+                "shipped": pilot.shipped_floor(family, kind),
+                "reds": len(route.owners),
+                "unowned": sum(owner is None for owner in route.owners.values()),
+            }
+            for (family, kind), route in sorted(routes_.items())
+        ]
+    )
