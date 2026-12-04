@@ -1,0 +1,38 @@
+{
+ "complete": false,
+ "declared": true,
+ "head": "336ce617d3909e755b963bc64b66fa67dee3cdc9",
+ "index": 5,
+ "key": "cc51531fedf17342198638049d2485b6beba0dfeb283d13d176eabeb8c74eb7c",
+ "keys": 2783,
+ "machine": {
+  "blas": [
+   "openblas 0.3.31.dev SkylakeX",
+   "openblas 0.3.34.106.0 SkylakeX"
+  ],
+  "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+ },
+ "n": 2000,
+ "replicates": 1000,
+ "run_key": {
+  "declaration": "4be0bb96868dbb5a6568cb6d815c8e4bc839ab8bacd11119cf2213a0215b264a",
+  "git": {
+   "clean": true,
+   "head": "336ce617d3909e755b963bc64b66fa67dee3cdc9"
+  },
+  "n": 2000,
+  "replicates": 1000,
+  "versions": {
+   "numpy": "2.5.4",
+   "pandas": "3.1.1",
+   "python": "3.13.14",
+   "scikit_learn": "1.9.1",
+   "scipy": "1.18.1"
+  }
+ },
+ "runs": [],
+ "seconds": 0,
+ "shard": "5/12",
+ "slug": "deep-ltmle-stack",
+ "total": 12
+}
