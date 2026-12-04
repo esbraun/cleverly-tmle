@@ -72,7 +72,17 @@ together; ``record`` writes the leg into the committed record::
 (``git checkout BASELINE -- <records>``).  ``install-plan`` writes :data:`PLAN_PATH` from the
 baseline artifacts: each study's manifest digest, its replaced keys and the digest of every row
 outside them, and the record's digest.  ``install-check`` is the control: rebuilt with nothing
-added, every artifact the composite writes hashes as committed.  ``install``, from a clean
+added, every artifact the composite writes agrees with the committed one cell by cell, every
+non-float cell exactly and every float cell within a relative 1e-12, and every other artifact
+hashes as committed.  Exact bytes were dropped for the rebuilt tables because the
+Clopper-Pearson coverage bounds (``tests/studies/evidence/inference.py``
+``clopper_pearson``, through SciPy's inverse incomplete beta) and the failure accounting's
+worst cases built on them move in the last digit between machines: on this rerun's machine
+the baseline's ``performance-tests.csv`` and ``failure-accounting.csv`` of both bootstrap
+studies rebuild up to 1.1e-16 away with the code of be3c4095 (the first install), 438dfd81 and
+21c40225 (#995) alike, under the baseline's SciPy 1.18.1 and with numpy 2.5.4 or 2.5.5, and
+``scipy.stats.beta.ppf`` alone reproduces the gap, so no commit moves them.  The
+install still writes the freshly rebuilt bytes.  ``install``, from a clean
 commit, splices each replaced key's recorded rows into its row file, drops a withheld key's
 recorded failure or a kept key's committed rows (:func:`splice_primary`), and rebuilds every
 artifact those rows determine with the regeneration's own steps (summary, performance tests,
@@ -104,6 +114,8 @@ import copy
 import functools
 import hashlib
 import json
+import math
+import re
 import subprocess
 import sys
 import time
@@ -560,10 +572,8 @@ def analyse(write: Path) -> dict[str, Any]:
 #: #986's replay witnesses, refitted again as the drift gate beside the screen's new ones.
 DRIFT_WITNESSES = (("b2", 542), ("b1", 2893))
 #: The commit the bootstrap leg requires its HEAD to contain: X139's fix of the held-pair
-#: retry stall in ``_chunked._Walker.trial`` (cleverly-tmle #996).  It is d5329fd74b on
-#: ``claude/x139-held-retry``; a squash merge gives #996 another commit on main, and this
-#: constant is set to that commit before the leg runs.
-REQUIRED_COMMIT = "d5329fd74b80273070bbe443fe0d893b473af8c1"
+#: retry stall in ``_chunked._Walker.trial`` (cleverly-tmle #996, squash-merged to main).
+REQUIRED_COMMIT = "5947e94d4d7c6c99aaf75ebc282d7a07509eb090"
 #: ``abs(new - reference) <= REPLAY_TOLERANCE * max(1, abs(reference))`` on these columns of a
 #: bootstrap witness, where its reference rows hold them.  ``wald_*`` moves by design (the
 #: risk Wald interval's t quantile) and is not compared.
@@ -1630,28 +1640,77 @@ def write_artifact(form: str, frame: pd.DataFrame, path: Path) -> None:
         write_csv(frame, path)
 
 
-def _departure(committed: Path, rebuilt: Path) -> str:
-    """How far a rebuilt CSV departs from the committed one, to read a miss by: the largest
-    relative difference of a numeric cell and whether every other cell is equal.  It explains
-    a miss and never clears one."""
-    if committed.suffix != ".csv" or not committed.exists():
-        return ""
-    old, new = pd.read_csv(committed), pd.read_csv(rebuilt)
-    if old.shape != new.shape or list(old.columns) != list(new.columns):
-        return f" (shape {old.shape} -> {new.shape})"
-    numeric = old.select_dtypes("number").columns.intersection(new.select_dtypes("number").columns)
-    a, b = old[numeric].to_numpy(float), new[numeric].to_numpy(float)
-    both = ~(np.isnan(a) & np.isnan(b))
-    relative = np.abs(a - b)[both] / np.maximum(1.0, np.abs(a))[both]
-    other = old.drop(columns=numeric).astype(str).equals(new.drop(columns=numeric).astype(str))
-    largest = float(relative.max()) if relative.size else 0.0
-    return f" (largest relative difference {largest:.1e}; other cells equal: {other})"
+#: A rebuilt float cell agrees with its committed cell when
+#: ``abs(a - b) <= max(REBUILD_RELATIVE * max(abs(a), abs(b)), REBUILD_ABSOLUTE)``.
+REBUILD_RELATIVE = 1e-12
+REBUILD_ABSOLUTE = 1e-15
+_INTEGER = re.compile(r"[+-]?\d+")
+
+
+def _float_text(text: str) -> float | None:
+    """The value of a cell whose text is a float literal; ``None`` for any other text."""
+    if _INTEGER.fullmatch(text):
+        return None
+    try:
+        return float(text)
+    except ValueError:
+        return None
+
+
+def _table_cells(path: Path, form: str) -> pd.DataFrame:
+    """An artifact's cells as text: a CSV as written, a row file through ``repr``."""
+    from tests.studies.evidence.manifest import read_rows
+
+    if form in ("rows", "witnesses"):
+        frame = read_rows(path)
+        return frame.astype(object).map(
+            lambda value: repr(float(value)) if isinstance(value, float | np.floating)
+            else str(value)
+        )  # fmt: skip
+    compression = "gzip" if path.name.endswith(".gz") else None
+    return pd.read_csv(path, dtype=str, keep_default_na=False, compression=compression)
+
+
+def rebuilt_departure(committed: Path, rebuilt: Path, form: str) -> tuple[bool, float]:
+    """Whether a rebuilt artifact agrees with the committed one, and its largest float gap.
+
+    Identical bytes agree.  Otherwise the two are compared cell by cell: the columns, the
+    row count, every cell whose text is not a float literal (an integer, a flag, a name, an
+    empty cell), and every row file's dtypes must be equal exactly, and a float cell within
+    :data:`REBUILD_RELATIVE` (:data:`REBUILD_ABSOLUTE` near zero).  The gap is the largest
+    ``abs(a - b) / max(abs(a), abs(b), 1e-3)`` over the float cells that differ, so a gap of at
+    most :data:`REBUILD_RELATIVE` agrees.
+    """
+    if _sha256(committed) == _sha256(rebuilt):
+        return True, 0.0
+    if form in ("rows", "witnesses"):
+        from tests.studies.evidence.manifest import read_rows
+
+        if list(read_rows(committed).dtypes) != list(read_rows(rebuilt).dtypes):
+            return False, float("inf")
+    old, new = _table_cells(committed, form), _table_cells(rebuilt, form)
+    if list(old.columns) != list(new.columns) or old.shape != new.shape:
+        return False, float("inf")
+    agree, largest = True, 0.0
+    differ = old.to_numpy() != new.to_numpy()
+    for a_text, b_text in zip(old.to_numpy()[differ], new.to_numpy()[differ], strict=True):
+        a, b = _float_text(str(a_text)), _float_text(str(b_text))
+        if a is None or b is None or not (math.isfinite(a) and math.isfinite(b)):
+            return False, float("inf")
+        # Relative to the larger value, or to the scale below which the absolute floor rules.
+        gap = abs(a - b) / max(abs(a), abs(b), REBUILD_ABSOLUTE / REBUILD_RELATIVE)
+        largest = max(largest, gap)
+        agree &= gap <= REBUILD_RELATIVE
+    return agree, largest
 
 
 def check_rebuild(scratch: Path, n_jobs: int, slugs: Sequence[str] = ()) -> dict[str, list[str]]:
-    """The control: rebuilt with nothing added, every artifact hashes as committed.
+    """The control: rebuilt with nothing added, every artifact agrees with the committed one.
 
-    A miss names its artifact, with :func:`_departure`'s reading for a CSV.
+    An artifact the composite rebuilds agrees cell by cell up to last-digit rounding
+    (:func:`rebuilt_departure`); every other artifact the manifest lists must hash as the
+    manifest says.  Each rebuilt artifact that differs at all is printed with its largest
+    float gap; a miss names its artifact.
     """
     out: dict[str, list[str]] = {}
     for slug in slugs or list(INSTALLED):
@@ -1659,7 +1718,7 @@ def check_rebuild(scratch: Path, n_jobs: int, slugs: Sequence[str] = ()) -> dict
         manifest = json.loads((artifacts / "manifest.json").read_text())
         directory = scratch / slug
         directory.mkdir(parents=True, exist_ok=True)
-        misses = []
+        misses, rebuilt = [], set()
         for name, value in rebuild(slug, [], n_jobs).items():
             if value is None:
                 if name in manifest["sha256"]:
@@ -1668,9 +1727,19 @@ def check_rebuild(scratch: Path, n_jobs: int, slugs: Sequence[str] = ()) -> dict
             form, frame = value
             if form == "baseline":
                 continue
+            rebuilt.add(name)
             write_artifact(form, frame, directory / name)
-            if _sha256(directory / name) != manifest["sha256"].get(name):
-                misses.append(name + _departure(artifacts / name, directory / name))
+            if name not in manifest["sha256"]:
+                misses.append(f"{name}: not in the manifest")
+                continue
+            agree, largest = rebuilt_departure(artifacts / name, directory / name, form)
+            if largest:
+                print(f"{slug} {name}: largest relative difference {largest:.1e}", flush=True)
+            if not agree:
+                misses.append(name)
+        for name, value in manifest["sha256"].items():
+            if name not in rebuilt and _sha256(artifacts / name) != value:
+                misses.append(f"{name}: not rebuilt and not as the manifest hashes it")
         out[slug] = misses
         print(slug, misses, flush=True)
     return out

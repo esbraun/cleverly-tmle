@@ -417,11 +417,39 @@ def test_the_readings_correction_moves_only_the_jump_bounded_columns() -> None:
         underflow.correct_readings(committed, kept, {("c", 1): 3, ("c", 2): 0})
 
 
-def test_a_rebuild_miss_reads_its_departure(tmp_path: Any) -> None:
-    """The install check's reading of a missed CSV: the largest relative cell difference."""
+def test_the_install_check_tolerates_rounding_and_fails_a_real_change(tmp_path: Any) -> None:
+    """A float cell 1e-16 away agrees; 1e-9 away, or any change to a non-float cell, misses."""
     committed, rebuilt = tmp_path / "a.csv", tmp_path / "b.csv"
-    committed.write_text("name,value\nx,0.5\n")
-    rebuilt.write_text("name,value\nx,0.5000000000000001\n")
-    assert "1.1e-16; other cells equal: True" in underflow._departure(committed, rebuilt)
-    rebuilt.write_text("name,value\ny,0.5\n")
-    assert "other cells equal: False" in underflow._departure(committed, rebuilt)
+    committed.write_text("name,count,value,zero\nx,3198,0.9522759198944548,0.0\n")
+
+    def check(text: str) -> tuple[bool, float]:
+        rebuilt.write_text(text)
+        return underflow.rebuilt_departure(committed, rebuilt, "csv")
+
+    assert check(committed.read_text()) == (True, 0.0)
+    agree, largest = check("name,count,value,zero\nx,3198,0.9522759198944547,1e-16\n")
+    assert agree and 0 < largest < 1e-12
+    for text in (
+        "name,count,value,zero\nx,3198,0.9522759208944548,0.0\n",  # 1e-9 in one cell
+        "name,count,value,zero\ny,3198,0.9522759198944548,0.0\n",  # a name
+        "name,count,value,zero\nx,3199,0.9522759198944548,0.0\n",  # an integer
+        "name,count,value,zero\nx,3198,nan,0.0\n",
+        "name,count,value,zero\nx,3198,0.9522759198944548,1e-14\n",  # above the floor
+        "name,count,value\nx,3198,0.9522759198944548\n",
+    ):
+        assert not check(text)[0], text
+
+
+def test_the_install_check_reads_row_files_cell_by_cell(tmp_path: Any) -> None:
+    from tests.studies.evidence.manifest import write_rows
+
+    rows = pd.DataFrame({"name": ["x", "y"], "n": [10, 20], "value": [0.25, 1.0 / 3.0]})
+    committed, rebuilt = tmp_path / "a.parquet", tmp_path / "b.parquet"
+    write_rows(rows, committed)
+    close = rows.assign(value=[0.25, 1.0 / 3.0 + 1e-16])
+    write_rows(close, rebuilt)
+    assert underflow.rebuilt_departure(committed, rebuilt, "rows")[0]
+    write_rows(rows.assign(value=[0.25, 1.0 / 3.0 * (1 + 1e-9)]), rebuilt)
+    assert not underflow.rebuilt_departure(committed, rebuilt, "rows")[0]
+    write_rows(rows.assign(n=[10.0, 20.0]), rebuilt)
+    assert not underflow.rebuilt_departure(committed, rebuilt, "rows")[0]
