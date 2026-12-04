@@ -88,8 +88,23 @@ class TestTheStreams:
         assert len(mine) == 3 * len(draws) + 2 * len(timing)
         assert study.SEED != base.SEED
 
-    def test_an_unsized_study_has_no_declared_run(self) -> None:
-        assert study.DECLARED_REPLICATES is None
+    def test_the_runs_streams_are_disjoint_from_the_pilots(self) -> None:
+        from tests.studies import deep_ltmle_stack_properties as properties
+        from tests.studies.evidence.seeds import replicate_seed
+
+        run = range(study.DECLARED_REPLICATES or 0)
+        pilots = range(study.EXTENSION_DRAWS)
+        groups = [
+            {properties.sample_seed(r) for r in run},
+            {properties.fit_seed(r) for r in run},
+            {properties.law_seed(r) for r in run},
+            {replicate_seed(study.STUDY, study.SCENARIO, r) for r in range(1_000)},
+            {study.fit_seed(r) for r in range(1_000)},
+            {pilot.pilot_seed(r) for r in pilots}
+            | {pilot.pilot_fit_seed(r) for r in pilots}
+            | {pilot.law_seed(r) for r in pilots},
+        ]
+        assert sum(len(group) for group in groups) == len(set().union(*groups))
 
 
 class TestTheControls:
@@ -387,3 +402,201 @@ def test_failed_fits_do_not_reopen_the_extension() -> None:
     failed = (rows["replicate"] == 7) & rows["arm"].isin(["JS", "KS"])
     rows.loc[failed, ["estimate", "std_error", "covered"]] = np.nan
     assert pilot.declare(rows)["status"] == "diagnose"
+
+
+# ------------------------------------------------------------------------ the declared run
+
+
+class _Estimate:
+    """An estimate with the accessors a replicate row reads."""
+
+    def __init__(self, psi: float, se: float = 0.02) -> None:
+        self.psi = psi
+        self.std_error = self.plugin_std_error = se
+        self.ci = self.plugin_interval = (psi - 1.96 * se, psi + 1.96 * se)
+
+    def _plugin_pvalue(self) -> float:
+        return 0.5
+
+
+def _truths(label: str, frame: pd.DataFrame, seed: int, **_: object) -> dict[str, _Estimate]:
+    """Every arm returns its truths, except JSm, whose fit fails on property replicate 1."""
+    from tests.studies import deep_ltmle_stack_properties as properties
+
+    if label == "JSm" and seed == properties.fit_seed(1):
+        from tests.studies.fractional_glm import QuasiBinomialConvergenceError
+
+        raise QuasiBinomialConvergenceError("quasibinomial IRLS did not converge")
+    return {name: _Estimate(value) for name, value in study.TRUTH.items()}
+
+
+class TestTheDeclaredRun:
+    def test_the_declaration_is_the_committed_pilots(self) -> None:
+        rows = pilot.load_rows()
+        size = pilot.sizing(rows)
+        assert size["R"] == study.DECLARED_REPLICATES == 3_600
+        gates = pilot.select_gates(rows, study.DECLARED_REPLICATES)
+        shifted = {
+            (row.arm, row.target): int(row.shift_sign)
+            for row in gates[gates["shift_gated"]].itertuples()
+        }
+        assert shifted == study.SHIFT_GATED
+        assert (
+            frozenset((row.arm, row.target) for row in gates[gates["gated"]].itertuples())
+            == study.X_GATED
+        )
+
+    def test_the_cells_and_their_roles(self) -> None:
+        from tests.studies import deep_ltmle_stack_properties as properties
+        from tests.studies.evidence.property_verdicts import COVERAGE_CONTROLS, DIAGNOSTIC_ROLE
+
+        cells = properties.declared_cells()
+        assert "J" not in study.RUN_ARMS and len(study.RUN_ARMS) == len(study.ARMS) - 1
+        by = {(cell.property, cell.cell): cell.role for cell in cells}
+        assert len(by) == len(cells) == len(study.TARGETS) * (len(study.RUN_ARMS) + 2)
+        for target in study.TARGETS:
+            for arm in study.GATED_ARMS:
+                for family in (properties.FAMILY, properties.BIAS):
+                    assert by[(family, properties.cell(arm, target))] == "positive"
+            assert by[(properties.FAMILY, properties.cell("XS1", target))] == "control"
+            for arm in ("XS2", "XS3", "JI", "JS0", "JSm", "JSn"):
+                assert by[(properties.FAMILY, properties.cell(arm, target))] == DIAGNOSTIC_ROLE
+        # A gated control is read on the coverage-control rule; the others publish only.
+        assert {properties.KIND[arm] for arm, _ in study.X_GATED} <= set(COVERAGE_CONTROLS)
+        assert all(cell.replicates == 3_600 for cell in cells)
+
+    def test_the_shards_partition_the_runs_checkpoints(self) -> None:
+        from tests.canonical.deep_ltmle_stack import regenerate
+
+        every = regenerate.checkpoint_files(6, None)
+        for total in (2, 4):
+            held = [
+                path
+                for index in range(1, total + 1)
+                for path in regenerate.checkpoint_files(6, (index, total))
+            ]
+            assert sorted(held) == sorted(every) and len(set(held)) == len(held)
+
+    def test_a_failed_arm_costs_its_cells_only(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from tests.studies import deep_ltmle_stack_properties as properties
+        from tests.studies.evidence import replication
+
+        monkeypatch.setattr(study, "fit_arm", _truths)
+        monkeypatch.setattr(study, "law_reference", lambda frame, seed: (None, None))
+        with replication.recording(study.IMPLEMENTATION) as recorded:
+            rows = properties.generate_property_rows(n_jobs=1, budget=3)
+        failures = recorded.failures
+        assert failures is not None and len(failures) == 1
+        lost = set(str(failures["scenarios"].iloc[0]).split(";"))
+        assert lost == {f"{properties.FAMILY}/{properties.cell('JSm', t)}" for t in study.TARGETS}
+        held = rows.groupby(["property", "cell"])["replicate"].nunique()
+        assert held[(properties.BIAS, properties.cell("JS", "ate_t5"))] == 3
+        assert held[(properties.FAMILY, properties.cell("KS", "ate_t5"))] == 3
+        assert held[(properties.FAMILY, properties.cell("JSm", "ate_t5"))] == 2
+        assert set(properties.READING_COLUMNS) <= set(rows.columns)
+
+    def test_a_harness_error_stops_the_run(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from tests.studies import deep_ltmle_stack_properties as properties
+
+        def broken(label: str, frame: pd.DataFrame, seed: int, **_: object) -> object:
+            raise TypeError("a harness defect")
+
+        monkeypatch.setattr(study, "fit_arm", broken)
+        monkeypatch.setattr(study, "law_reference", lambda frame, seed: (None, None))
+        with pytest.raises(TypeError, match="harness defect"):
+            properties.fit_draw((0, 200, 1))
+
+
+def _run_rows(draws: int, *, js_ratio: float, js_bias: float) -> pd.DataFrame:
+    """Run rows with KS calibrated and unbiased, and JS at SE ratio ``js_ratio`` with bias
+    ``js_bias`` SD, its errors paired with KS's."""
+    from tests.studies import deep_ltmle_stack_properties as properties
+    from tests.studies.evidence.properties import replicate_row
+
+    rng = np.random.default_rng(11)
+    sd = 0.02
+    rows = []
+    for replicate in range(draws):
+        for target, estimand in study.TARGETS.items():
+            truth = study.TRUTH[estimand]
+            ks = truth + sd * rng.normal()
+            js = ks + js_bias * sd + 0.002 * rng.normal()
+            for arm, value, se in (("KS", ks, sd), ("JS", js, sd * js_ratio)):
+                for family in properties.families_of(arm):
+                    rows.append(
+                        replicate_row(
+                            property_name=family,
+                            cell=properties.cell(arm, target),
+                            role="positive",
+                            replicate=replicate,
+                            n=2_000,
+                            requested=draws,
+                            truth=truth,
+                            estimate=_Estimate(value, se),
+                            alpha=study.STUDY.margins.alpha,
+                        )
+                    )
+    return pd.DataFrame(rows)
+
+
+class TestTheRunsVerdicts:
+    def test_a_conservative_biased_js_reads_as_declared(self) -> None:
+        from tests.studies import deep_ltmle_stack_properties as properties
+
+        rows = _run_rows(3_600, js_ratio=1.06, js_bias=0.4)
+        summary = properties.summarize_properties(rows).set_index(["property", "cell"])
+        for target in study.TARGETS:
+            ks = properties.cell("KS", target)
+            js = properties.cell("JS", target)
+            assert summary.loc[(properties.FAMILY, ks), "passed"]
+            assert summary.loc[(properties.BIAS, ks), "passed"]
+            assert not summary.loc[(properties.BIAS, js), "passed"]
+            assert summary.loc[(properties.BIAS, js), "bias_reading"] == "remainder_limit"
+            assert summary.loc[(properties.FAMILY, js), "calibration_reading"] == "conservative"
+
+    def test_the_remainder_check_fails_a_bias_ks_does_not_share(self) -> None:
+        from tests.studies import deep_ltmle_stack_properties as properties
+
+        rows = _run_rows(400, js_ratio=1.0, js_bias=0.0)
+        # The control: JS and KS biased alike, so JS - KS carries none of JS's bias.
+        rows["estimate"] += 0.4 * 0.02
+        agreement = properties.remainder_agreement(rows)
+        assert not any(value["agrees"] for value in agreement.values())
+        summary = properties.summarize_properties(rows).set_index(["property", "cell"])
+        js = properties.cell("JS", "ate_t5")
+        assert summary.loc[(properties.BIAS, js), "bias_reading"] == "defect_suspect"
+
+    def test_the_shift_check_fails_a_wrong_sign_and_a_null_shift(self) -> None:
+        from tests.studies import deep_ltmle_stack_properties as properties
+
+        rng = np.random.default_rng(8)
+        records = []
+        for replicate in range(400):
+            value = rng.normal()
+            for arm, estimate in (
+                ("JS", value),
+                ("XS1", value + 0.02 + 0.01 * rng.normal()),
+                ("XS2", value),
+            ):
+                records.append(
+                    {
+                        "cell": properties.cell(arm, "ate_t5"),
+                        "replicate": replicate,
+                        "estimate": estimate,
+                    }
+                )
+        rows = pd.DataFrame(records)
+        assert properties.shift_failures(rows, {("XS1", "ate_t5"): 1}) == []
+        assert len(properties.shift_failures(rows, {("XS1", "ate_t5"): -1})) == 1
+        assert len(properties.shift_failures(rows, {("XS2", "ate_t5"): 1})) == 1
+
+    def test_the_run_shows_every_declared_shift(self) -> None:
+        from tests.studies import deep_ltmle_stack_properties as properties
+
+        path = study.STUDY.artifacts / "property-replicates.parquet"
+        if not path.exists():
+            pytest.skip("the property phase has not run")
+        rows = pd.read_parquet(path)
+        rows = rows[rows["property"] == properties.FAMILY]
+        assert rows["replicate"].nunique() == study.DECLARED_REPLICATES
+        assert properties.shift_failures(rows) == []

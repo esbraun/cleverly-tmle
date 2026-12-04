@@ -1,8 +1,9 @@
 r"""Declared evidence for the opt-in improved Deep LTMLE joint fit (roadmap X94 part D, study S-d).
 
-**Status: declared for its pilot; the property run waits on the pilot's sizing.**
-:data:`DECLARED_REPLICATES` is ``None`` until :func:`tests.studies.deep_ltmle_stack_pilot.declare`
-sets it, and until then a stacked joint fit reads ``experimental``.
+**Status: declared for its run** (plans ``rows/X94/sd-declaration.md``, 2026-12-04).  The
+1,597-draw pilot sized :data:`DECLARED_REPLICATES` and selected :data:`SHIFT_GATED` and
+:data:`X_GATED`; the run fits :data:`RUN_ARMS`.  Until the run registers, a stacked joint fit
+reads ``experimental``.
 
 **What it validates.**  The stacked initial ``LTMLE(joint_initial="stack")`` with the network
 ``TDTransformer.full_path_ensemble()`` (full-path targets, five members) as estimator code: that
@@ -60,7 +61,7 @@ from __future__ import annotations
 
 import contextlib
 import warnings
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -71,8 +72,12 @@ from sklearn.preprocessing import FunctionTransformer, PolynomialFeatures, Stand
 
 import cleverly.longitudinal.joint as joint_module
 from cleverly.longitudinal import LTMLE
+from tests.parallel import STUDY_JOBS
 from tests.studies import deep_ltmle_crossfit as base
+from tests.studies.evidence import replication
 from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
+from tests.studies.evidence.schema import REPLICATE_COLUMNS
+from tests.studies.evidence.seeds import draw_replicate, replicate_seed
 from tests.studies.fractional_glm import QuasiBinomialGLM
 
 IMPLEMENTATION = "cleverly-deep-ltmle-stack"
@@ -161,10 +166,28 @@ NETWORK_ARMS = {"canonical": "J", "ensemble": "JI"}
 PILOT_DRAWS = 400
 EXTENSION_DRAWS = 1_600
 PRIMARY_REPLICATES = 1_000
-#: Set by the pilot's declaration; ``None`` until then.
-DECLARED_REPLICATES: int | None = None
-SHIFT_GATED: dict[tuple[str, str], int] = {}
-X_GATED: frozenset[tuple[str, str]] = frozenset()
+#: The property draws, from the 1,597-draw pilot's at-target sizing (plans
+#: ``rows/X94/sd-declaration.md`` section 2): the twelve gated calibration rows pass with
+#: probability 0.966 at SE ratio 1.
+DECLARED_REPLICATES: int | None = 3_600
+#: The paired-shift gates the pilot selected (``select_gates`` at power 0.99), in its signs.
+SHIFT_GATED: dict[tuple[str, str], int] = {
+    **{("XS1", target): 1 for target in TARGETS},
+    ("XS2", "risk_always_t3"): 1,
+    ("XS2", "risk_never_t3"): 1,
+    ("XS2", "risk_never_t5"): 1,
+    ("XS3", "risk_always_t3"): 1,
+    ("XS3", "risk_never_t3"): -1,
+    ("XS3", "ate_t3"): 1,
+    ("XS3", "risk_always_t5"): 1,
+    ("XS3", "risk_never_t5"): -1,
+    ("XS3", "ate_t5"): 1,
+}
+#: The coverage-gated controls: XS1 on every target (pilot coverage 0.000 to 0.011).
+X_GATED: frozenset[tuple[str, str]] = frozenset(("XS1", target) for target in TARGETS)
+#: The arms of the declared run: every arm but J, whose canonical network S-c measured
+#: (plan-d section 5: "J leaves the primary").
+RUN_ARMS = tuple(label for label in ARMS if label != "J")
 
 STUDY = StudyRecord(
     name="stacked Deep LTMLE joint initial",
@@ -511,3 +534,78 @@ def network_errors(frame: pd.DataFrame, cache: Mapping[str, Any]) -> dict[str, d
 def law_reference(frame: pd.DataFrame, seed: int) -> tuple[np.ndarray, np.ndarray]:
     """S-c's ``law_q`` of a draw, from 1,000 simulated futures per row."""
     return base.law_q(frame, seed=seed)
+
+
+# ---------------------------------------------------------------------------- the table phase
+
+
+def draw_from_seed(scenario: str, n: int, seed: int) -> tuple[pd.DataFrame, dict[str, float]]:
+    if scenario != SCENARIO:
+        raise KeyError(scenario)
+    return base.sample(n, seed), dict(TRUTH)
+
+
+def draw_scenario(scenario: str, n: int, replicate: int) -> tuple[pd.DataFrame, dict[str, float]]:
+    return draw_replicate(STUDY, draw_from_seed, scenario, n, replicate)
+
+
+def fit_seed(replicate: int) -> int:
+    """The outer folds and network seed of table replicate ``replicate``."""
+    return int(np.random.SeedSequence((SEED, 1, replicate)).generate_state(1)[0] % (2**31 - 1))
+
+
+def primary_rows(
+    result: Any, truth: Mapping[str, float], scenario: str, replicate: int
+) -> list[dict[str, Any]]:
+    """JS's rows, one per estimand, on the identity scale."""
+    from tests.studies.canonical_ltmle import regimen_rows
+    from tests.studies.canonical_ltmle_survival import horizon_initials
+
+    means = tuple(name for name in ESTIMANDS if name.startswith("risk_regimen"))
+    contrasts = tuple(name for name in ESTIMANDS if name.startswith("ate_regimen"))
+    initials = horizon_initials(result, means, contrasts)
+    return regimen_rows(STUDY, result, truth, initials, ESTIMANDS, scenario, replicate, n=result.n)
+
+
+def _draw(key: tuple[str, int, int]) -> tuple[pd.DataFrame, dict[str, float]]:
+    scenario, replicate, n = key
+    return draw_scenario(scenario, n, replicate)
+
+
+def _replicate(
+    key: tuple[str, int, int], drawn: tuple[pd.DataFrame, dict[str, float]]
+) -> tuple[pd.DataFrame, list[dict[str, Any]], list[dict[str, Any]]]:
+    scenario, replicate, _ = key
+    frame, truth = drawn
+    result = fit_arm("JS", frame, fit_seed(replicate))
+    sample_frame = frame.drop(columns=[*base.TRUE_G, *base.WRONG_G, *base.RETENTION])
+    sample_frame.insert(0, "fold", result.folds.assignment)
+    sample_frame.insert(0, "replicate", replicate)
+    sample_frame.insert(0, "scenario", scenario)
+    truth_rows = [
+        {"scenario": scenario, "replicate": replicate, "estimand": name, "truth": value}
+        for name, value in truth.items()
+    ]
+    return sample_frame, truth_rows, primary_rows(result, truth, scenario, replicate)
+
+
+def draw_and_fit(
+    *, replicates: int, n: int, n_jobs: int = STUDY_JOBS, block: Sequence[int] | None = None
+) -> replication.PhaseResult:
+    """The table phase: JS at every replicate of the scenario, or at ``block``'s replicates only
+    (one shard of a split run)."""
+    chosen = range(replicates) if block is None else block
+    outcomes = replication.fit_primary(
+        [(SCENARIO, replicate, n) for replicate in chosen],
+        _replicate,
+        draw=_draw,
+        n_jobs=n_jobs,
+        implementation=STUDY.implementation,
+        seed_of=lambda key: replicate_seed(STUDY, key[0], key[1]),
+    )
+    samples = pd.concat([sample for sample, _, _ in outcomes.kept], ignore_index=True)
+    truth_frame = pd.DataFrame([row for _, rows, _ in outcomes.kept for row in rows])
+    estimates = pd.DataFrame([row for _, _, rows in outcomes.kept for row in rows])
+    return replication.result(
+        outcomes, estimates.loc[:, list(REPLICATE_COLUMNS)], samples=samples, truths=truth_frame
+    )
