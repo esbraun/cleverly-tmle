@@ -119,6 +119,7 @@ from tests.studies.evidence import replication
 from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
 from tests.studies.evidence.schema import REPLICATE_COLUMNS
 from tests.studies.evidence.seeds import draw_replicate, replicate_seed, stream_seed
+from tests.studies.point_study_helpers import initial_estimates
 
 N: Final[int] = laws.N
 PRIMARY_N: Final[int] = N
@@ -938,7 +939,9 @@ def primary_rows(
             "ci_upper": high,
             "inference_scale": "identity",
             "covered": int(low <= reference <= high),
-            "initial_estimate": float(result.initial_estimates[PRIMARY_ESTIMAND]),
+            "initial_estimate": float(
+                initial_estimates(result, (PRIMARY_ESTIMAND,))[PRIMARY_ESTIMAND]
+            ),
         }
     ]
 

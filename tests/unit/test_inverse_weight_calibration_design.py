@@ -801,3 +801,17 @@ def test_b1_accounts_a_lost_fit_by_the_se_ratio_set() -> None:
     ctx, row = context(1.0, 40)
     assert clause.read(ctx, row).passed
     assert not all(judged.passed for _, judged in clause.candidates(ctx, row))
+
+
+def test_one_primary_key_fits_to_a_complete_primary_row() -> None:
+    """The primary phase runs only on the last shard, so one key runs here.
+
+    A row that reads a field the result does not carry stops the whole phase; this fits one
+    primary key end to end and checks the row has every replicate column with finite values.
+    """
+    key = (study.PRIMARY_SCENARIO, 0, 200)
+    rows = study._primary_fit(key, study._primary_draw(key))
+    assert len(rows) == 1
+    row = rows[0]
+    for column in ("estimate", "std_error", "ci_lower", "ci_upper", "initial_estimate"):
+        assert math.isfinite(row[column]), column
