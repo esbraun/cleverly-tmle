@@ -1589,7 +1589,11 @@ class TestPublishedVerdicts:
         # count by the study's rule; B1's is its bootstrap interval in ``gates.csv`` against
         # the band. The readings named C are diagnostic.
         weights = published["property"].isin({"inverse_weight", "balance"})
-        if weights.any() and study.slug == "inverse-weight-calibration":
+        if weights.any():
+            assert study.slug == "inverse-weight-calibration", (
+                f"{study.slug} reuses the inverse_weight or balance family name, which only "
+                f"inverse-weight-calibration's rule below checks; give it its own per-row rule"
+            )
             declared = study.runner()
             gates = pd.read_csv(study.artifact(declared.GATES_ARTIFACT)).set_index("cell")
             for row in published.loc[weights].itertuples():
