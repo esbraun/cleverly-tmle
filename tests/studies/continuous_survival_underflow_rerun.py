@@ -642,9 +642,12 @@ WITNESS_CLOSE = (
     "ci_upper",
     "bca_lower",
     "bca_upper",
+    # The truth is the law's numerical integral, not a fit output: it is recomputed on each
+    # machine and its last digit follows the libraries' rounding (b2:86 read 1e-17 apart).
+    "truth",
 )
 #: Columns a bootstrap witness must reproduce exactly, where its reference rows hold them.
-WITNESS_EXACT = ("covered", "truth", "n", "failed_refits", "jump_bounded_refits")
+WITNESS_EXACT = ("covered", "n", "failed_refits", "jump_bounded_refits")
 #: The point fit, built before ``_bootstrap``: a key's refit reproduces it within
 #: :data:`REPLAY_TOLERANCE`.
 POINT_COLUMNS = ("estimate", "inference_estimate", "initial_estimate", "truth", "n")
