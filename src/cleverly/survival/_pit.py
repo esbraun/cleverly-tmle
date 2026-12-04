@@ -1,0 +1,467 @@
+"""The censored probability integral transform (PIT) of a fitted survival or censoring curve.
+
+Each row contributes the uniform distribution on an interval of :math:`[0, 1]`. In the survival
+run an event row at :math:`\\tilde T` contributes :math:`[S(\\tilde T), S(\\tilde T^-)]`, the
+curve's own jump at its time, and a censored row :math:`[0, S(\\tilde T)]` (Haider, Hoehn, Davis
+and Greiner 2020, App. B.5, eqs 21-23, with a step curve's jump spread instead of placed at one
+end). The censoring run swaps the roles: an observed censoring contributes
+:math:`[G(\\tilde T), G(\\tilde T^-)]` and an event row :math:`[0, G(\\tilde T^-)]`, since its
+censoring time is at least :math:`\\tilde T`. A row followed past the grid's end :math:`u_M` is
+censored there in both runs, at :math:`[0, S(u_M)]` and :math:`[0, G(u_M)]`. Under a calibrated
+curve and censoring independent of the event times given the covariates, every bin of
+:math:`[0, 1]` has expected mass equal to its width, whatever steps or ties the law has.
+
+The test merges the low bins until each group holds :data:`MERGE_EVENTS` observed occurrences
+and compares the group masses with their widths by a Wald statistic whose covariance is centred
+at the null. The module reads arrays only, so a study can pass the true curves.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Final, Literal
+
+import numpy as np
+from scipy import stats
+
+from .._typing import FloatArray, IntArray
+
+__all__ = [
+    "DEFAULT_BINS",
+    "MERGE_EVENTS",
+    "PITReading",
+    "RiskTable",
+    "interval_bins",
+    "merge_groups",
+    "null_wald",
+    "pit_reading",
+    "risk_table",
+]
+
+#: The bin count of :func:`~cleverly.survival.diagnostics.censored_pit` and the one count at
+#: which its verdict is calibrated.
+DEFAULT_BINS: Final[int] = 10
+#: The observed occurrences a group of bins collects before it closes, walking up from the
+#: lowest bin (provisional: the X131 pilot fixes it before the study's declaration).
+MERGE_EVENTS: Final[int] = 10
+#: The pseudo-inverse of the null covariance keeps the eigenvalues above this share of the
+#: largest one.
+EIGEN_TOLERANCE: Final[float] = 1e-10
+
+#: Why the test is withheld when the walk leaves fewer than two groups.
+TOO_FEW_TEXT: Final[str] = "too few observed events to compare bins"
+#: Why the test is withheld when every row contributes the same mass to every group.
+DEGENERATE_TEXT: Final[str] = (
+    "every row contributes the same mass to every group of bins, so the groups cannot be compared"
+)
+
+Curve = Literal["survival", "censoring"]
+#: The deliberate errors :func:`pit_reading` can make, for the mutation controls of the tests
+#: and the study: ``"point_event"`` reads an event at :math:`S(\tilde T)` alone;
+#: ``"no_spreading"`` puts a censored row's mass at the curve's value instead of spreading
+#: it; ``"censoring_through"`` reads an event row of the censoring run at
+#: :math:`G(\tilde T)`; ``"past_as_event"`` reads a row past :math:`u_M` as an occurrence at
+#: :math:`u_M`; ``"past_before"`` reads a row past :math:`u_M` at the curve just before
+#: :math:`u_M`.
+Mutation = Literal[
+    "point_event", "no_spreading", "censoring_through", "past_as_event", "past_before"
+]
+_MUTATIONS: Final[frozenset[str]] = frozenset(
+    {"point_event", "no_spreading", "censoring_through", "past_as_event", "past_before"}
+)
+
+
+@dataclass(frozen=True)
+class PITReading:
+    """One run of the censored PIT on arrays.
+
+    Parameters
+    ----------
+    curve : {"survival", "censoring"}
+        Which curve the run reads.
+    masses : ndarray
+        ``(bins,)`` each bin's mean contribution over the rows.
+    events_per_bin : ndarray
+        ``(bins,)`` the observed occurrences of the run (events in the survival run,
+        censorings in the censoring run) at or before :math:`u_M`, each counted in the bin of
+        its interval's lower end.
+    groups : tuple of tuple of int
+        The merged groups as ``(first, stop)`` bin positions, ``stop`` excluded, lowest first.
+    observed : int
+        The run's observed occurrences at or before :math:`u_M`.
+    n : int
+        The rows read.
+    statistic : float or None
+        The Wald statistic, or ``None`` when the test is withheld.
+    df : int or None
+        Its degrees of freedom, the rank of the null covariance.
+    p_value : float or None
+        The upper tail of :math:`\\chi^2_{df}` at the statistic.
+    reason : str or None
+        Why the test is withheld, or ``None``.
+    """
+
+    curve: Curve
+    masses: FloatArray
+    events_per_bin: IntArray
+    groups: tuple[tuple[int, int], ...]
+    observed: int
+    n: int
+    statistic: float | None
+    df: int | None
+    p_value: float | None
+    reason: str | None
+
+
+def _bin_of(values: FloatArray, bins: int) -> IntArray:
+    """The bin of each value: ``[(k - 1)/B, k/B)``, the top bin closed at 1."""
+    return np.clip(np.floor(np.asarray(values, dtype=float) * bins).astype(int), 0, bins - 1)
+
+
+def interval_bins(lo: FloatArray, hi: FloatArray, bins: int) -> FloatArray:
+    """Each row's share of its interval in each bin.
+
+    Parameters
+    ----------
+    lo : ndarray
+        ``(n,)`` the lower end of each row's interval in :math:`[0, 1]`.
+    hi : ndarray
+        ``(n,)`` the upper end, at least ``lo``.
+    bins : int
+        The number of equal bins of :math:`[0, 1]`.
+
+    Returns
+    -------
+    ndarray
+        ``(n, bins)`` :math:`|J_i \\cap I_k| / |J_i|`; a row with an empty interval puts its
+        unit mass in the bin of ``lo``. Each row sums to one.
+    """
+    lo = np.asarray(lo, dtype=float)
+    hi = np.maximum(np.asarray(hi, dtype=float), lo)
+    edges = np.linspace(0.0, 1.0, bins + 1)
+    overlap = np.clip(
+        np.minimum(hi[:, None], edges[None, 1:]) - np.maximum(lo[:, None], edges[None, :-1]),
+        0.0,
+        None,
+    )
+    width = overlap.sum(axis=1)
+    spread = width > 0.0
+    out = np.zeros_like(overlap)
+    out[spread] = overlap[spread] / width[spread, None]
+    point = np.flatnonzero(~spread)
+    out[point, _bin_of(lo[point], bins)] = 1.0
+    return out
+
+
+def merge_groups(event_bins: IntArray, bins: int, m: int) -> tuple[tuple[int, int], ...]:
+    """Merge the bins from the lowest up into groups of at least ``m`` occurrences.
+
+    A group closes when it reaches ``m`` occurrences. The last group, short of ``m``, joins
+    the group below it; with fewer than ``m`` occurrences in all there is one group.
+
+    Parameters
+    ----------
+    event_bins : ndarray
+        The bin of each observed occurrence.
+    bins : int
+        The number of bins.
+    m : int
+        The occurrences a group needs.
+
+    Returns
+    -------
+    tuple of tuple of int
+        Each group's ``(first, stop)`` bin positions, ``stop`` excluded, lowest first.
+    """
+    counts = np.bincount(np.asarray(event_bins, dtype=int), minlength=bins)
+    groups: list[tuple[int, int]] = []
+    start = held = 0
+    for k in range(bins):
+        held += int(counts[k])
+        if held >= m:
+            groups.append((start, k + 1))
+            start, held = k + 1, 0
+    if start < bins:
+        if groups:
+            groups[-1] = (groups[-1][0], bins)
+        else:
+            groups.append((0, bins))
+    return tuple(groups)
+
+
+def null_wald(contributions: FloatArray, widths: FloatArray) -> tuple[float, int, float | None]:
+    """The Wald statistic of the group masses against their widths, centred at the null.
+
+    With :math:`z_i = c_i - w` over the first ``G - 1`` groups (the masses sum to one),
+    :math:`\\hat\\Sigma_0 = n^{-1}\\sum_i z_i z_i^\\top` and :math:`d = \\bar z`, the statistic
+    is :math:`n\\, d^\\top \\hat\\Sigma_0^{+} d` on :math:`r = \\mathrm{rank}\\,\\hat\\Sigma_0`
+    degrees of freedom. The pseudo-inverse keeps the eigenvalues above
+    :data:`EIGEN_TOLERANCE` times the largest.
+
+    Parameters
+    ----------
+    contributions : ndarray
+        ``(n, G)`` each row's mass in each group.
+    widths : ndarray
+        ``(G,)`` each group's width.
+
+    Returns
+    -------
+    tuple
+        The statistic, its degrees of freedom, and the p-value (``None`` at zero degrees of
+        freedom).
+    """
+    contributions = np.asarray(contributions, dtype=float)
+    n = contributions.shape[0]
+    z = contributions[:, :-1] - np.asarray(widths, dtype=float)[None, :-1]
+    d = z.mean(axis=0)
+    sigma = z.T @ z / n
+    values, vectors = np.linalg.eigh(sigma)
+    top = float(values.max()) if values.size else 0.0
+    keep = values > EIGEN_TOLERANCE * top if top > 0.0 else np.zeros(values.size, dtype=bool)
+    rank = int(keep.sum())
+    if rank == 0:
+        return 0.0, 0, None
+    projected = vectors[:, keep].T @ d
+    statistic = float(n * np.sum(projected**2 / values[keep]))
+    return statistic, rank, float(stats.chi2.sf(statistic, rank))
+
+
+def _intervals(
+    before: FloatArray,
+    through: FloatArray,
+    time: FloatArray,
+    status: IntArray,
+    grid_end: float,
+    curve: Curve,
+    mutation: Mutation | None = None,
+) -> tuple[FloatArray, FloatArray, np.ndarray]:
+    """Each row's interval in one run, and which rows are the run's observed occurrences."""
+    if mutation is not None and mutation not in _MUTATIONS:
+        raise ValueError(f"unknown mutation {mutation!r}")
+    before = np.asarray(before, dtype=float)
+    through = np.asarray(through, dtype=float)
+    time = np.asarray(time, dtype=float)
+    status = np.asarray(status)
+    past = time > grid_end
+    # The run's own occurrence: an event of any cause, or a censoring.
+    occurred = status > 0 if curve == "survival" else status == 0
+    if mutation == "past_as_event":
+        occurred = np.where(past, curve == "survival", occurred)
+        past = np.zeros_like(past)
+    observed = occurred & ~past
+    # Censored in this run, read at the curve: [0, S(T)] for a censored row of the survival
+    # run, [0, G(T-)] for an event row of the censoring run (its censoring time is at least T),
+    # and [0, S(u_M)] or [0, G(u_M)] past the cut.
+    reading = before if curve == "censoring" else through
+    if mutation == "censoring_through" and curve == "censoring":
+        reading = through
+    hi = np.where(past, before if mutation == "past_before" else through, reading)
+    lo = np.zeros_like(hi)
+    if mutation == "no_spreading":
+        lo = hi.copy()
+    lo = np.where(observed, through, lo)
+    top = through if mutation == "point_event" and curve == "survival" else before
+    hi = np.where(observed, top, hi)
+    return lo, hi, observed
+
+
+def pit_reading(
+    before: FloatArray,
+    through: FloatArray,
+    time: FloatArray,
+    status: IntArray,
+    grid_end: float,
+    curve: Curve,
+    bins: int = DEFAULT_BINS,
+    m: int = MERGE_EVENTS,
+    *,
+    _mutation: Mutation | None = None,
+) -> PITReading:
+    """Run the censored PIT of one curve on each row's values.
+
+    Parameters
+    ----------
+    before : ndarray
+        ``(n,)`` the curve just before each row's time capped at ``grid_end``,
+        :math:`S(\\tau_i^-)` or :math:`G(\\tau_i^-)`.
+    through : ndarray
+        ``(n,)`` the curve through that time, :math:`S(\\tau_i)` or :math:`G(\\tau_i)`.
+    time : ndarray
+        ``(n,)`` the observed times.
+    status : ndarray
+        ``(n,)`` the event codes, ``0`` for censored.
+    grid_end : float
+        :math:`u_M`: a row whose time is later is censored there in both runs.
+    curve : {"survival", "censoring"}
+        The run.
+    bins : int, default=DEFAULT_BINS
+        The number of equal bins of :math:`[0, 1]`.
+    m : int, default=MERGE_EVENTS
+        The occurrences a merged group needs.
+    _mutation : str or None
+        Private: a deliberate error (:data:`Mutation`) for a mutation control.
+
+    Returns
+    -------
+    PITReading
+        The bin masses, the merged groups and the test.
+    """
+    lo, hi, observed = _intervals(before, through, time, status, grid_end, curve, _mutation)
+    contributions = interval_bins(lo, hi, bins)
+    event_bins = _bin_of(lo[observed], bins)
+    groups = merge_groups(event_bins, bins, m)
+    statistic: float | None = None
+    df: int | None = None
+    p_value: float | None = None
+    reason: str | None = None
+    if len(groups) < 2:
+        reason = TOO_FEW_TEXT
+    else:
+        merged = np.stack([contributions[:, a:b].sum(axis=1) for a, b in groups], axis=1)
+        widths = np.array([(b - a) / bins for a, b in groups])
+        statistic, df, p_value = null_wald(merged, widths)
+        if p_value is None:
+            statistic = df = None
+            reason = DEGENERATE_TEXT
+    return PITReading(
+        curve=curve,
+        masses=contributions.mean(axis=0),
+        events_per_bin=np.bincount(event_bins, minlength=bins),
+        groups=groups,
+        observed=int(observed.sum()),
+        n=int(lo.size),
+        statistic=statistic,
+        df=df,
+        p_value=p_value,
+        reason=reason,
+    )
+
+
+@dataclass(frozen=True)
+class RiskTable:
+    """The rows of one target time and cause binned at the deciles of their predicted risk.
+
+    Parameters
+    ----------
+    low : ndarray
+        ``(bins,)`` the smallest predicted risk in each bin.
+    high : ndarray
+        ``(bins,)`` the largest predicted risk in each bin.
+    rows : ndarray
+        ``(bins,)`` the rows in each bin.
+    predicted : ndarray
+        ``(bins,)`` the mean predicted risk.
+    observed : ndarray
+        ``(bins,)`` the IPCW observed risk
+        :math:`n_b^{-1}\\sum_{i \\in b} 1(\\tilde T_i \\le t, D_i = j) / \\hat G(\\tilde T_i^-)`,
+        ``nan`` in a bin with such a row at :math:`\\hat G(\\tilde T_i^-) = 0`, whose weight
+        is infinite.
+    events : ndarray
+        ``(bins,)`` the rows with an event of the cause at or before the target time.
+    largest_weight : ndarray
+        ``(bins,)`` the largest :math:`1 / \\hat G(\\tilde T_i^-)` among those rows, ``nan``
+        with none and ``inf`` with one at :math:`\\hat G(\\tilde T_i^-) = 0`.
+    below_floor : ndarray
+        ``(bins,)`` the share of those rows with :math:`\\hat G(\\tilde T_i^-)` below the
+        floor, ``nan`` with none.
+    """
+
+    low: FloatArray
+    high: FloatArray
+    rows: IntArray
+    predicted: FloatArray
+    observed: FloatArray
+    events: IntArray
+    largest_weight: FloatArray
+    below_floor: FloatArray
+
+
+def risk_table(
+    predicted: FloatArray,
+    time: FloatArray,
+    status: IntArray,
+    retention: FloatArray,
+    horizon: float,
+    cause: int,
+    floor: float,
+) -> RiskTable:
+    """Bin rows at the deciles of their predicted risk and weigh each bin's events.
+
+    Duplicate decile edges collapse and empty bins are dropped, so every row tied at one
+    predicted value lies in one bin and a model with few distinct risks gives fewer bins.
+
+    Parameters
+    ----------
+    predicted : ndarray
+        ``(n,)`` each row's predicted risk of ``cause`` by ``horizon``.
+    time : ndarray
+        ``(n,)`` the observed times.
+    status : ndarray
+        ``(n,)`` the event codes, ``0`` for censored.
+    retention : ndarray
+        ``(n,)`` :math:`\\hat G(\\tilde T_i^-)`, read only for rows with an event at or before
+        ``horizon``.
+    horizon : float
+        The target time.
+    cause : int
+        The event code of the cause.
+    floor : float
+        The threshold of :attr:`RiskTable.below_floor`.
+
+    Returns
+    -------
+    RiskTable
+        One entry per nonempty bin, lowest predicted risk first.
+    """
+    predicted = np.asarray(predicted, dtype=float)
+    time = np.asarray(time, dtype=float)
+    status = np.asarray(status)
+    retention = np.asarray(retention, dtype=float)
+    edges = np.unique(np.quantile(predicted, np.arange(1, 10) / 10))
+    # A row's bin counts the edges strictly below its risk, so tied rows share a bin.
+    index = np.searchsorted(edges, predicted, side="left")
+    event = (time <= horizon) & (status == cause)
+    weight = np.zeros_like(predicted)
+    # An event row at G(T-) = 0 has an infinite weight (the clipped censoring curve reaches 0
+    # once a censoring jump of one or more occurs), and its bin's observed risk is undefined.
+    weight[event] = np.divide(
+        1.0, retention[event], out=np.full(int(event.sum()), np.inf), where=retention[event] != 0
+    )
+    columns: dict[str, list[float]] = {
+        key: []
+        for key in (
+            "low",
+            "high",
+            "rows",
+            "predicted",
+            "observed",
+            "events",
+            "largest_weight",
+            "below_floor",
+        )
+    }
+    for b in np.unique(index):
+        rows = index == b
+        hits = rows & event
+        columns["low"].append(float(predicted[rows].min()))
+        columns["high"].append(float(predicted[rows].max()))
+        columns["rows"].append(int(rows.sum()))
+        columns["predicted"].append(float(predicted[rows].mean()))
+        infinite = bool(np.isinf(weight[hits]).any())
+        columns["observed"].append(np.nan if infinite else float(weight[rows].sum() / rows.sum()))
+        columns["events"].append(int(hits.sum()))
+        columns["largest_weight"].append(float(weight[hits].max()) if hits.any() else np.nan)
+        columns["below_floor"].append(
+            float(np.mean(retention[hits] < floor)) if hits.any() else np.nan
+        )
+    return RiskTable(
+        low=np.array(columns["low"]),
+        high=np.array(columns["high"]),
+        rows=np.array(columns["rows"], dtype=int),
+        predicted=np.array(columns["predicted"]),
+        observed=np.array(columns["observed"]),
+        events=np.array(columns["events"], dtype=int),
+        largest_weight=np.array(columns["largest_weight"]),
+        below_floor=np.array(columns["below_floor"]),
+    )

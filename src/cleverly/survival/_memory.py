@@ -30,7 +30,8 @@ units of a block, ``P = 2 J Q`` targets and ``E`` the trial steps a pass evaluat
   only through the plug-ins.  With ``n_jobs`` threads each holds one block's working arrays,
   and finished blocks' off-grid rows and targeted jumps wait for their turn; the buffer is
   added on the calling thread once a batch of blocks has finished.
-* ``band``: the multiplier buffer of :func:`~cleverly.inference.simultaneous_bands`.
+* ``band``: the multiplier buffer of :func:`~cleverly.inference.simultaneous_bands`, beside the
+  record's copy of the readers the censored PIT and the risk table take (:func:`record_readers`).
 * ``bootstrap``, with ``n_bootstrap``: the fit's result (every estimate's influence curve, the
   record and the data) and the replicate draws, beside one replicate fit per worker process,
   each at the peak this model predicts for a fit of ``n`` units on the full grid, trained on
@@ -107,7 +108,31 @@ ALLOCATOR_MARGIN: Final = 1.15
 
 
 #: The keyword arguments of :func:`bootstrap_held`, as :func:`peak_bytes` takes them.
-BOOTSTRAP_HELD: Final = ("n", "estimates", "rows", "covariates", "n_bootstrap")
+BOOTSTRAP_HELD: Final = ("n", "causes", "estimates", "rows", "covariates", "n_bootstrap")
+
+
+def record_readers(n: int, causes: int, rows: int) -> int:
+    """The bytes of one copy of the readers the censored PIT and the time-t risk table take.
+
+    The initial pass allocates them (``engine._Initial``) and the record copies them, so a fit
+    holds one copy from the initial pass on and a second from the record on.
+
+    Parameters
+    ----------
+    n : int
+        Units.
+    causes : int
+        Causes ``J``.
+    rows : int
+        Weight rows ``Q``, which bound the target times ``K``.
+
+    Returns
+    -------
+    int
+        The ``(J, n, K)`` risks at the target times and the ``(n,)`` survival just before and
+        through each row's own time and the censoring survival through it, ``8 n (J Q + 3)``.
+    """
+    return F8 * int(n) * (int(causes) * int(rows) + 3)
 
 
 def estimate_count(causes: int, horizons: int, restricted: int) -> int:
@@ -132,13 +157,17 @@ def estimate_count(causes: int, horizons: int, restricted: int) -> int:
     return 4 * J * K + R * (3 * J + 3)
 
 
-def bootstrap_held(*, n: int, estimates: int, rows: int, covariates: int, n_bootstrap: int) -> int:
+def bootstrap_held(
+    *, n: int, causes: int, estimates: int, rows: int, covariates: int, n_bootstrap: int
+) -> int:
     """The bytes the fit's result and the replicate draws hold while the replicates run.
 
     Parameters
     ----------
     n : int
         Units.
+    causes : int
+        Causes ``J``.
     estimates : int
         The fit's estimates (:func:`estimate_count`).
     rows : int
@@ -151,12 +180,12 @@ def bootstrap_held(*, n: int, estimates: int, rows: int, covariates: int, n_boot
     Returns
     -------
     int
-        Each estimate's ``(n,)`` influence curve, the record's ``(2, n, K)`` retention and its
-        per-unit vectors, the stored copy of the data, and an estimate and a standard error per
-        replicate and estimate.
+        Each estimate's ``(n,)`` influence curve, the record's ``(2, n, K)`` retention, its
+        per-unit vectors and its readers (:func:`record_readers`), the stored copy of the data,
+        and an estimate and a standard error per replicate and estimate.
     """
     n, E, Q, p, B = int(n), int(estimates), int(rows), int(covariates), int(n_bootstrap)
-    return F8 * n * (E + 2 * Q + 6 + p + 3) + 2 * F8 * B * E
+    return F8 * n * (E + 2 * Q + 6 + p + 3) + record_readers(n, causes, Q) + 2 * F8 * B * E
 
 
 class ContinuousSurvivalMemoryError(MethodConfigurationError):  # numpydoc ignore=PR01
@@ -262,10 +291,11 @@ def _trial(c: int, J: int, M: int, G: int, *, factual: bool, restricted: bool) -
     """One trial step on a block beside its state and direction, at its peak."""
     cM, cG = c * M, c * G
     # The score temporaries of evaluate_rows: one arm's weighted jumps, the summed ratio, the
-    # ratio cumulated before each time, the survival before each time, two causes' increments
-    # and one cause's cumulated sum beside the next, and on a reduced grid with a restricted
-    # mean one cumulated sum read at every full-grid time.
-    score = 8 * J * cG + 48 * cG + (16 * cM if restricted else 0)
+    # ratio cumulated before each time and the survival before each time, then a cause's
+    # increment and cumulated sum; with several causes the next cause's increment and sum are
+    # formed beside the last's, so two of each are alive at once.  On a reduced grid with a
+    # restricted mean one cumulated sum is also read at every full-grid time.
+    score = 8 * J * cG + (48 if J > 1 else 40) * cG + (16 * cM if restricted else 0)
     return max(
         _direction(c, J, M, G, factual=factual, restricted=restricted),
         # The direction beside the overflow bound's survival before each time, one cause's
@@ -549,12 +579,14 @@ def peak_bytes(
     width = 2 * J * OFF_GRID
     # The data, the per-unit vectors and the record arrays, live through every phase: the
     # design and its inputs, the folds, the propensities, the retention readers, each model's
-    # scales (and cell indices), the target weights and the metric.
+    # scales (and cell indices), the target weights and the metric, and the readers the
+    # record takes.
     fixed = (
         FIXED
         + F8 * n * (p + 4) * 3
         + F8 * n * 8
         + 16 * n * Q
+        + record_readers(n, J, Q)
         + 16 * (J + 1) * n * (2 if stratified_learner else 1)
         + F8 * Q * M
         + F8 * P * P * 4
@@ -635,7 +667,8 @@ def peak_bytes(
         "initial": initial,
         "walk": walk,
         "off_grid": final_phase(switched),
-        "band": 5 * influence + band,
+        # The record's copy of the readers is made after the final pass, before the estimates.
+        "band": 5 * influence + band + record_readers(n, J, Q),
     }
 
     def bootstrap_phase(switched: bool) -> int:
@@ -659,7 +692,7 @@ def peak_bytes(
             n_jobs=1,
         ).bytes
         held = bootstrap_held(
-            n=n, estimates=estimates, rows=Q, covariates=p, n_bootstrap=n_bootstrap
+            n=n, causes=J, estimates=estimates, rows=Q, covariates=p, n_bootstrap=n_bootstrap
         )
         return held + max(1, int(bootstrap_workers)) * replicate
 
@@ -1103,6 +1136,7 @@ __all__ = [
     "longitudinal_memory",
     "nuisance_bytes",
     "peak_bytes",
+    "record_readers",
     "resident_count",
     "slot_bytes",
     "train_size",

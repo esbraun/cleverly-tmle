@@ -339,4 +339,5 @@ refuter-calibration-continuous-survival
 refuter-calibration-longitudinal
 refuter-calibration-point
 refuter-sampled
+survival-calibration-continuous
 ```

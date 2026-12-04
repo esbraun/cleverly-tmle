@@ -114,7 +114,10 @@ On `TimeToEvent(grid="continuous")`, `TMLEMethod` builds `ContinuousSurvivalTMLE
 TMLE of each cause's risk under each arm with no time grid. You can also construct it directly
 with the target times and call `fit()` on one row per unit. Its result is a
 `ContinuousSurvivalResult`, whose `record` is a `ContinuousSurvivalRecord`. `CoxHazard` is the
-hazard learner of its default libraries.
+hazard learner of its default libraries. `censored_pit(result)` checks the fitted all-cause
+survival and censoring curves against the observed times and returns one `CensoredPIT` per curve;
+`result.diagnostics.nuisance_models()` holds those readings and a `RiskCalibration` table of
+predicted against observed risk at each target time and cause.
 
 ```{eval-rst}
 .. autosummary::
@@ -124,6 +127,9 @@ hazard learner of its default libraries.
    cleverly.survival.ContinuousSurvivalResult
    cleverly.survival.ContinuousSurvivalRecord
    cleverly.survival.CoxHazard
+   cleverly.survival.CensoredPIT
+   cleverly.survival.RiskCalibration
+   cleverly.survival.diagnostics.censored_pit
 ```
 
 ## Continuous-time longitudinal
