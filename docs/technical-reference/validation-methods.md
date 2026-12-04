@@ -3950,11 +3950,12 @@ and 0.1099 of the PITs in each tenth, which is why the PIT uniformity test canno
 On a longitudinal `LTMLE`, `SDR` or `IPSI` fit, and on the collaborative and drift-corrected
 survival variants, `learners()` reads each node's models
 (`src/cleverly/validation/_learner_longitudinal.py`). No check prints that a learner is
-adequate. The study that measures these checks, `learner-assessment-longitudinal`, is declared
-and has not run (`tests/studies/learner_assessment_longitudinal.py`). Its pilot and its declared
-run share one driver, `tests/canonical/learner_assessment_longitudinal/regenerate.py`. The pilot
-ran, and its record is committed in `tests/canonical/learner_assessment_longitudinal/pilot/`. This section states what each
-check computes and the conditions it needs, and quotes no rate.
+adequate. The [registered study](method-evidence/learner-assessment-longitudinal.md)
+(`tests/studies/learner_assessment_longitudinal.py`) measures each check on pipelines of known
+status and passes every gated rule. Its page states the rates, including what a flag does not
+mean: a valid estimate with an inexact hazard density was flagged on 62 of 200 data sets, and at
+the 0.7 rung the ladder rejected upward on 71 of 200 valid `LTMLE` fits. This section states what
+each check computes and the conditions it needs.
 
 **Where each nuisance error enters.** Each estimator's remainder is a sum over nodes of products,
 so a flagged mechanism does not by itself bias the estimate.

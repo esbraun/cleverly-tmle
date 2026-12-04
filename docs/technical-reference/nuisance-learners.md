@@ -361,6 +361,12 @@ confirms, at $n = 1000$, that the `density` and `ratio_balance` tests hold their
 true density and ratio and detect a mechanism fitted without a confounder, and that the ladder
 separates an in-sample pipeline from a cross-fitted one on a scalar dose, a clustered dose and a
 dose with missing outcomes.
+The registered [learner-assessment study on longitudinal fits](method-evidence/learner-assessment-longitudinal.md)
+confirms, at $n = 1000$, that the history test, the per-node coverage test and the balance check
+hold their level on the true mechanisms, densities and ratios, that each detects a nuisance
+fitted without a variable it depends on and the regression slopes an overfitted regression, and
+that the ladder separates an in-sample `LTMLE` pipeline from a cross-fitted one. The valid
+pipelines' ladders rejected upward often there too (71 of 200 `LTMLE` fits at the 0.7 rung).
 
 On that study, a flag reads the treatment model, not the estimate: a hazard density that
 cannot represent the true dose was flagged on 16% of data sets while its pipeline's

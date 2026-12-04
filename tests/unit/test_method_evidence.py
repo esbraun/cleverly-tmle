@@ -1518,6 +1518,33 @@ class TestPublishedVerdicts:
                     f"{row.cell} publishes passed={row.passed} against its own rule"
                 )
 
+        # ``learner-assessment-longitudinal`` (X130 Part C): as the dose study, each gated row
+        # reads a rule across cells (a binomial count against a range or a cap, a pair of
+        # Clopper-Pearson intervals, an exact identity), recomputed from the committed rows by
+        # the study's own ``verdicts``. Only a gated rule's own cell is positive; the valid side
+        # of a separation rule is a reading.
+        longitudinal = published["property"].str.startswith("longitudinal_")
+        if longitudinal.any():
+            module = study.properties()
+            from tests.studies import learner_assessment_longitudinal as longitudinal_study
+
+            record = longitudinal_study.PILOT_RECORD
+            rows = read_rows(study.artifact("property-replicates.parquet"))
+            shown = module.verdicts(rows, record)
+            expected_longitudinal = {
+                cell: bool(shown[rule]["passed"])
+                for rule, cell in module.rule_cells(record).items()
+                if shown[rule]["gated"]
+            }
+            for row in published.loc[longitudinal].itertuples():
+                key = (row.property, row.cell)
+                assert row.role != "positive" or key in expected_longitudinal, (
+                    f"{row.cell} is gated by no rule this test recomputes"
+                )
+                assert bool(row.passed) is expected_longitudinal.get(key, True), (
+                    f"{row.cell} publishes passed={row.passed} against its own rule"
+                )
+
         # ``learner-assessment-dose`` (X130 Part B): each gated row reads a rule across cells (a
         # binomial count against a declared range, a pair of Clopper-Pearson intervals, an exact
         # identity), so its verdict is recomputed from the committed rows by the study's own
@@ -2807,6 +2834,16 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         # X130 A3: the reassignment study's false-alarm, detection, keep and SE-ratio rules and
         # its gated-to-fail controls.  Checked row by row below.
         "reassignment_rules",
+        # X130 Part C: the longitudinal study's level, cap, detection and separation rules and
+        # their gated-to-fail controls.  Checked row by row below.
+        "longitudinal_history",
+        "longitudinal_history_oracle",
+        "longitudinal_slope",
+        "longitudinal_density",
+        "longitudinal_balance",
+        "longitudinal_coverage_oracle",
+        "longitudinal_balance_oracle",
+        "longitudinal_ladder",
         "residual_necessity",
         # X76 (c), the patience study: a stop share or a share of models without W1 against
         # its floor, and the paired greedy difference against 0.25 whole-path SDs.
@@ -3088,6 +3125,11 @@ DIAGNOSTIC_PROPERTIES = frozenset(
         # X130 A3: the reassignment study's per-sample readings and entry simulations, which
         # its rules read through ``reassignment_rules``.
         "reassignment_readings",
+        # X130 Part C: the longitudinal study's drift readings, direct simulations and unit
+        # witnesses at their declared seed counts.
+        "longitudinal_drift",
+        "longitudinal_direct",
+        "longitudinal_witness",
         "reassignment_entries",
         # X33's bounded fits on the parameters the bounds do not gate, and the unbounded fits on
         # the same draws, each reported with no verdict.
@@ -3682,6 +3724,10 @@ STREAM_SEEDED_STUDIES: dict[str, str] = {
     "learner-assessment-dose": (
         "tests/unit/test_learner_assessment_dose_design.py::"
         "test_seeds_are_distinct_across_families_and_sets"
+    ),
+    "learner-assessment-longitudinal": (
+        "tests/unit/test_learner_assessment_longitudinal_design.py::"
+        "test_seeds_are_off_the_probes_and_distinct"
     ),
 }
 
