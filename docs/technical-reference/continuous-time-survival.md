@@ -190,12 +190,18 @@ Before this, the engine refused any fit with a deep pair, at either arm, though 
 deep pair divides no nonzero residual. The witnesses, which compare each quotient with arithmetic
 in an unbounded exponent range, are in `tests/unit/test_continuous_survival_underflow.py`. Under
 the narrowed refusal every fit the registered studies had recorded as lost to it fits, the two
-withheld bootstrap fits included; a targeted rerun
-(`tests/studies/continuous_survival_underflow_rerun.py`) put their rows in the six records, and no
-verdict moved. A bootstrap fit the records kept may still have lost up to 1% of its refits to the
-old refusal. Its committed rows do not show which, so those refits stay unidentified until the
-screen of every bootstrap fit (`tests/studies/continuous_survival_bootstrap_screen.py`) runs, and
-the bootstrap records' accounting is complete for withheld fits only.
+withheld bootstrap fits included. A bootstrap fit the records kept could also have lost up to 1%
+of its refits to the old refusal, which its committed rows do not show. The screen of every
+bootstrap fit (`tests/studies/continuous_survival_bootstrap_screen.py`) ran each refit's initial
+pass, where that refusal was raised, and found 120 such refits in 52 fits: the two withheld fits
+and 50 kept ones, each of which lost 1 to 5 refits.
+
+A targeted rerun (`tests/studies/continuous_survival_underflow_rerun.py`) put the recorded
+failures' rows in the six records and refits all 52 bootstrap fits with every refit, so the
+records' accounting covers every fit the change moved. No refit of the 52 failed, and no verdict
+moved. Bootstrap records fit before the held-pair retry fix (#996) may contain rare stalled refits.
+Slice checks found none in about 2,500 refits per bootstrap study, and the inherited fits are not
+claimed to match the current code exactly.
 
 ## The one-step walk
 

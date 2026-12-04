@@ -1,7 +1,7 @@
 {
   "composite": {
     "analysis": {
-      "cleverly_commit": "be3c409510297d8b2de161de92329284e7041251",
+      "cleverly_commit": "42f4cb5187626bca7493e9fad886e79cf47db5c5",
       "cleverly_worktree_clean": true
     },
     "artifact_attribution": {
@@ -26,7 +26,7 @@
     "carried_rows_sha256": "0ce44f386c68dc5a9ad65824ede7144d587589f4866ec998b149750262c0bbfb",
     "operation_plan": {
       "path": "tests/canonical/underflow-rerun-plan.json",
-      "sha256": "f10f168f7bdb7b01885b7c98428ab93bdf773f53f6eef8c8599ffaed80c1b64c"
+      "sha256": "f91db11a452cdb78bee0d960aae6efabec76bc4b10609477a43b13421c6e031c"
     },
     "replacement": {
       "keys": [
@@ -35,20 +35,40 @@
           465
         ]
       ],
-      "producer": {
-        "cleverly_worktree_clean": false,
-        "commit": "04f068f2eba4a8195ee28eb7c59569c59240f4ae",
-        "numpy": "2.5.5",
-        "pandas": "3.1.2",
-        "python": "3.13.14",
-        "scikit-learn": "1.9.1",
-        "scipy": "1.18.1",
-        "worktree_note": "the fits ran at 04f068f2e with this rerun module uncommitted: tests/studies/continuous_survival_underflow_rerun.py did not exist at that commit; its fit path calls each study's own draw and fit, and the library source at 04f068f2e equals the head's"
+      "producers": {
+        "bootstrap": {
+          "cleverly_worktree_clean": true,
+          "commit": "6e4c3ee061036ce6a7fd6832f343e116cf47b8ad",
+          "joblib": "1.6.0",
+          "numpy": "2.5.4",
+          "pandas": "3.1.1",
+          "python": "3.13.14",
+          "required_commit": "5947e94d4d7c6c99aaf75ebc282d7a07509eb090",
+          "scikit-learn": "1.9.1",
+          "scipy": "1.18.1",
+          "threads": {
+            "MKL_NUM_THREADS": "1",
+            "NUMEXPR_NUM_THREADS": "1",
+            "OMP_NUM_THREADS": "1",
+            "OPENBLAS_NUM_THREADS": "1",
+            "VECLIB_MAXIMUM_THREADS": "1"
+          }
+        },
+        "primary": {
+          "cleverly_worktree_clean": false,
+          "commit": "04f068f2eba4a8195ee28eb7c59569c59240f4ae",
+          "numpy": "2.5.5",
+          "pandas": "3.1.2",
+          "python": "3.13.14",
+          "scikit-learn": "1.9.1",
+          "scipy": "1.18.1",
+          "worktree_note": "the fits ran at 04f068f2e with this rerun module uncommitted: tests/studies/continuous_survival_underflow_rerun.py did not exist at that commit; its fit path calls each study's own draw and fit, and the library source at 04f068f2e equals the head's"
+        }
       },
       "reason": "the underflow refusal narrowed to the received arm by the unit's own time (X131); the replaced keys were recorded failures of that refusal",
       "record": {
         "path": "tests/studies/continuous_survival_underflow_rerun.json",
-        "sha256": "0db9efc534c516b3511a76d1fc3cf8708bb2047e0b45421c925e27bc2e106103"
+        "sha256": "eeb206d2a986b5ca2387f3f1cc3caf29686edb0cadc3c3ee1ead6194bc33c70f"
       },
       "replay_tolerance": 1e-09,
       "witness_misses": []

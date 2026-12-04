@@ -3,12 +3,12 @@
   "mode": "targeted_underflow_rerun",
   "record": {
     "path": "tests/studies/continuous_survival_underflow_rerun.json",
-    "sha256": "0db9efc534c516b3511a76d1fc3cf8708bb2047e0b45421c925e27bc2e106103"
+    "sha256": "eeb206d2a986b5ca2387f3f1cc3caf29686edb0cadc3c3ee1ead6194bc33c70f"
   },
   "studies": {
     "continuous-survival-bootstrap": {
-      "baseline_key_rows": 0,
-      "carried_rows_sha256": "f4b2db45d6fe211f54281da0a16d85788ed06f393e0eab6c7eb92f3215b05949",
+      "baseline_key_rows": 384,
+      "carried_rows_sha256": "0bf53eaa1a676bbe03b8d8959734d71e59fa03fc2213b915982b6a828c936fd0",
       "carried_tables": [
         "calibration.csv",
         "early-time.csv",
@@ -17,7 +17,135 @@
       "keys": [
         [
           "b1_in_sample",
+          18
+        ],
+        [
+          "b1_in_sample",
+          26
+        ],
+        [
+          "b1_in_sample",
+          242
+        ],
+        [
+          "b1_in_sample",
+          359
+        ],
+        [
+          "b1_in_sample",
+          408
+        ],
+        [
+          "b1_in_sample",
+          533
+        ],
+        [
+          "b1_in_sample",
+          1008
+        ],
+        [
+          "b1_in_sample",
+          1033
+        ],
+        [
+          "b1_in_sample",
+          1084
+        ],
+        [
+          "b1_in_sample",
+          1151
+        ],
+        [
+          "b1_in_sample",
+          1159
+        ],
+        [
+          "b1_in_sample",
+          1234
+        ],
+        [
+          "b1_in_sample",
+          1277
+        ],
+        [
+          "b1_in_sample",
+          1311
+        ],
+        [
+          "b1_in_sample",
+          1377
+        ],
+        [
+          "b1_in_sample",
+          1597
+        ],
+        [
+          "b1_in_sample",
+          1703
+        ],
+        [
+          "b1_in_sample",
+          1713
+        ],
+        [
+          "b1_in_sample",
+          1956
+        ],
+        [
+          "b1_in_sample",
+          2007
+        ],
+        [
+          "b1_in_sample",
+          2116
+        ],
+        [
+          "b1_in_sample",
+          2219
+        ],
+        [
+          "b1_in_sample",
+          2281
+        ],
+        [
+          "b1_in_sample",
+          2322
+        ],
+        [
+          "b1_in_sample",
+          2475
+        ],
+        [
+          "b1_in_sample",
+          2635
+        ],
+        [
+          "b1_in_sample",
+          2719
+        ],
+        [
+          "b1_in_sample",
+          2770
+        ],
+        [
+          "b1_in_sample",
+          2812
+        ],
+        [
+          "b1_in_sample",
+          2838
+        ],
+        [
+          "b1_in_sample",
           2894
+        ],
+        [
+          "b1_in_sample",
+          2986
+        ],
+        [
+          "b1_in_sample",
+          3019
         ]
       ],
       "kind": "primary",
@@ -25,15 +153,87 @@
       "row_file": "replicates.parquet"
     },
     "continuous-survival-bootstrap-cross-fitted": {
-      "baseline_key_rows": 0,
-      "carried_rows_sha256": "f5793f3a5754204e6ee428134c12db5d6cc82ae53890ed73cc7e8a11788aacdd",
+      "baseline_key_rows": 324,
+      "carried_rows_sha256": "96df38e28aca0bb751d2b55d16adc89f2feccc04592483064ea50b613ca31b7d",
       "carried_tables": [
         "calibration.csv"
       ],
       "keys": [
         [
           "b2_cross_fitted",
+          84
+        ],
+        [
+          "b2_cross_fitted",
+          85
+        ],
+        [
+          "b2_cross_fitted",
+          170
+        ],
+        [
+          "b2_cross_fitted",
+          250
+        ],
+        [
+          "b2_cross_fitted",
+          455
+        ],
+        [
+          "b2_cross_fitted",
+          486
+        ],
+        [
+          "b2_cross_fitted",
+          534
+        ],
+        [
+          "b2_cross_fitted",
           543
+        ],
+        [
+          "b2_cross_fitted",
+          616
+        ],
+        [
+          "b2_cross_fitted",
+          686
+        ],
+        [
+          "b2_cross_fitted",
+          687
+        ],
+        [
+          "b2_cross_fitted",
+          689
+        ],
+        [
+          "b2_cross_fitted",
+          703
+        ],
+        [
+          "b2_cross_fitted",
+          796
+        ],
+        [
+          "b2_cross_fitted",
+          807
+        ],
+        [
+          "b2_cross_fitted",
+          817
+        ],
+        [
+          "b2_cross_fitted",
+          903
+        ],
+        [
+          "b2_cross_fitted",
+          968
+        ],
+        [
+          "b2_cross_fitted",
+          988
         ]
       ],
       "kind": "primary",
