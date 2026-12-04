@@ -1,14 +1,17 @@
 """Covariate-balance-over-time summaries the contract test checks (X103).
 
 One longitudinal fit (with the feedback check), one survival-family fit (feedback omitted),
-one continuous-time survival fit, and one collaborative survival fit, which carries the
-note that its weights come from a selected propensity model.
+one continuous-time survival fit, one collaborative survival fit, which carries the
+note that its weights come from a selected propensity model, and a cross-fitted fit whose
+rows carry null bands, with a planted finding as its witness.
 """
 
 from __future__ import annotations
 
 import functools
+import math
 import warnings
+from dataclasses import replace
 from typing import Any
 
 from cleverly._summary import vocabulary
@@ -17,6 +20,7 @@ from cleverly.sensitivity import BalanceOverTime, covariate_balance
 
 from .. import _capability_sweep_support as sweep
 from . import Case
+from . import longitudinal as fits
 from ._check_fidelity import close, header_values, text_tables
 
 __all__ = ["FIXTURES"]
@@ -52,6 +56,21 @@ def continuous() -> BalanceOverTime:
 def collaborative() -> BalanceOverTime:
     """A collaborative survival fit, whose weights come from a selected model."""
     return _balance(sweep.fit_survival_ctmle)
+
+
+@functools.cache
+def cross_fitted() -> BalanceOverTime:
+    """A cross-fitted SDR fit: the rows carry null bands and a tested family (X132 Part B)."""
+    return _balance(fits.sdr)
+
+
+def planted_finding() -> BalanceOverTime:
+    """Witness: the cross-fitted table with its first banded row made a finding."""
+    balance = cross_fitted()
+    rows = list(balance.rows)
+    index = next(i for i, row in enumerate(rows) if math.isfinite(row.smd_null_low))
+    rows[index] = replace(rows[index], finding=True, smd_weighted_p=0.0001)
+    return replace(balance, rows=tuple(rows))
 
 
 def read_balance_time(balance: BalanceOverTime, text: str) -> None:
@@ -90,4 +109,6 @@ FIXTURES = {
     "balance_time_survival": _case(survival, ("A1", "A2", "W1", "W2")),
     "balance_time_continuous": _case(continuous, ("A", "W")),
     "balance_time_collaborative": _case(collaborative, ("A", "W1", "W2")),
+    "balance_time_cross_fitted": _case(cross_fitted, ("A1", "A2", "L2", "W1", "W2")),
+    "balance_time_finding_witness": _case(planted_finding, ("A1", "A2", "L2", "W1", "W2")),
 }

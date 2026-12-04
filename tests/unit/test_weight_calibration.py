@@ -1031,6 +1031,33 @@ FAMILY_REFUSALS = {
         RefusalReason.IMPLEMENTATION_GAP,
         "X132",
     ),
+    "longitudinal replicate design": (
+        _stand_in("longitudinal", "tmle", **{**_NO_DESIGN, "replicates": object()}),
+        RefusalReason.IMPLEMENTATION_GAP,
+        "X132",
+    ),
+    "longitudinal two-phase": (
+        _stand_in("longitudinal", "tmle", **{**_NO_DESIGN, "two_phase": object()}),
+        RefusalReason.IMPLEMENTATION_GAP,
+        "X132",
+    ),
+    "blip replicate design": (
+        _stand_in("blip", "tmle", **{**_NO_DESIGN, "replicates": object()}),
+        RefusalReason.IMPLEMENTATION_GAP,
+        "X132",
+    ),
+    "blip node-fit replicate design": (
+        SimpleNamespace(
+            assessment_family="blip",
+            data=None,
+            node_fits=[
+                SimpleNamespace(data=SimpleNamespace(**_NO_DESIGN)),
+                SimpleNamespace(data=SimpleNamespace(**{**_NO_DESIGN, "replicates": object()})),
+            ],
+        ),
+        RefusalReason.IMPLEMENTATION_GAP,
+        "X132",
+    ),
     "continuous treatment": (
         _stand_in("point", **{**_NO_DESIGN, "has_arms": False}),
         RefusalReason.API_REDIRECTION,
@@ -1060,6 +1087,10 @@ TEXTS = {
     "two-phase": "refuses a fit with a sampling design (two-phase or case-control)",
     "case-control": "refuses a fit with a sampling design (two-phase or case-control)",
     "replicate design": "refuses a replicate-weight design",
+    "longitudinal replicate design": "refuses a replicate-weight design",
+    "longitudinal two-phase": "refuses a fit with a sampling design (two-phase or case-control)",
+    "blip replicate design": "refuses a replicate-weight design",
+    "blip node-fit replicate design": "refuses a replicate-weight design",
     "continuous treatment": "reads the probability of a treatment arm, and a continuous "
     "treatment has none: its weight is a density ratio.",
 }

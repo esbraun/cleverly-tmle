@@ -33,7 +33,7 @@ __all__ = [
 #: The condition of every non-TMLE refusal, after ``"{what} refuses a {method} fit: "``.
 NON_TMLE_WEIGHT_CONDITION: Final = (
     "the inverse-weight calibration and the balance tests cover TMLE estimators only, because "
-    "they read the weights a targeted estimator's clever covariate divides by, and no new tool "
+    "they read the weights a targeted estimator divides by, and no new tool "
     "extends a non-TMLE estimator."
 )
 
@@ -57,6 +57,26 @@ def _gap(condition: str, alternative: str = _GAP_ALTERNATIVE) -> Refusal:
     return Refusal(
         RefusalReason.IMPLEMENTATION_GAP, condition, alternative=alternative, roadmap="X132"
     )
+
+
+def _design_refusal(what: str, data: Any) -> Refusal | None:
+    """The refusal of a sampling or replicate-weight design, on every family that runs."""
+    if data is None:
+        return None
+    if _sampling_design(data):
+        return _gap(
+            f"{what} refuses a fit with a sampling design (two-phase or case-control): the "
+            "test's null variance treats each row's treatment as a draw from its fitted score, "
+            "which sampling on the outcome breaks, and no design-weighted form is built. Part C "
+            "of X132 decides it."
+        )
+    if getattr(data, "replicates", None) is not None:
+        return _gap(
+            f"{what} refuses a replicate-weight design: the design states its variance through "
+            "replicate weights, and the replicate form of the test is not built. Part C of X132 "
+            "decides it."
+        )
+    return None
 
 
 def _redirect(what: str, method: str, alternative: str) -> Refusal:
@@ -84,7 +104,7 @@ def weight_tools_refusal(
     Refusal or None
         ``None`` on a point fit of ``TMLE`` (cross-fitted, in sample, repeated, CV-TMLE),
         ``CTMLE`` or ``DRTMLE`` with an arm-coded treatment and no sampling or replicate
-        design, and on a longitudinal fit of ``LTMLE``, ``SDR``, ``IPSI``,
+        design, and, without such a design, on a longitudinal fit of ``LTMLE``, ``SDR``, ``IPSI``,
         ``SurvivalCTMLE``, ``SurvivalDRTMLE`` or an analytic ``RieszLTMLE``, whose members
         omit the nodes they cannot read, and on a blip projection, whose node fits and
         pre-node retention are read (X132 Part B). Every other fit gets the record of X132's
@@ -115,9 +135,9 @@ def weight_tools_refusal(
                     "diagnostics.nuisance_models().representer_frame()."
                 ),
             )
-        return None
+        return _design_refusal(what, getattr(result, "data", None))
     if family == "blip":
-        return None
+        return _blip_design_refusal(result, what)
     if family == "dose_response":
         return Refusal(
             RefusalReason.INVALID_DECLARATION,
@@ -133,19 +153,9 @@ def weight_tools_refusal(
     if getattr(getattr(result, "config", None), "parameter_axis", None) == "effect_modification":
         return _gap(_part_c(what, "effect_modification"))
     data = getattr(result, "data", None)
-    if data is not None and _sampling_design(data):
-        return _gap(
-            f"{what} refuses a fit with a sampling design (two-phase or case-control): the "
-            "test's null variance treats each row's treatment as a draw from its fitted score, "
-            "which sampling on the outcome breaks, and no design-weighted form is built. Part C "
-            "of X132 decides it."
-        )
-    if data is not None and getattr(data, "replicates", None) is not None:
-        return _gap(
-            f"{what} refuses a replicate-weight design: the design states its variance through "
-            "replicate weights, and the replicate form of the test is not built. Part C of X132 "
-            "decides it."
-        )
+    design = _design_refusal(what, data)
+    if design is not None:
+        return design
     if data is not None and not bool(getattr(data, "has_arms", True)):
         return Refusal(
             RefusalReason.API_REDIRECTION,
@@ -166,6 +176,18 @@ def weight_tools_refusal(
                 "diagnostics.nuisance_models().representer_frame()."
             ),
         )
+    return None
+
+
+def _blip_design_refusal(result: Any, what: str) -> Refusal | None:
+    """A blip projection inherits its node fits' designs: refuse when any fit has one."""
+    found = _design_refusal(what, getattr(result, "data", None))
+    if found is not None:
+        return found
+    for fit in getattr(result, "node_fits", None) or ():
+        found = _design_refusal(what, getattr(fit, "data", None))
+        if found is not None:
+            return found
     return None
 
 

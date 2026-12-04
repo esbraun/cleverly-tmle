@@ -606,7 +606,7 @@ balance that covariate there. The bands sit in `to_frame()` (`smd_null_low`, `sm
 band, a group too small to reach a finding is left out, and `draws=0` skips the redraws, which
 take a few seconds on a fit like this one. The
 [technical reference](../technical-reference/validation-methods.md#covariate-balance-and-its-null-bands)
-gives the rule. These bands are Python property evidence until their registered study runs.
+gives the rule. These bands are unit-tested only until their registered study runs.
 
 The feedback check compares a later covariate across an earlier treatment. After weighting, a
 difference there means the treatment changed the covariate; before weighting it also mixes in

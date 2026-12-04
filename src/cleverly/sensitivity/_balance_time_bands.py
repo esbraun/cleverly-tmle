@@ -368,7 +368,8 @@ def time_bands(
     for source in sources:
         for stratum in source.strata:
             for layer in stratum.layers:
-                layer_law[id(layer)] = stratum.law
+                # The layer's own rows: a covariate finite on fewer rows has fewer draws.
+                layer_law[id(layer)] = stratum.law[layer.local]
     for layer, _ in every:
         assert e_min is not None
         expected = _expected_counts(layer.lay, layer_law[id(layer)])

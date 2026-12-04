@@ -98,7 +98,9 @@ def enumerated(panel: dict[str, Any]) -> dict[str, Any]:
     (stratum,) = [s for s in source.strata if s.layers[0].lay.n == ROWS]
     (layer,) = stratum.layers
     labels = ((np.arange(2**ROWS)[:, None] >> np.arange(ROWS)) & 1).astype(np.int8)
-    law = stratum.law
+    # The exact law comes from the panel's declared node-2 score, not from the code: the
+    # stratum A1 = 1 is the panel's first ROWS rows.
+    law = np.column_stack([1 - panel["p2"], panel["p2"]])[:ROWS]
     probability = np.prod(np.where(labels == 1, law[:, 1], law[:, 0]), axis=1)
     return {
         "stratum": stratum,
@@ -131,6 +133,24 @@ def _quantile(values: np.ndarray, probability: np.ndarray, level: float) -> np.n
 
 def _observed(panel: dict[str, Any], layer: Any) -> np.ndarray:
     return np.array([panel["rows"][key].smd_weighted for key in layer.keys])
+
+
+def test_the_stratum_reads_the_declared_law(
+    panel: dict[str, Any], enumerated: dict[str, Any]
+) -> None:
+    """The redraw law, the bounded denominators and the covariates are the panel's own."""
+    stratum, layer = enumerated["stratum"], enumerated["layer"]
+    law = np.column_stack([1 - panel["p2"], panel["p2"]])[:ROWS]
+    np.testing.assert_allclose(stratum.law, law, rtol=1e-12)
+    np.testing.assert_allclose(layer.lay.score, law, rtol=1e-12)
+    # Node 2's confounding denominator: the bounded product of the node-1 factor and g_2(a).
+    expected = np.clip(panel["p1"][:ROWS, None] * law, *BOUNDS)
+    np.testing.assert_allclose(layer.lay.clipped, expected, rtol=1e-12)
+    # The covariates up to node 2, each up to a shift (an SMD does not see one).
+    matrix = np.asarray(layer.lay.matrix)
+    for column, name in enumerate(("w", "l1", "l2")):
+        shift = matrix[:, column] - panel[name][:ROWS]
+        np.testing.assert_allclose(shift, shift[0], atol=1e-12)
 
 
 def test_the_layout_reproduces_the_table(panel: dict[str, Any], enumerated: dict[str, Any]) -> None:

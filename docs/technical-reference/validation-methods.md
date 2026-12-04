@@ -307,7 +307,7 @@ continuous-time survival fit's balance carries no bands.
 
 | witness | what it checks |
 | --- | --- |
-| `tests/unit/test_balance_time_bands.py` | on a two-node fixed-score panel, the stratum layout against the table's SMDs; the Monte Carlo p-values and band ends against the exact law over all $2^{18}$ label assignments of one stratum, at $B = 20{,}000$; three mutations against that law, each of which moves the band: holding the observed own factor, holding the observed spread, and redrawing the earlier node; feedback and small-strata rows without a band; the seed replay and the exposure streams; $e_{\min}$ at two family sizes; the draw floor, the clustered and the large-call references; on a fit, the point columns unchanged by the bands and the in-sample omission |
+| `tests/unit/test_balance_time_bands.py` | on a two-node fixed-score panel, the stratum layout against the table's SMDs; the stratum's redraw law, bounded denominators and covariates against the panel's declared scores; the Monte Carlo p-values and band ends against the exact law over all $2^{18}$ label assignments of one stratum, computed from those declared scores, at $B = 20{,}000$; three mutations against that law, each of which moves the band: holding the observed own factor, holding the observed spread, and redrawing the earlier node; feedback and small-strata rows without a band; the seed replay and the exposure streams; $e_{\min}$ at two family sizes; the draw floor, the clustered and the large-call references; on a fit, the point columns unchanged by the bands and the in-sample omission |
 
 **What it does not tell you.** A table with bands prints the shared sentences of `iw_cannot_show`
 (only the first on declared probabilities) and its own reference sentence, none of the
@@ -837,10 +837,12 @@ ratio, read by `ratio_balance`), and a modified treatment policy's members are n
 A blip projection tests each node fit's members, named by the node, and the pre-node retention
 $1/\hat{\bar\pi}_{t-1}$ the projection divides by: its censoring and competing factors before the
 node, once where a node fit reads the same model, and their running product over two or more
-steps. `tests/unit/test_weight_calibration_longitudinal.py` checks each member against an
-enumerated law with its mutation controls, and `tests/unit/test_learner_assessment_families.py`
-the blip family. Part B's registered study P0-B has not run, so these members are Python property
-evidence only.
+steps. `tests/unit/test_weight_calibration_longitudinal.py` checks the per-node, cumulative and
+tilt moments on an enumerated two-node law with mutation controls whose exact moments differ, and
+on real policy, IPSI, eliminating and collaborative fits checks that each member reads the node's
+own labels, scores and policy weight (a deliberate mutation of each fails it).
+`tests/unit/test_learner_assessment_families.py` checks the blip family. Part B's registered
+study P0-B has not run, so these members are unit-tested only, study pending.
 
 **Refusals.** The test covers TMLE estimators only. A non-TMLE fit is redirected to its TMLE
 counterpart, a dose-response or g-computation fit refuses as an invalid declaration, and the

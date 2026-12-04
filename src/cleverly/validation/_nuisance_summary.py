@@ -514,7 +514,9 @@ def _weight_table(reading: InverseWeightCalibration) -> SummaryTable | None:
                 Cell(test.name, model_words(test.name)),
                 _number(test.statistic, 2),
                 Cell(test.df, str(test.df)) if test.df else Cell(None, vocabulary.MISSING),
-                Cell(test.p_value, pvalue_text(test.p_value)),
+                Cell(test.p_value, pvalue_text(test.p_value))
+                if math.isfinite(test.p_value)
+                else Cell(None, vocabulary.MISSING),
                 Cell(
                     test.reference,
                     vocabulary.MISSING

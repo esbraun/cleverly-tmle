@@ -34,7 +34,7 @@ divided by.
 
 from __future__ import annotations
 
-import zlib
+import hashlib
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import Any, Final
@@ -76,6 +76,7 @@ __all__ = [
     "IW_FOLLOWERS",
     "IW_HELD",
     "IW_LONGITUDINAL_IN_SAMPLE",
+    "IW_MIXED_NODE",
     "IW_MTP",
     "IW_NO_CENSORED",
     "IW_NO_COMPETING",
@@ -107,6 +108,16 @@ IW_LONGITUDINAL_IN_SAMPLE: Final = (
 IW_CONTINUOUS_NODE: Final = (
     "the node's weight is a density ratio, not the probability of an arm; its balance identity "
     "is the ratio_balance check of diagnostics.learners()"
+)
+
+#: R-B6: the cumulative member of a regimen through a mixed node on the density route. The
+#: node's categorical cells are tested as their own members on every row at risk; its dose part
+#: is a density ratio, which the cumulative redraw does not draw.
+IW_MIXED_NODE: Final = (
+    "a mixed node's dose part is a density ratio, which the cumulative redraw does not draw; "
+    "the node's categorical cells are tested as their own members on every row at risk, not "
+    "on the regimen's followers, and its doses by the ratio_balance check of "
+    "diagnostics.learners()"
 )
 
 #: R-B6b: a modified treatment policy on a categorical node.
@@ -605,17 +616,18 @@ def _regimens_text(labels: Sequence[str]) -> str:
 
 
 def _hash(*arrays: Any) -> bytes:
-    digest = 0
-    parts = []
+    """A 128-bit content digest of ``arrays``, each framed by its dtype, shape and length."""
+    digest = hashlib.blake2b(digest_size=16)
     for array in arrays:
-        data = np.ascontiguousarray(np.asarray(array)).tobytes()
-        digest = zlib.crc32(data, digest)
-        parts.append(len(data))
-    return digest.to_bytes(4, "little") + bytes(str(parts), "ascii")
+        values = np.ascontiguousarray(np.asarray(array))
+        digest.update(f"{values.dtype.str}{values.shape};".encode())
+        digest.update(values.tobytes())
+    return digest.digest()
 
 
 def _fingerprint(mechanism: str, level: str, *arrays: Any) -> bytes:
-    """The content key of a single-step member."""
+    """The content key of a single-step member: its mechanism, level, the panel rows it reads,
+    and their indicators, scores, weights and clusters."""
     return f"{mechanism}:{level}:".encode() + _hash(*arrays)
 
 
@@ -629,6 +641,18 @@ def _level(data: Any, time: int, code: int) -> str:
 
 def _variant(result: Any) -> str:
     return type(getattr(result, "estimator", None)).__name__
+
+
+def _collaborative(result: Any) -> bool:
+    """Whether ``result`` is a collaborative fit: it carries the selection (R-B4)."""
+    return getattr(result, "selection", None) is not None
+
+
+def _collaborative_suffix(result: Any) -> str:
+    """The horizon whose selection a collaborative fit's members read, for their names."""
+    config, data = result.config, result.data
+    horizons = tuple(getattr(config, "horizons", ()) or ())
+    return f" at horizon {max(horizons) if horizons else int(data.n_times)}"
 
 
 def _plans(result: Any) -> tuple[Any, ...]:
@@ -726,7 +750,7 @@ def _collect(result: Any, *, floor: float, prefix: str) -> _Collected:
     cluster = None if data.cluster is None else np.asarray(data.cluster)
     lower, upper = (float(v) for v in (getattr(config, "g_bounds", None) or (0.0, 1.0)))
     bounds = (lower, upper)
-    collaborative = _variant(result) == "SurvivalCTMLE"
+    collaborative = _collaborative(result)
     in_sample = int(result.folds.n_folds) <= 1
     learned = IW_SELECTED if collaborative else (IW_LONGITUDINAL_IN_SAMPLE if in_sample else None)
     learned_role: Role = "collaborative_working_model" if collaborative else "estimated"
@@ -786,7 +810,9 @@ def _collect(result: Any, *, floor: float, prefix: str) -> _Collected:
             )
             return replace(test, node=node)
 
-        build.fingerprint = _fingerprint(mechanism_, level, d, s, w)  # type: ignore[attr-defined]
+        build.fingerprint = _fingerprint(  # type: ignore[attr-defined]
+            mechanism_, level, np.flatnonzero(rows), d, s, w, c if c is not None else ()
+        )
         return build
 
     # The prefix the bound moved, per plan: the share each member prints.
@@ -832,7 +858,9 @@ def _collect(result: Any, *, floor: float, prefix: str) -> _Collected:
                 continue
             label = plan.label
             if kind != "categorical":
-                cumulative_omission.setdefault(label, IW_CONTINUOUS_NODE)
+                cumulative_omission.setdefault(
+                    label, IW_MIXED_NODE if kind == "mixed" else IW_CONTINUOUS_NODE
+                )
                 continue
             if plan.is_tilt_node(t):
                 factors = np.asarray(plan.tilt_factors(t), dtype=float)
@@ -1042,7 +1070,8 @@ def _collect(result: Any, *, floor: float, prefix: str) -> _Collected:
             lambda labels: f"cumulative ({_regimens_text(labels)})",
         )
 
-    named = [(prefix + spec.naming(spec.regimens), spec) for spec in specs.values()]
+    suffix = _collaborative_suffix(result) if collaborative else ""
+    named = [(prefix + spec.naming(spec.regimens) + suffix, spec) for spec in specs.values()]
     extra: list[str] = []
     if _variant(result) == "SurvivalDRTMLE":
         extra.append(IW_SURVIVAL_DRTMLE)
@@ -1131,7 +1160,7 @@ def _finish(
         reported_repeat=REPORTED_DRAW,
         evaluation="in_sample" if in_sample else "out_of_fold",
         floor=float(floor),
-        cannot_show=(*iw_cannot_show((reference,), seconds=seconds), *extra),
+        cannot_show=(*iw_cannot_show((reference,), seconds=seconds, functions=False), *extra),
         family_size=family,
         alpha=CALIBRATION_FAMILY_ALPHA,
         reference=reference,
@@ -1287,7 +1316,13 @@ def _retention_collect(result: Any, *, floor: float) -> _Collected | None:
             return replace(test, node=node)
 
         build.fingerprint = _fingerprint(  # type: ignore[attr-defined]
-            mechanism_, level, indicator[rows], score[rows], obs[rows]
+            mechanism_,
+            level,
+            np.flatnonzero(rows),
+            indicator[rows],
+            score[rows],
+            obs[rows],
+            () if cluster is None else cluster[rows],
         )
         return build
 
@@ -1554,7 +1589,7 @@ def cumulative_rows(
     """
     data = result.data
     mechanism = result.mechanism
-    collaborative = _variant(result) == "SurvivalCTMLE"
+    collaborative = _collaborative(result)
     reader = _Scores(result) if scores is None else scores
     n = int(data.n)
     obs = np.asarray(data.weights, dtype=float)

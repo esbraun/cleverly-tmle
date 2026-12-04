@@ -212,6 +212,12 @@ _IW_CANNOT_SHOW: Final[tuple[str, ...]] = (
     "functions=.",
 )
 
+#: The last sentence on a longitudinal reading, whose balance tables take no functions=.
+_IW_LEARNED_LONGITUDINAL: Final = (
+    "A learned score nearly balances the functions it fits as terms, so on learned scores the "
+    "test is conservative there and informative mainly on other functions of the history."
+)
+
 #: The redraw reference's sentence.
 IW_REDRAW: Final = (
     "The p-values redraw each indicator from the score, which is exact for a declared "
@@ -263,7 +269,10 @@ def iw_large_note(seconds: float | None) -> str:
 
 
 def iw_cannot_show(
-    references: Sequence[str | None] = (), *, seconds: float | None = None
+    references: Sequence[str | None] = (),
+    *,
+    seconds: float | None = None,
+    functions: bool = True,
 ) -> tuple[str, ...]:
     """What a reading cannot show, with the sentence of each reference it used.
 
@@ -276,12 +285,16 @@ def iw_cannot_show(
         The references the reading used.
     seconds : float or None
         The time forced redraws would take, for the large-call note.
+    functions : bool
+        Whether the reading's balance tests take ``functions=``; a longitudinal one does not,
+        so its last general sentence names no keyword.
 
     Returns
     -------
     tuple of str
         The sentences.
     """
+    general = _IW_CANNOT_SHOW if functions else (*_IW_CANNOT_SHOW[:-1], _IW_LEARNED_LONGITUDINAL)
     extra = []
     if "redraw" in references:
         extra.append(IW_REDRAW)
@@ -289,7 +302,7 @@ def iw_cannot_show(
         extra.append(IW_CLUSTERED)
     if "chi_square_large" in references:
         extra.append(iw_large_note(seconds))
-    return (*_IW_CANNOT_SHOW, *extra)
+    return (*general, *extra)
 
 
 #: Added on a DR-TMLE fit whose guard fluctuates the mechanism.
