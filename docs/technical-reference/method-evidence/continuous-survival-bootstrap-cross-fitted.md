@@ -7,13 +7,12 @@ readings. [The full-refit bootstrap](../continuous-time-survival.md#the-full-ref
 states the construction, its failure rule and its support labels. No external implementation
 bootstraps this estimator, so no canonical implementation is compared.
 
-The declared run at commit 9a480a64 kept 998 of 1,000 fits, and a targeted rerun added one more
-and refitted 18 it had kept ([Failed fits](#failed-fits)). On every one of the 18 rows the percentile interval covers 0.927 to
-0.960 of the time, with an SE ratio of 0.965 to 1.044, and
-every row meets the in-sample study's primary rule as a reading. Nothing here is gated, and the
-interval still reads `experimental`: no theorem covers a bootstrap of a cross-fitted fit with a
-selected library, so no study can set its label
-([labels](#what-the-result-does-not-set)).
+The declared run at commit 9a480a64 kept 998 of 1,000 fits, and a targeted rerun added one more and
+refitted 18 it had kept ([Failed fits](#failed-fits)). On every one of the 18 rows the percentile
+interval covers 0.927 to 0.960 of the time, with an SE ratio of 0.965 to 1.044, and every row meets
+the in-sample study's primary rule as a reading. Nothing here is gated, and the interval still
+reads `experimental`: no theorem covers a bootstrap of a cross-fitted fit with a selected library,
+so no study can set its label ([labels](#what-the-result-does-not-set)).
 
 ## The estimand and the laws
 
@@ -114,13 +113,19 @@ screen of every bootstrap fit (`tests/studies/continuous_survival_bootstrap_scre
 such fits, each with 1 to 5 such refits, and the rerun refits them with every refit and replaces
 their rows, so the record's accounting covers every fit the change moved.
 
-`calibration.csv` reads
-per-fit intervals that the committed rows do not hold, so for those 18 fits it keeps the declared
-run's readings, and the added fit is not in it; it carries no verdict. In
-`targeting-readings.csv` a kept fit keeps its run time, and its jump-bound counts are corrected
-by the refits it had lost. Records fit before the held-pair retry fix (#996) may contain rare
-stalled bootstrap refits. Slice checks found none in about 2,500 refits per bootstrap study, and
-the inherited fits are not claimed to match the current code exactly.
+`calibration.csv` reads per-fit intervals that the committed rows do not hold, so for those 18 fits
+it keeps the declared run's readings, and the added fit is not in it; it carries no verdict.
+
+In `targeting-readings.csv` a kept fit keeps its run time. Its jump-bound counts are either
+corrected by the bounded refits among those it had lost, or kept at the declared run's values;
+`bootstrap_readings` in the rerun record says which. The correction assumes that the fit's other
+refits are unchanged, which nothing committed can show: the rerun checks only that no corrected
+count falls below zero and that replicate 543 here and replicate 2,894 of the in-sample study count
+as many bounded refits as the earlier rerun did.
+
+Records fit before the held-pair retry fix (#996) may contain rare stalled bootstrap refits. Slice
+checks found none in about 2,500 refits per bootstrap study, and the inherited fits are not claimed
+to match the current code exactly.
 
 ## What the result does not set
 

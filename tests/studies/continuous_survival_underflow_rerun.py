@@ -60,13 +60,42 @@ its key alone, a fit that crosses 5 failed refits stops for a new plan, and ever
 is reported with its disposition (:func:`refusal_findings`); (c) each key's point fit is the
 committed one (:data:`POINT_COLUMNS`); (d) the witness replay.  It also decides whether the
 targeting record's jump-bounded readings take the exact correction or are carried
-(:func:`readings_mode`).  ``analyse`` runs the controls again and splices each study's keys in
-together; ``record`` writes the leg into the committed record::
+(:func:`readings_mode`): nothing committed holds a kept fit's old bounded flags, so it checks
+only that no kept fit's implied old count is negative and that b1 2894 and b2 543 count as many
+bounded refits as #986's record.  ``analyse`` runs the controls again and splices each study's
+keys in together, and ``record`` writes the leg into the committed record; both run after the six
+records are restored to :data:`BASELINE`, so that b1 2894 and b2 543 take the withheld path and
+every change is measured against the baseline.
 
+The runner's sequence, from a full-history clone (#986's rows are read with ``git show``)
+at a clean HEAD that contains :data:`REQUIRED_COMMIT`, with ``DIR`` outside the tree::
+
+    export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+    export VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1 PYTHONPATH=src:.
+    git worktree add CKPT origin/claude/x131-bootstrap-screen-ckpt
     python -m tests.studies.continuous_survival_underflow_rerun fit-bootstrap --write DIR --jobs 14
+    # only if merge-bootstrap names a memory refusal, per named fit:
+    python -m tests.studies.continuous_survival_underflow_rerun fit-bootstrap --write DIR \
+        --jobs 1 --alone b1/<replicate>
     python -m tests.studies.continuous_survival_underflow_rerun merge-bootstrap DIR --screen-fits CKPT
+    git checkout 249ed4ce9710435f5010d6ee30b220bd7d507e80 -- \
+        tests/canonical/continuous_survival_variance tests/canonical/continuous_survival_functionals \
+        tests/canonical/continuous_survival tests/canonical/refuter_calibration_continuous_survival \
+        tests/canonical/continuous_survival_bootstrap \
+        tests/canonical/continuous_survival_bootstrap_cross_fitted
     python -m tests.studies.continuous_survival_underflow_rerun analyse --write DIR
     python -m tests.studies.continuous_survival_underflow_rerun record --write DIR
+    git commit tests/studies/continuous_survival_underflow_rerun.json -m "..."
+    python -m tests.studies.continuous_survival_underflow_rerun install-plan
+    git commit tests/canonical/underflow-rerun-plan.json -m "..."
+    python -m tests.studies.continuous_survival_underflow_rerun install-check --write CHECK --jobs 4
+    python -m tests.studies.continuous_survival_underflow_rerun install --jobs 4
+    git add <the six record directories> && git commit -m "..."
+
+Each ``git commit <path>`` commits that path alone: the restored records stay staged, and
+``install`` allows only the six record directories to differ from HEAD, so the record and the
+plan must be committed before it.  ``install-check`` prints the gaps it tolerates; they go in
+the pull request.
 
 **Install.**  The six records are first restored to :data:`BASELINE`
 (``git checkout BASELINE -- <records>``).  ``install-plan`` writes :data:`PLAN_PATH` from the
@@ -74,16 +103,17 @@ baseline artifacts: each study's manifest digest, its replaced keys and the dige
 outside them, and the record's digest.  ``install-check`` is the control: rebuilt with nothing
 added, every artifact the composite writes agrees with the committed one cell by cell, every
 non-float cell exactly and every float cell within a relative 1e-12, and every other artifact
-hashes as committed.  Exact bytes were dropped for the rebuilt tables because the
-Clopper-Pearson coverage bounds (``tests/studies/evidence/inference.py``
-``clopper_pearson``, through SciPy's inverse incomplete beta) and the failure accounting's
-worst cases built on them move in the last digit between machines: on this rerun's machine
-the baseline's ``performance-tests.csv`` and ``failure-accounting.csv`` of both bootstrap
-studies rebuild up to 1.1e-16 away with the code of be3c4095 (the first install), 438dfd81 and
+hashes as committed.  Exact bytes were dropped for
+:data:`ROUNDING_TABLES` alone, ``performance-tests.csv`` and ``failure-accounting.csv``: their
+Clopper-Pearson coverage bounds (``tests/studies/evidence/inference.py`` ``clopper_pearson``,
+through SciPy's inverse incomplete beta) and the worst cases built on them move in the last
+digit between machines.  On this rerun's machine the baseline's two tables of both bootstrap
+studies rebuild up to 1.2e-16 away with the code of be3c4095 (the first install), 438dfd81 and
 21c40225 (#995) alike, under the baseline's SciPy 1.18.1 and with numpy 2.5.4 or 2.5.5, and
-``scipy.stats.beta.ppf`` alone reproduces the gap, so no commit moves them.  The
-install still writes the freshly rebuilt bytes.  ``install``, from a clean
-commit, splices each replaced key's recorded rows into its row file, drops a withheld key's
+``scipy.stats.beta.ppf`` alone reproduces the gap, so no commit moves them.  Every other rebuilt
+artifact stays byte-exact.  The install still writes the freshly rebuilt bytes.
+
+``install``, from a clean commit, splices each replaced key's recorded rows into its row file, drops a withheld key's
 recorded failure or a kept key's committed rows (:func:`splice_primary`), and rebuilds every
 artifact those rows determine with the regeneration's own steps (summary, performance tests,
 failure accounting, the property summary and its accounting, the variance study's long rows,
@@ -91,7 +121,8 @@ candidates, ship rule and floors, the reported cells).  A per-cell targeting rec
 added fit in (:func:`merge_readings`), the refuter's cell configurations widen their event
 ranges by the added trial, and a failure file left with no failure is removed, as a
 regeneration removes it.  A kept bootstrap fit adds no fit to its targeting record: it moves
-only the jump-bounded readings, by the bounded flags of the refits it had lost
+only the jump-bounded readings, by the bounded flags of the refits it had lost, when the record's
+``bootstrap_readings`` mode is ``corrected``, and none when it is ``carried``
 (:func:`correct_readings`).  The bootstrap studies' calibration, early-time and paired tables
 read per-fit intervals that no committed artifact holds, so they keep the baseline's bytes and,
 for the replaced fits, the declared run's readings (:data:`CARRIED_TABLES`); none carries a
@@ -380,9 +411,33 @@ def splice_primary(
     return combined, recorded, paths
 
 
+def check_tags(
+    slug: str,
+    paths: dict[tuple[str, int], str],
+    keys: dict[tuple[str, int], str] | None = None,
+) -> None:
+    """Refuse a bootstrap key whose splice path is not its screen tag (:data:`BOOTSTRAP_KEYS`).
+
+    Against the baseline records, a withheld key is one recorded failure and a kept key holds
+    its rows; a key that takes the other path means the records are not the baseline's.
+    """
+    if slug not in KEY_ROWS:
+        return
+    which = next(w for w, (s, _) in BOOTSTRAP.items() if s == slug)
+    cell = BOOTSTRAP[which][1]
+    tagged = BOOTSTRAP_KEYS if keys is None else keys
+    tags = {(cell, r): tag for (w, r), tag in tagged.items() if w == which}
+    wrong = [key for key, path in paths.items() if tags.get(key) != path]
+    if wrong:
+        raise RuntimeError(
+            f"{slug}: {wrong} do not take the path of their screen tag; restore the six "
+            f"records to {BASELINE} first"
+        )
+
+
 def _primary(slug: str, fits: list[dict[str, Any]]) -> dict[str, Any]:
     """Splice a primary study's replacement rows and recompute its truth verdicts, once for
-    all of the study's keys."""
+    all of the study's keys, against the baseline records (:func:`check_tags`)."""
     from tests.studies.evidence import failures
     from tests.studies.evidence.manifest import read_rows
     from tests.studies.evidence.performance import independent_performance_tests, summarize
@@ -409,6 +464,7 @@ def _primary(slug: str, fits: list[dict[str, Any]]) -> dict[str, Any]:
         report["keys"].append({"cell": result["cell"], "replicate": result["replicate"],
                                "rows": len(new), "failure": result["failure"]})  # fmt: skip
     combined, recorded, paths = splice_primary(rows, recorded, added, KEY_ROWS.get(slug))
+    check_tags(slug, paths)
     for key in report["keys"]:
         key["path"] = paths[(key["cell"], int(key["replicate"]))]
     summary = summarize(combined, truth_varies=record.truth_varies_by_replicate)
@@ -888,10 +944,11 @@ def readings_mode(entries: dict[str, dict[str, Any]]) -> tuple[str, list[str]]:
     """``corrected`` or ``carried``: whether the jump-bounded readings take the exact correction.
 
     A kept fit's count before the change is its new count less the ``bounded`` flags of its
-    flagged refits, which holds when every other refit is unchanged.  Where that can be read,
-    it is checked: no kept fit's implied count is negative, and the withheld fits b1 2894 and
-    b2 543, whose 500 refits #986's record ran, count as many bounded refits as that record.
-    A miss carries :data:`JUMP_COLUMNS` at the baseline's values, as ``mean_seconds`` is.
+    flagged refits, which holds when every other refit is unchanged.  Nothing committed holds a
+    kept fit's old flags or old count, so that assumption is not checked.  What is checked: no
+    kept fit's implied old count is negative, and the withheld fits b1 2894 and b2 543, whose
+    500 refits #986's record ran, count as many bounded refits as that record.  A miss carries
+    :data:`JUMP_COLUMNS` at the baseline's values, as ``mean_seconds`` is.
     """
     misses = []
     for name, entry in entries.items():
@@ -1333,8 +1390,9 @@ def correct_readings(
     point-fit readings and ``mean_seconds`` (a runtime reading) keep the baseline's values.
     Its refits move :data:`JUMP_COLUMNS` only, through the refits it lost: its count before
     is its new ``jump_bounded_refits`` less ``corrections[(cell, replicate)]``, the bounded
-    flags of its flagged refits, which holds when every other refit is unchanged.  With
-    ``corrections`` ``None`` those two columns keep the baseline's values too.
+    flags of its flagged refits, which assumes every other refit is unchanged
+    (:func:`readings_mode` says what is checked).  With ``corrections`` ``None``, the record's
+    ``carried`` mode, those two columns keep the baseline's values too.
     """
     out = committed.copy()
     if corrections is None or kept.empty:
@@ -1405,13 +1463,7 @@ def _rebuild_primary(
     committed = read_rows(here / "replicates.parquet")
     recorded = failures.read(here / failures.FAILURES)
     rows, recorded, paths = splice_primary(committed, recorded, added, KEY_ROWS.get(slug))
-    if slug in KEY_ROWS:
-        which = next(w for w, (s, _) in BOOTSTRAP.items() if s == slug)
-        cell = BOOTSTRAP[which][1]
-        tags = {(cell, r): tag for (w, r), tag in BOOTSTRAP_KEYS.items() if w == which}
-        wrong = [key for key, path in paths.items() if tags.get(key) != path]
-        if wrong:
-            raise RuntimeError(f"{slug}: {wrong} do not take the path of their screen tag")
+    check_tags(slug, paths)
     for column in REPLICATE_COLUMNS:
         if column not in _TEXT_COLUMNS:
             rows[column] = pd.to_numeric(rows[column], errors="raise")
@@ -1640,7 +1692,11 @@ def write_artifact(form: str, frame: pd.DataFrame, path: Path) -> None:
         write_csv(frame, path)
 
 
-#: A rebuilt float cell agrees with its committed cell when
+#: The rebuilt tables whose float cells may differ in the last digit between machines: the
+#: Clopper-Pearson coverage bounds and the worst cases built on them.  Every other rebuilt
+#: artifact must be byte-exact.
+ROUNDING_TABLES = ("performance-tests.csv", "failure-accounting.csv")
+#: A rebuilt float cell of :data:`ROUNDING_TABLES` agrees with its committed cell when
 #: ``abs(a - b) <= max(REBUILD_RELATIVE * max(abs(a), abs(b)), REBUILD_ABSOLUTE)``.
 REBUILD_RELATIVE = 1e-12
 REBUILD_ABSOLUTE = 1e-15
@@ -1674,7 +1730,8 @@ def _table_cells(path: Path, form: str) -> pd.DataFrame:
 def rebuilt_departure(committed: Path, rebuilt: Path, form: str) -> tuple[bool, float]:
     """Whether a rebuilt artifact agrees with the committed one, and its largest float gap.
 
-    Identical bytes agree.  Otherwise the two are compared cell by cell: the columns, the
+    Identical bytes agree, and any other artifact than :data:`ROUNDING_TABLES` must have them.
+    One of those is compared cell by cell: the columns, the
     row count, every cell whose text is not a float literal (an integer, a flag, a name, an
     empty cell), and every row file's dtypes must be equal exactly, and a float cell within
     :data:`REBUILD_RELATIVE` (:data:`REBUILD_ABSOLUTE` near zero).  The gap is the largest
@@ -1683,6 +1740,8 @@ def rebuilt_departure(committed: Path, rebuilt: Path, form: str) -> tuple[bool, 
     """
     if _sha256(committed) == _sha256(rebuilt):
         return True, 0.0
+    if committed.name not in ROUNDING_TABLES:
+        return False, float("inf")
     if form in ("rows", "witnesses"):
         from tests.studies.evidence.manifest import read_rows
 
@@ -1707,9 +1766,9 @@ def rebuilt_departure(committed: Path, rebuilt: Path, form: str) -> tuple[bool, 
 def check_rebuild(scratch: Path, n_jobs: int, slugs: Sequence[str] = ()) -> dict[str, list[str]]:
     """The control: rebuilt with nothing added, every artifact agrees with the committed one.
 
-    An artifact the composite rebuilds agrees cell by cell up to last-digit rounding
-    (:func:`rebuilt_departure`); every other artifact the manifest lists must hash as the
-    manifest says.  Each rebuilt artifact that differs at all is printed with its largest
+    A rebuilt :data:`ROUNDING_TABLES` table agrees cell by cell up to last-digit rounding and
+    every other rebuilt artifact byte for byte (:func:`rebuilt_departure`); every artifact not
+    rebuilt must hash as the manifest says.  Each rebuilt artifact that differs at all is printed with its largest
     float gap; a miss names its artifact.
     """
     out: dict[str, list[str]] = {}
@@ -1807,9 +1866,12 @@ for _slug in (B1, B2):
         f"{', '.join(CARRIED_TABLES[_slug])} read per-fit intervals that no committed artifact "
         "holds, so for the replaced fits they keep the declared run's readings; none carries a "
         "verdict. In targeting-readings.csv a kept fit keeps its baseline mean_seconds, and its "
-        "jump-bounded readings are corrected by the bounded flags of the refits it had lost, "
-        "which assumes its other refits are unchanged; where that cannot be shown they are "
-        "carried (the record's bootstrap_readings). Records fit before #996 may contain rare "
+        "jump-bounded readings are corrected by the bounded flags of the refits it had lost or "
+        "carried at the baseline's values, as the record's bootstrap_readings mode says. The "
+        "correction assumes the fit's other refits are unchanged, which nothing committed can "
+        "show; the record checks only that no implied old count is negative and that b1 2894 "
+        "and b2 543 count as many bounded refits as #986's record, and carries on a miss. "
+        "Records fit before #996 may contain rare "
         "stalled bootstrap refits, and the slice checks found none in about 2,500 refits per "
         "bootstrap study; the inherited fits are not claimed to match main exactly"
     )

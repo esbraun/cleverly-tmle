@@ -13,6 +13,7 @@ import copy
 import json
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -418,8 +419,12 @@ def test_the_readings_correction_moves_only_the_jump_bounded_columns() -> None:
 
 
 def test_the_install_check_tolerates_rounding_and_fails_a_real_change(tmp_path: Any) -> None:
-    """A float cell 1e-16 away agrees; 1e-9 away, or any change to a non-float cell, misses."""
-    committed, rebuilt = tmp_path / "a.csv", tmp_path / "b.csv"
+    """In a Clopper-Pearson table a float cell 1e-16 away agrees; 1e-9 away, or any change to a
+    non-float cell, misses."""
+    (tmp_path / "old").mkdir()
+    (tmp_path / "new").mkdir()
+    committed = tmp_path / "old" / "performance-tests.csv"
+    rebuilt = tmp_path / "new" / "performance-tests.csv"
     committed.write_text("name,count,value,zero\nx,3198,0.9522759198944548,0.0\n")
 
     def check(text: str) -> tuple[bool, float]:
@@ -440,16 +445,34 @@ def test_the_install_check_tolerates_rounding_and_fails_a_real_change(tmp_path: 
         assert not check(text)[0], text
 
 
-def test_the_install_check_reads_row_files_cell_by_cell(tmp_path: Any) -> None:
-    from tests.studies.evidence.manifest import write_rows
+@pytest.mark.parametrize("name", ["summary.csv", "targeting-readings.csv", "replicates.parquet"])
+def test_every_other_rebuilt_artifact_stays_byte_exact(tmp_path: Any, name: str) -> None:
+    """One ulp in a rebuilt table outside the Clopper-Pearson tables misses."""
+    from tests.studies.evidence.manifest import write_csv, write_rows
 
-    rows = pd.DataFrame({"name": ["x", "y"], "n": [10, 20], "value": [0.25, 1.0 / 3.0]})
-    committed, rebuilt = tmp_path / "a.parquet", tmp_path / "b.parquet"
-    write_rows(rows, committed)
-    close = rows.assign(value=[0.25, 1.0 / 3.0 + 1e-16])
-    write_rows(close, rebuilt)
-    assert underflow.rebuilt_departure(committed, rebuilt, "rows")[0]
-    write_rows(rows.assign(value=[0.25, 1.0 / 3.0 * (1 + 1e-9)]), rebuilt)
-    assert not underflow.rebuilt_departure(committed, rebuilt, "rows")[0]
-    write_rows(rows.assign(n=[10.0, 20.0]), rebuilt)
-    assert not underflow.rebuilt_departure(committed, rebuilt, "rows")[0]
+    assert name not in underflow.ROUNDING_TABLES
+    (tmp_path / "old").mkdir()
+    (tmp_path / "new").mkdir()
+    committed, rebuilt = tmp_path / "old" / name, tmp_path / "new" / name
+    value = 0.9522759198944548
+    form = "rows" if name.endswith(".parquet") else "csv"
+    write = write_rows if form == "rows" else write_csv
+    write(pd.DataFrame({"name": ["x"], "value": [value]}), committed)
+    write(pd.DataFrame({"name": ["x"], "value": [value]}), rebuilt)
+    assert underflow.rebuilt_departure(committed, rebuilt, form)[0]
+    write(pd.DataFrame({"name": ["x"], "value": [float(np.nextafter(value, 1.0))]}), rebuilt)
+    assert not underflow.rebuilt_departure(committed, rebuilt, form)[0]
+
+
+def test_a_bootstrap_key_must_take_the_path_of_its_tag() -> None:
+    """On the composites a withheld key holds rows and would take the kept path: refused."""
+    keys = {("b1", 1): underflow.KEPT, ("b1", 2): underflow.WITHHELD}
+    cell = underflow.BOOTSTRAP["b1"][1]
+    right = {(cell, 1): underflow.KEPT, (cell, 2): underflow.WITHHELD}
+    underflow.check_tags(underflow.B1, right, keys)
+    with pytest.raises(RuntimeError):
+        underflow.check_tags(underflow.B1, {**right, (cell, 2): underflow.KEPT}, keys)
+    with pytest.raises(RuntimeError):
+        underflow.check_tags(underflow.B1, {(cell, 3): underflow.KEPT}, keys)
+    # A study with no screen tags has nothing to check.
+    underflow.check_tags(underflow.VARIANCE, {("v3_half_n", 4272): underflow.WITHHELD})

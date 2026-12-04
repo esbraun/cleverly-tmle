@@ -129,13 +129,20 @@ screen of every bootstrap fit (`tests/studies/continuous_survival_bootstrap_scre
 such fits, each with 1 to 5 such refits, and the rerun refits them with every refit and replaces
 their rows, so the record's accounting covers every fit the change moved.
 
-The calibration, early-time and paired tables read per-fit intervals that the committed rows do not hold, so for
-those 32 fits they keep the declared run's readings, and the added fit is not in them; none of
-the three carries a verdict. In `targeting-readings.csv` a kept fit keeps its run time, and its
-jump-bound counts are corrected by the refits it had lost. Records fit before the held-pair
-retry fix (#996) may contain rare stalled bootstrap refits. Slice checks found none in about
-2,500 refits per bootstrap study, and the inherited fits are not claimed to match the current
-code exactly.
+The calibration, early-time and paired tables read per-fit intervals that the committed rows do not
+hold, so for those 32 fits they keep the declared run's readings, and the added fit is not in them;
+none of the three carries a verdict.
+
+In `targeting-readings.csv` a kept fit keeps its run time. Its jump-bound counts are either
+corrected by the bounded refits among those it had lost, or kept at the declared run's values;
+`bootstrap_readings` in the rerun record says which. The correction assumes that the fit's other
+refits are unchanged, which nothing committed can show: the rerun checks only that no corrected
+count falls below zero and that replicate 2,894 here and replicate 543 of the cross-fitted study
+count as many bounded refits as the earlier rerun did.
+
+Records fit before the held-pair retry fix (#996) may contain rare stalled bootstrap refits. Slice
+checks found none in about 2,500 refits per bootstrap study, and the inherited fits are not claimed
+to match the current code exactly.
 
 The run's driver exited on a red accounting row, which named no reading. Its gate on the
 calibration rule was removed before the run (#744), and the study's failure-accounting hook went
