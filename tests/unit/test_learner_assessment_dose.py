@@ -237,7 +237,9 @@ def test_t1_all_adds_only_the_dose_checks_that_apply() -> None:
         "reassignment",
     ]
     dose = learner_assessment(dose_fit(d1_frame(300, 7)), checks="all", plan_only=True)
-    assert [check.name for check in dose.checks] == list(la.ALL_CHECKS)
+    # The history test is a longitudinal check; a point dose fit's "all" leaves it out.
+    expected = [name for name in la.ALL_CHECKS if name != la.HISTORY_CHECK]
+    assert [check.name for check in dose.checks] == expected
     classifier = dose_fit(d1_frame(300, 7), ratio="classifier")
     names = [c.name for c in learner_assessment(classifier, checks="all", plan_only=True).checks]
     assert names == [*la.DEFAULT_CHECKS, "ratio_balance", "subsample", "reassignment"]
@@ -1233,6 +1235,25 @@ def test_t7a_b_the_true_ratio_balances_every_default_function() -> None:
     )
     # (b) Mutation: the ratio replaced by one.
     assert dc.balance_test([("shift", np.ones(100_000), _columns(law), None)]).flagged
+
+
+def test_t7_an_exactly_balanced_moment_reads_zero_rather_than_a_rounding_z() -> None:
+    """A ratio of one at ``delta = 0`` balances every moment exactly; what is left is rounding.
+
+    Its mean and SE are both rounding, and their ratio once flagged a natural course on one
+    platform and not another. The test reads such a moment as zero.
+    """
+    still = _shift_law(2_000, 3, delta=0.0)
+    columns = _columns(still)
+    # Rounding in the ratio, as a fitted natural-course ratio carries it.
+    ratio = 1.0 + np.random.default_rng(4).choice([-1.0, 1.0], 2_000) * np.finfo(float).eps
+    test = dc.balance_test([("still", ratio, columns, None)])
+    assert np.all(test.means == 0.0) and np.all(test.std_errors == 0.0)
+    assert np.all(test.z == 0.0) and not test.flagged
+    # Mutation: an imbalance far below sampling noise yet above rounding keeps its own z.
+    nudged = dc.balance_test([("still", 1.0 + 1e-9 * still["w"][:, 0], columns, None)])
+    assert np.all(nudged.std_errors > 0.0)
+    assert np.abs(nudged.z[nudged.names.index("still: W1")]) > 10
 
 
 def test_t7_two_doses_share_one_cross_moment() -> None:

@@ -1246,6 +1246,19 @@ def measured(row: Any) -> str:
             f"{count} of {replicates} samples outside the band, mean reading "
             f"{render(float(row.mean_estimate))}"
         )
+    if family.startswith("longitudinal_"):
+        # ``learner-assessment-longitudinal`` (X130 Part C): a direct-simulation row prints its
+        # bias, coverage and SE ratio; every other row prints the share of data sets (or seeds)
+        # flagged, with its 99% interval.
+        if family == "longitudinal_direct":
+            return (
+                f"bias {_interval(row.bias_ci_lower, row.bias_ci_upper)}, "
+                f"coverage {render(float(row.coverage))}, SE ratio {render(float(row.se_ratio))}"
+            )
+        return (
+            f"flag rate {render(float(row.rejection_rate))}, 99% interval "
+            f"{_interval(row.rejection_ci_lower, row.rejection_ci_upper)}"
+        )
     if family == "dose_status":
         # Each pipeline's direct simulation, reported with no verdict.
         return (

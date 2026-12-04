@@ -1538,6 +1538,33 @@ class TestPublishedVerdicts:
                     f"{row.cell} publishes passed={row.passed} against its own rule"
                 )
 
+        # ``learner-assessment-longitudinal`` (X130 Part C): as the dose study, each gated row
+        # reads a rule across cells (a binomial count against a range or a cap, a pair of
+        # Clopper-Pearson intervals, an exact identity), recomputed from the committed rows by
+        # the study's own ``verdicts``. Only a gated rule's own cell is positive; the valid side
+        # of a separation rule is a reading.
+        longitudinal = published["property"].str.startswith("longitudinal_")
+        if longitudinal.any():
+            module = study.properties()
+            from tests.studies import learner_assessment_longitudinal as longitudinal_study
+
+            record = longitudinal_study.PILOT_RECORD
+            rows = read_rows(study.artifact("property-replicates.parquet"))
+            shown = module.verdicts(rows, record)
+            expected_longitudinal = {
+                cell: bool(shown[rule]["passed"])
+                for rule, cell in module.rule_cells(record).items()
+                if shown[rule]["gated"]
+            }
+            for row in published.loc[longitudinal].itertuples():
+                key = (row.property, row.cell)
+                assert row.role != "positive" or key in expected_longitudinal, (
+                    f"{row.cell} is gated by no rule this test recomputes"
+                )
+                assert bool(row.passed) is expected_longitudinal.get(key, True), (
+                    f"{row.cell} publishes passed={row.passed} against its own rule"
+                )
+
         # ``learner-assessment-dose`` (X130 Part B): each gated row reads a rule across cells (a
         # binomial count against a declared range, a pair of Clopper-Pearson intervals, an exact
         # identity), so its verdict is recomputed from the committed rows by the study's own
@@ -2831,6 +2858,16 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         # X130 A3: the reassignment study's false-alarm, detection, keep and SE-ratio rules and
         # its gated-to-fail controls.  Checked row by row below.
         "reassignment_rules",
+        # X130 Part C: the longitudinal study's level, cap, detection and separation rules and
+        # their gated-to-fail controls.  Checked row by row below.
+        "longitudinal_history",
+        "longitudinal_history_oracle",
+        "longitudinal_slope",
+        "longitudinal_density",
+        "longitudinal_balance",
+        "longitudinal_coverage_oracle",
+        "longitudinal_balance_oracle",
+        "longitudinal_ladder",
         "residual_necessity",
         # X76 (c), the patience study: a stop share or a share of models without W1 against
         # its floor, and the paired greedy difference against 0.25 whole-path SDs.
@@ -3112,6 +3149,11 @@ DIAGNOSTIC_PROPERTIES = frozenset(
         # X130 A3: the reassignment study's per-sample readings and entry simulations, which
         # its rules read through ``reassignment_rules``.
         "reassignment_readings",
+        # X130 Part C: the longitudinal study's drift readings, direct simulations and unit
+        # witnesses at their declared seed counts.
+        "longitudinal_drift",
+        "longitudinal_direct",
+        "longitudinal_witness",
         "reassignment_entries",
         # X33's bounded fits on the parameters the bounds do not gate, and the unbounded fits on
         # the same draws, each reported with no verdict.
@@ -3503,6 +3545,12 @@ TRUTH_BOUND_ELSEWHERE: dict[str, str] = {
         "test_learner_assessment_reassignment_run.py::test_every_property_truth_is_declared binds "
         "every committed row"
     ),
+    "learner-assessment-longitudinal": (
+        "most of its rows read a learner check's flag, which no law integrates, and its direct "
+        "rows read LC's, LM's or the IPSI truth; tests/unit/"
+        "test_learner_assessment_longitudinal_design.py::"
+        "test_every_committed_property_truth_is_its_law_s_own binds every committed row"
+    ),
     "learner-assessment-dose": (
         "most of its rows read a learner check against its null (rho = 1, a zero moment or "
         "move), which no law integrates; tests/unit/test_learner_assessment_dose_design.py::"
@@ -3706,6 +3754,10 @@ STREAM_SEEDED_STUDIES: dict[str, str] = {
     "learner-assessment-dose": (
         "tests/unit/test_learner_assessment_dose_design.py::"
         "test_seeds_are_distinct_across_families_and_sets"
+    ),
+    "learner-assessment-longitudinal": (
+        "tests/unit/test_learner_assessment_longitudinal_design.py::"
+        "test_seeds_are_off_the_probes_and_distinct"
     ),
 }
 
@@ -5760,6 +5812,27 @@ NOT_ACCOUNTABLE_CLAUSES = frozenset(
         ("dose_ladder", "G5 on Q-ins__top"),
         ("dose_ladder", "G6 on Q-ins-C__top"),
         ("dose_ladder", "G9 on Q-ins-M__top"),
+        # learner-assessment-longitudinal: as the dose study, each gated row reads a binomial
+        # count against a declared range or cap, a pair of Clopper-Pearson intervals or an exact
+        # identity across cells, and a lost data set has no candidate value to defend.
+        ("longitudinal_balance", "G9 on P-rdrop__balance"),
+        ("longitudinal_balance", "K5 on P-rdrop__K5"),
+        ("longitudinal_balance_oracle", "G8 on oracle__balance"),
+        ("longitudinal_balance_oracle", "K6 on oracle__K6"),
+        ("longitudinal_coverage_oracle", "G6 on oracle__node"),
+        ("longitudinal_density", "G7 on P-ddrop__density"),
+        ("longitudinal_density", "K4 on P-ddrop__K4"),
+        ("longitudinal_history", "G2 on P-gdrop__history"),
+        ("longitudinal_history", "G3a on P-gSL__history"),
+        ("longitudinal_history", "K1 on P-gdrop__K1"),
+        ("longitudinal_history", "K2 on P-gdrop__K2"),
+        ("longitudinal_history_oracle", "G1 on oracle__node"),
+        ("longitudinal_ladder", "G10 on P-ins__upward"),
+        ("longitudinal_ladder", "G10' on P-ins__scaled"),
+        ("longitudinal_slope", "G4a on P-ok-SL__slope"),
+        ("longitudinal_slope", "G4s on P-ok-SDR__slope"),
+        ("longitudinal_slope", "G5 on P-overfit__slope"),
+        ("longitudinal_slope", "K3 on P-overfit__K3"),
         # learner-assessment-reassignment: each rule reads a count over an arm's samples or
         # their mean bias, and a lost sample has no candidate value the study can defend.
         ("reassignment_rules", "G1 L1-1000 on L1-1000-P-mis__detect"),

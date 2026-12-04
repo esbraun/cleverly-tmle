@@ -733,7 +733,7 @@ status.
 | `stability` | not declared | not declared | not declared | not declared | not declared | not declared | not declared | runs | not declared | not declared |
 | `modifier_stability` | not declared | not declared | not declared | not declared | not declared | not declared | not declared | runs | not declared | not declared |
 | `targeting_curve` | not declared | not declared | not declared | not declared | not declared | not declared | not declared | runs | not declared | not declared |
-| `learners` | runs with `checks=` | unavailable | unavailable | unavailable | unavailable | unavailable | unavailable | unavailable | unavailable | unavailable |
+| `learners` | runs with `checks=` | runs with `checks=` | unavailable | unavailable | unavailable | unavailable | unavailable | unavailable | unavailable | unavailable |
 
 The methods row lists the `method=` values of each family; in the `longitudinal` column `tmle` is
 `LTMLE`. A `riesz_tmle` fit declares its family's operations, and its own rules then refuse some
@@ -3950,6 +3950,143 @@ rejected on 0.565 to 0.605 of the density fitted without $W_2$ and on 0.01 to 0.
 cross-fitted pipeline's at $n = 1000$. That density's pooled PIT histogram held between 0.0895
 and 0.1099 of the PITs in each tenth, which is why the PIT uniformity test cannot see it.
 `tests/unit/test_learner_assessment_dose.py` holds the exact checks (T1 to T10).
+
+#### Longitudinal learner checks
+
+On a longitudinal `LTMLE`, `SDR` or `IPSI` fit, and on the collaborative and drift-corrected
+survival variants, `learners()` reads each node's models
+(`src/cleverly/validation/_learner_longitudinal.py`). No check prints that a learner is
+adequate. The [registered study](method-evidence/learner-assessment-longitudinal.md)
+(`tests/studies/learner_assessment_longitudinal.py`) measures each check on pipelines of known
+status and passes every gated rule. Its page states the rates, including what a flag does not
+mean: a valid estimate with an inexact hazard density was flagged on 62 of 200 data sets, and at
+the 0.7 rung the ladder rejected upward on 71 of 200 valid `LTMLE` fits. This section states what
+each check computes and the conditions it needs.
+
+**Where each nuisance error enters.** Each estimator's remainder is a sum over nodes of products,
+so a flagged mechanism does not by itself bias the estimate.
+
+| estimator | remainder | outcome factor a slope reads |
+| --- | --- | --- |
+| `LTMLE` | Luedtke, Sofrygin, van der Laan and Carone (arXiv 1705.02459v2), Lemma 1, eq. (2) to (4), p. 12: node $s$'s treatment error $(1 - \pi_s / \hat\pi_s)$ times the **total** error $\hat Q_s - Q_s$ of node $s$'s regression, weighted by the estimated earlier weights | one regression step against its fold's composed target, not the total error, which also carries every later node's error through the target |
+| `SDR` | Díaz, Williams, Hoffman and Schenck (2023), Lemma 3, eq. (7) and (8), and Theorem 4, p. 854: $\sum_t \lVert \hat r_t - r_t \rVert \, \lVert \check m_t - \check m_t^\dagger \rVert$, with a bounded-ratio condition | the regression's own error against its estimated pseudo-outcome |
+| `IPSI` | Kennedy (2019), Theorem 3, assumption 4, and Lemmas 5 and 6 (arXiv 1704.00211v3): outcome-by-treatment products, treatment-by-treatment products $\lVert \hat\pi_s - \pi_s \rVert \lVert \hat\pi_t - \pi_t \rVert$, and a term in $(\bar\pi_t - \pi_t)^2$ | the regression's own error against its estimated next stage |
+
+On `IPSI` each propensity must converge faster than $n^{-1/4}$, so its error enters squared and
+through products across nodes, which is why the history test of an incremental fit reads the
+nuisance that assumption constrains. Petersen et al. (2012) and Jackson (2016) are context for
+what to inspect and tabulate over time (fitted probabilities, history-conditioned balance,
+cumulative weights); neither gives a test or a threshold, and none is claimed from them.
+
+**Unit thinning across nodes** [derivation]. The share refits of `drift` wrap every role learner
+with one seed. Each learner fit passes the panel unit of each record, and the wrapper keeps unit
+$u$ when $\text{keys}[u] < f$, with one uniform key per unit code from `default_rng(seed)`: the kept set
+$K$ is one Bernoulli($f$) draw per refit, shared by every node, role, fold and pooled or
+long-format fit. Node $t$'s regression and node $t + 1$'s regression, which composed node $t$'s
+target, therefore train on $K$ intersected with their rows.
+
+On a clustered fit the keys are drawn
+per cluster. A class a fit would lose gains its smallest-key carrier unit, and the drift detail
+counts those padded fits. The pseudo-outcome learner is wrapped only where the fit regresses a
+pseudo outcome, so the hazard design with no covariate after baseline keeps its estimator's own
+refusal of a set pseudo learner (`_fits_pseudo_regression`). At $f = 1$ a refit reproduces the
+fit to $10^{-12}$ (`tests/unit/test_learner_assessment_longitudinal.py`, T2).
+
+**Sequential-regression slopes** [derivation]. On a cross-fitted fit each fold's regression is
+tested against its own fold's composed target with one intercept per fold, the recalibration
+Part B uses for the point outcome, and its SE is summed over clusters. The pairing is out of fold
+for the regression but not for its target: an overfit later node composes a noisier target for
+the node before it, so a slope flag at node $t$ can come from node $t + 1$. On a cross-fitted
+parametric regression the other folds' score equations make the stitched residuals nearly
+orthogonal to its regressors, so the slope reads attenuated and its SE too wide, and a correct
+parametric recursion is flagged far less often than the nominal rate. An in-sample fit tests no
+slope. At a categorical node each non-reference level gets a one-vs-rest slope in `learners()`.
+
+**The history test** [derivation]. For each estimated binary or categorical node mechanism
+(treatment, retention or competing event) on the rows at risk, with out-of-fold probabilities
+$\hat p_k$ and residuals $e_k = 1\{A = k\} - \hat p_k$ of each non-reference level,
+
+$$S = \frac{1}{n} \sum_k \lVert Q^\top e_k \rVert^2,$$
+
+where $Q$ is an orthonormal basis of a fixed basis $B(H)$ of the node's history window: Part B's
+coverage basis (intercept, cubic B-splines of each continuous column, each indicator), or a
+callable `history_basis` fixed before the residuals are seen. The reference redraws every label
+from $\hat p$ held fixed, with no refit, and recomputes $S^*$. When $\hat p$ is the true mechanism
+fixed apart from the labels the p-value $(1 + G + V E) / (M + 1)$, with $G$ strict exceedances,
+$E$ ties and $V \sim U(0, 1)$, is exact. On a fitted mechanism it is a plug-in redraw reference,
+and its level rests on the study's measured rates. A cross-fitted parametric mechanism reads
+conservatively, because its score equations make the residuals nearly orthogonal to the
+directions its own model spans.
+
+A mechanism fitted on a reduction of the history can be exactly calibrated given that reduction
+(Zhao et al. 2021, Thm. 1), so a basis on the reduced columns does not see it, and nor does the
+calibration slope; the default basis spans the full window for that reason. The window is the
+one the fit used: under a declared `markov_order` the test reads the learner given that
+restriction and does not test it, and `history_basis="full"` reads the whole history instead.
+
+The redraws per node are $M + 1 = \max(200, \lceil 20 k / 0.05 \rceil)$ for $k$ node models, so the
+smallest Bonferroni-adjusted p-value $k / (M + 1)$ is at most $0.05/20$ and a family of any size
+can flag. A node stops once 20 redraws strictly exceed $S$ and reports $(20 + E_L) / L$ after $L$
+redraws with $E_L$ ties (Besag's 2004 lecture notes, Section 2.2.1; Fischer and Ramdas, arXiv
+2401.07365v5, eq. (8)). The ties count as losses, so a node the fixed-$M$ test flags at the family
+threshold never stops early, and the sequential and fixed-$M$ flags agree.
+
+A clustered fit reads
+one row per cluster and refuses below 100 clusters. `plan_only=True` prints each node's $n_t$,
+$\dim B$ and the bound $n_t \dim(B) M$ on its projections, and `learners()` warns before a node
+estimated above ten minutes.
+
+**Continuous nodes.** Part B's coverage test reads each continuous node's out-of-fold density on
+the rows at risk, with the node's history window, earlier doses included, as regressors, and its
+family's $M$ follows the family size as above. Part B's balance identity holds per node on the
+rows at risk [derivation]: with the policy's node ratio $r_t$ evaluated at the observed history,
+$E[r_t(A_t, H_t) h(A_t, H_t) \mid \text{at risk}] = E[h(d_t(A_t, H_t), H_t) \mid \text{at risk}]$
+for every bounded $h$, read with the node's ratio from `policy_numerators` and its dose from the
+policy's carried targets. The cumulative ratio's Hill tail index is printed per node: Díaz et al.
+(2023) Theorem 3 (p. 853) and Theorem 4 (p. 854) assume ratios bounded by one constant, and a
+low index says the largest cumulative ratios dominate. On an incremental fit no weight reading is
+printed: the tilt's node factor is at most $\max(\delta, 1/\delta)$ by construction, and
+`g_bounds` bounds the cumulative product of the other factors.
+
+**Mixed nodes** [derivation]. On the density route a mixed node's law factors by the chain rule
+as $g_C(c \mid H_t) \prod_k g_k(d_k \mid d_{<k}, c, H_t)$. The categorical factor $g_C$ is one
+multinomial over the observed cells of the categorical components, fitted out of fold on the
+node's history window, so the history test reads it as a categorical node mechanism. Each dose
+factor gets Part B's coverage test, with the categorical components and the earlier doses among
+its regressors. A dose with declared atoms is refused per factor, as in Part B (R-B10).
+
+The fit stores the policy's numerator divided by the dose factors and carries $g_C$ in its bounded
+denominator, so the balance moments and the Hill reading divide the numerator by $g_C$ at the
+observed cell to read the whole ratio. On the classifier route the stacked classifier's ratio is
+the whole ratio and no $g_C$ is fitted, so the history test lists that node as an omission
+(`tests/unit/test_learner_assessment_longitudinal.py`, T6(d) and the mixed-node tests).
+
+**IPSI at $\delta = 1$** [derivation]. With no censored unit and no competing event, the tilt
+factor at $\delta = 1$ is 1 and the shipped
+$\varphi = \bar m_1 + \sum_t W_t \{Z_{t+1} - m_t(A_t)\} + \sum_t W_{t-1} \{m_t(A_t) - \bar m_t\}$
+telescopes to $Y$, so the estimate is the sample mean of the outcome and reads no nuisance
+(Kennedy 2019, Theorem 2). On a survival fit it telescopes to the event indicator at the horizon.
+
+Drift, the overfit gap and the swaps are then reported as refused with that reason, calibration
+and the history test carry a line that their readings have no bearing on the estimate, and the
+ladder reads the SE of a mean.
+
+With censoring,
+$W_t = W_{t-1} 1\{C_t = 1\} / \omega_t$, the sum does not telescope, and $\varphi$ is an augmented
+inverse-censoring-weighted mean that reads the censoring mechanism, every $m_t$, and the
+propensity through $\bar m_t$; a known censoring node still censors units, so it is not exempt.
+Every check then runs, with a line that says so. The unit tests check the identity row by row and
+its failure under censoring (T1).
+
+**What refuses.** A panel with replicate weights refuses every learner tool before any refit
+(R-C2). A Deep LTMLE joint learner refuses drift, the gap and the swaps (R-C3), and a direct Riesz
+representer refuses every refit check (R-C4). A weighted fit refuses the history test (R-C5), and
+the collaborative survival fit omits it, since its mechanisms are candidates the estimator selects
+(R-C8). The overfit gap refuses before any refit when the switched configuration would be refused
+by the estimator, such as an in-sample continuous outcome without `q_bounds` switched to
+cross-fitting (R-C6). The density checks on a fit with no continuous node refuse (R-C10), and the
+role refits of an uncensored incremental fit at $\delta = 1$ refuse (R-C11).
+[Scope and refusals](scope-and-refusals.md) gives each text.
 
 #### Refuting a sample of the units
 

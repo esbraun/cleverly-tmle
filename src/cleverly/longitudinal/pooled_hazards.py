@@ -270,6 +270,9 @@ def fit_pooled_censoring(
         predict_designs=designs,
         fit_mask=fit_mask,
         groups=groups,
+        # The panel unit of each stacked record: a share refit keeps or drops a unit at every
+        # node alike.
+        units=np.tile(np.arange(data.n, dtype=np.int64), count),
         clip=(0.0, 1.0),
         n_jobs=n_jobs,
         constant_folds=constant,

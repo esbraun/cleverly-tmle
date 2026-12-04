@@ -461,6 +461,7 @@ def _fold_regressions(
                 predict_designs={"history": design},
                 fit_mask=fitted,
                 groups=data.cluster,
+                units=np.arange(data.n, dtype=np.int64),
             )
             scaled[:, j] = np.asarray(values["history"], dtype=float)
             node_diagnostics.extend(record)
