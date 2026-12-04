@@ -72,6 +72,7 @@ __all__ = [
     "HISTORY_CHUNK",
     "HISTORY_LEVEL",
     "HISTORY_STOP_EXCEEDANCES",
+    "ROUNDING_FLOOR",
     "BalanceColumns",
     "BalanceTest",
     "CoverageTest",
@@ -117,6 +118,11 @@ BALANCE_MAX_COLUMNS: Final = 10
 
 #: The Hill tail index below which the balance reading warns (declared with ``q = ceil(sqrt(k))``).
 BALANCE_TAIL_INDEX: Final = 2.5
+
+#: The relative size at or below which a balance moment's SE is the rounding of an exact
+#: identity rather than sampling noise: a true imbalance's SE is its SD over the square root of
+#: the units, many orders of magnitude above this at any sample size the library fits.
+ROUNDING_FLOOR: Final = 1e-12
 
 #: Histogram bins of the PIT picture.
 PIT_BINS: Final = 10
@@ -809,6 +815,15 @@ def balance_test(
         w = None if weights is None else np.asarray(weights, dtype=float)[keep]
         codes = None if cluster is None else np.asarray(cluster)[keep]
         mean, se, k = moment_means(phi, w, codes)
+        # A moment the ratio balances exactly, such as the natural course's ratio of one,
+        # leaves only the rounding of ``r * left - right``; its mean and SE are then both
+        # rounding, and their ratio is no z. Such a moment reads as zero.
+        scale = np.sqrt(np.mean((r[keep, None] * columns.left[keep]) ** 2, axis=0)) + np.sqrt(
+            np.mean(columns.right[keep] ** 2, axis=0)
+        )
+        exact = se <= ROUNDING_FLOOR * scale
+        mean = np.where(exact, 0.0, mean)
+        se = np.where(exact, 0.0, se)
         means.append(mean)
         ses.append(se)
         units.append(k)

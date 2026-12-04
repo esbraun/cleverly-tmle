@@ -22,13 +22,13 @@ from __future__ import annotations
 
 import copy
 import math
-import warnings
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any, Final, Literal
 
 import numpy as np
 
+from .._warnings import warn as _warn
 from ._learner_longitudinal import NodeModel
 
 __all__ = [
@@ -196,7 +196,7 @@ def run_history(
             values={"max_draws": float(draws), "redraw_seconds": total},
         )
     for name, seconds in slow.items():
-        warnings.warn(
+        _warn(
             f"the history test of {name} may take about {seconds / 60:.0f} minutes before it "
             f"stops (n_t = {sizes[name]}, dim(B) = {widths[name]}, M = {draws}); pass checks= "
             "without 'history', or a callable history_basis with fewer columns.",

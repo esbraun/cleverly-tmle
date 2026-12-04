@@ -890,6 +890,17 @@ _SAFE = {
     ("validation/_learner_assessment.py", "default_rng(seed)"): (
         "resolve_assessment_seed's root or its child ints"
     ),
+    ("validation/_learner_longitudinal.py", "default_rng(seed)"): (
+        "the history and density checks' child ints, which learner_assessment passes from "
+        "resolve_assessment_seed"
+    ),
+    ("validation/_learner_families.py", "default_rng(seed)"): (
+        "the history test's, the ladders' and the share draws' child ints, which "
+        "learner_assessment passes from resolve_assessment_seed"
+    ),
+    ("validation/_learner_longitudinal.py", "default_rng(0)"): (
+        "constant: the redraw-rate timing block, whose values are never read"
+    ),
     ("learners/_training_share.py", "default_rng(int(self.seed))"): (
         "the share draw's int seed, set by the drift check"
     ),
