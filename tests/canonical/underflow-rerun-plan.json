@@ -3,7 +3,7 @@
   "mode": "targeted_underflow_rerun",
   "record": {
     "path": "tests/studies/continuous_survival_underflow_rerun.json",
-    "sha256": "0db9efc534c516b3511a76d1fc3cf8708bb2047e0b45421c925e27bc2e106103"
+    "sha256": "00e9bd2e1d41d36af3c33c2e07b26481251bd5a7fe586af2730a2728bcf64484"
   },
   "studies": {
     "continuous-survival-bootstrap": {
