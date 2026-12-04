@@ -603,6 +603,12 @@ class _Exposure:
     contrast_words: dict[int, str]
     #: The distance of every row, when it does not follow from the nodes.
     fixed_distance: int | None = None
+    #: ``(n, K)`` the fitted law of the exposure's group given the history, the law the bands
+    #: redraw the group from; ``None`` on a row with no null law (feedback).
+    law: FloatArray | None = None
+    #: ``(n, K)`` each row's bounded weight denominator at each group, so the row's weight at
+    #: group ``a`` is ``1 / denominators[:, a]``; ``None`` with ``law``.
+    denominators: FloatArray | None = None
 
 
 def _moments(values: FloatArray, weights: FloatArray) -> tuple[float, float]:
@@ -776,6 +782,49 @@ def longitudinal_cells(
     bounded_share : float
         The share of weighted rows whose cumulative probability ``g_bounds`` moved.
     """
+    exposures, moved_share = longitudinal_exposures(data, mechanism, g_bounds, feedback=feedback)
+    base = np.asarray(data.weights, dtype=float)
+    rows_out: list[TimeBalanceRow] = []
+    dropped: list[DroppedStrata] = []
+    for exposure in exposures:
+        produced, lost = _cells(exposure, base)
+        rows_out.extend(produced)
+        if lost.strata:
+            dropped.append(lost)
+    return rows_out, dropped, moved_share
+
+
+def longitudinal_exposures(
+    data: LongitudinalData,
+    mechanism: Mechanism,
+    g_bounds: tuple[float, float],
+    *,
+    feedback: bool = True,
+) -> tuple[list[_Exposure], float]:
+    """The comparisons of every diagnostic of a fit over discrete time.
+
+    A function of the data, the mechanism and the bounds rather than of a result, so a test
+    can hand it the true probabilities.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The panel.
+    mechanism : Mechanism
+        The treatment and retention probabilities at each unit's observed history.
+    g_bounds : tuple of float
+        The limits on each cumulative probability.
+    feedback : bool, default=True
+        Whether to compute the feedback rows.
+
+    Returns
+    -------
+    exposures : list of _Exposure
+        Every comparison, confounding first, then feedback, then censoring, each with its
+        null law and per-group denominators (X132 plan B sec. 2.7) where it has one.
+    bounded_share : float
+        The share of weighted rows whose cumulative probability ``g_bounds`` moved.
+    """
     refuse_continuous_nodes(data)
     n, horizon = data.n, data.n_times
     lower, upper = float(g_bounds[0]), float(g_bounds[1])
@@ -900,6 +949,9 @@ def longitudinal_cells(
             np.prod(numerator_g[:, :node], axis=1) * np.prod(numerator_c[:, : node - 1], axis=1)
         ) * weight
         labels, contrasts = arm_words(node)
+        law = np.nan_to_num(np.asarray(mechanism.treatment_observed[node - 1], dtype=float))
+        earlier_path = np.prod(g[:, : node - 1], axis=1) * prefix_c(node)
+        denominators = np.clip(earlier_path[:, None] * law, lower, upper)
         exposures.append(
             _Exposure(
                 "confounding",
@@ -916,6 +968,8 @@ def longitudinal_cells(
                 stabilized,
                 covariates_through(node),
                 contrasts,
+                law=law,
+                denominators=denominators,
             )
         )
     if feedback:
@@ -977,6 +1031,9 @@ def longitudinal_cells(
             # The bound applies to the path through A_t; the unit's own censoring outcome at t
             # multiplies in afterwards, so a small 1 - c_t is not clipped away.
             weight = 1.0 / (bounded(prefix_g(node) * prefix_c(node), risk) * floored(own, risk))
+            path = np.clip(prefix_g(node) * prefix_c(node), lower, upper)
+            law = np.column_stack([factor, 1.0 - factor])
+            denominators = path[:, None] * np.maximum(law, OWN_FLOOR)
             share = _frequency(group, np.zeros(n, dtype=np.int64), risk, base)
             stabilized = (
                 np.prod(numerator_g[:, :node], axis=1)
@@ -1000,6 +1057,8 @@ def longitudinal_cells(
                     stabilized,
                     covariates_through(node),
                     {1: f"censored at {when} vs observed"},
+                    law=law,
+                    denominators=denominators,
                 )
             )
             if data.eliminated:
@@ -1013,6 +1072,9 @@ def longitudinal_cells(
                 weight = 1.0 / (
                     bounded(prefix_g(node) * prefix_c(node) * factor, passed) * floored(own, passed)
                 )
+                path = np.clip(prefix_g(node) * prefix_c(node) * factor, lower, upper)
+                law_e = np.column_stack([competing, 1.0 - competing])
+                denominators_e = path[:, None] * np.maximum(law_e, OWN_FLOOR)
                 share = _frequency(group, np.zeros(n, dtype=np.int64), passed, base)
                 stabilized = (
                     np.prod(numerator_g[:, :node], axis=1)
@@ -1036,17 +1098,12 @@ def longitudinal_cells(
                         stabilized,
                         covariates_through(node),
                         {1: f"eliminated event at {when} vs none"},
+                        law=law_e,
+                        denominators=denominators_e,
                     )
                 )
-    rows_out: list[TimeBalanceRow] = []
-    dropped: list[DroppedStrata] = []
-    for exposure in exposures:
-        produced, lost = _cells(exposure, base)
-        rows_out.extend(produced)
-        if lost.strata:
-            dropped.append(lost)
     moved_share = moved / counted if counted else 0.0
-    return rows_out, dropped, float(moved_share)
+    return exposures, float(moved_share)
 
 
 def continuous_cells(
