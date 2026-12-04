@@ -1118,7 +1118,9 @@ def _cell_reports(data: Any, nuisance: Any, folds: IntArray) -> list[NuisanceMod
     ]
 
 
-def nuisance_diagnostics(
+# The underscored keywords are private seams for the learner checks and the study; the public
+# docstring documents ``result`` only.
+def nuisance_diagnostics(  # numpydoc ignore=PR01
     result: TMLEResult,
     *,
     _weight_reading: bool = True,
