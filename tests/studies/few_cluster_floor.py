@@ -51,6 +51,7 @@ import dataclasses
 import math
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, Final
 
 import numpy as np
@@ -1779,6 +1780,31 @@ def red_owners(
     return out
 
 
+#: The point contrast floors as shipped before ``few-cluster-point-estimands`` registered (X54
+#: (l) S-l1): the floors ``few-cluster-floor-tmle`` and ``few-cluster-floor-stacked`` measured.
+#: Each study registered before S-l1 reads its cells against these, the floors of its own
+#: registration; S-l1 measured the ATE again on its own laws and raised three of them
+#: (``CLUSTER_INTERVAL_FLOORS`` is the larger of the two readings).
+POINT_CONTRAST_FLOORS_BEFORE_L: Final[Mapping[str, int]] = MappingProxyType(
+    {
+        "tmle_in_sample": 6,
+        "tmle_stacked": 6,
+        "tmle_fold_evaluated": 8,
+        "drtmle_cross_fitted_known_mechanism": 8,
+    }
+)
+#: The point ``arm_mean`` entries ``few-cluster-arm-means`` registered (X54 part (k)), before
+#: S-l1 raised the in-sample and stacked ones.
+POINT_ARM_MEAN_FLOORS_BEFORE_L: Final[Mapping[str, int]] = MappingProxyType(
+    {
+        "tmle_in_sample": 10,
+        "tmle_stacked": 10,
+        "tmle_fold_evaluated": 8,
+        "drtmle_cross_fitted_known_mechanism": 15,
+    }
+)
+
+
 #: The two arm means of an ``LTMLE`` floor study: the always-treat and never-treat static plans,
 #: which the package reads on the family's measured design.
 LTMLE_ARM_MEANS: Final[frozenset[str]] = frozenset({"ey_regimen[always]", "ey_regimen[never]"})
@@ -1793,11 +1819,19 @@ def estimand_floor(family: str, estimand: str, measured: str) -> int:
     :data:`~cleverly._inference_status.POINT_ESTIMAND_FLOORS` or, on the family's measured
     design, :data:`~cleverly._inference_status.LONGITUDINAL_ESTIMAND_FLOORS` (X54 (l)). Every
     other estimate has no kind here and reads 40. A study's fits are on its family's measured
-    design, where the package reads the arm-mean floor too.
+    design, where the package reads the arm-mean floor too. A point family reads the floors of
+    the studies registered before S-l1 (:data:`POINT_CONTRAST_FLOORS_BEFORE_L`,
+    :data:`POINT_ARM_MEAN_FLOORS_BEFORE_L`), which every caller of this function is.
     """
+    longitudinal = family.startswith("ltmle")
+    if not longitudinal:
+        if estimand == measured:
+            return POINT_CONTRAST_FLOORS_BEFORE_L[family]
+        if estimand in ("ey0", "ey1"):
+            return POINT_ARM_MEAN_FLOORS_BEFORE_L[family]
+        return FEW_CLUSTER_THRESHOLD
     if estimand == measured:
         return int(CLUSTER_INTERVAL_FLOORS[family])
-    longitudinal = family.startswith("ltmle")
     if longitudinal:
         kind = "arm_mean_always_never" if estimand in LTMLE_ARM_MEANS else None
         design = (

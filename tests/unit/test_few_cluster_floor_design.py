@@ -1457,8 +1457,8 @@ def test_the_arm_mean_floor_refuses_an_incomplete_grid():
 def test_the_estimand_floor_reads_the_arm_mean_map(monkeypatch):
     """X54 (l): ``estimand_floor`` reads an arm mean's floor from its kind's entry in
     ``POINT_ESTIMAND_FLOORS`` or, on the family's measured design,
-    ``LONGITUDINAL_ESTIMAND_FLOORS`` (the registered one first), and 40 for every other estimate.
-    A primary red arm mean at 20 is held below an arm-mean floor of 25, and one at 10 is unowned
+    ``LONGITUDINAL_ESTIMAND_FLOORS`` (the registered one first), and 40 for every other estimate;
+    a point family reads the floors registered before S-l1. A primary red arm mean at 20 is held below an arm-mean floor of 25, and one at 10 is unowned
     at or above a floor of 8. The S-a primary publishes both ``LTMLE`` arm means."""
     target = study_a.LTMLE_TARGET
     key = ("ltmle_in_sample", _inference_status.IN_SAMPLE_LTMLE_DESIGN, "arm_mean_always_never")
@@ -1496,9 +1496,14 @@ def test_the_estimand_floor_reads_the_arm_mean_map(monkeypatch):
         assert read("ltmle_cross_fitted", arm, target) == cross_fitted
     assert read("ltmle_in_sample", "ey_regimen[once]", target) == 40
     assert read("ltmle_in_sample", target, target) == CLUSTER_INTERVAL_FLOORS["ltmle_in_sample"]
+    # A point family reads the floors registered before S-l1, not the live table.
     for arm in ("ey0", "ey1"):
-        assert read("tmle_in_sample", arm, "ate") == 8
+        assert (
+            read("tmle_in_sample", arm, "ate")
+            == floor.POINT_ARM_MEAN_FLOORS_BEFORE_L["tmle_in_sample"]
+        )
         assert read("tmle_stacked", arm, "ate") == 10
+    assert read("tmle_in_sample", "ate", "ate") == 6
     assert read("tmle_in_sample", "att", "ate") == 40
     settings = {"family": "ltmle_in_sample", "measured": target}
     held = floor.primary_owners(_red("ey_regimen[never]"), clusters=20, **settings)
@@ -1725,6 +1730,14 @@ def declared_outcome(
     return floor.outcomes(routes, decisions)
 
 
+def _after_point_estimands(family: str, kind: str, earlier: int) -> int:
+    """A point floor an earlier study registered, as shipped once ``few-cluster-point-estimands``
+    (X54 (l) S-l1) measured the key again: the larger of the two readings."""
+    from tests.studies import few_cluster_point_estimands as point_estimands
+
+    return max(earlier, point_estimands.registered_floors().get((family, kind), earlier))
+
+
 def test_the_committed_runs_reproduce_the_shipped_floors():
     """M1: once both runs are committed, the floors, the decisions and the outcome read off
     their committed summaries and rows are the shipped ``CLUSTER_INTERVAL_FLOORS`` and (C)
@@ -1743,7 +1756,9 @@ def test_the_committed_runs_reproduce_the_shipped_floors():
     for family, outcome in outcomes.items():
         # A redeclared family's shipped floor is its redeclaring study's outcome.
         if not outcome.route.startswith(floor.REDECLARED):
-            assert CLUSTER_INTERVAL_FLOORS[outcome.family] == outcome.floor
+            assert CLUSTER_INTERVAL_FLOORS[outcome.family] == _after_point_estimands(
+                outcome.family, "ate", outcome.floor
+            )
         assert shipped_status(family, outcome.jackknife) == floor.SHIPPED_JACKKNIFE.get(
             family, "not compared"
         )
@@ -1999,12 +2014,17 @@ def test_the_redeclared_runs_reproduce_the_shipped_floors_and_owners():
     give the shipped stacked floor and arm-mean floors, every red is held, and
     ``red_cells.CLAIMS`` lists exactly that map."""
     owners, floors = committed_redeclared_owners()
-    assert floors["few-cluster-floor-stacked"] == {
-        "tmle_stacked": CLUSTER_INTERVAL_FLOORS["tmle_stacked"]
-    }
+    stacked = floors["few-cluster-floor-stacked"]
+    assert set(stacked) == {"tmle_stacked"}
+    assert CLUSTER_INTERVAL_FLOORS["tmle_stacked"] == _after_point_estimands(
+        "tmle_stacked", "ate", stacked["tmle_stacked"]
+    )
     for slug in ("few-cluster-arm-means", "few-cluster-arm-means-cross-fitted-ltmle"):
         for family, value in floors[slug].items():
             assert floor.estimand_floor(family, _ARM_OF[family], "") == value, family
+            if not family.startswith("ltmle"):
+                shipped = _inference_status.POINT_ESTIMAND_FLOORS[(family, "arm_mean")]
+                assert shipped == _after_point_estimands(family, "arm_mean", value), family
     for slug, rows in owners.items():
         assert None not in rows.values(), f"{slug}: a red has no owner"
         reds = set(_summary_of(_STUDY_OF[slug]).query("not passed")["cell"])

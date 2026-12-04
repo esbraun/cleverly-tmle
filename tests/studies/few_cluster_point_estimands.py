@@ -1473,6 +1473,15 @@ STUDY = StudyRecord(
 )
 
 
+def registered_floors() -> dict[tuple[str, str], int]:
+    """Each measured ``(package family, kind)`` floor of the committed ``point-floors.csv``,
+    before the registry raises an entry to its family's ATE floor. A later reading of a study
+    registered before this one takes the larger of its own floor and this one."""
+
+    table = pd.read_csv(STUDY.artifacts / POINT_FLOORS)
+    return {(str(row.package_family), str(row.kind)): int(row.floor) for row in table.itertuples()}
+
+
 # ------------------------------------------------------------------------------------ primary
 
 

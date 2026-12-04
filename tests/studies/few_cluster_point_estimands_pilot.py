@@ -33,7 +33,6 @@ import pandas as pd
 from scipy import stats
 from scipy.special import expit
 
-from cleverly._inference_status import CLUSTER_INTERVAL_FLOORS, POINT_ESTIMAND_FLOORS
 from tests.studies import few_cluster_floor as floor
 from tests.studies import few_cluster_point_estimands as study
 from tests.studies import few_cluster_point_laws as laws
@@ -147,19 +146,21 @@ def package_family(family: str) -> str:
 
 
 def shipped_floor(family: str, kind: str) -> int | None:
-    """The shipped floor of a transfer key (plan 5.4): the family's contrast floor for the
-    ATE, the part (k) entry for ``arm_mean``; ``None`` for a new key."""
+    """The shipped floor of a transfer key (plan 5.4) when S-l1 was declared: the family's
+    contrast floor for the ATE, the part (k) entry for ``arm_mean``; ``None`` for a new key."""
     package = package_family(family)
     if kind == "ate":
-        return CLUSTER_INTERVAL_FLOORS[package]
-    return POINT_ESTIMAND_FLOORS.get((package, kind))
+        return floor.POINT_CONTRAST_FLOORS_BEFORE_L[package]
+    if kind == "arm_mean":
+        return floor.POINT_ARM_MEAN_FLOORS_BEFORE_L[package]
+    return None
 
 
 def contrast_floor(family: str, kind: str) -> int:
     """The lowest count a key's floor can take: the family's contrast floor, or the shipped
     entry of a transfer key when higher."""
     shipped = shipped_floor(family, kind)
-    base = CLUSTER_INTERVAL_FLOORS[package_family(family)]
+    base = floor.POINT_CONTRAST_FLOORS_BEFORE_L[package_family(family)]
     return base if shipped is None else max(base, shipped)
 
 

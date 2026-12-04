@@ -22,7 +22,6 @@ import pytest
 
 from cleverly import _inference_status
 from cleverly._inference_status import (
-    CLUSTER_INTERVAL_FLOORS,
     CROSS_FITTED_LTMLE_DESIGN,
     ESTIMAND_FLOOR_STATUSES,
     FEW_CLUSTER_ESTIMAND_STATUS,
@@ -44,6 +43,7 @@ from cleverly.interventions import Incremental, RiskRatioTilt, Rule, Static, Sto
 from cleverly.longitudinal import DynamicRegimen, Regimen
 from cleverly.longitudinal import estimator as longitudinal_estimator_module
 from cleverly.longitudinal._estimand_kinds import contrast_kind, panel_design, regimen_kind
+from tests.studies import few_cluster_floor
 from tests.studies import few_cluster_floor_ltmle as xl
 from tests.studies import few_cluster_floor_tmle as source
 from tests.studies.clustered_crossfit_ltmle import ID, NODES
@@ -76,6 +76,31 @@ def ltmle_fit(clusters: int, *, regimens: dict[str, Any] | None = None, **overri
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return estimator.fit(frame, outcome="Y", id=ID, **NODES)
+
+
+@pytest.fixture(autouse=True)
+def mechanism_tables(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The point tables these mechanism tests are written on: the in-sample and stacked
+    contrast floors of 6, the arm-mean entries of part (k) alone and no magnitude bounds, so the fixtures at 8 clusters sit
+    above the fit floor and every other kind has no entry until a test ships one. The
+    registered values are held to their study by ``test_few_cluster_point_estimands_design``."""
+    from cleverly.estimators import _estimand_kinds
+
+    monkeypatch.setattr(
+        _inference_status,
+        "CLUSTER_INTERVAL_FLOORS",
+        MappingProxyType(
+            {**_inference_status.CLUSTER_INTERVAL_FLOORS, "tmle_in_sample": 6, "tmle_stacked": 6}
+        ),
+    )
+    arm_means = {
+        (family, "arm_mean"): floor
+        for family, floor in few_cluster_floor.POINT_ARM_MEAN_FLOORS_BEFORE_L.items()
+    }
+    monkeypatch.setattr(_inference_status, "POINT_ESTIMAND_FLOORS", MappingProxyType(arm_means))
+    monkeypatch.setattr(_inference_status, "MEASURED_FOLLOW_SHARES", MappingProxyType({}))
+    monkeypatch.setattr(_inference_status, "MEASURED_SHIFT_BOUNDS", MappingProxyType({}))
+    monkeypatch.setattr(_estimand_kinds, "MEASURED_SHIFT_BOUNDS", MappingProxyType({}))
 
 
 def ship_point(monkeypatch: pytest.MonkeyPatch, entries: dict[tuple[str, str], int]) -> None:
@@ -407,14 +432,17 @@ class TestNoSilentFallback:
         family = "tmle_in_sample"
         kinds = ["arm_mean", "att", "atc", "rr", "or"]
         assert set(kinds) <= POINT_ESTIMAND_KINDS
-        floors = {kind: CLUSTER_INTERVAL_FLOORS[family] + 1 + k for k, kind in enumerate(kinds)}
+        floors = {
+            kind: _inference_status.CLUSTER_INTERVAL_FLOORS[family] + 1 + k
+            for k, kind in enumerate(kinds)
+        }
         assert max(floors.values()) < FEW_CLUSTER_THRESHOLD
         ship_point(monkeypatch, {(family, kind): floor for kind, floor in floors.items()})
         result = point_fit("tmle_in_sample_known", self.CLUSTERS, estimands=BINARY)
         read = result.estimand_floors
         for name, kind in (("ey0", "arm_mean"), ("att", "att"), ("atc", "atc"), ("or", "or")):
             assert read[name] == floors[kind], name
-        assert read["ate"] == CLUSTER_INTERVAL_FLOORS[family]
+        assert read["ate"] == _inference_status.CLUSTER_INTERVAL_FLOORS[family]
 
     @pytest.mark.parametrize("clusters", [FEW_CLUSTER_THRESHOLD - 1, FEW_CLUSTER_THRESHOLD])
     def test_a_key_without_an_entry_reads_forty(self, clusters: int) -> None:
@@ -436,7 +464,7 @@ class TestNoSilentFallback:
 
     def test_an_entry_at_the_family_floor_keeps_the_fit_status_below(self) -> None:
         """One count below the family floor every estimate reads the fit's own label."""
-        floor = CLUSTER_INTERVAL_FLOORS["tmle_in_sample"]
+        floor = _inference_status.CLUSTER_INTERVAL_FLOORS["tmle_in_sample"]
         result = point_fit("tmle_in_sample_known", floor - 1, estimands=BINARY)
         assert {e.inference for e in result.estimates.values()} == {"few_cluster_plugin"}
 
