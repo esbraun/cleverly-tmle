@@ -29,6 +29,7 @@ from scipy import stats
 
 from .._refusal import Refusal
 from ..exceptions import CapabilityError
+from ..utils.quantiles import beta_quantile
 from ._readings import BandReading, EquivalenceBands, band_readings
 from ._reassignment import (
     SCOPE_SENTENCE,
@@ -178,8 +179,8 @@ def ideal_false_fail_rate(
         )
     if "coverage" in carrying:
         hits = np.arange(r + 1)
-        cp_low = np.where(hits == 0, 0.0, stats.beta.ppf(0.025, hits, r - hits + 1))
-        cp_high = np.where(hits == r, 1.0, stats.beta.ppf(0.975, hits + 1, r - hits))
+        cp_low = np.where(hits == 0, 0.0, beta_quantile(0.025, hits, r - hits + 1))
+        cp_high = np.where(hits == r, 1.0, beta_quantile(0.975, hits + 1, r - hits))
         outside = (cp_high < bands.coverage[0]) | (cp_low > bands.coverage[1])
         rates.append(float(np.sum(stats.binom.pmf(hits, r, 0.95)[outside])))
     return float(1.0 - np.prod([1.0 - rate for rate in rates]))

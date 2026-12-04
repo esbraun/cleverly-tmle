@@ -43,6 +43,7 @@ from typing import Any, Final
 import numpy as np
 from scipy.stats import beta, binom, norm
 
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies import mtp_study_tools as shared
 from tests.studies.evidence import property_failures as pf
 from tests.studies.evidence.failures import filled, vertex
@@ -89,8 +90,8 @@ def _coverage_pass_set(replicates: int) -> np.ndarray:
     """The success counts whose exact 99% interval lies inside :data:`COVERAGE_BAND`."""
     x = np.arange(replicates + 1)
     with np.errstate(all="ignore"):
-        low = np.where(x > 0, beta.ppf(0.005, x, replicates - x + 1), 0.0)
-        high = np.where(x < replicates, beta.ppf(0.995, x + 1, replicates - x), 1.0)
+        low = np.where(x > 0, beta_quantile(0.005, x, replicates - x + 1), 0.0)
+        high = np.where(x < replicates, beta_quantile(0.995, x + 1, replicates - x), 1.0)
     return np.asarray((low >= COVERAGE_BAND[0]) & (high <= COVERAGE_BAND[1]))
 
 
@@ -105,7 +106,7 @@ def coverage_pass(p: float | np.ndarray, replicates: int) -> np.ndarray:
 def _posterior_nodes(covered: int, pilot: int, points: int = 40) -> np.ndarray:
     """Equal-mass nodes of the Jeffreys posterior of a coverage."""
     levels = (np.arange(points) + 0.5) / points
-    return np.asarray(beta.ppf(levels, covered + 0.5, pilot - covered + 0.5))
+    return np.asarray(beta_quantile(levels, covered + 0.5, pilot - covered + 0.5))
 
 
 @dataclass(frozen=True)
@@ -243,11 +244,11 @@ def level_gate(errors: np.ndarray, replicates: int, threshold: float) -> float:
 def clopper_pearson(successes: int, trials: int, level: float = 0.99) -> tuple[float, float]:
     """The exact two-sided interval of a proportion."""
     tail = (1.0 - level) / 2.0
-    low = 0.0 if successes == 0 else float(beta.ppf(tail, successes, trials - successes + 1))
+    low = 0.0 if successes == 0 else float(beta_quantile(tail, successes, trials - successes + 1))
     high = (
         1.0
         if successes == trials
-        else float(beta.ppf(1.0 - tail, successes + 1, trials - successes))
+        else float(beta_quantile(1.0 - tail, successes + 1, trials - successes))
     )
     return low, high
 
@@ -267,8 +268,8 @@ def proportion_gate(
     """
     x = np.arange(replicates + 1)
     with np.errstate(all="ignore"):
-        low = np.where(x > 0, beta.ppf(0.005, x, replicates - x + 1), 0.0)
-        high = np.where(x < replicates, beta.ppf(0.995, x + 1, replicates - x), 1.0)
+        low = np.where(x > 0, beta_quantile(0.005, x, replicates - x + 1), 0.0)
+        high = np.where(x < replicates, beta_quantile(0.995, x + 1, replicates - x), 1.0)
     passing = np.ones(replicates + 1, dtype=bool)
     if lower is not None:
         passing &= low >= lower

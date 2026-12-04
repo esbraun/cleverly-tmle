@@ -1343,6 +1343,26 @@ class TestPublishedVerdicts:
                     f"{row.cell} publishes passed={row.passed} against its own count {count}"
                 )
 
+        pit = published.loc[published["property"] == "censored_pit"]
+        if not pit.empty:
+            declared = study.runner()
+            for row in pit.itertuples():
+                name, reading = str(row.cell).split("__", 1)
+                cell = declared.CELLS[name]
+                role = declared.READING if reading == "either" else cell.role(reading)
+                count = round(row.rejection_rate * row.replicates)
+                if role == declared.SIZE:
+                    expected = declared.size_passes(count, int(row.replicates))
+                elif role == declared.POWER:
+                    floor = declared.MUTATION_FLOOR if cell.mutation else declared.POWER_FLOOR
+                    expected = declared.power_passes(count, int(row.replicates), floor)
+                else:
+                    assert row.role == property_verdicts.DIAGNOSTIC_ROLE, row.cell
+                    expected = True
+                assert bool(row.passed) is expected, (
+                    f"{row.cell} publishes passed={row.passed} against its own count {count}"
+                )
+
         relative = published.loc[
             published["property"].isin({"refuter_size_relative", "refuter_mutation"})
         ]
@@ -2691,6 +2711,10 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         # partner carries the diagnostic role; a mutation row to its count and that interval.
         "refuter_size_relative",
         "refuter_mutation",
+        # X131 Part A: each censored PIT size row answers to its own Wilson upper limit, each
+        # power or mutation row to its own Wilson lower limit (checked below against the
+        # study's declared gates); the D-cell size, blind-spot and "either" rows are readings.
+        "censored_pit",
         # X45's positive cells answer to the calibration rule at one simulated history per
         # unit; its removed-share rows carry the diagnostic role.
         "monte_carlo_accounting",

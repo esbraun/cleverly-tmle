@@ -460,6 +460,12 @@ The treatment and censoring predictions come from the fitted observed-law pass. 
 refit those learners or reconstruct observed histories from regimen predictions. Each row uses
 `evaluation` to label its loss as `out_of_fold` or `in_sample`.
 
+Continuous-time survival results return `ContinuousSurvivalNuisances`: the library selections, the
+censored PIT of the fitted survival and censoring curves with its Wald test, and the time-t table
+of predicted against IPCW observed risk.
+[Calibration of the fitted curves](continuous-time-survival.md#calibration-of-the-fitted-curves)
+states the construction, the null and what the test cannot show.
+
 `loss_name` is `log_loss`, `brier`, or `mse`. `loss` holds that role-specific value. The nested
 `model` is a `NuisanceModelReport`. It retains calibration and learner-library details.
 

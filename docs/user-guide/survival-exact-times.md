@@ -168,6 +168,21 @@ they received. Before the floor caps it, no weight the fit gives that person by 
 Each box holds everyone given that arm, whether or not they were still followed at that time.
 `learners` shows the cross-validated loss of each candidate model and marks the one the fit chose.
 
+`calibration(exact_risks)` checks whether the fitted chance of staying free of every event, and the
+fitted chance of staying in follow-up, match what happened. When a curve is right, each person's
+place on it at their own time is spread evenly between 0 and 1, with a censored person spread over
+the part of the range they could still reach. The plot draws a histogram of those places for each
+curve against a flat line, and `exact_risks.diagnostics.nuisance_models().calibration` holds the
+numbers with a test of flatness. The test needs out-of-fold predictions (`cross_fit=True`, the
+default). It states a pass or fail only on fits like those its
+[simulation study](../technical-reference/method-evidence/survival-calibration-continuous.md)
+checked: ten folds (the default), at least 2,000 people, at most three covariates per 2,000
+people, one or two kinds of event, and shares of events and of censorings like the study's. A
+curve can pass it and still miss a difference between groups of people, so it does not certify
+your models;
+[calibration of the fitted curves](../technical-reference/continuous-time-survival.md#calibration-of-the-fitted-curves)
+states what it cannot show.
+
 When some people had almost no chance of one treatment, the intervals of a study cell at 4,000 people
 covered as little as 37% of the time.
 

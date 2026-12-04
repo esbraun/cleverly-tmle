@@ -1,0 +1,260 @@
+{
+  "schema_version": 2,
+  "study": "censored PIT of continuous-time survival curves",
+  "slug": "survival-calibration-continuous",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly-censored-pit",
+      "cleverly_version": "0.2.10",
+      "cleverly_commit": "3e63b5b146f19a7654dd2ae36c257faf02f821ce",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.5.4",
+      "scipy": "1.18.1",
+      "pandas": "3.1.1",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+    },
+    "reference": null,
+    "shards": [
+      {
+        "shard": "1/2",
+        "commit": "3e63b5b146f19a7654dd2ae36c257faf02f821ce",
+        "seconds": 7803.4,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      },
+      {
+        "shard": "2/2",
+        "commit": "3e63b5b146f19a7654dd2ae36c257faf02f821ce",
+        "seconds": 7735.6,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+        }
+      }
+    ]
+  },
+  "configuration": {
+    "replicates": 1000,
+    "n": 2000,
+    "seed": 2026120231,
+    "resampling_seed": 2026120232,
+    "publication_policy": "gated",
+    "failure_bound": {
+      "cleverly-censored-pit": 0.01
+    },
+    "scenarios": {
+      "C": [
+        "ate_regimen[1 vs 0 @ t=1.29545]"
+      ]
+    },
+    "folds": 10,
+    "learners": "CoxHazard(\"main\") for the hazard and the censoring; main-terms logistic treatment model",
+    "bins": 10,
+    "merge_events": 10,
+    "level": 0.05,
+    "reference": "chi-square (the shipped _pit reference)",
+    "target_times": {
+      "C": 1.295446,
+      "Cc": 1.011657,
+      "Ch": 0.761002,
+      "C10": 0.475484,
+      "NPH": 1.193061,
+      "INT": 1.294495,
+      "CW": 1.217784,
+      "NPHc": 0.989358,
+      "INTc": 1.01677,
+      "CWc": 1.007582
+    },
+    "switch_sizes": {
+      "NPH": 0.9,
+      "NPHc": 1.6,
+      "CW": 1.3,
+      "CWc": 1.3
+    },
+    "cells": {
+      "F1": {
+        "law": "C",
+        "oracle": false,
+        "replicates": 3000,
+        "survival": "size",
+        "censoring": "size",
+        "mutation": null
+      },
+      "F2": {
+        "law": "Cc",
+        "oracle": false,
+        "replicates": 3000,
+        "survival": "size",
+        "censoring": "size",
+        "mutation": null
+      },
+      "F3": {
+        "law": "Ch",
+        "oracle": false,
+        "replicates": 3000,
+        "survival": "size",
+        "censoring": "size",
+        "mutation": null
+      },
+      "O1": {
+        "law": "C",
+        "oracle": true,
+        "replicates": 3000,
+        "survival": "size",
+        "censoring": "size",
+        "mutation": null
+      },
+      "O2": {
+        "law": "Cc",
+        "oracle": true,
+        "replicates": 3000,
+        "survival": "size",
+        "censoring": "size",
+        "mutation": null
+      },
+      "O3": {
+        "law": "Ch",
+        "oracle": true,
+        "replicates": 3000,
+        "survival": "size",
+        "censoring": "size",
+        "mutation": null
+      },
+      "D1": {
+        "law": "NPH",
+        "oracle": false,
+        "replicates": 1000,
+        "survival": "power",
+        "censoring": "reading",
+        "mutation": null
+      },
+      "D2": {
+        "law": "INT",
+        "oracle": false,
+        "replicates": 1000,
+        "survival": "reading",
+        "censoring": "reading",
+        "mutation": null
+      },
+      "D3": {
+        "law": "CW",
+        "oracle": false,
+        "replicates": 1000,
+        "survival": "reading",
+        "censoring": "power",
+        "mutation": null
+      },
+      "D4": {
+        "law": "NPHc",
+        "oracle": false,
+        "replicates": 1000,
+        "survival": "power",
+        "censoring": "reading",
+        "mutation": null
+      },
+      "D5": {
+        "law": "INTc",
+        "oracle": false,
+        "replicates": 1000,
+        "survival": "reading",
+        "censoring": "reading",
+        "mutation": null
+      },
+      "D6": {
+        "law": "CWc",
+        "oracle": false,
+        "replicates": 1000,
+        "survival": "reading",
+        "censoring": "power",
+        "mutation": null
+      },
+      "M1": {
+        "law": "C",
+        "oracle": false,
+        "replicates": 500,
+        "survival": "power",
+        "censoring": "power",
+        "mutation": "no_spreading"
+      }
+    },
+    "size_gate": "95% Wilson upper limit <= 0.075",
+    "power_gate": "95% Wilson lower limit >= 0.75",
+    "mutation_gate": "95% Wilson lower limit >= 0.9",
+    "withheld": "a rejection in a size reading, none in a power or mutation reading",
+    "heavy_role": "size",
+    "primary": "sanity row: 1000 fits of law C, ate_regimen[1 vs 0 @ t=1.29545]",
+    "streams": {
+      "F1": "x131-F1",
+      "F2": "x131-F2",
+      "F3": "x131-F3",
+      "O1": "x131-O1",
+      "O2": "x131-O2",
+      "O3": "x131-O3",
+      "D1": "x131-D1",
+      "D2": "x131-D2",
+      "D3": "x131-D3",
+      "D4": "x131-D4",
+      "D5": "x131-D5",
+      "D6": "x131-D6",
+      "M1": "x131-M1"
+    },
+    "property_failure_bound": 0.01,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.25,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "tests/studies/survival_calibration_continuous.py": "45a24352e411dcef817fb6de5b7a66f8f2746f11e9d7c3a37407268302d29fc5",
+    "tests/studies/survival_calibration_continuous_properties.py": "bef64c07a9c8ee0d70aff8629a62d0ff9313640b84f41b401f12a1036f643a18",
+    "tests/studies/_survival_calibration_laws.py": "c5ca0cd8ea0474db6a7f1bb659f34e332974edd70aa536ae116e874bfffdb00d",
+    "tests/studies/evidence/properties.py": "00f607611544bd299570d65373bc557831548e57dc7841a141f4aabe3292245b",
+    "tests/studies/evidence/property_verdicts.py": "34206a93293cf5406689cdc7dc44fa32afb6d24383d4709c6c4c44bcdbcac790",
+    "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
+  },
+  "reference_sha256": {},
+  "sha256": {
+    "replicates.parquet": "8274b71f706d74a46d744ae924a2f75f924d6115733c7b2ec6708936d79e6b07",
+    "summary.csv": "5f56da71efb45bda6ced16f8f688252d6fc2255a2607c9b6d1a35a24ffe5133e",
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
+    "performance-tests.csv": "54a733990cd386355caba01016b95f005264ddc2d77d249c62646fc1b4012f7c",
+    "property-replicates.parquet": "5fe992826607124b40ff5d91da6d1a55410ef1e9321ba3765996c424d6c582e2",
+    "properties.csv": "fd86c60fdd49965a8fa7ca1c664c087b46ec48e6b0e4e5e98939be031e095407",
+    "gates.csv": "23a9b333e85c11646565bbcaeaaaf8ddba004a83a84853f412580197a44d0f58"
+  }
+}

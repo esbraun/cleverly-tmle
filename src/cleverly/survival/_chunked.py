@@ -671,6 +671,10 @@ class _Walker:
         increment = increment * step
         candidate = T.tilt_jumps(state.jumps, increment)
         del increment
+        if held is not None:
+            # A held pair keeps its current jumps exactly (the tilt of a zero increment rounds
+            # them by an ulp).
+            candidate = np.where(held[:, None, :, None], state.jumps, candidate)
         # A trial step can take a survival to zero, where the score divides 0 by 0; the walk
         # rejects such a trial, so its warning carries nothing.
         with np.errstate(divide="ignore", invalid="ignore"):
@@ -679,6 +683,12 @@ class _Walker:
         low = survival[..., -1] < floor
         if deep is not None:
             low |= deep.low(state.problem.arm, candidate, survival)
+        if held is not None:
+            # A held pair stays at its accepted fit, so it is never low on the retry.  Read
+            # against the floor, the pair that sets it (the initial fit's lowest survival, from
+            # another pass's rounding) can sit an ulp below it, which rejected every retry and
+            # stalled the walk at the initial fit.
+            low &= ~held
         del candidate, survival, incidence
         overflowed = False
         if reach is not None:
@@ -958,9 +968,11 @@ def run_walk(
         passes += 1
         outcomes = []
         for e in range(len(sizes)):
+            # No name outlives the pass for the trial arrays: a bound name would keep two
+            # (n, P) arrays alive through the next pass and the final one, which the memory
+            # model does not count.
             if lows[e].any():
-                judged = retried[e][0]
-                outcomes.append(Outcome(lows[e], still[e], _length(judged, metric)))
+                outcomes.append(Outcome(lows[e], still[e], _length(retried[e][0], metric)))
             else:
                 outcomes.append(Outcome(None, False, _length(tried[e][0], metric)))
         decision = ladder_decision(
@@ -980,8 +992,7 @@ def run_walk(
         if decision.accepted is not None:
             e = decision.accepted
             held = lows[e].any()
-            chosen = retried[e] if held else tried[e]
-            evaluation = T.summarize(*chosen)
+            evaluation = T.summarize(*(retried[e] if held else tried[e]))
             walker.accepted.append(
                 Accepted(v, sizes[e], np.flatnonzero(lows[e].ravel()) if held else None)
             )

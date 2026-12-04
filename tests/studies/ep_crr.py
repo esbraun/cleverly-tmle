@@ -97,6 +97,7 @@ from sklearn.dummy import DummyClassifier
 from cleverly import CausalStudy, ConditionalContrast, PointTreatment
 from cleverly.bases import Modifiers, Sieve
 from cleverly.effect_curves import _pseudo_outcomes
+from cleverly.utils.quantiles import beta_quantile
 from tests.parallel import STUDY_JOBS
 from tests.studies import conditional_projection as projection
 from tests.studies import ep_cate
@@ -715,12 +716,11 @@ def hessian_rate() -> dict[str, float]:
     checks, the Jeffreys point estimate ``(k + 1/2) / (m + 1)`` of the per-replicate rate and
     its one-sided 95% upper limit.
     """
-    from scipy import stats
 
     frame = pd.read_csv(HESSIAN_CSV)
     k = int(frame["non_pd"].sum())
     checks = int(frame["checks"].sum())
-    upper = float(stats.beta.ppf(0.95, k + 0.5, checks - k + 0.5))
+    upper = float(beta_quantile(0.95, k + 0.5, checks - k + 0.5))
     return {
         "failures": float(k),
         "checks": float(checks),

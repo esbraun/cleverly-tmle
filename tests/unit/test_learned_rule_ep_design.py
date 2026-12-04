@@ -20,6 +20,7 @@ import pandas as pd
 import pytest
 from scipy import stats
 
+from cleverly.utils.quantiles import beta_quantile
 from tests.canonical import learned_rule_run as run
 from tests.studies import _learned_rule_ep_law as law
 from tests.studies import _learned_rule_law as base
@@ -194,7 +195,7 @@ def _coverage_law(cell: str, points: int = 400, rows: Any = None) -> np.ndarray:
     m = int(row["replicates"])
     covered = round(float(row["coverage"]) * m)
     mass = (np.arange(points) + 0.5) / points
-    return np.asarray(stats.beta.ppf(mass, covered + 0.5, m - covered + 0.5))
+    return np.asarray(beta_quantile(mass, covered + 0.5, m - covered + 0.5))
 
 
 def _interval_pass(coverage: np.ndarray, replicates: int, accept: Any) -> float:
@@ -202,9 +203,9 @@ def _interval_pass(coverage: np.ndarray, replicates: int, accept: Any) -> float:
     counts = np.arange(replicates + 1)
     level = study.STUDY.margins.confidence_level
     tail = (1.0 - level) / 2.0
-    low = np.where(counts > 0, stats.beta.ppf(tail, counts, replicates - counts + 1), 0.0)
+    low = np.where(counts > 0, beta_quantile(tail, counts, replicates - counts + 1), 0.0)
     high = np.where(
-        counts < replicates, stats.beta.ppf(1.0 - tail, counts + 1, replicates - counts), 1.0
+        counts < replicates, beta_quantile(1.0 - tail, counts + 1, replicates - counts), 1.0
     )
     ok = accept(low, high).astype(float)
     pmf = stats.binom.pmf(counts[None, :], replicates, np.atleast_1d(coverage)[:, None])

@@ -886,6 +886,9 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.separable_effects import STUDY as SEPARABLE_EFFECTS
     from tests.studies.small_sample_wald import STUDY as SMALL_SAMPLE_WALD
     from tests.studies.stratified_drtmle_foldwise import STUDY as STRATIFIED_DRTMLE_FOLDWISE
+    from tests.studies.survival_calibration_continuous import (
+        STUDY as SURVIVAL_CALIBRATION_CONTINUOUS,
+    )
     from tests.studies.survival_ctmle import STUDY as SURVIVAL_CTMLE
     from tests.studies.survival_dr_tmle import STUDY as SURVIVAL_DR_TMLE
     from tests.studies.targeting_curves import STUDY as TARGETING_CURVES
@@ -1093,6 +1096,7 @@ def registered() -> tuple[StudyRecord, ...]:
         REFUTER_CALIBRATION_BAND,
         REFUTER_CALIBRATION_CONTINUOUS_SURVIVAL,
         REFUTER_SAMPLED,
+        SURVIVAL_CALIBRATION_CONTINUOUS,
         DEFAULT_SIMULTANEOUS_BANDS,
         BAND_T_REFERENCE,
         BAND_T_REFERENCE_HELD_OUT,

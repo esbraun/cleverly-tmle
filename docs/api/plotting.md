@@ -135,7 +135,12 @@ time point, or whose rows come from a trial and an external source.
   each arm, with the floor drawn. `weights` draws, at each target time, the weight that inverts
   that product for each person under the arm they received, or under the other arm with
   `counterfactual=True`. `learners` draws each hazard's and the treatment model's candidates with
-  the chosen one marked; a cross-fitted fit keeps the first fold's choices.
+  the chosen one marked; a cross-fitted fit keeps the first fold's choices. `calibration` draws
+  the censored PIT histogram of the fitted survival curve and of the censoring curve, one panel
+  each, against the flat line a calibrated curve gives, with the merged low bins shaded and each
+  test's p-value in the subtitle; `calibration(result, horizon=k)` draws instead the predicted
+  risk at `result.horizons[k]` against an observed risk weighted by the fit's censoring curve,
+  per decile of predicted risk. `regimen=` is refused, since the fit has no regimens.
 - On the same fit, `curve` draws each arm's risk, or its cumulative incidence of each cause in one
   column per cause, and their difference below. Each estimate is a point at a time in
   `horizons=`, with its interval and, when the fit holds one, its simultaneous band. Nothing is
