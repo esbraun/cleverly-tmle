@@ -604,7 +604,9 @@ difference outside it is a finding, evidence that the fitted treatment or follow
 balance that covariate there. The bands sit in `to_frame()` (`smd_null_low`, `smd_null_high`,
 `smd_weighted_p`, `finding`), and the summary counts the findings. The averaged rows carry no
 band, a group too small to reach a finding is left out, and `draws=0` skips the redraws, which
-take a few seconds on a fit like this one. The
+take a few seconds on a fit like this one. A clustered fit, or a call too large for the redraws,
+prints each difference's standard error with no band: the normal approximation that would replace
+the redraws is not reliable for weights that multiply over time. The
 [technical reference](../technical-reference/validation-methods.md#covariate-balance-and-its-null-bands)
 gives the rule. These bands are unit-tested only until their registered study runs.
 

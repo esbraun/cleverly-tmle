@@ -25,7 +25,7 @@ import math
 import zlib
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, Literal
 
 import numpy as np
 
@@ -77,6 +77,22 @@ SMALL_STRATUM: Final = "too few rows in this stratum for a band"
 
 #: Why a row is left out for its covariate.
 CONSTANT_IN_STRATUM: Final = "the covariate is constant in this stratum, so it has no spread"
+
+#: Why the normal reference gives no finding over time (X132 Part B declared study): the
+#: per-stratum weights are cumulative products, and in strata of a few hundred to a few thousand
+#: rows the linearized SE misses the redraw spread of the SMD by up to half, in both directions,
+#: so the reference's tail at the family level is not the nominal one (34 of 100 null data sets
+#: of 2,000 units in 200 clusters gave a finding at the family level of 0.05).
+NORMAL_UNCALIBRATED: Final = (
+    "the normal reference is not calibrated for these rows: their weights are cumulative "
+    "products, and its linearized SE can miss the spread of the weighted SMD by half, so each "
+    "row prints its SMD and null-form SE with no band, p-value or finding"
+)
+
+#: ``"descriptive"``: the normal reference prints each row's null-form SE with no band, p-value
+#: or finding (:data:`NORMAL_UNCALIBRATED`). ``"gated"`` gives the normal bands and findings;
+#: only the X132 study reads it, to record the rate the descriptive form rests on.
+_NORMAL_FORM: Literal["descriptive", "gated"] = "descriptive"
 
 
 def exposure_stream(seed: int, diagnostic: str, exposure: str) -> np.random.Generator:
@@ -401,6 +417,10 @@ def time_bands(
         for layer, _ in every
     }
     if cluster is not None:
+        notes.append(
+            "This is a clustered fit, and independent redraws would understate the variance; "
+            f"{NORMAL_UNCALIBRATED}."
+        )
         out = _normal(every, observed, family, "normal_clustered")
         return _finish(out, family, e_min, notes, "normal_clustered")
     per_draw = sum(_WORK_PER_DRAW * layer.lay.n * max(layer.lay.rows, 1) for layer, _ in every)
@@ -416,8 +436,8 @@ def time_bands(
     if chosen is None:
         seconds = max(_MIN_DEFAULT_DRAWS, _DRAWS_PER_ROW * family) * per_draw / _WORK_RATE
         notes.append(
-            "This call is above the work cap for redraws, so the bands use the normal "
-            f"reference; pass draws= to force redraws (about {_seconds_text(seconds)})."
+            f"This call is above the work cap for redraws, and {NORMAL_UNCALIBRATED}; pass "
+            f"draws= to force redraws (about {_seconds_text(seconds)})."
         )
         out = _normal(every, observed, family, "normal_large")
         return _finish(out, family, e_min, notes, "normal_large")
@@ -551,6 +571,15 @@ def _finish(
     notes: list[str],
     reference: Reference,
 ) -> TimeBands:
+    if reference != "randomization" and _NORMAL_FORM == "descriptive":
+        # The normal reference over time prints the null-form SE alone (NORMAL_UNCALIBRATED).
+        return TimeBands(
+            se={k: float(v) for k, v in columns["se"].items()},
+            family=0,
+            reference=None,
+            e_min=e_min,
+            notes=tuple(notes),
+        )
     return TimeBands(
         se={k: float(v) for k, v in columns["se"].items()},
         low={k: float(v) for k, v in columns["low"].items()},

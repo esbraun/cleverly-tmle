@@ -353,7 +353,23 @@ def test_draws_below_the_family_floor_and_clusters_raise(panel: dict[str, Any]) 
     clustered = tb.time_bands(
         panel["exposures"], panel["rows"], cluster=cluster, draws=None, **kwargs
     )
-    assert clustered.reference == "normal_clustered" and clustered.draws is None
+    # The normal reference over time is descriptive: null-form SEs, no band or finding.
+    assert clustered.reference is None and clustered.draws is None and clustered.family == 0
+    assert clustered.se and not clustered.low and not clustered.p and not clustered.finding
+    assert any(tb.NORMAL_UNCALIBRATED in note for note in clustered.notes)
+
+
+def test_the_gated_normal_form_bands_a_clustered_call(
+    panel: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The form the study reads: the normal bands and findings the descriptive form withholds."""
+    monkeypatch.setattr(tb, "_NORMAL_FORM", "gated")
+    cluster = np.arange(panel["n"]) // 2
+    clustered = tb.time_bands(
+        panel["exposures"], panel["rows"], base=panel["base"], cluster=cluster, draws=None,
+        seed_of=lambda: 1, omitted={},
+    )  # fmt: skip
+    assert clustered.reference == "normal_clustered" and clustered.family > 0
     banded = [key for key, value in clustered.low.items() if np.isfinite(value)]
     assert banded and all(clustered.high[key] > clustered.low[key] for key in banded)
 
@@ -371,8 +387,8 @@ def test_above_the_work_cap_the_band_is_normal(
         seed_of=lambda: 1,
         omitted={},
     )
-    assert bands.reference == "normal_large" and bands.seed is None
-    assert any("work cap" in note for note in bands.notes)
+    assert bands.reference is None and bands.seed is None and not bands.finding
+    assert any("work cap" in note and "draws=" in note for note in bands.notes)
 
 
 # ------------------------------------------------------------------ on a fit

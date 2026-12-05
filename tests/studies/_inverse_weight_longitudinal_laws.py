@@ -1,4 +1,5 @@
-r"""The longitudinal laws of X132 Part B's pilot P0-B (plan B section 5.1, plans repository).
+r"""The longitudinal laws of X132 Part B's pilot P0-B and its declared study (plan B section 5.1,
+plans repository).
 
 Three nodes, a baseline covariate ``W`` and a time-varying ``L_t`` before each binary treatment
 ``A_t``, dropout ``C_t`` after each treatment (``C_t = 1`` stays), and a continuous outcome after
@@ -22,7 +23,17 @@ LB4    node 2 adds ``c L_1`` (P0-B's ladder of ``c``)               cumulative d
 LB5    retention reads ``A_t`` at -1.5; the censoring learner omits  cumulative detection
        ``A_t``
 LB6    none; a stochastic policy at node 2 (arm 1 with 0.5)         policy members' size
+LB5c   an event ``R_t`` and a competing cause ``D_t`` after each       the competing members' size
+       retention, the competing cause eliminated                    on a correct learned fit
 =====  ===========================================================  ==============================
+
+LB5c (:func:`simulate_competing`, the declared study only) keeps LB0's treatment and retention
+and adds, on the rows retained at node ``t``, a competing cause
+``D_t ~ Bernoulli(expit(-2.5 + 0.4 L_t - 0.5 A_t))`` and, on those without it, the event
+``R_t ~ Bernoulli(expit(-2 + 0.5 L_t - 0.4 A_t))``. Both are absorbing, and ``D_t`` is eliminated
+(``eliminate=["death"]``), so the fit's competing factor ``P(D_t = 0 | H_t, C_t = 1)`` is a main-terms
+logistic in the history and a main-terms GLM is its true model. The engine takes no declared
+competing factor, so the competing members' size is read on that learned fit (plan 5.1).
 
 On LB4 the node-2 treatment learner is :class:`LaggedProjection`: main terms in ``W``, ``L_2``
 and ``A_1``, blind to ``L_1``, so it approximates the projection ``E[g_2 | L_2, A_1]`` (plan 5.1).
@@ -209,6 +220,72 @@ def retention_score(l_now: Any, a_now: Any, coefficient: float = RETENTION_A) ->
     return expit(2.0 - 0.5 * l_now + coefficient * a_now)
 
 
+def competing_score(l_now: Any, a_now: Any) -> Any:
+    """LB5c's ``P(D_t = 1 | H_t, C_t = 1)``, the competing cause."""
+    return expit(-2.5 + 0.4 * l_now - 0.5 * a_now)
+
+
+def event_score(l_now: Any, a_now: Any) -> Any:
+    """LB5c's ``P(R_t = 1 | H_t, C_t = 1, D_t = 0)``, the event."""
+    return expit(-2.0 + 0.5 * l_now - 0.4 * a_now)
+
+
+EVENTS: Final[tuple[str, ...]] = tuple(f"R{t}" for t in range(1, NODES + 1))
+DEATHS: Final[tuple[str, ...]] = tuple(f"D{t}" for t in range(1, NODES + 1))
+#: LB5c's columns: an event and a competing cause per node, the cause ``death`` eliminated.
+COMPETING_COLUMNS: Final[dict[str, Any]] = {
+    **{key: value for key, value in COLUMNS.items() if key != "outcome"},
+    "outcome": {"event": list(EVENTS), "death": list(DEATHS)},
+    "eliminate": ["death"],
+}
+
+
+def simulate_competing(n: int, seed: int) -> tuple[pd.DataFrame, np.ndarray, np.ndarray]:
+    """One LB5c sample: the frame, and the true treatment and retention factors, each
+    ``(n, 3)``. A unit with an event carries it (and a 0 for the other cause) to the last node;
+    a censored unit has ``nan`` after."""
+    spec = law("LB0")
+    rng = np.random.default_rng(seed)
+    w = rng.normal(size=n)
+    l_now = rng.normal(size=n)
+    l_first = l_now.copy()
+    a_before = np.zeros(n)
+    here = np.ones(n, dtype=bool)
+    had_event = np.zeros(n, dtype=bool)
+    had_death = np.zeros(n, dtype=bool)
+    columns: dict[str, np.ndarray] = {"W": w}
+    g = np.full((n, NODES), 0.5)
+    r = np.ones((n, NODES))
+    for t in range(1, NODES + 1):
+        score = treatment_score(spec, t, l_now, l_first, a_before)
+        a = (rng.random(n) < score).astype(float)
+        keep = retention_score(l_now, a)
+        stays = rng.random(n) < keep
+        dies = stays & (rng.random(n) < competing_score(l_now, a))
+        event = stays & ~dies & (rng.random(n) < event_score(l_now, a))
+        g[:, t - 1] = np.where(here, score, 0.5)
+        r[:, t - 1] = np.where(here, keep, 1.0)
+        observed = here & stays
+        columns[f"L{t}"] = np.where(here, l_now, np.nan)
+        columns[f"A{t}"] = np.where(here, a, np.nan)
+        columns[f"C{t}"] = np.where(here, stays.astype(float), np.nan)
+        columns[f"R{t}"] = np.where(
+            had_event, 1.0, np.where(had_death, 0.0, np.where(observed, event, np.nan))
+        )
+        columns[f"D{t}"] = np.where(
+            had_death, 1.0, np.where(had_event, 0.0, np.where(observed, dies, np.nan))
+        )
+        had_event |= observed & event
+        had_death |= observed & dies
+        here = observed & ~event & ~dies
+        l_now = 0.5 * l_now + 0.7 * a + rng.normal(size=n)
+        a_before = a
+    order = ["W"] + [
+        c for t in range(1, NODES + 1) for c in (f"L{t}", f"A{t}", f"C{t}", f"R{t}", f"D{t}")
+    ]
+    return pd.DataFrame({name: columns[name] for name in order}), g, r
+
+
 def simulate(spec: Law, n: int, seed: int) -> tuple[pd.DataFrame, np.ndarray, np.ndarray]:
     """One sample: the frame, and the true treatment and retention factors, each ``(n, 3)``."""
     rng = np.random.default_rng(seed)
@@ -241,6 +318,7 @@ def simulate(spec: Law, n: int, seed: int) -> tuple[pd.DataFrame, np.ndarray, np
 
 __all__ = [
     "COLUMNS",
+    "COMPETING_COLUMNS",
     "G_BOUNDS",
     "LB1_LADDER",
     "LB4_LADDER",
@@ -253,10 +331,13 @@ __all__ = [
     "LaggedProjection",
     "Law",
     "N",
+    "competing_score",
+    "event_score",
     "law",
     "regimens",
     "retention_score",
     "simulate",
+    "simulate_competing",
     "treatment_score",
     "weight_p99",
 ]

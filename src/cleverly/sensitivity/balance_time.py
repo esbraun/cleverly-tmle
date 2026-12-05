@@ -1540,7 +1540,7 @@ def _with_time_bands(
     for reason, names in reasons.items():
         sentences.append(f"{', '.join(names)}: no band, because {reason}.")
     sentences.extend(bands.notes)
-    if bands.reference is None and bands.family == 0 and not reasons:
+    if bands.reference is None and bands.family == 0 and not reasons and not bands.se:
         sentences.append("No row has a null law and enough rows in its stratum for a band.")
     return replace(
         table,
