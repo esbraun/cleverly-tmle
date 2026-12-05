@@ -1,0 +1,15 @@
+=== deep-ltmle-stack shard 10/12
+command: /home/user/cleverly-tmle/.venv/bin/python tests/canonical/deep_ltmle_stack/regenerate.py --shard 10/12 --output /root/sd-shard-10 --jobs 4
+commit: 336ce617d3909e755b963bc64b66fa67dee3cdc9; upstream 336ce617d3909e755b963bc64b66fa67dee3cdc9
+clean tree: True
+cleverly 0.2.10 from /home/user/cleverly-tmle/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.4; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 142, sha256 191a8c7c7aa55da1bbdb6dbdb17fd181cd1c1a60629d746753e79e4b3ce7ace6
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-12-04T19:03:16+00:00
+finished: 2026-12-05T14:50:50+00:00
+wall seconds: 71254.6
+exit code: 0
+sha256 shard.json: 9d93e66d95be82c009c0ef0405658227f0de317eabca940d29a964918cb4662d
+
