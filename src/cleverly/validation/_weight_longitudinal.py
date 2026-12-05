@@ -1053,7 +1053,7 @@ def _collect(result: Any, *, floor: float, prefix: str) -> _Collected:
         if (
             not collaborative
             and t in censoring_rows
-            and getattr(data, "eliminated", ())
+            and bool(getattr(data, "eliminated", ()))
             and data.retained is not None
         ):
             if t in mechanism.no_competing_nodes:
