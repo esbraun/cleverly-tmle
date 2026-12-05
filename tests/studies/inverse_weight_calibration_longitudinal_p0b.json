@@ -1,0 +1,7165 @@
+{
+ "balance": {
+  "bal-LB0": {
+   "fallback_share": 0.0,
+   "families": [
+    60,
+    64,
+    68,
+    72
+   ],
+   "family_wise": {
+    "high": 0.0750795377164534,
+    "low": 0.02843282347187392,
+    "rate": 0.048,
+    "rejections": 24,
+    "replicates": 500
+   },
+   "per_row": {
+    "censoring censoring at 1 L1 A1 = 0": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "censoring censoring at 1 L1 A1 = 1": {
+     "high": 0.013202093192910089,
+     "low": 2.010046968985491e-05,
+     "rate": 0.002,
+     "rejections": 1,
+     "replicates": 500
+    },
+    "censoring censoring at 1 W A1 = 0": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "censoring censoring at 1 W A1 = 1": {
+     "high": 0.016704560284443414,
+     "low": 0.00029736282268278097,
+     "rate": 0.004,
+     "rejections": 2,
+     "replicates": 500
+    },
+    "censoring censoring at 2 L1 A1 = 0, A2 = 0": {
+     "high": 0.013202093192910089,
+     "low": 2.010046968985491e-05,
+     "rate": 0.002,
+     "rejections": 1,
+     "replicates": 500
+    },
+    "censoring censoring at 2 L1 A1 = 0, A2 = 1": {
+     "high": 0.013202093192910089,
+     "low": 2.010046968985491e-05,
+     "rate": 0.002,
+     "rejections": 1,
+     "replicates": 500
+    },
+    "censoring censoring at 2 L1 A1 = 1, A2 = 0": {
+     "high": 0.013202093192910089,
+     "low": 2.010046968985491e-05,
+     "rate": 0.002,
+     "rejections": 1,
+     "replicates": 500
+    },
+    "censoring censoring at 2 L1 A1 = 1, A2 = 1": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "censoring censoring at 2 L2 A1 = 0, A2 = 0": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "censoring censoring at 2 L2 A1 = 0, A2 = 1": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "censoring censoring at 2 L2 A1 = 1, A2 = 0": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "censoring censoring at 2 L2 A1 = 1, A2 = 1": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "censoring censoring at 2 W A1 = 0, A2 = 0": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "censoring censoring at 2 W A1 = 0, A2 = 1": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "censoring censoring at 2 W A1 = 1, A2 = 0": {
+     "high": 0.013202093192910089,
+     "low": 2.010046968985491e-05,
+     "rate": 0.002,
+     "rejections": 1,
+     "replicates": 500
+    },
+    "censoring censoring at 2 W A1 = 1, A2 = 1": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "censoring censoring at 3 L1 A1 = 0, A2 = 0, A3 = 0": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "censoring censoring at 3 L1 A1 = 0, A2 = 0, A3 = 1": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "censoring censoring at 3 L1 A1 = 0, A2 = 1, A3 = 0": {
+     "high": 0.01210907774996737,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 378
+    },
+    "censoring censoring at 3 L1 A1 = 0, A2 = 1, A3 = 1": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "censoring censoring at 3 L1 A1 = 1, A2 = 0, A3 = 0": {
+     "high": 0.06456311009738346,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 69
+    },
+    "censoring censoring at 3 L1 A1 = 1, A2 = 0, A3 = 1": {
+     "high": 0.683772233983162,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 4
+    },
+    "censoring censoring at 3 L1 A1 = 1, A2 = 1, A3 = 0": {
+     "high": 0.016704560284443414,
+     "low": 0.00029736282268278097,
+     "rate": 0.004,
+     "rejections": 2,
+     "replicates": 500
+    },
+    "censoring censoring at 3 L1 A1 = 1, A2 = 1, A3 = 1": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "censoring censoring at 3 L2 A1 = 0, A2 = 0, A3 = 0": {
+     "high": 0.013202093192910089,
+     "low": 2.010046968985491e-05,
+     "rate": 0.002,
+     "rejections": 1,
+     "replicates": 500
+    },
+    "censoring censoring at 3 L2 A1 = 0, A2 = 0, A3 = 1": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "censoring censoring at 3 L2 A1 = 0, A2 = 1, A3 = 0": {
+     "high": 0.017431372836026113,
+     "low": 2.6587836625834713e-05,
+     "rate": 0.0026455026455026454,
+     "rejections": 1,
+     "replicates": 378
+    },
+    "censoring censoring at 3 L2 A1 = 0, A2 = 1, A3 = 1": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "censoring censoring at 3 L2 A1 = 1, A2 = 0, A3 = 0": {
+     "high": 0.06456311009738346,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 69
+    },
+    "censoring censoring at 3 L2 A1 = 1, A2 = 0, A3 = 1": {
+     "high": 0.683772233983162,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 4
+    },
+    "censoring censoring at 3 L2 A1 = 1, A2 = 1, A3 = 0": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "censoring censoring at 3 L2 A1 = 1, A2 = 1, A3 = 1": {
+     "high": 0.013202093192910089,
+     "low": 2.010046968985491e-05,
+     "rate": 0.002,
+     "rejections": 1,
+     "replicates": 500
+    },
+    "censoring censoring at 3 L3 A1 = 0, A2 = 0, A3 = 0": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "censoring censoring at 3 L3 A1 = 0, A2 = 0, A3 = 1": {
+     "high": 0.013202093192910089,
+     "low": 2.010046968985491e-05,
+     "rate": 0.002,
+     "rejections": 1,
+     "replicates": 500
+    },
+    "censoring censoring at 3 L3 A1 = 0, A2 = 1, A3 = 0": {
+     "high": 0.01210907774996737,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 378
+    },
+    "censoring censoring at 3 L3 A1 = 0, A2 = 1, A3 = 1": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "censoring censoring at 3 L3 A1 = 1, A2 = 0, A3 = 0": {
+     "high": 0.06456311009738346,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 69
+    },
+    "censoring censoring at 3 L3 A1 = 1, A2 = 0, A3 = 1": {
+     "high": 0.683772233983162,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 4
+    },
+    "censoring censoring at 3 L3 A1 = 1, A2 = 1, A3 = 0": {
+     "high": 0.016704560284443414,
+     "low": 0.00029736282268278097,
+     "rate": 0.004,
+     "rejections": 2,
+     "replicates": 500
+    },
+    "censoring censoring at 3 L3 A1 = 1, A2 = 1, A3 = 1": {
+     "high": 0.013202093192910089,
+     "low": 2.010046968985491e-05,
+     "rate": 0.002,
+     "rejections": 1,
+     "replicates": 500
+    },
+    "censoring censoring at 3 W A1 = 0, A2 = 0, A3 = 0": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "censoring censoring at 3 W A1 = 0, A2 = 0, A3 = 1": {
+     "high": 0.013202093192910089,
+     "low": 2.010046968985491e-05,
+     "rate": 0.002,
+     "rejections": 1,
+     "replicates": 500
+    },
+    "censoring censoring at 3 W A1 = 0, A2 = 1, A3 = 0": {
+     "high": 0.017431372836026113,
+     "low": 2.6587836625834713e-05,
+     "rate": 0.0026455026455026454,
+     "rejections": 1,
+     "replicates": 378
+    },
+    "censoring censoring at 3 W A1 = 0, A2 = 1, A3 = 1": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "censoring censoring at 3 W A1 = 1, A2 = 0, A3 = 0": {
+     "high": 0.06456311009738346,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 69
+    },
+    "censoring censoring at 3 W A1 = 1, A2 = 0, A3 = 1": {
+     "high": 0.683772233983162,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 4
+    },
+    "censoring censoring at 3 W A1 = 1, A2 = 1, A3 = 0": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "censoring censoring at 3 W A1 = 1, A2 = 1, A3 = 1": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "confounding A1 L1 ": {
+     "high": 0.013202093192910089,
+     "low": 2.010046968985491e-05,
+     "rate": 0.002,
+     "rejections": 1,
+     "replicates": 500
+    },
+    "confounding A1 W ": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "confounding A2 L1 A1 = 0": {
+     "high": 0.013202093192910089,
+     "low": 2.010046968985491e-05,
+     "rate": 0.002,
+     "rejections": 1,
+     "replicates": 500
+    },
+    "confounding A2 L1 A1 = 1": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "confounding A2 L2 A1 = 0": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "confounding A2 L2 A1 = 1": {
+     "high": 0.013202093192910089,
+     "low": 2.010046968985491e-05,
+     "rate": 0.002,
+     "rejections": 1,
+     "replicates": 500
+    },
+    "confounding A2 W A1 = 0": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "confounding A2 W A1 = 1": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "confounding A3 L1 A1 = 0, A2 = 0": {
+     "high": 0.013202093192910089,
+     "low": 2.010046968985491e-05,
+     "rate": 0.002,
+     "rejections": 1,
+     "replicates": 500
+    },
+    "confounding A3 L1 A1 = 0, A2 = 1": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "confounding A3 L1 A1 = 1, A2 = 0": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "confounding A3 L1 A1 = 1, A2 = 1": {
+     "high": 0.016704560284443414,
+     "low": 0.00029736282268278097,
+     "rate": 0.004,
+     "rejections": 2,
+     "replicates": 500
+    },
+    "confounding A3 L2 A1 = 0, A2 = 0": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "confounding A3 L2 A1 = 0, A2 = 1": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "confounding A3 L2 A1 = 1, A2 = 0": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "confounding A3 L2 A1 = 1, A2 = 1": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "confounding A3 L3 A1 = 0, A2 = 0": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "confounding A3 L3 A1 = 0, A2 = 1": {
+     "high": 0.013202093192910089,
+     "low": 2.010046968985491e-05,
+     "rate": 0.002,
+     "rejections": 1,
+     "replicates": 500
+    },
+    "confounding A3 L3 A1 = 1, A2 = 0": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "confounding A3 L3 A1 = 1, A2 = 1": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "confounding A3 W A1 = 0, A2 = 0": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "confounding A3 W A1 = 0, A2 = 1": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "confounding A3 W A1 = 1, A2 = 0": {
+     "high": 0.013202093192910089,
+     "low": 2.010046968985491e-05,
+     "rate": 0.002,
+     "rejections": 1,
+     "replicates": 500
+    },
+    "confounding A3 W A1 = 1, A2 = 1": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    }
+   },
+   "per_row_largest": 0.004,
+   "references": [
+    "randomization"
+   ],
+   "seconds": 22.48559503399997
+  },
+  "bal-LB0-1000": {
+   "fallback_share": 0.0,
+   "families": [
+    52,
+    56
+   ],
+   "family_wise": {
+    "high": 0.2887903679930198,
+    "low": 0.0005023905522584738,
+    "rate": 0.05,
+    "rejections": 1,
+    "replicates": 20
+   },
+   "per_row": {
+    "censoring censoring at 1 L1 A1 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 1 L1 A1 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 1 W A1 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 1 W A1 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 L1 A1 = 0, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 L1 A1 = 0, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 L1 A1 = 1, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 L1 A1 = 1, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 L2 A1 = 0, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 L2 A1 = 0, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 L2 A1 = 1, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 L2 A1 = 1, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 W A1 = 0, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 W A1 = 0, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 W A1 = 1, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 W A1 = 1, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L1 A1 = 0, A2 = 0, A3 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L1 A1 = 0, A2 = 0, A3 = 1": {
+     "high": 0.7845565309968117,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 3
+    },
+    "censoring censoring at 3 L1 A1 = 0, A2 = 1, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L1 A1 = 1, A2 = 1, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L2 A1 = 0, A2 = 0, A3 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L2 A1 = 0, A2 = 0, A3 = 1": {
+     "high": 0.7845565309968117,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 3
+    },
+    "censoring censoring at 3 L2 A1 = 0, A2 = 1, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L2 A1 = 1, A2 = 1, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L3 A1 = 0, A2 = 0, A3 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L3 A1 = 0, A2 = 0, A3 = 1": {
+     "high": 0.7845565309968117,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 3
+    },
+    "censoring censoring at 3 L3 A1 = 0, A2 = 1, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L3 A1 = 1, A2 = 1, A3 = 1": {
+     "high": 0.2887903679930198,
+     "low": 0.0005023905522584738,
+     "rate": 0.05,
+     "rejections": 1,
+     "replicates": 20
+    },
+    "censoring censoring at 3 W A1 = 0, A2 = 0, A3 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 W A1 = 0, A2 = 0, A3 = 1": {
+     "high": 0.7845565309968117,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 3
+    },
+    "censoring censoring at 3 W A1 = 0, A2 = 1, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 W A1 = 1, A2 = 1, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A1 L1 ": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A1 W ": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A2 L1 A1 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A2 L1 A1 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A2 L2 A1 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A2 L2 A1 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A2 W A1 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A2 W A1 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L1 A1 = 0, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L1 A1 = 0, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L1 A1 = 1, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L1 A1 = 1, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L2 A1 = 0, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L2 A1 = 0, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L2 A1 = 1, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L2 A1 = 1, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L3 A1 = 0, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L3 A1 = 0, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L3 A1 = 1, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L3 A1 = 1, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 W A1 = 0, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 W A1 = 0, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 W A1 = 1, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 W A1 = 1, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    }
+   },
+   "per_row_largest": 0.05,
+   "references": [
+    "randomization"
+   ],
+   "seconds": 9.538981258999684
+  },
+  "bal-LB0-4000": {
+   "fallback_share": 0.0,
+   "families": [
+    72
+   ],
+   "family_wise": {
+    "high": 0.2887903679930198,
+    "low": 0.0005023905522584738,
+    "rate": 0.05,
+    "rejections": 1,
+    "replicates": 20
+   },
+   "per_row": {
+    "censoring censoring at 1 L1 A1 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 1 L1 A1 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 1 W A1 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 1 W A1 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 L1 A1 = 0, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 L1 A1 = 0, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 L1 A1 = 1, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 L1 A1 = 1, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 L2 A1 = 0, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 L2 A1 = 0, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 L2 A1 = 1, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 L2 A1 = 1, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 W A1 = 0, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 W A1 = 0, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 W A1 = 1, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 W A1 = 1, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L1 A1 = 0, A2 = 0, A3 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L1 A1 = 0, A2 = 0, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L1 A1 = 0, A2 = 1, A3 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L1 A1 = 0, A2 = 1, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L1 A1 = 1, A2 = 0, A3 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L1 A1 = 1, A2 = 0, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L1 A1 = 1, A2 = 1, A3 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L1 A1 = 1, A2 = 1, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L2 A1 = 0, A2 = 0, A3 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L2 A1 = 0, A2 = 0, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L2 A1 = 0, A2 = 1, A3 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L2 A1 = 0, A2 = 1, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L2 A1 = 1, A2 = 0, A3 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L2 A1 = 1, A2 = 0, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L2 A1 = 1, A2 = 1, A3 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L2 A1 = 1, A2 = 1, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L3 A1 = 0, A2 = 0, A3 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L3 A1 = 0, A2 = 0, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L3 A1 = 0, A2 = 1, A3 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L3 A1 = 0, A2 = 1, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L3 A1 = 1, A2 = 0, A3 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L3 A1 = 1, A2 = 0, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L3 A1 = 1, A2 = 1, A3 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L3 A1 = 1, A2 = 1, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 W A1 = 0, A2 = 0, A3 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 W A1 = 0, A2 = 0, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 W A1 = 0, A2 = 1, A3 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 W A1 = 0, A2 = 1, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 W A1 = 1, A2 = 0, A3 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 W A1 = 1, A2 = 0, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 W A1 = 1, A2 = 1, A3 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 W A1 = 1, A2 = 1, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A1 L1 ": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A1 W ": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A2 L1 A1 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A2 L1 A1 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A2 L2 A1 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A2 L2 A1 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A2 W A1 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A2 W A1 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L1 A1 = 0, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L1 A1 = 0, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L1 A1 = 1, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L1 A1 = 1, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L2 A1 = 0, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L2 A1 = 0, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L2 A1 = 1, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L2 A1 = 1, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L3 A1 = 0, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L3 A1 = 0, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L3 A1 = 1, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L3 A1 = 1, A2 = 1": {
+     "high": 0.2887903679930198,
+     "low": 0.0005023905522584738,
+     "rate": 0.05,
+     "rejections": 1,
+     "replicates": 20
+    },
+    "confounding A3 W A1 = 0, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 W A1 = 0, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 W A1 = 1, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 W A1 = 1, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    }
+   },
+   "per_row_largest": 0.05,
+   "references": [
+    "randomization"
+   ],
+   "seconds": 56.988225904499814
+  },
+  "bal-LB1-1000": {
+   "fallback_share": 0.0,
+   "families": [
+    52
+   ],
+   "family_wise": {
+    "high": 0.20567176527571848,
+    "low": 0.0,
+    "rate": 0.0,
+    "rejections": 0,
+    "replicates": 20
+   },
+   "per_row": {
+    "censoring censoring at 1 L1 A1 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 1 L1 A1 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 1 W A1 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 1 W A1 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 L1 A1 = 0, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 L1 A1 = 0, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 L1 A1 = 1, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 L1 A1 = 1, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 L2 A1 = 0, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 L2 A1 = 0, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 L2 A1 = 1, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 L2 A1 = 1, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 W A1 = 0, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 W A1 = 0, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 W A1 = 1, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 W A1 = 1, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L1 A1 = 0, A2 = 0, A3 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L1 A1 = 0, A2 = 1, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L1 A1 = 1, A2 = 1, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L2 A1 = 0, A2 = 0, A3 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L2 A1 = 0, A2 = 1, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L2 A1 = 1, A2 = 1, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L3 A1 = 0, A2 = 0, A3 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L3 A1 = 0, A2 = 1, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L3 A1 = 1, A2 = 1, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 W A1 = 0, A2 = 0, A3 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 W A1 = 0, A2 = 1, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 W A1 = 1, A2 = 1, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A1 L1 ": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A1 W ": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A2 L1 A1 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A2 L1 A1 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A2 L2 A1 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A2 L2 A1 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A2 W A1 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A2 W A1 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L1 A1 = 0, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L1 A1 = 0, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L1 A1 = 1, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L1 A1 = 1, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L2 A1 = 0, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L2 A1 = 0, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L2 A1 = 1, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L2 A1 = 1, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L3 A1 = 0, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L3 A1 = 0, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L3 A1 = 1, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L3 A1 = 1, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 W A1 = 0, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 W A1 = 0, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 W A1 = 1, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 W A1 = 1, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    }
+   },
+   "per_row_largest": 0.0,
+   "references": [
+    "randomization"
+   ],
+   "seconds": 9.695522615999835
+  },
+  "bal-LB1-2000": {
+   "fallback_share": 0.0,
+   "families": [
+    68,
+    72
+   ],
+   "family_wise": {
+    "high": 0.2887903679930198,
+    "low": 0.0005023905522584738,
+    "rate": 0.05,
+    "rejections": 1,
+    "replicates": 20
+   },
+   "per_row": {
+    "censoring censoring at 1 L1 A1 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 1 L1 A1 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 1 W A1 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 1 W A1 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 L1 A1 = 0, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 L1 A1 = 0, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 L1 A1 = 1, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 L1 A1 = 1, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 L2 A1 = 0, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 L2 A1 = 0, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 L2 A1 = 1, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 L2 A1 = 1, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 W A1 = 0, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 W A1 = 0, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 W A1 = 1, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 W A1 = 1, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L1 A1 = 0, A2 = 0, A3 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L1 A1 = 0, A2 = 0, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L1 A1 = 0, A2 = 1, A3 = 0": {
+     "high": 0.2501057906675441,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 16
+    },
+    "censoring censoring at 3 L1 A1 = 0, A2 = 1, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L1 A1 = 1, A2 = 0, A3 = 0": {
+     "high": 0.21524002964853872,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 19
+    },
+    "censoring censoring at 3 L1 A1 = 1, A2 = 0, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L1 A1 = 1, A2 = 1, A3 = 0": {
+     "high": 0.2257363173188729,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 18
+    },
+    "censoring censoring at 3 L1 A1 = 1, A2 = 1, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L2 A1 = 0, A2 = 0, A3 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L2 A1 = 0, A2 = 0, A3 = 1": {
+     "high": 0.2887903679930198,
+     "low": 0.0005023905522584738,
+     "rate": 0.05,
+     "rejections": 1,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L2 A1 = 0, A2 = 1, A3 = 0": {
+     "high": 0.2501057906675441,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 16
+    },
+    "censoring censoring at 3 L2 A1 = 0, A2 = 1, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L2 A1 = 1, A2 = 0, A3 = 0": {
+     "high": 0.21524002964853872,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 19
+    },
+    "censoring censoring at 3 L2 A1 = 1, A2 = 0, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L2 A1 = 1, A2 = 1, A3 = 0": {
+     "high": 0.2257363173188729,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 18
+    },
+    "censoring censoring at 3 L2 A1 = 1, A2 = 1, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L3 A1 = 0, A2 = 0, A3 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L3 A1 = 0, A2 = 0, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L3 A1 = 0, A2 = 1, A3 = 0": {
+     "high": 0.2501057906675441,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 16
+    },
+    "censoring censoring at 3 L3 A1 = 0, A2 = 1, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L3 A1 = 1, A2 = 0, A3 = 0": {
+     "high": 0.21524002964853872,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 19
+    },
+    "censoring censoring at 3 L3 A1 = 1, A2 = 0, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L3 A1 = 1, A2 = 1, A3 = 0": {
+     "high": 0.2257363173188729,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 18
+    },
+    "censoring censoring at 3 L3 A1 = 1, A2 = 1, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 W A1 = 0, A2 = 0, A3 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 W A1 = 0, A2 = 0, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 W A1 = 0, A2 = 1, A3 = 0": {
+     "high": 0.2501057906675441,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 16
+    },
+    "censoring censoring at 3 W A1 = 0, A2 = 1, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 W A1 = 1, A2 = 0, A3 = 0": {
+     "high": 0.21524002964853872,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 19
+    },
+    "censoring censoring at 3 W A1 = 1, A2 = 0, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 W A1 = 1, A2 = 1, A3 = 0": {
+     "high": 0.2257363173188729,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 18
+    },
+    "censoring censoring at 3 W A1 = 1, A2 = 1, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A1 L1 ": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A1 W ": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A2 L1 A1 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A2 L1 A1 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A2 L2 A1 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A2 L2 A1 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A2 W A1 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A2 W A1 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L1 A1 = 0, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L1 A1 = 0, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L1 A1 = 1, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L1 A1 = 1, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L2 A1 = 0, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L2 A1 = 0, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L2 A1 = 1, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L2 A1 = 1, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L3 A1 = 0, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L3 A1 = 0, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L3 A1 = 1, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L3 A1 = 1, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 W A1 = 0, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 W A1 = 0, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 W A1 = 1, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 W A1 = 1, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    }
+   },
+   "per_row_largest": 0.05,
+   "references": [
+    "randomization"
+   ],
+   "seconds": 27.509488835999946
+  },
+  "bal-LB1-4000": {
+   "fallback_share": 0.0,
+   "families": [
+    72
+   ],
+   "family_wise": {
+    "high": 0.20567176527571848,
+    "low": 0.0,
+    "rate": 0.0,
+    "rejections": 0,
+    "replicates": 20
+   },
+   "per_row": {
+    "censoring censoring at 1 L1 A1 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 1 L1 A1 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 1 W A1 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 1 W A1 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 L1 A1 = 0, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 L1 A1 = 0, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 L1 A1 = 1, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 L1 A1 = 1, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 L2 A1 = 0, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 L2 A1 = 0, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 L2 A1 = 1, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 L2 A1 = 1, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 W A1 = 0, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 W A1 = 0, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 W A1 = 1, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 2 W A1 = 1, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L1 A1 = 0, A2 = 0, A3 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L1 A1 = 0, A2 = 0, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L1 A1 = 0, A2 = 1, A3 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L1 A1 = 0, A2 = 1, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L1 A1 = 1, A2 = 0, A3 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L1 A1 = 1, A2 = 0, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L1 A1 = 1, A2 = 1, A3 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L1 A1 = 1, A2 = 1, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L2 A1 = 0, A2 = 0, A3 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L2 A1 = 0, A2 = 0, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L2 A1 = 0, A2 = 1, A3 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L2 A1 = 0, A2 = 1, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L2 A1 = 1, A2 = 0, A3 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L2 A1 = 1, A2 = 0, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L2 A1 = 1, A2 = 1, A3 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L2 A1 = 1, A2 = 1, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L3 A1 = 0, A2 = 0, A3 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L3 A1 = 0, A2 = 0, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L3 A1 = 0, A2 = 1, A3 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L3 A1 = 0, A2 = 1, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L3 A1 = 1, A2 = 0, A3 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L3 A1 = 1, A2 = 0, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L3 A1 = 1, A2 = 1, A3 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 L3 A1 = 1, A2 = 1, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 W A1 = 0, A2 = 0, A3 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 W A1 = 0, A2 = 0, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 W A1 = 0, A2 = 1, A3 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 W A1 = 0, A2 = 1, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 W A1 = 1, A2 = 0, A3 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 W A1 = 1, A2 = 0, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 W A1 = 1, A2 = 1, A3 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "censoring censoring at 3 W A1 = 1, A2 = 1, A3 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A1 L1 ": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A1 W ": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A2 L1 A1 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A2 L1 A1 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A2 L2 A1 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A2 L2 A1 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A2 W A1 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A2 W A1 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L1 A1 = 0, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L1 A1 = 0, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L1 A1 = 1, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L1 A1 = 1, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L2 A1 = 0, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L2 A1 = 0, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L2 A1 = 1, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L2 A1 = 1, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L3 A1 = 0, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L3 A1 = 0, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L3 A1 = 1, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 L3 A1 = 1, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 W A1 = 0, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 W A1 = 0, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 W A1 = 1, A2 = 0": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    },
+    "confounding A3 W A1 = 1, A2 = 1": {
+     "high": 0.20567176527571848,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 20
+    }
+   },
+   "per_row_largest": 0.0,
+   "references": [
+    "randomization"
+   ],
+   "seconds": 54.42141343100002
+  },
+  "bal-LB3": {
+   "fallback_share": 0.0,
+   "families": [
+    60,
+    64,
+    68
+   ],
+   "family_wise": {
+    "high": 0.060392446657368155,
+    "low": 0.01937673781206116,
+    "rate": 0.036,
+    "rejections": 18,
+    "replicates": 500
+   },
+   "per_row": {
+    "censoring censoring at 1 L1 A1 = 0": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "censoring censoring at 1 L1 A1 = 1": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "censoring censoring at 1 W A1 = 0": {
+     "high": 0.016704560284443414,
+     "low": 0.00029736282268278097,
+     "rate": 0.004,
+     "rejections": 2,
+     "replicates": 500
+    },
+    "censoring censoring at 1 W A1 = 1": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "censoring censoring at 2 L1 A1 = 0, A2 = 0": {
+     "high": 0.013202093192910089,
+     "low": 2.010046968985491e-05,
+     "rate": 0.002,
+     "rejections": 1,
+     "replicates": 500
+    },
+    "censoring censoring at 2 L1 A1 = 0, A2 = 1": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "censoring censoring at 2 L1 A1 = 1, A2 = 0": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "censoring censoring at 2 L1 A1 = 1, A2 = 1": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "censoring censoring at 2 L2 A1 = 0, A2 = 0": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "censoring censoring at 2 L2 A1 = 0, A2 = 1": {
+     "high": 0.013202093192910089,
+     "low": 2.010046968985491e-05,
+     "rate": 0.002,
+     "rejections": 1,
+     "replicates": 500
+    },
+    "censoring censoring at 2 L2 A1 = 1, A2 = 0": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "censoring censoring at 2 L2 A1 = 1, A2 = 1": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "censoring censoring at 2 W A1 = 0, A2 = 0": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "censoring censoring at 2 W A1 = 0, A2 = 1": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "censoring censoring at 2 W A1 = 1, A2 = 0": {
+     "high": 0.013202093192910089,
+     "low": 2.010046968985491e-05,
+     "rate": 0.002,
+     "rejections": 1,
+     "replicates": 500
+    },
+    "censoring censoring at 2 W A1 = 1, A2 = 1": {
+     "high": 0.013202093192910089,
+     "low": 2.010046968985491e-05,
+     "rate": 0.002,
+     "rejections": 1,
+     "replicates": 500
+    },
+    "censoring censoring at 3 L1 A1 = 0, A2 = 0, A3 = 0": {
+     "high": 0.013202093192910089,
+     "low": 2.010046968985491e-05,
+     "rate": 0.002,
+     "rejections": 1,
+     "replicates": 500
+    },
+    "censoring censoring at 3 L1 A1 = 0, A2 = 0, A3 = 1": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "censoring censoring at 3 L1 A1 = 0, A2 = 1, A3 = 0": {
+     "high": 0.013202093192910089,
+     "low": 2.010046968985491e-05,
+     "rate": 0.002,
+     "rejections": 1,
+     "replicates": 500
+    },
+    "censoring censoring at 3 L1 A1 = 0, A2 = 1, A3 = 1": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "censoring censoring at 3 L1 A1 = 1, A2 = 0, A3 = 0": {
+     "high": 0.009628077669471172,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 476
+    },
+    "censoring censoring at 3 L1 A1 = 1, A2 = 1, A3 = 0": {
+     "high": 0.012077321394873403,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 379
+    },
+    "censoring censoring at 3 L1 A1 = 1, A2 = 1, A3 = 1": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "censoring censoring at 3 L2 A1 = 0, A2 = 0, A3 = 0": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "censoring censoring at 3 L2 A1 = 0, A2 = 0, A3 = 1": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "censoring censoring at 3 L2 A1 = 0, A2 = 1, A3 = 0": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "censoring censoring at 3 L2 A1 = 0, A2 = 1, A3 = 1": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "censoring censoring at 3 L2 A1 = 1, A2 = 0, A3 = 0": {
+     "high": 0.013863807129369179,
+     "low": 2.1113928050617694e-05,
+     "rate": 0.0021008403361344537,
+     "rejections": 1,
+     "replicates": 476
+    },
+    "censoring censoring at 3 L2 A1 = 1, A2 = 1, A3 = 0": {
+     "high": 0.012077321394873403,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 379
+    },
+    "censoring censoring at 3 L2 A1 = 1, A2 = 1, A3 = 1": {
+     "high": 0.013202093192910089,
+     "low": 2.010046968985491e-05,
+     "rate": 0.002,
+     "rejections": 1,
+     "replicates": 500
+    },
+    "censoring censoring at 3 L3 A1 = 0, A2 = 0, A3 = 0": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "censoring censoring at 3 L3 A1 = 0, A2 = 0, A3 = 1": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "censoring censoring at 3 L3 A1 = 0, A2 = 1, A3 = 0": {
+     "high": 0.013202093192910089,
+     "low": 2.010046968985491e-05,
+     "rate": 0.002,
+     "rejections": 1,
+     "replicates": 500
+    },
+    "censoring censoring at 3 L3 A1 = 0, A2 = 1, A3 = 1": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "censoring censoring at 3 L3 A1 = 1, A2 = 0, A3 = 0": {
+     "high": 0.009628077669471172,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 476
+    },
+    "censoring censoring at 3 L3 A1 = 1, A2 = 1, A3 = 0": {
+     "high": 0.012077321394873403,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 379
+    },
+    "censoring censoring at 3 L3 A1 = 1, A2 = 1, A3 = 1": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "censoring censoring at 3 W A1 = 0, A2 = 0, A3 = 0": {
+     "high": 0.013202093192910089,
+     "low": 2.010046968985491e-05,
+     "rate": 0.002,
+     "rejections": 1,
+     "replicates": 500
+    },
+    "censoring censoring at 3 W A1 = 0, A2 = 0, A3 = 1": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "censoring censoring at 3 W A1 = 0, A2 = 1, A3 = 0": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "censoring censoring at 3 W A1 = 0, A2 = 1, A3 = 1": {
+     "high": 0.013202093192910089,
+     "low": 2.010046968985491e-05,
+     "rate": 0.002,
+     "rejections": 1,
+     "replicates": 500
+    },
+    "censoring censoring at 3 W A1 = 1, A2 = 0, A3 = 0": {
+     "high": 0.009628077669471172,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 476
+    },
+    "censoring censoring at 3 W A1 = 1, A2 = 1, A3 = 0": {
+     "high": 0.012077321394873403,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 379
+    },
+    "censoring censoring at 3 W A1 = 1, A2 = 1, A3 = 1": {
+     "high": 0.013202093192910089,
+     "low": 2.010046968985491e-05,
+     "rate": 0.002,
+     "rejections": 1,
+     "replicates": 500
+    },
+    "confounding A1 L1 ": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "confounding A1 W ": {
+     "high": 0.013202093192910089,
+     "low": 2.010046968985491e-05,
+     "rate": 0.002,
+     "rejections": 1,
+     "replicates": 500
+    },
+    "confounding A2 L1 A1 = 0": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "confounding A2 L1 A1 = 1": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "confounding A2 L2 A1 = 0": {
+     "high": 0.013202093192910089,
+     "low": 2.010046968985491e-05,
+     "rate": 0.002,
+     "rejections": 1,
+     "replicates": 500
+    },
+    "confounding A2 L2 A1 = 1": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "confounding A2 W A1 = 0": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "confounding A2 W A1 = 1": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "confounding A3 L1 A1 = 0, A2 = 0": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "confounding A3 L1 A1 = 0, A2 = 1": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "confounding A3 L1 A1 = 1, A2 = 0": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "confounding A3 L1 A1 = 1, A2 = 1": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "confounding A3 L2 A1 = 0, A2 = 0": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "confounding A3 L2 A1 = 0, A2 = 1": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "confounding A3 L2 A1 = 1, A2 = 0": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "confounding A3 L2 A1 = 1, A2 = 1": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "confounding A3 L3 A1 = 0, A2 = 0": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "confounding A3 L3 A1 = 0, A2 = 1": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "confounding A3 L3 A1 = 1, A2 = 0": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "confounding A3 L3 A1 = 1, A2 = 1": {
+     "high": 0.013202093192910089,
+     "low": 2.010046968985491e-05,
+     "rate": 0.002,
+     "rejections": 1,
+     "replicates": 500
+    },
+    "confounding A3 W A1 = 0, A2 = 0": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "confounding A3 W A1 = 0, A2 = 1": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    },
+    "confounding A3 W A1 = 1, A2 = 0": {
+     "high": 0.013202093192910089,
+     "low": 2.010046968985491e-05,
+     "rate": 0.002,
+     "rejections": 1,
+     "replicates": 500
+    },
+    "confounding A3 W A1 = 1, A2 = 1": {
+     "high": 0.009168055107232424,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 500
+    }
+   },
+   "per_row_largest": 0.004,
+   "references": [
+    "randomization"
+   ],
+   "seconds": 24.257976884500295
+  }
+ },
+ "decisions": {
+  "lb1_interaction": -2.0,
+  "lb4_lagged": -2.0,
+  "members": "per_node"
+ },
+ "fit_families": [
+  23
+ ],
+ "flex": {
+  "any_member": {
+   "high": 0.08498073986777965,
+   "low": 0.014681830289669694,
+   "rate": 0.04,
+   "rejections": 8,
+   "replicates": 200
+  },
+  "members": {
+   "censoring[1] retention": {
+    "high": 0.05692890515753705,
+    "low": 0.0041388364755860375,
+    "rate": 0.02,
+    "rejections": 4,
+    "replicates": 200
+   },
+   "censoring[2] retention": {
+    "high": 0.022762779044189316,
+    "low": 0.0,
+    "rate": 0.0,
+    "rejections": 0,
+    "replicates": 200
+   },
+   "censoring[3] retention": {
+    "high": 0.022762779044189316,
+    "low": 0.0,
+    "rate": 0.0,
+    "rejections": 0,
+    "replicates": 200
+   },
+   "cumulative (always)": {
+    "high": 0.03272775112249006,
+    "low": 5.025041667302186e-05,
+    "rate": 0.005,
+    "rejections": 1,
+    "replicates": 200
+   },
+   "cumulative (never)": {
+    "high": 0.022762779044189316,
+    "low": 0.0,
+    "rate": 0.0,
+    "rejections": 0,
+    "replicates": 200
+   },
+   "treatment[1] arm 0 (never)": {
+    "high": 0.03272775112249006,
+    "low": 5.025041667302186e-05,
+    "rate": 0.005,
+    "rejections": 1,
+    "replicates": 200
+   },
+   "treatment[1] arm 1 (always)": {
+    "high": 0.03272775112249006,
+    "low": 5.025041667302186e-05,
+    "rate": 0.005,
+    "rejections": 1,
+    "replicates": 200
+   },
+   "treatment[2] arm 0 (never)": {
+    "high": 0.03272775112249006,
+    "low": 5.025041667302186e-05,
+    "rate": 0.005,
+    "rejections": 1,
+    "replicates": 200
+   },
+   "treatment[2] arm 1 (always)": {
+    "high": 0.022762779044189316,
+    "low": 0.0,
+    "rate": 0.0,
+    "rejections": 0,
+    "replicates": 200
+   },
+   "treatment[3] arm 0 (never)": {
+    "high": 0.03272775112249006,
+    "low": 5.025041667302186e-05,
+    "rate": 0.005,
+    "rejections": 1,
+    "replicates": 200
+   },
+   "treatment[3] arm 1 (always)": {
+    "high": 0.022762779044189316,
+    "low": 0.0,
+    "rate": 0.0,
+    "rejections": 0,
+    "replicates": 200
+   }
+  }
+ },
+ "glm": {
+  "any_member": {
+   "high": 0.022697467872606913,
+   "low": 0.0054433782886889395,
+   "rate": 0.012,
+   "rejections": 12,
+   "replicates": 1000
+  },
+  "members": {
+   "censoring[1] retention": {
+    "high": 0.008379068264742159,
+    "low": 0.00014861802954512025,
+    "rate": 0.002,
+    "rejections": 2,
+    "replicates": 1000
+   },
+   "censoring[2] retention": {
+    "high": 0.006619668395648625,
+    "low": 1.0050285349045254e-05,
+    "rate": 0.001,
+    "rejections": 1,
+    "replicates": 1000
+   },
+   "censoring[3] retention": {
+    "high": 0.008379068264742159,
+    "low": 0.00014861802954512025,
+    "rate": 0.002,
+    "rejections": 2,
+    "replicates": 1000
+   },
+   "cumulative (always)": {
+    "high": 0.006619668395648625,
+    "low": 1.0050285349045254e-05,
+    "rate": 0.001,
+    "rejections": 1,
+    "replicates": 1000
+   },
+   "cumulative (never)": {
+    "high": 0.004594582648473037,
+    "low": 0.0,
+    "rate": 0.0,
+    "rejections": 0,
+    "replicates": 1000
+   },
+   "treatment[1] arm 0 (never)": {
+    "high": 0.008379068264742159,
+    "low": 0.00014861802954512025,
+    "rate": 0.002,
+    "rejections": 2,
+    "replicates": 1000
+   },
+   "treatment[1] arm 1 (always)": {
+    "high": 0.006619668395648625,
+    "low": 1.0050285349045254e-05,
+    "rate": 0.001,
+    "rejections": 1,
+    "replicates": 1000
+   },
+   "treatment[2] arm 0 (never)": {
+    "high": 0.006619668395648625,
+    "low": 1.0050285349045254e-05,
+    "rate": 0.001,
+    "rejections": 1,
+    "replicates": 1000
+   },
+   "treatment[2] arm 1 (always)": {
+    "high": 0.004594582648473037,
+    "low": 0.0,
+    "rate": 0.0,
+    "rejections": 0,
+    "replicates": 1000
+   },
+   "treatment[3] arm 0 (never)": {
+    "high": 0.006619668395648625,
+    "low": 1.0050285349045254e-05,
+    "rate": 0.001,
+    "rejections": 1,
+    "replicates": 1000
+   },
+   "treatment[3] arm 1 (always)": {
+    "high": 0.008379068264742159,
+    "low": 0.00014861802954512025,
+    "rate": 0.002,
+    "rejections": 2,
+    "replicates": 1000
+   }
+  },
+  "treatment": {
+   "per_node": {
+    "high": 0.01450827109910496,
+    "low": 0.0017881615054591217,
+    "rate": 0.006,
+    "rejections": 6,
+    "replicates": 1000
+   },
+   "pooled": {
+    "high": 0.23949611369411,
+    "low": 0.1788531376691049,
+    "rate": 0.208,
+    "rejections": 208,
+    "replicates": 1000
+   }
+  }
+ },
+ "lb1": {
+  "-1-1000": {
+   "cumulative_any": {
+    "high": 0.02192104464942563,
+    "low": 3.3500558355433674e-05,
+    "rate": 0.0033333333333333335,
+    "rejections": 1,
+    "replicates": 300
+   },
+   "family": [
+    23
+   ],
+   "members": {
+    "censoring[1] retention": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "censoring[2] retention": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "censoring[3] retention": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    },
+    "cumulative (always)": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    },
+    "cumulative (never)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[1] arm 0 (never)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[1] arm 1 (always)": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    },
+    "treatment[2] arm 0 (never)": {
+     "high": 0.2987259570084504,
+     "low": 0.18174971345851998,
+     "rate": 0.23666666666666666,
+     "rejections": 71,
+     "replicates": 300
+    },
+    "treatment[2] arm 1 (always)": {
+     "high": 0.8946955928049539,
+     "low": 0.7957475884897923,
+     "rate": 0.85,
+     "rejections": 255,
+     "replicates": 300
+    },
+    "treatment[3] arm 0 (never)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[3] arm 1 (always)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    }
+   },
+   "seconds_fit": 0.09706434449981316,
+   "seconds_reading": 0.003109789499831095,
+   "slope_holds_one": {
+    "high": 1.0,
+    "low": 0.9847666521101581,
+    "rate": 1.0,
+    "rejections": 300,
+    "replicates": 300
+   },
+   "treatment": {
+    "per_node": {
+     "high": 0.8975445269426177,
+     "low": 0.7994705825761198,
+     "rate": 0.8533333333333334,
+     "rejections": 256,
+     "replicates": 300
+    },
+    "pooled": {
+     "high": 0.2880193868042729,
+     "low": 0.17273152396636018,
+     "rate": 0.22666666666666666,
+     "rejections": 68,
+     "replicates": 300
+    }
+   }
+  },
+  "-1-2000": {
+   "cumulative_any": {
+    "high": 0.043107491988207645,
+    "low": 0.004283161907924123,
+    "rate": 0.016666666666666666,
+    "rejections": 5,
+    "replicates": 300
+   },
+   "family": [
+    23
+   ],
+   "members": {
+    "censoring[1] retention": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "censoring[2] retention": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    },
+    "censoring[3] retention": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    },
+    "cumulative (always)": {
+     "high": 0.043107491988207645,
+     "low": 0.004283161907924123,
+     "rate": 0.016666666666666666,
+     "rejections": 5,
+     "replicates": 300
+    },
+    "cumulative (never)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[1] arm 0 (never)": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    },
+    "treatment[1] arm 1 (always)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[2] arm 0 (never)": {
+     "high": 0.9675414375638353,
+     "low": 0.9002015378854925,
+     "rate": 0.94,
+     "rejections": 282,
+     "replicates": 300
+    },
+    "treatment[2] arm 1 (always)": {
+     "high": 1.0,
+     "low": 0.9847666521101581,
+     "rate": 1.0,
+     "rejections": 300,
+     "replicates": 300
+    },
+    "treatment[3] arm 0 (never)": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    },
+    "treatment[3] arm 1 (always)": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    }
+   },
+   "seconds_fit": 0.1523058000002493,
+   "seconds_reading": 0.003708458999881259,
+   "slope_holds_one": {
+    "high": 1.0,
+    "low": 0.9847666521101581,
+    "rate": 1.0,
+    "rejections": 300,
+    "replicates": 300
+   },
+   "treatment": {
+    "per_node": {
+     "high": 1.0,
+     "low": 0.9847666521101581,
+     "rate": 1.0,
+     "rejections": 300,
+     "replicates": 300
+    },
+    "pooled": {
+     "high": 0.4208358829564066,
+     "low": 0.2897930004920747,
+     "rate": 0.35333333333333333,
+     "rejections": 106,
+     "replicates": 300
+    }
+   }
+  },
+  "-1-4000": {
+   "cumulative_any": {
+    "high": 0.10793034981123675,
+    "low": 0.03744104066961302,
+    "rate": 0.06666666666666667,
+    "rejections": 20,
+    "replicates": 300
+   },
+   "family": [
+    23
+   ],
+   "members": {
+    "censoring[1] retention": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "censoring[2] retention": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "censoring[3] retention": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "cumulative (always)": {
+     "high": 0.08740026513536162,
+     "low": 0.025198984823498864,
+     "rate": 0.05,
+     "rejections": 15,
+     "replicates": 300
+    },
+    "cumulative (never)": {
+     "high": 0.04787834299506864,
+     "low": 0.005983109837973733,
+     "rate": 0.02,
+     "rejections": 6,
+     "replicates": 300
+    },
+    "treatment[1] arm 0 (never)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[1] arm 1 (always)": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    },
+    "treatment[2] arm 0 (never)": {
+     "high": 1.0,
+     "low": 0.9847666521101581,
+     "rate": 1.0,
+     "rejections": 300,
+     "replicates": 300
+    },
+    "treatment[2] arm 1 (always)": {
+     "high": 1.0,
+     "low": 0.9847666521101581,
+     "rate": 1.0,
+     "rejections": 300,
+     "replicates": 300
+    },
+    "treatment[3] arm 0 (never)": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    },
+    "treatment[3] arm 1 (always)": {
+     "high": 0.027722342977207767,
+     "low": 0.000495886882297084,
+     "rate": 0.006666666666666667,
+     "rejections": 2,
+     "replicates": 300
+    }
+   },
+   "seconds_fit": 0.24071302650008874,
+   "seconds_reading": 0.004691579999871465,
+   "slope_holds_one": {
+    "high": 1.0,
+    "low": 0.9847666521101581,
+    "rate": 1.0,
+    "rejections": 300,
+    "replicates": 300
+   },
+   "treatment": {
+    "per_node": {
+     "high": 1.0,
+     "low": 0.9847666521101581,
+     "rate": 1.0,
+     "rejections": 300,
+     "replicates": 300
+    },
+    "pooled": {
+     "high": 0.8599282293236622,
+     "low": 0.7516387888455869,
+     "rate": 0.81,
+     "rejections": 243,
+     "replicates": 300
+    }
+   }
+  },
+  "-1.5-1000": {
+   "cumulative_any": {
+    "high": 0.07470109033295376,
+    "low": 0.018264787899689106,
+    "rate": 0.04,
+    "rejections": 12,
+    "replicates": 300
+   },
+   "family": [
+    23
+   ],
+   "members": {
+    "censoring[1] retention": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "censoring[2] retention": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "censoring[3] retention": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    },
+    "cumulative (always)": {
+     "high": 0.06601748728069291,
+     "low": 0.013880656464944663,
+     "rate": 0.03333333333333333,
+     "rejections": 10,
+     "replicates": 300
+    },
+    "cumulative (never)": {
+     "high": 0.027722342977207767,
+     "low": 0.000495886882297084,
+     "rate": 0.006666666666666667,
+     "rejections": 2,
+     "replicates": 300
+    },
+    "treatment[1] arm 0 (never)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[1] arm 1 (always)": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    },
+    "treatment[2] arm 0 (never)": {
+     "high": 0.9940168901620262,
+     "low": 0.9521216570049313,
+     "rate": 0.98,
+     "rejections": 294,
+     "replicates": 300
+    },
+    "treatment[2] arm 1 (always)": {
+     "high": 1.0,
+     "low": 0.9847666521101581,
+     "rate": 1.0,
+     "rejections": 300,
+     "replicates": 300
+    },
+    "treatment[3] arm 0 (never)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[3] arm 1 (always)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    }
+   },
+   "seconds_fit": 0.09697364449993984,
+   "seconds_reading": 0.003122646999599965,
+   "slope_holds_one": {
+    "high": 1.0,
+    "low": 0.9847666521101581,
+    "rate": 1.0,
+    "rejections": 300,
+    "replicates": 300
+   },
+   "treatment": {
+    "per_node": {
+     "high": 1.0,
+     "low": 0.9847666521101581,
+     "rate": 1.0,
+     "rejections": 300,
+     "replicates": 300
+    },
+    "pooled": {
+     "high": 0.5913896465313093,
+     "low": 0.45464753915347333,
+     "rate": 0.5233333333333333,
+     "rejections": 157,
+     "replicates": 300
+    }
+   }
+  },
+  "-1.5-2000": {
+   "cumulative_any": {
+    "high": 0.28444067768449816,
+    "low": 0.16973545371068322,
+    "rate": 0.22333333333333333,
+    "rejections": 67,
+    "replicates": 300
+   },
+   "family": [
+    23
+   ],
+   "members": {
+    "censoring[1] retention": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "censoring[2] retention": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "censoring[3] retention": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    },
+    "cumulative (always)": {
+     "high": 0.2519945038463244,
+     "low": 0.14301235906663357,
+     "rate": 0.19333333333333333,
+     "rejections": 58,
+     "replicates": 300
+    },
+    "cumulative (never)": {
+     "high": 0.0832048241335349,
+     "low": 0.022846670830270286,
+     "rate": 0.04666666666666667,
+     "rejections": 14,
+     "replicates": 300
+    },
+    "treatment[1] arm 0 (never)": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    },
+    "treatment[1] arm 1 (always)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[2] arm 0 (never)": {
+     "high": 1.0,
+     "low": 0.9847666521101581,
+     "rate": 1.0,
+     "rejections": 300,
+     "replicates": 300
+    },
+    "treatment[2] arm 1 (always)": {
+     "high": 1.0,
+     "low": 0.9847666521101581,
+     "rate": 1.0,
+     "rejections": 300,
+     "replicates": 300
+    },
+    "treatment[3] arm 0 (never)": {
+     "high": 0.027722342977207767,
+     "low": 0.000495886882297084,
+     "rate": 0.006666666666666667,
+     "rejections": 2,
+     "replicates": 300
+    },
+    "treatment[3] arm 1 (always)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    }
+   },
+   "seconds_fit": 0.15390734850052468,
+   "seconds_reading": 0.0037489820001610497,
+   "slope_holds_one": {
+    "high": 1.0,
+    "low": 0.9847666521101581,
+    "rate": 1.0,
+    "rejections": 300,
+    "replicates": 300
+   },
+   "treatment": {
+    "per_node": {
+     "high": 1.0,
+     "low": 0.9847666521101581,
+     "rate": 1.0,
+     "rejections": 300,
+     "replicates": 300
+    },
+    "pooled": {
+     "high": 0.9794661894900234,
+     "low": 0.9210269639478542,
+     "rate": 0.9566666666666667,
+     "rejections": 287,
+     "replicates": 300
+    }
+   }
+  },
+  "-1.5-4000": {
+   "cumulative_any": {
+    "high": 0.6975708660914887,
+    "low": 0.5654947201081019,
+    "rate": 0.6333333333333333,
+    "rejections": 190,
+    "replicates": 300
+   },
+   "family": [
+    23
+   ],
+   "members": {
+    "censoring[1] retention": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "censoring[2] retention": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "censoring[3] retention": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "cumulative (always)": {
+     "high": 0.6625521322291388,
+     "low": 0.5281718917051831,
+     "rate": 0.5966666666666667,
+     "rejections": 179,
+     "replicates": 300
+    },
+    "cumulative (never)": {
+     "high": 0.30938967806488354,
+     "low": 0.1908113329550992,
+     "rate": 0.24666666666666667,
+     "rejections": 74,
+     "replicates": 300
+    },
+    "treatment[1] arm 0 (never)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[1] arm 1 (always)": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    },
+    "treatment[2] arm 0 (never)": {
+     "high": 1.0,
+     "low": 0.9847666521101581,
+     "rate": 1.0,
+     "rejections": 300,
+     "replicates": 300
+    },
+    "treatment[2] arm 1 (always)": {
+     "high": 1.0,
+     "low": 0.9847666521101581,
+     "rate": 1.0,
+     "rejections": 300,
+     "replicates": 300
+    },
+    "treatment[3] arm 0 (never)": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    },
+    "treatment[3] arm 1 (always)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    }
+   },
+   "seconds_fit": 0.24384564950014465,
+   "seconds_reading": 0.004630159999578609,
+   "slope_holds_one": {
+    "high": 1.0,
+    "low": 0.9847666521101581,
+    "rate": 1.0,
+    "rejections": 300,
+    "replicates": 300
+   },
+   "treatment": {
+    "per_node": {
+     "high": 1.0,
+     "low": 0.9847666521101581,
+     "rate": 1.0,
+     "rejections": 300,
+     "replicates": 300
+    },
+    "pooled": {
+     "high": 1.0,
+     "low": 0.9847666521101581,
+     "rate": 1.0,
+     "rejections": 300,
+     "replicates": 300
+    }
+   }
+  },
+  "-2-1000": {
+   "cumulative_any": {
+    "high": 0.19305870754652849,
+    "low": 0.09678296865235747,
+    "rate": 0.14,
+    "rejections": 42,
+    "replicates": 300
+   },
+   "family": [
+    23
+   ],
+   "members": {
+    "censoring[1] retention": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "censoring[2] retention": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "censoring[3] retention": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "cumulative (always)": {
+     "high": 0.19305870754652849,
+     "low": 0.09678296865235747,
+     "rate": 0.14,
+     "rejections": 42,
+     "replicates": 300
+    },
+    "cumulative (never)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[1] arm 0 (never)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[1] arm 1 (always)": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    },
+    "treatment[2] arm 0 (never)": {
+     "high": 0.9337126025712592,
+     "low": 0.84871287575189,
+     "rate": 0.8966666666666666,
+     "rejections": 269,
+     "replicates": 300
+    },
+    "treatment[2] arm 1 (always)": {
+     "high": 0.9999664994416446,
+     "low": 0.9780789553505743,
+     "rate": 0.9966666666666667,
+     "rejections": 299,
+     "replicates": 300
+    },
+    "treatment[3] arm 0 (never)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[3] arm 1 (always)": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    }
+   },
+   "seconds_fit": 0.10169240449977224,
+   "seconds_reading": 0.0032271065001623356,
+   "slope_holds_one": {
+    "high": 0.9861193435350554,
+    "low": 0.9339825127193071,
+    "rate": 0.9666666666666667,
+    "rejections": 290,
+    "replicates": 300
+   },
+   "treatment": {
+    "per_node": {
+     "high": 0.9999664994416446,
+     "low": 0.9780789553505743,
+     "rate": 0.9966666666666667,
+     "rejections": 299,
+     "replicates": 300
+    },
+    "pooled": {
+     "high": 0.922775524492276,
+     "low": 0.8333758184463504,
+     "rate": 0.8833333333333333,
+     "rejections": 265,
+     "replicates": 300
+    }
+   }
+  },
+  "-2-2000": {
+   "cumulative_any": {
+    "high": 0.6721410697338334,
+    "low": 0.5383126412005697,
+    "rate": 0.6066666666666667,
+    "rejections": 182,
+    "replicates": 300
+   },
+   "family": [
+    23
+   ],
+   "members": {
+    "censoring[1] retention": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "censoring[2] retention": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    },
+    "censoring[3] retention": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "cumulative (always)": {
+     "high": 0.6625521322291388,
+     "low": 0.5281718917051831,
+     "rate": 0.5966666666666667,
+     "rejections": 179,
+     "replicates": 300
+    },
+    "cumulative (never)": {
+     "high": 0.11196170332668667,
+     "low": 0.03996899761036804,
+     "rate": 0.07,
+     "rejections": 21,
+     "replicates": 300
+    },
+    "treatment[1] arm 0 (never)": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    },
+    "treatment[1] arm 1 (always)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[2] arm 0 (never)": {
+     "high": 1.0,
+     "low": 0.9847666521101581,
+     "rate": 1.0,
+     "rejections": 300,
+     "replicates": 300
+    },
+    "treatment[2] arm 1 (always)": {
+     "high": 1.0,
+     "low": 0.9847666521101581,
+     "rate": 1.0,
+     "rejections": 300,
+     "replicates": 300
+    },
+    "treatment[3] arm 0 (never)": {
+     "high": 0.027722342977207767,
+     "low": 0.000495886882297084,
+     "rate": 0.006666666666666667,
+     "rejections": 2,
+     "replicates": 300
+    },
+    "treatment[3] arm 1 (always)": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    }
+   },
+   "seconds_fit": 0.15405519349951646,
+   "seconds_reading": 0.003715413999998418,
+   "slope_holds_one": {
+    "high": 1.0,
+    "low": 0.9847666521101581,
+    "rate": 1.0,
+    "rejections": 300,
+    "replicates": 300
+   },
+   "treatment": {
+    "per_node": {
+     "high": 1.0,
+     "low": 0.9847666521101581,
+     "rate": 1.0,
+     "rejections": 300,
+     "replicates": 300
+    },
+    "pooled": {
+     "high": 0.9999664994416446,
+     "low": 0.9780789553505743,
+     "rate": 0.9966666666666667,
+     "rejections": 299,
+     "replicates": 300
+    }
+   }
+  },
+  "-2-4000": {
+   "cumulative_any": {
+    "high": 0.9972458251388544,
+    "low": 0.9618055465823377,
+    "rate": 0.9866666666666667,
+    "rejections": 296,
+    "replicates": 300
+   },
+   "family": [
+    23
+   ],
+   "members": {
+    "censoring[1] retention": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "censoring[2] retention": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "censoring[3] retention": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "cumulative (always)": {
+     "high": 0.9957168380920759,
+     "low": 0.9568925080117924,
+     "rate": 0.9833333333333333,
+     "rejections": 295,
+     "replicates": 300
+    },
+    "cumulative (never)": {
+     "high": 0.502083096272905,
+     "low": 0.36638252709451746,
+     "rate": 0.43333333333333335,
+     "rejections": 130,
+     "replicates": 300
+    },
+    "treatment[1] arm 0 (never)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[1] arm 1 (always)": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    },
+    "treatment[2] arm 0 (never)": {
+     "high": 1.0,
+     "low": 0.9847666521101581,
+     "rate": 1.0,
+     "rejections": 300,
+     "replicates": 300
+    },
+    "treatment[2] arm 1 (always)": {
+     "high": 1.0,
+     "low": 0.9847666521101581,
+     "rate": 1.0,
+     "rejections": 300,
+     "replicates": 300
+    },
+    "treatment[3] arm 0 (never)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[3] arm 1 (always)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    }
+   },
+   "seconds_fit": 0.2510219545010841,
+   "seconds_reading": 0.004776168000717007,
+   "slope_holds_one": {
+    "high": 1.0,
+    "low": 0.9847666521101581,
+    "rate": 1.0,
+    "rejections": 300,
+    "replicates": 300
+   },
+   "treatment": {
+    "per_node": {
+     "high": 1.0,
+     "low": 0.9847666521101581,
+     "rate": 1.0,
+     "rejections": 300,
+     "replicates": 300
+    },
+    "pooled": {
+     "high": 1.0,
+     "low": 0.9847666521101581,
+     "rate": 1.0,
+     "rejections": 300,
+     "replicates": 300
+    }
+   }
+  }
+ },
+ "lb4": {
+  "-1-1000": {
+   "cumulative_any": {
+    "high": 0.03819445341766224,
+    "low": 0.002754174861145542,
+    "rate": 0.013333333333333334,
+    "rejections": 4,
+    "replicates": 300
+   },
+   "family": [
+    23
+   ],
+   "members": {
+    "censoring[1] retention": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "censoring[2] retention": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "censoring[3] retention": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "cumulative (always)": {
+     "high": 0.033092742206910324,
+     "low": 0.0014572881867993492,
+     "rate": 0.01,
+     "rejections": 3,
+     "replicates": 300
+    },
+    "cumulative (never)": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    },
+    "treatment[1] arm 0 (never)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[1] arm 1 (always)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[2] arm 0 (never)": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    },
+    "treatment[2] arm 1 (always)": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    },
+    "treatment[3] arm 0 (never)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[3] arm 1 (always)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    }
+   },
+   "seconds_fit": 0.13020262000009097,
+   "seconds_reading": 0.003393581499949505,
+   "slope_holds_one": {
+    "high": 1.0,
+    "low": 0.9847666521101581,
+    "rate": 1.0,
+    "rejections": 300,
+    "replicates": 300
+   },
+   "treatment": {
+    "per_node": {
+     "high": 0.027722342977207767,
+     "low": 0.000495886882297084,
+     "rate": 0.006666666666666667,
+     "rejections": 2,
+     "replicates": 300
+    },
+    "pooled": {
+     "high": 0.270074485747235,
+     "low": 0.1578033054267103,
+     "rate": 0.21,
+     "rejections": 63,
+     "replicates": 300
+    }
+   }
+  },
+  "-1-2000": {
+   "cumulative_any": {
+    "high": 0.06159343039778466,
+    "low": 0.011780184495612744,
+    "rate": 0.03,
+    "rejections": 9,
+    "replicates": 300
+   },
+   "family": [
+    23
+   ],
+   "members": {
+    "censoring[1] retention": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "censoring[2] retention": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "censoring[3] retention": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "cumulative (always)": {
+     "high": 0.04787834299506864,
+     "low": 0.005983109837973733,
+     "rate": 0.02,
+     "rejections": 6,
+     "replicates": 300
+    },
+    "cumulative (never)": {
+     "high": 0.033092742206910324,
+     "low": 0.0014572881867993492,
+     "rate": 0.01,
+     "rejections": 3,
+     "replicates": 300
+    },
+    "treatment[1] arm 0 (never)": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    },
+    "treatment[1] arm 1 (always)": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    },
+    "treatment[2] arm 0 (never)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[2] arm 1 (always)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[3] arm 0 (never)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[3] arm 1 (always)": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    }
+   },
+   "seconds_fit": 0.1801669784999831,
+   "seconds_reading": 0.003919552000297699,
+   "slope_holds_one": {
+    "high": 1.0,
+    "low": 0.9847666521101581,
+    "rate": 1.0,
+    "rejections": 300,
+    "replicates": 300
+   },
+   "treatment": {
+    "per_node": {
+     "high": 0.027722342977207767,
+     "low": 0.000495886882297084,
+     "rate": 0.006666666666666667,
+     "rejections": 2,
+     "replicates": 300
+    },
+    "pooled": {
+     "high": 0.2264304474178794,
+     "low": 0.12256178356696731,
+     "rate": 0.17,
+     "rejections": 51,
+     "replicates": 300
+    }
+   }
+  },
+  "-1-4000": {
+   "cumulative_any": {
+    "high": 0.2628593656634488,
+    "low": 0.15186976620896084,
+    "rate": 0.20333333333333334,
+    "rejections": 61,
+    "replicates": 300
+   },
+   "family": [
+    23
+   ],
+   "members": {
+    "censoring[1] retention": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "censoring[2] retention": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    },
+    "censoring[3] retention": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    },
+    "cumulative (always)": {
+     "high": 0.20425241151020768,
+     "low": 0.1053044071950461,
+     "rate": 0.15,
+     "rejections": 45,
+     "replicates": 300
+    },
+    "cumulative (never)": {
+     "high": 0.09156258004319286,
+     "low": 0.02758707629924554,
+     "rate": 0.05333333333333334,
+     "rejections": 16,
+     "replicates": 300
+    },
+    "treatment[1] arm 0 (never)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[1] arm 1 (always)": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    },
+    "treatment[2] arm 0 (never)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[2] arm 1 (always)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[3] arm 0 (never)": {
+     "high": 0.027722342977207767,
+     "low": 0.000495886882297084,
+     "rate": 0.006666666666666667,
+     "rejections": 2,
+     "replicates": 300
+    },
+    "treatment[3] arm 1 (always)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    }
+   },
+   "seconds_fit": 0.29295445299976564,
+   "seconds_reading": 0.004983937999895716,
+   "slope_holds_one": {
+    "high": 1.0,
+    "low": 0.9847666521101581,
+    "rate": 1.0,
+    "rejections": 300,
+    "replicates": 300
+   },
+   "treatment": {
+    "per_node": {
+     "high": 0.033092742206910324,
+     "low": 0.0014572881867993492,
+     "rate": 0.01,
+     "rejections": 3,
+     "replicates": 300
+    },
+    "pooled": {
+     "high": 0.28085691531483686,
+     "low": 0.16674451145828398,
+     "rate": 0.22,
+     "rejections": 66,
+     "replicates": 300
+    }
+   }
+  },
+  "-1.5-1000": {
+   "cumulative_any": {
+    "high": 0.11196170332668667,
+    "low": 0.03996899761036804,
+    "rate": 0.07,
+    "rejections": 21,
+    "replicates": 300
+   },
+   "family": [
+    23
+   ],
+   "members": {
+    "censoring[1] retention": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "censoring[2] retention": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    },
+    "censoring[3] retention": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "cumulative (always)": {
+     "high": 0.07470109033295376,
+     "low": 0.018264787899689106,
+     "rate": 0.04,
+     "rejections": 12,
+     "replicates": 300
+    },
+    "cumulative (never)": {
+     "high": 0.06159343039778466,
+     "low": 0.011780184495612744,
+     "rate": 0.03,
+     "rejections": 9,
+     "replicates": 300
+    },
+    "treatment[1] arm 0 (never)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[1] arm 1 (always)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[2] arm 0 (never)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[2] arm 1 (always)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[3] arm 0 (never)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[3] arm 1 (always)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    }
+   },
+   "seconds_fit": 0.1289707104997433,
+   "seconds_reading": 0.003336734500408056,
+   "slope_holds_one": {
+    "high": 1.0,
+    "low": 0.9847666521101581,
+    "rate": 1.0,
+    "rejections": 300,
+    "replicates": 300
+   },
+   "treatment": {
+    "per_node": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "pooled": {
+     "high": 0.270074485747235,
+     "low": 0.1578033054267103,
+     "rate": 0.21,
+     "rejections": 63,
+     "replicates": 300
+    }
+   }
+  },
+  "-1.5-2000": {
+   "cumulative_any": {
+    "high": 0.42425823063046564,
+    "low": 0.2929470066166179,
+    "rate": 0.3566666666666667,
+    "rejections": 107,
+    "replicates": 300
+   },
+   "family": [
+    23
+   ],
+   "members": {
+    "censoring[1] retention": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "censoring[2] retention": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "censoring[3] retention": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "cumulative (always)": {
+     "high": 0.3341145348443075,
+     "low": 0.21211421151485563,
+     "rate": 0.27,
+     "rejections": 81,
+     "replicates": 300
+    },
+    "cumulative (never)": {
+     "high": 0.15897904759250922,
+     "low": 0.07173170416555798,
+     "rate": 0.11,
+     "rejections": 33,
+     "replicates": 300
+    },
+    "treatment[1] arm 0 (never)": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    },
+    "treatment[1] arm 1 (always)": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    },
+    "treatment[2] arm 0 (never)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[2] arm 1 (always)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[3] arm 0 (never)": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    },
+    "treatment[3] arm 1 (always)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    }
+   },
+   "seconds_fit": 0.18609602350079513,
+   "seconds_reading": 0.003890475499247259,
+   "slope_holds_one": {
+    "high": 1.0,
+    "low": 0.9847666521101581,
+    "rate": 1.0,
+    "rejections": 300,
+    "replicates": 300
+   },
+   "treatment": {
+    "per_node": {
+     "high": 0.027722342977207767,
+     "low": 0.000495886882297084,
+     "rate": 0.006666666666666667,
+     "rejections": 2,
+     "replicates": 300
+    },
+    "pooled": {
+     "high": 0.2264304474178794,
+     "low": 0.12256178356696731,
+     "rate": 0.17,
+     "rejections": 51,
+     "replicates": 300
+    }
+   }
+  },
+  "-1.5-4000": {
+   "cumulative_any": {
+    "high": 0.9417788545363261,
+    "low": 0.8603472230624456,
+    "rate": 0.9066666666666666,
+    "rejections": 272,
+    "replicates": 300
+   },
+   "family": [
+    23
+   ],
+   "members": {
+    "censoring[1] retention": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "censoring[2] retention": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    },
+    "censoring[3] retention": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "cumulative (always)": {
+     "high": 0.7756184196141389,
+     "low": 0.6518502306759495,
+     "rate": 0.7166666666666667,
+     "rejections": 215,
+     "replicates": 300
+    },
+    "cumulative (never)": {
+     "high": 0.6011793272879398,
+     "low": 0.4645880492088354,
+     "rate": 0.5333333333333333,
+     "rejections": 160,
+     "replicates": 300
+    },
+    "treatment[1] arm 0 (never)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[1] arm 1 (always)": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    },
+    "treatment[2] arm 0 (never)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[2] arm 1 (always)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[3] arm 0 (never)": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    },
+    "treatment[3] arm 1 (always)": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    }
+   },
+   "seconds_fit": 0.27634673949887656,
+   "seconds_reading": 0.004795255499630002,
+   "slope_holds_one": {
+    "high": 1.0,
+    "low": 0.9847666521101581,
+    "rate": 1.0,
+    "rejections": 300,
+    "replicates": 300
+   },
+   "treatment": {
+    "per_node": {
+     "high": 0.033092742206910324,
+     "low": 0.0014572881867993492,
+     "rate": 0.01,
+     "rejections": 3,
+     "replicates": 300
+    },
+    "pooled": {
+     "high": 0.28085691531483686,
+     "low": 0.16674451145828398,
+     "rate": 0.22,
+     "rejections": 66,
+     "replicates": 300
+    }
+   }
+  },
+  "-2-1000": {
+   "cumulative_any": {
+    "high": 0.4071126080977878,
+    "low": 0.277211069916556,
+    "rate": 0.34,
+    "rejections": 102,
+    "replicates": 300
+   },
+   "family": [
+    23
+   ],
+   "members": {
+    "censoring[1] retention": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "censoring[2] retention": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "censoring[3] retention": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "cumulative (always)": {
+     "high": 0.2519945038463244,
+     "low": 0.14301235906663357,
+     "rate": 0.19333333333333333,
+     "rejections": 58,
+     "replicates": 300
+    },
+    "cumulative (never)": {
+     "high": 0.24836121115441318,
+     "low": 0.14007177067633783,
+     "rate": 0.19,
+     "rejections": 57,
+     "replicates": 300
+    },
+    "treatment[1] arm 0 (never)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[1] arm 1 (always)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[2] arm 0 (never)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[2] arm 1 (always)": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    },
+    "treatment[3] arm 0 (never)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[3] arm 1 (always)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    }
+   },
+   "seconds_fit": 0.12773469950025174,
+   "seconds_reading": 0.003367420999893511,
+   "slope_holds_one": {
+    "high": 1.0,
+    "low": 0.9847666521101581,
+    "rate": 1.0,
+    "rejections": 300,
+    "replicates": 300
+   },
+   "treatment": {
+    "per_node": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    },
+    "pooled": {
+     "high": 0.270074485747235,
+     "low": 0.1578033054267103,
+     "rate": 0.21,
+     "rejections": 63,
+     "replicates": 300
+    }
+   }
+  },
+  "-2-2000": {
+   "cumulative_any": {
+    "high": 0.9748010151765011,
+    "low": 0.9125997348646384,
+    "rate": 0.95,
+    "rejections": 285,
+    "replicates": 300
+   },
+   "family": [
+    23
+   ],
+   "members": {
+    "censoring[1] retention": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "censoring[2] retention": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "censoring[3] retention": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "cumulative (always)": {
+     "high": 0.8657908654319251,
+     "low": 0.7589235742083856,
+     "rate": 0.8166666666666667,
+     "rejections": 245,
+     "replicates": 300
+    },
+    "cumulative (never)": {
+     "high": 0.6336174729054825,
+     "low": 0.4979169037270949,
+     "rate": 0.5666666666666667,
+     "rejections": 170,
+     "replicates": 300
+    },
+    "treatment[1] arm 0 (never)": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    },
+    "treatment[1] arm 1 (always)": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    },
+    "treatment[2] arm 0 (never)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[2] arm 1 (always)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[3] arm 0 (never)": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    },
+    "treatment[3] arm 1 (always)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    }
+   },
+   "seconds_fit": 0.1801842859995304,
+   "seconds_reading": 0.0038337354999384843,
+   "slope_holds_one": {
+    "high": 1.0,
+    "low": 0.9847666521101581,
+    "rate": 1.0,
+    "rejections": 300,
+    "replicates": 300
+   },
+   "treatment": {
+    "per_node": {
+     "high": 0.027722342977207767,
+     "low": 0.000495886882297084,
+     "rate": 0.006666666666666667,
+     "rejections": 2,
+     "replicates": 300
+    },
+    "pooled": {
+     "high": 0.23010183771475892,
+     "low": 0.1254635216673682,
+     "rate": 0.17333333333333334,
+     "rejections": 52,
+     "replicates": 300
+    }
+   }
+  },
+  "-2-4000": {
+   "cumulative_any": {
+    "high": 1.0,
+    "low": 0.9847666521101581,
+    "rate": 1.0,
+    "rejections": 300,
+    "replicates": 300
+   },
+   "family": [
+    23
+   ],
+   "members": {
+    "censoring[1] retention": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "censoring[2] retention": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    },
+    "censoring[3] retention": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "cumulative (always)": {
+     "high": 0.9972458251388544,
+     "low": 0.9618055465823377,
+     "rate": 0.9866666666666667,
+     "rejections": 296,
+     "replicates": 300
+    },
+    "cumulative (never)": {
+     "high": 0.9957168380920759,
+     "low": 0.9568925080117924,
+     "rate": 0.9833333333333333,
+     "rejections": 295,
+     "replicates": 300
+    },
+    "treatment[1] arm 0 (never)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[1] arm 1 (always)": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    },
+    "treatment[2] arm 0 (never)": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    },
+    "treatment[2] arm 1 (always)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[3] arm 0 (never)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[3] arm 1 (always)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    }
+   },
+   "seconds_fit": 0.27176216750012827,
+   "seconds_reading": 0.0048544245000812225,
+   "slope_holds_one": {
+    "high": 1.0,
+    "low": 0.9847666521101581,
+    "rate": 1.0,
+    "rejections": 300,
+    "replicates": 300
+   },
+   "treatment": {
+    "per_node": {
+     "high": 0.027722342977207767,
+     "low": 0.000495886882297084,
+     "rate": 0.006666666666666667,
+     "rejections": 2,
+     "replicates": 300
+    },
+    "pooled": {
+     "high": 0.28085691531483686,
+     "low": 0.16674451145828398,
+     "rate": 0.22,
+     "rejections": 66,
+     "replicates": 300
+    }
+   }
+  },
+  "-2.5-1000": {
+   "cumulative_any": {
+    "high": 0.8687126540075351,
+    "low": 0.7625753157487208,
+    "rate": 0.82,
+    "rejections": 246,
+    "replicates": 300
+   },
+   "family": [
+    23
+   ],
+   "members": {
+    "censoring[1] retention": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "censoring[2] retention": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "censoring[3] retention": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "cumulative (always)": {
+     "high": 0.6593495399877398,
+     "low": 0.524797897394731,
+     "rate": 0.5933333333333334,
+     "rejections": 178,
+     "replicates": 300
+    },
+    "cumulative (never)": {
+     "high": 0.6400688959297183,
+     "low": 0.5046188009713404,
+     "rate": 0.5733333333333334,
+     "rejections": 172,
+     "replicates": 300
+    },
+    "treatment[1] arm 0 (never)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[1] arm 1 (always)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[2] arm 0 (never)": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    },
+    "treatment[2] arm 1 (always)": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    },
+    "treatment[3] arm 0 (never)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[3] arm 1 (always)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    }
+   },
+   "seconds_fit": 0.11765204299990728,
+   "seconds_reading": 0.003213392999896314,
+   "slope_holds_one": {
+    "high": 1.0,
+    "low": 0.9847666521101581,
+    "rate": 1.0,
+    "rejections": 300,
+    "replicates": 300
+   },
+   "treatment": {
+    "per_node": {
+     "high": 0.027722342977207767,
+     "low": 0.000495886882297084,
+     "rate": 0.006666666666666667,
+     "rejections": 2,
+     "replicates": 300
+    },
+    "pooled": {
+     "high": 0.2736739048914807,
+     "low": 0.16077834864317678,
+     "rate": 0.21333333333333335,
+     "rejections": 64,
+     "replicates": 300
+    }
+   }
+  },
+  "-2.5-2000": {
+   "cumulative_any": {
+    "high": 1.0,
+    "low": 0.9847666521101581,
+    "rate": 1.0,
+    "rejections": 300,
+    "replicates": 300
+   },
+   "family": [
+    23
+   ],
+   "members": {
+    "censoring[1] retention": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "censoring[2] retention": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "censoring[3] retention": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "cumulative (always)": {
+     "high": 0.9999664994416446,
+     "low": 0.9780789553505743,
+     "rate": 0.9966666666666667,
+     "rejections": 299,
+     "replicates": 300
+    },
+    "cumulative (never)": {
+     "high": 0.9748010151765011,
+     "low": 0.9125997348646384,
+     "rate": 0.95,
+     "rejections": 285,
+     "replicates": 300
+    },
+    "treatment[1] arm 0 (never)": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    },
+    "treatment[1] arm 1 (always)": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    },
+    "treatment[2] arm 0 (never)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[2] arm 1 (always)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[3] arm 0 (never)": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    },
+    "treatment[3] arm 1 (always)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    }
+   },
+   "seconds_fit": 0.18456680300005246,
+   "seconds_reading": 0.003941318000215688,
+   "slope_holds_one": {
+    "high": 1.0,
+    "low": 0.9847666521101581,
+    "rate": 1.0,
+    "rejections": 300,
+    "replicates": 300
+   },
+   "treatment": {
+    "per_node": {
+     "high": 0.027722342977207767,
+     "low": 0.000495886882297084,
+     "rate": 0.006666666666666667,
+     "rejections": 2,
+     "replicates": 300
+    },
+    "pooled": {
+     "high": 0.23010183771475892,
+     "low": 0.1254635216673682,
+     "rate": 0.17333333333333334,
+     "rejections": 52,
+     "replicates": 300
+    }
+   }
+  },
+  "-2.5-4000": {
+   "cumulative_any": {
+    "high": 1.0,
+    "low": 0.9847666521101581,
+    "rate": 1.0,
+    "rejections": 300,
+    "replicates": 300
+   },
+   "family": [
+    23
+   ],
+   "members": {
+    "censoring[1] retention": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "censoring[2] retention": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    },
+    "censoring[3] retention": {
+     "high": 0.027722342977207767,
+     "low": 0.000495886882297084,
+     "rate": 0.006666666666666667,
+     "rejections": 2,
+     "replicates": 300
+    },
+    "cumulative (always)": {
+     "high": 0.9999664994416446,
+     "low": 0.9780789553505743,
+     "rate": 0.9966666666666667,
+     "rejections": 299,
+     "replicates": 300
+    },
+    "cumulative (never)": {
+     "high": 0.9999664994416446,
+     "low": 0.9780789553505743,
+     "rate": 0.9966666666666667,
+     "rejections": 299,
+     "replicates": 300
+    },
+    "treatment[1] arm 0 (never)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[1] arm 1 (always)": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    },
+    "treatment[2] arm 0 (never)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[2] arm 1 (always)": {
+     "high": 0.015233347889841823,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 300
+    },
+    "treatment[3] arm 0 (never)": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    },
+    "treatment[3] arm 1 (always)": {
+     "high": 0.02192104464942563,
+     "low": 3.3500558355433674e-05,
+     "rate": 0.0033333333333333335,
+     "rejections": 1,
+     "replicates": 300
+    }
+   },
+   "seconds_fit": 0.27491499699954147,
+   "seconds_reading": 0.004885881499831157,
+   "slope_holds_one": {
+    "high": 1.0,
+    "low": 0.9847666521101581,
+    "rate": 1.0,
+    "rejections": 300,
+    "replicates": 300
+   },
+   "treatment": {
+    "per_node": {
+     "high": 0.033092742206910324,
+     "low": 0.0014572881867993492,
+     "rate": 0.01,
+     "rejections": 3,
+     "replicates": 300
+    },
+    "pooled": {
+     "high": 0.28444067768449816,
+     "low": 0.16973545371068322,
+     "rate": 0.22333333333333333,
+     "rejections": 67,
+     "replicates": 300
+    }
+   }
+  }
+ },
+ "lb5": {
+  "censoring_any": {
+   "high": 0.09979846211450746,
+   "low": 0.03245856243616471,
+   "rate": 0.06,
+   "rejections": 18,
+   "replicates": 300
+  },
+  "cumulative_any": {
+   "high": 0.9794661894900234,
+   "low": 0.9210269639478542,
+   "rate": 0.9566666666666667,
+   "rejections": 287,
+   "replicates": 300
+  },
+  "members": {
+   "censoring[1] retention": {
+    "high": 0.027722342977207767,
+    "low": 0.000495886882297084,
+    "rate": 0.006666666666666667,
+    "rejections": 2,
+    "replicates": 300
+   },
+   "censoring[2] retention": {
+    "high": 0.057103611279228986,
+    "low": 0.00975387663778562,
+    "rate": 0.02666666666666667,
+    "rejections": 8,
+    "replicates": 300
+   },
+   "censoring[3] retention": {
+    "high": 0.057103611279228986,
+    "low": 0.00975387663778562,
+    "rate": 0.02666666666666667,
+    "rejections": 8,
+    "replicates": 300
+   },
+   "cumulative (always)": {
+    "high": 0.9032170313476425,
+    "low": 0.8069412924534716,
+    "rate": 0.86,
+    "rejections": 258,
+    "replicates": 300
+   },
+   "cumulative (never)": {
+    "high": 0.8302645462893168,
+    "low": 0.7155593223155019,
+    "rate": 0.7766666666666666,
+    "rejections": 233,
+    "replicates": 300
+   },
+   "treatment[1] arm 0 (never)": {
+    "high": 0.015233347889841823,
+    "low": 0.0,
+    "rate": 0.0,
+    "rejections": 0,
+    "replicates": 300
+   },
+   "treatment[1] arm 1 (always)": {
+    "high": 0.015233347889841823,
+    "low": 0.0,
+    "rate": 0.0,
+    "rejections": 0,
+    "replicates": 300
+   },
+   "treatment[2] arm 0 (never)": {
+    "high": 0.015233347889841823,
+    "low": 0.0,
+    "rate": 0.0,
+    "rejections": 0,
+    "replicates": 300
+   },
+   "treatment[2] arm 1 (always)": {
+    "high": 0.015233347889841823,
+    "low": 0.0,
+    "rate": 0.0,
+    "rejections": 0,
+    "replicates": 300
+   },
+   "treatment[3] arm 0 (never)": {
+    "high": 0.02192104464942563,
+    "low": 3.3500558355433674e-05,
+    "rate": 0.0033333333333333335,
+    "rejections": 1,
+    "replicates": 300
+   },
+   "treatment[3] arm 1 (always)": {
+    "high": 0.015233347889841823,
+    "low": 0.0,
+    "rate": 0.0,
+    "rejections": 0,
+    "replicates": 300
+   }
+  }
+ },
+ "learned_family_holds": true,
+ "oracle": {
+  "orc-LB0": {
+   "available": true,
+   "cumulative": {
+    "cumulative (always)": {
+     "high": 0.0022267840393688345,
+     "low": 0.0013912878748920244,
+     "rate": 0.001773913043478261,
+     "rejections": 102,
+     "replicates": 57500
+    },
+    "cumulative (never)": {
+     "high": 0.0021491888358333247,
+     "low": 0.0013298006232775415,
+     "rate": 0.0017043478260869566,
+     "rejections": 98,
+     "replicates": 57500
+    }
+   },
+   "cumulative_at_oracle_family": {
+    "cumulative (always)": {
+     "high": 0.006900135181281581,
+     "low": 0.003505695624352516,
+     "rate": 0.005,
+     "rejections": 50,
+     "replicates": 10000
+    },
+    "cumulative (never)": {
+     "high": 0.004536579852926932,
+     "low": 0.0018752049081749616,
+     "rate": 0.003,
+     "rejections": 30,
+     "replicates": 10000
+    }
+   },
+   "cumulative_pass": true,
+   "families": [
+    11
+   ],
+   "family_wise": {
+    "high": 0.04847891258807346,
+    "low": 0.038886001713452197,
+    "rate": 0.0435,
+    "rejections": 435,
+    "replicates": 10000
+   },
+   "family_wise_pass": true,
+   "gated": true,
+   "learned_family": 23,
+   "learned_references": [
+    "redraw"
+   ],
+   "members_at_alpha": {
+    "censoring[1] retention": {
+     "high": 0.05634810489051244,
+     "low": 0.046010450068457,
+     "rate": 0.051,
+     "rejections": 510,
+     "replicates": 10000
+    },
+    "censoring[2] retention": {
+     "high": 0.054252941486552915,
+     "low": 0.04410729974489503,
+     "rate": 0.049,
+     "rejections": 490,
+     "replicates": 10000
+    },
+    "censoring[3] retention": {
+     "high": 0.05383363623471023,
+     "low": 0.043726943012871694,
+     "rate": 0.0486,
+     "rejections": 486,
+     "replicates": 10000
+    },
+    "cumulative (always)": {
+     "high": 0.04879436104253028,
+     "low": 0.039170296828861716,
+     "rate": 0.0438,
+     "rejections": 438,
+     "replicates": 10000
+    },
+    "cumulative (never)": {
+     "high": 0.04542631379347498,
+     "low": 0.03614108999468,
+     "rate": 0.0406,
+     "rejections": 406,
+     "replicates": 10000
+    },
+    "treatment[1] arm 0 (never)": {
+     "high": 0.05414812386364252,
+     "low": 0.04401220184719999,
+     "rate": 0.0489,
+     "rejections": 489,
+     "replicates": 10000
+    },
+    "treatment[1] arm 1 (always)": {
+     "high": 0.056452804832201914,
+     "low": 0.04610566597303211,
+     "rate": 0.0511,
+     "rejections": 511,
+     "replicates": 10000
+    },
+    "treatment[2] arm 0 (never)": {
+     "high": 0.05446255945290149,
+     "low": 0.04429751286854135,
+     "rate": 0.0492,
+     "rejections": 492,
+     "replicates": 10000
+    },
+    "treatment[2] arm 1 (always)": {
+     "high": 0.05498650434374558,
+     "low": 0.04477314598349033,
+     "rate": 0.0497,
+     "rejections": 497,
+     "replicates": 10000
+    },
+    "treatment[3] arm 0 (never)": {
+     "high": 0.05770878466271579,
+     "low": 0.0472486774236016,
+     "rate": 0.0523,
+     "rejections": 523,
+     "replicates": 10000
+    },
+    "treatment[3] arm 1 (always)": {
+     "high": 0.05509127630560622,
+     "low": 0.04486828967029074,
+     "rate": 0.0498,
+     "rejections": 498,
+     "replicates": 10000
+    }
+   },
+   "members_at_family": {
+    "censoring[1] retention": {
+     "high": 0.00655096926509275,
+     "low": 0.0032555775813250575,
+     "rate": 0.0047,
+     "rejections": 47,
+     "replicates": 10000
+    },
+    "censoring[2] retention": {
+     "high": 0.006667527661759004,
+     "low": 0.003338775707126376,
+     "rate": 0.0048,
+     "rejections": 48,
+     "replicates": 10000
+    },
+    "censoring[3] retention": {
+     "high": 0.006082909083488461,
+     "low": 0.0029246658464092247,
+     "rate": 0.0043,
+     "rejections": 43,
+     "replicates": 10000
+    },
+    "cumulative (always)": {
+     "high": 0.006900135181281581,
+     "low": 0.003505695624352516,
+     "rate": 0.005,
+     "rejections": 50,
+     "replicates": 10000
+    },
+    "cumulative (never)": {
+     "high": 0.004536579852926932,
+     "low": 0.0018752049081749616,
+     "rate": 0.003,
+     "rejections": 30,
+     "replicates": 10000
+    },
+    "treatment[1] arm 0 (never)": {
+     "high": 0.0070161942711509965,
+     "low": 0.0035894069889169946,
+     "rate": 0.0051,
+     "rejections": 51,
+     "replicates": 10000
+    },
+    "treatment[1] arm 1 (always)": {
+     "high": 0.006317316295496566,
+     "low": 0.003089733176534854,
+     "rate": 0.0045,
+     "rejections": 45,
+     "replicates": 10000
+    },
+    "treatment[2] arm 0 (never)": {
+     "high": 0.005374609631560763,
+     "low": 0.002434707639844937,
+     "rate": 0.0037,
+     "rejections": 37,
+     "replicates": 10000
+    },
+    "treatment[2] arm 1 (always)": {
+     "high": 0.00655096926509275,
+     "low": 0.0032555775813250575,
+     "rate": 0.0047,
+     "rejections": 47,
+     "replicates": 10000
+    },
+    "treatment[3] arm 0 (never)": {
+     "high": 0.006317316295496566,
+     "low": 0.003089733176534854,
+     "rate": 0.0045,
+     "rejections": 45,
+     "replicates": 10000
+    },
+    "treatment[3] arm 1 (always)": {
+     "high": 0.006200210082831606,
+     "low": 0.003007099107555731,
+     "rate": 0.0044,
+     "rejections": 44,
+     "replicates": 10000
+    }
+   },
+   "numbers_only": {
+    "cumulative": false,
+    "inverse_weight_members": false
+   },
+   "pooled_at_family": {
+    "always": {
+     "high": 0.22603947570401217,
+     "low": 0.20678570386087694,
+     "rate": 0.2163,
+     "rejections": 2163,
+     "replicates": 10000
+    },
+    "never": {
+     "high": 0.00964945480396172,
+     "low": 0.005551734985935364,
+     "rate": 0.0074,
+     "rejections": 74,
+     "replicates": 10000
+    }
+   },
+   "seconds_cumulative": 1.2964346814997612,
+   "seconds_fit": 0.11299656900018817,
+   "seconds_reading": 1.0945664245000444,
+   "weight_p99": {
+    "median": 29.995338501694185,
+    "n": 57500,
+    "q10": 22.576494297621004,
+    "q90": 42.24895587560907
+   }
+  },
+  "orc-LB3": {
+   "available": true,
+   "cumulative": {
+    "cumulative (always)": {
+     "high": 0.0018174318064027959,
+     "low": 0.0010704870595389154,
+     "rate": 0.0014086956521739131,
+     "rejections": 81,
+     "replicates": 57500
+    },
+    "cumulative (never)": {
+     "high": 0.0022461581821418336,
+     "low": 0.0014066846898411096,
+     "rate": 0.001791304347826087,
+     "rejections": 103,
+     "replicates": 57500
+    }
+   },
+   "cumulative_at_oracle_family": {
+    "cumulative (always)": {
+     "high": 0.004415614171998631,
+     "low": 0.0017965755947976514,
+     "rate": 0.0029,
+     "rejections": 29,
+     "replicates": 10000
+    },
+    "cumulative (never)": {
+     "high": 0.005374609631560763,
+     "low": 0.002434707639844937,
+     "rate": 0.0037,
+     "rejections": 37,
+     "replicates": 10000
+    }
+   },
+   "cumulative_pass": true,
+   "families": [
+    11
+   ],
+   "family_wise": {
+    "high": 0.047532195893539644,
+    "low": 0.03803348889138311,
+    "rate": 0.0426,
+    "rejections": 426,
+    "replicates": 10000
+   },
+   "family_wise_pass": true,
+   "gated": true,
+   "learned_family": 23,
+   "learned_references": [
+    "redraw"
+   ],
+   "members_at_alpha": {
+    "censoring[1] retention": {
+     "high": 0.055615051918426146,
+     "low": 0.04534409253401541,
+     "rate": 0.0503,
+     "rejections": 503,
+     "replicates": 10000
+    },
+    "censoring[2] retention": {
+     "high": 0.05729021005773656,
+     "low": 0.04686758804055561,
+     "rate": 0.0519,
+     "rejections": 519,
+     "replicates": 10000
+    },
+    "censoring[3] retention": {
+     "high": 0.055824523167438495,
+     "low": 0.04553445278304828,
+     "rate": 0.0505,
+     "rejections": 505,
+     "replicates": 10000
+    },
+    "cumulative (always)": {
+     "high": 0.05121081925360844,
+     "low": 0.04135187884383241,
+     "rate": 0.0461,
+     "rejections": 461,
+     "replicates": 10000
+    },
+    "cumulative (never)": {
+     "high": 0.05309962681111779,
+     "low": 0.04306154460790937,
+     "rate": 0.0479,
+     "rejections": 479,
+     "replicates": 10000
+    },
+    "treatment[1] arm 0 (never)": {
+     "high": 0.05142078534450892,
+     "low": 0.04154174282955538,
+     "rate": 0.0463,
+     "rejections": 463,
+     "replicates": 10000
+    },
+    "treatment[1] arm 1 (always)": {
+     "high": 0.05194559154194,
+     "low": 0.04201651214971473,
+     "rate": 0.0468,
+     "rejections": 468,
+     "replicates": 10000
+    },
+    "treatment[2] arm 0 (never)": {
+     "high": 0.053728795381929796,
+     "low": 0.04363186841102833,
+     "rate": 0.0485,
+     "rejections": 485,
+     "replicates": 10000
+    },
+    "treatment[2] arm 1 (always)": {
+     "high": 0.05026565831529404,
+     "low": 0.04049780538625525,
+     "rate": 0.0452,
+     "rejections": 452,
+     "replicates": 10000
+    },
+    "treatment[3] arm 0 (never)": {
+     "high": 0.05697622335633899,
+     "low": 0.046581826899150906,
+     "rate": 0.0516,
+     "rejections": 516,
+     "replicates": 10000
+    },
+    "treatment[3] arm 1 (always)": {
+     "high": 0.05383363623471023,
+     "low": 0.043726943012871694,
+     "rate": 0.0486,
+     "rejections": 486,
+     "replicates": 10000
+    }
+   },
+   "members_at_family": {
+    "censoring[1] retention": {
+     "high": 0.005847695648139217,
+     "low": 0.002760430230624232,
+     "rate": 0.0041,
+     "rejections": 41,
+     "replicates": 10000
+    },
+    "censoring[2] retention": {
+     "high": 0.0067839145976981135,
+     "low": 0.0034221501702307493,
+     "rate": 0.0049,
+     "rejections": 49,
+     "replicates": 10000
+    },
+    "censoring[3] retention": {
+     "high": 0.0070161942711509965,
+     "low": 0.0035894069889169946,
+     "rate": 0.0051,
+     "rejections": 51,
+     "replicates": 10000
+    },
+    "cumulative (always)": {
+     "high": 0.004415614171998631,
+     "low": 0.0017965755947976514,
+     "rate": 0.0029,
+     "rejections": 29,
+     "replicates": 10000
+    },
+    "cumulative (never)": {
+     "high": 0.005374609631560763,
+     "low": 0.002434707639844937,
+     "rate": 0.0037,
+     "rejections": 37,
+     "replicates": 10000
+    },
+    "treatment[1] arm 0 (never)": {
+     "high": 0.006200210082831606,
+     "low": 0.003007099107555731,
+     "rate": 0.0044,
+     "rejections": 44,
+     "replicates": 10000
+    },
+    "treatment[1] arm 1 (always)": {
+     "high": 0.00655096926509275,
+     "low": 0.0032555775813250575,
+     "rate": 0.0047,
+     "rejections": 47,
+     "replicates": 10000
+    },
+    "treatment[2] arm 0 (never)": {
+     "high": 0.005374609631560763,
+     "low": 0.002434707639844937,
+     "rate": 0.0037,
+     "rejections": 37,
+     "replicates": 10000
+    },
+    "treatment[2] arm 1 (always)": {
+     "high": 0.005255733891275771,
+     "low": 0.0023539027411372507,
+     "rate": 0.0036,
+     "rejections": 36,
+     "replicates": 10000
+    },
+    "treatment[3] arm 0 (never)": {
+     "high": 0.007478905026533259,
+     "low": 0.0039258182670273215,
+     "rate": 0.0055,
+     "rejections": 55,
+     "replicates": 10000
+    },
+    "treatment[3] arm 1 (always)": {
+     "high": 0.006317316295496566,
+     "low": 0.003089733176534854,
+     "rate": 0.0045,
+     "rejections": 45,
+     "replicates": 10000
+    }
+   },
+   "numbers_only": {
+    "cumulative": false,
+    "inverse_weight_members": false
+   },
+   "pooled_at_family": {
+    "always": {
+     "high": 0.23548124972272172,
+     "low": 0.21593652527649815,
+     "rate": 0.2256,
+     "rejections": 2256,
+     "replicates": 10000
+    },
+    "never": {
+     "high": 0.007939365921456464,
+     "low": 0.004264535659757322,
+     "rate": 0.0059,
+     "rejections": 59,
+     "replicates": 10000
+    }
+   },
+   "seconds_cumulative": 1.3173935115000859,
+   "seconds_fit": 0.11347230300088995,
+   "seconds_reading": 1.128922139999304,
+   "weight_p99": {
+    "median": 119.95460164821131,
+    "n": 57500,
+    "q10": 69.71770606466129,
+    "q90": 242.45539023820703
+   }
+  },
+  "orc-LB3s": {
+   "available": true,
+   "cumulative": {
+    "cumulative (always)": {
+     "high": 0.0033145012418919094,
+     "low": 5.025155300615524e-06,
+     "rate": 0.0005,
+     "rejections": 1,
+     "replicates": 2000
+    },
+    "cumulative (never)": {
+     "high": 0.0022999361774466826,
+     "low": 0.0,
+     "rate": 0.0,
+     "rejections": 0,
+     "replicates": 2000
+    }
+   },
+   "cumulative_at_oracle_family": {
+    "cumulative (always)": {
+     "high": 0.005791290628706373,
+     "low": 0.00041184853531630965,
+     "rate": 0.002,
+     "rejections": 4,
+     "replicates": 2000
+    },
+    "cumulative (never)": {
+     "high": 0.004196248126538968,
+     "low": 7.429318667510996e-05,
+     "rate": 0.001,
+     "rejections": 2,
+     "replicates": 2000
+    }
+   },
+   "cumulative_pass": null,
+   "families": [
+    11
+   ],
+   "family_wise": {
+    "high": 0.05530063886477615,
+    "low": 0.03355340881138958,
+    "rate": 0.0435,
+    "rejections": 87,
+    "replicates": 2000
+   },
+   "family_wise_pass": null,
+   "gated": false,
+   "learned_family": 23,
+   "learned_references": [
+    "redraw"
+   ],
+   "members_at_alpha": {
+    "censoring[1] retention": {
+     "high": 0.07185866259353756,
+     "low": 0.046927504540861247,
+     "rate": 0.0585,
+     "rejections": 117,
+     "replicates": 2000
+    },
+    "censoring[2] retention": {
+     "high": 0.05474362073809392,
+     "low": 0.03311276092126091,
+     "rate": 0.043,
+     "rejections": 86,
+     "replicates": 2000
+    },
+    "censoring[3] retention": {
+     "high": 0.055857279793681984,
+     "low": 0.03399443971497843,
+     "rate": 0.044,
+     "rejections": 88,
+     "replicates": 2000
+    },
+    "cumulative (always)": {
+     "high": 0.05530063886477615,
+     "low": 0.03355340881138958,
+     "rate": 0.0435,
+     "rejections": 87,
+     "replicates": 2000
+    },
+    "cumulative (never)": {
+     "high": 0.049151226961692454,
+     "low": 0.02872885453189173,
+     "rate": 0.038,
+     "rejections": 76,
+     "replicates": 2000
+    },
+    "treatment[1] arm 0 (never)": {
+     "high": 0.05696945412318708,
+     "low": 0.034877625865657194,
+     "rate": 0.045,
+     "rejections": 90,
+     "replicates": 2000
+    },
+    "treatment[1] arm 1 (always)": {
+     "high": 0.05918953213036906,
+     "low": 0.0366483319815574,
+     "rate": 0.047,
+     "rejections": 94,
+     "replicates": 2000
+    },
+    "treatment[2] arm 0 (never)": {
+     "high": 0.07568645824354452,
+     "low": 0.050084312376056275,
+     "rate": 0.062,
+     "rejections": 124,
+     "replicates": 2000
+    },
+    "treatment[2] arm 1 (always)": {
+     "high": 0.05808019022629927,
+     "low": 0.03576227166903569,
+     "rate": 0.046,
+     "rejections": 92,
+     "replicates": 2000
+    },
+    "treatment[3] arm 0 (never)": {
+     "high": 0.06416538833431142,
+     "low": 0.04065201094771987,
+     "rate": 0.0515,
+     "rejections": 103,
+     "replicates": 2000
+    },
+    "treatment[3] arm 1 (always)": {
+     "high": 0.05863503279301608,
+     "low": 0.03620512773839343,
+     "rate": 0.0465,
+     "rejections": 93,
+     "replicates": 2000
+    }
+   },
+   "members_at_family": {
+    "censoring[1] retention": {
+     "high": 0.011379565244562788,
+     "low": 0.002717880335200872,
+     "rate": 0.006,
+     "rejections": 12,
+     "replicates": 2000
+    },
+    "censoring[2] retention": {
+     "high": 0.008680885577085275,
+     "low": 0.001454542812081168,
+     "rate": 0.004,
+     "rejections": 8,
+     "replicates": 2000
+    },
+    "censoring[3] retention": {
+     "high": 0.010046808268162066,
+     "low": 0.0020676190093135882,
+     "rate": 0.005,
+     "rejections": 10,
+     "replicates": 2000
+    },
+    "cumulative (always)": {
+     "high": 0.005791290628706373,
+     "low": 0.00041184853531630965,
+     "rate": 0.002,
+     "rejections": 4,
+     "replicates": 2000
+    },
+    "cumulative (never)": {
+     "high": 0.004196248126538968,
+     "low": 7.429318667510996e-05,
+     "rate": 0.001,
+     "rejections": 2,
+     "replicates": 2000
+    },
+    "treatment[1] arm 0 (never)": {
+     "high": 0.010046808268162066,
+     "low": 0.0020676190093135882,
+     "rate": 0.005,
+     "rejections": 10,
+     "replicates": 2000
+    },
+    "treatment[1] arm 1 (always)": {
+     "high": 0.009368602364530798,
+     "low": 0.0017557011460311177,
+     "rate": 0.0045,
+     "rejections": 9,
+     "replicates": 2000
+    },
+    "treatment[2] arm 0 (never)": {
+     "high": 0.010046808268162066,
+     "low": 0.0020676190093135882,
+     "rate": 0.005,
+     "rejections": 10,
+     "replicates": 2000
+    },
+    "treatment[2] arm 1 (always)": {
+     "high": 0.008680885577085275,
+     "low": 0.001454542812081168,
+     "rate": 0.004,
+     "rejections": 8,
+     "replicates": 2000
+    },
+    "treatment[3] arm 0 (never)": {
+     "high": 0.009368602364530798,
+     "low": 0.0017557011460311177,
+     "rate": 0.0045,
+     "rejections": 9,
+     "replicates": 2000
+    },
+    "treatment[3] arm 1 (always)": {
+     "high": 0.007981994243990435,
+     "low": 0.0011661767928502157,
+     "rate": 0.0035,
+     "rejections": 7,
+     "replicates": 2000
+    }
+   },
+   "numbers_only": null,
+   "pooled_at_family": {
+    "always": {
+     "high": 0.23666005163935913,
+     "low": 0.19348197523061408,
+     "rate": 0.2145,
+     "rejections": 429,
+     "replicates": 2000
+    },
+    "never": {
+     "high": 0.010716789571828632,
+     "low": 0.002388748677272373,
+     "rate": 0.0055,
+     "rejections": 11,
+     "replicates": 2000
+    }
+   },
+   "seconds_cumulative": 1.3024138149994542,
+   "seconds_fit": 0.11079489749954519,
+   "seconds_reading": 1.058341169000414,
+   "weight_p99": {
+    "median": 32.6950004947429,
+    "n": 2000,
+    "q10": 22.40888371520724,
+    "q90": 51.01716109088632
+   }
+  },
+  "orc-LB6": {
+   "available": true,
+   "cumulative": {
+    "cumulative (always)": {
+     "high": 0.007981994243990435,
+     "low": 0.0011661767928502157,
+     "rate": 0.0035,
+     "rejections": 7,
+     "replicates": 2000
+    },
+    "cumulative (half)": {
+     "high": 0.004196248126538968,
+     "low": 7.429318667510996e-05,
+     "rate": 0.001,
+     "rejections": 2,
+     "replicates": 2000
+    },
+    "cumulative (never)": {
+     "high": 0.0065409659117043936,
+     "low": 0.0006399885477479935,
+     "rate": 0.0025,
+     "rejections": 5,
+     "replicates": 2000
+    }
+   },
+   "cumulative_at_oracle_family": {
+    "cumulative (always)": {
+     "high": 0.008680885577085275,
+     "low": 0.001454542812081168,
+     "rate": 0.004,
+     "rejections": 8,
+     "replicates": 2000
+    },
+    "cumulative (half)": {
+     "high": 0.005791290628706373,
+     "low": 0.00041184853531630965,
+     "rate": 0.002,
+     "rejections": 4,
+     "replicates": 2000
+    },
+    "cumulative (never)": {
+     "high": 0.007269711022989388,
+     "low": 0.0008933605675601376,
+     "rate": 0.003,
+     "rejections": 6,
+     "replicates": 2000
+    }
+   },
+   "cumulative_pass": null,
+   "families": [
+    15
+   ],
+   "family_wise": {
+    "high": 0.046338366188142924,
+    "low": 0.026553854495617948,
+    "rate": 0.0355,
+    "rejections": 71,
+    "replicates": 2000
+   },
+   "family_wise_pass": null,
+   "gated": false,
+   "learned_family": 23,
+   "learned_references": [
+    "redraw"
+   ],
+   "members_at_alpha": {
+    "censoring[1] retention": {
+     "high": 0.06195705596341969,
+     "low": 0.03886939592556471,
+     "rate": 0.0495,
+     "rejections": 99,
+     "replicates": 2000
+    },
+    "censoring[2] retention": {
+     "high": 0.05863503279301608,
+     "low": 0.03620512773839343,
+     "rate": 0.0465,
+     "rejections": 93,
+     "replicates": 2000
+    },
+    "censoring[3] retention": {
+     "high": 0.06250959952013552,
+     "low": 0.039314583099958195,
+     "rate": 0.05,
+     "rejections": 100,
+     "replicates": 2000
+    },
+    "cumulative (always)": {
+     "high": 0.05027310892772573,
+     "low": 0.02960217537981249,
+     "rate": 0.039,
+     "rejections": 78,
+     "replicates": 2000
+    },
+    "cumulative (half)": {
+     "high": 0.05474362073809392,
+     "low": 0.03311276092126091,
+     "rate": 0.043,
+     "rejections": 86,
+     "replicates": 2000
+    },
+    "cumulative (never)": {
+     "high": 0.05641354958277615,
+     "low": 0.03443584741457591,
+     "rate": 0.0445,
+     "rejections": 89,
+     "replicates": 2000
+    },
+    "treatment[1] arm 0 (never)": {
+     "high": 0.05918953213036906,
+     "low": 0.0366483319815574,
+     "rate": 0.047,
+     "rejections": 94,
+     "replicates": 2000
+    },
+    "treatment[1] arm 1 (always, half)": {
+     "high": 0.053628427784700214,
+     "low": 0.03223263995839605,
+     "rate": 0.042,
+     "rejections": 84,
+     "replicates": 2000
+    },
+    "treatment[2] arm 0 (half)": {
+     "high": 0.05530063886477615,
+     "low": 0.03355340881138958,
+     "rate": 0.0435,
+     "rejections": 87,
+     "replicates": 2000
+    },
+    "treatment[2] arm 0 (never)": {
+     "high": 0.05863503279301608,
+     "low": 0.03620512773839343,
+     "rate": 0.0465,
+     "rejections": 93,
+     "replicates": 2000
+    },
+    "treatment[2] arm 1 (always)": {
+     "high": 0.05418621918211636,
+     "low": 0.032672502442003946,
+     "rate": 0.0425,
+     "rejections": 85,
+     "replicates": 2000
+    },
+    "treatment[2] arm 1 (half)": {
+     "high": 0.052511648868783775,
+     "low": 0.03135413030130764,
+     "rate": 0.041,
+     "rejections": 82,
+     "replicates": 2000
+    },
+    "treatment[3] arm 0 (never)": {
+     "high": 0.06471671801118338,
+     "low": 0.04109842799460342,
+     "rate": 0.052,
+     "rejections": 104,
+     "replicates": 2000
+    },
+    "treatment[3] arm 1 (always)": {
+     "high": 0.055857279793681984,
+     "low": 0.03399443971497843,
+     "rate": 0.044,
+     "rejections": 88,
+     "replicates": 2000
+    },
+    "treatment[3] arm 1 (half)": {
+     "high": 0.06581850167836191,
+     "low": 0.04199214898678357,
+     "rate": 0.053,
+     "rejections": 106,
+     "replicates": 2000
+    }
+   },
+   "members_at_family": {
+    "censoring[1] retention": {
+     "high": 0.0050137200071498,
+     "low": 0.00021810787956004233,
+     "rate": 0.0015,
+     "rejections": 3,
+     "replicates": 2000
+    },
+    "censoring[2] retention": {
+     "high": 0.0065409659117043936,
+     "low": 0.0006399885477479935,
+     "rate": 0.0025,
+     "rejections": 5,
+     "replicates": 2000
+    },
+    "censoring[3] retention": {
+     "high": 0.005791290628706373,
+     "low": 0.00041184853531630965,
+     "rate": 0.002,
+     "rejections": 4,
+     "replicates": 2000
+    },
+    "cumulative (always)": {
+     "high": 0.008680885577085275,
+     "low": 0.001454542812081168,
+     "rate": 0.004,
+     "rejections": 8,
+     "replicates": 2000
+    },
+    "cumulative (half)": {
+     "high": 0.005791290628706373,
+     "low": 0.00041184853531630965,
+     "rate": 0.002,
+     "rejections": 4,
+     "replicates": 2000
+    },
+    "cumulative (never)": {
+     "high": 0.007269711022989388,
+     "low": 0.0008933605675601376,
+     "rate": 0.003,
+     "rejections": 6,
+     "replicates": 2000
+    },
+    "treatment[1] arm 0 (never)": {
+     "high": 0.0050137200071498,
+     "low": 0.00021810787956004233,
+     "rate": 0.0015,
+     "rejections": 3,
+     "replicates": 2000
+    },
+    "treatment[1] arm 1 (always, half)": {
+     "high": 0.0050137200071498,
+     "low": 0.00021810787956004233,
+     "rate": 0.0015,
+     "rejections": 3,
+     "replicates": 2000
+    },
+    "treatment[2] arm 0 (half)": {
+     "high": 0.007269711022989388,
+     "low": 0.0008933605675601376,
+     "rate": 0.003,
+     "rejections": 6,
+     "replicates": 2000
+    },
+    "treatment[2] arm 0 (never)": {
+     "high": 0.0065409659117043936,
+     "low": 0.0006399885477479935,
+     "rate": 0.0025,
+     "rejections": 5,
+     "replicates": 2000
+    },
+    "treatment[2] arm 1 (always)": {
+     "high": 0.0050137200071498,
+     "low": 0.00021810787956004233,
+     "rate": 0.0015,
+     "rejections": 3,
+     "replicates": 2000
+    },
+    "treatment[2] arm 1 (half)": {
+     "high": 0.0050137200071498,
+     "low": 0.00021810787956004233,
+     "rate": 0.0015,
+     "rejections": 3,
+     "replicates": 2000
+    },
+    "treatment[3] arm 0 (never)": {
+     "high": 0.0065409659117043936,
+     "low": 0.0006399885477479935,
+     "rate": 0.0025,
+     "rejections": 5,
+     "replicates": 2000
+    },
+    "treatment[3] arm 1 (always)": {
+     "high": 0.009368602364530798,
+     "low": 0.0017557011460311177,
+     "rate": 0.0045,
+     "rejections": 9,
+     "replicates": 2000
+    },
+    "treatment[3] arm 1 (half)": {
+     "high": 0.010716789571828632,
+     "low": 0.002388748677272373,
+     "rate": 0.0055,
+     "rejections": 11,
+     "replicates": 2000
+    }
+   },
+   "numbers_only": null,
+   "pooled_at_family": {
+    "always": {
+     "high": 0.25163526523970436,
+     "low": 0.2074483744166372,
+     "rate": 0.229,
+     "rejections": 458,
+     "replicates": 2000
+    },
+    "half": {
+     "high": 0.7012032503246626,
+     "low": 0.6520900671474725,
+     "rate": 0.677,
+     "rejections": 1354,
+     "replicates": 2000
+    },
+    "never": {
+     "high": 0.010716789571828632,
+     "low": 0.002388748677272373,
+     "rate": 0.0055,
+     "rejections": 11,
+     "replicates": 2000
+    }
+   },
+   "seconds_cumulative": 1.9660233275008068,
+   "seconds_fit": 0.1259093295002458,
+   "seconds_reading": 2.027186215000256,
+   "weight_p99": {
+    "median": 30.071613121682987,
+    "n": 2000,
+    "q10": 22.567509437102473,
+    "q90": 41.70063476644488
+   }
+  }
+ },
+ "stop": []
+}
