@@ -213,7 +213,7 @@ def bootstrap_held(
     """
     n, E, Q, p, B = int(n), int(estimates), int(rows), int(covariates), int(n_bootstrap)
     return (
-        F8 * n * (E + 2 * Q + 6 + p + 3)
+        F8 * n * (E + 2 * Q + 7 + p + 3)
         + record_readers(n, causes, Q)
         + censoring_steps_bytes(n, times, pairs)
         + 2 * F8 * B * E
@@ -622,6 +622,8 @@ def peak_bytes(
         FIXED
         + F8 * n * (p + 4) * 3
         + F8 * n * 8
+        # The retention at each row's own time at the other arm, and the record's copy.
+        + 2 * F8 * n
         + 16 * n * Q
         + record_readers(n, J, Q)
         + 16 * (J + 1) * n * (2 if stratified_learner else 1)

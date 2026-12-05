@@ -703,6 +703,7 @@ AREAS: tuple[Area, ...] = (
             S + "sensitivity/_balance_bands.py",
             S + "sensitivity/balance_time.py",
             S + "sensitivity/_balance_time_bands.py",
+            S + "sensitivity/_balance_time_ipcw.py",
             S + "sensitivity/positivity.py",
             S + "sensitivity/_positivity_summary.py",
             S + "interventions/support.py",

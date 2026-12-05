@@ -39,6 +39,7 @@ import numpy as np
 from .._refusal import RefusalReason
 from .._typing import BoolArray, FloatArray, IntArray
 from ..exceptions import CapabilityError, DataError
+from ._balance_time_bands import TimeReference
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .._summary import Detail, Summary
@@ -256,8 +257,11 @@ class BalanceOverTime:
         The p-value's resolution ``1 / (draws + 1)`` under redraws.
     seed : int or None, default=None
         The seed of the redraws; passing it back as ``random_state=`` replays the bands.
-    reference : {"randomization", "normal_clustered", "normal_large"} or None, default=None
-        The null law of the bands, or ``None`` when no band is computed.
+    reference : str or None, default=None
+        The null law of the bands: ``"randomization"``, ``"normal_clustered"``,
+        ``"normal_large"``, or ``"randomization_ipcw"`` (a continuous-time survival fit: the
+        confounding rows redrawn, the joint and censoring rows on the normal reference in
+        inverse-probability-of-censoring form); ``None`` when no band is computed.
     min_expected_count : float or None, default=None
         ``e_min``: the expected count of each group under the fitted law a stratum needs for
         its rows to join the family, or ``None`` when no row has a null law.
@@ -318,7 +322,7 @@ class BalanceOverTime:
     draws: int | None = None
     resolution: float | None = None
     seed: int | None = None
-    reference: Literal["randomization", "normal_clustered", "normal_large"] | None = None
+    reference: TimeReference | None = None
     min_expected_count: float | None = None
 
     @property
@@ -1163,6 +1167,74 @@ def longitudinal_exposures(
     return exposures, float(moved_share)
 
 
+def continuous_confounding(
+    *,
+    arm: IntArray,
+    baseline: FloatArray,
+    names: Sequence[str],
+    arm_labels: tuple[str, str],
+    treatment: str,
+    p1: FloatArray,
+    weight_floor: float,
+) -> _Exposure:
+    """The confounding rows' exposure of a continuous-time survival fit, with the arm's law.
+
+    Parameters
+    ----------
+    arm : ndarray
+        ``(n,)`` arm codes: ``0`` reference, ``1`` treated.
+    baseline : ndarray
+        ``(n, p)`` the baseline covariates.
+    names : sequence of str
+        Their names.
+    arm_labels : tuple of str
+        ``(reference, treated)``.
+    treatment : str
+        The treatment's name.
+    p1 : ndarray
+        ``(n,)`` the unbounded probability of the treated arm, the law the bands redraw from.
+    weight_floor : float
+        The lower bound on each probability before it is inverted.
+
+    Returns
+    -------
+    _Exposure
+        Every row in one stratum, weighted by one over the bounded probability of its arm.
+    """
+    n = int(arm.shape[0])
+    arm = np.asarray(arm, dtype=np.int64)
+    p1 = np.asarray(p1, dtype=float)
+    law = np.column_stack([1.0 - p1, p1])
+    denominators = np.maximum(law, weight_floor)
+    weight = 1.0 / denominators[np.arange(n), arm]
+    labels = {0: str(arm_labels[0]), 1: str(arm_labels[1])}
+    everyone = np.ones(n, dtype=bool)
+    zero = np.zeros(n, dtype=np.int64)
+    share_arm = _frequency(arm, zero, everyone, np.ones(n))
+    return _Exposure(
+        "confounding",
+        treatment,
+        1,
+        0.0,
+        everyone,
+        arm,
+        0,
+        labels,
+        zero,
+        {},
+        weight,
+        share_arm * weight,
+        [
+            (name, 0, np.asarray(baseline[:, index], dtype=float))
+            for index, name in enumerate(names)
+        ],
+        {1: f"{treatment} = {labels[1]} vs {treatment} = {labels[0]}"},
+        fixed_distance=0,
+        law=law,
+        denominators=denominators,
+    )
+
+
 def continuous_cells(
     *,
     time: FloatArray,
@@ -1239,27 +1311,17 @@ def continuous_cells(
         return raised
 
     out: list[TimeBalanceRow] = []
-    weight = 1.0 / floor(pi, everyone)
-    exposures = [
-        _Exposure(
-            "confounding",
-            treatment,
-            1,
-            0.0,
-            everyone,
-            arm,
-            0,
-            labels,
-            zero,
-            {},
-            weight,
-            share_arm * weight,
-            covariates,
-            contrast,
-            fixed_distance=0,
-        )
-    ]
-    out.extend(_cells(exposures[0], base)[0])
+    floor(pi, everyone)
+    confounding = continuous_confounding(
+        arm=arm,
+        baseline=baseline,
+        names=names,
+        arm_labels=arm_labels,
+        treatment=treatment,
+        p1=p1,
+        weight_floor=weight_floor,
+    )
+    out.extend(_cells(confounding, base)[0])
     for k, horizon in enumerate(horizons):
         known = ((event > 0) & (time <= horizon)) | (time >= horizon)
         followed = time >= horizon
@@ -1361,12 +1423,7 @@ def balance_over_time(
     from ..survival.result import ContinuousSurvivalResult
 
     if isinstance(result, ContinuousSurvivalResult):
-        if draws is not None or random_state is not None:
-            raise ValueError(
-                "draws= and random_state= set the null bands of a discrete-time fit; a "
-                "continuous-time survival fit's balance carries no bands, so leave them out."
-            )
-        return _continuous(result, threshold)
+        return _continuous(result, threshold, draws=draws, random_state=random_state)
     return _longitudinal(result, threshold, draws=draws, random_state=random_state)
 
 
@@ -1556,7 +1613,9 @@ def _with_time_bands(
     )
 
 
-def _continuous(result: Any, threshold: float) -> BalanceOverTime:
+def _continuous(
+    result: Any, threshold: float, *, draws: int | None = None, random_state: int | None = None
+) -> BalanceOverTime:
     data = result.data
     if data is None:
         raise CapabilityError(
@@ -1566,21 +1625,21 @@ def _continuous(result: Any, threshold: float) -> BalanceOverTime:
         )
     record = result.record
     treatment = str(data.names[2])
-    rows, bounded_share = continuous_cells(
-        time=np.asarray(data.time, dtype=float),
-        event=np.asarray(data.event, dtype=float),
-        arm=np.asarray(record.arm),
-        baseline=np.asarray(data.baseline, dtype=float),
-        names=data.baseline_names,
-        arm_labels=(str(result.arms[0]), str(result.arms[1])),
-        treatment=treatment,
-        p1=np.asarray(record.p1, dtype=float),
-        retention_before=np.asarray(record.retention_before, dtype=float),
-        retention_at_time=np.asarray(record.retention_at_time, dtype=float),
-        weight_floor=float(record.weight_floor),
-        horizons=tuple(float(h) for h in result.horizons),
-    )
-    return BalanceOverTime(
+    arrays: dict[str, Any] = {
+        "time": np.asarray(data.time, dtype=float),
+        "event": np.asarray(data.event, dtype=float),
+        "arm": np.asarray(record.arm, dtype=np.int64),
+        "p1": np.asarray(record.p1, dtype=float),
+        "retention_before": np.asarray(record.retention_before, dtype=float),
+        "retention_at_time": np.asarray(record.retention_at_time, dtype=float),
+        "weight_floor": float(record.weight_floor),
+        "horizons": tuple(float(h) for h in result.horizons),
+        "treatment": treatment,
+        "arm_labels": (str(result.arms[0]), str(result.arms[1])),
+    }
+    baseline = np.asarray(data.baseline, dtype=float)
+    rows, bounded_share = continuous_cells(baseline=baseline, names=data.baseline_names, **arrays)
+    table = BalanceOverTime(
         rows=tuple(rows),
         treatments=(treatment,),
         diagnostics=_diagnostics_present(rows),
@@ -1594,4 +1653,74 @@ def _continuous(result: Any, threshold: float) -> BalanceOverTime:
         bounded_share=bounded_share,
         weighted_data=False,
         family="continuous_survival",
+    )
+    return _continuous_bands(result, table, baseline, arrays, draws, random_state)
+
+
+def _continuous_bands(
+    result: Any,
+    table: BalanceOverTime,
+    baseline: FloatArray,
+    arrays: dict[str, Any],
+    draws: int | None,
+    random_state: int | None,
+) -> BalanceOverTime:
+    """The table with its null bands (X132 plan C sec. 2.3)."""
+    from dataclasses import replace
+
+    from ..utils.random import resolve_assessment_seed
+    from ..validation._weight_calibration import IW_IN_SAMPLE
+    from ._balance_bands import level_text, resolution
+    from ._balance_time_ipcw import continuous_bands
+
+    if not table.cross_fitted:
+        return replace(table, band_note=_no_band_note(IW_IN_SAMPLE))
+    if draws == 0:
+        from .balance import NO_DRAWS
+
+        return replace(table, band_note=_no_band_note(NO_DRAWS))
+    names = tuple(result.data.baseline_names)
+    confounding = continuous_confounding(
+        arm=arrays["arm"],
+        baseline=baseline,
+        names=names,
+        arm_labels=arrays["arm_labels"],
+        treatment=arrays["treatment"],
+        p1=arrays["p1"],
+        weight_floor=arrays["weight_floor"],
+    )
+    bands = continuous_bands(
+        table.rows,
+        confounding,
+        covariates=[(name, baseline[:, index]) for index, name in enumerate(names)],
+        retention_at_time_other=np.asarray(result.record.retention_at_time_other, dtype=float),
+        draws=draws,
+        seed_of=lambda: resolve_assessment_seed(result, random_state),
+        **arrays,
+    )
+    rows = tuple(
+        replace(
+            row,
+            smd_weighted_se=bands.se.get(index, float("nan")),
+            smd_null_low=bands.low.get(index, float("nan")),
+            smd_null_high=bands.high.get(index, float("nan")),
+            smd_weighted_p=bands.p.get(index, float("nan")),
+            finding=bands.finding.get(index, False),
+        )
+        for index, row in enumerate(table.rows)
+    )
+    sentences = list(bands.notes)
+    if bands.reference is None and bands.family == 0 and not bands.se:
+        sentences.append("No row has a null law and enough rows for a band.")
+    return replace(
+        table,
+        rows=rows,
+        band_level=None if bands.reference is None else level_text(bands.family),
+        family_size=bands.family,
+        band_note=" ".join(sentences) or None,
+        draws=bands.draws,
+        resolution=resolution(bands.draws),
+        seed=bands.seed,
+        reference=bands.reference,
+        min_expected_count=bands.e_min,
     )

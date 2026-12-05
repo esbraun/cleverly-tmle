@@ -5404,6 +5404,13 @@ BALANCE_TIME_REFERENCE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "The reference is normal, centred at the plug-in null mean, with the null-form "
             "standard error; no draws or seed."
         ),
+        "randomization_ipcw": (
+            "The confounding rows' reference is {draws} redraws of the arm from the fitted "
+            "propensity, with the bounded weights and the difference recomputed; the p-values "
+            "move in steps of {resolution}. Pass random_state={seed} to replay these bands. "
+            "The joint and censoring rows' reference is normal, centred at the plug-in null "
+            "mean in inverse-probability-of-censoring form, with a linearized standard error."
+        ),
     }
 )
 #: The reading's added sentence on a table with bands.

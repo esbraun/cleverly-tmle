@@ -348,6 +348,10 @@ class ContinuousSurvivalRecord:
         before any bound. No estimate reads it; the covariate balance of a unit whose event
         was observed before a target time does
         (:func:`~cleverly.sensitivity.covariate_balance`).
+    retention_at_time_other : ndarray
+        ``(n,)`` the same probability at the arm the row did not receive,
+        :math:`\\hat S_c(\\min(\\tilde T_i, u_M)^- \\mid 1 - A_i, L_i)`, which the
+        balance tests' centre reads where the floor binds at that arm (X132 plan C 2.3).
     survival_before_time : ndarray
         ``(n,)`` each row's estimated probability of no event of any cause before its own
         observed time, at the arm it received, :math:`\\hat S(\\tau_i^- \\mid A_i, L_i) =
@@ -405,6 +409,7 @@ class ContinuousSurvivalRecord:
     retention_before: FloatArray
     weight_floor: float
     retention_at_time: FloatArray
+    retention_at_time_other: FloatArray
     survival_before_time: FloatArray
     survival_through_time: FloatArray
     retention_through_time: FloatArray
@@ -1716,6 +1721,7 @@ class ContinuousSurvivalTMLE:
         through = np.minimum(np.searchsorted(grid, T, side="right") - 1, grid.size - 1)
         retention_at_targets = np.empty((2, n, len(self.horizons)))
         retention_at_time = np.empty(n)
+        retention_at_time_other = np.empty(n)
         retention_through_time = np.empty(n)
         # The all-cause survival and the cause risks at the received arm, which the censored
         # PIT and the time-t risk table read (survival/diagnostics.py).
@@ -1818,6 +1824,7 @@ class ContinuousSurvivalTMLE:
             at_targets[..., before < 0] = 1.0
             retention_at_targets[:, lo:hi] = at_targets
             retention_at_time[lo:hi] = retention_before[A[lo:hi], rows, own[lo:hi]]
+            retention_at_time_other[lo:hi] = retention_before[1 - A[lo:hi], rows, own[lo:hi]]
             retention_through_time[lo:hi] = retention[A[lo:hi], rows, through[lo:hi]]
             steps.first(lo, hi, retention)
             del retention, retention_before, product, at_targets
@@ -1881,6 +1888,7 @@ class ContinuousSurvivalTMLE:
             p1=p1,
             retention_at_targets=retention_at_targets,
             retention_at_time=retention_at_time,
+            retention_at_time_other=retention_at_time_other,
             retention_through_time=retention_through_time,
             survival_before_time=survival_before_time,
             survival_through_time=survival_through_time,
@@ -2009,6 +2017,7 @@ class ContinuousSurvivalTMLE:
             retention_before=initial.retention_at_targets.copy(),
             weight_floor=float(floor),
             retention_at_time=initial.retention_at_time.copy(),
+            retention_at_time_other=initial.retention_at_time_other.copy(),
             survival_before_time=initial.survival_before_time.copy(),
             survival_through_time=initial.survival_through_time.copy(),
             retention_through_time=initial.retention_through_time.copy(),
@@ -2101,6 +2110,7 @@ class _Initial:
     p1: FloatArray
     retention_at_targets: FloatArray
     retention_at_time: FloatArray
+    retention_at_time_other: FloatArray
     retention_through_time: FloatArray
     survival_before_time: FloatArray
     survival_through_time: FloatArray
