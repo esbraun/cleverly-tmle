@@ -41,8 +41,9 @@ O-LB6          LB6     the same, with the stochastic plan           S-LB6
 O-LB3s         LB3s    the same                                     R-LB3s (readings)
 O-LBC          LBC     the same, fitted with ``id``                 S-LBC (the clustered reference),
                                                                     R-LBC (no cross term, reading)
-O-LB5c         LB5c    oracle treatment and retention, 5 folds;     S-LB5c (each member exact)
-                       members read the true competing factor
+O-LB5c         LB5c    oracle treatment and retention, 5 folds;     S-LB5c (each member exact; the
+                       members read the true competing factor       family-wise cell at the fit's
+                                                                    family, 29, with slopes)
 O-IPSI         LB0     oracle IPSI (odds x1, x2)                    S-IPSI
 T-LB0, T-LB3   LB0/3   oracle LTMLE, the cumulative members at the  T-LB0, T-LB3 (the tail the shipped
                        learned family (23)                          rule decides in)
@@ -132,7 +133,7 @@ RESAMPLING_SEED: Final[int] = 2026120522
 DECLARED: Final[Mapping[str, float]] = {"LB1_interaction": -2.0, "LB4_lagged": -2.0}
 
 #: Why a declared run is refused, or ``""`` once the pre-run decisions are made.
-DECLARATION_PENDING: Final[str] = "the study design review has not run"
+DECLARATION_PENDING: Final[str] = ""
 
 #: LBC's cluster column (the law: :func:`laws.simulate_clustered`).
 CLUSTER: Final[str] = "cluster"
@@ -224,8 +225,8 @@ GROUPS: Final[Mapping[str, Group]] = {
         Group("F-LB5c", FIT, "LB5c", 1_000),
         Group("F-IPSI", FIT, "LB0", 1_000, estimator="ipsi"),
         Group("D-IPSI", FIT, "LB1", 2_400, estimator="ipsi", n=4_000),
-        Group("B-LB0", BALANCE, "LB0", 1_600, learner="oracle"),
-        Group("B-LB3", BALANCE, "LB3", 1_200, learner="oracle"),
+        Group("B-LB0", BALANCE, "LB0", 2_000, learner="oracle"),
+        Group("B-LB3", BALANCE, "LB3", 2_000, learner="oracle"),
         Group("B-F-LB0", BALANCE, "LB0", 1_000),
         Group("B-LB1", BALANCE, "LB1", 1_000),
         Group("B-LBC", BALANCE, "LBC", 400, learner="oracle"),
@@ -1159,6 +1160,7 @@ PROBE_STREAMS: Final = (
     "x132-p0b3-probe",
     "x132-p0b4-probe",
     "x132-p0b5-probe",
+    "x132-diag-competing",
 )
 PILOT: Final[Mapping[str, tuple[int, int, str]]] = {
     "S-LB0__any": (435, 10_000, "P0-B orc-LB0"),
@@ -1340,6 +1342,8 @@ def gate_verdicts(records: pd.DataFrame) -> pd.DataFrame:
                 "replicates": r,
                 "rejections": k,
                 "rate": k / r,
+                # A reading counts readable hits only; this is how many fits it could read.
+                "readable": int(np.isfinite(rows[cell.column].to_numpy(dtype=float)).sum()),
                 "low": float(lower_bound(k, r)),
                 "high": float(upper_bound(k, r)),
                 "verdict": "reading"
