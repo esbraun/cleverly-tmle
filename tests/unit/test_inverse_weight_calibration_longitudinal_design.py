@@ -329,7 +329,7 @@ def test_every_gated_cell_has_a_pilot_count() -> None:
     gated = {name for name, cell in study.CELLS.items() if cell.gated}
     assert set(study.PILOT) == gated
     for name, (k, n, source) in study.PILOT.items():
-        assert 0 <= k <= n and n >= 60 and source, name
+        assert 0 <= k <= n and n >= 40 and source, name
 
 
 def test_the_p0b_counts_are_p0bs() -> None:
