@@ -48,28 +48,48 @@ def committed() -> tuple[pd.DataFrame, pd.DataFrame]:
     return rows, summary
 
 
+#: The per-draw columns the moments read (``fm.wide``).
+COLUMNS = (
+    "cell",
+    "replicate",
+    "truth",
+    "estimate",
+    "std_error",
+    "covered",
+    "rejected",
+    "withheld",
+    "half_width",
+)
+
+
+def _in(column: pa.ChunkedArray, values: list[str]) -> pa.ChunkedArray:
+    """``column in values`` on a dictionary column, matched on its dictionary only."""
+    chunks = []
+    for chunk in column.chunks:
+        hit = pc.is_in(chunk.dictionary, value_set=pa.array(values, chunk.dictionary.type))
+        chunks.append(pc.fill_null(pc.take(hit, chunk.indices), False))
+    return pa.chunked_array(chunks, pa.bool_())
+
+
 def _read_cells(path: Path, names: list[str]) -> pd.DataFrame:
     """The rows of the cells ``names``, one column at a time.
 
     The file holds 6.3 million rows in one row group. A filtered read decodes every string of
-    the key columns and raised a CI worker by 2.1 GB, over the memory gate
-    (``tests/memory_budget.py``); the key column read as a dictionary and each column filtered
-    alone stays below it.
+    the key columns and raised a CI worker past the memory gate (``tests/memory_budget.py``).
+    Here the key columns stay dictionaries, the mask is matched on their dictionaries, and only
+    the columns the moments read are decoded, each filtered alone.
     """
-    schema = pq.read_schema(path)
-    text = [field.name for field in schema if pa.types.is_string(field.type)]
     keys = pq.read_table(
         path, columns=["property", "cell"], read_dictionary=["property", "cell"], memory_map=True
     )
     mask = pc.and_(
-        pc.equal(keys.column("property").cast(pa.string()), "few_cluster_reference"),
-        pc.is_in(keys.column("cell").cast(pa.string()), value_set=pa.array(names)),
+        _in(keys.column("property"), ["few_cluster_reference"]), _in(keys.column("cell"), names)
     )
     del keys
     columns = {}
-    for name in schema.names:
+    for name in COLUMNS:
         kept = (
-            pq.read_table(path, columns=[name], read_dictionary=text, memory_map=True)
+            pq.read_table(path, columns=[name], read_dictionary=["cell"], memory_map=True)
             .column(0)
             .filter(mask)
         )
