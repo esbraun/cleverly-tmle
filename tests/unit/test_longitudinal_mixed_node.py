@@ -507,6 +507,10 @@ def test_hazard_targeting_fits_a_policy_on_a_vector_with_a_dose() -> None:
 #: The functions allowed to read ``.treatment[...]`` or call ``is_continuous_node``, each
 #: because it dispatches on the node kind first or reads another object's ``treatment``.
 _DISPATCHING: dict[tuple[str, str], str] = {
+    ("validation/_weight_longitudinal.py", "_Scores.arm"): (
+        "a mechanism's arm probability, read only after longitudinal_members continues past a "
+        "mixed or continuous node and after _cumulative_builder returns that node's omission"
+    ),
     ("learners/torch/transformer.py", "PanelTokens.subset"): (
         "the joint learner's token block, not a node slot"
     ),
@@ -687,8 +691,12 @@ _LEVEL_READERS: dict[tuple[str, str], str] = {
     ("sensitivity/balance_time.py", "_label"): (
         "called only from longitudinal_cells, after refuse_continuous_nodes"
     ),
-    ("sensitivity/balance_time.py", "longitudinal_cells.arm_words"): (
+    ("sensitivity/balance_time.py", "longitudinal_exposures.arm_words"): (
         "after refuse_continuous_nodes refuses a continuous or mixed node"
+    ),
+    ("validation/_weight_longitudinal.py", "_level"): (
+        "called only from the categorical branch of longitudinal_members, after a mixed or "
+        "continuous node has continued past it with its omission"
     ),
     ("plotting/_overlap_time.py", "baseline"): "after _refuse_ratio_nodes refuses node 1",
     ("plotting/_overlap_time.py", "baseline_probability"): (
