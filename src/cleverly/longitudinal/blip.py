@@ -218,6 +218,15 @@ def _invalid(condition: str, *, alternative: str | None = None) -> CapabilityErr
 # ------------------------------------------------------------------- the declaration
 
 
+#: Why a node fit's report in :meth:`BlipProjectionResult.nuisance_report` carries no
+#: inverse-weight reading of its own.
+BLIP_NODE_WEIGHTS = (
+    "the node fit's inverse-weight members are tested with the projection's other members in "
+    "one family: inverse_weight_calibration(result) or the calibration check of "
+    "diagnostics.learners() reads them"
+)
+
+
 @dataclass(frozen=True)
 class BlipNode:
     """The layout of one declared node.
@@ -2352,8 +2361,17 @@ class BlipProjectionResult:
                     }
                     for s in range(1, declared.time)
                 }
+            stage_a = fit.diagnostics.nuisance_models()
+            if getattr(stage_a, "weight_calibration", None) is not None:
+                # A node fit's inverse-weight members are tested with the projection's other
+                # members in one family (X132 Part B), not in the node fit's own.
+                stage_a = replace(
+                    stage_a,
+                    weight_calibration=None,
+                    weight_calibration_omission=BLIP_NODE_WEIGHTS,
+                )
             report[f"node {declared.time} ({declared.treatment})"] = {
-                "stage_a": fit.diagnostics.nuisance_models(),
+                "stage_a": stage_a,
                 "pre_node": record,
             }
         return report
