@@ -155,7 +155,9 @@ the balance identity's right side flagged every one of 4,000 data sets (K6).
 Each check sees the defect it is built for, and the weaker readings do not. The history test
 flagged P-gdrop's treatment mechanism on all 200 data sets and P-gSL's on none (G2, G3a); the
 own-input and intercept-only bases flagged P-gdrop on none (K1, K2). The mechanism's calibration
-slope, the reading the history test adds to, flagged P-gdrop on 50 of 200 (`printed.csv`). The regression slopes
+slope, the reading the history test adds to, flagged P-gdrop on 50 of 200 (`printed.csv`).
+
+The regression slopes
 flagged P-overfit on all 200 data sets, against 1 for P-ok-SL (G5, G4a), and P-ok-SDR on none of
 4,000 (G4s). The coverage test flagged P-ddrop on all 200 against 62 for P-dok (G7), and the
 balance check P-rdrop on all 200 against 1 for P-rok (G9). The controls stayed under the

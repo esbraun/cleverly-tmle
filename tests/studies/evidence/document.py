@@ -239,8 +239,9 @@ def agreement_table(record: StudyRecord, data: dict[str, pd.DataFrame]) -> list[
     return [lead, "", *_table(AGREEMENT_COLUMNS, rows)]
 
 
-#: ``inverse-weight-calibration`` (X132 Part A), and the families its gates read.
-_IWC_SLUG = "inverse-weight-calibration"
+#: X132's studies, ``inverse-weight-calibration`` (Part A) and its longitudinal study (Part B),
+#: and the families their gates read: each writes ``gates.csv`` in the same form.
+_IWC_SLUGS = frozenset({"inverse-weight-calibration", "inverse-weight-calibration-longitudinal"})
 _IWC_FAMILIES = frozenset({"inverse_weight", "balance"})
 
 
@@ -306,7 +307,7 @@ def property_table(record: StudyRecord, data: dict[str, pd.DataFrame]) -> list[s
                 required,
                 (
                     _iwc_measured(row, record)
-                    if record.slug == _IWC_SLUG
+                    if record.slug in _IWC_SLUGS
                     else measured(row) + _ladder_sides(row, data)
                 ),
                 _property_verdict(row),
@@ -1292,7 +1293,7 @@ def measured(row: Any) -> str:
         # Read only through :func:`_iwc_measured`, which the property table calls for the one
         # study that declares these families; another study reusing a name must get its own.
         raise ValueError(
-            f"{family!r} is rendered for {_IWC_SLUG!r} only; give this study its own branch"
+            f"{family!r} is rendered for {sorted(_IWC_SLUGS)} only; give this study its own branch"
         )
     if family.startswith("families_"):
         # ``learner-assessment-families`` (X130 Part D): a flag cell prints the share of data

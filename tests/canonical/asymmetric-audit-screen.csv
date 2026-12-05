@@ -90,6 +90,7 @@ hazard-time-varying,neutral,18,0,18,0.012083,,,56,interval_calibration/competing
 hazard-time-varying-multinode,current,0,0,0,0.0,,,0,,,0,,0,"regenerated under the shipped intervals (Fix-3 PR 3, step 9)"
 incremental-interventions,neutral,2,0,0,0.0,,,15,interval_calibration/contrast__correctly_specified@1.25,ok,9,,0,R_a bound: no verdict moves at either end of either side
 inverse-weight-calibration,current,0,0,0,0.0,,,0,,,0,,0,run under the shipped intervals (X132 Part A declared run at 9ae9e6bc)
+inverse-weight-calibration-longitudinal,current,0,0,0,0.0,,,0,,,0,,0,run under the shipped intervals (X132 Part B declared run at 07893b52)
 isotonic-binding,neutral,0,0,0,0.0,,,2,interval_calibration/projected_t1__correctly_specified@1.25,ok,0,,0,scope refit: no unsettled group takes MOVER or the skew-widened t
 known-mechanism-sample-weights,neutral,1,0,1,0.0005,,,13,interval_calibration/lw_n4000__correctly_specified@1.25;interval_calibration/sw_n1000__correctly_specified@1.25;interval_calibration/sw_n16000__correctly_specified@1.25;interval_calibration/sw_n4000__correctly_specified@1.25,ok,13,,0,settled by full refit of 3 groups: no verdict moves under the refitted shipped intervals or at the R_a bound of the rest
 known-node-mechanisms,neutral,2,0,2,0.007,,known_mechanism_accuracy/ate_regimen__ltmle_known__q_wrong;known_mechanism_accuracy/ate_regimen__ltmle_known_treatment__censoring_estimated,4,,ok,2,,0,R_a bound: no verdict moves at either end of either side

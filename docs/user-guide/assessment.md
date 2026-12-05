@@ -602,13 +602,17 @@ band, as a single-time table does. The band is the range the weighted difference
 person's treatment at that time is redrawn from the fitted chance of it, given their history; a
 difference outside it is a finding, evidence that the fitted treatment or follow-up model does not
 balance that covariate there. The bands sit in `to_frame()` (`smd_null_low`, `smd_null_high`,
-`smd_weighted_p`, `finding`), and the summary counts the findings. The averaged rows carry no
+`smd_weighted_p`, `finding`), and the summary counts the findings.
+
+The averaged rows carry no
 band, a group too small to reach a finding is left out, and `draws=0` skips the redraws, which
 take a few seconds on a fit like this one. A clustered fit, or a call too large for the redraws,
 prints each difference's standard error with no band: the normal approximation that would replace
 the redraws is not reliable for weights that multiply over time. The
 [technical reference](../technical-reference/validation-methods.md#covariate-balance-and-its-null-bands)
-gives the rule. These bands are unit-tested only until their registered study runs.
+gives the rule, and its
+[registered study](../technical-reference/method-evidence/inverse-weight-calibration-longitudinal.md)
+the measured false-finding and detection rates.
 
 The feedback check compares a later covariate across an earlier treatment. After weighting, a
 difference there means the treatment changed the covariate; before weighting it also mixes in

@@ -81,8 +81,8 @@ CONSTANT_IN_STRATUM: Final = "the covariate is constant in this stratum, so it h
 #: Why the normal reference gives no finding over time (X132 Part B declared study): the
 #: per-stratum weights are cumulative products, and in strata of a few hundred to a few thousand
 #: rows the linearized SE misses the redraw spread of the SMD by up to half, in both directions,
-#: so the reference's tail at the family level is not the nominal one (34 of 100 null data sets
-#: of 2,000 units in 200 clusters gave a finding at the family level of 0.05).
+#: so the reference's tail at the family level is not the nominal one (cell B-LBC: 122 of 400
+#: null data sets of 2,000 units in 200 clusters gave a finding at the family level of 0.05).
 NORMAL_UNCALIBRATED: Final = (
     "the normal reference is not calibrated for these rows: their weights are cumulative "
     "products, and its linearized SE can miss the spread of the weighted SMD by half, so each "

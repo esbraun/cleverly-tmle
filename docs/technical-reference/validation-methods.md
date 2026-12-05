@@ -296,11 +296,16 @@ with its own factor floored at `OWN_FLOOR`, and an eliminated-cause row the comp
 | term | over time |
 | --- | --- |
 | family | the per-stratum rows with a null law whose stratum expects at least $e_{\min}$ rows in each group under the fitted law, and whose covariate varies in the stratum. $e_{\min}$ is the smallest $e$ with $e^{-e}(1 + e) < 0.05/(4m)$, $m$ the candidate rows, so every row of the family can reach a finding; it reads scores, never labels. A row in the family whose observed group is too small for an SMD keeps no finding |
-| draws and cost | $B = \max(2000, 800 m)$. One draw costs $6 K_e n_e p_e$ multiply-adds per stratum, the stratum's contrasts, rows and covariates; above Part A's work cap $B$ is reduced to no fewer than $200 m$. Below that, and on a clustered fit (where independent redraws would understate the variance), each row prints the null-form error of its stratum's per-arm weight table, with the within-cluster cross-products when clustered, and no band, p-value or finding: over time the weights are cumulative products, and in strata of a few hundred to a few thousand rows that linearized error missed the redraw spread of the SMD by up to half, in both directions, so the normal reference's tail at the family level is not the nominal one (`NORMAL_UNCALIBRATED`; on 100 null data sets of 2,000 units in 200 clusters, 34 gave a finding). `draws=` forces redraws above the cap |
+| draws and cost | $B = \max(2000, 800 m)$. One draw costs $6 K_e n_e p_e$ multiply-adds per stratum, the stratum's contrasts, rows and covariates; above Part A's work cap $B$ is reduced to no fewer than $200 m$. Below that, and on a clustered fit (where independent redraws would understate the variance), each row prints the null-form error of its stratum's per-arm weight table, with the within-cluster cross-products when clustered, and no band, p-value or finding: over time the weights are cumulative products, and in strata of a few hundred to a few thousand rows that linearized error missed the redraw spread of the SMD by up to half, in both directions, so the normal reference's tail at the family level is not the nominal one (`NORMAL_UNCALIBRATED`; in the registered [longitudinal study](method-evidence/inverse-weight-calibration-longitudinal.md), 122 of 400 null data sets of 2,000 units in 200 clusters gave a finding, 0.305). `draws=` forces redraws above the cap |
 | streams | an exposure draws from `SeedSequence([seed, BALANCE_TAG, crc32("<diagnostic>:<exposure>")])`, so a row's p-value does not depend on which other exposures the call bands, and the point table's stream does not move |
 | feedback rows | no band: a later covariate may depend on the earlier treatment, so its weighted SMD is not zero under a correct mechanism, and no null law follows from the mechanism alone |
 | averages | `average()` and the summary's tables average over strata by stabilized person-time, whose numerator depends on the node's labels, so the averages carry no band; `to_frame()` holds each stratum's band, p-value and `finding` |
 | empty bands | in-sample learned factors (`IW_LONGITUDINAL_IN_SAMPLE`; a declared node keeps its band), a collaborative fit's selected mechanism, fewer than 40 clusters, a law whose rows do not sum to one, and `draws=0`; a clustered fit and a call above the work cap print the null-form error alone (above) |
+
+The registered [longitudinal study](method-evidence/inverse-weight-calibration-longitudinal.md)
+measured the bands' any-finding rate at 0.0355 on the true factors, 0.051 with heavy weights and
+0.017 on a correct cross-fitted logistic, all gated at 0.075, and they found an omitted
+interaction on every fit.
 
 `functions=` stays refused over time, because the rows are the history's own columns. A
 continuous-time survival fit's balance carries no bands.
@@ -841,8 +846,18 @@ steps. `tests/unit/test_weight_calibration_longitudinal.py` checks the per-node,
 tilt moments on an enumerated two-node law with mutation controls whose exact moments differ, and
 on real policy, IPSI, eliminating and collaborative fits checks that each member reads the node's
 own labels, scores and policy weight (a deliberate mutation of each fails it).
-`tests/unit/test_learner_assessment_families.py` checks the blip family. Part B's registered
-study P0-B has not run, so these members are unit-tested only, study pending.
+`tests/unit/test_learner_assessment_families.py` checks the blip family.
+
+The registered
+[longitudinal study](method-evidence/inverse-weight-calibration-longitudinal.md) gates the members
+of three-node `LTMLE` and IPSI fits. On the true factors every member rejected at 0.05 in 0.026 to
+0.056 of fits and each family gave a finding on 0.026 to 0.046, with heavy weights, a stochastic
+policy, an eliminated competing cause, clusters and an incremental tilt. On correct learned fits
+the shipped rule gave a finding on 0.009 to 0.010. The per-node members found an omitted
+interaction on every fit; the cumulative member found a lagged term they missed (0.905 against
+0.010) and a censoring learner that omits treatment (0.957). On an incremental fit the family's
+detection (0.885 at $n = 4000$) exceeds the tilt member's alone (0.408). SDR, the blip projection
+and the survival and Riesz fits are unit-tested only.
 
 **Refusals.** The test covers TMLE estimators only. A non-TMLE fit is redirected to its TMLE
 counterpart, a dose-response or g-computation fit refuses as an invalid declaration, and the

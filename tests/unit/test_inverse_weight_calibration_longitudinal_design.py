@@ -409,3 +409,32 @@ def test_the_clustered_oracle_is_the_marginal_factor() -> None:
     e = np.nan_to_num(frame["A1"].to_numpy()) - g[:, 0]
     cross = np.sum(np.bincount(cluster, weights=e) ** 2) - np.sum(e**2)
     assert cross / np.sum(e**2) > 0.5
+
+
+def test_every_committed_property_truth_is_declared() -> None:
+    """Every committed row's truth is the nominal level 0.05 and every declared cell has rows.
+    ``test_method_evidence.py`` defers to this test, because a rate cell's truth is a level and
+    no draw of a law integrates to it."""
+    from tests.studies.evidence.manifest import read_row_columns
+
+    rows = read_row_columns(
+        study.STUDY.artifact("property-replicates.parquet"), ("property", "cell", "truth")
+    )
+    found = rows.groupby(["property", "cell"], observed=True)["truth"].agg(["min", "max"])
+    expected = {(cell.family, name) for name, cell in study.CELLS.items()}
+    assert {(str(p), str(c)) for p, c in found.index} == expected
+    for (_, cell), (low, high) in found.iterrows():
+        assert low == high == study.LEVEL, cell
+
+
+def test_the_committed_gates_are_recomputed_from_the_rows() -> None:
+    """``gates.csv`` is every cell's count and verdict, and each gated cell passes."""
+    gates = pd.read_csv(study.STUDY.artifact(study.GATES_ARTIFACT)).set_index("cell")
+    assert set(gates.index) == set(study.CELLS)
+    for name, cell in study.CELLS.items():
+        row = gates.loc[name]
+        k, r = int(row["rejections"]), int(row["replicates"])
+        if cell.gated:
+            assert row["verdict"] == "pass" and study.passes(cell, k, r), name
+        else:
+            assert row["verdict"] == "reading", name
