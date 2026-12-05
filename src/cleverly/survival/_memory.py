@@ -57,6 +57,7 @@ from ._censoring_steps import (
     censoring_steps_bytes,
     censoring_steps_work_bytes,
 )
+from ._step_runs import step_runs_bytes
 from ._targeting import predictable_rows
 from .cox import _BLOCK_BYTES as _COX_BLOCK_BYTES
 
@@ -925,6 +926,8 @@ def longitudinal_memory(
     design_width: int = 0,
     generic_continuation: bool = False,
     stratified: bool = False,
+    regimes: int = 1,
+    step_pairs: int | None = None,
 ) -> LongitudinalMemory:
     """The predicted peaks of a continuous-time longitudinal fit, before any learner.
 
@@ -973,6 +976,12 @@ def longitudinal_memory(
         Whether the continuation learner is a user's, evaluated on its stacked features.
     stratified : bool
         Whether a hazard library holds a stratified Nelson-Aalen learner.
+    regimes : int
+        Regimes, each holding its units' inverse-weight steps
+        (:func:`~._step_runs.step_runs_bytes`) from its node bases on.
+    step_pairs : int or None
+        The grid cells of every segment, which bound one regime's censoring steps; ``None``
+        stores none.
 
     Returns
     -------
@@ -997,7 +1006,10 @@ def longitudinal_memory(
     if stratified:
         light += sum((J + 2) * F8 * r * M for r in rows)
     unit_rows = F8 * 4 * int(units) * P
-    standing = light + unit_rows + FIXED
+    R = max(1, int(regimes))
+    # Every regime's inverse-weight steps (X132 plan C 2.4), kept for the record.
+    steps = R * step_runs_bytes(int(units) // R, int(visits), step_pairs, sum(rows))
+    standing = light + unit_rows + FIXED + steps
     nuisance = (
         nuisance_bytes(
             train_size=int(segment_rows),

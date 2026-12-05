@@ -1,0 +1,232 @@
+"""The continuous-time longitudinal members of the inverse-weight calibration (X132 plan C 2.4).
+
+The recorder against per-step sums on every path of an enumerated law, the tie and segment rules,
+the redraw against the exact law of independent step labels, and the members on a fit.
+"""
+
+from __future__ import annotations
+
+import itertools
+import warnings
+from typing import Any
+
+import numpy as np
+import pytest
+from scipy import stats
+
+from cleverly.survival._censoring_steps import STEP_BINS
+from cleverly.survival._step_runs import RunRecorder
+from cleverly.validation import _weight_cl as wc
+from cleverly.validation import inverse_weight_calibration
+
+GRID = np.array([1.0, 2.0, 3.0])
+PI = (0.6, 0.7)  # the regime's level at visit 0 and visit 1
+LAM = (0.2, 0.3, 0.25)  # the crude censoring hazard at grid times 1, 2, 3
+
+
+def _paths() -> list[dict[str, Any]]:
+    """Every path of a law with a decision at 0, a visit at 2 and a decision there.
+
+    Censoring at 1 ends segment 0; a unit still observed visits at 2, which comes before
+    censoring at 2, so the censoring step at 2 belongs to segment 1. Follow-up ends past the grid.
+    """
+    out = []
+    for d0, c1, d1, c2, c3 in itertools.product((0, 1), repeat=5):
+        p = PI[0] if d0 else 1 - PI[0]
+        path: dict[str, Any] = {"d0": d0}
+        if not d0:
+            out.append({**path, "p": p, "segments": []})
+            continue
+        p *= LAM[0] if not c1 else 1 - LAM[0]
+        if not c1:
+            out.append({**path, "p": p, "segments": [(0.0, 1.0, 0)]})
+            continue
+        p *= PI[1] if d1 else 1 - PI[1]
+        segments = [(0.0, 2.0, -1)]
+        path["d1"] = d1
+        if not d1:
+            out.append({**path, "p": p, "segments": segments})
+            continue
+        p *= LAM[1] if not c2 else 1 - LAM[1]
+        if not c2:
+            out.append({**path, "p": p, "segments": [*segments, (2.0, 2.0, 0)]})
+            continue
+        p *= LAM[2] if not c3 else 1 - LAM[2]
+        stop = 3.0 if not c3 else 9.0
+        out.append({**path, "p": p, "segments": [*segments, (2.0, stop, 0)]})
+    # Each combination of the later draws is listed once per earlier outcome; merge duplicates.
+    merged: dict[str, dict[str, Any]] = {}
+    for path in out:
+        key = repr((path["d0"], path.get("d1"), path["segments"]))
+        if key in merged:
+            continue
+        merged[key] = path
+    return list(merged.values())
+
+
+def _jumps(entry: float) -> np.ndarray:
+    jumps = np.array(LAM, dtype=float)
+    jumps[entry > GRID] = 0.0
+    return jumps
+
+
+def _record(paths: list[dict[str, Any]], floor: float = 1e-9) -> Any:
+    """Both passes of the recorder over the paths as units."""
+    n = len(paths)
+    recorder = RunRecorder(n, GRID, floor)
+    masks = []
+    for k in (0, 1):
+        units = np.array([i for i, p in enumerate(paths) if k == 0 or "d1" in p])
+        follow = np.array([bool(paths[i]["d0" if k == 0 else "d1"]) for i in units])
+        before = np.ones(units.size) if k == 0 else np.full(units.size, 1 / (PI[0] * (1 - LAM[0])))
+        pi = np.full(units.size, PI[k])
+        go = recorder.decisions(units, k, before, pi, follow, np.ones(units.size, dtype=bool))
+        masks.append((units, go))
+        _segments(recorder, paths, k, units, go)
+    recorder.set_edges()
+    for k, (units, go) in enumerate(masks):
+        _segments(recorder, paths, k, units, go)
+    return recorder.build()
+
+
+def _segments(recorder: Any, paths: list[dict[str, Any]], k: int, units: Any, go: Any) -> None:
+    rows = [(i, paths[i]["segments"][k]) for i in units if len(paths[i]["segments"]) > k]
+    if not rows:
+        return
+    index = np.array([i for i, _ in rows])
+    entry = np.array([s[0] for _, s in rows])
+    stop = np.array([s[1] for _, s in rows])
+    code = np.array([s[2] for _, s in rows])
+    prefix = 1.0 if k == 0 else PI[0] * (1 - LAM[0])
+    factor = np.full(index.size, prefix * PI[k])
+    keep = np.array([go[list(units).index(i)] for i in index])
+    jumps = np.stack([_jumps(e) for e in entry])
+    recorder.censoring(index, entry, stop, code, factor, keep, jumps)
+
+
+def _expected_steps(path: dict[str, Any]) -> list[tuple[float, float, int, str]]:
+    """``(before, after, label, kind)`` of every step of a path, in time order."""
+    steps: list[tuple[float, float, int, str]] = []
+    omega = 1.0
+    segments: list[Any] = [*path["segments"], (None, None, None)]
+    for k, (entry, stop, code) in enumerate(segments):
+        if k < 2 and (k == 0 or "d1" in path):
+            label = path["d0" if k == 0 else "d1"]
+            steps.append((omega, omega / PI[k], label, "decision"))
+            if not label:
+                return steps
+            omega /= PI[k]
+        if entry is None:
+            return steps
+        for j, u in enumerate(GRID):
+            if u < entry or (stop <= GRID[-1] and (u > stop or (code != 0 and u == stop))):
+                continue
+            after = omega / (1 - LAM[j])
+            steps.append((omega, after, 0 if code == 0 and u == stop else 1, "censoring"))
+            omega = after
+    return steps
+
+
+def _decision_moment(runs: Any, unit: int) -> float:
+    mine = runs.decision_unit == unit
+    after = runs.decision_before[mine] / runs.decision_pi[mine]
+    return float(
+        np.sum(np.where(runs.decision_follow[mine], after, 0.0) - runs.decision_before[mine])
+    )
+
+
+def test_the_recorder_s_sums_are_each_unit_s_steps() -> None:
+    paths = _paths()
+    runs = _record(paths)
+    assert runs.contradictions.sum() == 0
+    for i, path in enumerate(paths):
+        steps = _expected_steps(path)
+        censoring = [s for s in steps if s[3] == "censoring"]
+        assert int(np.sum(runs.decision_unit == i)) == len(steps) - len(censoring)
+        moment = _decision_moment(runs, i) + float(runs.moment[i].sum())
+        assert moment == pytest.approx(sum(d * a - b for b, a, d, _ in steps), abs=1e-12)
+        assert int(runs.count[i].sum()) == len(censoring)
+        variance = sum(b * (a - b) for b, a, _, _ in censoring)
+        assert runs.variance[i].sum() == pytest.approx(variance, abs=1e-12)
+
+
+def test_the_moment_has_mean_zero_and_the_tie_rule_is_pinned() -> None:
+    """At the truth the expected summed increment is 0 over every path. The censoring jump at
+    the visit time sits in the segment the visit opens, after the decision there: its weight
+    before is one over the new factor (the mutation that keeps it in segment 0 would read it
+    before the decision, and segment 0 would also hold a step at its own stop)."""
+    paths = _paths()
+    runs = _record(paths)
+    total = sum(
+        path["p"] * (_decision_moment(runs, i) + float(runs.moment[i].sum()))
+        for i, path in enumerate(paths)
+    )
+    assert abs(total) < 1e-12
+    assert sum(p["p"] for p in paths) == pytest.approx(1.0)
+    # The full path: censoring steps at 1 (segment 0), then 2 and 3 (segment 1).
+    full = next(i for i, p in enumerate(paths) if p["segments"] and p["segments"][-1][1] == 9.0)
+    assert runs.omega is not None and runs.offsets is not None and runs.heads is not None
+    stored = runs.omega[runs.offsets[full] : runs.offsets[full + 1]]
+    factor0, factor1 = PI[0], PI[0] * (1 - LAM[0]) * PI[1]
+    assert np.allclose(
+        stored, [1 / (factor0 * 0.8), 1 / (factor1 * 0.7), 1 / (factor1 * 0.7 * 0.75)]
+    )
+    heads = runs.heads[(runs.heads >= runs.offsets[full]) & (runs.heads < runs.offsets[full + 1])]
+    before = runs.head_before[np.isin(runs.heads, heads)]
+    assert heads.tolist() == [runs.offsets[full], runs.offsets[full] + 1]
+    assert np.allclose(before, [1 / factor0, 1 / factor1])
+
+
+def test_the_redraw_has_the_law_of_independent_step_labels() -> None:
+    """One unit with two decision steps and three censoring steps in one group: the drawn
+    statistic takes the Poisson-binomial law of independent labels."""
+    paths = [p for p in _paths() if p["segments"] and p["segments"][-1][1] == 9.0]
+    runs = _record(paths)
+    steps = _expected_steps(paths[0])
+    variance_total = sum(b * (a - b) for b, a, _, _ in steps)
+    group_of = np.where(np.arange(STEP_BINS) >= 0, 0, -1)
+    decision_group = np.zeros(runs.decision_unit.size, dtype=np.int64)
+    draws = 40_000
+    drawn = wc._redraws(
+        runs,
+        group_of,
+        decision_group,
+        np.array([variance_total]),
+        draws,
+        np.random.default_rng(3),
+        True,
+    )
+    exact: dict[float, float] = {}
+    for labels in itertools.product((0, 1), repeat=len(steps)):
+        pairs = list(zip(steps, labels, strict=True))
+        moment = sum(d * a - b for (b, a, _, _), d in pairs)
+        p = float(np.prod([b / a if d else 1 - b / a for (b, a, _, _), d in pairs]))
+        key = round(moment**2 / variance_total, 9)
+        exact[key] = exact.get(key, 0.0) + p
+    values = np.round(drawn, 9)
+    keys = sorted(exact)
+    observed = np.array([np.sum(values == key) for key in keys])
+    assert observed.sum() == draws
+    expected = np.array([exact[key] for key in keys]) * draws
+    big = expected >= 5
+    chi_square = float(np.sum((observed[big] - expected[big]) ** 2 / expected[big]))
+    assert stats.chi2.sf(chi_square, int(big.sum()) - 1) > 1e-3
+
+
+def test_a_longitudinal_fit_reads_its_visit_and_cumulative_members() -> None:
+    from tests.unit._capability_sweep_support import fit_continuous_longitudinal
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = fit_continuous_longitudinal()
+        reading = inverse_weight_calibration(result)
+    names = [test.name for test in reading.tests]
+    for regime in result.record.regimes:
+        assert f"treatment[{regime}, visit 0]" in names
+        assert f"cumulative[{regime}]" in names
+    assert reading.evaluation == "in_sample"
+    assert not any(test.tested for test in reading.tests)
+    cumulative = next(t for t in reading.tests if t.name.startswith("cumulative["))
+    assert cumulative.reference == "redraw" and cumulative.df > 0
+    few = [t for t in reading.tests if t.omission and "fewer than" in t.omission]
+    assert few, "the late visits have fewer than the visit models' minimum"

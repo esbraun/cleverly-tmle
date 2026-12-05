@@ -639,6 +639,7 @@ AREAS: tuple[Area, ...] = (
             S + "validation/_weight_longitudinal.py",
             S + "validation/_weight_families.py",
             S + "validation/_weight_survival.py",
+            S + "validation/_weight_cl.py",
         ),
         (UG + "assessment.md",),
         see=(TR + "validation-methods.md", API + "sensitivity-validation.md"),

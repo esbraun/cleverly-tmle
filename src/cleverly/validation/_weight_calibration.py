@@ -1729,6 +1729,7 @@ def inverse_weight_calibration(
         "augmented_trial",
         "mediation",
         "continuous_survival",
+        "continuous_longitudinal",
     ):
         from ._weight_families import family_weight_reading
 

@@ -162,13 +162,10 @@ def weight_tools_refusal(
                 alternative="Refit the curve with its producing fit kept.",
             )
         return weight_tools_refusal(route[0], what)
-    if family in ("augmented_trial", "mediation", "continuous_survival"):
+    if family in ("augmented_trial", "mediation", "continuous_survival", "continuous_longitudinal"):
         # The trial's g, 1 - g and missingness members (plan C 2.5), the mediation members
-        # (plan C 2.1) and the continuous-time survival members (plan C 2.2).
+        # (plan C 2.1), and the continuous-time survival (2.2) and longitudinal (2.4) members.
         return None
-    if family != "point":
-        # continuous_longitudinal.
-        return _gap(_part_c(what, family))
     if method == "adaptive_iptw":
         return _redirect(what, method, _REDIRECTS[("point", "adaptive_iptw")])
     data = getattr(result, "data", None)
@@ -226,11 +223,4 @@ def _ranking_redirect(result: Any, what: str) -> Refusal:
         "candidates' fits without dividing by a weight of its own. Each kept fit's reading has "
         "its own family, which does not correct the ranking's comparison across candidates.",
         alternative="Read ranking.fits[name].diagnostics.nuisance_models() for a candidate.",
-    )
-
-
-def _part_c(what: str, family: str) -> str:
-    return (
-        f"{what} refuses a {family} fit: the inverse-weight calibration of this family is "
-        "Part C of X132."
     )

@@ -920,6 +920,7 @@ def _family_has_members(result: Any) -> bool:
         families.is_augmented_trial(result)
         or families.is_mediation(result)
         or families.is_continuous_survival(result)
+        or families.is_continuous_longitudinal(result)
     )
 
 

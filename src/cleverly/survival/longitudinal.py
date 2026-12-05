@@ -35,7 +35,7 @@ from __future__ import annotations
 import copy
 import logging
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import partial
 from itertools import pairwise
 from typing import Any, Final, Literal
@@ -61,6 +61,7 @@ from ._longitudinal_nuisance import (
 )
 from ._longitudinal_targeting import NodeProblem, NodeState, NodeWalk
 from ._memory import check_longitudinal_memory, design_width, longitudinal_memory
+from ._step_runs import RunRecorder, StepRuns
 from ._targeting import default_cutoff
 from .cox import CoxHazard, HazardSelection, StratifiedNelsonAalen, default_library
 from .engine import PropensitySelection
@@ -235,6 +236,9 @@ class ContinuousLongitudinalRecord:
     treatment_rows : TreatmentRows or None
         The decision-visit rows of the treatment model at the largest cap, with each row's
         out-of-fold probability of treatment, for the learner checks; ``None`` when not kept.
+    step_runs : tuple of StepRuns or None
+        Per regime, each unit's decision and censoring steps, which the inverse-weight
+        calibration's members read (:mod:`cleverly.survival._step_runs`).
     """
 
     hazards: tuple[HazardSelection, ...]
@@ -262,6 +266,7 @@ class ContinuousLongitudinalRecord:
     grid_size: int
     dropped_visits: int
     treatment_rows: TreatmentRows | None = None
+    step_runs: tuple[StepRuns, ...] | None = field(default=None, repr=False, compare=False)
 
 
 # ------------------------------------------------------------------ the order rule
@@ -1895,6 +1900,8 @@ class _Fit:
             design_width=design_width(libraries, covariates),
             generic_continuation=est.continuation_learner is not None,
             stratified=any(isinstance(m, StratifiedNelsonAalen) for m in libraries),
+            regimes=len(est._regimes),
+            step_pairs=self._segment_cells(visits_kept),
         )
         check_longitudinal_memory(memory.streamed, est.max_memory_bytes)
         self.resident, self.predicted = memory.resident(est.max_memory_bytes)
@@ -1920,6 +1927,7 @@ class _Fit:
         cutoff = default_cutoff(n) if est.tol is None else float(est.tol)
         everyone = np.ones(n, dtype=bool)
         psis, curves, initial_psi, node_scores, steps = [], [], [], [], []
+        runs: list[StepRuns] = []
         converged = True
         totals: list[FloatArray] = []
         death_rows = visit_rows = total_rows = underflow_rows = 0
@@ -1939,6 +1947,7 @@ class _Fit:
                 source = "fit"
             prefix = self._prefix(fit, r, everyone, None)
             bases = [self._node_base(fit, r, k, everyone, None, prefix) for k in range(fit.cap + 1)]
+            runs.append(self._step_runs(fit, bases, prefix))
             initial = self._pass(fit, r, everyone, None, source, walk=False, bases=bases)
             psi0, curve0, _ = self._influence(initial)
             _check_finite(initial, _regime.label)
@@ -2020,6 +2029,7 @@ class _Fit:
             grid_size=int(self.grid.size),
             dropped_visits=int(data.dropped_visits),
             treatment_rows=self._treatment_rows(fits[max(self.caps)]),
+            step_runs=tuple(runs),
         )
         _LOG.info(
             "continuous-time longitudinal fit: %d walk passes, %d steps replayed on rebuilt blocks",
@@ -2033,6 +2043,60 @@ class _Fit:
             record,
             jump_bounded=bool(death_rows or visit_rows),
         )
+
+    def _segment_cells(self, kept: np.ndarray) -> int:
+        """The grid times in every kept visit's segment, which bound a regime's steps."""
+        data, grid = self.data, self.grid
+        unit = np.asarray(data.unit)
+        entry = np.asarray(data.visit_time, dtype=float)
+        same = np.r_[unit[1:] == unit[:-1], False]
+        stop = np.where(same, np.r_[entry[1:], np.inf], np.asarray(data.time, dtype=float)[unit])
+        cells = np.searchsorted(grid, stop, side="right") - np.searchsorted(grid, entry)
+        return int(np.clip(cells[kept], 0, None).sum())
+
+    def _step_runs(
+        self, fits: _CapFits, bases: list[_NodeBase | None], prefix: FloatArray
+    ) -> StepRuns:
+        """One regime's decision and censoring steps over its nodes (X132 plan C 2.4)."""
+        data, grid = self.data, self.grid
+        recorder = RunRecorder(data.n, grid, self.floor)
+        decision = np.asarray(data.decision, dtype=bool)
+        masks: list[np.ndarray | None] = []
+        for base in bases:
+            if base is None:
+                masks.append(None)
+                continue
+            source, at_k = base.source, base.visits
+            p1 = np.array(
+                [fits.p1[i][v] for i, v in zip(source.model_index, at_k, strict=True)],
+                dtype=float,
+            )
+            pi = np.where(decision[at_k], np.where(base.slot == 1, p1, 1.0 - p1), 1.0)
+            with np.errstate(divide="ignore"):
+                before = 1.0 / prefix[at_k]
+            go = recorder.decisions(base.units, base.k, before, pi, source.follow, decision[at_k])
+            masks.append(go)
+            self._censoring_steps(recorder, source, go)
+        recorder.set_edges()
+        for base, mask in zip(bases, masks, strict=True):
+            if base is not None and mask is not None:
+                self._censoring_steps(recorder, base.source, mask)
+        return recorder.build()
+
+    def _censoring_steps(self, recorder: RunRecorder, source: _NodeSource, go: np.ndarray) -> None:
+        for lo, hi in source.bounds:
+            jumps = stream.jumps(
+                source.censoring.cumulative(lo, hi), self.grid, source.entry[lo:hi], closed=True
+            )
+            recorder.censoring(
+                source.units[lo:hi],
+                source.entry[lo:hi],
+                source.stop[lo:hi],
+                source.exit_code[lo:hi],
+                source.factor[lo:hi],
+                go[lo:hi],
+                jumps,
+            )
 
     def _treatment_rows(self, fits: _CapFits) -> TreatmentRows:
         """The decision-visit rows at ``fits``' cap and their out-of-fold ``p1``."""
