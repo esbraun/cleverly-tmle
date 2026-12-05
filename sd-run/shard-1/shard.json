@@ -1,5 +1,5 @@
 {
- "complete": false,
+ "complete": true,
  "declared": true,
  "head": "336ce617d3909e755b963bc64b66fa67dee3cdc9",
  "index": 1,
@@ -30,8 +30,13 @@
    "scipy": "1.18.1"
   }
  },
- "runs": [],
- "seconds": 0,
+ "runs": [
+  {
+   "seconds": 63956.5,
+   "started": "2026-12-04T19:02:09+00:00"
+  }
+ ],
+ "seconds": 63956.5,
  "shard": "1/12",
  "slug": "deep-ltmle-stack",
  "total": 12
