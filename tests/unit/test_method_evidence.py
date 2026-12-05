@@ -468,7 +468,7 @@ class TestArtifacts:
     ) -> None:
         """A partial run may not overwrite a historical producer with its new source."""
         from tests.studies import continuous_survival_underflow_rerun as underflow_rerun
-        from tests.studies.evidence import band_rerun
+        from tests.studies.evidence import band_rerun, family_regen
         from tests.studies.evidence.seed_repair import (
             PLAN_PATH,
             ROW_FILES,
@@ -507,6 +507,9 @@ class TestArtifacts:
                     assert (
                         carried_rows_findings(study.slug, study.artifacts, ROW_FILES.values()) == []
                     ), "changed rows still name only their historical producer"
+            return
+        if manifest["generation_mode"] == family_regen.MODE:
+            assert family_regen.validate(study.slug) == []
             return
         if manifest["generation_mode"] == band_rerun.MODE:
             band_plan = band_rerun.PLAN_PATH.read_bytes()
@@ -1669,9 +1672,13 @@ class TestPublishedVerdicts:
         # the band. The readings named C are diagnostic.
         weights = published["property"].isin({"inverse_weight", "balance"})
         if weights.any():
-            assert study.slug == "inverse-weight-calibration", (
+            # X132 Part B's longitudinal study shares the families and the rule (no ratio cell).
+            assert study.slug in {
+                "inverse-weight-calibration",
+                "inverse-weight-calibration-longitudinal",
+            }, (
                 f"{study.slug} reuses the inverse_weight or balance family name, which only "
-                f"inverse-weight-calibration's rule below checks; give it its own per-row rule"
+                f"X132's studies' rule below checks; give it its own per-row rule"
             )
             declared = study.runner()
             gates = pd.read_csv(study.artifact(declared.GATES_ARTIFACT)).set_index("cell")
@@ -1680,7 +1687,7 @@ class TestPublishedVerdicts:
                 if not cell.gated:
                     assert row.role == property_verdicts.DIAGNOSTIC_ROLE, row.cell
                     expected = True
-                elif cell.rule == declared.RATIO:
+                elif cell.rule == getattr(declared, "RATIO", None):
                     low, high = gates.loc[cell.name, ["low", "high"]]
                     expected = declared.RATIO_BAND[0] <= low and high <= declared.RATIO_BAND[1]
                 else:
@@ -3613,6 +3620,11 @@ DECLARED_CELLS = "declared_cells"
 #: Studies whose ``declared_cells`` serve the property differential and whose truths are not
 #: a ``dgp.truth()`` integral, each with the test that binds its committed truths instead.
 TRUTH_BOUND_ELSEWHERE: dict[str, str] = {
+    "inverse-weight-calibration-longitudinal": (
+        "a rate cell's truth is the nominal level 0.05, which no draw of a law integrates; "
+        "tests/unit/test_inverse_weight_calibration_longitudinal_design.py::"
+        "test_every_committed_property_truth_is_declared binds every committed row"
+    ),
     "inverse-weight-calibration": (
         "a rate cell's truth is the nominal level 0.05 and B1's the SMD's null centre 0, which "
         "no draw of a law integrates; tests/unit/test_inverse_weight_calibration_design.py::"
@@ -3852,6 +3864,10 @@ INERT_REFERENCE_MOVE = 1e-6
 #: pipeline and the index), so ``(law, seed)`` does not identify a stream. Each names the test
 #: that checks every key's seed is distinct instead.
 STREAM_SEEDED_STUDIES: dict[str, str] = {
+    "inverse-weight-calibration-longitudinal": (
+        "tests/unit/test_inverse_weight_calibration_longitudinal_design.py::"
+        "test_every_sample_seed_of_the_run_and_the_pilot_is_distinct"
+    ),
     "inverse-weight-calibration": (
         "tests/unit/test_inverse_weight_calibration_design.py::"
         "test_every_sample_seed_of_the_run_and_the_pilot_is_distinct"

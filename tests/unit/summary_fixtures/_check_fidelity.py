@@ -707,8 +707,14 @@ _REFERENCE_WORDS = {
 }
 
 
-def _read_weight_table(reading: Any, table: tuple[list[str], list[list[str]]]) -> None:
-    """Assert that the inverse-weight table prints each member's ``to_frame()`` values."""
+def _read_weight_table(
+    reading: Any, table: tuple[list[str], list[list[str]]], *, longitudinal: bool = False
+) -> None:
+    """Assert that the inverse-weight table prints each member's ``to_frame()`` values.
+
+    A longitudinal member's name prints as written; its narrow column can wrap inside a word,
+    and the reader joins the pieces with a space, so it compares the name without spaces.
+    """
     frame = reading.to_frame()
     records = [
         dict(zip(frame.columns, values, strict=True)) for values in frame.itertuples(index=False)
@@ -718,7 +724,11 @@ def _read_weight_table(reading: Any, table: tuple[list[str], list[list[str]]]) -
     assert labels == ["model", *keys.values()], labels
     assert len(rows) == len(records), rows
     for row, record in zip(rows, records, strict=True):
-        assert row[0] == _model_words(str(record["name"])), (row, record)
+        if longitudinal:
+            squashed = row[0].replace(" ", "")
+            assert squashed == str(record["name"]).replace(" ", ""), (row, record)
+        else:
+            assert row[0] == _model_words(str(record["name"])), (row, record)
         for shown, key in zip(row[1:], keys, strict=True):
             if key == "df":
                 assert (shown == vocabulary.MISSING) == (record["df"] == 0), (row, record)
@@ -727,7 +737,8 @@ def _read_weight_table(reading: Any, table: tuple[list[str], list[list[str]]]) -
             if key == "reference":
                 # The one word column: the reference the p-value was read against.
                 wanted = record["reference"]
-                words = vocabulary.MISSING if wanted is None else _REFERENCE_WORDS[wanted]
+                missing = wanted is None or (isinstance(wanted, float) and math.isnan(wanted))
+                words = vocabulary.MISSING if missing else _REFERENCE_WORDS[wanted]
                 assert shown == words, (row, record)
                 continue
             assert close(shown, float(record[key])), (key, shown, record)
@@ -1078,8 +1089,16 @@ def read_longitudinal_models(check: Any, text: str) -> None:
         assert int(count.replace(",", "")) == record["n"], (row, record)
         assert close(loss, float(record["loss"])), (row, record)
         assert measure == measures[record["loss_name"]], (row, record)
+    position = 1
+    reading = check.weight_calibration
+    weighted = reading is not None and bool(reading.tests)
+    if weighted:
+        title, labels, rows = tables[position]
+        assert title == vocabulary.WEIGHT_TABLE, title
+        _read_weight_table(reading, (labels, rows), longitudinal=True)
+        position += 1
     if check.repeat_spread:
-        title, labels, rows = tables[1]
+        title, labels, rows = tables[position]
         assert title == vocabulary.SPREAD_TABLE, title
         assert labels == ["estimate", "splits", "SD between splits", "standard error", "ratio"]
         assert len(rows) == len(check.repeat_spread), rows
@@ -1092,4 +1111,4 @@ def read_longitudinal_models(check: Any, text: str) -> None:
             )
             for shown, value in zip(row[2:], values, strict=True):
                 assert close(shown, value), (row, spread)
-    assert len(tables) == 1 + bool(check.repeat_spread), tables
+    assert len(tables) == 1 + weighted + bool(check.repeat_spread), tables

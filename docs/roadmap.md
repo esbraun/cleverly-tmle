@@ -151,7 +151,7 @@ The readiness labels are defined under
 | [X94](#x94-pytorch-training-core-and-deep-ltmle) PyTorch training core and Deep LTMLE | 5 | published support for targeting from a network's initial fit; no theorem that a network meets the rate conditions, so an interval rests on cross-fitting and the stated rate assumption. The package ships no network nuisance learner: part (a), the training core, is accepted on unit tests, part (b) is dropped, and part (c)'s study measured the joint fit's interval as conservative, so its fits read experimental. `keep_learners` on the refusing compositions stays open | the shipped [learner library](technical-reference/nuisance-learners.md) and `LTMLE` per-node targeting |
 | [X130](#x130-learner-assessment-tools) Learner-assessment tools | 5 | Parts A, B, C and D ship: a published source for subsampling; the drift bound is this item's derivation. Part A3 ships the reassignment plasmode for a point binary treatment; its [registered study](technical-reference/method-evidence/learner-assessment-reassignment.md) licenses its verdicts. The reassignment law for a dose, an observation process and a cluster (A4) is open. Part C's checks over time and Part D's checks on the remaining families have registered studies ([longitudinal](technical-reference/method-evidence/learner-assessment-longitudinal.md), [families](technical-reference/method-evidence/learner-assessment-families.md)); dose-response storage and checks remain (D2) | the shipped `refute` tests and `nuisance_diagnostics` |
 | [X131](#x131-calibration-of-the-continuous-time-survival-and-censoring-curves) Calibration of the continuous-time survival and censoring curves | 5 | Part A ships: the censored PIT of Haider et al. (2020) in an interval form derived in this item, exact for steps and ties; the registered study `survival-calibration-continuous` licenses its verdict on ten-fold cross-fitted fits inside its scope. Parts B and C have no plan yet | the shipped `ContinuousSurvivalTMLE` record and `nuisance_models()` |
-| [X132](#x132-inverse-weight-calibration-and-tested-balance) Inverse-weight calibration and tested balance | 5 | natural extension: a binned moment test of each fitted score's calibration on the inverse-weight scale (van der Laan, Lin, Carone and Luedtke 2025, sec. 2.2) and a test of the weighted SMDs against the null that the fitted score is the propensity. Part A ships for the point family; its [registered study](technical-reference/method-evidence/inverse-weight-calibration.md) licenses the measured rates. Parts B and C, the longitudinal and remaining families, have no plan yet | the shipped `nuisance_diagnostics` calibration family and `covariate_balance` |
+| [X132](#x132-inverse-weight-calibration-and-tested-balance) Inverse-weight calibration and tested balance | 5 | natural extension: a binned moment test of each fitted score's calibration on the inverse-weight scale (van der Laan, Lin, Carone and Luedtke 2025, sec. 2.2) and a test of the weighted SMDs against the null that the fitted score is the propensity. Part A ships for the point family; its [registered study](technical-reference/method-evidence/inverse-weight-calibration.md) licenses the measured rates. Part B ships for the longitudinal families and blip projections; its [registered study](technical-reference/method-evidence/inverse-weight-calibration-longitudinal.md) licenses the rates on `LTMLE` and IPSI fits; Part C, the remaining families, is planned | the shipped `nuisance_diagnostics` calibration family and `covariate_balance` |
 
 ### Riesz representers
 
@@ -1628,7 +1628,7 @@ TMLE estimators only; a non-TMLE fit is redirected to its TMLE counterpart.
 | part | request | the evidence that accepts it |
 | --- | --- | --- |
 | (A) | on point fits of `TMLE` (cross-fitted, in sample, repeated, CV-TMLE), `CTMLE` and `DRTMLE` with a binary or categorical treatment: the inverse-weight calibration of each arm of the treatment mechanism and of the missingness and intermediate mechanisms, in one Bonferroni family with the calibration slopes; a test and null band for each weighted SMD of `covariate_balance`, with declared balance functions | unit witnesses with a mutation control for each arm, denominator, realised-arm read, cluster term and spread term, and a registered study of size on oracle scores, false alarm on a correct learner, detection on a misspecified learner whose calibration slope is 1, and the balance tests' size on oracle scores and on functions a learned score does not fit as terms, their scale and their detection, with a flexible learner's rates as information |
-| (B) | the longitudinal families (`LTMLE`, `SurvivalCTMLE`, `SurvivalDRTMLE`, `SDR`, `IPSI`): each node's treatment, censoring and competing mechanisms and the cumulative product, and bands for `balance_over_time` on those fits | a derivation of the cumulative-product identity, then the same kind of evidence on a longitudinal law |
+| (B) | the longitudinal families (`LTMLE`, `SurvivalCTMLE`, `SurvivalDRTMLE`, `SDR`, `IPSI`) and blip projections: each node's treatment, censoring and competing mechanisms and the cumulative product, the pre-node retention of a blip projection, and bands for `balance_over_time` on those fits | a derivation of the cumulative-product identity, then the same kind of evidence on a longitudinal law |
 | (C) | the mediation, continuous-time, augmented-trial and effect-modification families, bands for `balance_over_time` on continuous-time survival fits, sampling and replicate-weight designs, and the placement of the EP learner | the same kind of evidence, family by family, or a refusal with its reason |
 
 **Eligibility.** Natural extension. The tested moment is the source's definition with the indicator
@@ -1652,8 +1652,14 @@ Part A ships: the inverse-weight calibration, the balance bands and their refusa
 unit-tested, and the registered
 [inverse-weight calibration study](technical-reference/method-evidence/inverse-weight-calibration.md)
 passes its 19 gated cells. The calibration-slope rule's family grows with it, and the
-calibration-slope study's property cells were regenerated in the same change. Parts B and C have
-no plan yet.
+calibration-slope study's property cells were regenerated in the same change.
+
+Part B is built and unit-tested: the members of longitudinal TMLE, SDR and IPSI fits and of blip
+projections (each node fit and the pre-node retention), in one family with the longitudinal
+slopes, and null bands for the per-stratum confounding and censoring rows of the balance over
+time. The slope cells whose family it moves were regenerated, and the registered
+[longitudinal inverse-weight calibration study](technical-reference/method-evidence/inverse-weight-calibration-longitudinal.md)
+passes its 106 gated cells. Part C, the remaining families, is planned.
 
 ### X82. Refutation and sensitivity checks for every estimator
 

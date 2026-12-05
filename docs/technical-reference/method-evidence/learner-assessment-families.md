@@ -124,7 +124,7 @@ records.
 | `families_history` | `P-gdrop-L1__error[propensity]` | diagnostic | P-gdrop-L1, P-ok-L1 with the propensity fitted without W1: the out-of-fold L2 error of the propensity against its closed-form truth | reported with no verdict | mean L2 error 0.2278 | reported |
 | `families_history` | `P-gdrop-L1__family` | diagnostic | P-gdrop-L1, P-ok-L1 with the propensity fitted without W1: whether the history test flags any mechanism it tests | reported with no verdict | flag rate 1, 99% interval 0.9739 to 1 | reported |
 | `families_history` | `P-gdrop-L1__history` | positive | P-gdrop-L1, P-ok-L1 with the propensity fitted without W1: whether the history test flags the propensity (Bonferroni over the mechanisms tested), n = 1,000 | at least 172 of 200 data sets flagged, with its 95% Clopper-Pearson interval above the comparison pipeline's (the adaptive pipeline when M2 labels it valid adaptive, else the correctly specified one) | flag rate 1, 99% interval 0.9739 to 1 | pass |
-| `families_history` | `P-gdrop-L1__slope` | diagnostic | P-gdrop-L1, P-ok-L1 with the propensity fitted without W1: whether the calibration check's slope flags the propensity | reported with no verdict | flag rate 0.0100, 99% interval 0.000519 to 0.0455 | reported |
+| `families_history` | `P-gdrop-L1__slope` | diagnostic | P-gdrop-L1, P-ok-L1 with the propensity fitted without W1: whether the calibration check's slope flags the propensity | reported with no verdict | flag rate 0.0050, 99% interval 0.000025 to 0.0366 | reported |
 | `families_history` | `P-hSL__calslope[h]` | diagnostic | P-hSL, P-ok-M with h a Super Learner on (M, W): the calibration slope of the mediated treatment mechanism h against its closed-form truth | reported with no verdict | mean calibration slope 0.9734 | reported |
 | `families_history` | `P-hSL__error[h]` | diagnostic | P-hSL, P-ok-M with h a Super Learner on (M, W): the out-of-fold L2 error of the mediated treatment mechanism h against its closed-form truth | reported with no verdict | mean L2 error 0.0470 | reported |
 | `families_history` | `P-hSL__family` | positive | P-hSL, P-ok-M with h a Super Learner on (M, W): whether the history test flags any mechanism it tests | at most 40 of 200 data sets flagged (G3a, a reproducibility guard at the 0.999 predictive quantile of the pilot) | flag rate 0.0100, 99% interval 0.000519 to 0.0455 | pass |
@@ -146,7 +146,7 @@ records.
 | `families_history` | `P-ok-L1__error[propensity]` | diagnostic | P-ok-L1, Part A's P-ok on law L1 (a pairwise-interaction logistic propensity): the out-of-fold L2 error of the propensity against its closed-form truth | reported with no verdict | mean L2 error 0.0716 | reported |
 | `families_history` | `P-ok-L1__family` | diagnostic | P-ok-L1, Part A's P-ok on law L1 (a pairwise-interaction logistic propensity): whether the history test flags any mechanism it tests | reported with no verdict | flag rate 0.0100, 99% interval 0.000519 to 0.0455 | reported |
 | `families_history` | `P-ok-L1__history` | diagnostic | P-ok-L1, Part A's P-ok on law L1 (a pairwise-interaction logistic propensity): whether the history test flags the propensity (Bonferroni over the mechanisms tested), n = 1,000 | reported with no verdict | flag rate 0.0100, 99% interval 0.000519 to 0.0455 | reported |
-| `families_history` | `P-ok-L1__slope` | diagnostic | P-ok-L1, Part A's P-ok on law L1 (a pairwise-interaction logistic propensity): whether the calibration check's slope flags the propensity | reported with no verdict | flag rate 0.0350, 99% interval 0.0103 to 0.0835 | reported |
+| `families_history` | `P-ok-L1__slope` | diagnostic | P-ok-L1, Part A's P-ok on law L1 (a pairwise-interaction logistic propensity): whether the calibration check's slope flags the propensity | reported with no verdict | flag rate 0, 99% interval 0 to 0.0261 | reported |
 | `families_history` | `P-ok-M__calslope[b]` | diagnostic | P-ok-M, the registered `mediation-static` correctly specified pipeline on law S: the calibration slope of the outcome regression b against its closed-form truth | reported with no verdict | mean calibration slope 0.9840 | reported |
 | `families_history` | `P-ok-M__calslope[g]` | diagnostic | P-ok-M, the registered `mediation-static` correctly specified pipeline on law S: the calibration slope of the propensity g against its closed-form truth | reported with no verdict | mean calibration slope 0.9884 | reported |
 | `families_history` | `P-ok-M__calslope[h]` | diagnostic | P-ok-M, the registered `mediation-static` correctly specified pipeline on law S: the calibration slope of the mediated treatment mechanism h against its closed-form truth | reported with no verdict | mean calibration slope 1.0017 | reported |
@@ -196,8 +196,11 @@ P-gSL-CS, whose error of 0.0505 is within twice P-ok-CS's 0.0340. P-gdrop-L1's w
 P-hdrop's $h$ on 0.6950 of data sets, so its detection on law S depends on $n$.
 
 The calibration slope does not see these reductions. It flagged P-hdrop's $h$ on 0 of 200 data
-sets, P-gdrop-CS's propensity on 0 and P-gdrop-L1's on 0.0100. A mechanism fitted on a subset of
-its inputs is calibrated on those inputs, which is what the slope reads.
+sets, P-gdrop-CS's propensity on 0 and P-gdrop-L1's on 0.0050. A mechanism fitted on a subset of
+its inputs is calibrated on those inputs, which is what the slope reads. Law L1's slope cells
+are tested in the point fit's calibration family with its inverse-weight members, so a targeted
+rerun refitted those 600 data sets and replayed every other row
+(`tests/canonical/learner_assessment_families/family_regen/record.json`).
 
 The controls behave as declared. The own-input basis flagged P-hdrop on 0.0050, P-gdrop-CS on 0 and P-gdrop-L1 on
 0.0050. The intercept-only basis flagged each on 0. K5', the own-input window on the reduced
@@ -275,7 +278,7 @@ from the committed results and checked at the precision printed.
 | `properties[families_history_small/P-hdrop__history_n1000]:rejection_rate` | 0.6950 | P-hdrop's h at n = 1,000 |
 | `properties[families_history/P-hdrop__slope]:rejection_rate` | 0 | the slope on P-hdrop's h |
 | `properties[families_history/P-gdrop-CS__slope]:rejection_rate` | 0 | the slope on P-gdrop-CS's propensity |
-| `properties[families_history/P-gdrop-L1__slope]:rejection_rate` | 0.0100 | the slope on P-gdrop-L1's propensity |
+| `properties[families_history/P-gdrop-L1__slope]:rejection_rate` | 0.0050 | the slope on P-gdrop-L1's propensity |
 | `properties[families_history/P-hdrop__K1]:rejection_rate` | 0.0050 | own-input basis on P-hdrop (K1) |
 | `properties[families_history/P-hdrop__K2]:rejection_rate` | 0 | intercept-only basis on P-hdrop (K2) |
 | `properties[families_history/P-gdrop-CS__K3]:rejection_rate` | 0 | own-input basis on P-gdrop-CS (K3) |

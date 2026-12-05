@@ -20,3 +20,11 @@ sha256 property-replicates.parquet: 8335682b13133042a9ee4e3b002f585e6e2058bcea38
 sha256 replicates.parquet: 4223ec4ec1c3a826275c28873c5550ee684b15d471c8a7e0b6195dbf97807f3e
 sha256 summary.csv: f99d4ed5bfc1c482ee90b3e1b244506087853a36f00ab6e76d2ff6fb5b13c3eb
 
+targeted family regeneration (targeted_family_regeneration) at fd8e13af6a3adcc0df903c7f79a7983a54735dda
+replaced keys: 5400; witnesses: 132; replay misses: 0
+moved flags: {"P-overfit__K3": {"to_covered": 14, "to_rejected": 0}}
+changed verdicts: []
+sha256 printed.csv: 2a22082314ddc54f7b4b3b5d7f4f0bb3f8e4be1075ae8fec20f1e20772ce32c3
+sha256 properties.csv: e54e629b83bbfdbcee971c68a6ae3258a5d2db20e2400af79d3f0caca783f1c2
+sha256 property-replicates.parquet: 373daa45f00b8e5acffd85401a02ce5a91677c9f7b0efac50e86a4634bf52297
+sha256 manifest.json: b674f9ff501e50c89935eb86c4792f73d6145b106e375bf20c2c588b33793474

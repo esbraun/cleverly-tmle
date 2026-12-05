@@ -338,6 +338,12 @@ BUILTIN_ALLOWED: dict[tuple[str, str], str] = {
     "refusal itself is the reading's omission, and inverse_weight_calibration() raises it as "
     "a CapabilityError with its reason code",
     (
+        "src/cleverly/validation/longitudinal.py",
+        "this fit has no inverse-weight reading",
+    ): "the longitudinal report's accessor of the same kind (X132 Part B): it asks for a table "
+    "the report does not hold, and inverse_weight_calibration() raises the reading's omission "
+    "as a CapabilityError with its reason code",
+    (
         "src/cleverly/inference/influence.py",
         "the replicate variance replaces the centred curve variance only",
     ): "make_estimate internal invariant: only the survival engines pass the switched rule or "

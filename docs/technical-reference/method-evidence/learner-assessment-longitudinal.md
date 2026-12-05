@@ -128,7 +128,7 @@ record is committed in `tests/canonical/learner_assessment_longitudinal/pilot`.
 | `longitudinal_slope` | `P-ok-SDR__slope` | positive | P-ok-SDR, SDR with correct GLM nuisances: whether any sequential-regression slope flags (G4s) | at most 243 of 4,000 data sets flagged | flag rate 0, 99% interval 0 to 0.0013 | pass |
 | `longitudinal_slope` | `P-ok-SL__slope` | positive | P-ok-SL, LTMLE with an adaptive outcome regression whose reported SE falls short on most fits: whether any sequential-regression slope flags (G4a) | at most 32 of 200 data sets flagged (the pilot's cap) | flag rate 0.0050, 99% interval 0.000025 to 0.0366 | pass |
 | `longitudinal_slope` | `P-overfit-last__slope` | diagnostic | P-overfit-last, LTMLE with a 1-nearest-neighbour outcome regression at the last node: whether any sequential-regression slope flags | reported with no verdict | flag rate 1, 99% interval 0.9739 to 1 | reported |
-| `longitudinal_slope` | `P-overfit__K3` | positive | P-overfit, LTMLE with 1-nearest-neighbour outcome and pseudo-outcome regressions: the slopes after recalibration on an independent draw (K3) | fails the detection rule (a control that must fail) | flag rate 0.5350, 99% interval 0.4417 to 0.6266 | pass |
+| `longitudinal_slope` | `P-overfit__K3` | positive | P-overfit, LTMLE with 1-nearest-neighbour outcome and pseudo-outcome regressions: the slopes after recalibration on an independent draw (K3) | fails the detection rule (a control that must fail) | flag rate 0.4650, 99% interval 0.3734 to 0.5583 | pass |
 | `longitudinal_slope` | `P-overfit__slope` | positive | P-overfit, LTMLE with 1-nearest-neighbour outcome and pseudo-outcome regressions: whether any sequential-regression slope flags (G5, against P-ok-SL) | at least 172 of 200 data sets flagged, with its 95% Clopper-Pearson interval above the valid pipeline's | flag rate 1, 99% interval 0.9739 to 1 | pass |
 | `longitudinal_witness` | `T4c__seed` | diagnostic | T4(c): the mean slope SE is at least twice the slopes' SD | reported with no verdict | flag rate 0, 99% interval 0 to 0.0261 | reported |
 | `longitudinal_witness` | `T5a_bernoulli__seed` | diagnostic | T5(a): the history test's 5% count on Bernoulli labels | reported with no verdict | flag rate 0.0430, 99% interval 0.0322 to 0.0561 | reported |
@@ -155,12 +155,17 @@ the balance identity's right side flagged every one of 4,000 data sets (K6).
 Each check sees the defect it is built for, and the weaker readings do not. The history test
 flagged P-gdrop's treatment mechanism on all 200 data sets and P-gSL's on none (G2, G3a); the
 own-input and intercept-only bases flagged P-gdrop on none (K1, K2). The mechanism's calibration
-slope, the reading the history test adds to, flagged P-gdrop on 66 of 200 (`printed.csv`). The regression slopes
+slope, the reading the history test adds to, flagged P-gdrop on 50 of 200 (`printed.csv`).
+
+The regression slopes
 flagged P-overfit on all 200 data sets, against 1 for P-ok-SL (G5, G4a), and P-ok-SDR on none of
 4,000 (G4s). The coverage test flagged P-ddrop on all 200 against 62 for P-dok (G7), and the
 balance check P-rdrop on all 200 against 1 for P-rok (G9). The controls stayed under the
-detection rule's floor of 172: the recalibrated P-overfit fit flagged 107 (K3), the reduced
-density's own basis 62 (K4) and the reduced balance window 2 (K5).
+detection rule's floor of 172: the recalibrated P-overfit fit flagged 93 (K3), the reduced
+density's own basis 62 (K4) and the reduced balance window 2 (K5). The slope cells are tested in
+the calibration family with the per-node and cumulative inverse-weight members, so a targeted
+rerun refitted the 5,400 history and slope data sets and replayed every other row
+(`tests/canonical/learner_assessment_longitudinal/family_regen/record.json`).
 
 The ladder separates the in-sample pipeline. At the 0.7 rung P-ins rejected with $\rho > 1$ on
 all 200 data sets, against 134 for P-ok-SL, whose SE is known to fall short (G10), and the
@@ -197,7 +202,7 @@ from the committed results and checked at the precision printed.
 | `properties[longitudinal_history/P-ok__history]:rejection_rate` | 0.0050 | history test on P-ok |
 | `properties[longitudinal_slope/P-ok-SL__slope]:rejection_rate` | 0.0050 | slopes on P-ok-SL (G4a) |
 | `properties[longitudinal_slope/P-overfit__slope]:rejection_rate` | 1 | slopes on P-overfit (G5) |
-| `properties[longitudinal_slope/P-overfit__K3]:rejection_rate` | 0.5350 | slopes on P-overfit after recalibration (K3) |
+| `properties[longitudinal_slope/P-overfit__K3]:rejection_rate` | 0.4650 | slopes on P-overfit after recalibration (K3) |
 | `properties[longitudinal_slope/P-overfit-last__slope]:rejection_rate` | 1 | slopes on P-overfit-last |
 | `properties[longitudinal_density/P-dok__density]:rejection_rate` | 0.3100 | coverage test on P-dok |
 | `properties[longitudinal_density/P-ddrop__density]:rejection_rate` | 1 | coverage test on P-ddrop (G7) |
@@ -247,7 +252,7 @@ from the committed results and checked at the precision printed.
 | There is no cross-implementation evidence | No maintained package computes these readings |
 | Two laws at one sample size | LC has three time points and LM two, both at $n = 1000$. The readings depend on the learners, the law and $n$. The study shows what they do on pipelines of known status, not that they detect every failing learner |
 | A flag reads one model, and no flag is not a finding | P-dok's inexact hazard density was flagged on 62 of 200 data sets, and the balance check flagged its density-route ratio on 130, while its estimate covered 0.9605. A flag says the model's miscalibration exceeds what the sample can hide, not that the estimate moves |
-| A recalibrated overfit regression can still flag | After recalibration on an independent draw, P-overfit's slopes still flagged on 107 of 200 data sets. A slope flag at one node can come from overfitting at a later node, so read the later slopes first |
+| A recalibrated overfit regression can still flag | After recalibration on an independent draw, P-overfit's slopes still flagged on 93 of 200 data sets. A slope flag at one node can come from overfitting at a later node, so read the later slopes first |
 | The ladder rejects upward on valid pipelines over time | At the 0.7 rung P-ok rejected with $\rho > 1$ on 71 of 200 data sets, P-ok-SDR on 41 of 100 and P-ok-SL on 134 of 200. An upward rejection on a fit over time is not evidence that its SE falls short; the separation from P-ins is the rule, not a threshold on one fit |
 | Drift has no flag | The study reports the readings and leaves the judgement to the user |
 | No reading states a pass | A data set with no flag is not evidence that the learner is adequate |

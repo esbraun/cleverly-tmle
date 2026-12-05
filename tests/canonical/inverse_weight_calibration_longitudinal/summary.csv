@@ -1,0 +1,2 @@
+implementation,scenario,estimand,n,replicates,truth,mean_estimate,bias,bias_se,root_n_bias,rmse,empirical_se,mean_std_error,se_ratio,coverage,coverage_se,inference_bias,standardized_bias
+cleverly-inverse-weight-calibration-longitudinal,LB0,ate_regimen[always vs never],2000,1000,1.6124999999999998,1.616479701480184,0.003979701480183451,0.005899507373653007,0.17797766079693456,0.18650796521437304,0.1865588037370153,0.1646705661001212,0.8826737886476315,0.944,0.007270763371201131,0.003979701480184117,0.02133215586970716

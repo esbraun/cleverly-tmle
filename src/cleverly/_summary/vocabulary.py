@@ -5330,6 +5330,10 @@ BALANCE_TIME_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "balance_time_bounds": "note",
         "balance_time_omitted": "note",
         "balance_time_collaborative": "note",
+        "balance_time_finding": "warning",
+        "balance_time_tested": "note",
+        "balance_time_reference": "note",
+        "balance_time_band": "note",
     }
 )
 NOTE_CODES = MappingProxyType({**NOTE_CODES, **BALANCE_TIME_NOTE_CODES})
@@ -5337,8 +5341,8 @@ NOTE_CODES = MappingProxyType({**NOTE_CODES, **BALANCE_TIME_NOTE_CODES})
 BALANCE_TIME_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
     {
         "balance_time_descriptive": (
-            "These differences describe the data and the fitted weights and carry no interval "
-            "or test. Each is the mean in the first group minus the mean in the second, within "
+            "These differences describe the data and the fitted weights{test}. Each is the mean "
+            "in the first group minus the mean in the second, within "
             "the units that share the same earlier treatments, divided by a spread read there "
             "before weighting: the square root of the mean of the two groups' variances, or, "
             "for units whose status is known against their whole arm, the arm's standard "
@@ -5355,9 +5359,53 @@ BALANCE_TIME_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
         ),
         "balance_time_omitted": "This fit reports no {diagnostic} balance: {reason}.",
         "balance_time_collaborative": "{text}",
+        "balance_time_finding": "{sentences}",
+        "balance_time_tested": (
+            "Each confounding and censoring difference after weighting, within one stratum of "
+            "earlier treatments, is tested against the null that the exposure follows its "
+            "fitted law given the history: the exposure is redrawn at its own node, with the "
+            "earlier treatments, the strata and the covariates held. A row is a finding when "
+            "its p-value is below {alpha}, a Bonferroni level over the {family} per-stratum "
+            "rows whose stratum expects at least {e_min} rows in each group, so each band "
+            "holds {level} of the null law. The averaged rows in the tables carry no "
+            "band; to_frame() holds each stratum's band and p-value."
+        ),
+        "balance_time_reference": "{sentences}",
+        "balance_time_band": "{text}",
     }
 )
 NOTE_TEXTS = MappingProxyType({**NOTE_TEXTS, **BALANCE_TIME_NOTE_TEXTS})
+
+#: Sentences of the ``balance_time_finding`` warning, one per per-stratum row outside its band.
+BALANCE_TIME_FINDING_LINE: Final = (
+    "{covariate} at {exposure}{history}: the difference after weighting, {value}, lies outside "
+    "its null band [{low}, {high}] (p-value {p}), so the fitted law of {exposure} does not "
+    "balance it there."
+)
+#: Sentences of the ``balance_time_reference`` note, by reference.
+BALANCE_TIME_REFERENCE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "randomization": (
+            "The reference is {draws} redraws of each exposure's labels from their fitted law "
+            "within each stratum, with the bounded weights and the difference recomputed; the "
+            "p-values move in steps of {resolution}. Pass random_state={seed} to replay these "
+            "bands."
+        ),
+        "normal_clustered": (
+            "The reference is normal, centred at the plug-in null mean, with the null-form "
+            "standard error plus the within-cluster cross-products, because the null does not "
+            "say how labels depend within a cluster; no draws or seed."
+        ),
+        "normal_large": (
+            "The reference is normal, centred at the plug-in null mean, with the null-form "
+            "standard error; no draws or seed."
+        ),
+    }
+)
+#: The reading's added sentence on a table with bands.
+BALANCE_TIME_TESTED_READING: Final = (
+    " {findings} of {family} per-stratum differences after weighting lie outside their null bands."
+)
 
 BALANCE_TIME_READINGS: Final[Mapping[str, str]] = MappingProxyType(
     {

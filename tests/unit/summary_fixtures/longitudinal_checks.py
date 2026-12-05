@@ -54,6 +54,13 @@ def _models(build: Any) -> Any:
     return build().diagnostics.nuisance_models()
 
 
+def models_weight_finding() -> Any:
+    """Witness: the cross-fitted SDR fit's inverse-weight reading with a planted finding (X132)."""
+    from .models import planted_weight_finding
+
+    return planted_weight_finding(_models(fits.sdr))
+
+
 def overlap_capped() -> Any:
     """Witness: the limit replaced every row at one time point, and a split failed."""
     check = _support(fits.repeats)
@@ -94,6 +101,7 @@ _EQUATIONS = {
 }
 _MODELS = {
     "means": fits.means,
+    "sdr": fits.sdr,
     "competing": fits.competing,
     "repeats": fits.repeats,
     "ipw": fits.ipw,
@@ -119,4 +127,5 @@ FIXTURES: dict[str, Case] = {
         f"models_{name}": Case(functools.partial(_models, build), fidelity=read_longitudinal_models)
         for name, build in _MODELS.items()
     },
+    "models_weight_finding_witness": Case(models_weight_finding, fidelity=read_longitudinal_models),
 }

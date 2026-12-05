@@ -91,11 +91,20 @@ def slope_reading(check: Any) -> dict[str, Any]:
     values = dict(check.values)
     slopes = {k[: -len("_slope")]: float(v) for k, v in values.items() if k.endswith("_slope")}
     ses = {k[: -len("_slope_se")]: float(v) for k, v in values.items() if k.endswith("_slope_se")}
-    critical = float(_critical_value(len(slopes))) if slopes else float("nan")
+    # The family the check tests in: the slopes and the inverse-weight members together
+    # (X132), read from the check rather than recounted.
+    family = int(values.get("family_size", len(slopes)))
+    critical = float(_critical_value(family)) if slopes else float("nan")
     flagged = sorted(
         name for name in slopes if abs(slopes[name] - 1.0) > critical * ses.get(name, np.inf)
     )
-    return {"slopes": slopes, "ses": ses, "critical": critical, "flagged": flagged}
+    return {
+        "slopes": slopes,
+        "ses": ses,
+        "family": family,
+        "critical": critical,
+        "flagged": flagged,
+    }
 
 
 def _fit(pipeline: str, seed: int, n: int | None = None) -> tuple[Any, Any]:

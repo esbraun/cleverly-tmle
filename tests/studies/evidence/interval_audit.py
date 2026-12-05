@@ -553,6 +553,16 @@ NOT_INTERVALS: dict[tuple[str, str], str] = {
         "a bootstrap of their SE ratio, not by covered); covered and rejected record the test's "
         "rejection, not an interval, so the screen skips them"
     ),
+    ("inverse-weight-calibration-longitudinal", "inverse_weight"): (
+        "inverse_weight rows hold a test's finding flag in estimate and a placeholder "
+        "std_error of 1; covered and rejected record the test's rejection, not an interval, so "
+        "the screen skips them"
+    ),
+    ("inverse-weight-calibration-longitudinal", "balance"): (
+        "balance rows hold a finding flag over time in estimate and a placeholder std_error of "
+        "1; covered and rejected record the test's rejection, not an interval, so the screen "
+        "skips them"
+    ),
 }
 
 

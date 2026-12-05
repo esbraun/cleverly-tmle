@@ -1,0 +1,1186 @@
+{
+  "schema_version": 2,
+  "study": "longitudinal inverse-weight calibration",
+  "slug": "inverse-weight-calibration-longitudinal",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly-inverse-weight-calibration-longitudinal",
+      "cleverly_version": "0.2.10",
+      "cleverly_commit": "07893b522ad40bae27940262d6cdd634cf90eb9c",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.5.4",
+      "scipy": "1.18.1",
+      "pandas": "3.1.1",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+    },
+    "reference": null,
+    "shards": [
+      {
+        "shard": "1/6",
+        "commit": "07893b522ad40bae27940262d6cdd634cf90eb9c",
+        "seconds": 15438.8,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      },
+      {
+        "shard": "2/6",
+        "commit": "07893b522ad40bae27940262d6cdd634cf90eb9c",
+        "seconds": 15295.5,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      },
+      {
+        "shard": "3/6",
+        "commit": "07893b522ad40bae27940262d6cdd634cf90eb9c",
+        "seconds": 11854.3,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+        }
+      },
+      {
+        "shard": "4/6",
+        "commit": "07893b522ad40bae27940262d6cdd634cf90eb9c",
+        "seconds": 15780.7,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      },
+      {
+        "shard": "5/6",
+        "commit": "07893b522ad40bae27940262d6cdd634cf90eb9c",
+        "seconds": 12784.8,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+        }
+      },
+      {
+        "shard": "6/6",
+        "commit": "07893b522ad40bae27940262d6cdd634cf90eb9c",
+        "seconds": 14443.0,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      }
+    ]
+  },
+  "configuration": {
+    "replicates": 1000,
+    "n": 2000,
+    "seed": 2026120521,
+    "resampling_seed": 2026120522,
+    "publication_policy": "gated",
+    "failure_bound": {
+      "cleverly-inverse-weight-calibration-longitudinal": 0.01
+    },
+    "scenarios": {
+      "LB0": [
+        "ate_regimen[always vs never]"
+      ]
+    },
+    "fit": "LTMLE or IPSI at n = 2000 (D-LB1-4000: 4000), the always and never plans (LB6 adds a stochastic plan; IPSI tilts the odds by 1 and 2); oracle fits declare the law's treatment and retention factors in sample, learned fits use main-terms GLMs with 5 folds",
+    "declared": {
+      "LB1_interaction": -2.0,
+      "LB4_lagged": -2.0
+    },
+    "groups": {
+      "O-LB0": {
+        "kind": "oracle",
+        "law": "LB0",
+        "learner": "oracle",
+        "estimator": "ltmle",
+        "n": 2000,
+        "replicates": 3600
+      },
+      "O-LB3": {
+        "kind": "oracle",
+        "law": "LB3",
+        "learner": "oracle",
+        "estimator": "ltmle",
+        "n": 2000,
+        "replicates": 3600
+      },
+      "O-LB5": {
+        "kind": "oracle",
+        "law": "LB5",
+        "learner": "oracle",
+        "estimator": "ltmle",
+        "n": 2000,
+        "replicates": 7200
+      },
+      "O-LB6": {
+        "kind": "oracle",
+        "law": "LB6",
+        "learner": "oracle",
+        "estimator": "ltmle",
+        "n": 2000,
+        "replicates": 3600
+      },
+      "O-LB3s": {
+        "kind": "oracle",
+        "law": "LB3s",
+        "learner": "oracle",
+        "estimator": "ltmle",
+        "n": 2000,
+        "replicates": 1000
+      },
+      "O-LBC": {
+        "kind": "oracle",
+        "law": "LBC",
+        "learner": "oracle",
+        "estimator": "ltmle",
+        "n": 2000,
+        "replicates": 14400
+      },
+      "O-LB5c": {
+        "kind": "oracle",
+        "law": "LB5c",
+        "learner": "oracle",
+        "estimator": "ltmle",
+        "n": 2000,
+        "replicates": 3600
+      },
+      "O-IPSI": {
+        "kind": "oracle",
+        "law": "LB0",
+        "learner": "oracle",
+        "estimator": "ipsi",
+        "n": 2000,
+        "replicates": 7200
+      },
+      "T-LB0": {
+        "kind": "tail",
+        "law": "LB0",
+        "learner": "oracle",
+        "estimator": "ltmle",
+        "n": 2000,
+        "replicates": 34000
+      },
+      "T-LB3": {
+        "kind": "tail",
+        "law": "LB3",
+        "learner": "oracle",
+        "estimator": "ltmle",
+        "n": 2000,
+        "replicates": 30000
+      },
+      "F-LB0": {
+        "kind": "fit",
+        "law": "LB0",
+        "learner": "glm",
+        "estimator": "ltmle",
+        "n": 2000,
+        "replicates": 1000
+      },
+      "D-LB1": {
+        "kind": "fit",
+        "law": "LB1",
+        "learner": "glm",
+        "estimator": "ltmle",
+        "n": 2000,
+        "replicates": 1000
+      },
+      "D-LB1-4000": {
+        "kind": "fit",
+        "law": "LB1",
+        "learner": "glm",
+        "estimator": "ltmle",
+        "n": 4000,
+        "replicates": 1000
+      },
+      "D-LB4": {
+        "kind": "fit",
+        "law": "LB4",
+        "learner": "projection",
+        "estimator": "ltmle",
+        "n": 2000,
+        "replicates": 1000
+      },
+      "D-LB5": {
+        "kind": "fit",
+        "law": "LB5",
+        "learner": "omit",
+        "estimator": "ltmle",
+        "n": 2000,
+        "replicates": 1000
+      },
+      "F-LB5c": {
+        "kind": "fit",
+        "law": "LB5c",
+        "learner": "glm",
+        "estimator": "ltmle",
+        "n": 2000,
+        "replicates": 1000
+      },
+      "F-IPSI": {
+        "kind": "fit",
+        "law": "LB0",
+        "learner": "glm",
+        "estimator": "ipsi",
+        "n": 2000,
+        "replicates": 1000
+      },
+      "D-IPSI": {
+        "kind": "fit",
+        "law": "LB1",
+        "learner": "glm",
+        "estimator": "ipsi",
+        "n": 4000,
+        "replicates": 2400
+      },
+      "B-LB0": {
+        "kind": "balance",
+        "law": "LB0",
+        "learner": "oracle",
+        "estimator": "ltmle",
+        "n": 2000,
+        "replicates": 2000
+      },
+      "B-LB3": {
+        "kind": "balance",
+        "law": "LB3",
+        "learner": "oracle",
+        "estimator": "ltmle",
+        "n": 2000,
+        "replicates": 2000
+      },
+      "B-F-LB0": {
+        "kind": "balance",
+        "law": "LB0",
+        "learner": "glm",
+        "estimator": "ltmle",
+        "n": 2000,
+        "replicates": 1000
+      },
+      "B-LB1": {
+        "kind": "balance",
+        "law": "LB1",
+        "learner": "glm",
+        "estimator": "ltmle",
+        "n": 2000,
+        "replicates": 1000
+      },
+      "B-LBC": {
+        "kind": "balance",
+        "law": "LBC",
+        "learner": "oracle",
+        "estimator": "ltmle",
+        "n": 2000,
+        "replicates": 400
+      }
+    },
+    "cells": {
+      "S-LB0__any": {
+        "group": "O-LB0",
+        "column": "any",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB0__treatment_1_arm_1_always": {
+        "group": "O-LB0",
+        "column": "p05__treatment_1_arm_1_always",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB0__treatment_1_arm_0_never": {
+        "group": "O-LB0",
+        "column": "p05__treatment_1_arm_0_never",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB0__censoring_1_retention": {
+        "group": "O-LB0",
+        "column": "p05__censoring_1_retention",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB0__treatment_2_arm_1_always": {
+        "group": "O-LB0",
+        "column": "p05__treatment_2_arm_1_always",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB0__treatment_2_arm_0_never": {
+        "group": "O-LB0",
+        "column": "p05__treatment_2_arm_0_never",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB0__censoring_2_retention": {
+        "group": "O-LB0",
+        "column": "p05__censoring_2_retention",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB0__treatment_3_arm_1_always": {
+        "group": "O-LB0",
+        "column": "p05__treatment_3_arm_1_always",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB0__treatment_3_arm_0_never": {
+        "group": "O-LB0",
+        "column": "p05__treatment_3_arm_0_never",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB0__censoring_3_retention": {
+        "group": "O-LB0",
+        "column": "p05__censoring_3_retention",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB0__cumulative_always": {
+        "group": "O-LB0",
+        "column": "p05__cumulative_always",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB0__cumulative_never": {
+        "group": "O-LB0",
+        "column": "p05__cumulative_never",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB3__any": {
+        "group": "O-LB3",
+        "column": "any",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB3__treatment_1_arm_1_always": {
+        "group": "O-LB3",
+        "column": "p05__treatment_1_arm_1_always",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB3__treatment_1_arm_0_never": {
+        "group": "O-LB3",
+        "column": "p05__treatment_1_arm_0_never",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB3__censoring_1_retention": {
+        "group": "O-LB3",
+        "column": "p05__censoring_1_retention",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB3__treatment_2_arm_1_always": {
+        "group": "O-LB3",
+        "column": "p05__treatment_2_arm_1_always",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB3__treatment_2_arm_0_never": {
+        "group": "O-LB3",
+        "column": "p05__treatment_2_arm_0_never",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB3__censoring_2_retention": {
+        "group": "O-LB3",
+        "column": "p05__censoring_2_retention",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB3__treatment_3_arm_1_always": {
+        "group": "O-LB3",
+        "column": "p05__treatment_3_arm_1_always",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB3__treatment_3_arm_0_never": {
+        "group": "O-LB3",
+        "column": "p05__treatment_3_arm_0_never",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB3__censoring_3_retention": {
+        "group": "O-LB3",
+        "column": "p05__censoring_3_retention",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB3__cumulative_always": {
+        "group": "O-LB3",
+        "column": "p05__cumulative_always",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB3__cumulative_never": {
+        "group": "O-LB3",
+        "column": "p05__cumulative_never",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB5__any": {
+        "group": "O-LB5",
+        "column": "any",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB5__treatment_1_arm_1_always": {
+        "group": "O-LB5",
+        "column": "p05__treatment_1_arm_1_always",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB5__treatment_1_arm_0_never": {
+        "group": "O-LB5",
+        "column": "p05__treatment_1_arm_0_never",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB5__censoring_1_retention": {
+        "group": "O-LB5",
+        "column": "p05__censoring_1_retention",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB5__treatment_2_arm_1_always": {
+        "group": "O-LB5",
+        "column": "p05__treatment_2_arm_1_always",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB5__treatment_2_arm_0_never": {
+        "group": "O-LB5",
+        "column": "p05__treatment_2_arm_0_never",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB5__censoring_2_retention": {
+        "group": "O-LB5",
+        "column": "p05__censoring_2_retention",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB5__treatment_3_arm_1_always": {
+        "group": "O-LB5",
+        "column": "p05__treatment_3_arm_1_always",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB5__treatment_3_arm_0_never": {
+        "group": "O-LB5",
+        "column": "p05__treatment_3_arm_0_never",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB5__censoring_3_retention": {
+        "group": "O-LB5",
+        "column": "p05__censoring_3_retention",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB5__cumulative_always": {
+        "group": "O-LB5",
+        "column": "p05__cumulative_always",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB5__cumulative_never": {
+        "group": "O-LB5",
+        "column": "p05__cumulative_never",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB6__any": {
+        "group": "O-LB6",
+        "column": "any",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB6__treatment_1_arm_1_always_half": {
+        "group": "O-LB6",
+        "column": "p05__treatment_1_arm_1_always_half",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB6__treatment_1_arm_0_never": {
+        "group": "O-LB6",
+        "column": "p05__treatment_1_arm_0_never",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB6__censoring_1_retention": {
+        "group": "O-LB6",
+        "column": "p05__censoring_1_retention",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB6__treatment_2_arm_1_always": {
+        "group": "O-LB6",
+        "column": "p05__treatment_2_arm_1_always",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB6__treatment_2_arm_0_never": {
+        "group": "O-LB6",
+        "column": "p05__treatment_2_arm_0_never",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB6__treatment_2_arm_0_half": {
+        "group": "O-LB6",
+        "column": "p05__treatment_2_arm_0_half",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB6__treatment_2_arm_1_half": {
+        "group": "O-LB6",
+        "column": "p05__treatment_2_arm_1_half",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB6__censoring_2_retention": {
+        "group": "O-LB6",
+        "column": "p05__censoring_2_retention",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB6__treatment_3_arm_1_always": {
+        "group": "O-LB6",
+        "column": "p05__treatment_3_arm_1_always",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB6__treatment_3_arm_1_half": {
+        "group": "O-LB6",
+        "column": "p05__treatment_3_arm_1_half",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB6__treatment_3_arm_0_never": {
+        "group": "O-LB6",
+        "column": "p05__treatment_3_arm_0_never",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB6__censoring_3_retention": {
+        "group": "O-LB6",
+        "column": "p05__censoring_3_retention",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB6__cumulative_always": {
+        "group": "O-LB6",
+        "column": "p05__cumulative_always",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB6__cumulative_never": {
+        "group": "O-LB6",
+        "column": "p05__cumulative_never",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB6__cumulative_half": {
+        "group": "O-LB6",
+        "column": "p05__cumulative_half",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LBC__any": {
+        "group": "O-LBC",
+        "column": "any",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LBC__treatment_1_arm_1_always": {
+        "group": "O-LBC",
+        "column": "p05__treatment_1_arm_1_always",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LBC__treatment_1_arm_0_never": {
+        "group": "O-LBC",
+        "column": "p05__treatment_1_arm_0_never",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LBC__censoring_1_retention": {
+        "group": "O-LBC",
+        "column": "p05__censoring_1_retention",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LBC__treatment_2_arm_1_always": {
+        "group": "O-LBC",
+        "column": "p05__treatment_2_arm_1_always",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LBC__treatment_2_arm_0_never": {
+        "group": "O-LBC",
+        "column": "p05__treatment_2_arm_0_never",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LBC__censoring_2_retention": {
+        "group": "O-LBC",
+        "column": "p05__censoring_2_retention",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LBC__treatment_3_arm_1_always": {
+        "group": "O-LBC",
+        "column": "p05__treatment_3_arm_1_always",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LBC__treatment_3_arm_0_never": {
+        "group": "O-LBC",
+        "column": "p05__treatment_3_arm_0_never",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LBC__censoring_3_retention": {
+        "group": "O-LBC",
+        "column": "p05__censoring_3_retention",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LBC__cumulative_always": {
+        "group": "O-LBC",
+        "column": "p05__cumulative_always",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LBC__cumulative_never": {
+        "group": "O-LBC",
+        "column": "p05__cumulative_never",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB5c__any": {
+        "group": "O-LB5c",
+        "column": "any",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB5c__treatment_1_arm_1_always": {
+        "group": "O-LB5c",
+        "column": "p05__treatment_1_arm_1_always",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB5c__treatment_1_arm_0_never": {
+        "group": "O-LB5c",
+        "column": "p05__treatment_1_arm_0_never",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB5c__censoring_1_retention": {
+        "group": "O-LB5c",
+        "column": "p05__censoring_1_retention",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB5c__competing_1_retention": {
+        "group": "O-LB5c",
+        "column": "p05__competing_1_retention",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB5c__treatment_2_arm_1_always": {
+        "group": "O-LB5c",
+        "column": "p05__treatment_2_arm_1_always",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB5c__treatment_2_arm_0_never": {
+        "group": "O-LB5c",
+        "column": "p05__treatment_2_arm_0_never",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB5c__censoring_2_retention": {
+        "group": "O-LB5c",
+        "column": "p05__censoring_2_retention",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB5c__competing_2_retention": {
+        "group": "O-LB5c",
+        "column": "p05__competing_2_retention",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB5c__treatment_3_arm_1_always": {
+        "group": "O-LB5c",
+        "column": "p05__treatment_3_arm_1_always",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB5c__treatment_3_arm_0_never": {
+        "group": "O-LB5c",
+        "column": "p05__treatment_3_arm_0_never",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB5c__censoring_3_retention": {
+        "group": "O-LB5c",
+        "column": "p05__censoring_3_retention",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB5c__competing_3_retention": {
+        "group": "O-LB5c",
+        "column": "p05__competing_3_retention",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB5c__cumulative_always": {
+        "group": "O-LB5c",
+        "column": "p05__cumulative_always",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-LB5c__cumulative_never": {
+        "group": "O-LB5c",
+        "column": "p05__cumulative_never",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-IPSI__any": {
+        "group": "O-IPSI",
+        "column": "any",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-IPSI__treatment_1_tilt_odds_x2": {
+        "group": "O-IPSI",
+        "column": "p05__treatment_1_tilt_odds_x2",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-IPSI__censoring_1_retention": {
+        "group": "O-IPSI",
+        "column": "p05__censoring_1_retention",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-IPSI__treatment_2_tilt_odds_x2": {
+        "group": "O-IPSI",
+        "column": "p05__treatment_2_tilt_odds_x2",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-IPSI__censoring_2_retention": {
+        "group": "O-IPSI",
+        "column": "p05__censoring_2_retention",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-IPSI__treatment_3_tilt_odds_x2": {
+        "group": "O-IPSI",
+        "column": "p05__treatment_3_tilt_odds_x2",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-IPSI__censoring_3_retention": {
+        "group": "O-IPSI",
+        "column": "p05__censoring_3_retention",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-IPSI__cumulative_natural_course": {
+        "group": "O-IPSI",
+        "column": "p05__cumulative_natural_course",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-IPSI__cumulative_odds_x2": {
+        "group": "O-IPSI",
+        "column": "p05__cumulative_odds_x2",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "R-LB3s__any": {
+        "group": "O-LB3s",
+        "column": "any",
+        "rule": "reading",
+        "bound": null
+      },
+      "R-LB3s__treatment_1_arm_1_always": {
+        "group": "O-LB3s",
+        "column": "p05__treatment_1_arm_1_always",
+        "rule": "reading",
+        "bound": null
+      },
+      "R-LB3s__treatment_1_arm_0_never": {
+        "group": "O-LB3s",
+        "column": "p05__treatment_1_arm_0_never",
+        "rule": "reading",
+        "bound": null
+      },
+      "R-LB3s__censoring_1_retention": {
+        "group": "O-LB3s",
+        "column": "p05__censoring_1_retention",
+        "rule": "reading",
+        "bound": null
+      },
+      "R-LB3s__treatment_2_arm_1_always": {
+        "group": "O-LB3s",
+        "column": "p05__treatment_2_arm_1_always",
+        "rule": "reading",
+        "bound": null
+      },
+      "R-LB3s__treatment_2_arm_0_never": {
+        "group": "O-LB3s",
+        "column": "p05__treatment_2_arm_0_never",
+        "rule": "reading",
+        "bound": null
+      },
+      "R-LB3s__censoring_2_retention": {
+        "group": "O-LB3s",
+        "column": "p05__censoring_2_retention",
+        "rule": "reading",
+        "bound": null
+      },
+      "R-LB3s__treatment_3_arm_1_always": {
+        "group": "O-LB3s",
+        "column": "p05__treatment_3_arm_1_always",
+        "rule": "reading",
+        "bound": null
+      },
+      "R-LB3s__treatment_3_arm_0_never": {
+        "group": "O-LB3s",
+        "column": "p05__treatment_3_arm_0_never",
+        "rule": "reading",
+        "bound": null
+      },
+      "R-LB3s__censoring_3_retention": {
+        "group": "O-LB3s",
+        "column": "p05__censoring_3_retention",
+        "rule": "reading",
+        "bound": null
+      },
+      "R-LB3s__cumulative_always": {
+        "group": "O-LB3s",
+        "column": "p05__cumulative_always",
+        "rule": "reading",
+        "bound": null
+      },
+      "R-LB3s__cumulative_never": {
+        "group": "O-LB3s",
+        "column": "p05__cumulative_never",
+        "rule": "reading",
+        "bound": null
+      },
+      "R-LBC__nocross": {
+        "group": "O-LBC",
+        "column": "nocross",
+        "rule": "reading",
+        "bound": null
+      },
+      "T-LB0__always": {
+        "group": "T-LB0",
+        "column": "tail__always",
+        "rule": "ceiling",
+        "bound": 0.0032608695652173916
+      },
+      "T-LB0__never": {
+        "group": "T-LB0",
+        "column": "tail__never",
+        "rule": "ceiling",
+        "bound": 0.0032608695652173916
+      },
+      "T-LB3__always": {
+        "group": "T-LB3",
+        "column": "tail__always",
+        "rule": "ceiling",
+        "bound": 0.0032608695652173916
+      },
+      "T-LB3__never": {
+        "group": "T-LB3",
+        "column": "tail__never",
+        "rule": "ceiling",
+        "bound": 0.0032608695652173916
+      },
+      "F-LB0__any": {
+        "group": "F-LB0",
+        "column": "any",
+        "rule": "ceiling",
+        "bound": 0.05
+      },
+      "F-LB0__per_node": {
+        "group": "F-LB0",
+        "column": "per_node",
+        "rule": "reading",
+        "bound": null
+      },
+      "M-swap": {
+        "group": "F-LB0",
+        "column": "seam_swap",
+        "rule": "floor",
+        "bound": 0.8
+      },
+      "M-post": {
+        "group": "F-LB0",
+        "column": "seam_post",
+        "rule": "floor",
+        "bound": 0.8
+      },
+      "M-swap__unmutated": {
+        "group": "F-LB0",
+        "column": "seam_swap_base",
+        "rule": "reading",
+        "bound": null
+      },
+      "D-LB1__per_node": {
+        "group": "D-LB1",
+        "column": "per_node",
+        "rule": "floor",
+        "bound": 0.8
+      },
+      "D-LB1__cumulative": {
+        "group": "D-LB1",
+        "column": "cumulative",
+        "rule": "reading",
+        "bound": null
+      },
+      "C-LB1__slope": {
+        "group": "D-LB1",
+        "column": "slope_inside",
+        "rule": "reading",
+        "bound": null
+      },
+      "D-LB1-4000__cumulative": {
+        "group": "D-LB1-4000",
+        "column": "cumulative",
+        "rule": "floor",
+        "bound": 0.8
+      },
+      "D-LB1-4000__per_node": {
+        "group": "D-LB1-4000",
+        "column": "per_node",
+        "rule": "reading",
+        "bound": null
+      },
+      "D-LB4__cumulative": {
+        "group": "D-LB4",
+        "column": "cumulative",
+        "rule": "floor",
+        "bound": 0.8
+      },
+      "D-LB4__per_node": {
+        "group": "D-LB4",
+        "column": "per_node",
+        "rule": "reading",
+        "bound": null
+      },
+      "U-LB4": {
+        "group": "D-LB4",
+        "column": "unit_cumulative",
+        "rule": "reading",
+        "bound": null
+      },
+      "C-LB4__slope": {
+        "group": "D-LB4",
+        "column": "slope_inside",
+        "rule": "reading",
+        "bound": null
+      },
+      "D-LB5__cumulative": {
+        "group": "D-LB5",
+        "column": "cumulative",
+        "rule": "floor",
+        "bound": 0.8
+      },
+      "D-LB5__censoring": {
+        "group": "D-LB5",
+        "column": "censoring",
+        "rule": "reading",
+        "bound": null
+      },
+      "F-LB5c__any": {
+        "group": "F-LB5c",
+        "column": "any",
+        "rule": "ceiling",
+        "bound": 0.05
+      },
+      "F-LB5c__competing": {
+        "group": "F-LB5c",
+        "column": "competing",
+        "rule": "reading",
+        "bound": null
+      },
+      "F-LB5c__competing_1_retention": {
+        "group": "F-LB5c",
+        "column": "p05__competing_1_retention",
+        "rule": "reading",
+        "bound": null
+      },
+      "F-LB5c__competing_2_retention": {
+        "group": "F-LB5c",
+        "column": "p05__competing_2_retention",
+        "rule": "reading",
+        "bound": null
+      },
+      "F-LB5c__competing_3_retention": {
+        "group": "F-LB5c",
+        "column": "p05__competing_3_retention",
+        "rule": "reading",
+        "bound": null
+      },
+      "F-IPSI__any": {
+        "group": "F-IPSI",
+        "column": "any",
+        "rule": "ceiling",
+        "bound": 0.05
+      },
+      "D-IPSI__any": {
+        "group": "D-IPSI",
+        "column": "any",
+        "rule": "floor",
+        "bound": 0.8
+      },
+      "D-IPSI__tilt": {
+        "group": "D-IPSI",
+        "column": "tilt",
+        "rule": "reading",
+        "bound": null
+      },
+      "B-LB0": {
+        "group": "B-LB0",
+        "column": "any",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "B-LB3": {
+        "group": "B-LB3",
+        "column": "any",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "B-F-LB0": {
+        "group": "B-F-LB0",
+        "column": "any",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "B-LB1": {
+        "group": "B-LB1",
+        "column": "confounding",
+        "rule": "floor",
+        "bound": 0.8
+      },
+      "B-LBC__normal": {
+        "group": "B-LBC",
+        "column": "normal_any",
+        "rule": "reading",
+        "bound": null
+      }
+    },
+    "gates": "one-sided 99% Clopper-Pearson; tail cells at most 1.5 alpha', alpha' = 0.05/23",
+    "unreadable": "a rejection under a ceiling, none under a floor",
+    "streams": {
+      "O-LB0": "x132b-O-LB0",
+      "O-LB3": "x132b-O-LB3",
+      "O-LB5": "x132b-O-LB5",
+      "O-LB6": "x132b-O-LB6",
+      "O-LB3s": "x132b-O-LB3s",
+      "O-LBC": "x132b-O-LBC",
+      "O-LB5c": "x132b-O-LB5c",
+      "O-IPSI": "x132b-O-IPSI",
+      "T-LB0": "x132b-T-LB0",
+      "T-LB3": "x132b-T-LB3",
+      "F-LB0": "x132b-F-LB0",
+      "D-LB1": "x132b-D-LB1",
+      "D-LB1-4000": "x132b-D-LB1-4000",
+      "D-LB4": "x132b-D-LB4",
+      "D-LB5": "x132b-D-LB5",
+      "F-LB5c": "x132b-F-LB5c",
+      "F-IPSI": "x132b-F-IPSI",
+      "D-IPSI": "x132b-D-IPSI",
+      "B-LB0": "x132b-B-LB0",
+      "B-LB3": "x132b-B-LB3",
+      "B-F-LB0": "x132b-B-F-LB0",
+      "B-LB1": "x132b-B-LB1",
+      "B-LBC": "x132b-B-LBC"
+    },
+    "property_failure_bound": 0.01,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.25,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "tests/studies/inverse_weight_calibration_longitudinal.py": "8c4fbec7f454b9921aad107186ce31f7a04c5ce0ddb7b4f70c587dd0369b7de7",
+    "tests/studies/inverse_weight_calibration_longitudinal_properties.py": "e2ca28a23b485ed309afc37b29c38d056573de339e865c2581f3dddeec77d192",
+    "tests/studies/inverse_weight_calibration_longitudinal_pilot.py": "4b37c7b09b56de6506f614a2a383d3fe57f209882ea3aa08625dce8ea9fa668d",
+    "tests/studies/_inverse_weight_longitudinal_laws.py": "06852c77e689517e782806ce2f51af4b1cd410268c8d1d737502b6b3c2372928",
+    "tests/studies/evidence/properties.py": "00f607611544bd299570d65373bc557831548e57dc7841a141f4aabe3292245b",
+    "tests/studies/evidence/property_verdicts.py": "4c774fa8e3d3c09c0d7be6821170d86a1c1170339fb2749ec6034211c93274f9",
+    "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
+  },
+  "reference_sha256": {},
+  "sha256": {
+    "replicates.parquet": "2ede9c1c5c920cb374be84942e3f3fe8f34396d2ed1fd7dcf213e67fa61f8252",
+    "summary.csv": "707795599b0389c1581ca37734920fc4ea1e98664072b1ad741a08a640de1fb0",
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
+    "performance-tests.csv": "4457ecfd84b03c09a350fefc5b3a34f8fe117c89f2a3baf8a3f6bb48fe08b42e",
+    "property-replicates.parquet": "79086c69d667cefb0b1b43896fd7fb49c45779644dc1bf4ef720d12a30e5d478",
+    "properties.csv": "e13d28f185a4d5b89a0820e52fbe1974393cb8e9d5a23ec4fa09aaf79ebb97e3",
+    "gates.csv": "08ead6f21db9148b7434ff4e3f4ae1649400871cfde3a64ddd263cbb25ca0ed6"
+  }
+}

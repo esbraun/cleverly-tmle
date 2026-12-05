@@ -23,7 +23,7 @@ report                                    what one row says
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
@@ -620,6 +620,17 @@ class LongitudinalNuisanceDiagnostics:
     networks : tuple of NetworkDiagnostics
         On a ``joint_learner=`` fit, what each outer fold's network training did in draw
         ``reported_repeat``: its epochs, kept epoch and loss curves.  Empty otherwise.
+    weight_calibration : InverseWeightCalibration or None
+        The inverse-weight calibration of every factor the fit divides by, per node and
+        cumulative per regimen (:func:`~cleverly.validation.inverse_weight_calibration`),
+        whose tested members share one Bonferroni family with the fit's calibration slopes.
+        ``None`` when the fit carries no reading.
+    weight_calibration_omission : str or None
+        Why ``weight_calibration`` is ``None``: the refusal's text, or ``None``.
+
+    Attributes
+    ----------
+    findings : tuple of str
     """
 
     rows: tuple[LongitudinalNuisanceRow, ...]
@@ -631,6 +642,69 @@ class LongitudinalNuisanceDiagnostics:
     repeat_spread_omission: str | None = None
     representers: tuple[Any, ...] = ()
     networks: tuple[Any, ...] = ()
+    weight_calibration: Any = field(default=None, compare=False)
+    weight_calibration_omission: str | None = None
+
+    @property
+    def findings(self) -> tuple[str, ...]:
+        """The inverse-weight members that are findings, one sentence each."""
+        reading = self.weight_calibration
+        if reading is None:
+            return ()
+        from ._weight_calibration import weight_finding
+
+        return tuple(weight_finding(test, reading.level) for test in reading.tests if test.finding)
+
+    def weight_calibration_frame(self, data: Any = None) -> Any:
+        """Return one row per inverse-weight member.
+
+        Parameters
+        ----------
+        data : Any
+            A dataframe or fitted container whose backend to match. ``None`` uses the
+            backend recorded on the reading.
+
+        Returns
+        -------
+        dataframe
+            The reading's :meth:`~cleverly.validation.InverseWeightCalibration.to_frame`.
+
+        Raises
+        ------
+        ValueError
+            When the fit has no inverse-weight reading; the message gives the reason.
+        """
+        return self._weights().to_frame(data)
+
+    def weight_groups_frame(self, name: str, data: Any = None) -> Any:
+        """Return one row per group of one inverse-weight member.
+
+        Parameters
+        ----------
+        name : str
+            The member, such as ``"cumulative (always)"``.
+        data : Any
+            A dataframe or fitted container whose backend to match.
+
+        Returns
+        -------
+        dataframe
+            The member's groups, from the lowest score up.
+
+        Raises
+        ------
+        ValueError
+            When the fit has no inverse-weight reading; the message gives the reason.
+        """
+        return self._weights().groups_frame(name, data)
+
+    def _weights(self) -> Any:
+        if self.weight_calibration is None:
+            raise ValueError(
+                "this fit has no inverse-weight reading: "
+                f"{self.weight_calibration_omission or 'none was built'}"
+            )
+        return self.weight_calibration
 
     def representer_frame(self, data: Any = None) -> Any:
         """Return one row per regimen, member and node of a ``riesz_tmle`` fit's representer.

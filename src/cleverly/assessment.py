@@ -4200,9 +4200,11 @@ class DiagnosticsFacade(_CapabilityFacade):
         NuisanceDiagnostics or LongitudinalNuisanceDiagnostics
             Held-out diagnostics for point or sequential nuisance models. Point-treatment
             reports also retain C-TMLE selection state and pair repeated-split spread with
-            each reported standard error when those artifacts exist. A point TMLE report
-            carries the inverse-weight calibration reading (``weight_calibration``), whose
-            findings join the calibration-slope findings in one Bonferroni family.
+            each reported standard error when those artifacts exist. A point TMLE report and
+            a longitudinal one carry the inverse-weight calibration reading
+            (``weight_calibration``), whose findings join the calibration-slope findings in
+            one Bonferroni family; on a longitudinal fit it reads each node's factors and
+            each regimen's cumulative weight.
         """
         self._require("nuisance_models")
 
@@ -4228,7 +4230,11 @@ class DiagnosticsFacade(_CapabilityFacade):
 
                 return dose_nuisance_report(self._result)
             if _family(self._result) == "longitudinal":
-                return _longitudinal_nuisances(self._result)
+                from .validation._weight_longitudinal import attach_longitudinal_weights
+
+                return attach_longitudinal_weights(
+                    self._result, _longitudinal_nuisances(self._result)
+                )
             from .validation.nuisance import nuisance_diagnostics
 
             return nuisance_diagnostics(self._result)
@@ -5289,6 +5295,8 @@ def _nuisance_item(
         detail = f"{len(finite)} longitudinal nuisance loss value(s) are available"
         if report.omissions:
             detail += f"; {len(report.omissions)} role omission(s) are recorded"
+        if findings:
+            detail += "; " + "; ".join(findings)
         # The note a point-treatment report carries for the same status. The longitudinal
         # report publishes no spread and holds no status, so the note is read off the
         # result here. An interpreter called without a result adds none.
@@ -6168,6 +6176,29 @@ def _pre_node_support_item(smallest: float, floor: float) -> AssessmentItem:
     return AssessmentItem("support", AssessmentStatus.COMPLETED, detail)
 
 
+def _blip_weight_item(result: Any) -> AssessmentItem:
+    """The nuisance row of a blip projection's inverse-weight members, read in one family."""
+    from .validation._weight_calibration import weight_finding
+    from .validation._weight_longitudinal import blip_weight_reading
+
+    reading = blip_weight_reading(result)
+    findings = [weight_finding(test, reading.level) for test in reading.tests if test.finding]
+    if findings:
+        return AssessmentItem(
+            "nuisance_models",
+            AssessmentStatus.WARNING,
+            "; ".join(findings),
+            ("inspect inverse_weight_calibration(result)",),
+        )
+    tested = sum(1 for test in reading.tests if test.tested)
+    return AssessmentItem(
+        "nuisance_models",
+        AssessmentStatus.COMPLETED,
+        f"{tested} inverse-weight member(s) tested in a family of {reading.family_size}, "
+        "no finding",
+    )
+
+
 def _blip_item(
     operation: str, report: Any, result: Any, arguments: Mapping[str, Any]
 ) -> AssessmentItem:
@@ -6194,6 +6225,8 @@ def _blip_item(
                 items[label] = interpret(entry["stage_a"], fit, arguments)
                 if entry["pre_node"]:
                     items[f"{label} pre-node"] = _pre_node_learner_item(entry["pre_node"])
+        if operation == "nuisance_models":
+            items["inverse weights"] = _blip_weight_item(result)
         return _combined_candidate_item(operation, items)
     if operation == "score_equations":
         payload = _frame_payload(report)

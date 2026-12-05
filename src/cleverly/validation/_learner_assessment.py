@@ -906,13 +906,19 @@ def _calibration_check(result: Any, estimand: str | None = None) -> LearnerCheck
     members: tuple[Any, ...] = ()
     pseudo_lines: list[str] = []
     if longitudinal.is_longitudinal(result):
-        # Longitudinal fits carry no inverse-weight reading yet (X132 Part B), so the family
-        # is the tested slopes alone.
-        tested_list, names = longitudinal.calibration_reports(result)
+        # The members are read from the cached facade answer (X132 Part B), as a point fit's
+        # are, so this check and nuisance_models() print the same redraw p-values; they join
+        # the tested slopes in one family.
+        cached = result.diagnostics.nuisance_models()
+        tested_list, names = longitudinal.calibration_reports(result, cached)
         tested = tuple(tested_list)
         evaluation = "in_sample" if longitudinal.in_sample(result) else "out_of_fold"
-        family = len(tested)
+        reading_ = cached.weight_calibration
+        members = () if reading_ is None else reading_.tests
+        family = len(tested) if reading_ is None else reading_.family_size
     elif families.is_blip(result):
+        from ._weight_longitudinal import blip_weight_reading
+
         tested_list, names, pseudo_lines = families.blip_calibration_reports(result)
         tested = tuple(tested_list)
         evaluation = (
@@ -920,7 +926,15 @@ def _calibration_check(result: Any, estimand: str | None = None) -> LearnerCheck
             if all(longitudinal.in_sample(fit) for fit in result.node_fits)
             else "out_of_fold"
         )
-        family = len(tested)
+        # The node fits' members and the pre-node retention's join the slopes in one family
+        # (X132 Part B), so the retention is tested here, as members.
+        reading_ = blip_weight_reading(result)
+        members = reading_.tests
+        family = reading_.family_size
+        pseudo_lines = [
+            families.BLIP_RETENTION_MEMBERS if line == families.BLIP_RETENTION_OMISSION else line
+            for line in pseudo_lines
+        ]
     else:
         # A point fit reads the cached facade answer, so this check, run_all and
         # validate_result share one reading and print the same redraw p-values, on an
@@ -944,7 +958,7 @@ def _calibration_check(result: Any, estimand: str | None = None) -> LearnerCheck
             family = report._family_size
             reading_ = report.weight_calibration
             members = () if reading_ is None else reading_.tests
-    values: dict[str, float] = {}
+    values: dict[str, float] = {"family_size": float(family)}
     lines: list[str] = []
     found = False
     for model, display in zip(tested, names, strict=True):

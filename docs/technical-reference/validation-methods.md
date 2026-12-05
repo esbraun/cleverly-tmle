@@ -278,8 +278,41 @@ non-TMLE fit (the [inverse-weight refusals](#inverse-weight-calibration)), an in
 mechanism (`IW_IN_SAMPLE`), a collaborative C-TMLE working mechanism (`IW_SELECTED`; the working
 mechanism is not meant to balance the covariates it left out), a direct `riesz_tmle` fit (the
 redirect to its representer report), a mechanism whose rows do not sum to one, fewer than 40
-clusters, and `draws=0`. Fits over time get no bands yet. Pass the `CovariateBalance` itself to
-`plotting.balance` so the figure draws that table's bands, with its seed.
+clusters, and `draws=0`. Pass the `CovariateBalance` itself to `plotting.balance` so the figure
+draws that table's bands, with its seed.
+
+**Over time.** On a discrete-time fit, `covariate_balance` returns a `BalanceOverTime` whose
+per-stratum `confounding`, `censoring` and eliminated-cause rows carry bands
+(`sensitivity/_balance_time_bands.py`). A row at node $t$ compares two groups of $A_t$ within the
+units that share the earlier treatments. Under the null that $A_t$ given the history $H_t$ follows
+its fitted law, and conditional on $H_t$ (which fixes the stratum, the earlier factors and the
+covariates up to $t$), the rows' labels are independent draws from $\hat g_t(\cdot \mid H_t)$. So
+the construction above applies within each stratum: each draw redraws the labels at the node,
+recomputes the bounded weight $1/\operatorname{bound}(\prod_{s<t} \hat g_s \prod_{s<t} \hat c_s
+\cdot \hat g_t(a))$ at the drawn label, the groups, the Hajek means and the spread, and the band
+and the p-value come from the draws. A censoring row redraws retention from the censoring factor,
+with its own factor floored at `OWN_FLOOR`, and an eliminated-cause row the competing factor.
+
+| term | over time |
+| --- | --- |
+| family | the per-stratum rows with a null law whose stratum expects at least $e_{\min}$ rows in each group under the fitted law, and whose covariate varies in the stratum. $e_{\min}$ is the smallest $e$ with $e^{-e}(1 + e) < 0.05/(4m)$, $m$ the candidate rows, so every row of the family can reach a finding; it reads scores, never labels. A row in the family whose observed group is too small for an SMD keeps no finding |
+| draws and cost | $B = \max(2000, 800 m)$. One draw costs $6 K_e n_e p_e$ multiply-adds per stratum, the stratum's contrasts, rows and covariates; above Part A's work cap $B$ is reduced to no fewer than $200 m$. Below that, and on a clustered fit (where independent redraws would understate the variance), each row prints the null-form error of its stratum's per-arm weight table, with the within-cluster cross-products when clustered, and no band, p-value or finding: over time the weights are cumulative products, and in strata of a few hundred to a few thousand rows that linearized error missed the redraw spread of the SMD by up to half, in both directions, so the normal reference's tail at the family level is not the nominal one (`NORMAL_UNCALIBRATED`; in the registered [longitudinal study](method-evidence/inverse-weight-calibration-longitudinal.md), 122 of 400 null data sets of 2,000 units in 200 clusters gave a finding, 0.305). `draws=` forces redraws above the cap |
+| streams | an exposure draws from `SeedSequence([seed, BALANCE_TAG, crc32("<diagnostic>:<exposure>")])`, so a row's p-value does not depend on which other exposures the call bands, and the point table's stream does not move |
+| feedback rows | no band: a later covariate may depend on the earlier treatment, so its weighted SMD is not zero under a correct mechanism, and no null law follows from the mechanism alone |
+| averages | `average()` and the summary's tables average over strata by stabilized person-time, whose numerator depends on the node's labels, so the averages carry no band; `to_frame()` holds each stratum's band, p-value and `finding` |
+| empty bands | in-sample learned factors (`IW_LONGITUDINAL_IN_SAMPLE`; a declared node keeps its band), a collaborative fit's selected mechanism, fewer than 40 clusters, a law whose rows do not sum to one, and `draws=0`; a clustered fit and a call above the work cap print the null-form error alone (above) |
+
+The registered [longitudinal study](method-evidence/inverse-weight-calibration-longitudinal.md)
+measured the bands' any-finding rate at 0.0355 on the true factors, 0.051 with heavy weights and
+0.017 on a correct cross-fitted logistic, all gated at 0.075, and they found an omitted
+interaction on every fit.
+
+`functions=` stays refused over time, because the rows are the history's own columns. A
+continuous-time survival fit's balance carries no bands.
+
+| witness | what it checks |
+| --- | --- |
+| `tests/unit/test_balance_time_bands.py` | on a two-node fixed-score panel, the stratum layout against the table's SMDs; the stratum's redraw law, bounded denominators and covariates against the panel's declared scores; the Monte Carlo p-values and band ends against the exact law over all $2^{18}$ label assignments of one stratum, computed from those declared scores, at $B = 20{,}000$; three mutations against that law, each of which moves the band: holding the observed own factor, holding the observed spread, and redrawing the earlier node; feedback and small-strata rows without a band; the seed replay and the exposure streams; $e_{\min}$ at two family sizes; the draw floor; the clustered and the large-call calls printing errors with no band or finding, and the normal bands the study's form reads; on a fit, the point columns unchanged by the bands and the in-sample omission |
 
 **What it does not tell you.** A table with bands prints the shared sentences of `iw_cannot_show`
 (only the first on declared probabilities) and its own reference sentence, none of the
@@ -789,6 +822,42 @@ test would flag the clip. Each member prints the bound the estimator applied (`b
 of rows it moved (`clipped_share`), also per group. A repeated cross-fit is read on its first draw,
 which is fixed before the data are seen; `n_repeats` records the number of draws. On `DRTMLE` the
 reading is of the initial out-of-fold mechanism, which the default `"Q"` guard then fluctuates.
+
+**Fits over time.** On a longitudinal TMLE, SDR or IPSI fit (and `SurvivalCTMLE`,
+`SurvivalDRTMLE` and an analytic `RieszLTMLE`), the members are each node's treatment factor on
+each regimen's followers, the rows its weight divides on, split by arm for a dynamic regimen and
+read once where two regimens read the same rows and scores; a stochastic policy's node weighted
+by the policy's probability of the arm; an incremental node's tilt as a general ratio member,
+$Y = \delta_A$ over $\tilde s = \sum_k \delta_k g_k$, with null variance
+$(\delta - 1)^2 g(1 - g)/\tilde s^2$; each node's censoring and competing factors; and per regimen
+a cumulative member. The cumulative member pairs each unit with each step it reaches, weight
+$w M_{k-1}$ and stratifier $M_{k-1} \max_y \rho(y)$, with $M_{k-1}$ the product of the unit's
+earlier ratios. Its moment is a sum of martingale differences, so each step's label is redrawn
+from its fitted law with the earlier weight held, which is conservative where the node scores
+approach 0 or 1. The slopes of [the longitudinal calibration check](#calibration-slope-rule) and
+the tested members share one family, counted label-free. On SDR and IPSI the members read each
+fold mechanism's held-out predictions. A continuous node has no member (its weight is a density
+ratio, read by `ratio_balance`), and a modified treatment policy's members are numbers only.
+
+A blip projection tests each node fit's members, named by the node, and the pre-node retention
+$1/\hat{\bar\pi}_{t-1}$ the projection divides by: its censoring and competing factors before the
+node, once where a node fit reads the same model, and their running product over two or more
+steps. `tests/unit/test_weight_calibration_longitudinal.py` checks the per-node, cumulative and
+tilt moments on an enumerated two-node law with mutation controls whose exact moments differ, and
+on real policy, IPSI, eliminating and collaborative fits checks that each member reads the node's
+own labels, scores and policy weight (a deliberate mutation of each fails it).
+`tests/unit/test_learner_assessment_families.py` checks the blip family.
+
+The registered
+[longitudinal study](method-evidence/inverse-weight-calibration-longitudinal.md) gates the members
+of three-node `LTMLE` and IPSI fits. On the true factors every member rejected at 0.05 in 0.039 to
+0.056 of fits and each family gave a finding on 0.026 to 0.046, with heavy weights, a stochastic
+policy, an eliminated competing cause, clusters and an incremental tilt. On correct learned fits
+the shipped rule gave a finding on 0.009 to 0.010. The per-node members found an omitted
+interaction on every fit; the cumulative member found a lagged term they missed (0.905 against
+0.010) and a censoring learner that omits treatment (0.957). On an incremental fit the family's
+detection (0.885 at $n = 4000$) exceeds the tilt member's alone (0.408). SDR, the blip projection
+and the survival and Riesz fits are unit-tested only.
 
 **Refusals.** The test covers TMLE estimators only. A non-TMLE fit is redirected to its TMLE
 counterpart, a dose-response or g-computation fit refuses as an invalid declaration, and the

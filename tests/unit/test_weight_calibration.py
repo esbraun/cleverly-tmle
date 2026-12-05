@@ -998,9 +998,6 @@ FAMILY_REFUSALS = {
         RefusalReason.INVALID_DECLARATION,
         None,
     ),
-    "LTMLE": (_stand_in("longitudinal", "tmle"), RefusalReason.IMPLEMENTATION_GAP, "X132"),
-    "SDR": (_stand_in("longitudinal", "sdr"), RefusalReason.IMPLEMENTATION_GAP, "X132"),
-    "IPSI": (_stand_in("longitudinal", "ipsi"), RefusalReason.IMPLEMENTATION_GAP, "X132"),
     **{
         family: (_stand_in(family), RefusalReason.IMPLEMENTATION_GAP, "X132")
         for family in (
@@ -1008,7 +1005,6 @@ FAMILY_REFUSALS = {
             "continuous_survival",
             "continuous_longitudinal",
             "effect_modification",
-            "blip",
             "exposure_ranking",
         )
     },
@@ -1035,6 +1031,33 @@ FAMILY_REFUSALS = {
         RefusalReason.IMPLEMENTATION_GAP,
         "X132",
     ),
+    "longitudinal replicate design": (
+        _stand_in("longitudinal", "tmle", **{**_NO_DESIGN, "replicates": object()}),
+        RefusalReason.IMPLEMENTATION_GAP,
+        "X132",
+    ),
+    "longitudinal two-phase": (
+        _stand_in("longitudinal", "tmle", **{**_NO_DESIGN, "two_phase": object()}),
+        RefusalReason.IMPLEMENTATION_GAP,
+        "X132",
+    ),
+    "blip replicate design": (
+        _stand_in("blip", "tmle", **{**_NO_DESIGN, "replicates": object()}),
+        RefusalReason.IMPLEMENTATION_GAP,
+        "X132",
+    ),
+    "blip node-fit replicate design": (
+        SimpleNamespace(
+            assessment_family="blip",
+            data=None,
+            node_fits=[
+                SimpleNamespace(data=SimpleNamespace(**_NO_DESIGN)),
+                SimpleNamespace(data=SimpleNamespace(**{**_NO_DESIGN, "replicates": object()})),
+            ],
+        ),
+        RefusalReason.IMPLEMENTATION_GAP,
+        "X132",
+    ),
     "continuous treatment": (
         _stand_in("point", **{**_NO_DESIGN, "has_arms": False}),
         RefusalReason.API_REDIRECTION,
@@ -1051,10 +1074,6 @@ TEXTS = {
     "g-computation": "reads a fit's treatment model; a g-computation or parametric g-formula "
     "fit estimates none.",
     "parametric g-formula": "a g-computation or parametric g-formula fit estimates none.",
-    "LTMLE": "refuses a longitudinal fit: the per-node inverse weights and their cumulative "
-    "product are Part B of X132.",
-    "SDR": "Part B of X132.",
-    "IPSI": "Part B of X132.",
     "mediation": "refuses a mediation fit: the inverse-weight calibration of this family is "
     "Part C of X132.",
     "continuous_survival": "a continuous_survival fit",
@@ -1062,13 +1081,16 @@ TEXTS = {
     "effect_modification": "a effect_modification fit",
     "point effect modification": "refuses a effect_modification fit: the inverse-weight "
     "calibration of this family is Part C of X132.",
-    "blip": "a blip fit",
     "exposure_ranking": "a exposure_ranking fit",
     "dose_response": "reads the probability of a treatment arm, and a dose-response fit has a "
     "continuous treatment.",
     "two-phase": "refuses a fit with a sampling design (two-phase or case-control)",
     "case-control": "refuses a fit with a sampling design (two-phase or case-control)",
     "replicate design": "refuses a replicate-weight design",
+    "longitudinal replicate design": "refuses a replicate-weight design",
+    "longitudinal two-phase": "refuses a fit with a sampling design (two-phase or case-control)",
+    "blip replicate design": "refuses a replicate-weight design",
+    "blip node-fit replicate design": "refuses a replicate-weight design",
     "continuous treatment": "reads the probability of a treatment arm, and a continuous "
     "treatment has none: its weight is a density ratio.",
 }

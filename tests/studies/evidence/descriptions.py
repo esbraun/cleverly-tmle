@@ -17014,14 +17014,16 @@ STUDY_ESTIMANDS[(_IWC_SLUG, "ate")] = "the average treatment effect, by Gauss-He
 PROPERTIES.update(
     {
         "inverse_weight": (
-            "the inverse-weight calibration test holds its level on oracle scores, gives few "
-            "findings on a correct learner, detects miscalibrated weights, and its controls fail "
-            "as declared"
+            "the inverse-weight calibration test (point fits, and the per-node and cumulative "
+            "members of longitudinal fits) holds its level on oracle scores, gives few findings "
+            "on a correct learner, detects miscalibrated weights, and its controls fail as "
+            "declared"
         ),
         "balance": (
-            "the null bands of the weighted SMDs hold their level on oracle and learned scores, "
-            "the printed scale matches the SMD's spread, the test detects an omitted interaction, "
-            "and its control fails as declared"
+            "the null bands of the weighted SMDs (point fits, and each node's rows over time) "
+            "hold their level on oracle and learned scores, detect a misspecified treatment "
+            "model, the point bands' printed scale matches the SMD's spread, and their control "
+            "fails as declared"
         ),
     }
 )
@@ -17201,6 +17203,274 @@ for _iwc_cell, (_iwc_group, _iwc_what, _iwc_rule) in _IWC_CELLS.items():
     STUDY_CELLS[
         _IWC_SLUG, "balance" if _iwc_cell in _IWC_BALANCE else "inverse_weight", _iwc_cell
     ] = (f"{_IWC_GROUPS[_iwc_group]}: {_iwc_what}", _iwc_rule)
+
+#: ``inverse-weight-calibration-longitudinal`` (X132 Part B): the per-node and cumulative members
+#: of ``diagnostics.nuisance_models().weight_calibration`` on longitudinal fits, and the
+#: over-time null bands of ``covariate_balance``. The laws, groups and cells are those of
+#: ``tests/studies/inverse_weight_calibration_longitudinal.py`` and
+#: ``tests/studies/_inverse_weight_longitudinal_laws.py``, restated here;
+#: ``tests/unit/test_method_evidence.py`` checks that every published cell has a description.
+_IWL_SLUG = "inverse-weight-calibration-longitudinal"
+IMPLEMENTATIONS["cleverly-inverse-weight-calibration-longitudinal"] = (
+    "`cleverly` `LTMLE` with LB0's true treatment and retention factors declared, one fold, the "
+    "primary phase of the longitudinal inverse-weight calibration study: a sanity row on the law"
+)
+STUDY_SCENARIOS[(_IWL_SLUG, "LB0")] = (
+    "law LB0: three nodes, L_1 ~ N(0, 1), L_{t+1} = 0.5 L_t + 0.7 A_t + e, "
+    "A_t ~ Bernoulli(expit(-0.3 + 1.2 L_t + 0.6 A_{t-1})), retention "
+    "expit(2 - 0.5 L_t + 0.5 A_t), Y = 0.5 L_4 + A_3 + 0.3 W + e, n = 2,000"
+)
+STUDY_ESTIMANDS[(_IWL_SLUG, "ate_regimen[always vs never]")] = (
+    "the always-treat against never-treat contrast, exactly 1.6125"
+)
+_IWL_LAWS = {
+    "LB0": "LB0",
+    "LB1": "LB1, LB0 whose node-2 treatment adds -2 L_2 A_1",
+    "LB3": "LB3, LB0 with intercept -1.5 (heavy weights)",
+    "LB3s": "LB3s, LB0 with slope 2.5 (steep scores)",
+    "LB4": "LB4, LB0 whose node-2 treatment adds -2 L_1",
+    "LB5": "LB5, LB0 whose retention reads A_t at -1.5",
+    "LB5c": "LB5c, LB0 with an event and an eliminated competing cause after each retention",
+    "LB6": "LB6, LB0 with a stochastic policy at node 2",
+    "LBC": (
+        "LBC, LB0 in 200 clusters of 10 with a N(0, 1) cluster intercept in every treatment logit"
+    ),
+}
+_IWL_GROUPS = {
+    "O-LB0": ("LB0", "the true factors declared, 3,600 fits"),
+    "O-LB3": ("LB3", "the true factors declared, 3,600 fits"),
+    "O-LB5": ("LB5", "the true factors declared, 7,200 fits"),
+    "O-LB6": ("LB6", "the true factors declared, 3,600 fits"),
+    "O-LB3s": ("LB3s", "the true factors declared, 1,000 fits"),
+    "O-LBC": ("LBC", "the marginal factors declared, fitted with clusters, 14,400 fits"),
+    "O-LB5c": (
+        "LB5c",
+        "treatment and retention declared and the members read the true competing factor, "
+        "3,600 fits",
+    ),
+    "O-IPSI": ("LB0", "an IPSI fit (odds x1, x2) with the true factors declared, 7,200 fits"),
+    "T-LB0": ("LB0", "the true factors declared, 34,000 fits"),
+    "T-LB3": ("LB3", "the true factors declared, 30,000 fits"),
+    "F-LB0": ("LB0", "a five-fold cross-fitted main-terms logistic (correct), 1,000 fits"),
+    "D-LB1": ("LB1", "a cross-fitted main-terms logistic (misspecified), 1,000 fits"),
+    "D-LB1-4000": ("LB1", "a cross-fitted main-terms logistic at n = 4,000, 1,000 fits"),
+    "D-LB4": ("LB4", "node 2's learner blind to L_1, 1,000 fits"),
+    "D-LB5": ("LB5", "a censoring learner without A_t, 1,000 fits"),
+    "F-LB5c": (
+        "LB5c",
+        "a correct cross-fitted fit, the competing learner in L_t and A_t, 1,000 fits",
+    ),
+    "F-IPSI": ("LB0", "a cross-fitted IPSI fit with logistic learners (correct), 1,000 fits"),
+    "D-IPSI": ("LB1", "a cross-fitted IPSI fit at n = 4,000 (misspecified), 2,400 fits"),
+    "B-LB0": ("LB0", "the true factors declared, `covariate_balance`, 2,000 fits"),
+    "B-LB3": ("LB3", "the true factors declared, `covariate_balance`, 2,000 fits"),
+    "B-F-LB0": ("LB0", "a cross-fitted main-terms logistic, `covariate_balance`, 1,000 fits"),
+    "B-LB1": ("LB1", "a cross-fitted main-terms logistic, `covariate_balance`, 1,000 fits"),
+    "B-LBC": ("LBC", "the marginal factors declared with clusters, `covariate_balance`, 400 fits"),
+}
+_IWL_CEILING = "rejection upper bound at or below {bound}"
+_IWL_FLOOR = "rejection lower bound at or above {bound}"
+_IWL_READING = "reported with no verdict"
+_IWL_MEMBERS = {
+    "ltmle": (
+        *tuple(
+            name
+            for t in (1, 2, 3)
+            for name in (
+                f"treatment[{t}] arm 1 (always)",
+                f"treatment[{t}] arm 0 (never)",
+                f"censoring[{t}] retention",
+            )
+        ),
+        "cumulative (always)",
+        "cumulative (never)",
+    ),
+    "competing": (
+        *tuple(
+            name
+            for t in (1, 2, 3)
+            for name in (
+                f"treatment[{t}] arm 1 (always)",
+                f"treatment[{t}] arm 0 (never)",
+                f"censoring[{t}] retention",
+                f"competing[{t}] retention",
+            )
+        ),
+        "cumulative (always)",
+        "cumulative (never)",
+    ),
+    "policy": (
+        "treatment[1] arm 1 (always, half)",
+        "treatment[1] arm 0 (never)",
+        "censoring[1] retention",
+        "treatment[2] arm 1 (always)",
+        "treatment[2] arm 0 (never)",
+        "treatment[2] arm 0 (half)",
+        "treatment[2] arm 1 (half)",
+        "censoring[2] retention",
+        "treatment[3] arm 1 (always)",
+        "treatment[3] arm 1 (half)",
+        "treatment[3] arm 0 (never)",
+        "censoring[3] retention",
+        "cumulative (always)",
+        "cumulative (never)",
+        "cumulative (half)",
+    ),
+    "ipsi": (
+        *tuple(
+            name
+            for t in (1, 2, 3)
+            for name in (f"treatment[{t}] tilt (odds x2)", f"censoring[{t}] retention")
+        ),
+        "cumulative (natural course)",
+        "cumulative (odds x2)",
+    ),
+}
+
+
+def _iwl_slug(name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
+
+
+_IWL_CELLS: dict[str, tuple[str, str, str]] = {}
+for _iwl_group, _iwl_prefix, _iwl_kind, _iwl_gated in (
+    ("O-LB0", "S-LB0", "ltmle", True),
+    ("O-LB3", "S-LB3", "ltmle", True),
+    ("O-LB5", "S-LB5", "ltmle", True),
+    ("O-LB6", "S-LB6", "policy", True),
+    ("O-LBC", "S-LBC", "ltmle", True),
+    ("O-LB5c", "S-LB5c", "competing", True),
+    ("O-IPSI", "S-IPSI", "ipsi", True),
+    ("O-LB3s", "R-LB3s", "ltmle", False),
+):
+    _iwl_rule = _IWL_CEILING.format(bound="0.075") if _iwl_gated else _IWL_READING
+    _IWL_CELLS[f"{_iwl_prefix}__any"] = (
+        _iwl_group,
+        "any member's finding under the shipped Bonferroni rule (the fit's whole family)",
+        _iwl_rule,
+    )
+    for _iwl_member in _IWL_MEMBERS[_iwl_kind]:
+        _IWL_CELLS[f"{_iwl_prefix}__{_iwl_slug(_iwl_member)}"] = (
+            _iwl_group,
+            f"`{_iwl_member}` rejects at 0.05",
+            _iwl_rule,
+        )
+for _iwl_law in ("LB0", "LB3"):
+    for _iwl_label in ("always", "never"):
+        _IWL_CELLS[f"T-{_iwl_law}__{_iwl_label}"] = (
+            f"T-{_iwl_law}",
+            f"`cumulative ({_iwl_label})` built as in the learned family of 23 rejects at 0.05/23",
+            _IWL_CEILING.format(bound="1.5 x 0.05/23"),
+        )
+_IWL_CELLS.update(
+    {
+        "R-LBC__nocross": (
+            "O-LBC",
+            "`treatment[1] arm 1 (always)` with the within-cluster cross term dropped rejects at "
+            "0.05",
+            _IWL_READING,
+        ),
+        "F-LB0__any": (
+            "F-LB0",
+            "any finding under the shipped rule",
+            _IWL_CEILING.format(bound="0.05"),
+        ),
+        "F-LB0__per_node": ("F-LB0", "any per-node treatment finding", _IWL_READING),
+        "M-swap": (
+            "F-LB0",
+            "control: `treatment[2] arm 1 (always)`'s observed moment divides by 1 - s while the "
+            "reference stays shipped; that member's finding",
+            _IWL_FLOOR.format(bound="0.80"),
+        ),
+        "M-post": (
+            "F-LB0",
+            "control: the cumulative member groups by the post-label weight; any cumulative finding",
+            _IWL_FLOOR.format(bound="0.80"),
+        ),
+        "M-swap__unmutated": (
+            "F-LB0",
+            "the same member unmutated, at the same level",
+            _IWL_READING,
+        ),
+        "D-LB1__per_node": (
+            "D-LB1",
+            "any per-node treatment finding",
+            _IWL_FLOOR.format(bound="0.80"),
+        ),
+        "D-LB1__cumulative": ("D-LB1", "any cumulative finding", _IWL_READING),
+        "C-LB1__slope": (
+            "D-LB1",
+            "node 2's calibration slope inside its family interval",
+            _IWL_READING,
+        ),
+        "D-LB1-4000__cumulative": (
+            "D-LB1-4000",
+            "any cumulative finding",
+            _IWL_FLOOR.format(bound="0.80"),
+        ),
+        "D-LB1-4000__per_node": ("D-LB1-4000", "any per-node treatment finding", _IWL_READING),
+        "D-LB4__cumulative": ("D-LB4", "any cumulative finding", _IWL_FLOOR.format(bound="0.80")),
+        "D-LB4__per_node": ("D-LB4", "any per-node treatment finding", _IWL_READING),
+        "U-LB4": (
+            "D-LB4",
+            "the cumulative member built with unit weights, statistic and reference; any finding",
+            _IWL_READING,
+        ),
+        "C-LB4__slope": (
+            "D-LB4",
+            "node 2's calibration slope inside its family interval",
+            _IWL_READING,
+        ),
+        "D-LB5__cumulative": ("D-LB5", "any cumulative finding", _IWL_FLOOR.format(bound="0.80")),
+        "D-LB5__censoring": ("D-LB5", "any censoring finding", _IWL_READING),
+        "F-LB5c__any": (
+            "F-LB5c",
+            "any finding under the shipped rule",
+            _IWL_CEILING.format(bound="0.05"),
+        ),
+        "F-LB5c__competing": (
+            "F-LB5c",
+            "any competing finding under the shipped rule",
+            _IWL_READING,
+        ),
+        **{
+            f"F-LB5c__competing_{_t}_retention": (
+                "F-LB5c",
+                f"`competing[{_t}] retention` rejects at 0.05",
+                _IWL_READING,
+            )
+            for _t in (1, 2, 3)
+        },
+        "F-IPSI__any": (
+            "F-IPSI",
+            "any finding under the shipped rule",
+            _IWL_CEILING.format(bound="0.05"),
+        ),
+        "D-IPSI__any": (
+            "D-IPSI",
+            "any finding of the IPSI fit's family",
+            _IWL_FLOOR.format(bound="0.80"),
+        ),
+        "D-IPSI__tilt": ("D-IPSI", "any tilt member's finding", _IWL_READING),
+        "B-LB0": ("B-LB0", "any balance finding over time", _IWL_CEILING.format(bound="0.075")),
+        "B-LB3": ("B-LB3", "any balance finding over time", _IWL_CEILING.format(bound="0.075")),
+        "B-F-LB0": ("B-F-LB0", "any balance finding over time", _IWL_CEILING.format(bound="0.075")),
+        "B-LB1": ("B-LB1", "any confounding row's finding", _IWL_FLOOR.format(bound="0.80")),
+        "B-LBC__normal": (
+            "B-LBC",
+            "any finding of the clustered normal bands the shipped form withholds",
+            _IWL_READING,
+        ),
+    }
+)
+for _iwl_cell, (_iwl_group, _iwl_what, _iwl_rule) in _IWL_CELLS.items():
+    _iwl_law, _iwl_fit = _IWL_GROUPS[_iwl_group]
+    STUDY_CELLS[
+        _IWL_SLUG, "balance" if _iwl_cell.startswith("B-") else "inverse_weight", _iwl_cell
+    ] = (
+        f"{_IWL_LAWS[_iwl_law]}, {_iwl_fit}: {_iwl_what}",
+        _iwl_rule,
+    )
 
 #: ``learner-assessment-longitudinal`` (X130 Part C): the history test of each binary node
 #: mechanism, the sequential-regression slopes, the per-node coverage and balance checks of a

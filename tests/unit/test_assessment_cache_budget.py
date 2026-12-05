@@ -914,6 +914,9 @@ _SAFE = {
     ("sensitivity/_balance_bands.py", "SeedSequence([int(seed), BALANCE_TAG])"): (
         "list seed: resolve_assessment_seed's root with the balance tag"
     ),
+    ("sensitivity/_balance_time_bands.py", "SeedSequence([int(seed), BALANCE_TAG, tag])"): (
+        "list seed: resolve_assessment_seed's root with the balance tag and the exposure's tag"
+    ),
     ("validation/_weight_calibration.py", "SeedSequence([int(seed), IW_TAG, key])"): (
         "list seed: resolve_assessment_seed's root with the inverse-weight tag and the member key"
     ),
@@ -1015,6 +1018,9 @@ def test_every_operation_is_classified() -> None:
         "diagnostics.run_all",
         "sensitivity.run_all",
         "sensitivity.derived_risk_ratio",
+        # A blip projection's inverse-weight members (X132 Part B), read by the calibration
+        # check. It names no capability row, so the rule keeps it, never evicts it.
+        "diagnostics.blip_weight_calibration",
     }
     literal = re.compile(r'_cached\(\s*[\w.]+,\s*"([^"]+)"')
     found = set()

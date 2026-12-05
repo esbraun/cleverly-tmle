@@ -285,7 +285,7 @@ declarations that name no blip.
 | operation | status |
 | --- | --- |
 | `diagnostics.support()` | each node fit's longitudinal support report, the smallest cumulative probability of each cell and, after censoring before the node, the smallest $\hat{\bar\pi}_{t-1}$, which warns at the `g_bounds` floor |
-| `diagnostics.nuisance_models()` | each node fit's nuisance report, and each pre-node stage's retention (with the competing factor of an `eliminate=` fit) and stage-B Super Learners, which warn on a failed candidate or a risk that is not finite; `result.nuisance_report()` adds the clipped shares and the regressed components |
+| `diagnostics.nuisance_models()` | each node fit's nuisance report, and each pre-node stage's retention (with the competing factor of an `eliminate=` fit) and stage-B Super Learners, which warn on a failed candidate or a risk that is not finite, and the projection's inverse-weight members, read in one family over every node fit and the pre-node retention (a node fit's report carries no reading of its own); `result.nuisance_report()` adds the clipped shares and the regressed components |
 | `diagnostics.score_equations()` | every stacked score of every node fit, stage A and stage B, against the fit's `tol` |
 | `diagnostics.corrections()` | not applicable: no point-treatment correction system |
 | `diagnostics.truncation_curve(bounds)` | refits every node at each cumulative bound on the fit's own split and seed; `result.truncation_report(bounds)` returns the same rows as a frame |

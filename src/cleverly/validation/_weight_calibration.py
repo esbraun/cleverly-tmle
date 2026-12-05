@@ -212,6 +212,12 @@ _IW_CANNOT_SHOW: Final[tuple[str, ...]] = (
     "functions=.",
 )
 
+#: The last sentence on a longitudinal reading, whose balance tables take no functions=.
+_IW_LEARNED_LONGITUDINAL: Final = (
+    "A learned score nearly balances the functions it fits as terms, so on learned scores the "
+    "test is conservative there and informative mainly on other functions of the history."
+)
+
 #: The redraw reference's sentence.
 IW_REDRAW: Final = (
     "The p-values redraw each indicator from the score, which is exact for a declared "
@@ -263,7 +269,10 @@ def iw_large_note(seconds: float | None) -> str:
 
 
 def iw_cannot_show(
-    references: Sequence[str | None] = (), *, seconds: float | None = None
+    references: Sequence[str | None] = (),
+    *,
+    seconds: float | None = None,
+    functions: bool = True,
 ) -> tuple[str, ...]:
     """What a reading cannot show, with the sentence of each reference it used.
 
@@ -276,12 +285,16 @@ def iw_cannot_show(
         The references the reading used.
     seconds : float or None
         The time forced redraws would take, for the large-call note.
+    functions : bool
+        Whether the reading's balance tests take ``functions=``; a longitudinal one does not,
+        so its last general sentence names no keyword.
 
     Returns
     -------
     tuple of str
         The sentences.
     """
+    general = _IW_CANNOT_SHOW if functions else (*_IW_CANNOT_SHOW[:-1], _IW_LEARNED_LONGITUDINAL)
     extra = []
     if "redraw" in references:
         extra.append(IW_REDRAW)
@@ -289,7 +302,7 @@ def iw_cannot_show(
         extra.append(IW_CLUSTERED)
     if "chi_square_large" in references:
         extra.append(iw_large_note(seconds))
-    return (*_IW_CANNOT_SHOW, *extra)
+    return (*general, *extra)
 
 
 #: Added on a DR-TMLE fit whose guard fluctuates the mechanism.
@@ -310,7 +323,15 @@ IW_WEIGHTED: Final = (
     "approximate when the weights carry information about its error."
 )
 
-Mechanism = Literal["propensity", "missingness", "treatment_observation", "intermediate"]
+Mechanism = Literal[
+    "propensity",
+    "missingness",
+    "treatment_observation",
+    "intermediate",
+    "censoring",
+    "competing",
+    "cumulative",
+]
 Role = Literal["estimated", "declared", "collaborative_working_model"]
 Reference = Literal["redraw", "chi_square_clustered", "chi_square_large"]
 
@@ -357,11 +378,16 @@ class InverseWeightTest:
     ----------
     name : str
         The member's name, such as ``"propensity[1]"`` or ``"missingness"``.
-    mechanism : {"propensity", "missingness", "treatment_observation", "intermediate"}
-        The mechanism the clever covariate divides by.
+    mechanism : str
+        The mechanism the clever covariate divides by: ``"propensity"``, ``"missingness"``,
+        ``"treatment_observation"``, ``"intermediate"``, ``"censoring"``, ``"competing"`` or
+        ``"cumulative"``. On a longitudinal fit ``"censoring"``
+        and ``"competing"`` are a node's retention factors, and ``"cumulative"`` the
+        increments of a regimen's cumulative inverse weight.
     level : str
         The level the score is the probability of: the arm, ``"recorded"``, or the targeted
-        intermediate level.
+        intermediate level; ``"tilt"`` for an incremental node's tilt and the regimen's
+        label for a cumulative member.
     role : {"estimated", "declared", "collaborative_working_model"}
         Whether the score was fitted, declared, or selected by a collaborative search.
     statistic : float
@@ -401,6 +427,9 @@ class InverseWeightTest:
         The redraws ``B`` under ``"redraw"``, else ``None``.
     exceedances : int or None
         The redraws ``k`` whose statistic reached the observed one, else ``None``.
+    node : int or None
+        The node, counted from one, of a longitudinal member; ``None`` on a point fit and on
+        a cumulative member.
     """
 
     name: str
@@ -423,6 +452,7 @@ class InverseWeightTest:
     reference: Reference | None = None
     draws: int | None = None
     exceedances: int | None = None
+    node: int | None = None
 
     @property
     def largest(self) -> WeightGroup | None:
@@ -1488,16 +1518,21 @@ def _cannot_show(
 def inverse_weight_calibration(
     result: Any, random_state: int | None = None, draws: int | None = None
 ) -> InverseWeightCalibration:
-    """Test whether the inverse weights of a point TMLE fit are calibrated.
+    """Test whether the inverse weights of a point or longitudinal TMLE fit are calibrated.
 
     For each mechanism level the clever covariate divides by (each treatment arm, the
     probability that the outcome or the treatment is recorded, the targeted intermediate
     level), the binned moments of :math:`D/s - 1` over groups of the unclipped score, a Wald
     statistic with the null variance of independent rows plus the fit's within-cluster term,
-    and the binned chi-square calibration error as a descriptive size. The members share one
-    Bonferroni family with the calibration slopes of
-    :meth:`~cleverly.assessment.DiagnosticsFacade.nuisance_models`. A member is a finding or
-    nothing: ``passed`` is ``False`` or ``None``.
+    and the binned chi-square calibration error as a descriptive size. On a longitudinal fit
+    the members are each node's treatment factor on each regimen's followers (split by arm,
+    weighted by a stochastic policy's probability of the arm, or the tilt of an incremental
+    node), each node's censoring and competing factors, and per regimen the increments of the
+    cumulative inverse weight in groups of the weight they can reach. On a blip projection they
+    are each node fit's members, named by the node, and the pre-node retention's factors and
+    their running product. The members share one Bonferroni family with the calibration slopes
+    of :meth:`~cleverly.assessment.DiagnosticsFacade.nuisance_models` (of the node fits on a
+    blip projection). A member is a finding or nothing: ``passed`` is ``False`` or ``None``.
 
     On independent rows the p-value is ``(1 + k)/(B + 1)`` over ``B`` redraws of each level's
     indicator from the score, exact for a declared mechanism; on an out-of-fold learned score
@@ -1509,8 +1544,11 @@ def inverse_weight_calibration(
 
     Parameters
     ----------
-    result : TMLEResult
-        A point fit of ``TMLE``, ``CTMLE`` or ``DRTMLE`` with an arm-coded treatment.
+    result : TMLEResult, LongitudinalResult or BlipProjectionResult
+        A point fit of ``TMLE``, ``CTMLE`` or ``DRTMLE`` with an arm-coded treatment, a
+        longitudinal fit of ``LTMLE``, ``SDR``, ``IPSI``, ``SurvivalDRTMLE``, an analytic
+        ``RieszLTMLE`` or ``SurvivalCTMLE`` (whose collaborative members print numbers
+        only), or a blip projection.
     random_state : int or None, default=None
         The seed of the redraws. ``None`` uses the fit's seed, or fresh entropy on an unseeded
         fit; the seed used is recorded in ``seed``. On a seeded fit the default call reads the
@@ -1531,8 +1569,8 @@ def inverse_weight_calibration(
     Raises
     ------
     CapabilityError
-        On a fit the tools do not read: a non-TMLE estimator, a longitudinal or other later
-        family, a sampling or replicate-weight design, a continuous treatment, or a direct
+        On a fit the tools do not read: a non-TMLE estimator, a later family (Part C), a
+        sampling or replicate-weight design, a continuous point treatment, or a direct
         ``riesz_tmle`` fit. The record names the reason and an alternative.
     ValueError
         When ``draws`` is negative, positive and below ``20 m``, or positive on a clustered
@@ -1569,6 +1607,19 @@ def inverse_weight_calibration(
     refusal = weight_tools_refusal(result, "inverse_weight_calibration()")
     if refusal is not None:
         raise CapabilityError.from_refusal(refusal)
+    if str(getattr(result, "assessment_family", "point")) == "longitudinal":
+        from ._weight_longitudinal import attach_longitudinal_weights
+        from .longitudinal import _longitudinal_nuisances
+
+        report = attach_longitudinal_weights(
+            result, _longitudinal_nuisances(result), seed=random_state, draws=draws
+        )
+        assert report.weight_calibration is not None
+        return report.weight_calibration
+    if str(getattr(result, "assessment_family", "point")) == "blip":
+        from ._weight_longitudinal import blip_weight_reading
+
+        return blip_weight_reading(result, seed=random_state, draws=draws)
     reading = _nuisance_diagnostics(
         result, weight_seed=random_state, weight_draws=draws
     ).weight_calibration

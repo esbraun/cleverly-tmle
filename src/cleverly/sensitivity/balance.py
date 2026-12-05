@@ -649,7 +649,10 @@ def covariate_balance(
     it) and treats leaving the study as one more treatment. A continuous-time survival fit
     has one treatment, so it reports the baseline comparison and, at each target time, the
     units whose status is known. Each row's differences are averaged over the strata of
-    earlier treatments, each counting by its size.
+    earlier treatments, each counting by its size. On a fit with out-of-fold or declared factors,
+    each per-stratum confounding and censoring row carries a null band built the same way, with
+    the exposure's labels redrawn at its own node from their fitted law given the history; feedback
+    rows and the averages carry none (roadmap X132, Part B).
 
     Parameters
     ----------
@@ -670,12 +673,12 @@ def covariate_balance(
         standardized by its own spread. A point-treatment fit only.
     draws : int or None, default=None
         The treatment redraws of the reference. ``None`` chooses them as above; a count forces
-        redraws past the work cap; ``0`` gives the differences with no band. A point fit
-        without clusters only.
+        redraws past the work cap; ``0`` gives the differences with no band. A positive count
+        needs a fit without clusters.
     random_state : int or None, default=None
         The seed of the redraws. ``None`` uses the fit's seed, or fresh entropy on an
         unseeded fit; the seed used is recorded in ``seed``, and passing it back replays the
-        bands. A point-treatment fit only.
+        bands.
 
     Returns
     -------
@@ -696,10 +699,10 @@ def covariate_balance(
         no groups to compare, or the fit reports no estimate of ``estimand``.
     ValueError
         When ``threshold`` is not positive, ``estimand`` is not one of the three,
-        ``estimand``, ``functions``, ``draws`` or ``random_state`` is given for a fit over
-        time, ``draws`` is negative, positive below ``40 m`` or positive on a clustered fit,
-        or a declared function reads a column the frame does not have, returns the wrong
-        number of values or a value that is not finite.
+        ``estimand`` or ``functions`` is given for a fit over time, ``draws`` is negative,
+        positive below ``40 m`` or positive on a clustered fit, or a declared function reads a
+        column the frame does not have, returns the wrong number of values or a value that is
+        not finite.
 
     See Also
     --------
@@ -770,23 +773,18 @@ def covariate_balance(
                 "estimand= chooses the point-treatment weights (ate, att, atc); a fit over time "
                 "is weighted by its treatment and censoring models at each node, so leave it out."
             )
-        given = [
-            name
-            for name, value in (
-                ("functions", functions),
-                ("draws", draws),
-                ("random_state", random_state),
-            )
-            if value is not None
-        ]
-        if given:
+        if functions is not None:
             raise ValueError(
-                f"{'=, '.join(given)}= set the null bands of a point-treatment fit; the balance "
-                "of a fit over time carries no bands yet, so leave them out."
+                "functions= declares balance functions of a point-treatment fit's covariate "
+                "frame; a fit over time compares the covariates recorded up to each node, so "
+                "leave it out."
             )
+        draws = check_draws(draws)
         if not float(threshold) > 0.0:
             raise ValueError(f"threshold must be positive; got {threshold!r}")
-        return balance_over_time(result, threshold=float(threshold))
+        return balance_over_time(
+            result, threshold=float(threshold), draws=draws, random_state=random_state
+        )
     direct = getattr(result.nuisance, "riesz", None) is not None
     if not direct and not result.nuisance.fits_treatment:
         raise CapabilityError.from_refusal(NATURAL_COURSE_SUPPORT_REFUSAL)
