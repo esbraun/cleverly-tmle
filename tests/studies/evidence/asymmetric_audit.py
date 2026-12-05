@@ -275,6 +275,9 @@ SENSITIVITY_NOT_BOUND_ENDS: dict[str, str] = {
     "inverse-weight-calibration": "it reads covariate_balance's null bands "
     "(cleverly.sensitivity._balance_bands), a test of the fitted score, and forms no "
     "sensitivity bound",
+    "inverse-weight-calibration-longitudinal": "it reads covariate_balance's null bands over "
+    "time (cleverly.sensitivity._balance_time_bands), a test of the fitted factors, and forms "
+    "no sensitivity bound",
     "missingness-tilt-inference": "the tilt's interval is the targeted fit's own estimate "
     "(cleverly.sensitivity._tilt_targeting), which the estimate recorder logs",
 }
