@@ -3,9 +3,10 @@
 :mod:`tests.studies.mtp_pricing_censored_reference` claims that R ``lmtp`` 1.5.4, on the columns
 its ``sample`` writes, computes the committed subject's estimate and standard error.  Its
 ``mirror`` restates ``lmtp``'s one-fold ``estimate_tmle``, ``estimate_sdr`` and ``theta_dr`` in
-NumPy and reads only the columns R reads.  These tests hold the mirror to the committed rows, so a
-wrong ratio, risk set or shift fails here rather than as a red G1 cell after a queued run, and
-they check that each declared mutation reaches the gate and passes the adapter's screens.
+NumPy and reads only the columns R reads.  These tests hold the mirror to the refit its input was
+read from, and that refit to the committed rows, so a wrong ratio, risk set or shift fails here
+rather than as a red G1 cell after a queued run, and they check that each declared mutation
+reaches the gate and passes the adapter's screens.
 """
 
 from __future__ import annotations
@@ -29,9 +30,26 @@ N = study.PRIMARY_N
 #: The replicates the fast tier mirrors; the module docstring of the reference module states the
 #: full sweep (all 1,000, ``1.2e-12``).
 REPLICATES = (0, 1, 2)
-#: The mirror's tolerance against the committed rows: three orders under G1, and far above the
-#: sweep's ``1.2e-12``, so a solver change in a floating library does not fail it.
+#: The mirror's tolerance against the refit whose columns it reads: three orders under G1, and far
+#: above the sweep's ``1.2e-12`` (``5.2e-13`` on these replicates under every OpenBLAS kernel
+#: tried), so a solver change in a floating library does not fail it.
 MIRROR_TOLERANCE = 1e-9
+#: The refit's tolerance against the committed rows.  The learned retention is an L-BFGS fit
+#: stopped at sklearn's default tolerance, so the BLAS kernel a runner's CPU selects moves the
+#: refit: forcing OpenBLAS's Haswell, Zen, Sandybridge, Prescott or Nehalem kernel moves these three
+#: replicates by up to ``2.9e-9`` (estimate) and ``8.8e-9`` (standard error), and replicates 3 to
+#: 9 (not in the fast tier) by up to ``7.5e-7``, against ``0`` on the SkylakeX kernel that wrote
+#: the record.  The mirror
+#: is exact against its own refit on every kernel, so that drift is the subject's, not the
+#: mirror's.  G1 is the bound the record's parity reads (an input whose refit drifts further would
+#: fail G1 on ``lmtp``'s account), and a real change to the subject or the draw moves a row by far
+#: more (the declared mutations move the mirror by at least ``1.15e-4``).  This is not
+#: ``reference.REFIT_TOLERANCE`` (``1e-9``), which still refuses to build R inputs from a drifted
+#: refit; this test checks the mirror, not where the inputs can be built.  On a Haswell or Zen
+#: kernel that refusal stops replicate 2 of both scenarios, so build the R inputs on a host whose
+#: OpenBLAS selects SkylakeX, or with ``OPENBLAS_CORETYPE=SkylakeX`` (the module's bytes are the
+#: ones the provenance revisions record, so the hint lives here).
+COMMITTED_TOLERANCE = G1_TOLERANCE
 RUNNER = ROOT / "tests" / "canonical" / "mtp_pricing_censored" / "run_study.R"
 
 
@@ -61,10 +79,14 @@ def test_the_mirror_of_lmtp_matches_the_committed_subject(scenario: str, replica
         _input(scenario, replicate), study.LABELS, study.SCENARIOS[scenario], study.REFERENCE
     )
     assert set(mirrored) == set(study.ESTIMANDS[scenario])
+    _, result = _drawn(scenario, replicate)
     for name, (estimate, std_error) in mirrored.items():
+        refit = result[name]
+        assert abs(estimate - float(refit.psi)) <= MIRROR_TOLERANCE, name
+        assert abs(std_error - float(refit.std_error)) <= MIRROR_TOLERANCE, name
         row = _committed().loc[(scenario, replicate, name)]
-        assert abs(estimate - row["estimate"]) <= MIRROR_TOLERANCE, name
-        assert abs(std_error - row["std_error"]) <= MIRROR_TOLERANCE, name
+        assert abs(float(refit.psi) - row["estimate"]) <= COMMITTED_TOLERANCE, name
+        assert abs(float(refit.std_error) - row["std_error"]) <= COMMITTED_TOLERANCE, name
 
 
 @pytest.mark.parametrize("scenario", sorted(study.SCENARIOS))
