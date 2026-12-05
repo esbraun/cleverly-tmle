@@ -1147,19 +1147,182 @@ def test_a_projection_fit_and_its_curves_read_the_point_members() -> None:
     )
 
 
-def test_an_adaptive_trial_fit_takes_the_trial_family_refusal_first() -> None:
-    """The public function refuses an adaptive trial fit as every entry point does; the shared
-    record still names Part C for the model check's surfaces."""
-    from cleverly.validation._weight_refusals import weight_tools_refusal
+#: Every division in the adaptive TMLE engine, by function and divisor (plan C 2.5). The
+#: mechanism divisors are g and 1 - g in the trial-membership covariates and the missingness
+#: probability in the augmented outcome; the rest divide by counts, sums and scales. A new
+#: divisor fails this pin, so a weight the members do not read cannot enter silently.
+ATMLE_MECHANISM_DIVISIONS = {
+    ("source_covariates", "1.0 - g"),
+    ("source_covariates", "g"),
+    ("_augmented", "nuisances.g_delta"),
+}
+ATMLE_OTHER_DIVISIONS = {
+    ("__init__", "self.scale"),
+    ("__init__", "self.total"),
+    ("_assemble", "n"),
+    ("_coordinate_descent", "diagonal[j]"),
+    ("_feature_sign", "direction[moving]"),
+    ("_feature_sign", "gram[entering, entering]"),
+    ("_pooled_mean", "len(units)"),
+    ("_population_weights", "share"),
+    ("_source_epsilon", "count"),
+    ("_source_step", "float(np.sum(unit.weights * unit.source))"),
+    ("_stopped", "np.sqrt(n) * np.log(n)"),
+    ("_unit", "rows.size"),
+    ("coefficients", "self.scale"),
+    ("kkt", "self.scale"),
+    ("kkt", "self.total"),
+    ("path", "self.total"),
+    ("pooled_epsilon", "denominator"),
+    ("relaxed_refit", "scale"),
+    ("select_working_model", "problem.total"),
+    ("target_source", "2.0"),
+    ("target_source", "curvature"),
+}
 
-    stand_in = _stand_in("augmented_trial")
-    with pytest.raises(CapabilityError) as caught:
-        inverse_weight_calibration(stand_in)
-    assert caught.value.refusal.reason is RefusalReason.API_REDIRECTION
-    assert "adaptive working-model fit" in caught.value.refusal.condition
-    record = weight_tools_refusal(stand_in)
-    assert record is not None and record.reason is RefusalReason.IMPLEMENTATION_GAP
-    assert "a augmented_trial fit" in record.condition and record.roadmap == "X132"
+
+def test_the_adaptive_trial_engine_divides_only_by_the_pinned_weights() -> None:
+    """Plan C 2.5: nothing in ``atmle.py`` divides by a trial-membership probability, so the
+    members are g, 1 - g and the missingness probability, and the list is pinned."""
+    import ast
+    import inspect
+
+    from cleverly.estimators import atmle
+
+    found: set[tuple[str | None, str]] = set()
+
+    def visit(node: ast.AST, function: str | None) -> None:
+        for child in ast.iter_child_nodes(node):
+            name = child.name if isinstance(child, ast.FunctionDef) else function
+            if isinstance(child, ast.BinOp) and isinstance(child.op, ast.Div):
+                found.add((name, ast.unparse(child.right)))
+            if isinstance(child, ast.AugAssign) and isinstance(child.op, ast.Div):
+                found.add((name, ast.unparse(child.value)))
+            visit(child, name)
+
+    visit(ast.parse(inspect.getsource(atmle)), None)
+    assert found == ATMLE_MECHANISM_DIVISIONS | ATMLE_OTHER_DIVISIONS
+
+
+@functools.cache
+def _trial_fit(form: str, controls_only: bool, missing: bool) -> Any:
+    from cleverly import (
+        AdaptiveTMLEMethod,
+        CausalStudy,
+        CrossFitting,
+        ModelSpec,
+        TrialATE,
+        TrialWithExternalData,
+    )
+
+    rng = np.random.default_rng(1)
+    n = 1200
+    s = rng.binomial(1, 0.5, n)
+    w = rng.normal(size=n)
+    external = 0 if controls_only else rng.binomial(1, 1.0 / (1.0 + np.exp(-0.6 * w)))
+    a = np.where(s == 1, rng.binomial(1, 0.5, n), external)
+    y = 1.0 + a + w + 0.5 * (1 - s) * (1 + a) + rng.normal(size=n)
+    frame = pd.DataFrame({"A": a, "W": w, "S": s})
+    extra: dict[str, Any] = {}
+    if missing:
+        seen = rng.binomial(1, 1.0 / (1.0 + np.exp(-(1.0 + 0.5 * w))), n)
+        y = np.where(seen == 1, y, np.nan)
+        frame["D"] = seen
+        extra = {"missingness": "D"}
+    frame["Y"] = y
+    models = ModelSpec(
+        outcome_learner=LinearRegression(),
+        treatment_learner=LogisticRegression(),
+        **({"missingness_learner": LogisticRegression()} if missing else {}),
+    )
+    method = AdaptiveTMLEMethod(
+        form=form, models=models, cross_fitting=CrossFitting(enabled=True, learner_folds=3)
+    ).with_overrides(random_state=7)
+    design = TrialWithExternalData(
+        outcome="Y", treatment="A", adjustment=("W",), source="S", **extra
+    )
+    effect = CausalStudy(frame, design=design).identify(TrialATE(population="trial"))
+    return effect.estimate(method=method)
+
+
+def test_an_augmented_trial_reads_its_g_and_missingness_members() -> None:
+    """Plan C 2.5: the arm members read the unbounded cross-fitted g on every pooled row, the
+    response member the unbounded missingness probability at the row's own (S, A), and all
+    join the trial's slopes in one family, under the fit's seed."""
+    from cleverly.validation._learner_families import atmle_nuisance_report
+
+    result = _trial_fit("pooled", False, True)
+    fit = result.fit
+    reading = inverse_weight_calibration(result)
+    assert [test.name for test in reading.tests] == [
+        "propensity[0]",
+        "propensity[1]",
+        "missingness",
+    ]
+    assert all(test.tested for test in reading.tests)
+    slopes = len(atmle_nuisance_report(result)._calibration_tested)
+    assert reading.family_size == slopes + 3
+    assert reading.seed == result.provenance.random_state
+    low, high = fit.probability_bounds
+    assert reading.tests[0].bound == (1.0 - high, 1.0 - low)
+    assert reading.tests[1].bound == (low, high)
+    assert reading.tests[2].bound == (low, 1.0)
+    a = np.asarray(result.data.treatment, dtype=float)
+    raw_g = np.asarray(fit.treatment_probability, dtype=float)
+    raw_delta = np.asarray(fit.missingness_raw, dtype=float)
+    work = sum(group.n for test in reading.tests for group in test.groups)
+    shared = {"family": reading.family_size, "seed": reading.seed, "work_rows": work}
+    for test, indicator, score, bound in (
+        (reading.tests[1], a == 1.0, raw_g, (low, high)),
+        (reading.tests[2], np.asarray(result.data.observed, dtype=bool), raw_delta, (low, 1.0)),
+    ):
+        expected = iw.member(
+            test.name,
+            test.mechanism,
+            test.level,
+            "estimated",
+            indicator.astype(float),
+            score,
+            np.ones(a.size),
+            None,
+            bound=bound,
+            clipped=(score < bound[0]) | (score > bound[1]),
+            **shared,
+        )
+        assert (test.statistic, test.p_value) == (expected.statistic, expected.p_value)
+    check = result.diagnostics.learners(checks=("calibration",)).checks[0]
+    assert check.values["family_size"] == reading.family_size
+    for test in reading.tests:
+        assert check.values[f"{test.name}_iw_p"] == test.p_value
+    assert inverse_weight_calibration(result).tests == reading.tests
+    assert iw.IW_LEARNED_NO_TABLE in reading.cannot_show
+
+
+def test_an_augmented_trial_with_external_controls_omits_the_treated_member() -> None:
+    """R-C4: with external controls only nothing divides by g(1 | W); the cross-validated form
+    says which training-unit weights it does not read."""
+    from cleverly.validation._learner_families import atmle_nuisance_report
+    from cleverly.validation._weight_families import ATMLE_CONTROLS_ONLY, ATMLE_PAIR_UNITS
+
+    result = _trial_fit("cv", True, False)
+    assert result.fit.diagnostics.controls_only
+    reading = inverse_weight_calibration(result)
+    assert [test.name for test in reading.tests] == ["propensity[0]", "propensity[1]"]
+    assert reading.tests[0].tested
+    assert not reading.tests[1].tested and reading.tests[1].omission == ATMLE_CONTROLS_ONLY
+    assert ATMLE_PAIR_UNITS in reading.cannot_show
+    slopes = len(atmle_nuisance_report(result)._calibration_tested)
+    assert reading.family_size == slopes + 1
+
+
+def test_an_in_sample_augmented_trial_omits_its_learned_members() -> None:
+    """R-C2: with cross-fitting off the scores are read on the rows they were fitted to."""
+    from tests.unit._capability_sweep_support import fit_atmle
+
+    reading = inverse_weight_calibration(fit_atmle())
+    assert reading.evaluation == "in_sample"
+    assert all(test.omission == iw.IW_IN_SAMPLE for test in reading.tests)
+    assert weight_tools_refusal(fit_atmle()) is None
 
 
 def test_point_refusals_carry_their_text_in_the_model_check() -> None:

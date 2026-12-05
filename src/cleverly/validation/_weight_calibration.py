@@ -52,9 +52,10 @@ is a finding or nothing: no reading says that a learner is adequate.
 
 from __future__ import annotations
 
+import functools
 import math
 import zlib
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Final, Literal
 
@@ -77,6 +78,7 @@ __all__ = [
     "IW_FEW_CLUSTERS",
     "IW_FLOOR",
     "IW_IN_SAMPLE",
+    "IW_LEARNED_NO_TABLE",
     "IW_MIN_CLUSTERS",
     "IW_NOT_PSD",
     "IW_NO_TREATMENT",
@@ -85,9 +87,12 @@ __all__ = [
     "IW_TAG",
     "IW_TOO_FEW",
     "IW_WEIGHTED",
+    "NO_REDRAW_MECHANISMS",
     "InverseWeightCalibration",
     "InverseWeightTest",
+    "Spec",
     "WeightGroup",
+    "assemble",
     "default_draws",
     "draw_plan",
     "forced_seconds",
@@ -218,6 +223,12 @@ _IW_LEARNED_LONGITUDINAL: Final = (
     "test is conservative there and informative mainly on other functions of the history."
 )
 
+#: The last sentence on a family reading that has no balance table (X132 Part C).
+IW_LEARNED_NO_TABLE: Final = (
+    "A learned score nearly balances the functions it fits as terms, so on learned scores the "
+    "test is conservative there and informative mainly on other functions of the covariates."
+)
+
 #: The redraw reference's sentence.
 IW_REDRAW: Final = (
     "The p-values redraw each indicator from the score, which is exact for a declared "
@@ -331,6 +342,7 @@ Mechanism = Literal[
     "censoring",
     "competing",
     "cumulative",
+    "compatibility",
 ]
 Role = Literal["estimated", "declared", "collaborative_working_model"]
 Reference = Literal["redraw", "chi_square_clustered", "chi_square_large"]
@@ -1249,6 +1261,15 @@ def weight_finding(test: InverseWeightTest, level: float) -> str:
 # ------------------------------------------------------------------ the members of a fit
 
 
+#: One member, built by a call that takes the family's keywords (``statistics``, ``family``,
+#: ``draws``, ``seed``, ``work_rows``), as :func:`member` does.
+Spec = Callable[..., "InverseWeightTest"]
+
+#: Members referred to their own chi-square reference, which redraw nothing and so add no
+#: work to the redraw cap.
+NO_REDRAW_MECHANISMS: Final = frozenset({"compatibility"})
+
+
 def members(
     result: TMLEResult,
     *,
@@ -1291,9 +1312,6 @@ def members(
     InverseWeightCalibration
         The reading.
     """
-    from ..utils.random import resolve_assessment_seed
-    from .nuisance import CALIBRATION_FAMILY_ALPHA
-
     data = result.data
     nuisance = result.nuisance
     config = result.config
@@ -1306,7 +1324,7 @@ def members(
     weights = np.asarray(data.weights, dtype=float)
     lower = float(config.missingness_bound)
     response_bound = (lower, 1.0)
-    specs: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+    specs: list[Spec] = []
     omissions: list[str] = []
 
     def add(
@@ -1322,23 +1340,20 @@ def members(
         omission: str | None,
     ) -> None:
         specs.append(
-            (
-                (
-                    name,
-                    mechanism,
-                    level,
-                    role,
-                    np.asarray(indicator, dtype=float)[rows],
-                    np.asarray(score, dtype=float)[rows],
-                    weights[rows],
-                    None if cluster is None else np.asarray(cluster)[rows],
-                ),
-                {
-                    "bound": bound,
-                    "clipped": np.asarray(clipped, dtype=bool)[rows],
-                    "omission": omission,
-                    "floor": floor,
-                },
+            functools.partial(
+                member,
+                name,
+                mechanism,
+                level,
+                role,
+                np.asarray(indicator, dtype=float)[rows],
+                np.asarray(score, dtype=float)[rows],
+                weights[rows],
+                None if cluster is None else np.asarray(cluster)[rows],
+                bound=bound,
+                clipped=np.asarray(clipped, dtype=bool)[rows],
+                omission=omission,
+                floor=floor,
             )
         )
 
@@ -1441,17 +1456,103 @@ def members(
             fitted,
         )
 
-    # The label-free pass fixes the family and the work count before any statistic or draw.
-    eligible = [member(*args, **options, statistics=False) for args, options in specs]
+    return assemble(
+        result,
+        specs,
+        omissions,
+        slopes=slopes,
+        weights=weights,
+        clustered=cluster is not None,
+        in_sample=in_sample,
+        n_repeats=result.n_repeats,
+        floor=floor,
+        seed=seed,
+        draws=draws,
+        statistics=statistics,
+        backend=data.backend,
+    )
+
+
+def assemble(
+    result: Any,
+    specs: Sequence[Spec],
+    omissions: Sequence[str],
+    *,
+    slopes: int,
+    weights: FloatArray,
+    clustered: bool,
+    in_sample: bool,
+    n_repeats: int,
+    floor: float,
+    seed: int | None,
+    draws: int | None,
+    statistics: bool,
+    backend: Any,
+    seed_root: int | None = None,
+    notes: Sequence[str] = (),
+    balance_tables: bool = True,
+) -> InverseWeightCalibration:
+    """Test ``specs`` in one family with ``slopes`` slope tests.
+
+    The label-free pass fixes the family size and the work count before any statistic or
+    draw, so the family is the same whatever the labels say.
+
+    Parameters
+    ----------
+    result : Any
+        The fit, read for its seed and for :func:`_cannot_show`.
+    specs : sequence of Spec
+        Each member's build, which takes the family's keywords.
+    omissions : sequence of str
+        Mechanisms with no member, and why.
+    slopes : int
+        The calibration slopes that share the family.
+    weights : ndarray
+        The fit's row weights, which :func:`_cannot_show` reads.
+    clustered : bool
+        Whether the members carry clusters.
+    in_sample : bool
+        Whether the scores are read on the rows they were fitted to.
+    n_repeats : int
+        The fit's cross-fitting draws.
+    floor : float
+        The expected-count floor of the groups.
+    seed : int or None
+        An explicit seed for the redraws.
+    draws : int or None
+        ``draws=`` of :func:`inverse_weight_calibration`.
+    statistics : bool
+        ``False`` builds the eligibility only.
+    backend : Any
+        The data backend the reading records.
+    seed_root : int or None
+        The fit's own seed, used when ``seed`` is ``None`` for a fit that keeps it outside
+        :func:`~cleverly.utils.random.resolve_assessment_seed`'s reach.
+    notes : sequence of str
+        Sentences the reading adds to what it cannot show.
+    balance_tables : bool
+        Whether the fit's balance tables take ``functions=``; without them the last general
+        sentence names no keyword (:data:`IW_LEARNED_NO_TABLE`).
+
+    Returns
+    -------
+    InverseWeightCalibration
+        The reading.
+    """
+    from ..utils.random import resolve_assessment_seed
+    from .nuisance import CALIBRATION_FAMILY_ALPHA
+
+    eligible = [build(statistics=False) for build in specs]
     family = slopes + sum(test.tested for test in eligible)
-    clustered = cluster is not None
     work_rows = (
         0
         if clustered
         else sum(
             sum(group.n for group in test.groups)
             for test in eligible
-            if test.groups and test.omission != IW_FEW_CLUSTERS
+            if test.groups
+            and test.omission != IW_FEW_CLUSTERS
+            and test.mechanism not in NO_REDRAW_MECHANISMS
         )
     )
     reference: Reference | None = None
@@ -1460,40 +1561,44 @@ def members(
     if statistics:
         reference, chosen = draw_plan(family, work_rows, draws, clustered=clustered)
         if reference == "redraw" and work_rows > 0:
-            root = resolve_assessment_seed(result, seed)
-        tests = tuple(
-            member(
-                *args,
-                **options,
-                family=family,
-                draws=draws,
-                seed=root,
-                work_rows=work_rows,
+            root = (
+                int(seed_root)
+                if seed is None and seed_root is not None
+                else resolve_assessment_seed(result, seed)
             )
-            for args, options in specs
+        tests = tuple(
+            build(family=family, draws=draws, seed=root, work_rows=work_rows) for build in specs
         )
     else:
         tests = tuple(eligible)
     return InverseWeightCalibration(
         tests=tests,
         omissions=tuple(omissions),
-        n_repeats=result.n_repeats,
+        n_repeats=n_repeats,
         reported_repeat=REPORTED_DRAW,
         evaluation="in_sample" if in_sample else "out_of_fold",
         floor=float(floor),
-        cannot_show=_cannot_show(
-            result,
-            tests,
-            weights,
-            reference,
-            forced_seconds(family, work_rows) if reference == "chi_square_large" else None,
+        cannot_show=(
+            *(
+                sentence
+                if balance_tables or sentence != _IW_CANNOT_SHOW[-1]
+                else IW_LEARNED_NO_TABLE
+                for sentence in _cannot_show(
+                    result,
+                    tests,
+                    weights,
+                    reference,
+                    forced_seconds(family, work_rows) if reference == "chi_square_large" else None,
+                )
+            ),
+            *notes,
         ),
         family_size=family,
         alpha=CALIBRATION_FAMILY_ALPHA,
         reference=reference,
         draws=chosen if reference == "redraw" else None,
         seed=root,
-        backend=data.backend,
+        backend=backend,
     )
 
 
@@ -1506,7 +1611,9 @@ def _cannot_show(
 ) -> tuple[str, ...]:
     extra = []
     estimator = getattr(result, "estimator", None)
-    if result.fitted_method == "drtmle" and "Q" in tuple(getattr(estimator, "guard", ())):
+    if getattr(result, "fitted_method", None) == "drtmle" and "Q" in tuple(
+        getattr(estimator, "guard", ())
+    ):
         extra.append(IW_DRTMLE)
     if any(test.clipped_share > 0.0 for test in tests):
         extra.append(IW_CLIPPED)
@@ -1530,9 +1637,14 @@ def inverse_weight_calibration(
     node), each node's censoring and competing factors, and per regimen the increments of the
     cumulative inverse weight in groups of the weight they can reach. On a blip projection they
     are each node fit's members, named by the node, and the pre-node retention's factors and
-    their running product. The members share one Bonferroni family with the calibration slopes
-    of :meth:`~cleverly.assessment.DiagnosticsFacade.nuisance_models` (of the node fits on a
-    blip projection). A member is a finding or nothing: ``passed`` is ``False`` or ``None``.
+    their running product. On a conditional effect curve they are the producing fit's (the
+    projection TMLE, or an EP curve's nuisance fit). On an augmented trial they are the
+    treatment probability's two arms and the outcome's missingness probability at the row's
+    own trial membership and arm, which is everything its estimator divides by. The members
+    share one Bonferroni family with the calibration slopes of
+    :meth:`~cleverly.assessment.DiagnosticsFacade.nuisance_models` (of the node fits on a
+    blip projection; of the calibration check on an augmented trial). A member is a finding
+    or nothing: ``passed`` is ``False`` or ``None``.
 
     On independent rows the p-value is ``(1 + k)/(B + 1)`` over ``B`` redraws of each level's
     indicator from the score, exact for a declared mechanism; on an out-of-fold learned score
@@ -1544,11 +1656,12 @@ def inverse_weight_calibration(
 
     Parameters
     ----------
-    result : TMLEResult, LongitudinalResult or BlipProjectionResult
+    result : TMLEResult, LongitudinalResult, BlipProjectionResult, AdaptiveTMLEResult or Any
         A point fit of ``TMLE``, ``CTMLE`` or ``DRTMLE`` with an arm-coded treatment, a
         longitudinal fit of ``LTMLE``, ``SDR``, ``IPSI``, ``SurvivalDRTMLE``, an analytic
         ``RieszLTMLE`` or ``SurvivalCTMLE`` (whose collaborative members print numbers
-        only), or a blip projection.
+        only), a blip projection, an augmented trial, or a conditional effect curve that
+        keeps its producing fit.
     random_state : int or None, default=None
         The seed of the redraws. ``None`` uses the fit's seed, or fresh entropy on an unseeded
         fit; the seed used is recorded in ``seed``. On a seeded fit the default call reads the
@@ -1569,9 +1682,10 @@ def inverse_weight_calibration(
     Raises
     ------
     CapabilityError
-        On a fit the tools do not read: a non-TMLE estimator, a later family (Part C), a
-        sampling or replicate-weight design, a continuous point treatment, or a direct
-        ``riesz_tmle`` fit. The record names the reason and an alternative.
+        On a fit the tools do not read: a non-TMLE estimator, a family not yet read
+        (mediation and the continuous-time families), an exposure ranking, a sampling or
+        replicate-weight design, a continuous point treatment, or a direct ``riesz_tmle``
+        fit. The record names the reason and an alternative.
     ValueError
         When ``draws`` is negative, positive and below ``20 m``, or positive on a clustered
         fit.
@@ -1598,15 +1712,18 @@ def inverse_weight_calibration(
     >>> reading.passed is True
     False
     """
-    from .._trial_family import refuse_augmented_trial
     from ._weight_refusals import weight_tools_refusal
     from .nuisance import _nuisance_diagnostics
 
-    # Every public entry point refuses an adaptive trial fit first, as nuisance_diagnostics does.
-    refuse_augmented_trial(result, "inverse_weight_calibration", "report")
     refusal = weight_tools_refusal(result, "inverse_weight_calibration()")
     if refusal is not None:
         raise CapabilityError.from_refusal(refusal)
+    if str(getattr(result, "assessment_family", "point")) == "augmented_trial":
+        from ._learner_families import atmle_nuisance_report
+        from ._weight_families import atmle_weight_reading
+
+        slopes = len(atmle_nuisance_report(result)._calibration_tested)
+        return atmle_weight_reading(result, slopes=slopes, seed=random_state, draws=draws)
     if str(getattr(result, "assessment_family", "point")) == "effect_modification":
         from ._learner_families import curve_route
 

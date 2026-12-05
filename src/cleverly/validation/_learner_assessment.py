@@ -952,7 +952,14 @@ def _calibration_check(result: Any, estimand: str | None = None) -> LearnerCheck
             pseudo_lines = [families.CL_INTENSITY_OMISSION]
         names = [model.name for model in tested]
         evaluation = report.evaluation
-        if family_fit:
+        if families.is_augmented_trial(result):
+            # The trial's g, 1 - g and missingness members join its slopes (X132 Part C 2.5).
+            from ._weight_families import atmle_weight_reading
+
+            reading_ = atmle_weight_reading(result, slopes=len(tested))
+            members = reading_.tests
+            family = reading_.family_size
+        elif family_fit:
             family = len(tested)
         else:
             family = report._family_size
