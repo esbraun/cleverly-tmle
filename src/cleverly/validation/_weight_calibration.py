@@ -1607,6 +1607,12 @@ def inverse_weight_calibration(
     refusal = weight_tools_refusal(result, "inverse_weight_calibration()")
     if refusal is not None:
         raise CapabilityError.from_refusal(refusal)
+    if str(getattr(result, "assessment_family", "point")) == "effect_modification":
+        from ._learner_families import curve_route
+
+        route = curve_route(result)
+        assert route is not None
+        return inverse_weight_calibration(route[0], random_state=random_state, draws=draws)
     if str(getattr(result, "assessment_family", "point")) == "longitudinal":
         from ._weight_longitudinal import attach_longitudinal_weights
         from .longitudinal import _longitudinal_nuisances

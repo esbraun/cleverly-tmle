@@ -1004,18 +1004,28 @@ FAMILY_REFUSALS = {
             "mediation",
             "continuous_survival",
             "continuous_longitudinal",
-            "effect_modification",
-            "exposure_ranking",
         )
     },
-    "dose_response": (_stand_in("dose_response"), RefusalReason.INVALID_DECLARATION, None),
-    # A point-family fit on the effect-modification axis (the EP learner, a projection): only
-    # its parameter axis refuses it.
-    "point effect modification": (
-        _stand_in("point", axis="effect_modification"),
-        RefusalReason.IMPLEMENTATION_GAP,
-        "X132",
+    # R-C1: a ranking divides by no weight of its own; each kept fit has its reading.
+    "exposure_ranking": (
+        SimpleNamespace(assessment_family="exposure_ranking", fitted_method="tmle", keep_fits=True),
+        RefusalReason.API_REDIRECTION,
+        None,
     ),
+    "exposure_ranking without fits": (
+        SimpleNamespace(
+            assessment_family="exposure_ranking", fitted_method="tmle", keep_fits=False
+        ),
+        RefusalReason.API_REDIRECTION,
+        None,
+    ),
+    # A curve reads its producing fit's weights; one that keeps none is redirected.
+    "effect curve without a fit": (
+        SimpleNamespace(assessment_family="effect_modification", fitted_method="tmle", fit=None),
+        RefusalReason.API_REDIRECTION,
+        None,
+    ),
+    "dose_response": (_stand_in("dose_response"), RefusalReason.INVALID_DECLARATION, None),
     "two-phase": (
         _stand_in("point", **{**_NO_DESIGN, "two_phase": object()}),
         RefusalReason.IMPLEMENTATION_GAP,
@@ -1078,10 +1088,10 @@ TEXTS = {
     "Part C of X132.",
     "continuous_survival": "a continuous_survival fit",
     "continuous_longitudinal": "a continuous_longitudinal fit",
-    "effect_modification": "a effect_modification fit",
-    "point effect modification": "refuses a effect_modification fit: the inverse-weight "
-    "calibration of this family is Part C of X132.",
-    "exposure_ranking": "a exposure_ranking fit",
+    "exposure_ranking": "an exposure ranking compares candidates' fits without dividing by a "
+    "weight of its own",
+    "exposure_ranking without fits": "This exposure-ranking run used keep_fits=False",
+    "effect curve without a fit": "this curve keeps no producing fit",
     "dose_response": "reads the probability of a treatment arm, and a dose-response fit has a "
     "continuous treatment.",
     "two-phase": "refuses a fit with a sampling design (two-phase or case-control)",
@@ -1104,24 +1114,37 @@ def test_each_refusal_raises_with_its_record(name: str) -> None:
     refusal = caught.value.refusal
     assert refusal.reason is reason
     assert refusal.roadmap == roadmap
-    assert refusal.condition.startswith("inverse_weight_calibration() ")
+    if name != "exposure_ranking without fits":  # the ranking's own shared record
+        assert refusal.condition.startswith("inverse_weight_calibration() ")
     assert TEXTS[name] in refusal.condition
     if reason is not RefusalReason.INVALID_DECLARATION:
         assert refusal.alternative
 
 
-def test_a_projection_fit_is_refused_by_its_parameter_axis() -> None:
-    """A real point-family fit on the effect-modification axis: the axis branch refuses it."""
-    from tests.unit._capability_sweep_support import fit_projection
+def test_a_projection_fit_and_its_curves_read_the_point_members() -> None:
+    """Plan C 2.7: a projection fit is a point fit, so A's members run on it; a projection
+    curve and an EP curve read the fit whose weights they divide by, with its p-values."""
+    from tests.unit._capability_sweep_support import fit_curve_ep, fit_curve_projection
 
-    fit = fit_projection()
+    projection = fit_curve_projection()
+    fit = projection.fit
     assert fit.assessment_family == "point"
     assert fit.config.parameter_axis == "effect_modification"
-    with pytest.raises(CapabilityError) as caught:
-        inverse_weight_calibration(fit)
-    refusal = caught.value.refusal
-    assert refusal.reason is RefusalReason.IMPLEMENTATION_GAP and refusal.roadmap == "X132"
-    assert "a effect_modification fit" in refusal.condition
+    direct = inverse_weight_calibration(fit)
+    assert [test.name for test in direct.tests] == ["propensity[0]", "propensity[1]"]
+    assert all(test.tested for test in direct.tests)
+    routed = inverse_weight_calibration(projection)
+    assert [t.p_value for t in routed.tests] == [t.p_value for t in direct.tests]
+    ep = fit_curve_ep()
+    nuisance_fit = ep.fit.nuisance_fit
+    via_curve = inverse_weight_calibration(ep)
+    via_fit = inverse_weight_calibration(nuisance_fit)
+    assert [t.p_value for t in via_curve.tests] == [t.p_value for t in via_fit.tests]
+    # EP divides by its nuisance fit's bounded g (ep.nuisance_pieces at fit.config.g_bounds),
+    # which is the bound the members print.
+    assert all(
+        test.bound == tuple(map(float, nuisance_fit.config.g_bounds)) for test in via_fit.tests
+    )
 
 
 def test_an_adaptive_trial_fit_takes_the_trial_family_refusal_first() -> None:

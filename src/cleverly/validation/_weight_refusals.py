@@ -144,14 +144,27 @@ def weight_tools_refusal(
             f"{what} reads the probability of a treatment arm, and a dose-response fit has a "
             "continuous treatment.",
         )
+    if family == "exposure_ranking":
+        return _ranking_redirect(result, what)
+    if family == "effect_modification":
+        # A conditional effect curve divides by its producing fit's weights: a projection
+        # curve by the projection TMLE's, an EP curve by those of its nuisance fit (plan C 2.7).
+        from ._learner_families import curve_route
+
+        route = curve_route(result)
+        if route is None:
+            return Refusal(
+                RefusalReason.API_REDIRECTION,
+                f"{what} reads the weights of the fit a curve came from, and this curve keeps "
+                "no producing fit.",
+                alternative="Refit the curve with its producing fit kept.",
+            )
+        return weight_tools_refusal(route[0], what)
     if family != "point":
-        # mediation, continuous_survival, continuous_longitudinal, augmented_trial,
-        # effect_modification (the EP learner) and exposure_ranking.
+        # mediation, continuous_survival, continuous_longitudinal and augmented_trial.
         return _gap(_part_c(what, family))
     if method == "adaptive_iptw":
         return _redirect(what, method, _REDIRECTS[("point", "adaptive_iptw")])
-    if getattr(getattr(result, "config", None), "parameter_axis", None) == "effect_modification":
-        return _gap(_part_c(what, "effect_modification"))
     data = getattr(result, "data", None)
     design = _design_refusal(what, data)
     if design is not None:
@@ -189,6 +202,25 @@ def _blip_design_refusal(result: Any, what: str) -> Refusal | None:
         if found is not None:
             return found
     return None
+
+
+def _ranking_redirect(result: Any, what: str) -> Refusal:
+    """R-C1: an exposure ranking divides by no weight itself; each kept fit has its reading.
+
+    A ``keep_fits=False`` run kept no fit, so its record is the ranking's own
+    :data:`~cleverly.exposure_ranking.KEEP_FITS_REFUSAL`.
+    """
+    from ..exposure_ranking import KEEP_FITS_REFUSAL
+
+    if not bool(getattr(result, "keep_fits", True)):
+        return KEEP_FITS_REFUSAL
+    return Refusal(
+        RefusalReason.API_REDIRECTION,
+        f"{what} reads the weights one fit divides by, and an exposure ranking compares "
+        "candidates' fits without dividing by a weight of its own. Each kept fit's reading has "
+        "its own family, which does not correct the ranking's comparison across candidates.",
+        alternative="Read ranking.fits[name].diagnostics.nuisance_models() for a candidate.",
+    )
 
 
 def _part_c(what: str, family: str) -> str:
