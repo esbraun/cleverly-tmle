@@ -705,7 +705,10 @@ effects, more than two competing causes, or a restricted time horizon.
 ### Checks on treatments over time
 
 On a longitudinal fit the same checks read each time point's models. Calibration reads every
-treatment, censoring and competing-event model, and every regression of the backward recursion.
+treatment, censoring and competing-event model, and every regression of the backward recursion,
+and tests one over each time point's predicted chance, and over its running product, within
+groups of that chance, in the same family
+([read an inverse-weight finding](assessment.md#read-an-inverse-weight-finding)).
 The history test asks whether each yes-or-no or categorical treatment, censoring or
 competing-event model is calibrated given the declared history window: the gap between the
 observed label and its out-of-fold probability is regressed on a fixed spline basis of the

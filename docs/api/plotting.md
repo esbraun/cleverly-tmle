@@ -180,7 +180,8 @@ time point, or whose rows come from a trial and an external source.
   across an earlier treatment), `"censoring"`, or a continuous-time fit's `"joint"`. A survival
   fit has no feedback check, because its later covariates exist only for units still free of the
   event, and a continuous-time fit has no groups of earlier treatments, so it draws the default
-  view only.
+  view only. When a discrete-time table carries bands, the figure's notes count the findings of
+  each stratum's null band; the averaged markers carry no band.
 
 A continuous-time fit's truncation curve carries the point-treatment columns, so `sensitivity`
 draws it.
