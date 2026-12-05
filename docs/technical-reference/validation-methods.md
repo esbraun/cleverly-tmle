@@ -850,7 +850,7 @@ own labels, scores and policy weight (a deliberate mutation of each fails it).
 
 The registered
 [longitudinal study](method-evidence/inverse-weight-calibration-longitudinal.md) gates the members
-of three-node `LTMLE` and IPSI fits. On the true factors every member rejected at 0.05 in 0.026 to
+of three-node `LTMLE` and IPSI fits. On the true factors every member rejected at 0.05 in 0.039 to
 0.056 of fits and each family gave a finding on 0.026 to 0.046, with heavy weights, a stochastic
 policy, an eliminated competing cause, clusters and an incremental tilt. On correct learned fits
 the shipped rule gave a finding on 0.009 to 0.010. The per-node members found an omitted

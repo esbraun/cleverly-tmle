@@ -669,6 +669,54 @@ def test_4_7_eliminating_fit_reads_the_censoring_factor_alone(
     assert not np.array_equal(competing.d, np.ones_like(competing.d))
 
 
+def test_4_7_competing_members_stay_when_no_unit_is_censored(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An eliminating fit with no loss to follow-up still divides by the competing factor, so
+    each node keeps its competing member and the cumulative member steps through it, though
+    every censoring factor is constant and has no member."""
+    from cleverly.datasets import make_longitudinal_competing
+    from cleverly.longitudinal import LTMLE
+    from tests.unit._capability_sweep_support import LONGITUDINAL_COLUMNS, _longitudinal_settings
+
+    frame, _ = make_longitudinal_competing(n=400, seed=5)
+    stayed = (frame["C1"] == 1) & (frame["C2"].isna() | (frame["C2"] == 1))
+    frame = frame.loc[stayed].reset_index(drop=True)
+    columns = {**LONGITUDINAL_COLUMNS, "outcome": {"relapse": ("R1", "R2"), "death": ("D1", "D2")}}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        fit = LTMLE({"always": 1, "never": 0}, reference="never", **_longitudinal_settings()).fit(
+            frame, eliminate=["death"], **columns
+        )
+    assert tuple(fit.mechanism.no_censoring_nodes) == (1, 2)
+    _, calls = _captured(monkeypatch, fit)
+    assert not any(name.startswith("censoring[") for name in calls)
+    for t in (1, 2):
+        rows_k, labels_k, p_k = _node_model(fit, f"competing[t={t}]")
+        competing = calls[f"competing[{t}] retention"]
+        # The member reads the regimens' followers through node t (always or never), the
+        # history test every row at risk.
+        treated = frame[[f"A{s}" for s in range(1, t + 1)]].to_numpy()
+        follows = (treated == treated[:, :1]).all(axis=1)[rows_k]
+        assert 0 < competing.d.size == int(follows.sum())
+        np.testing.assert_array_equal(competing.d, labels_k[follows].astype(float))
+        np.testing.assert_allclose(competing.s, p_k[follows, 1], rtol=1e-12)
+        assert competing.d.min() == 0.0  # deaths at the node: a nonzero witness
+    # Each regimen's cumulative member steps through treatment and competing at both nodes.
+    steps: list[int] = []
+    real_step = wl.PairBuilder.step
+
+    def spy_step(self: Any, rows: Any, label: Any, p: Any, r: Any, t: int) -> None:
+        steps.append(t)
+        real_step(self, rows, label, p, r, t)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(wl.PairBuilder, "step", spy_step)
+        reading = wl.longitudinal_members(fit, slopes=0, seed=1)
+    assert sorted(steps) == [1, 1, 1, 1, 2, 2, 2, 2]
+    assert sum(test.name.startswith("cumulative") for test in reading.tests) == 2
+
+
 def test_4_8_collaborative_members_read_each_arms_selection(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -688,3 +736,21 @@ def test_4_8_collaborative_members_read_each_arms_selection(
     stitched = np.asarray(fit.mechanism.treatment_observed[0], dtype=float)
     a0 = calls[f"treatment[1] arm 0 (a0) at horizon {horizon}"]
     assert np.max(np.abs(a0.s - stitched[:, 0])) > 0.01
+
+
+def test_clustered_cumulative_variance_adds_only_cross_unit_products() -> None:
+    """Two units of one cluster, two steps each, one group: the clustered term is the products
+    of the two units' terms, without either unit's own cross-step product, which the null leaves
+    out because a unit's steps are martingale differences. Keeping it (the mutation) differs."""
+    x = np.array([0.9, 0.8, 0.7, -0.4])  # unit 0's two steps, then unit 1's
+    code = np.zeros(4, dtype=np.int64)
+    clusters = np.zeros(4, dtype=np.int64)
+    units = np.array([0, 0, 1, 1])
+    term = wl.cluster_cross_products(x, code, clusters, units, 1)
+    a, b = x[:2].sum(), x[2:].sum()
+    np.testing.assert_allclose(term, [[2.0 * a * b]], rtol=1e-12)
+    kept = x.sum() ** 2 - np.sum(x**2)  # the mutation: each unit's own cross-step product kept
+    assert abs(kept - term[0, 0]) > 0.1
+    # Two clusters of one unit each: no cross-unit product at all.
+    alone = wl.cluster_cross_products(x, code, units, units, 1)
+    np.testing.assert_allclose(alone, [[0.0]], atol=1e-15)

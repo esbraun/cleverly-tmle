@@ -136,6 +136,12 @@ IW_NO_CENSORED: Final = "has no censored unit, so its retention factor is 1"
 #: R-B7: a node with no eliminated event.
 IW_NO_COMPETING: Final = "has no eliminated event, so its competing factor is 1"
 
+#: A one-node fit with no censoring or competing step: the cumulative member would read the
+#: node's own pairs, labels and laws and test the arm members' moment a second time.
+IW_ONE_STEP: Final = (
+    "has one step, the node's treatment, so it is the arm member's moment and is not tested twice"
+)
+
 #: A node whose mechanism stores no per-level probabilities.
 IW_NO_LEVELS: Final = "the node's mechanism stores no per-level probabilities to read"
 
@@ -484,14 +490,9 @@ def ratio_member(
     diagonal = np.bincount(code, weights=ws * ws * vs, minlength=size)
     covariance = np.diag(diagonal)
     if clusters is not None:
-        x = ws * (rs - 1.0)
-        _, by_cluster = np.unique(clusters[keep], return_inverse=True)
-        sums = np.zeros((int(by_cluster.max()) + 1, size))
-        np.add.at(sums, (by_cluster, code), x)
-        _, by_unit = np.unique(sub.unit, return_inverse=True)
-        own = np.zeros((int(by_unit.max()) + 1, size))
-        np.add.at(own, (by_unit, code), x)
-        covariance = covariance + sums.T @ sums - own.T @ own
+        covariance = covariance + cluster_cross_products(
+            ws * (rs - 1.0), code, clusters[keep], sub.unit, size
+        )
     own_variance = np.diag(covariance)
     share = mass / mass.sum()
     error = float(np.sum(share * (moment / mass) ** 2))
@@ -593,6 +594,26 @@ class _Scores:
     def competing(self, time: int) -> FloatArray:
         """The competing factor at the observed history."""
         return self._stitch(lambda m: m.competing_observed[time - 1])
+
+
+def cluster_cross_products(
+    x: FloatArray, code: IntArray, clusters: Any, units: Any, size: int
+) -> FloatArray:
+    r"""The cross-unit products a clustered cumulative member adds to its model variance.
+
+    ``x`` is each pair's centred term $w(\rho - 1)$ and ``code`` its group. The result is
+    $\sum_c S_c S_c^\top - \sum_i U_i U_i^\top$, where $S_c$ sums a cluster's terms by group
+    and $U_i$ a unit's: the products of two different units of one cluster. A unit's own
+    cross-step products are left out because its steps are martingale differences, and the
+    diagonal already carries its model variance.
+    """
+    _, by_cluster = np.unique(clusters, return_inverse=True)
+    sums = np.zeros((int(by_cluster.max()) + 1, size))
+    np.add.at(sums, (by_cluster, code), x)
+    _, by_unit = np.unique(units, return_inverse=True)
+    own = np.zeros((int(by_unit.max()) + 1, size))
+    np.add.at(own, (by_unit, code), x)
+    return np.asarray(sums.T @ sums - own.T @ own, dtype=float)
 
 
 # ------------------------------------------------------------------ the members of a fit
@@ -1026,31 +1047,52 @@ def _collect(result: Any, *, floor: float, prefix: str) -> _Collected:
                     t,
                 )
                 add(("censoring", t), "", build, lambda labels, t=t: f"censoring[{t}] retention")
-                if getattr(data, "eliminated", ()) and data.retained is not None:
-                    if t in mechanism.no_competing_nodes:
-                        omissions.append(f"competing[{t}] {IW_NO_COMPETING}.")
-                    elif t <= len(mechanism.competing_observed):
-                        passed = censoring_rows[t] & np.asarray(data.retained[:, t - 1], dtype=bool)
-                        build = part_a(
-                            "competing",
-                            "no competing event",
-                            learned_role,
-                            np.nan_to_num(np.asarray(data.uncensored[:, t - 1], dtype=float)),
-                            scores.competing(t),
-                            passed,
-                            obs,
-                            censoring_moved[t] & passed,
-                            learned,
-                            t,
-                        )
-                        add(
-                            ("competing", t),
-                            "",
-                            build,
-                            lambda labels, t=t: f"competing[{t}] retention",
-                        )
+        # The competing factor multiplies the weight whether or not the node's censoring is
+        # constant (an eliminating fit with no loss to follow-up), so its member is read
+        # outside the censoring branch.
+        if (
+            not collaborative
+            and t in censoring_rows
+            and getattr(data, "eliminated", ())
+            and data.retained is not None
+        ):
+            if t in mechanism.no_competing_nodes:
+                omissions.append(f"competing[{t}] {IW_NO_COMPETING}.")
+            elif t <= len(mechanism.competing_observed):
+                passed = censoring_rows[t] & np.asarray(data.retained[:, t - 1], dtype=bool)
+                build = part_a(
+                    "competing",
+                    "no competing event",
+                    learned_role,
+                    np.nan_to_num(np.asarray(data.uncensored[:, t - 1], dtype=float)),
+                    scores.competing(t),
+                    passed,
+                    obs,
+                    censoring_moved[t] & passed,
+                    learned,
+                    t,
+                )
+                add(
+                    ("competing", t),
+                    "",
+                    build,
+                    lambda labels, t=t: f"competing[{t}] retention",
+                )
 
+    one_step = (
+        int(data.n_times) == 1
+        and (not data.censoring_names or 1 in mechanism.no_censoring_nodes)
+        and not (
+            getattr(data, "eliminated", ())
+            and data.retained is not None
+            and 1 not in mechanism.no_competing_nodes
+            and len(mechanism.competing_observed) >= 1
+        )
+    )
     for plan in plans:
+        if one_step:
+            omissions.append(f"cumulative ({plan.label}) {IW_ONE_STEP}.")
+            continue
         build = _cumulative_builder(
             result,
             plan,
@@ -1631,21 +1673,24 @@ def cumulative_rows(
                 observed = np.nan_to_num(data.node_codes(t), nan=-2.0)
                 p, r = binary(reader.arm(t, plan.label))
                 step(at_risk, (observed == assigned).astype(np.int64), p, r, t)
-        if data.censoring_names and t not in mechanism.no_censoring_nodes:
+        if data.censoring_names:
             through = (
                 np.asarray(masks.uncensored[:, t - 1], dtype=bool)
                 & np.asarray(masks.followed[:, t], dtype=bool)
                 & np.asarray(masks.event_free[:, t - 1], dtype=bool)
                 & (obs > 0)
             )
-            if collaborative:
-                c = np.asarray(mechanism.censoring[t - 1][plan.label], dtype=float)
-            else:
-                c = reader.censoring(t)
-            any_learned = any_learned or t not in mechanism.known_censoring_nodes
-            labels = np.nan_to_num(np.asarray(data.censoring_target[:, t - 1], dtype=float))
-            p, r = binary(c)
-            step(through, labels.astype(np.int64), p, r, t)
+            if t not in mechanism.no_censoring_nodes:
+                if collaborative:
+                    c = np.asarray(mechanism.censoring[t - 1][plan.label], dtype=float)
+                else:
+                    c = reader.censoring(t)
+                any_learned = any_learned or t not in mechanism.known_censoring_nodes
+                labels = np.nan_to_num(np.asarray(data.censoring_target[:, t - 1], dtype=float))
+                p, r = binary(c)
+                step(through, labels.astype(np.int64), p, r, t)
+            # The competing step stays when censoring is constant at the node: the competing
+            # factor still multiplies the weight.
             if (
                 getattr(data, "eliminated", ())
                 and data.retained is not None

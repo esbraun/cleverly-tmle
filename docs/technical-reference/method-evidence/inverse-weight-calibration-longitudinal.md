@@ -210,7 +210,7 @@ above its floor. Cells named R, C and U, and the cells with no rule, are reading
 
 Every gated cell passed, and both controls failed as declared.
 
-On the true factors every member's rejection rate at 0.05 lay between 0.026 and 0.056, and each
+On the true factors every member's rejection rate at 0.05 lay between 0.039 and 0.056, and each
 family's any-finding rate between 0.026 and 0.046: on LB0, heavy weights (LB3), a censoring law
 that reads treatment (LB5), a stochastic policy (LB6), clusters (LBC, 0.0453), an eliminated
 competing cause (LB5c, 0.0261, read at the fit's family of 29 with the slopes) and an incremental
