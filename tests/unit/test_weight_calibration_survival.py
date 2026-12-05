@@ -1,0 +1,244 @@
+"""The continuous-time survival members of the inverse-weight calibration (X132 plan C 2.2).
+
+The streamed censoring steps against per-step sums, the tie rule, the skip redraw against the
+exact law of independent step labels, the endpoint redraw's variance, and the members on a fit.
+"""
+
+from __future__ import annotations
+
+import itertools
+from types import SimpleNamespace
+from typing import Any
+
+import numpy as np
+import pytest
+from scipy import stats
+
+from cleverly.survival._censoring_steps import STEP_BINS, StepRecorder
+from cleverly.validation import _weight_survival as ws
+from cleverly.validation import inverse_weight_calibration
+
+
+def _recorder(T: Any, D: Any, A: Any, grid: Any, p1: Any, retention: Any) -> Any:
+    """Both loops of the engine on one block holding every row."""
+    recorder = StepRecorder(
+        np.asarray(A), np.asarray(T, float), np.asarray(D), np.asarray(grid, float), p1, 1e-3
+    )
+    n = len(T)
+    recorder.first(0, n, retention)
+    recorder.set_edges()
+    recorder.second(0, n, retention)
+    return recorder.build()
+
+
+def _law() -> dict[str, Any]:
+    """Two grid times; arm 1 with pi = 0.6; at each time an event (first) with probability
+    ``e``, then among the event-free a censoring with the crude hazard ``lam``."""
+    return {"grid": np.array([1.0, 2.0]), "e": (0.2, 0.3), "lam": (0.25, 0.4), "pi": 0.6}
+
+
+def _outcomes(law: dict[str, Any]) -> list[tuple[float, int, float]]:
+    """``(T, D, probability)`` of every path; ``T = 3`` is followed past the grid."""
+    e1, e2 = law["e"]
+    l1, l2 = law["lam"]
+    return [
+        (1.0, 1, e1),
+        (1.0, 0, (1 - e1) * l1),
+        (2.0, 1, (1 - e1) * (1 - l1) * e2),
+        (2.0, 0, (1 - e1) * (1 - l1) * (1 - e2) * l2),
+        (3.0, 0, (1 - e1) * (1 - l1) * (1 - e2) * (1 - l2)),
+    ]
+
+
+def _steps_of(law: dict[str, Any]) -> tuple[Any, list[float]]:
+    paths = _outcomes(law)
+    T = [path[0] for path in paths]
+    D = [path[1] for path in paths]
+    n = len(paths)
+    l1, l2 = law["lam"]
+    retention = np.broadcast_to(np.array([1 - l1, (1 - l1) * (1 - l2)]), (2, n, 2)).copy()
+    p1 = np.full(n, law["pi"])
+    return _recorder(T, D, np.ones(n, int), law["grid"], p1, retention), [p[2] for p in paths]
+
+
+def test_the_streamed_sums_are_each_rows_per_step_sums() -> None:
+    law = _law()
+    steps, _ = _steps_of(law)
+    pi = law["pi"]
+    l1, l2 = law["lam"]
+    omega = [1 / pi, 1 / (pi * (1 - l1)), 1 / (pi * (1 - l1) * (1 - l2))]
+    # Steps and labels per path under the tie rule: an event row's steps are strictly before
+    # its time; a censored row's run through it, where its label is 0.
+    paths = [[], [0], [1], [1, 0], [1, 1]]
+    for row, labels in enumerate(paths):
+        moment = sum(d * omega[k + 1] - omega[k] for k, d in enumerate(labels))
+        variance = sum(omega[k] * (omega[k + 1] - omega[k]) for k in range(len(labels)))
+        assert steps.moment[row].sum() == pytest.approx(moment, abs=1e-12)
+        assert steps.variance[row].sum() == pytest.approx(variance, abs=1e-12)
+        assert int(steps.count[row].sum()) == len(labels)
+        assert steps.omega is not None and steps.offsets is not None
+        stored = steps.omega[steps.offsets[row] : steps.offsets[row + 1]]
+        assert np.allclose(stored, omega[1 : len(labels) + 1])
+    assert steps.censored.tolist() == [False, True, False, True, False]
+
+
+def test_the_censoring_moment_has_mean_zero_and_the_tie_mutation_does_not() -> None:
+    """At the truth the expected summed increment is 0. Putting an event row back in the
+    censoring risk set at its own time (label 1 there) gives the stated nonzero mean; reading
+    the step's law as lambda in place of 1 - lambda gives another (plan C 4.2)."""
+    law = _law()
+    steps, probabilities = _steps_of(law)
+    total = sum(p * steps.moment[row].sum() for row, p in enumerate(probabilities))
+    assert abs(total) < 1e-12
+    pi = law["pi"]
+    e1, e2 = law["e"]
+    l1, l2 = law["lam"]
+    omega = [1 / pi, 1 / (pi * (1 - l1)), 1 / (pi * (1 - l1) * (1 - l2))]
+    tie = e1 * (omega[1] - omega[0]) + (1 - e1) * (1 - l1) * e2 * (omega[2] - omega[1])
+    assert abs(tie) > 0.1
+    # The shipped recorder leaves those steps out: its event rows hold no step at their time.
+    assert int(steps.count[0].sum()) == 0 and int(steps.count[2].sum()) == 1
+    # Under the law-swap mutation each at-risk step's ratio has mean (1 - lam)/lam.
+    at_risk = [(1 - e1), (1 - e1) * (1 - l1) * (1 - e2)]
+    swap = sum(
+        p * omega[k] * ((1 - lam) / lam - 1)
+        for k, (p, lam) in enumerate(zip(at_risk, (l1, l2), strict=True))
+    )
+    assert abs(swap) > 0.1
+
+
+def _one_run(lams: list[float], pi: float = 0.5) -> tuple[Any, list[float]]:
+    """One row followed through ``len(lams)`` steps, with no treatment step in the draws."""
+    M = len(lams)
+    grid = np.arange(1.0, M + 1.0)
+    retention = np.broadcast_to(np.cumprod(1 - np.asarray(lams)), (2, 1, M)).copy()
+    steps = _recorder([M + 1.0], [0], [1], grid, np.array([pi]), retention)
+    omega = [1 / pi, *(1 / (pi * np.cumprod(1 - np.asarray(lams))))]
+    return steps, omega
+
+
+def test_the_skip_redraw_has_the_law_of_independent_step_labels() -> None:
+    """A run of five steps: the drawn run sum takes 32 values with the Poisson-binomial
+    probabilities of independent labels, and the skip sampler's draws fit them."""
+    lams = [0.05, 0.2, 0.1, 0.3, 0.15]
+    steps, omega = _one_run(lams)
+    view = ws._StepsView(steps, np.ones(1), np.array([0.5]))
+    nonempty = np.flatnonzero(steps.count[0] > 0)
+    group_of = np.full(STEP_BINS, -1)
+    group_of[nonempty] = 0
+    draws = 40_000
+    drawn = ws._redraws(
+        view,
+        1,
+        np.array([0.5]),
+        np.array([False]),
+        np.array([-1]),
+        group_of,
+        np.array([1.0]),
+        draws,
+        np.random.default_rng(3),
+        exact=True,
+    )
+    exact: dict[float, float] = {}
+    for labels in itertools.product((0, 1), repeat=len(lams)):
+        moment = sum(d * omega[k + 1] - omega[k] for k, d in enumerate(labels))
+        p = float(np.prod([1 - lam if d else lam for d, lam in zip(labels, lams, strict=True)]))
+        key = round(moment**2, 9)
+        exact[key] = exact.get(key, 0.0) + p
+    values = np.round(drawn, 9)
+    keys = sorted(exact)
+    observed = np.array([np.sum(values == key) for key in keys])
+    assert observed.sum() == draws
+    expected = np.array([exact[key] for key in keys]) * draws
+    big = expected >= 5
+    chi_square = float(np.sum((observed[big] - expected[big]) ** 2 / expected[big]))
+    assert stats.chi2.sf(chi_square, int(big.sum()) - 1) > 1e-3
+
+
+def test_the_endpoint_redraw_matches_the_exact_variance_on_small_steps() -> None:
+    """With step hazards near 0.01 the Poisson endpoint redraw's run variance is within 5%
+    of the exact redraw's."""
+    lams = [0.01] * 60
+    steps, omega = _one_run(lams)
+    view = ws._StepsView(steps, np.ones(1), np.array([0.5]))
+    group_of = np.where(steps.count[0] > 0, 0, -1)
+    out = {}
+    for exact in (True, False):
+        out[exact] = ws._redraws(
+            view,
+            1,
+            np.array([0.5]),
+            np.array([False]),
+            np.array([-1]),
+            group_of,
+            np.array([1.0]),
+            20_000,
+            np.random.default_rng(5),
+            exact=exact,
+        )
+    # The statistic is the squared run moment, whose mean is the run's variance.
+    assert out[False].mean() == pytest.approx(out[True].mean(), rel=0.05)
+    null = sum(omega[k] * (omega[k + 1] - omega[k]) for k in range(len(lams)))
+    assert out[True].mean() == pytest.approx(null, rel=0.05)
+
+
+def test_the_steps_rebuild_the_record_retention_at_the_target_times() -> None:
+    from tests.unit._capability_sweep_support import fit_continuous_survival
+
+    result = fit_continuous_survival()
+    record = result.record
+    steps = record.censoring_steps
+    assert steps is not None and steps.omega is not None and steps.offsets is not None
+    A = np.asarray(record.arm)
+    p1 = np.asarray(record.p1)
+    grid = np.unique(np.asarray(result.data.time)[np.asarray(result.data.time) <= record.grid_end])
+    before = np.searchsorted(grid, np.asarray(result.horizons), side="left") - 1
+    checked = 0
+    for row in range(A.size):
+        pi = p1[row] if A[row] == 1 else 1 - p1[row]
+        stored = steps.omega[steps.offsets[row] : steps.offsets[row + 1]]
+        for k, index in enumerate(before):
+            if 0 <= index < stored.size:
+                assert 1.0 / (pi * stored[index]) == pytest.approx(
+                    record.retention_before[A[row], row, k], rel=1e-10
+                )
+                checked += 1
+    assert checked > 100
+
+
+def test_a_survival_fit_reads_its_treatment_and_cumulative_members() -> None:
+    from tests.unit._capability_sweep_support import fit_continuous_survival
+
+    result = fit_continuous_survival()
+    reading = inverse_weight_calibration(result)
+    names = [test.name for test in reading.tests]
+    labels = [str(label) for label in result.arms]
+    assert names == [
+        f"propensity[{labels[0]}]",
+        f"propensity[{labels[1]}]",
+        f"cumulative[{labels[0]}]",
+        f"cumulative[{labels[1]}]",
+    ]
+    # The fixture is in sample: every learned member is omitted (R-C2), with its numbers.
+    assert reading.evaluation == "in_sample"
+    assert not any(test.tested for test in reading.tests)
+    cumulative = reading.tests[2]
+    assert cumulative.reference == "redraw" and cumulative.df > 0
+    assert ws.IW_CENSORING_NULL in reading.cannot_show
+
+
+def test_above_the_cap_the_member_uses_the_endpoint_redraw(monkeypatch: Any) -> None:
+    from dataclasses import replace
+
+    from tests.unit._capability_sweep_support import fit_continuous_survival
+
+    result = fit_continuous_survival()
+    steps = replace(result.record.censoring_steps, omega=None, offsets=None)
+    record = replace(result.record, censoring_steps=steps)
+    stand_in = SimpleNamespace(
+        record=record, arms=result.arms, backend=None, estimator=SimpleNamespace(random_state=0)
+    )
+    reading = ws.cs_weight_reading(stand_in, slopes=0)
+    cumulative = reading.tests[2]
+    assert cumulative.reference == "endpoint_redraw"
+    assert any(note.startswith(ws.IW_ENDPOINT) for note in reading.cannot_show)

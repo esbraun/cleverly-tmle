@@ -550,7 +550,9 @@ def test_the_traced_peak_grows_with_n_not_with_n_times_the_grid(
 
     The default switched variance, with its predictable variation's buffer held to a few MB as
     the walk's blocks are, so that at these sizes it holds fewer units than ``n`` (a buffer of
-    every unit grows as ``n M``).
+    every unit grows as ``n M``). The record's per-pair censoring steps (X132 plan C 2.2) are
+    taken out: they grow as ``n M`` only up to ``PAIR_CAP`` pairs, a fixed 80 MB, and the
+    record's own size is pinned by the memory model's ``censoring_steps_bytes``.
     """
     monkeypatch.setattr(_targeting, "_PV_BLOCK_CELLS", 2**17)
     peaks = []
@@ -562,7 +564,9 @@ def test_the_traced_peak_grows_with_n_not_with_n_times_the_grid(
         assert predictable_rows(J, Q, M) < measured.block < n
         for window, phase in _windows(measured):
             assert measured.peaks[window] <= measured.predicted[phase], window
-        peaks.append(max(measured.peaks.values()))
+        omega = measured.result.record.censoring_steps.omega
+        assert omega is not None and omega.size > 0
+        peaks.append(max(measured.peaks.values()) - omega.nbytes)
     assert peaks[1] <= 2.5 * peaks[0]
 
 

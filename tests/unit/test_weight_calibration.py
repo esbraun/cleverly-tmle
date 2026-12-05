@@ -998,13 +998,11 @@ FAMILY_REFUSALS = {
         RefusalReason.INVALID_DECLARATION,
         None,
     ),
-    **{
-        family: (_stand_in(family), RefusalReason.IMPLEMENTATION_GAP, "X132")
-        for family in (
-            "continuous_survival",
-            "continuous_longitudinal",
-        )
-    },
+    "continuous_longitudinal": (
+        _stand_in("continuous_longitudinal"),
+        RefusalReason.IMPLEMENTATION_GAP,
+        "X132",
+    ),
     # R-C1: a ranking divides by no weight of its own; each kept fit has its reading.
     "exposure_ranking": (
         SimpleNamespace(assessment_family="exposure_ranking", fitted_method="tmle", keep_fits=True),
@@ -1083,8 +1081,6 @@ TEXTS = {
     "g-computation": "reads a fit's treatment model; a g-computation or parametric g-formula "
     "fit estimates none.",
     "parametric g-formula": "a g-computation or parametric g-formula fit estimates none.",
-    "continuous_survival": "refuses a continuous_survival fit: the inverse-weight calibration "
-    "of this family is Part C of X132.",
     "continuous_longitudinal": "a continuous_longitudinal fit",
     "exposure_ranking": "an exposure ranking compares candidates' fits without dividing by a "
     "weight of its own",

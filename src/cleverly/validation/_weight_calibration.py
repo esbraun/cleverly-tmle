@@ -345,7 +345,9 @@ Mechanism = Literal[
     "compatibility",
 ]
 Role = Literal["estimated", "declared", "collaborative_working_model"]
-Reference = Literal["redraw", "chi_square_clustered", "chi_square_large", "chi_square_sandwich"]
+Reference = Literal[
+    "redraw", "chi_square_clustered", "chi_square_large", "chi_square_sandwich", "endpoint_redraw"
+]
 
 
 @dataclass(frozen=True)
@@ -432,7 +434,8 @@ class InverseWeightTest:
         The share of the rows read whose score the bound moved.
     omission : str or None
         Why the member is not in the family or carries no statistic, or ``None``.
-    reference : {"redraw", "chi_square_clustered", "chi_square_large"} or None
+    reference : {"redraw", "chi_square_clustered", "chi_square_large", "chi_square_sandwich", \
+"endpoint_redraw"} or None
         The law the statistic is referred to; ``None`` without a p-value reference
         (``draws=0``, or the statistics skipped).
     draws : int or None
@@ -442,6 +445,9 @@ class InverseWeightTest:
     node : int or None
         The node, counted from one, of a longitudinal member; ``None`` on a point fit and on
         a cumulative member.
+    work : int or None
+        The draws one redraw of the member costs, which the work cap reads, when it is not
+        the rows its groups hold (a streamed cumulative member); ``None`` otherwise.
     """
 
     name: str
@@ -465,6 +471,7 @@ class InverseWeightTest:
     draws: int | None = None
     exceedances: int | None = None
     node: int | None = None
+    work: int | None = None
 
     @property
     def largest(self) -> WeightGroup | None:
@@ -1548,7 +1555,7 @@ def assemble(
         0
         if clustered
         else sum(
-            sum(group.n for group in test.groups)
+            test.work if test.work is not None else sum(group.n for group in test.groups)
             for test in eligible
             if test.groups
             and test.omission != IW_FEW_CLUSTERS
@@ -1718,7 +1725,11 @@ def inverse_weight_calibration(
     refusal = weight_tools_refusal(result, "inverse_weight_calibration()")
     if refusal is not None:
         raise CapabilityError.from_refusal(refusal)
-    if str(getattr(result, "assessment_family", "point")) in ("augmented_trial", "mediation"):
+    if str(getattr(result, "assessment_family", "point")) in (
+        "augmented_trial",
+        "mediation",
+        "continuous_survival",
+    ):
         from ._weight_families import family_weight_reading
 
         return family_weight_reading(result, seed=random_state, draws=draws)

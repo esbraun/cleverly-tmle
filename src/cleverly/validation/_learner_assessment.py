@@ -916,7 +916,11 @@ def _family_has_members(result: Any) -> bool:
     """A family fit whose inverse-weight members are read (X132 Part C)."""
     from . import _learner_families as families
 
-    return bool(families.is_augmented_trial(result) or families.is_mediation(result))
+    return bool(
+        families.is_augmented_trial(result)
+        or families.is_mediation(result)
+        or families.is_continuous_survival(result)
+    )
 
 
 def _has_slope(model: Any) -> bool:

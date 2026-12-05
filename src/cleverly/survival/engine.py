@@ -22,7 +22,7 @@ import contextlib
 import copy
 import threading
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from itertools import pairwise
 from typing import TYPE_CHECKING, Any, Final, Literal
 
@@ -50,6 +50,7 @@ from ..utils.memory import available_memory, check_max_memory_bytes
 from ..utils.parallel import available_cpus, map_parallel
 from ..utils.random import note_fresh_entropy
 from . import _chunked, _targeting
+from ._censoring_steps import CensoringSteps, StepRecorder, censoring_pairs
 from ._chunked import (
     _LEARNER_LOCK,
     HazardSource,
@@ -374,6 +375,10 @@ class ContinuousSurvivalRecord:
     grid_end : float
         :math:`u_M`, the grid's last time: the largest observed time at or before the last
         target time, or the last restricted horizon when that is later.
+    censoring_steps : CensoringSteps or None
+        Each row's censoring steps at the arm it received, streamed per bin of the weight
+        they reach, which the cumulative inverse-weight member reads
+        (:mod:`cleverly.survival._censoring_steps`).
     """
 
     hazards: tuple[HazardSelection, ...]
@@ -405,6 +410,7 @@ class ContinuousSurvivalRecord:
     retention_through_time: FloatArray
     risk_at_targets: FloatArray
     grid_end: float
+    censoring_steps: CensoringSteps | None = field(default=None, repr=False, compare=False)
 
 
 #: The inverse L1 penalties of the lasso members of the treatment-model library.
@@ -1190,8 +1196,12 @@ class ContinuousSurvivalTMLE:
         target_weights: FloatArray,
         covariates: int,
         folds: IntArray,
+        pairs: int | None = None,
     ) -> dict[str, Any]:
-        """The keyword arguments of :func:`._memory.peak_bytes` for a fit of these sizes."""
+        """The keyword arguments of :func:`._memory.peak_bytes` for a fit of these sizes.
+
+        ``pairs`` is the rows' censoring steps (:func:`._censoring_steps.censoring_pairs`).
+        """
         weights = np.asarray(target_weights)
         return {
             "n": n,
@@ -1217,6 +1227,7 @@ class ContinuousSurvivalTMLE:
             "n_bootstrap": self.n_bootstrap,
             "bootstrap_workers": self._bootstrap_workers() if self.n_bootstrap else 1,
             "estimates": estimate_count(causes, len(self.horizons), len(self.restricted_horizons)),
+            "pairs": pairs,
         }
 
     def _planned_fit_data(
@@ -1507,7 +1518,9 @@ class ContinuousSurvivalTMLE:
             folds = np.zeros(n, dtype=int)
             n_folds = 1
         # Before any nuisance fit, so a refused request costs no learner time.
-        shape = self._memory_shape(n, J, grid.size, target_weights, L.shape[1], folds)
+        shape = self._memory_shape(
+            n, J, grid.size, target_weights, L.shape[1], folds, censoring_pairs(T, D, grid)
+        )
         check_memory(peak_bytes(**shape), self.max_memory_bytes)
         return (
             arm_labels,
@@ -1562,7 +1575,9 @@ class ContinuousSurvivalTMLE:
             folds,
             n_folds,
         ) = self._initial_inputs(data, seed, folds=folds, plan=plan)
-        shape = self._memory_shape(n, J, grid.size, target_weights, L.shape[1], folds)
+        shape = self._memory_shape(
+            n, J, grid.size, target_weights, L.shape[1], folds, censoring_pairs(T, D, grid)
+        )
         gap = np.diff(np.unique(T))
         shift = 0.5 * float(gap.min()) if gap.size else 0.5
         censor_time = np.where(D > 0, T - shift, T)
@@ -1723,6 +1738,8 @@ class ContinuousSurvivalTMLE:
         bounded_at_risk = np.zeros((2, n), dtype=bool)
         bounded_causes = np.zeros((2, len(codes)), dtype=bool)
         bounded_times = 0
+        # The censoring steps of each row's cumulative inverse-weight member (X132 plan C 2.2).
+        steps = StepRecorder(A, T, D, grid, p1, self._floor(n))
         for k, (lo, hi) in enumerate(blocks(n, block)):
             dlam, scaled = hazards.bounded_jumps(lo, hi)
             if scaled is not None:
@@ -1802,6 +1819,7 @@ class ContinuousSurvivalTMLE:
             retention_at_targets[:, lo:hi] = at_targets
             retention_at_time[lo:hi] = retention_before[A[lo:hi], rows, own[lo:hi]]
             retention_through_time[lo:hi] = retention[A[lo:hi], rows, through[lo:hi]]
+            steps.first(lo, hi, retention)
             del retention, retention_before, product, at_targets
         if combined:
             raise DataError(
@@ -1837,6 +1855,16 @@ class ContinuousSurvivalTMLE:
                 ),
                 PositivityWarning,
             )
+        # The second loop over the blocks: each row's censoring steps in the bins the first
+        # pass's histogram set.
+        steps.set_edges()
+        for lo, hi in blocks(n, block):
+            # In place, so the block holds one (2, b, M) array beside the recorder's chunk.
+            jumps = hazards.censoring_jumps(lo, hi)
+            np.clip(jumps, 0.0, 1.0, out=jumps)
+            np.subtract(1.0, jumps, out=jumps)
+            steps.second(lo, hi, np.cumprod(jumps, axis=-1, out=jumps))
+            del jumps
         observed = T[D > 0]
         kept = walk_grid(grid, jumping, observed, target_index)
         initial = _Initial(
@@ -1865,6 +1893,7 @@ class ContinuousSurvivalTMLE:
             hazards=hazards,
             kept=kept,
             block=block,
+            censoring_steps=steps.build(),
             lowest=lowest,
             jump_bounded=bounded_pairs if bounded_pairs.any() else None,
             jump_bound_at_risk=int(bounded_at_risk.sum()),
@@ -1985,6 +2014,7 @@ class ContinuousSurvivalTMLE:
             retention_through_time=initial.retention_through_time.copy(),
             risk_at_targets=initial.risk_at_targets.copy(),
             grid_end=float(grid[-1]),
+            censoring_steps=initial.censoring_steps,
         )
         J = len(initial.causes)
         restricted = self.restricted_horizons
@@ -2089,6 +2119,7 @@ class _Initial:
     shares: tuple[float, ...]
     rng_state: Mapping[str, Any]
     plan: FoldPlan
+    censoring_steps: CensoringSteps | None = None
 
 
 class _FitPlan:

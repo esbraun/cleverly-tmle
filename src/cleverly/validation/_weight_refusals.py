@@ -162,12 +162,12 @@ def weight_tools_refusal(
                 alternative="Refit the curve with its producing fit kept.",
             )
         return weight_tools_refusal(route[0], what)
-    if family in ("augmented_trial", "mediation"):
-        # The trial's g, 1 - g and missingness members (plan C 2.5) and the mediation members
-        # (plan C 2.1). Neither has a balance table: covariate_balance refuses both first.
+    if family in ("augmented_trial", "mediation", "continuous_survival"):
+        # The trial's g, 1 - g and missingness members (plan C 2.5), the mediation members
+        # (plan C 2.1) and the continuous-time survival members (plan C 2.2).
         return None
     if family != "point":
-        # continuous_survival and continuous_longitudinal.
+        # continuous_longitudinal.
         return _gap(_part_c(what, family))
     if method == "adaptive_iptw":
         return _redirect(what, method, _REDIRECTS[("point", "adaptive_iptw")])

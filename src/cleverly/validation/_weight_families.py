@@ -74,7 +74,7 @@ def family_weight_reading(
 
     Parameters
     ----------
-    result : AdaptiveTMLEResult or MediationResult
+    result : AdaptiveTMLEResult, MediationResult or ContinuousSurvivalResult
         The fit.
     seed : int or None
         An explicit seed, or ``None`` for the fit's.
@@ -91,8 +91,17 @@ def family_weight_reading(
     from ._learner_families import is_augmented_trial
 
     def compute() -> InverseWeightCalibration:
+        from ._learner_families import is_continuous_survival
+        from ._weight_survival import cs_weight_reading
+
         _, tested, _ = _family_tested(result)
-        build = atmle_weight_reading if is_augmented_trial(result) else mediation_weight_reading
+        build = (
+            atmle_weight_reading
+            if is_augmented_trial(result)
+            else cs_weight_reading
+            if is_continuous_survival(result)
+            else mediation_weight_reading
+        )
         return build(result, slopes=len(tested), seed=seed, draws=draws)
 
     return _cached(result, "diagnostics.family_weight_calibration", (seed, draws), {}, compute)
