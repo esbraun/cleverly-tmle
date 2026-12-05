@@ -70,7 +70,9 @@ def test_the_gates_are_the_plans() -> None:
 
 
 def test_each_cell_reads_a_column_its_group_records() -> None:
-    oracle = {"family", "any"} | {c for c in study.RECORD_COLUMNS if c.startswith("p05__")}
+    oracle = {"family", "any", "nocross"} | {
+        c for c in study.RECORD_COLUMNS if c.startswith("p05__")
+    }
     tail = {f"tail__{label}" for label in laws.REGIMENS}
     fit = {"family", "any", "per_node", "cumulative", "censoring", "competing", "tilt"}
     controls = {"seam_swap", "seam_swap_base", "seam_post", "unit_cumulative", "slope_inside"}
@@ -84,13 +86,16 @@ def test_each_cell_reads_a_column_its_group_records() -> None:
     for name, cell in study.CELLS.items():
         group = study.GROUPS[cell.group]
         assert cell.column in study.RECORD_COLUMNS, name
-        assert cell.column in allowed[group.kind], name
+        competing = group.law == "LB5c" and cell.column.startswith("p05__competing")
+        assert cell.column in allowed[group.kind] or competing, name
         if cell.column.startswith("seam"):
             assert group.seams, name
         if cell.column == "unit_cumulative":
             assert group.unit, name
         if cell.column == "slope_inside":
             assert group.slopes, name
+        if cell.column == "nocross":
+            assert group.law == "LBC", name
         if cell.member is not None:
             assert cell.member in study.members_of(group) and cell.column.endswith(
                 study.slug(cell.member)
@@ -117,6 +122,7 @@ def test_an_unreadable_fit_counts_on_the_unfavourable_side() -> None:
     assert study.counts(study.CELLS["S-LB0__any"], values) == (2, 4)
     assert study.counts(study.CELLS["T-LB0__always"], values) == (2, 4)
     assert study.counts(study.CELLS["D-LB4__cumulative"], values) == (1, 4)
+    assert study.counts(study.CELLS["C-LB1__slope"], values) == (1, 4)
 
 
 def test_gate_verdicts_read_each_rule() -> None:
@@ -380,3 +386,26 @@ def test_each_count_is_a_multiple_of_400_or_the_plans_and_gated_groups_hold_1000
         if gated:
             assert group.replicates >= study.GATED_MINIMUM, name
         assert group.replicates % study.SIZING_STEP == 0 or group.replicates == 1_000, name
+
+
+def test_the_clustered_oracle_is_the_marginal_factor() -> None:
+    """LBC's declared treatment factor is P(A_t = 1 | H_t), the cluster intercept integrated
+    against its posterior given the unit's own treatments: calibrated within each history of
+    earlier treatments (cluster-robust z within 4 on 400,000 units)."""
+    frame, g, _, cluster = laws.simulate_clustered(400_000, 20261205)
+    for t in (1, 2, 3):
+        a = frame[f"A{t}"].to_numpy()
+        seen = ~np.isnan(a)
+        past = (
+            frame[[f"A{s}" for s in range(1, t)]].sum(axis=1).to_numpy()
+            if t > 1
+            else np.zeros(len(frame))
+        )
+        for k in np.unique(past[seen]):
+            e = np.where(seen & (past == k), np.nan_to_num(a) - g[:, t - 1], 0.0)
+            totals = np.bincount(cluster, weights=e)
+            assert abs(e.sum() / np.sqrt(np.sum(totals**2))) < 4.0, (t, k)
+    # The intercept is in the treatment law: within-cluster residuals are dependent.
+    e = np.nan_to_num(frame["A1"].to_numpy()) - g[:, 0]
+    cross = np.sum(np.bincount(cluster, weights=e) ** 2) - np.sum(e**2)
+    assert cross / np.sum(e**2) > 0.5

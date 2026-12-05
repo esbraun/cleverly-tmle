@@ -25,6 +25,8 @@ LB5    retention reads ``A_t`` at -1.5; the censoring learner omits  cumulative 
 LB6    none; a stochastic policy at node 2 (arm 1 with 0.5)         policy members' size
 LB5c   an event ``R_t`` and a competing cause ``D_t`` after each       the competing members' size
        retention, the competing cause eliminated                    on a correct learned fit
+LBC    200 clusters of 10; a cluster intercept ``b_c ~ N(0, 1)``    the clustered reference's size
+       in every node's treatment logit                              under within-cluster dependence
 =====  ===========================================================  ==============================
 
 LB5c (:func:`simulate_competing`, the declared study only) keeps LB0's treatment and retention
@@ -34,6 +36,13 @@ and adds, on the rows retained at node ``t``, a competing cause
 (``eliminate=["death"]``), so the fit's competing factor ``P(D_t = 0 | H_t, C_t = 1)`` is a main-terms
 logistic in the history and a main-terms GLM is its true model. The engine takes no declared
 competing factor, so the competing members' size is read on that learned fit (plan 5.1).
+
+LBC (:func:`simulate_clustered`, the declared study only) adds ``b_c`` to LB0's treatment logit
+at every node, so two units of one cluster have dependent treatment residuals given their own
+histories (Part A's LC, longitudinal). The factor a unit's fit divides by is its marginal
+``P(A_t = 1 | H_t)``, with ``b`` integrated against its posterior given the unit's own earlier
+treatments (Gauss-Hermite, :data:`HERMITE_NODES`): retention and ``L`` do not read ``b``, so
+nothing else in ``H_t`` informs it, and retention stays exact.
 
 On LB4 the node-2 treatment learner is :class:`LaggedProjection`: main terms in ``W``, ``L_2``
 and ``A_1``, blind to ``L_1``, so it approximates the projection ``E[g_2 | L_2, A_1]`` (plan 5.1).
@@ -53,7 +62,7 @@ from typing import Any, Final
 
 import numpy as np
 import pandas as pd
-from scipy.special import expit
+from scipy.special import expit, logit
 from sklearn.base import BaseEstimator, ClassifierMixin
 
 NODES: Final[int] = 3
@@ -195,6 +204,35 @@ class OmitTreatment(ClassifierMixin, BaseEstimator):
         return self.model_.predict_proba(np.asarray(x, dtype=float)[:, :-1])
 
 
+class CurrentTerms(ClassifierMixin, BaseEstimator):
+    """LB5c's competing learner: a main-terms logistic in ``L_t`` and ``A_t`` alone, the law's own
+    terms. A competing design at node ``t`` is ``[W, L_1 .. L_t, A_1 .. A_t]``. A main-terms GLM
+    on the whole history is also correct, but with 30 to 60 events a fit its out-of-fold score
+    was overfitted (calibration slope near 0.5) and node 3's member read 0.105 at 0.05, against
+    0.055 on the true score (study review B, finding 2)."""
+
+    def _features(self, x: Any) -> Any:
+        x = np.asarray(x, dtype=float)
+        t = (x.shape[1] - 1) // 2
+        return x[:, [t, x.shape[1] - 1]]
+
+    def fit(self, x: Any, y: Any, sample_weight: Any = None) -> CurrentTerms:
+        self.model_ = _logistic(self._features(x), y, sample_weight)
+        self.classes_ = self.model_.classes_
+        return self
+
+    def predict_proba(self, x: Any) -> Any:
+        return self.model_.predict_proba(self._features(x))
+
+
+def true_competing(frame: pd.DataFrame, time: int) -> np.ndarray:
+    """LB5c's competing factor ``P(D_t = 0 | H_t, C_t = 1)`` at every unit's node-``t`` history
+    (any value off the rows at risk, which no reading uses)."""
+    l_now = np.nan_to_num(frame[f"L{time}"].to_numpy(dtype=float))
+    a_now = np.nan_to_num(frame[f"A{time}"].to_numpy(dtype=float))
+    return np.asarray(1.0 - competing_score(l_now, a_now), dtype=float)
+
+
 def weight_p99(g: Any, r: Any, frame: pd.DataFrame) -> float:
     """The 99th percentile of the always regimen's cumulative weight ``prod 1 / (g_t r_t)`` on
     the units that follow it to the end (plan 5.1's heavy-weight measure)."""
@@ -286,6 +324,59 @@ def simulate_competing(n: int, seed: int) -> tuple[pd.DataFrame, np.ndarray, np.
     return pd.DataFrame({name: columns[name] for name in order}), g, r
 
 
+#: LBC: units per cluster, the SD of the cluster intercept, and the Gauss-Hermite nodes of the
+#: marginal treatment factor.
+CLUSTER_SIZE: Final[int] = 10
+CLUSTER_SD: Final[float] = 1.0
+HERMITE_NODES: Final[int] = 40
+
+
+def simulate_clustered(
+    n: int, seed: int, sd: float = CLUSTER_SD
+) -> tuple[pd.DataFrame, np.ndarray, np.ndarray, np.ndarray]:
+    """One LBC sample: the frame, the marginal treatment factors and the retention factors, each
+    ``(n, 3)``, and each unit's cluster. ``n`` must be a whole number of clusters."""
+    if n % CLUSTER_SIZE:
+        raise ValueError(f"n = {n} is not a whole number of clusters of {CLUSTER_SIZE}")
+    spec = law("LB0")
+    rng = np.random.default_rng(seed)
+    cluster = np.repeat(np.arange(n // CLUSTER_SIZE), CLUSTER_SIZE)
+    intercept = sd * rng.standard_normal(n // CLUSTER_SIZE)[cluster]
+    nodes, weights = np.polynomial.hermite_e.hermegauss(HERMITE_NODES)
+    log_prior = np.log(weights / weights.sum())
+    # Each unit's log posterior weight of b = sd * node given its own earlier treatments.
+    log_post = np.tile(log_prior, (n, 1))
+    w = rng.normal(size=n)
+    l_now = rng.normal(size=n)
+    l_first = l_now.copy()
+    a_before = np.zeros(n)
+    here = np.ones(n, dtype=bool)
+    columns: dict[str, np.ndarray] = {"W": w}
+    g = np.full((n, NODES), 0.5)
+    r = np.ones((n, NODES))
+    for t in range(1, NODES + 1):
+        eta = logit(treatment_score(spec, t, l_now, l_first, a_before))
+        a = (rng.random(n) < expit(eta + intercept)).astype(float)
+        at_node = expit(eta[:, None] + sd * nodes[None, :])
+        post = np.exp(log_post - log_post.max(axis=1, keepdims=True))
+        score = (post * at_node).sum(axis=1) / post.sum(axis=1)
+        log_post = log_post + np.log(np.where(a[:, None] == 1.0, at_node, 1.0 - at_node))
+        keep = retention_score(l_now, a, spec.retention_a)
+        stays = rng.random(n) < keep
+        g[:, t - 1] = np.where(here, score, 0.5)
+        r[:, t - 1] = np.where(here, keep, 1.0)
+        columns[f"L{t}"] = np.where(here, l_now, np.nan)
+        columns[f"A{t}"] = np.where(here, a, np.nan)
+        columns[f"C{t}"] = np.where(here, stays.astype(float), np.nan)
+        here = here & stays
+        l_now = 0.5 * l_now + 0.7 * a + rng.normal(size=n)
+        a_before = a
+    y = 0.5 * l_now + a_before + 0.3 * w + rng.normal(size=n)
+    columns["Y"] = np.where(here, y, np.nan)
+    order = ["W"] + [c for t in range(1, NODES + 1) for c in (f"L{t}", f"A{t}", f"C{t}")] + ["Y"]
+    return pd.DataFrame({name: columns[name] for name in order}), g, r, cluster
+
+
 def simulate(spec: Law, n: int, seed: int) -> tuple[pd.DataFrame, np.ndarray, np.ndarray]:
     """One sample: the frame, and the true treatment and retention factors, each ``(n, 3)``."""
     rng = np.random.default_rng(seed)
@@ -317,9 +408,12 @@ def simulate(spec: Law, n: int, seed: int) -> tuple[pd.DataFrame, np.ndarray, np
 
 
 __all__ = [
+    "CLUSTER_SD",
+    "CLUSTER_SIZE",
     "COLUMNS",
     "COMPETING_COLUMNS",
     "G_BOUNDS",
+    "HERMITE_NODES",
     "LB1_LADDER",
     "LB4_LADDER",
     "LB5_RETENTION_A",
@@ -328,6 +422,7 @@ __all__ = [
     "Q_BOUNDS",
     "REGIMENS",
     "RETENTION_A",
+    "CurrentTerms",
     "LaggedProjection",
     "Law",
     "N",
@@ -337,7 +432,9 @@ __all__ = [
     "regimens",
     "retention_score",
     "simulate",
+    "simulate_clustered",
     "simulate_competing",
     "treatment_score",
+    "true_competing",
     "weight_p99",
 ]

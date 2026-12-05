@@ -23,8 +23,8 @@ and dropout, ``n = 2000`` (LB1 and the IPSI detection also at 4000). LB0 correct
 terms GLM omits (:data:`DECLARED` ``d``); LB3 heavy weights; LB3s steep scores; LB4 node 2's lagged
 ``c L_1`` that the projection learner omits (:data:`DECLARED` ``c``); LB5 retention reading ``A_t``
 at -1.5 with a censoring learner that omits ``A_t``; LB5c an eliminated competing cause; LB6 a
-stochastic policy at node 2; LBC LB0 in 200 clusters of 10 with a cluster effect on ``W``
-(:func:`draw`). The IPSI groups tilt the odds by 2 at every node (plan 5.1's LB2).
+stochastic policy at node 2; LBC LB0 in 200 clusters of 10 with a cluster intercept in every
+treatment logit, the oracle its marginal (:func:`laws.simulate_clustered`). The IPSI groups tilt the odds by 2 at every node (plan 5.1's LB2).
 
 **Fit groups.** A cell reads one group; several cells read the same fits. Each group draws from
 its own named stream (:data:`STREAMS`); P0-B drew from ``x132-p0b`` and the probes behind the
@@ -39,7 +39,10 @@ O-LB3          LB3     the same                                     S-LB3
 O-LB5          LB5     the same                                     S-LB5
 O-LB6          LB6     the same, with the stochastic plan           S-LB6
 O-LB3s         LB3s    the same                                     R-LB3s (readings)
-O-LBC          LBC     the same, fitted with ``id``                 S-LBC (the clustered reference)
+O-LBC          LBC     the same, fitted with ``id``                 S-LBC (the clustered reference),
+                                                                    R-LBC (no cross term, reading)
+O-LB5c         LB5c    oracle treatment and retention, 5 folds;     S-LB5c (each member exact)
+                       members read the true competing factor
 O-IPSI         LB0     oracle IPSI (odds x1, x2)                    S-IPSI
 T-LB0, T-LB3   LB0/3   oracle LTMLE, the cumulative members at the  T-LB0, T-LB3 (the tail the shipped
                        learned family (23)                          rule decides in)
@@ -48,10 +51,12 @@ D-LB1          LB1     the same                                     D-LB1 (per n
 D-LB1-4000     LB1     the same at ``n = 4000``                     D-LB1-4000 (cumulative)
 D-LB4          LB4     the same, node 2 the projection              D-LB4 (cumulative), U-LB4, C-LB4
 D-LB5          LB5     the same, censoring without ``A_t``          D-LB5 (cumulative)
-F-LB5c         LB5c    the same, death eliminated                   F-LB5c
+F-LB5c         LB5c    the same, death eliminated; the competing    F-LB5c (each competing member a
+                       learner reads ``L_t`` and ``A_t``            reading)
 F-IPSI         LB0     cross-fitted IPSI with GLMs                  F-IPSI
 D-IPSI         LB1     the same at ``n = 4000``                     D-IPSI
 B-LB0, B-LB3   LB0/3   oracle LTMLE, ``covariate_balance``          B-LB0, B-LB3 (band size)
+B-F-LB0        LB0     cross-fitted GLM, ``covariate_balance``      B-F-LB0 (band size, learned)
 B-LB1          LB1     cross-fitted GLM, ``covariate_balance``      B-LB1 (confounding detection)
 B-LBC          LBC     oracle LTMLE with ``id``, the same           B-LBC (reading: normal bands)
 =============  ======  ===========================================  ==================================
@@ -61,11 +66,12 @@ B-LBC          LBC     oracle LTMLE with ``id``, the same           B-LBC (readi
 for a ceiling and at 0.01 with shapes ``(k, R - k + 1)`` for a floor. A tail cell (T-) is a ceiling
 at ``1.5 alpha'``, ``alpha' = 0.05 / 23``, P0-B's gate (ii) without its lower end
 (:data:`TAIL_CEILING`). A reading the fit cannot make counts on the unfavourable side of its gate: a
-rejection under a ceiling, none under a floor.
+rejection under a ceiling, none under a floor; a reading cell counts only readable hits.
 
 **Sizing** (:data:`PILOT`, the design test): each gated cell's pass probability is averaged over
 the Jeffreys posterior of its pilot count (the beta-binomial mass of its passing counts), a
-cell exact by construction (:func:`exact_cell`) at ``min(pilot rate, 0.05)``; the product
+cell exact by construction (:func:`exact_cell`) over that posterior conditioned on a rate at most
+0.05; the product
 over every gated cell must reach :data:`FAMILY_PASS`, with counts in multiples of
 :data:`SIZING_STEP` and gated groups at 1,000 or more.
 
@@ -93,7 +99,7 @@ import re
 import time
 import warnings
 from collections.abc import Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Final
 from unittest import mock
 
@@ -128,9 +134,7 @@ DECLARED: Final[Mapping[str, float]] = {"LB1_interaction": -2.0, "LB4_lagged": -
 #: Why a declared run is refused, or ``""`` once the pre-run decisions are made.
 DECLARATION_PENDING: Final[str] = "the study design review has not run"
 
-#: LBC: clusters of this many consecutive units, and the SD of the cluster effect on ``W``.
-CLUSTER_SIZE: Final[int] = 10
-CLUSTER_SD: Final[float] = 1.0
+#: LBC's cluster column (the law: :func:`laws.simulate_clustered`).
 CLUSTER: Final[str] = "cluster"
 #: The IPSI groups' odds tilts (plan 5.1's LB2: a tilt of 2; the natural course beside it).
 TILTS: Final[tuple[float, ...]] = (1.0, 2.0)
@@ -208,6 +212,7 @@ GROUPS: Final[Mapping[str, Group]] = {
         Group("O-LB6", ORACLE, "LB6", 4_000, learner="oracle"),
         Group("O-LB3s", ORACLE, "LB3s", 1_000, learner="oracle"),
         Group("O-LBC", ORACLE, "LBC", 8_000, learner="oracle"),
+        Group("O-LB5c", ORACLE, "LB5c", 2_000, learner="oracle"),
         Group("O-IPSI", ORACLE, "LB0", 7_200, learner="oracle", estimator="ipsi"),
         Group("T-LB0", TAIL, "LB0", 34_000, learner="oracle"),
         Group("T-LB3", TAIL, "LB3", 30_000, learner="oracle"),
@@ -221,6 +226,7 @@ GROUPS: Final[Mapping[str, Group]] = {
         Group("D-IPSI", FIT, "LB1", 2_000, estimator="ipsi", n=4_000),
         Group("B-LB0", BALANCE, "LB0", 2_000, learner="oracle"),
         Group("B-LB3", BALANCE, "LB3", 1_000, learner="oracle"),
+        Group("B-F-LB0", BALANCE, "LB0", 1_000),
         Group("B-LB1", BALANCE, "LB1", 1_000),
         Group("B-LBC", BALANCE, "LBC", 400, learner="oracle"),
     )
@@ -311,9 +317,11 @@ SIZE_CEILING: Final[float] = 0.075
 RULE_CEILING: Final[float] = 0.05
 DETECTION_FLOOR: Final[float] = 0.80
 #: A tail cell's ceiling on its rate: ``1.5 alpha'`` (P0-B gate (ii)'s upper end). P0-B's lower
-#: end (``0.4 alpha'``) is not declared: the redraw is conservative at the learned family (0.65
-#: to 0.83 of ``alpha'`` in P0-B), which keeps the shipped rule valid, and a lower bound a
-#: conservative reference can miss would gate liveness, which the detection cells show.
+#: end (``0.4 alpha'``) is not declared. The validity claim of a Bonferroni-gated member is the
+#: ceiling; a lower end would gate closeness to nominal, which the method does not claim (P0-B
+#: read the redraw conservative at the learned family, 0.65 to 0.83 of ``alpha'``). Power at
+#: this tail is what the lower end protected, and the cumulative detection floors (D-LB1-4000,
+#: D-LB4, D-LB5) gate it at the learned family with the same redraw (study review B, finding 5).
 TAIL_CEILING: Final[float] = 1.5 * TAIL_LEVEL
 
 
@@ -366,6 +374,7 @@ def _cells() -> dict[str, Cell]:
         ("O-LB5", "S-LB5", CEILING),
         ("O-LB6", "S-LB6", CEILING),
         ("O-LBC", "S-LBC", CEILING),
+        ("O-LB5c", "S-LB5c", CEILING),
         ("O-IPSI", "S-IPSI", CEILING),
         ("O-LB3s", "R-LB3s", READING),
     ):
@@ -375,6 +384,8 @@ def _cells() -> dict[str, Cell]:
             Cell(f"{prefix}__{slug(m)}", iw, name, f"p05__{slug(m)}", rule, bound, m)
             for m in members_of(GROUPS[name])
         ]
+    # Part A's S3c: the clustered member without its within-cluster term, expected above size.
+    out.append(Cell("R-LBC__nocross", iw, "O-LBC", "nocross", READING, None))
     for name in ("T-LB0", "T-LB3"):
         out += [
             Cell(f"{name}__{label}", iw, name, f"tail__{label}", CEILING, TAIL_CEILING)
@@ -399,11 +410,18 @@ def _cells() -> dict[str, Cell]:
         Cell("D-LB5__censoring", iw, "D-LB5", "censoring", READING),
         Cell("F-LB5c__any", iw, "F-LB5c", "any", CEILING, RULE_CEILING),
         Cell("F-LB5c__competing", iw, "F-LB5c", "competing", READING),
+        *(
+            Cell(f"F-LB5c__{slug(m)}", iw, "F-LB5c", f"p05__{slug(m)}", READING, None, m)
+            for m in members_of(GROUPS["F-LB5c"])
+            if m.startswith("competing[")
+        ),
         Cell("F-IPSI__any", iw, "F-IPSI", "any", CEILING, RULE_CEILING),
         Cell("D-IPSI__any", iw, "D-IPSI", "any", FLOOR, DETECTION_FLOOR),
         Cell("D-IPSI__tilt", iw, "D-IPSI", "tilt", READING),
         Cell("B-LB0", bal, "B-LB0", "any", CEILING, SIZE_CEILING),
         Cell("B-LB3", bal, "B-LB3", "any", CEILING, SIZE_CEILING),
+        # The bands' false-alarm rate on a correct cross-fitted fit, Part A's B2L (review B 4).
+        Cell("B-F-LB0", bal, "B-F-LB0", "any", CEILING, SIZE_CEILING),
         Cell("B-LB1", bal, "B-LB1", "confounding", FLOOR, DETECTION_FLOOR),
         Cell("B-LBC__normal", bal, "B-LBC", "normal_any", READING),
     ]
@@ -534,18 +552,13 @@ CONFIGURATION: Final[Mapping[str, Any]] = {
 
 def draw(group: Group, index: int, stream: str) -> tuple[pd.DataFrame, np.ndarray, np.ndarray]:
     """One sample of ``group``'s law for replicate ``index`` on ``stream``, with its true
-    treatment and retention factors. LBC adds the cluster and a cluster effect on ``W``."""
+    treatment and retention factors. LBC adds the cluster."""
     seed = sample_seed(stream, group.name, index)
     if group.law == "LB5c":
         return laws.simulate_competing(group.n, seed)
     if group.law == "LBC":
-        frame, g, r = laws.simulate(laws.law("LB0"), group.n, seed)
-        cluster = np.arange(group.n) // CLUSTER_SIZE
-        effect = np.random.default_rng(seed ^ 0x5EED).normal(
-            scale=CLUSTER_SD, size=cluster.max() + 1
-        )
-        frame = frame.assign(W=frame["W"].to_numpy() + effect[cluster], **{CLUSTER: cluster})
-        return frame, g, r
+        frame, g, r, cluster = laws.simulate_clustered(group.n, seed)
+        return frame.assign(**{CLUSTER: cluster}), g, r
     return laws.simulate(laws.law(group.law, group.value), group.n, seed)
 
 
@@ -567,8 +580,11 @@ def fit(group: Group, drawn: tuple[pd.DataFrame, np.ndarray, np.ndarray], seed: 
     learners = pilot._learners("glm" if group.oracle else group.learner)
     if group.law == "LB5c":
         learners["outcome_learner"] = GLM(family="binomial")
+        learners["competing_learner"] = laws.CurrentTerms()
     options: dict[str, Any] = {
-        "n_folds": 1 if group.oracle else FOLDS,
+        # O-LB5c cross-fits its learned competing factor so the members print it (the reading
+        # then swaps in the true one, :func:`competing_oracle`).
+        "n_folds": 1 if group.oracle and group.law != "LB5c" else FOLDS,
         "g_bounds": laws.G_BOUNDS,
         "random_state": seed,
     }
@@ -619,16 +635,65 @@ def _any(tests: list[Any], alpha: float) -> float:
     return 0.0 if any(f is False for f in found) else math.nan
 
 
-def read_oracle(result: Any, group: Group) -> dict[str, float]:
+#: R-LBC's member: the one Part A's S3c read, on the first node.
+NOCROSS_MEMBER: Final[str] = "treatment[1] arm 1 (always)"
+
+
+class _Unclustered:
+    """A clustered fit seen with each row its own cluster: the members' within-cluster cross
+    terms vanish, and the chi-square reference with its rank is otherwise the shipped one."""
+
+    def __init__(self, result: Any) -> None:
+        self._result = result
+        self.data = replace(result.data, cluster=np.arange(np.asarray(result.data.cluster).size))
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._result, name)
+
+
+def read_nocross(result: Any, seed: int) -> float:
+    """R-LBC: :data:`NOCROSS_MEMBER`'s rejection at :data:`LEVEL` without the cross term."""
+    from cleverly.validation import _weight_longitudinal as wl
+
+    reading = wl.longitudinal_members(_Unclustered(result), slopes=0, seed=seed)
+    test = next((t for t in reading.tests if t.name == NOCROSS_MEMBER), None)
+    return math.nan if test is None else _flag(_finding(test, LEVEL))
+
+
+@contextlib.contextmanager
+def competing_oracle(frame: pd.DataFrame) -> Iterator[None]:
+    """O-LB5c: every member reads the law's competing factor (:func:`laws.true_competing`) in
+    place of the fitted one. The engine takes no declared competing factor; the members read it
+    only through ``_Scores.competing``, so the per-node competing members are exact."""
+    from cleverly.validation import _weight_longitudinal as wl
+
+    def declared(self: Any, time: int) -> Any:
+        return laws.true_competing(frame, time)
+
+    with mock.patch.object(wl._Scores, "competing", declared):
+        yield
+
+
+def read_oracle(
+    result: Any, group: Group, seed: int, frame: pd.DataFrame | None = None
+) -> dict[str, float]:
     """The full reading of an oracle fit: the family-wise finding, and each member's rejection
-    at the single-reading level :data:`LEVEL`."""
-    reading, alpha = _family_reading(result)
+    at the single-reading level :data:`LEVEL`; on LBC also :func:`read_nocross`; on LB5c every
+    member reads the true competing factor (:func:`competing_oracle`)."""
+    if group.law == "LB5c":
+        assert frame is not None
+        with competing_oracle(frame):
+            reading, alpha = _family_reading(result)
+    else:
+        reading, alpha = _family_reading(result)
     tests = {t.name: t for t in reading.tests}
     record: dict[str, float] = {"family": float(reading.family_size)}
     record["any"] = _any(list(tests.values()), alpha)
     for member in members_of(group):
         test = tests.get(member)
         record[f"p05__{slug(member)}"] = math.nan if test is None else _flag(_finding(test, LEVEL))
+    if group.law == "LBC":
+        record["nocross"] = read_nocross(result, seed)
     return record
 
 
@@ -767,6 +832,10 @@ def read_fit(result: Any, group: Group, seed: int) -> dict[str, float]:
         "competing": _any(of("competing["), alpha),
         "tilt": _any([t for t in of("treatment[") if "tilt" in t.name], alpha),
     }
+    if group.law == "LB5c":
+        # Each competing member at the single-reading level, beside the family's finding.
+        for test in of("competing["):
+            record[f"p05__{slug(test.name)}"] = _flag(_finding(test, LEVEL))
     if group.seams:
         record.update(read_seams(result, family, seed))
     if group.unit:
@@ -784,7 +853,7 @@ def read_balance(result: Any, group: Group, seed: int) -> dict[str, float]:
     # LBC records the rate of the normal bands the shipped descriptive form withholds.
     form = "gated" if group.law == "LBC" else _balance_time_bands._NORMAL_FORM
     with mock.patch.object(_balance_time_bands, "_NORMAL_FORM", form):
-        table: Any = covariate_balance(result, random_state=None if group.law == "LBC" else seed)
+        table: Any = covariate_balance(result, random_state=seed)
     banded = [row for row in table.rows if math.isfinite(row.smd_null_low)]
     any_finding = float(any(row.finding for row in banded)) if banded else math.nan
     confounding = [row for row in banded if row.diagnostic == "confounding"]
@@ -812,6 +881,7 @@ RECORD_COLUMNS: Final[tuple[str, ...]] = (
     *sorted(
         {f"p05__{slug(m)}" for g in GROUPS.values() if g.kind == ORACLE for m in members_of(g)}
     ),
+    "nocross",
     *(f"tail__{label}" for label in laws.REGIMENS),
     "per_node",
     "cumulative",
@@ -853,7 +923,7 @@ def key_record(
     start = time.perf_counter()
     result = fit(group, drawn, seed)
     if group.kind == ORACLE:
-        record.update(read_oracle(result, group))
+        record.update(read_oracle(result, group, seed, drawn[0]))
     elif group.kind == TAIL:
         record.update(read_tail(result))
     elif group.kind == FIT:
@@ -1051,18 +1121,45 @@ def exact_cell(cell: Cell) -> bool:
     return cell.member is not None and exact(cell.member)
 
 
+def conditioned_pass_probability(
+    cell: Cell, k: int, n: int, limit: float, r: int | None = None
+) -> float:
+    """A rate cell's pass probability averaged over the Jeffreys posterior of its pilot count
+    conditioned on the rate being at most ``limit`` (Gauss-Legendre over ``[0, limit]``)."""
+    replicates = cell.replicates if r is None else r
+    span = _passing(cell, replicates)
+    if span is None:
+        return 0.0
+    first, last = span
+    posterior = stats.beta(k + 0.5, n - k + 0.5)
+    nodes, weights = np.polynomial.legendre.leggauss(400)
+    rate = 0.5 * limit * (nodes + 1.0)
+    passes = stats.binom.cdf(last, replicates, rate) - stats.binom.cdf(first - 1, replicates, rate)
+    mass = 0.5 * limit * np.sum(weights * posterior.pdf(rate) * passes)
+    return float(mass / posterior.cdf(limit))
+
+
 def sizing_pass_probability(cell: Cell, k: int, n: int, r: int | None = None) -> float:
-    """The pass probability the sizing reads for a gated cell with pilot count ``k`` of ``n``:
-    at ``min(k / n, EXACT_LIMIT)`` for an exact member, else the posterior average."""
+    """The pass probability the sizing reads for a gated cell with pilot count ``k`` of ``n``.
+
+    A cell exact by construction (:func:`exact_cell`) is read over its pilot's Jeffreys
+    posterior conditioned on the rate being at most :data:`EXACT_LIMIT`: the theory bounds the
+    rate, and the pilot says where below the bound it lies, with its error (study review B,
+    finding 3). Every other cell is read over the unconditioned posterior (Part A's rule)."""
     if exact_cell(cell):
-        return pass_probability(cell, min(k / n, EXACT_LIMIT), r)
+        return conditioned_pass_probability(cell, k, n, EXACT_LIMIT, r)
     return predictive_pass_probability(cell, k, n, r)
 
 
 #: Each gated cell's pilot count ``(k, n, source)``: P0-B's records (``p0b/``, the committed
 #: summary) and the probes on their own streams (:data:`PROBE_STREAMS`; ``rows/X132/probe-B/``,
 #: plans).
-PROBE_STREAMS: Final = ("x132-p0b2-probe", "x132-p0b3-probe", "x132-p0b4-probe")
+PROBE_STREAMS: Final = (
+    "x132-p0b2-probe",
+    "x132-p0b3-probe",
+    "x132-p0b4-probe",
+    "x132-p0b5-probe",
+)
 PILOT: Final[Mapping[str, tuple[int, int, str]]] = {
     "S-LB0__any": (435, 10_000, "P0-B orc-LB0"),
     "S-LB0__treatment_1_arm_1_always": (511, 10_000, "P0-B orc-LB0"),
@@ -1161,8 +1258,9 @@ def counts(cell: Cell, values: np.ndarray) -> tuple[int, int]:
     """``(k, R)`` of a rate cell: an unreadable fit counts on the unfavourable side."""
     v = np.asarray(values, dtype=float)
     missing = ~np.isfinite(v)
-    unfavourable = cell.rule in (CEILING, READING)
-    hits = (missing | (v == 1.0)) if unfavourable else (~missing & (v == 1.0))
+    # A reading has no unfavourable side: it counts readable hits, and the unreadable fits
+    # show as the gap between R and the readable count (review B, finding 8).
+    hits = (missing | (v == 1.0)) if cell.rule == CEILING else (~missing & (v == 1.0))
     return int(hits.sum()), int(v.size)
 
 
