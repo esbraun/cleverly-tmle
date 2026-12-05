@@ -13884,6 +13884,15 @@ for _am_fit, _am_fit_words in _ARM_MEANS_FITS.items():
                         (f"{_am_where}: {_am_words}", _am_required),
                     )
 
+#: ``few-cluster-point-estimands`` (X54 part (l)): the primary of S-l1. Its property record holds
+#: cell moments, and the evidence page lists its floor keys, not cells.
+STUDY_SCENARIOS[("few-cluster-point-estimands", "point_estimands_unequal_share_j10")] = (
+    "10 clusters of size uniform on 2 to 18, the size in the outcome, on the share law, whose "
+    "cluster latent moves the treated arm's outcome against the untreated arm's, a stacked TMLE "
+    "with the propensity estimated and grouped folds, the shipped report (a withheld interval "
+    "counts as a miss)"
+)
+
 #: The one-node in-sample ``LTMLE`` primaries of ``clustered-few-cluster-tmle`` and
 #: ``few-cluster-floor-tmle`` assign one treatment, so their plans read as one decision, not
 #: as "both times" and "neither time" of the two-node panels (X54 implementation review m3).

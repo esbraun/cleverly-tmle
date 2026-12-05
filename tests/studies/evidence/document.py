@@ -283,6 +283,8 @@ def property_table(record: StudyRecord, data: dict[str, pd.DataFrame]) -> list[s
     column: a bias-gated cell is judged on its bias interval and a calibration cell on its SE
     ratio, and printing the same column for both would show a number that decided nothing.
     """
+    if record.record_kind == "moments":
+        return _moment_key_table(record)
     frame = data["properties"].sort_values(["property", "cell"])
     rows = []
     for row in frame.itertuples():
@@ -310,6 +312,36 @@ def property_table(record: StudyRecord, data: dict[str, pd.DataFrame]) -> list[s
                     else measured(row) + _ladder_sides(row, data)
                 ),
                 _property_verdict(row),
+            )
+        )
+    return _table(PROPERTY_COLUMNS, rows)
+
+
+def _moment_key_table(record: StudyRecord) -> list[str]:
+    """A moments record's property table (``record_kind="moments"``, X54 (l) plan 5.7): one row
+    per floor key of its committed ``point-floors.csv``, not one per cell. Such a study reads
+    tens of thousands of cells; its ``properties.csv`` holds every one."""
+    table = pd.read_csv(record.artifact("point-floors.csv"), keep_default_na=False)
+    rows = []
+    for row in table.itertuples():
+        shipped = f", shipped {int(float(row.shipped))}" if str(row.shipped) else ""
+        reds = int(row.reds)
+        rows.append(
+            (
+                "`few_cluster_reference`",
+                f"`{row.family}/{row.kind}`",
+                "key",
+                f"every `{row.kind}` cell of the `{row.package_family}` fits on the family's "
+                "ladder: the shipped interval and its IID control",
+                "the key's floor: the smallest count from which every cell at or above it "
+                "passes G1, G2 and both control clauses",
+                f"floor {int(row.floor)} ({row.route}{shipped}); "
+                + (
+                    f"{reds} red cells, each below the floor or an unpowered control"
+                    if reds
+                    else "no red cell"
+                ),
+                "reported" if int(row.unowned) == 0 else "**unowned red**",
             )
         )
     return _table(PROPERTY_COLUMNS, rows)

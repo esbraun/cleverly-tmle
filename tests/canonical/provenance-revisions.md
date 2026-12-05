@@ -1228,6 +1228,39 @@ result-neutral, and no recorded hash is rewritten.
 | --- | --- |
 | `tests/studies/_learned_regimen_k3_law.py` | adds `SieveLogistic`, `SieveRegression`, `ADAPTIVE`, `outcome_factory`, `nuisance_factory`, `true_follow_probability`, `weight_errors` and `WEIGHT_ERROR_COLUMNS`; `estimator` and `q_learning` read the node-3, treatment and censoring learners through the two factories, which return the committed learners for every cell outside `ADAPTIVE` |
 
+## The property run of `few-cluster-point-estimands` across two commits (X54 (l) S-l1)
+
+The sharded property run of `few-cluster-point-estimands` started at `79783ca64` and moved to
+`566d898a0` on 12-04, when runner restarts were killing keys that take hours. The manifest records
+the module hashes of the declared primary run, a later commit, and the property record carries no
+hashes of its own, so this section records which code wrote it. The move is result-neutral: it
+writes each key's completed blocks of 200 replicates to scratch and resumes from the last one, and
+each draw is seeded by its replicate alone (`test_a_key_resumes_from_its_completed_blocks` checks
+that a resumed key writes the rows of an unbroken one). Keys finished at `79783ca64` were kept, and
+a key in flight at the switch restarted from draw 0 on the same seeds. The combine step and the
+registration edits after the run (`write_record`, `registered_floors`, the primary's `n`, the
+floors read before S-l1 in `few_cluster_point_estimands_pilot.shipped_floor`) read the committed
+record and change no draw, fit, seed, cell or verdict.
+
+| source | edit |
+| --- | --- |
+| `tests/studies/few_cluster_point_estimands.py` | `key_rows` checkpoints every `ROW_CHUNK` replicates (`566d898a0`); `write_record`, `--combine`, the primary functions, `CONFIGURATION` and `registered_floors` added after the run |
+| `tests/studies/few_cluster_point_estimands_pilot.py` | `shipped_floor` and `contrast_floor` read the floors registered before S-l1 (`few_cluster_floor.POINT_CONTRAST_FLOORS_BEFORE_L`), the values the live tables held when the run was declared |
+
+## CI edits after the S-l1 primary run (X54 (l))
+
+After the primary rerun at `fda49c30c`, three modules that the few-cluster study manifests record
+were edited for the shared checks, and no edit reaches a seed, a draw, a fit or a verdict. Each
+beta quantile now goes through `cleverly.utils.quantiles.beta_quantile`, which returns
+`scipy.stats.beta.ppf` exactly wherever its cdf check holds; the floors and readings recompute
+unchanged (`test_few_cluster_point_estimands_record.py`, `test_few_cluster_floor_design.py`).
+
+| source | edit |
+| --- | --- |
+| `tests/studies/few_cluster_floor.py` | the Jeffreys upper end reads `beta_quantile` in place of `stats.beta.ppf` |
+| `tests/studies/few_cluster_point_estimands_pilot.py` | the same, for the pilot's Jeffreys end |
+| `tests/studies/few_cluster_point_estimands.py` | `draw_and_fit` declares its `replication.PhaseResult` return type |
+
 ## The registration of the incremental mediation studies (X5)
 
 Registering `mediation-incremental` and `mediation-incremental-slow-g` changed three Python

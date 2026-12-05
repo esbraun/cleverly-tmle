@@ -124,7 +124,19 @@ class TestTheDeclaration:
             if record.slug != study.SLUG
             for s in (record.seed, record.resampling_seed)
         }
-        assert not {study.SEED, study.RESAMPLING_SEED, pilot.PILOT_SEED} & seeds
+        assert not {study.SEED, study.RESAMPLING_SEED} & seeds
+        # The pilot's root is shared only where the seed-root register accepts it, with a reason.
+        from tests.unit.test_study_seed_roots import SHARED_ROOTS
+
+        if pilot.PILOT_SEED in seeds:
+            holders = SHARED_ROOTS[pilot.PILOT_SEED].holders
+            assert (pilot.__name__, "PILOT_SEED") in holders
+            others = {
+                record.slug
+                for record in registered()
+                if pilot.PILOT_SEED in (record.seed, record.resampling_seed)
+            }
+            assert others <= {owner for owner, _ in holders}
 
     def test_registered_with_its_committed_run(self) -> None:
         assert study.SLUG in {record.slug for record in registered()}

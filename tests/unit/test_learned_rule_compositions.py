@@ -480,15 +480,16 @@ class TestTheLabelAndTheReference:
             assert label.row == row, row
 
     def test_the_few_cluster_row_reads_experimental_below_forty(self) -> None:
-        """``T37.few_cluster`` matches, but one law at 30 clusters sets no learned-rule floor."""
+        """``T37.few_cluster`` matches, and S-l1 measured the fit's learned-rule mean floor above
+        30 (X54 (l)), so at 30 clusters the estimate is below its floor."""
         result = (
             support.learned_tmle()
             .fit(_clustered_frame(30, 10, 1, 1.5), id="cluster", **FIT)
             .single()
         )
         estimate = result[support.NAME]
-        assert estimate.inference == "unmeasured_estimand_plugin"
-        assert estimate.estimand_floor == 40
+        assert estimate.inference == "few_cluster_estimand_plugin"
+        assert estimate.estimand_floor > 30
         assert estimate.support.row == "T37.few_cluster"
         assert estimate.support.label == "experimental"
 

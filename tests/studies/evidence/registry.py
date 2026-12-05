@@ -292,6 +292,14 @@ class StudyRecord:
     #: a ``generate_property_artifacts`` hook.  A record that declares them must have the
     #: hook, and the regeneration driver writes and hashes each one.
     property_artifacts: tuple[str, ...] = ()
+    #: How the property record is committed. ``"replicates"``: every property row, in
+    #: ``property-replicates.parquet``. ``"moments"`` (X54 (l) plan 5.7, rev 6.1): a sharded
+    #: study too large to commit its rows, which commits the in-shard summary, the additive cell
+    #: moments (``property-moments.parquet``), the audit block of replicates 0 to 99
+    #: (``property-audit-rows.parquet``) and its draw replacements; its regeneration is the
+    #: module's own sharded run and combine, and the driver reuses the committed record. Every
+    #: shared reader of ``property-replicates.parquet`` refuses or skips a moments record.
+    record_kind: str = "replicates"
     #: Further committed result files supplied by a study-specific ``extra_artifacts`` hook.
     extra_artifacts: tuple[str, ...] = ()
     #: Whether each replication row carries its own truth.
@@ -587,6 +595,24 @@ class StudyRecord:
         return import_module(self.properties_module)
 
 
+#: The committed property files of a moments record (``record_kind="moments"``), in place of
+#: ``property-replicates.parquet``: the cell moments, the audit block's per-draw rows and the
+#: draw replacements. The study's own module writes them with ``pandas``, not through
+#: ``manifest.write_rows``.
+MOMENT_RECORD_FILES: tuple[str, ...] = (
+    "property-moments.parquet",
+    "property-audit-rows.parquet",
+    "property-replacements.csv",
+)
+
+
+def property_record_files(record: StudyRecord) -> tuple[str, ...]:
+    """The committed files that hold ``record``'s property draws, by its ``record_kind``."""
+    if record.record_kind == "moments":
+        return MOMENT_RECORD_FILES
+    return ("property-replicates.parquet",)
+
+
 def registered() -> tuple[StudyRecord, ...]:
     """Every registered study, in registration order.
 
@@ -807,6 +833,7 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.few_cluster_floor_stacked import STUDY as FEW_CLUSTER_FLOOR_STACKED
     from tests.studies.few_cluster_floor_tmle import STUDY as FEW_CLUSTER_FLOOR_TMLE
     from tests.studies.few_cluster_fold_variance import STUDY as FEW_CLUSTER_FOLD_VARIANCE
+    from tests.studies.few_cluster_point_estimands import STUDY as FEW_CLUSTER_POINT_ESTIMANDS
     from tests.studies.fold_evaluated_cvtmle import STUDY as FOLD_EVALUATED_CVTMLE
     from tests.studies.fold_evaluated_strata import STUDY as FOLD_EVALUATED_STRATA
     from tests.studies.fold_targeted_cvtmle import STUDY as FOLD_TARGETED_CVTMLE
@@ -1049,6 +1076,7 @@ def registered() -> tuple[StudyRecord, ...]:
         FEW_CLUSTER_FLOOR_STACKED,
         FEW_CLUSTER_ARM_MEANS,
         FEW_CLUSTER_ARM_MEANS_LTMLE,
+        FEW_CLUSTER_POINT_ESTIMANDS,
         FEW_CLUSTER_ADAPTIVE_LEARNERS,
         POINT_SURVIVAL,
         POINT_SURVIVAL_CROSSFIT,

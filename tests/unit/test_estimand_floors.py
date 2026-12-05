@@ -22,7 +22,6 @@ import pytest
 
 from cleverly import _inference_status
 from cleverly._inference_status import (
-    CLUSTER_INTERVAL_FLOORS,
     CROSS_FITTED_LTMLE_DESIGN,
     ESTIMAND_FLOOR_STATUSES,
     FEW_CLUSTER_ESTIMAND_STATUS,
@@ -44,6 +43,7 @@ from cleverly.interventions import Incremental, RiskRatioTilt, Rule, Static, Sto
 from cleverly.longitudinal import DynamicRegimen, Regimen
 from cleverly.longitudinal import estimator as longitudinal_estimator_module
 from cleverly.longitudinal._estimand_kinds import contrast_kind, panel_design, regimen_kind
+from tests.studies import few_cluster_floor
 from tests.studies import few_cluster_floor_ltmle as xl
 from tests.studies import few_cluster_floor_tmle as source
 from tests.studies.clustered_crossfit_ltmle import ID, NODES
@@ -76,6 +76,31 @@ def ltmle_fit(clusters: int, *, regimens: dict[str, Any] | None = None, **overri
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return estimator.fit(frame, outcome="Y", id=ID, **NODES)
+
+
+@pytest.fixture(autouse=True)
+def mechanism_tables(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The point tables these mechanism tests are written on: the in-sample and stacked
+    contrast floors of 6, the arm-mean entries of part (k) alone and no magnitude bounds, so the fixtures at 8 clusters sit
+    above the fit floor and every other kind has no entry until a test ships one. The
+    registered values are held to their study by ``test_few_cluster_point_estimands_design``."""
+    from cleverly.estimators import _estimand_kinds
+
+    monkeypatch.setattr(
+        _inference_status,
+        "CLUSTER_INTERVAL_FLOORS",
+        MappingProxyType(
+            {**_inference_status.CLUSTER_INTERVAL_FLOORS, "tmle_in_sample": 6, "tmle_stacked": 6}
+        ),
+    )
+    arm_means = {
+        (family, "arm_mean"): floor
+        for family, floor in few_cluster_floor.POINT_ARM_MEAN_FLOORS_BEFORE_L.items()
+    }
+    monkeypatch.setattr(_inference_status, "POINT_ESTIMAND_FLOORS", MappingProxyType(arm_means))
+    monkeypatch.setattr(_inference_status, "MEASURED_FOLLOW_SHARES", MappingProxyType({}))
+    monkeypatch.setattr(_inference_status, "MEASURED_SHIFT_BOUNDS", MappingProxyType({}))
+    monkeypatch.setattr(_estimand_kinds, "MEASURED_SHIFT_BOUNDS", MappingProxyType({}))
 
 
 def ship_point(monkeypatch: pytest.MonkeyPatch, entries: dict[tuple[str, str], int]) -> None:
@@ -266,6 +291,51 @@ class TestTheRegimeShares:
         assert result.estimand_floors["ey_regime[half]"] == FEW_CLUSTER_THRESHOLD
         assert result.estimand_floor_reasons["ey_regime[half]"] == "outside the measured magnitudes"
 
+    def test_a_missing_outcome_row_does_not_follow(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Review 5 m2: the point follow share carries the outcome's observation indicator in its
+        product, as the ``LTMLE`` share carries the uncensored indicator, so an unobserved row
+        never counts as following. With unobserved rows that all follow the rule, a bound between
+        that share and the all-row share reads 40; the mutation that ignores the indicator reads
+        the kind."""
+        frame = source.draw("equal10", 8, 5)
+        follows = _w1_positive(frame) == frame["A"].to_numpy()
+        missing = np.flatnonzero(follows)[::2]
+        frame["D"] = 1.0
+        frame.loc[frame.index[missing], ["Y", "D"]] = (np.nan, 0.0)
+        observed = frame["D"].to_numpy() == 1.0
+        share_observed = float(np.mean(follows & observed))
+        share_all = float(np.mean(follows))
+        assert share_observed + 0.02 < share_all
+        fit = source.TMLE.fit
+
+        def with_delta(self: Any, data: Any, **roles: Any) -> Any:
+            return fit(self, data, delta="D", **roles)
+
+        monkeypatch.setattr(source.TMLE, "fit", with_delta)
+        key = ("tmle_in_sample", "regime_mean")
+        ship_point(monkeypatch, {key: 7})
+
+        def floors() -> tuple[int, str | None]:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                result = source.point_result(
+                    "tmle_in_sample_known",
+                    frame,
+                    8,
+                    estimands=None,
+                    interventions=[
+                        Rule(_w1_positive, "half", rule_kind="known"),
+                        Static(0.0, "never"),
+                    ],
+                )
+            name = "ey_regime[half]"
+            return result.estimand_floors[name], result.estimand_floor_reasons.get(name)
+
+        ship_follow(monkeypatch, {key: (share_observed + share_all) / 2})
+        assert floors() == (FEW_CLUSTER_THRESHOLD, "outside the measured magnitudes")
+        ship_follow(monkeypatch, {key: share_observed - 0.01})
+        assert floors() == (7, None)
+
     def test_a_key_without_a_bound_reads_forty(self, monkeypatch: pytest.MonkeyPatch) -> None:
         ship_point(monkeypatch, {("tmle_in_sample", "regime_mean"): 7})
         assert self.fit().estimand_floors["ey_regime[half]"] == FEW_CLUSTER_THRESHOLD
@@ -362,14 +432,17 @@ class TestNoSilentFallback:
         family = "tmle_in_sample"
         kinds = ["arm_mean", "att", "atc", "rr", "or"]
         assert set(kinds) <= POINT_ESTIMAND_KINDS
-        floors = {kind: CLUSTER_INTERVAL_FLOORS[family] + 1 + k for k, kind in enumerate(kinds)}
+        floors = {
+            kind: _inference_status.CLUSTER_INTERVAL_FLOORS[family] + 1 + k
+            for k, kind in enumerate(kinds)
+        }
         assert max(floors.values()) < FEW_CLUSTER_THRESHOLD
         ship_point(monkeypatch, {(family, kind): floor for kind, floor in floors.items()})
         result = point_fit("tmle_in_sample_known", self.CLUSTERS, estimands=BINARY)
         read = result.estimand_floors
         for name, kind in (("ey0", "arm_mean"), ("att", "att"), ("atc", "atc"), ("or", "or")):
             assert read[name] == floors[kind], name
-        assert read["ate"] == CLUSTER_INTERVAL_FLOORS[family]
+        assert read["ate"] == _inference_status.CLUSTER_INTERVAL_FLOORS[family]
 
     @pytest.mark.parametrize("clusters", [FEW_CLUSTER_THRESHOLD - 1, FEW_CLUSTER_THRESHOLD])
     def test_a_key_without_an_entry_reads_forty(self, clusters: int) -> None:
@@ -391,7 +464,7 @@ class TestNoSilentFallback:
 
     def test_an_entry_at_the_family_floor_keeps_the_fit_status_below(self) -> None:
         """One count below the family floor every estimate reads the fit's own label."""
-        floor = CLUSTER_INTERVAL_FLOORS["tmle_in_sample"]
+        floor = _inference_status.CLUSTER_INTERVAL_FLOORS["tmle_in_sample"]
         result = point_fit("tmle_in_sample_known", floor - 1, estimands=BINARY)
         assert {e.inference for e in result.estimates.values()} == {"few_cluster_plugin"}
 

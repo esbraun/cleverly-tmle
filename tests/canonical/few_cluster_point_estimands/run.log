@@ -1,0 +1,25 @@
+=== few-cluster-point-estimands declared run
+command: /home/user/cleverly-run/.venv/bin/python tests/canonical/few_cluster_point_estimands/regenerate.py --output /root/x54-primary-scratch --jobs 4
+commit: fda49c30c9a4b9878495eb8c93253b49c2464394; upstream fda49c30c9a4b9878495eb8c93253b49c2464394
+clean tree: True
+cleverly 0.2.9 from /home/user/cleverly-run/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.4; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 117, sha256 bb9eb63db07dc0b627f7b98803baea54f200738789af9d71a5472283fef5aafc
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-12-04T20:34:17+00:00
+finished: 2026-12-04T20:34:44+00:00
+wall seconds: 26.8
+exit code: 0
+sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
+sha256 manifest.json: 29df7b1efbc3010967268b2d0473e16f5fe1e063a285103974bc5e5a1fc852b0
+sha256 performance-tests.csv: 198f8bd1583cfe8bac84d9061c7efae06d980324d9bcf88e49849a992aebb356
+sha256 properties.csv: a71cef6641343991f87afe2a17c33564897eb8e3661108c59c1ea975bb58c049
+sha256 property-audit-rows.parquet: d73acf185b610be0384d5d2f45474e0a88462d974af8da3055509dfdf10cc997
+sha256 property-failure-accounting.csv: 3026bd219173b25986d41ff69ddcb5991e7a48dc973ffd23ebddd4908cc5b0e9
+sha256 property-failures.csv: 49c7658177dd7d50ae00d439bb8b1f7fd001ac885189325c627891d86510bfc5
+sha256 property-moments.parquet: fd93b88330c40f70eee561fd55cecffac01f7244cb1fd83bccb22243485d9705
+sha256 property-replacements.csv: 89e17b993b8e1a8e38707d50f2d16ec8898e0f8ea69fc2a4c72e55ea011b5317
+sha256 replicates.parquet: d0c93f95b0038edb5aacf7d968b551c192a496154f2c2f6df10afc9b4a96cd7d
+sha256 summary.csv: fe3bf9e2e5387616571a87e6e682a1f8f01e3aa01cb3fc95187f856f9d4be30a
+

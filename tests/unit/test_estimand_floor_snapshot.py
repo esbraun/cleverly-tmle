@@ -7,6 +7,11 @@ recorded, or moves to ``unmeasured_estimand_plugin`` from an ordinary or measure
 status: the declared moves of an estimate without an entry, or derived after the fit, which read
 40 (plan 1.3). A measured estimate (the ATE, a binary fit's arm means, and on the measured
 ``LTMLE`` designs the always and never means and their contrast) reads exactly what it read.
+
+The test is PR 1's equivalence, so it runs on PR 1's tables (:func:`pr_one_tables`). The floors
+the studies registered after it (``few-cluster-point-estimands``, X54 (l) S-l1) move estimates by
+their measurement; ``test_few_cluster_point_estimands_design`` holds those tables to the committed
+record.
 """
 
 from __future__ import annotations
@@ -17,6 +22,7 @@ from typing import Any
 
 import pytest
 
+from cleverly import _inference_status
 from cleverly._inference_status import (
     FEW_CLUSTER_ESTIMAND_STATUS,
     UNMEASURED_ESTIMAND_STATUS,
@@ -43,6 +49,43 @@ MEASURED: dict[str, frozenset[str]] = {
     ),
 }
 POINT_MEASURED = frozenset({"ate", "ey0", "ey1"})
+
+#: The tables as PR 1 shipped them: the arm-mean entries of part (k), the contrast floors of the
+#: shipped studies, and no magnitude bounds.
+PR_ONE_TABLES: dict[str, Any] = {
+    "CLUSTER_INTERVAL_FLOORS": {
+        "tmle_in_sample": 6,
+        "tmle_stacked": 6,
+        "tmle_fold_evaluated": 8,
+        "drtmle_cross_fitted_known_mechanism": 8,
+        "ltmle_in_sample": 6,
+        "ltmle_cross_fitted": 4,
+    },
+    "POINT_ESTIMAND_FLOORS": {
+        ("tmle_in_sample", "arm_mean"): 10,
+        ("tmle_stacked", "arm_mean"): 10,
+        ("tmle_fold_evaluated", "arm_mean"): 8,
+        ("drtmle_cross_fitted_known_mechanism", "arm_mean"): 15,
+    },
+    "MEASURED_FOLLOW_SHARES": {},
+    "MEASURED_SHIFT_BOUNDS": {},
+}
+
+
+@pytest.fixture(autouse=True)
+def pr_one_tables(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every configuration reads PR 1's tables, wherever a module holds them."""
+    from types import MappingProxyType
+
+    from cleverly.estimators import _estimand_kinds
+
+    for name, table in PR_ONE_TABLES.items():
+        monkeypatch.setattr(_inference_status, name, MappingProxyType(table))
+    monkeypatch.setattr(
+        _estimand_kinds,
+        "MEASURED_SHIFT_BOUNDS",
+        MappingProxyType(PR_ONE_TABLES["MEASURED_SHIFT_BOUNDS"]),
+    )
 
 
 def _entries() -> dict[str, tuple[Any, tuple[int, ...]]]:

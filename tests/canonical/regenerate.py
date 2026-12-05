@@ -91,6 +91,24 @@ ARTIFACT_NAMES = (
     "properties.csv",
 )
 
+#: The property record of a ``record_kind="moments"`` study, in place of
+#: ``property-replicates.parquet`` (X54 (l) plan 5.7).
+MOMENT_RECORD_FILES = (
+    "property-moments.parquet",
+    "property-audit-rows.parquet",
+    "property-replacements.csv",
+)
+
+
+def artifact_names_of(record: StudyRecord) -> tuple[str, ...]:
+    """The published artefacts of ``record``: :data:`ARTIFACT_NAMES`, a moments record's
+    :data:`MOMENT_RECORD_FILES` in place of its property rows."""
+    if record.record_kind == "moments":
+        names = tuple(n for n in ARTIFACT_NAMES if n != "property-replicates.parquet")
+        return (*names, *MOMENT_RECORD_FILES)
+    return ARTIFACT_NAMES
+
+
 #: Artefacts a run writes only when a comparator failure exists (RM39 part a2): the records and
 #: their accounting.  A run with no failure writes neither, so its artefact set is unchanged.
 OPTIONAL_ARTIFACT_NAMES = (failures.FAILURES, failures.ACCOUNTING)
@@ -2130,6 +2148,19 @@ def _property_artifacts(
     worst case breaks (:func:`tests.studies.evidence.property_failures.property_accounting`).
     """
     out = paths["properties.csv"].parent
+    if record.record_kind == "moments":
+        # A moments record is computed by its module's sharded run and combine (plan 5.7); the
+        # driver reuses the committed record and hashes it.
+        names = ("properties.csv", *MOMENT_RECORD_FILES)
+        if not all(row_file_exists(here / name) for name in names):
+            raise RuntimeError(f"{record.slug}: no committed moment record in {here}")
+        committed = tuple(name for name in PROPERTY_FAILURE_FILES if row_file_exists(here / name))
+        for name in (*names, *committed):
+            if (out / name).resolve() != (here / name).resolve():
+                remove_row_file(out / name)
+                for part in row_parts(here / name):
+                    shutil.copyfile(part, out / part.name)
+        return None, committed
     if not arguments.skip_properties:
         extras: dict[str, pd.DataFrame] = {}
         with replication.recording(
@@ -2532,7 +2563,7 @@ def _regenerate(
     for name in set(OPTIONAL_ARTIFACT_NAMES) - set(optional):
         (out / name).unlink(missing_ok=True)
     artifact_names = (
-        *ARTIFACT_NAMES,
+        *artifact_names_of(record),
         *record.extra_artifacts,
         *record.property_artifacts,
         *optional,

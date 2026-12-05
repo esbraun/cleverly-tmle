@@ -526,15 +526,18 @@ def point_result(
     clusters: int,
     *,
     covariate_columns: Sequence[str] | None = None,
+    roles: Mapping[str, Any] | None = None,
     **overrides: Any,
 ) -> Any:
     """The fitted result of one point fit (``.single()``); ``overrides`` reach the estimator.
 
     ``covariate_columns`` replaces the fit's covariates (:func:`covariates`), for a law with
-    another covariate set (the share laws of ``few_cluster_confirm``).
+    another covariate set (the share laws of ``few_cluster_confirm``). ``roles`` adds or
+    replaces ``fit()`` roles (a three-arm law's ``treatment_probabilities``, ``strata``).
     """
     family = FITS[fit]
-    roles: dict[str, Any] = {
+    extra = dict(roles or {})
+    roles = {
         "outcome": "Y",
         "treatment": "A",
         "covariates": list(covariates(fit) if covariate_columns is None else covariate_columns),
@@ -542,6 +545,7 @@ def point_result(
     }
     if _known(fit):
         roles["treatment_probabilities"] = {1.0: "g1", 0.0: "g0"}
+    roles.update(extra)
     settings: dict[str, Any] = {
         "outcome_learner": outcome_learner(),
         "treatment_learner": GLM(family="binomial"),

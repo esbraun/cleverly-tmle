@@ -251,9 +251,18 @@ def transfer_cells(
     return _pairs(summary, family, contrasts)
 
 
+#: Each family's contrast floor when part (k) registered: ``CLUSTER_INTERVAL_FLOORS`` then, which
+#: is :data:`~tests.studies.few_cluster_floor.POINT_CONTRAST_FLOORS_BEFORE_L` for a point family
+#: (S-l1 raised three of them after).
+CONTRAST_FLOORS: Mapping[str, int] = {
+    **CLUSTER_INTERVAL_FLOORS,
+    **floor.POINT_CONTRAST_FLOORS_BEFORE_L,
+}
+
+
 def shipped_floor(family: str) -> int:
-    """The family's shipped contrast floor (``CLUSTER_INTERVAL_FLOORS``)."""
-    return int(CLUSTER_INTERVAL_FLOORS[floor.PACKAGE_FAMILIES[family]])
+    """The family's contrast floor when part (k) registered (:data:`CONTRAST_FLOORS`)."""
+    return int(CONTRAST_FLOORS[floor.PACKAGE_FAMILIES[family]])
 
 
 #: Each S-k stacked transfer configuration and the ``few-cluster-floor-stacked`` configuration

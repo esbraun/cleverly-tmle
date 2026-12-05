@@ -1,0 +1,122 @@
+family,package_family,kind,floor,route,shipped,reds,unowned
+drtmle_known,drtmle_cross_fitted_known_mechanism,arm_mean,15,kept,15.0,16,0
+drtmle_known,drtmle_cross_fitted_known_mechanism,arms3_contrast,10,raised: 10,,9,0
+drtmle_known,drtmle_cross_fitted_known_mechanism,arms3_mean,10,raised: 10,,17,0
+drtmle_known,drtmle_cross_fitted_known_mechanism,arms3_or,10,raised: 10,,9,0
+drtmle_known,drtmle_cross_fitted_known_mechanism,arms3_rr,10,raised: 10,,8,0
+drtmle_known,drtmle_cross_fitted_known_mechanism,ate,9,raised: 9,8.0,4,0
+drtmle_known,drtmle_cross_fitted_known_mechanism,cate_projection,20,raised: 20,,62,0
+drtmle_known,drtmle_cross_fitted_known_mechanism,ey_obs,8,kept,,19,0
+drtmle_known,drtmle_cross_fitted_known_mechanism,or,15,raised: 15,,5,0
+drtmle_known,drtmle_cross_fitted_known_mechanism,paf,10,raised: 10,,9,0
+drtmle_known,drtmle_cross_fitted_known_mechanism,par,9,raised: 9,,7,0
+drtmle_known,drtmle_cross_fitted_known_mechanism,rr,9,raised: 9,,7,0
+drtmle_known,drtmle_cross_fitted_known_mechanism,stratum_arm_mean,15,raised: 15,,39,0
+drtmle_known,drtmle_cross_fitted_known_mechanism,stratum_ate,15,raised: 15,,16,0
+drtmle_known,drtmle_cross_fitted_known_mechanism,stratum_ey_obs,10,raised: 10,,27,0
+drtmle_known,drtmle_cross_fitted_known_mechanism,stratum_or,15,raised: 15,,15,0
+drtmle_known,drtmle_cross_fitted_known_mechanism,stratum_paf,15,raised: 15,,14,0
+drtmle_known,drtmle_cross_fitted_known_mechanism,stratum_par,15,raised: 15,,15,0
+drtmle_known,drtmle_cross_fitted_known_mechanism,stratum_rr,15,raised: 15,,14,0
+tmle_fold_evaluated,tmle_fold_evaluated,arm_mean,8,kept,8.0,14,0
+tmle_fold_evaluated,tmle_fold_evaluated,arms3_contrast,8,kept,,2,0
+tmle_fold_evaluated,tmle_fold_evaluated,arms3_mean,10,raised: 10,,17,0
+tmle_fold_evaluated,tmle_fold_evaluated,atc,8,kept,,0,0
+tmle_fold_evaluated,tmle_fold_evaluated,ate,8,kept,8.0,0,0
+tmle_fold_evaluated,tmle_fold_evaluated,att,8,kept,,0,0
+tmle_fold_evaluated,tmle_fold_evaluated,ey_obs,8,kept,,28,0
+tmle_fold_evaluated,tmle_fold_evaluated,ipsi_contrast,8,kept,,0,0
+tmle_fold_evaluated,tmle_fold_evaluated,ipsi_mean,40,raised: 40,,106,0
+tmle_fold_evaluated,tmle_fold_evaluated,known_regime_mean,9,raised: 9,,5,0
+tmle_fold_evaluated,tmle_fold_evaluated,learned_rule_contrast_natural,40,raised: 40,,39,0
+tmle_fold_evaluated,tmle_fold_evaluated,learned_rule_contrast_static,30,raised: 30,,31,0
+tmle_fold_evaluated,tmle_fold_evaluated,learned_rule_mean,39,raised: 39,,47,0
+tmle_fold_evaluated,tmle_fold_evaluated,natural_course_mean,8,kept,,0,0
+tmle_fold_evaluated,tmle_fold_evaluated,paf,40,raised: 40,,30,0
+tmle_fold_evaluated,tmle_fold_evaluated,par,8,kept,,6,0
+tmle_fold_evaluated,tmle_fold_evaluated,regime_contrast,8,kept,,64,0
+tmle_fold_evaluated,tmle_fold_evaluated,regime_mean,20,raised: 20,,199,0
+tmle_fold_evaluated,tmle_fold_evaluated,shift_contrast,8,kept,,10,0
+tmle_fold_evaluated,tmle_fold_evaluated,shift_mean,8,kept,,0,0
+tmle_fold_evaluated,tmle_fold_evaluated,tilt_contrast,10,raised: 10,,7,0
+tmle_fold_evaluated,tmle_fold_evaluated,tilt_mean,40,raised: 40,,41,0
+tmle_in_sample,tmle_in_sample,arm_mean,15,raised: 15,10.0,53,0
+tmle_in_sample,tmle_in_sample,arms3_contrast,15,raised: 15,,18,0
+tmle_in_sample,tmle_in_sample,arms3_mean,20,raised: 20,,62,0
+tmle_in_sample,tmle_in_sample,arms3_or,6,kept,,0,0
+tmle_in_sample,tmle_in_sample,arms3_rr,6,kept,,0,0
+tmle_in_sample,tmle_in_sample,atc,15,raised: 15,,18,0
+tmle_in_sample,tmle_in_sample,ate,9,raised: 9,6.0,6,0
+tmle_in_sample,tmle_in_sample,att,15,raised: 15,,11,0
+tmle_in_sample,tmle_in_sample,cate_projection,30,raised: 30,,168,0
+tmle_in_sample,tmle_in_sample,ey_obs,6,kept,,50,0
+tmle_in_sample,tmle_in_sample,ipsi_contrast,8,raised: 8,,6,0
+tmle_in_sample,tmle_in_sample,ipsi_mean,40,raised: 40,,166,0
+tmle_in_sample,tmle_in_sample,known_regime_mean,15,raised: 15,,20,0
+tmle_in_sample,tmle_in_sample,learned_rule_contrast_natural,40,raised: 40,,146,0
+tmle_in_sample,tmle_in_sample,learned_rule_contrast_static,40,raised: 40,,126,0
+tmle_in_sample,tmle_in_sample,learned_rule_mean,40,raised: 40,,124,0
+tmle_in_sample,tmle_in_sample,log_crr_projection,7,raised: 7,,135,0
+tmle_in_sample,tmle_in_sample,msm_identity,40,raised: 40,,427,0
+tmle_in_sample,tmle_in_sample,msm_log,30,raised: 30,,346,0
+tmle_in_sample,tmle_in_sample,msm_logit,30,raised: 30,,316,0
+tmle_in_sample,tmle_in_sample,natural_course_mean,8,raised: 8,,15,0
+tmle_in_sample,tmle_in_sample,or,6,kept,,1,0
+tmle_in_sample,tmle_in_sample,paf,6,kept,,0,0
+tmle_in_sample,tmle_in_sample,par,6,kept,,1,0
+tmle_in_sample,tmle_in_sample,regime_contrast,15,raised: 15,,245,0
+tmle_in_sample,tmle_in_sample,regime_mean,30,raised: 30,,665,0
+tmle_in_sample,tmle_in_sample,rr,6,kept,,0,0
+tmle_in_sample,tmle_in_sample,shift_contrast,20,raised: 20,,39,0
+tmle_in_sample,tmle_in_sample,shift_mean,8,raised: 8,,2,0
+tmle_in_sample,tmle_in_sample,stratum_arm_mean,30,raised: 30,,139,0
+tmle_in_sample,tmle_in_sample,stratum_atc,30,raised: 30,,63,0
+tmle_in_sample,tmle_in_sample,stratum_ate,15,raised: 15,,40,0
+tmle_in_sample,tmle_in_sample,stratum_att,30,raised: 30,,66,0
+tmle_in_sample,tmle_in_sample,stratum_ey_obs,7,raised: 7,,80,0
+tmle_in_sample,tmle_in_sample,stratum_or,7,raised: 7,,1,0
+tmle_in_sample,tmle_in_sample,stratum_paf,9,raised: 9,,9,0
+tmle_in_sample,tmle_in_sample,stratum_par,15,raised: 15,,20,0
+tmle_in_sample,tmle_in_sample,stratum_rr,6,kept,,0,0
+tmle_in_sample,tmle_in_sample,tilt_contrast,15,raised: 15,,12,0
+tmle_in_sample,tmle_in_sample,tilt_mean,40,raised: 40,,100,0
+tmle_stacked,tmle_stacked,arm_mean,15,raised: 15,10.0,87,0
+tmle_stacked,tmle_stacked,arms3_contrast,10,raised: 10,,9,0
+tmle_stacked,tmle_stacked,arms3_mean,15,raised: 15,,52,0
+tmle_stacked,tmle_stacked,arms3_or,7,raised: 7,,4,0
+tmle_stacked,tmle_stacked,arms3_rr,7,raised: 7,,4,0
+tmle_stacked,tmle_stacked,atc,15,raised: 15,,39,0
+tmle_stacked,tmle_stacked,ate,9,raised: 9,6.0,13,0
+tmle_stacked,tmle_stacked,att,15,raised: 15,,63,0
+tmle_stacked,tmle_stacked,cate_projection,30,raised: 30,,143,0
+tmle_stacked,tmle_stacked,ey_obs,9,raised: 9,,70,0
+tmle_stacked,tmle_stacked,ipsi_contrast,7,raised: 7,,4,0
+tmle_stacked,tmle_stacked,ipsi_mean,40,raised: 40,,166,0
+tmle_stacked,tmle_stacked,known_regime_mean,7,raised: 7,,4,0
+tmle_stacked,tmle_stacked,learned_rule_contrast_natural,40,raised: 40,,109,0
+tmle_stacked,tmle_stacked,learned_rule_contrast_static,39,raised: 39,,70,0
+tmle_stacked,tmle_stacked,learned_rule_mean,40,raised: 40,,112,0
+tmle_stacked,tmle_stacked,log_crr_projection,10,raised: 10,,142,0
+tmle_stacked,tmle_stacked,msm_identity,40,raised: 40,,375,0
+tmle_stacked,tmle_stacked,msm_log,20,raised: 20,,349,0
+tmle_stacked,tmle_stacked,msm_logit,15,raised: 15,,295,0
+tmle_stacked,tmle_stacked,natural_course_mean,8,raised: 8,,16,0
+tmle_stacked,tmle_stacked,or,10,raised: 10,,17,0
+tmle_stacked,tmle_stacked,paf,10,raised: 10,,23,0
+tmle_stacked,tmle_stacked,par,10,raised: 10,,26,0
+tmle_stacked,tmle_stacked,regime_contrast,8,raised: 8,,216,0
+tmle_stacked,tmle_stacked,regime_mean,30,raised: 30,,628,0
+tmle_stacked,tmle_stacked,rr,8,raised: 8,,13,0
+tmle_stacked,tmle_stacked,shift_contrast,9,raised: 9,,25,0
+tmle_stacked,tmle_stacked,shift_mean,7,raised: 7,,1,0
+tmle_stacked,tmle_stacked,stratum_arm_mean,30,raised: 30,,117,0
+tmle_stacked,tmle_stacked,stratum_atc,20,raised: 20,,39,0
+tmle_stacked,tmle_stacked,stratum_ate,10,raised: 10,,19,0
+tmle_stacked,tmle_stacked,stratum_att,20,raised: 20,,45,0
+tmle_stacked,tmle_stacked,stratum_ey_obs,10,raised: 10,,82,0
+tmle_stacked,tmle_stacked,stratum_or,7,raised: 7,,4,0
+tmle_stacked,tmle_stacked,stratum_paf,8,raised: 8,,7,0
+tmle_stacked,tmle_stacked,stratum_par,15,raised: 15,,16,0
+tmle_stacked,tmle_stacked,stratum_rr,7,raised: 7,,4,0
+tmle_stacked,tmle_stacked,tilt_contrast,15,raised: 15,,24,0
+tmle_stacked,tmle_stacked,tilt_mean,40,raised: 40,,93,0

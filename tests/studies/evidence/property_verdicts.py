@@ -2527,6 +2527,7 @@ def few_cluster_reference_verdicts(
     groups: Sequence[Sequence[str]],
     *,
     shown_only: bool = False,
+    truth_varies: bool = False,
 ) -> None:
     """The positive, control and reported rules of every ``few_cluster_reference`` cell.
 
@@ -2568,6 +2569,9 @@ def few_cluster_reference_verdicts(
         control with its positive arm.
     shown_only : bool, default False
         Read the SE ratios on the shown draws, as above.
+    truth_varies : bool, default False
+        Read the SE ratio's spread off the errors against each draw's truth (X54 plan 5.7), as
+        :func:`few_cluster_rule` does with the same keyword.
     """
     margins = record.margins
     family = summary["property"] == FEW_CLUSTER_FAMILY
@@ -2598,7 +2602,7 @@ def few_cluster_reference_verdicts(
             replicates=margins.bootstrap_replicates,
             confidence_level=margins.confidence_level,
             seed=stream_seed(record, FEW_CLUSTER_FAMILY, cell),
-            truth_varies=False,
+            truth_varies=truth_varies,
         )
         summary.loc[index, "se_ratio_ci_lower"] = ratio.low
         summary.loc[index, "se_ratio_ci_upper"] = ratio.high
@@ -3310,8 +3314,12 @@ def _paired_rules() -> tuple[pf.FamilyRule, ...]:
     )
 
 
-def few_cluster_rule(*, shown_only: bool = False) -> pf.FamilyRule:
+def few_cluster_rule(*, shown_only: bool = False, truth_varies: bool = False) -> pf.FamilyRule:
     """The ``few_cluster_reference`` rule; ``shown_only`` is the floor studies' form.
+
+    ``truth_varies`` reads the positive's SE-ratio spread off errors against each draw's truth,
+    the spread its standard error estimates when the target varies by draw (a learned rule's
+    value; X54 plan 5.7). At a fixed truth the two readings are equal.
 
     With ``shown_only`` the two SE-ratio clauses' worst cases read what the verdict reads
     (``few_cluster_reference_verdicts(..., shown_only=True)``): the lost count comes from the
@@ -3341,7 +3349,7 @@ def few_cluster_rule(*, shown_only: bool = False) -> pf.FamilyRule:
                 judge=pf.ceiling_judge(lambda ctx: ctx.margins.se_ratio_sanity[1]),
                 seed=_cell_seed(FEW_CLUSTER_FAMILY),
                 applies=pf.roles("control"),
-                truth_varies=lambda ctx: False,
+                truth_varies=lambda ctx: truth_varies,
                 shown_only=shown_only,
             ),
         ),

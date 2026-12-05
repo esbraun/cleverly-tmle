@@ -88,11 +88,12 @@ def test_a_stratum_alias_below_forty_clusters_is_refused_and_the_ate_reads_every
         )
         .single()
     )
-    # No study measured a stratum effect below 40 clusters, so its interval carries the
-    # unmeasured label, which the bound refuses as it refuses every shown label.
+    # Each stratum holds fewer clusters than the stratum effect's measured floor (S-l1,
+    # X54 (l)), so its interval carries the below-floor label, which the bound refuses as it
+    # refuses every shown label.
     for name in ("ate[V='a']", "ate[V='b']"):
-        assert fit.estimates[name].inference == "unmeasured_estimand_plugin"
-        with pytest.raises(CapabilityError, match="unmeasured_estimand_plugin"):
+        assert fit.estimates[name].inference == "few_cluster_estimand_plugin"
+        with pytest.raises(CapabilityError, match="few_cluster_estimand_plugin"):
             marginal_sensitivity_bounds(fit, 1.0, estimand=name)
     bounds = marginal_sensitivity_bounds(fit, 1.0, estimand="ate")
     # Witness: 12 and 18 clusters in the strata, 30 in all; the ATE reads every row, 28.

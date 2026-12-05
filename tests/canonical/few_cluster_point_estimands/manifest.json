@@ -1,0 +1,165 @@
+{
+  "schema_version": 2,
+  "study": "the clustered interval floors of the other point estimates",
+  "slug": "few-cluster-point-estimands",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly",
+      "cleverly_version": "0.2.9",
+      "cleverly_commit": "fda49c30c9a4b9878495eb8c93253b49c2464394",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.5.4",
+      "scipy": "1.18.1",
+      "pandas": "3.1.1",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "67f4c0650207f8534e5618bc232167044f36dd52bbc87de51d70575a2ffed819"
+    },
+    "reference": null
+  },
+  "configuration": {
+    "replicates": 3000,
+    "n": 100,
+    "seed": 20261130,
+    "resampling_seed": 20261131,
+    "publication_policy": "reporting",
+    "truth_varies_by_replicate": true,
+    "failure_bound": {
+      "cleverly": 0.01
+    },
+    "scenarios": {
+      "point_estimands_unequal_share_j10": [
+        "att"
+      ]
+    },
+    "fits": {
+      "tmle_in_sample_known": "tmle_in_sample",
+      "tmle_in_sample_estimated": "tmle_in_sample",
+      "tmle_stacked_known": "tmle_stacked",
+      "tmle_stacked_estimated": "tmle_stacked",
+      "tmle_fold_evaluated_known": "tmle_fold_evaluated",
+      "tmle_fold_evaluated_estimated": "tmle_fold_evaluated",
+      "drtmle_known": "drtmle_known",
+      "tmle_stacked_d5_known": "tmle_stacked",
+      "tmle_stacked_d5_estimated": "tmle_stacked"
+    },
+    "ladders": {
+      "tmle_in_sample": [
+        6,
+        7,
+        8,
+        9,
+        10,
+        15,
+        20,
+        30,
+        39
+      ],
+      "tmle_stacked": [
+        6,
+        7,
+        8,
+        9,
+        10,
+        15,
+        20,
+        30,
+        39
+      ],
+      "tmle_fold_evaluated": [
+        8,
+        9,
+        10,
+        15,
+        20,
+        30,
+        39
+      ],
+      "drtmle_known": [
+        8,
+        9,
+        10,
+        15,
+        20,
+        30,
+        39
+      ]
+    },
+    "property_replicates": 8000,
+    "audit_replicates": 100,
+    "drtmle_positivity_bounds": [
+      0.01,
+      0.99
+    ],
+    "drtmle_max_replacements": 50,
+    "record_kind": "moments",
+    "primary": "point_estimands_unequal_share_j10: tmle_stacked_estimated, att, 10 clusters",
+    "property_failure_bound": 0.01,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.25,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "tests/studies/few_cluster_point_estimands.py": "806ffa7307e670eb9e1f0d41df1284340c6ead95f5ba685fa4d0d908cde182bc",
+    "tests/studies/few_cluster_point_estimands_properties.py": "3c0a14530f13bb4783748aeff995bf09f387162bb76fc5b8b2d02f5ecb4f48bd",
+    "tests/studies/few_cluster_point_estimands_pilot.py": "0b651b575744e5a33b6dfb7abbfb371c0a4af6e5908ce0f6767d843fc77598e4",
+    "tests/studies/few_cluster_point_laws.py": "2e08aad70cf9ff24d82a1ebff5e03840e35b06f6e1347a386aca3736c4c9dcd3",
+    "tests/studies/few_cluster_learned_rule.py": "7675d95a8ce2d2117f1c96449f0f29c1e1c02ce1144af1ea2db89ba935ea66e0",
+    "tests/studies/few_cluster_moments.py": "fa8a01ddacb9c632b307ae81cdd06d859ace7f41f44ea16464db778ebd82f59e",
+    "tests/studies/few_cluster_floor_tmle.py": "6f16b996bf90b039dde38a57e41c1fbe0f0024a1a9d68dd4561d35b9677bb19e",
+    "tests/studies/few_cluster_floor.py": "c27408e5c4a150c398148f1c9e4644109694484bb1dee407c36a4caeb7131a5a",
+    "tests/studies/evidence/inference.py": "ab9243949aae0afa06f847e19ef016f1ed0ce222d1dc50a0fdb30ce9c1b8da27",
+    "tests/studies/evidence/properties.py": "00f607611544bd299570d65373bc557831548e57dc7841a141f4aabe3292245b",
+    "tests/studies/evidence/property_failures.py": "22781bdff2033eaac470fdc53b5c5f0ff02befee6d16f5885f6c492ad732285e",
+    "tests/studies/evidence/property_verdicts.py": "5ac52a45167aa12cf2151ff976af808818638e98d48fbaa8b80c6cb22b92c113",
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5",
+    "tests/conftest.py": "adc49522e1ef002218997a0c50e16bf9bcf7415fa0fdfb484e3feecbb8f428a7",
+    "tests/studies/_learned_rule_law.py": "e2db2a8cf5db1850c1d484f41fe2fd081a2ccf83c464abfcad0f093da840d7ab",
+    "tests/studies/canonical_cvtmle.py": "1967aa13254ebc671e7ec655dfcb9040a69e931de85c525d4723cc9a80b10330",
+    "tests/studies/canonical_drtmle.py": "fde32c3244ee3866a063359a9568ce5a485a231784b2461f1be3cb88428a7f41",
+    "tests/studies/canonical_ltmle.py": "38549ae22bb68f170bd78174fbd9e04ad663dd67c6da0c95e06df32ff2903a74",
+    "tests/studies/canonical_tmle.py": "47243f46f3cdbb833897e0d07fcfae4ca75d9f92b8955154f4494a50013f6368",
+    "tests/studies/clustered_few_cluster_properties.py": "97287debbd6fd6e7ea94daf6b8c9fc1012332775179c38ffc7b60de9fd168f18",
+    "tests/studies/clustered_few_cluster_tmle.py": "6bc58e54d6779199f42aca0dd078ff0feb8f4509d7c5c7b3704f4b96098d947d",
+    "tests/studies/clustered_unequal_cvtmle.py": "9a9686c21ae257317164241bcd22cfc08df63659640827776a8ded8bf0367e6b",
+    "tests/studies/clustered_unequal_laws.py": "77f9cd1715ec793992e35ff65f79ebec5bb43b580008ed516e51d8a429b1e6fd",
+    "tests/studies/fractional_glm.py": "aa9091c113f82c135a5479e2c16eb9ef3cf46b5e22f4d1188f21f60fb3f4dcbb",
+    "tests/studies/point_study_helpers.py": "f374431920b1cc358a99413d5738174e000a46ded1c1d8b183cb282fadeddbbd"
+  },
+  "reference_sha256": {},
+  "sha256": {
+    "replicates.parquet": "d0c93f95b0038edb5aacf7d968b551c192a496154f2c2f6df10afc9b4a96cd7d",
+    "summary.csv": "fe3bf9e2e5387616571a87e6e682a1f8f01e3aa01cb3fc95187f856f9d4be30a",
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
+    "performance-tests.csv": "198f8bd1583cfe8bac84d9061c7efae06d980324d9bcf88e49849a992aebb356",
+    "properties.csv": "a71cef6641343991f87afe2a17c33564897eb8e3661108c59c1ea975bb58c049",
+    "property-moments.parquet": "fd93b88330c40f70eee561fd55cecffac01f7244cb1fd83bccb22243485d9705",
+    "property-audit-rows.parquet": "d73acf185b610be0384d5d2f45474e0a88462d974af8da3055509dfdf10cc997",
+    "property-replacements.csv": "89e17b993b8e1a8e38707d50f2d16ec8898e0f8ea69fc2a4c72e55ea011b5317",
+    "property-failures.csv": "49c7658177dd7d50ae00d439bb8b1f7fd001ac885189325c627891d86510bfc5",
+    "property-failure-accounting.csv": "3026bd219173b25986d41ff69ddcb5991e7a48dc973ffd23ebddd4908cc5b0e9"
+  }
+}
