@@ -891,6 +891,34 @@ def _nuisance_report(result: Any) -> Any:
     return _nuisance_diagnostics(result, weight_reading=False)
 
 
+def _family_tested(result: Any) -> tuple[Any, tuple[Any, ...], list[str]]:
+    """A family fit's report, its tested slopes and the lines naming the slopes it omits.
+
+    The mediation family adds the tested slopes of its static pseudo-regressions (X130
+    plan 2.3).
+    """
+    from . import _learner_families as families
+
+    report = _nuisance_report(result)
+    tested = tuple(report._calibration_tested)
+    lines: list[str] = []
+    if families.is_mediation(result):
+        pseudo, lines = families.mediation_pseudo_reports(result)
+        tested = (*tested, *(model for model in pseudo if _has_slope(model)))
+    elif families.is_continuous_survival(result):
+        lines = [families.CS_HAZARD_OMISSION, families.CS_REMAINDER]
+    elif families.is_continuous_longitudinal(result):
+        lines = [families.CL_INTENSITY_OMISSION]
+    return report, tested, list(lines)
+
+
+def _family_has_members(result: Any) -> bool:
+    """A family fit whose inverse-weight members are read (X132 Part C)."""
+    from . import _learner_families as families
+
+    return bool(families.is_augmented_trial(result) or families.is_mediation(result))
+
+
 def _has_slope(model: Any) -> bool:
     slope = model.metrics.get("calibration_slope")
     se = model.metrics.get("calibration_slope_se")
@@ -940,23 +968,19 @@ def _calibration_check(result: Any, estimand: str | None = None) -> LearnerCheck
         # validate_result share one reading and print the same redraw p-values, on an
         # unseeded fit too. A family fit carries no inverse-weight reading (X132 Part C).
         family_fit = _is_family_fit(result)
-        report = _nuisance_report(result) if family_fit else result.diagnostics.nuisance_models()
-        tested = report._calibration_tested
-        if families.is_mediation(result):
-            # The static pseudo-regressions' tested slopes join the family (plan 2.3).
-            pseudo, pseudo_lines = families.mediation_pseudo_reports(result)
-            tested = (*tested, *(model for model in pseudo if _has_slope(model)))
-        elif families.is_continuous_survival(result):
-            pseudo_lines = [families.CS_HAZARD_OMISSION, families.CS_REMAINDER]
-        elif families.is_continuous_longitudinal(result):
-            pseudo_lines = [families.CL_INTENSITY_OMISSION]
+        if family_fit:
+            report, tested, pseudo_lines = _family_tested(result)
+        else:
+            report = result.diagnostics.nuisance_models()
+            tested = report._calibration_tested
         names = [model.name for model in tested]
         evaluation = report.evaluation
-        if families.is_augmented_trial(result):
-            # The trial's g, 1 - g and missingness members join its slopes (X132 Part C 2.5).
-            from ._weight_families import atmle_weight_reading
+        if family_fit and _family_has_members(result):
+            # The family's members join its slopes (X132 Part C), read from the cached
+            # answer, so this check and inverse_weight_calibration share their p-values.
+            from ._weight_families import family_weight_reading
 
-            reading_ = atmle_weight_reading(result, slopes=len(tested))
+            reading_ = family_weight_reading(result)
             members = reading_.tests
             family = reading_.family_size
         elif family_fit:

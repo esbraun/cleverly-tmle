@@ -345,7 +345,7 @@ Mechanism = Literal[
     "compatibility",
 ]
 Role = Literal["estimated", "declared", "collaborative_working_model"]
-Reference = Literal["redraw", "chi_square_clustered", "chi_square_large"]
+Reference = Literal["redraw", "chi_square_clustered", "chi_square_large", "chi_square_sandwich"]
 
 
 @dataclass(frozen=True)
@@ -1718,12 +1718,10 @@ def inverse_weight_calibration(
     refusal = weight_tools_refusal(result, "inverse_weight_calibration()")
     if refusal is not None:
         raise CapabilityError.from_refusal(refusal)
-    if str(getattr(result, "assessment_family", "point")) == "augmented_trial":
-        from ._learner_families import atmle_nuisance_report
-        from ._weight_families import atmle_weight_reading
+    if str(getattr(result, "assessment_family", "point")) in ("augmented_trial", "mediation"):
+        from ._weight_families import family_weight_reading
 
-        slopes = len(atmle_nuisance_report(result)._calibration_tested)
-        return atmle_weight_reading(result, slopes=slopes, seed=random_state, draws=draws)
+        return family_weight_reading(result, seed=random_state, draws=draws)
     if str(getattr(result, "assessment_family", "point")) == "effect_modification":
         from ._learner_families import curve_route
 

@@ -1001,7 +1001,6 @@ FAMILY_REFUSALS = {
     **{
         family: (_stand_in(family), RefusalReason.IMPLEMENTATION_GAP, "X132")
         for family in (
-            "mediation",
             "continuous_survival",
             "continuous_longitudinal",
         )
@@ -1084,9 +1083,8 @@ TEXTS = {
     "g-computation": "reads a fit's treatment model; a g-computation or parametric g-formula "
     "fit estimates none.",
     "parametric g-formula": "a g-computation or parametric g-formula fit estimates none.",
-    "mediation": "refuses a mediation fit: the inverse-weight calibration of this family is "
-    "Part C of X132.",
-    "continuous_survival": "a continuous_survival fit",
+    "continuous_survival": "refuses a continuous_survival fit: the inverse-weight calibration "
+    "of this family is Part C of X132.",
     "continuous_longitudinal": "a continuous_longitudinal fit",
     "exposure_ranking": "an exposure ranking compares candidates' fits without dividing by a "
     "weight of its own",
@@ -1871,3 +1869,313 @@ def test_32k_the_skip_form_keeps_the_family_and_draws_nothing(
     with recording_marks() as marks:
         quiet = nuisance_module._nuisance_diagnostics(unseeded, weight_reading=False)
     assert "entropy" not in marks and quiet.weight_calibration.seed is None
+
+
+# ------------------------------------------------------------------ mediation (plan C 2.1)
+
+#: Every division in the mediation targeting step, by function and divisor (R-C3). The
+#: allowed divisors are g (and 1 - g, g(a*)), h, r and D_delta^2; the rest divide by scales.
+#: A future density weight fails this pin.
+MEDIATION_WEIGHT_DIVISIONS = {
+    ("_b_column", "h"),
+    ("_g_column", "_shifted(g1, delta)[1]"),
+    ("_incremental_estimates", "d2"),
+    ("_incremental_estimates", "h[rows, a_obs]"),
+    ("_incremental_estimates", "r_level[rows, a_obs, level]"),
+    ("_jd", "1.0 - g1"),
+    ("_jd", "g1"),
+    ("_shifted", "denominator"),
+    ("b_column", "r_level"),
+    ("target_static", "clever.g[:, control]"),
+    ("target_static", "clever.g[:, treated]"),
+    ("y", "r"),
+    ("y", "self.h[rows, index] * self.g[:, control]"),
+    ("z", "self.g[:, treated]"),
+}
+MEDIATION_OTHER_DIVISIONS = {
+    ("rank_revealed_basis", "singular[0]"),
+    ("solve_tilt", "float(np.sum(weights)) * np.sqrt(max(basis.shape[1], 1))"),
+}
+
+
+def _divisions(module: Any) -> set[tuple[str | None, str]]:
+    import ast
+    import inspect
+
+    found: set[tuple[str | None, str]] = set()
+
+    def visit(node: ast.AST, function: str | None) -> None:
+        for child in ast.iter_child_nodes(node):
+            name = child.name if isinstance(child, ast.FunctionDef) else function
+            if isinstance(child, ast.BinOp) and isinstance(child.op, ast.Div):
+                found.add((name, ast.unparse(child.right)))
+            if isinstance(child, ast.AugAssign) and isinstance(child.op, ast.Div):
+                found.add((name, ast.unparse(child.value)))
+            visit(child, name)
+
+    visit(ast.parse(inspect.getsource(module)), None)
+    return found
+
+
+def test_r_c3_the_mediation_clever_covariates_divide_only_by_the_pinned_weights() -> None:
+    from cleverly.estimators import _mediation_targeting
+
+    assert _divisions(_mediation_targeting) == (
+        MEDIATION_WEIGHT_DIVISIONS | MEDIATION_OTHER_DIVISIONS
+    )
+
+
+def _expit(x: Any) -> Any:
+    return 1.0 / (1.0 + np.exp(-np.asarray(x, dtype=float)))
+
+
+#: The rows' frequency: each enumerated cell is one row weighted by N times its probability,
+#: so a member's summed group moments are N times its population moment.
+_N = 1e6
+
+
+class _MediationLaw:
+    """An enumerated law of binary (W, A, Z, M) and its true mechanisms."""
+
+    def __init__(self) -> None:
+        cells = np.array(
+            [(w, a, z, m) for w in (0, 1) for a in (0, 1) for z in (0, 1) for m in (0, 1)],
+            dtype=float,
+        )
+        self.w, self.a, self.z, self.m = cells.T
+        self.pw = lambda w: np.where(w == 1, 0.4, 0.6)
+        self.g1 = lambda w: _expit(-0.3 + 0.9 * w)
+        self.q1 = lambda a, w: _expit(-0.2 + 0.7 * a + 0.5 * w)
+        self.pm = lambda a, z, w: _expit(-0.4 + 1.0 * a + 0.6 * z - 0.5 * w)
+        w, a, z, m = self.w, self.a, self.z, self.m
+        self.p = (
+            self.pw(w) * _bern(self.g1(w), a) * _bern(self.q1(a, w), z) * _bern(self.pm(a, z, w), m)
+        )
+
+    def joint_am(self, a: Any, m: Any, w: Any) -> Any:
+        """P(A = a, M = m | W = w)."""
+        return sum(
+            _bern(self.g1(w), a) * _bern(self.q1(a, w), z) * _bern(self.pm(a, z, w), m)
+            for z in (0, 1)
+        )
+
+    def h1(self, m: Any, w: Any) -> Any:
+        """The true P(A = 1 | M = m, W = w)."""
+        one, zero = self.joint_am(1, m, w), self.joint_am(0, m, w)
+        return one / (one + zero)
+
+    def r1(self, a: Any, m: Any, w: Any) -> Any:
+        """The true P(Z = 1 | A = a, M = m, W = w)."""
+        one = self.q1(a, w) * _bern(self.pm(a, 1, w), m)
+        zero = (1 - self.q1(a, w)) * _bern(self.pm(a, 0, w), m)
+        return one / (one + zero)
+
+    def p_mw(self, m: Any, w: Any) -> Any:
+        return self.pw(w) * (self.joint_am(1, m, w) + self.joint_am(0, m, w))
+
+
+def _bern(p: Any, x: Any) -> Any:
+    return np.where(np.asarray(x) == 1, p, 1.0 - np.asarray(p))
+
+
+def _mediation_stand_in(
+    law: _MediationLaw,
+    *,
+    g1: Any = None,
+    h1: Any = None,
+    r1: Any = None,
+    functional: str = "interventional",
+    bound: float = 1e-3,
+) -> Any:
+    """A mediation fit whose out-of-fold view is ``law``'s mechanisms, or the ones passed."""
+    from cleverly.estimators._mediation_nuisance import NuisanceView
+
+    w, a, m = law.w, law.a, law.m
+    g1 = law.g1(w) if g1 is None else g1
+    h1 = law.h1(m, w) if h1 is None else h1
+    r_one = np.column_stack([law.r1(0, m, w), law.r1(1, m, w)]) if r1 is None else r1
+    n = w.size
+    view = NuisanceView(
+        g=np.column_stack([1 - g1, g1]),
+        q=np.column_stack([law.q1(0, w), law.q1(1, w)]),
+        h=np.column_stack([1 - h1, h1]),
+        r=r_one,
+        b=np.full((n, 2, 2), 0.5),
+    )
+    data = SimpleNamespace(
+        n=n,
+        treatment=a,
+        treatment_levels=(0, 1),
+        arm_label=lambda code: int(code),
+        weights=_N * law.p,
+        confounder=law.z,
+        confounder_levels=(0, 1),
+        treatment_name="A",
+        backend=None,
+    )
+    return SimpleNamespace(
+        data=data,
+        nuisance=SimpleNamespace(oof=view),
+        targeting=SimpleNamespace(bound=bound),
+        functional=functional,
+        treated=1,
+        control=0,
+        cross_fitted=True,
+        interventions=(SimpleNamespace(factors=lambda levels, subject: (1.0, 2.0)),),
+        estimator=SimpleNamespace(submodel_alpha=0.9995, random_state=0),
+        assessment_family="mediation",
+    )
+
+
+def _moments(result: Any) -> dict[str, float]:
+    """Each member's summed group moments over N: its population moment."""
+    from cleverly.validation._weight_families import mediation_weight_reading
+
+    # A tiny floor lets the enumerated cells, whose effective count is their number, group.
+    reading = mediation_weight_reading(result, slopes=0, draws=0, floor=1e-9)
+    assert all(test.tested for test in reading.tests)
+    return {test.name: sum(group.moment for group in test.groups) / _N for test in reading.tests}
+
+
+def test_mediation_members_have_mean_zero_at_the_truth() -> None:
+    law = _MediationLaw()
+    moments = _moments(_mediation_stand_in(law))
+    assert sorted(moments) == sorted(
+        [
+            "treatment[0]",
+            "treatment[1]",
+            "mediated_treatment[1]",
+            "mediated_intermediate[0, 0]",
+            "mediated_intermediate[0, 1]",
+            "mediated_intermediate[1, 0]",
+            "mediated_intermediate[1, 1]",
+            "compatibility[0]",
+        ]
+    )
+    for name, value in moments.items():
+        assert abs(value) < 1e-12, name
+
+
+def test_the_weighted_h_member_sees_what_the_unweighted_one_misses() -> None:
+    """Plan C 2.1, 4.1: a miscalibrated h whose error averages to zero given W; the member
+    weighted by c = h(a*)/g(a*) has the stated nonzero mean, the unweighted form mean zero."""
+    from cleverly.validation._weight_families import _arm_rows
+
+    law = _MediationLaw()
+    w, m = law.w, law.m
+    true = law.h1(m, w)
+    mean_m = law.p_mw(1, w) / (law.p_mw(1, w) + law.p_mw(0, w))
+    error = 0.2 * (m - mean_m)  # E[error | W] = 0
+    fitted = true / (1.0 + error)
+    moments = _moments(_mediation_stand_in(law, h1=fitted))
+    cells = [(mm, ww) for ww in (0, 1) for mm in (0, 1)]
+    c = {(mm, ww): (1 - fitted[(m == mm) & (w == ww)][0]) / (1 - law.g1(ww)) for mm, ww in cells}
+    e = {(mm, ww): error[(m == mm) & (w == ww)][0] for mm, ww in cells}
+    weighted = sum(law.p_mw(mm, ww) * c[mm, ww] * e[mm, ww] for mm, ww in cells)
+    unweighted = sum(law.p_mw(mm, ww) * e[mm, ww] for mm, ww in cells)
+    assert abs(unweighted) < 1e-15
+    assert abs(weighted) > 1e-3
+    assert moments["mediated_treatment[1]"] == pytest.approx(weighted, rel=1e-10)
+    # The weight-dropped mutation: the same rows with unit weights have mean zero.
+    rows = _arm_rows(law.a == 1, fitted, _N * law.p, np.zeros(w.size), np.zeros(w.size, bool))
+    rho = np.where(law.a == 1, rows.ratios[:, 1], 0.0)
+    assert abs(float(np.sum(rows.weights * (rho - 1.0))) / _N) < 1e-12
+
+
+def test_the_q_weighted_r_member_sees_what_the_unweighted_one_misses() -> None:
+    """An r error that averages to zero within the arm but moves with W, where q moves too."""
+    law = _MediationLaw()
+    w, m = law.w, law.m
+    p_a1 = float(np.sum(law.p[law.a == 1]))
+    mean_w = float(np.sum((law.p * w)[law.a == 1])) / p_a1
+    error = 0.15 * (w - mean_w)
+    r_true = np.column_stack([law.r1(0, m, w), law.r1(1, m, w)])
+    r_fit = r_true.copy()
+    r_fit[:, 1] = r_true[:, 1] / (1.0 + error)
+    moments = _moments(_mediation_stand_in(law, r1=r_fit))
+    rows = law.a == 1
+    # Each (W, Z, M) row of arm 1 carries P(W, A = 1, Z, M); the member's moment at z = 1 is
+    # sum P(w, a, m) q(1 | a, w) (r(1)/r~(1) - 1), with r/r~ - 1 = error.
+    weighted = float(np.sum((law.p * law.q1(1, w) * error)[rows]))
+    unweighted = float(np.sum((law.p * error)[rows]))
+    assert abs(unweighted) < 1e-15 and abs(weighted) > 1e-4
+    assert moments["mediated_intermediate[1, 1]"] == pytest.approx(weighted, rel=1e-10)
+
+
+def test_the_compatibility_member_reads_g_at_the_control_arm() -> None:
+    """h and g fitted separately: E[h(a*) | W] != g~(a*) gives the stated mean; reading g(a')
+    in place of g(a*) would give another stated value, nonzero at the truth."""
+    law = _MediationLaw()
+    w = law.w
+    shifted = law.g1(w) - 0.05  # g~(0 | W) = g(0 | W) + 0.05
+    moments = _moments(_mediation_stand_in(law, g1=shifted))
+    stated = sum(law.pw(ww) * ((1 - law.g1(ww)) / (1 - law.g1(ww) + 0.05) - 1.0) for ww in (0, 1))
+    assert moments["compatibility[0]"] == pytest.approx(stated, rel=1e-10)
+    wrong_arm = sum(law.pw(ww) * ((1 - law.g1(ww)) / law.g1(ww) - 1.0) for ww in (0, 1))
+    assert abs(wrong_arm) > 0.01
+    assert _moments(_mediation_stand_in(law))["compatibility[0]"] == pytest.approx(0.0, abs=1e-12)
+
+
+def test_the_incremental_members_on_a_miscalibrated_law() -> None:
+    """The tilt ratio and the g_delta-weighted h members, with exact values, and no h-g
+    compatibility member (the incremental blocks divide by no g(a*))."""
+    law = _MediationLaw()
+    w, m = law.w, law.m
+    delta = 2.0
+    fitted_g = law.g1(w) + 0.05
+    reading_moments = _moments(_mediation_stand_in(law, g1=fitted_g, functional="incremental"))
+    assert "compatibility[0]" not in reading_moments
+    assert "mediated_treatment[1]" not in reading_moments
+
+    def tilt(d: float) -> float:
+        total = 0.0
+        for ww in (0, 1):
+            g_hat = law.g1(ww) + 0.05
+            s = d * g_hat + 1 - g_hat
+            total += law.pw(ww) * (law.g1(ww) * delta / s + (1 - law.g1(ww)) / s - 1.0)
+        return float(total)
+
+    assert reading_moments["treatment tilt[delta=2]"] == pytest.approx(tilt(delta), rel=1e-10)
+    # The delta-for-1/delta mutation in s~ only gives another value.
+    assert abs(tilt(1.0 / delta) - tilt(delta)) > 1e-2
+    fitted_h = law.h1(m, w) * 0.9
+    moments = _moments(_mediation_stand_in(law, g1=fitted_g, h1=fitted_h, functional="incremental"))
+    s = delta * fitted_g + 1 - fitted_g
+    gd1 = delta * fitted_g / s
+    stated = float(np.sum(law.p * np.where(law.a == 1, gd1 / fitted_h, 0.0)) - np.sum(law.p * gd1))
+    assert moments["mediated_treatment[1, delta=2]"] == pytest.approx(stated, rel=1e-10)
+    assert abs(stated) > 1e-3
+
+
+def test_the_mediated_members_read_the_unclipped_scores() -> None:
+    """With rows below the bound the members read h unclipped (the estimator's clipped h is
+    a mutation), and print the share the bound moved."""
+    from cleverly.validation._weight_families import mediation_weight_reading
+
+    law = _MediationLaw()
+    w, m = law.w, law.m
+    true = law.h1(m, w)
+    bound = float(np.sort(np.unique(true))[1]) + 1e-6
+    result = _mediation_stand_in(law, bound=bound)
+    reading = mediation_weight_reading(result, slopes=0, draws=0, floor=1e-9)
+    test = next(t for t in reading.tests if t.name == "mediated_treatment[1]")
+    assert test.clipped_share > 0.0
+    assert sum(group.moment for group in test.groups) / _N == pytest.approx(0.0, abs=1e-12)
+    clipped = np.maximum(true, bound)
+    moved = float(
+        np.sum(law.p * (1 - true) / (1 - law.g1(w)) * (np.where(law.a == 1, 1 / clipped, 0) - 1))
+    )
+    assert abs(moved) > 1e-4
+
+
+def test_a_mediation_fit_reads_its_members_in_the_calibration_family() -> None:
+    from tests.unit._capability_sweep_support import fit_mediation_interventional
+
+    result = fit_mediation_interventional()
+    reading = inverse_weight_calibration(result)
+    assert reading.tests[-1].name == "compatibility[0]"
+    assert reading.tests[-1].reference == "chi_square_sandwich"
+    check = result.diagnostics.learners(checks=("calibration",)).checks[0]
+    assert check.values["family_size"] == reading.family_size
+    for test in reading.tests:
+        assert check.values[f"{test.name}_iw_p"] == test.p_value

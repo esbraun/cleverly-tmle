@@ -1021,6 +1021,9 @@ def test_every_operation_is_classified() -> None:
         # A blip projection's inverse-weight members (X132 Part B), read by the calibration
         # check. It names no capability row, so the rule keeps it, never evicts it.
         "diagnostics.blip_weight_calibration",
+        # A family fit's inverse-weight members (X132 Part C), read by the calibration check
+        # and inverse_weight_calibration; kept, never evicted, for the same reason.
+        "diagnostics.family_weight_calibration",
     }
     literal = re.compile(r'_cached\(\s*[\w.]+,\s*"([^"]+)"')
     found = set()

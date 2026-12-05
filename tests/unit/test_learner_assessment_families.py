@@ -655,7 +655,10 @@ def test_t5_pseudo_slopes_read_the_stored_target_and_join_the_family(mediation_f
     assert target is not None and predicted is not None
     assert float(np.max(np.abs(target - predicted))) > 1e-3
     check = learner_assessment(fit, checks=("calibration",))["calibration"]
-    assert "pseudo v[" in check.reading and "10 tested model(s)" in check.reading
+    # Ten slopes (five models and five pseudo-regressions) and, since X132 Part C, the eight
+    # inverse-weight members, in one family.
+    assert "pseudo v[" in check.reading and "18 tested model(s)" in check.reading
+    assert check.values["family_size"] == 18.0
     assert check.flagged in (True, False)
 
 

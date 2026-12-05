@@ -107,7 +107,8 @@ def weight_tools_refusal(
         design, and, without such a design, on a longitudinal fit of ``LTMLE``, ``SDR``, ``IPSI``,
         ``SurvivalCTMLE``, ``SurvivalDRTMLE`` or an analytic ``RieszLTMLE``, whose members
         omit the nodes they cannot read, and on a blip projection, whose node fits and
-        pre-node retention are read (X132 Part B), and on an augmented-trial fit (X132 Part C).
+        pre-node retention are read (X132 Part B), and on an augmented-trial or mediation fit
+        (X132 Part C).
         Every other fit gets the record of X132's
         refusal tables.
     """
@@ -161,12 +162,12 @@ def weight_tools_refusal(
                 alternative="Refit the curve with its producing fit kept.",
             )
         return weight_tools_refusal(route[0], what)
-    if family == "augmented_trial":
-        # The trial's g, 1 - g and missingness members (plan C 2.5). Its balance tables stay
-        # refused by refuse_augmented_trial, which covariate_balance runs first.
+    if family in ("augmented_trial", "mediation"):
+        # The trial's g, 1 - g and missingness members (plan C 2.5) and the mediation members
+        # (plan C 2.1). Neither has a balance table: covariate_balance refuses both first.
         return None
     if family != "point":
-        # mediation, continuous_survival and continuous_longitudinal.
+        # continuous_survival and continuous_longitudinal.
         return _gap(_part_c(what, family))
     if method == "adaptive_iptw":
         return _redirect(what, method, _REDIRECTS[("point", "adaptive_iptw")])
