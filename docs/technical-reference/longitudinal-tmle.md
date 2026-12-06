@@ -2767,7 +2767,7 @@ engine sends the fresh fold seed to its learners at one draw. The two engines di
 
 | report | what it reads |
 | --- | --- |
-| `support()`, `nuisance_models()` | draw 1. The report states `n_repeats` and `reported_repeat`. `support()` also holds `draw_max_share_truncated` and `draw_converged`, one value per draw, and the `support` row of `validate()` grades truncation on every draw and names the draw. `nuisance_models()` also carries one `repeat_spread` row per name |
+| `support()`, `nuisance_models()` | draw 1. The report states `n_repeats` and `reported_repeat`. `support()` also holds `draw_max_share_truncated`, `draw_max_share_at_risk_below_bound` and `draw_converged`, one value per draw, and the `support` row of `validate()` grades truncation on every draw and names the draw. `nuisance_models()` also carries one `repeat_spread` row per name |
 | `score_equations()` | every draw. Its frame gains a `draw` column, one-based, only when `R` is above 1 |
 | `truncation_curve()` | a replay of every draw at each bound. Each row reports the median rule over the draws, and the score-cell counts sum over the draws |
 | `converged` | true only when every node of every draw converged |
