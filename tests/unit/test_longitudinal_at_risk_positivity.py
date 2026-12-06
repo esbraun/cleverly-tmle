@@ -345,3 +345,23 @@ def test_two_inverse_weight_findings_share_one_note(separated: pd.DataFrame) -> 
     doubled = replace(reading, tests=(breached[0], breached[0]))
     codes = [item.code for item in _weight_notes(doubled)]
     assert codes.count("inverse_weight_finding") == 1
+
+
+def test_the_threshold_is_the_point_familys_automatic_bound_when_larger() -> None:
+    """A factor just above the fixed 0.01 limit is still counted (X168's penalized floor)."""
+    from cleverly.longitudinal.sequential import at_risk_threshold
+
+    assert at_risk_threshold(0.01, 3000) == pytest.approx(5 / (np.sqrt(3000) * np.log(3000)))
+    assert at_risk_threshold(0.05, 3000) == 0.05
+    frame = _known_frame()
+    small = frame["a2_1"] < 0.01
+    frame.loc[small, "a2_1"] = 0.0105
+    frame.loc[small, "a2_0"] = 1 - 0.0105
+    frame["stay2"] = np.where(frame["stay2"] < 0.01, 0.0105, frame["stay2"])
+    result, caught = _known_fit(frame, {"always": 1, "never": 0}, "never")
+    assert _record(result, "always", 2).treatment == 0.0  # nothing below the fixed limit
+    assert len(caught) == 1
+    assert "plan 'always' at t=2" in str(caught[0].message)
+    shares = result.diagnostics.support().to_frame()
+    row = shares[(shares["regimen"] == "always") & (shares["time"] == 2)]
+    assert float(row["share_at_risk_below_bound"].iloc[0]) > 0.2

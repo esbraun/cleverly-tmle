@@ -31,7 +31,7 @@ import numpy as np
 from .._summary import Detail, Summary, check_detail
 from .._typing import BoolArray, FloatArray
 from ..data.weighting import REPORTED_DRAW, effective_sample_size
-from ..longitudinal.sequential import at_risk_positivity, constant_target
+from ..longitudinal.sequential import at_risk_positivity, at_risk_threshold, constant_target
 from ..utils.frames import emit_frame
 from ..utils.records import sentinel_equality
 from .nuisance import (
@@ -924,7 +924,7 @@ def _longitudinal_stagewise(result: Any) -> LongitudinalDiagnostics:
         if data.node_kind(time) != "mixed"
     )
     rows = []
-    lower = float(result.config.g_bounds[0])
+    lower = at_risk_threshold(float(result.config.g_bounds[0]), result.data.n)
     # Read off the fit's own fields rather than the key it is filed under: on a curve fit
     # that key is the regimen *and* the horizon, and a ``regimen`` column carrying both would
     # be the one column here nobody could group by.

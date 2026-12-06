@@ -200,7 +200,7 @@ from ..learners.density import (
 )
 from ..learners.density_ratio import classifier_ratio
 from ..learners.super_learner import SuperLearnerDiagnostics
-from ..utils.bounds import OutcomeScaler, bound
+from ..utils.bounds import OutcomeScaler, bound, resolve_g_bounds
 from ..utils.parallel import map_parallel
 from ..utils.phases import (
     PhaseProfile,
@@ -231,6 +231,7 @@ __all__ = [
     "SequentialStep",
     "StitchedInitial",
     "at_risk_positivity",
+    "at_risk_threshold",
     "fit_mechanism",
     "fit_regimen",
     "known_product_refusal",
@@ -887,6 +888,32 @@ def _skips_positivity(fit: RegimenFit, time: int) -> bool:
     if hasattr(regimen, "is_tilt") and regimen.is_tilt(decision):
         return True
     return bool(fit.policy) and decision <= len(fit.policy) and fit.policy[decision - 1] is not None
+
+
+def at_risk_threshold(lower: float, n: int) -> float:
+    """The probability below which :func:`at_risk_positivity` counts a unit's plan factor.
+
+    The larger of the fit's lower ``g_bounds`` limit and ``5 / (sqrt(n) log n)``, the
+    automatic bound the point family's positivity warning reads
+    (:func:`~cleverly.utils.bounds.resolve_g_bounds`).  The longitudinal default limit is
+    the fixed 0.01 of R ``ltmle``, and a penalized logistic fit floors a separated arm's
+    probability just above it (0.012 for scikit-learn's default on a deterministic node),
+    so the fixed limit alone would miss the violation the point family reports.
+
+    Parameters
+    ----------
+    lower : float
+        The lower ``g_bounds`` limit.
+    n : int
+        The number of units.
+
+    Returns
+    -------
+    float
+        The threshold.
+    """
+    automatic = resolve_g_bounds("auto", n)[0] if n >= 3 else 0.0
+    return float(max(lower, automatic))
 
 
 def at_risk_positivity(

@@ -450,6 +450,7 @@ from .sequential import (
     SuppliedFactors,
     _filled_matrix,
     at_risk_positivity,
+    at_risk_threshold,
     boundary_loadings,
     constant_nodes,
     fit_mechanism,
@@ -7438,7 +7439,9 @@ class _SequentialEstimator:
             # A g-computation estimate divides by no mechanism, so a bound moves none of it.
             self._warn_on_truncation([repeat.fits for repeat in repeats])
         # Not a bound but the data: a g-computation estimate extrapolates for those units too.
-        self._warn_on_at_risk_positivity(repeats, bounds[0], bool(prepared.eliminated))
+        self._warn_on_at_risk_positivity(
+            repeats, at_risk_threshold(bounds[0], prepared.n), bool(prepared.eliminated)
+        )
 
         config = LongitudinalConfig(
             family=prepared.family,
@@ -10225,7 +10228,7 @@ class _SequentialEstimator:
             )
             details.append(
                 f"plan {label!r} at t={time}: {share:.1%} have {source} probability of "
-                f"{what} below {lower:g}{where}"
+                f"{what} below {lower:.3g}{where}"
             )
         _warn(
             "Of the units still following a plan at a node, many have almost no chance of "

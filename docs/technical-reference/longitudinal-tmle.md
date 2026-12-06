@@ -127,19 +127,25 @@ effect per regimen and node.
 
 `share_truncated` reads the followers only, and a node-level positivity failure hides from them:
 a unit follows a plan by taking an arm it was likely to take, so the units whose plan arm is
-nearly impossible are the ones that stop following. The column `share_at_risk_below_bound` reads
+nearly impossible are the ones that stop following.
+
+The column `share_at_risk_below_bound` reads
 every unit at risk at the node instead, as the point family's positivity check reads every unit.
 That is a unit observed at the node that followed the plan through the node before. It reports
-the share of them whose node factor is below the lower `g_bounds` limit: the probability of the
-plan's own arm, or of staying uncensored after it, whichever share is larger. Neither factor is
+the share of them whose node factor is below a threshold: the probability of the plan's own arm,
+or of staying uncensored after it, whichever share is larger. The threshold is the larger of the
+lower `g_bounds` limit and $5/(\sqrt{n}\log n)$, the automatic bound the point family's warning
+reads, with $n$ the number of units.
+
+A penalized logistic fit floors a separated arm's probability
+just above the fixed 0.01 (about 0.012 for scikit-learn's default), so the limit alone would miss it. Neither factor is
 divided out of the cumulative product, so an exact zero is counted. A depth-driven cumulative
 below the bound does not raise it.
 
 Above 5% at any node the fit raises one `PositivityWarning`
 naming the plan, the node and whether the factor was estimated or declared, and `assess()` marks
 the support check for attention. On a repeated fit the share is the largest over the draws. The
-share is unweighted, it is noisy on a small at-risk set, and its threshold is the lower bound
-itself, so a bound well below 0.01 also quiets it. It is `nan` at a policy, tilt or shift node,
+share is unweighted and noisy on a small at-risk set. It is `nan` at a policy, tilt or shift node,
 on a hazard fit and on a fit with no backward recursion, which the check does not cover.
 
 `res.diagnostics.learners()` reads each node's treatment, censoring and regression models
