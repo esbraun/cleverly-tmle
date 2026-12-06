@@ -672,10 +672,7 @@ def _reading(result: ContinuousSurvivalResult, curve: str, bins: int) -> Censore
     data = result.data
     if data is None:
         return withheld
-    if curve == "survival":
-        before, through = record.survival_before_time, record.survival_through_time
-    else:
-        before, through = record.retention_at_time, record.retention_through_time
+    before, through = _curve_arrays(record, curve)
     reading = _pit.pit_reading(
         np.asarray(before, dtype=float),
         np.asarray(through, dtype=float),
@@ -864,10 +861,10 @@ LOCAL_CAVEATS: Final[tuple[str, ...]] = (
     "Its power is the regressor's: a pattern the regressor cannot learn from half the rows "
     "is not detected. A non-rejection never certifies a curve.",
     "The where table is descriptive and carries no interval.",
-    "The null is the calibration of the fitted curves. A correctly specified cross-fitted "
-    "model's estimation error makes the test conservative, another learner's can move it "
-    "either way, and calibration is necessary, not sufficient, for the rate the estimator "
-    "needs.",
+    "The null is the calibration of the fitted curves. On correctly specified cross-fitted "
+    "models the test was measured to be conservative; another learner's estimation error can "
+    "move it either way, and calibration is necessary, not sufficient, for the rate the "
+    "estimator needs.",
 )
 
 
@@ -1009,6 +1006,20 @@ class LocalCalibration:
         return calibration(self, **kwargs)
 
 
+def _curve_arrays(record: Any, curve: str) -> tuple[np.ndarray, np.ndarray]:
+    """Each row's curve just before and through its time: ``S`` in the survival run, ``G`` in
+    the censoring run. The global and the local test read the same arrays."""
+    if curve == "survival":
+        return (
+            np.asarray(record.survival_before_time, dtype=float),
+            np.asarray(record.survival_through_time, dtype=float),
+        )
+    return (
+        np.asarray(record.retention_at_time, dtype=float),
+        np.asarray(record.retention_through_time, dtype=float),
+    )
+
+
 def _covariate_matrix(result: ContinuousSurvivalResult) -> np.ndarray | None:
     """The split test's covariates: the received arm's 0/1 code, then the baseline columns.
 
@@ -1033,8 +1044,9 @@ def _local_seed(result: ContinuousSurvivalResult, curve: str, seed: int | None) 
         if isinstance(state, (int, np.integer)) and not isinstance(state, bool):
             seed = int(state)
         else:
-            # The engine records the seed it resolved, so only a hand-built result lands here.
-            seed = int(np.random.default_rng().integers(2**31 - 1))
+            # The engine records the seed it resolved, so only a result without its estimator
+            # lands here, and that result withholds the test before any split.
+            seed = 0
     return np.random.SeedSequence([int(seed), _LOCAL_SEED_KEY, index]), int(seed)
 
 
@@ -1088,7 +1100,7 @@ def _local_reading(
     is_default = regressor is None
     template = default_regressor() if is_default else regressor
     sequence, root_seed = _local_seed(result, curve, seed)
-    names = tuple(data.names[3:]) if data is not None else ()
+    names = tuple(data.baseline_names) if data is not None else ()
     covariates = ("arm", *names)
     withheld = LocalCalibration(
         curve=curve,
@@ -1110,10 +1122,7 @@ def _local_reading(
         return withheld
     if in_sample:
         return replace(withheld, reason=IN_SAMPLE_TEXT)
-    if curve == "survival":
-        before, through = record.survival_before_time, record.survival_through_time
-    else:
-        before, through = record.retention_at_time, record.retention_through_time
+    before, through = _curve_arrays(record, curve)
     X = _covariate_matrix(result)
     if X is None:
         return replace(withheld, reason=NO_ESTIMATOR_TEXT)
@@ -1179,7 +1188,8 @@ def local_calibration(
     2024, Lemma 2.1). It needs no model of the other curve. The curves are those the fit used:
     out of fold on a cross-fitted fit. No estimator is refitted.
 
-    A verdict is printed only with the default regressor and only where the registered study
+    A verdict is printed only with the default regressor (``regressor=None``; an explicit
+    regressor, even an equal one, prints its p-value alone) and only where the registered study
     ``survival-calibration-local`` covers the fit; elsewhere each reading prints its p-value
     with ``passed=None`` and :attr:`LocalCalibration.reason` names the difference. An in-sample
     fit, a result without its data and a result without its estimator (whose arms cannot be
@@ -1216,14 +1226,29 @@ def local_calibration(
         raise CapabilityError.from_refusal(LONGITUDINAL_PIT_REFUSAL)
     if not isinstance(result, ContinuousSurvivalResult):
         raise CapabilityError.from_refusal(NO_CURVE_REFUSAL)
-    if regressor is not None and not (
-        callable(getattr(regressor, "fit", None)) and callable(getattr(regressor, "predict", None))
+    if regressor is not None:
+        from sklearn.base import is_classifier
+
+        def classifies(model: Any) -> bool:
+            try:
+                return bool(is_classifier(model))
+            except (AttributeError, TypeError):
+                return False
+
+        if (
+            isinstance(regressor, type)
+            or not callable(getattr(regressor, "fit", None))
+            or not callable(getattr(regressor, "predict", None))
+            or classifies(regressor)
+        ):
+            raise _invalid(
+                "regressor is an unfitted scikit-learn regressor instance with fit and predict; "
+                f"got {regressor!r}"
+            )
+    if seed is not None and (
+        isinstance(seed, bool) or not isinstance(seed, (int, np.integer)) or seed < 0
     ):
-        raise _invalid(
-            f"regressor is a scikit-learn regressor with fit and predict; got {regressor!r}"
-        )
-    if seed is not None and (isinstance(seed, bool) or not isinstance(seed, (int, np.integer))):
-        raise _invalid(f"seed is an integer or None; got {seed!r}")
+        raise _invalid(f"seed is a non-negative integer or None; got {seed!r}")
     return (
         _local_reading(result, "survival", regressor, seed),
         _local_reading(result, "censoring", regressor, seed),

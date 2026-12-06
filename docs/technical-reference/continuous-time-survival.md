@@ -735,19 +735,32 @@ differ from uniform, and reads $t = \sqrt{m}\, \bar f / s_f$ on the standard nor
 normal: under the null $\hat r$ shrinks towards $w$ and the variance of $f_i$ with it. The
 regressor is `default_regressor()`, a histogram gradient boosting regressor with fixed settings
 and early stopping off, cloned once per bin; `regressor=` accepts any scikit-learn regressor, and
-its reading prints a p-value with no verdict. The split and the regressor's seed derive from the
+its reading prints a p-value with no verdict, even when it equals the default (only
+`regressor=None` reads the registry). The split and the regressor's seed derive from the
 fit's recorded `random_state`, so a repeated call reads the same split; `seed=` overrides it.
 
 `LocalCalibration.where` sorts the held-out rows into ten groups of rising predicted deviation
 $\lVert \hat r(X_i) - w \rVert^2$ and gives each group's predicted and observed bin masses and the
 mean and absolute mean of each covariate, so a rejection shows where the curve misses.
 `cleverly.plotting.calibration(reading)` draws the most and least deviating groups' predicted
-masses against the uniform line. The table is descriptive and carries no interval.
+masses against the uniform line. The table is descriptive and carries no interval: inference on
+$\hat r(x)$ at a point needs a rate and a bias bound for the regression there, which a generic
+learner does not give. For the same reason no local p-value at a chosen covariate value is offered.
+Zhao et al.'s pointwise test (Algorithm 1) draws its null with the PIT independent of $X$, and
+under censoring whether a row's PIT is observed depends on the censoring law, so that null would
+need a model of the other curve.
 
-The curves are read as in the censored PIT: at the received arm, out of fold, on $[0, u_M]$. On
-correctly specified cross-fitted curves the test is conservative, because each row's fitted curve
-was estimated without it and the leave-out error is negatively correlated with the row's own
-outcome; another learner's error can move it either way. The test is withheld on an in-sample fit,
+The curves are read as in the censored PIT: at the received arm, out of fold, on $[0, u_M]$. $X$
+holds only the covariates the fit received, so a curve that ignores a covariate the fit never saw,
+such as an unrecorded cause of censoring, is outside the test: that is the estimator's own
+independent-censoring assumption, which these data cannot check. On correctly specified
+cross-fitted Cox curves the Part B pilot measured the test as conservative (mean $t$ of $-0.37$ and
+$-0.17$ in the two runs). The argument, not a proof, is that a test row's curve was fitted on
+training-half rows, so a correct model's estimation error moves the row's contribution against
+their noise, and $\hat r$, learned partly from that noise, points away from the test rows'
+deviation. Another learner's error can move the test either way.
+
+The test is withheld on an in-sample fit,
 on a result without its data or its estimator, with fewer than 200 rows, and when every held-out
 term is the same. Until the study `survival-calibration-local` registers its rules, every reading
 prints its p-value with `passed=None`. What a reading cannot show is printed with it

@@ -141,8 +141,8 @@ time point, or whose rows come from a trial and an external source.
   test's p-value in the subtitle; `calibration(result, horizon=k)` draws instead the predicted
   risk at `result.horizons[k]` against an observed risk weighted by the fit's censoring curve,
   per decile of predicted risk. `calibration(local_calibration(result))` draws the local test's
-readings instead: for each curve, the predicted bin masses of the held-out rows that deviate most
-and least from uniform. `regimen=` is refused, since the fit has no regimens.
+  readings instead: for each curve, the predicted bin masses of the held-out rows that deviate
+  most and least from uniform. `regimen=` is refused, since the fit has no regimens.
 - On the same fit, `curve` draws each arm's risk, or its cumulative incidence of each cause in one
   column per cause, and their difference below. Each estimate is a point at a time in
   `horizons=`, with its interval and, when the fit holds one, its simultaneous band. Nothing is

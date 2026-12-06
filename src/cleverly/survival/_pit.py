@@ -635,7 +635,8 @@ def split_test(
         )
     train, test = split_rows(n, seed)
     if _mutation == "permute_x":
-        X = X[np.random.default_rng(seed).permutation(n)]
+        # Its own stream, a child of the split's seed, so the permutation is not the split's.
+        X = X[np.random.default_rng(seed).spawn(1)[0].permutation(n)]
     if _mutation == "same_half":
         train = test
     predicted = np.empty((test.size, bins))

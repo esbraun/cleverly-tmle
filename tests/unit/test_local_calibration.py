@@ -24,10 +24,12 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from sklearn.dummy import DummyRegressor
 from sklearn.ensemble import HistGradientBoostingRegressor
+from sklearn.linear_model import LogisticRegression
 
 from cleverly import plotting
 from cleverly._refusal import RefusalReason
 from cleverly.exceptions import CapabilityError
+from cleverly.learners._fitting import seed_unset
 from cleverly.survival import ContinuousSurvivalTMLE, CoxHazard, LocalCalibration, _pit
 from cleverly.survival import diagnostics as survival_diagnostics
 from cleverly.survival.diagnostics import (
@@ -228,13 +230,14 @@ def test_the_split_control_rejects_and_the_shipped_path_centres() -> None:
     # this control fails if the split is lost. The shipped path's statistics centre at zero (a
     # code-path guard; the study's oracle cells hold the size claim).
     shipped, mutated = [], []
-    for seed in range(20):
-        draw = _null_draw(300, seed)
+    regressor = default_regressor().set_params(max_iter=20)
+    for seed in range(60):
+        draw = _null_draw(400, seed)
         args = (draw["S"], draw["S"], draw["time"], draw["status"], float(draw["end"]))
-        shipped.append(_pit.local_reading(*args, "survival", draw["X"], _small(), seed).statistic)
+        shipped.append(_pit.local_reading(*args, "survival", draw["X"], regressor, seed).statistic)
         mutated.append(
             _pit.local_reading(
-                *args, "survival", draw["X"], _small(), seed, _mutation="same_half"
+                *args, "survival", draw["X"], regressor, seed, _mutation="same_half"
             ).p_value
         )
     assert abs(float(np.mean(shipped))) < 0.5
@@ -268,7 +271,9 @@ def _treatment_draw(n: int, seed: int) -> dict[str, np.ndarray]:
 
 
 def test_only_the_arm_column_shows_a_curve_that_ignores_the_arm() -> None:
-    with_arm, without_arm, global_ = [], [], []
+    # ``permute_x`` breaks the link between the rows and their covariates, so it loses the
+    # detection too: the study's M2 control reads that mutation.
+    with_arm, without_arm, permuted, global_ = [], [], [], []
     for seed in range(16):
         draw = _treatment_draw(1000, seed)
         args = (draw["S"], draw["S"], draw["time"], draw["status"], float(draw["end"]))
@@ -277,9 +282,15 @@ def test_only_the_arm_column_shows_a_curve_that_ignores_the_arm() -> None:
         without_arm.append(
             _pit.local_reading(*args, "survival", draw["X"][:, 1:], regressor, seed).p_value
         )
+        permuted.append(
+            _pit.local_reading(
+                *args, "survival", draw["X"], regressor, seed, _mutation="permute_x"
+            ).p_value
+        )
         global_.append(_pit.pit_reading(*args, "survival").p_value)
     assert np.mean(np.asarray(with_arm) < 0.05) > 0.8
     assert np.mean(np.asarray(without_arm) < 0.05) <= 0.25
+    assert np.mean(np.asarray(permuted) < 0.05) <= 0.25
     assert np.mean(np.asarray(global_) < 0.05) <= 0.25
 
 
@@ -374,14 +385,10 @@ def _witness_frame(n: int, seed: int) -> tuple[pd.DataFrame, dict[str, np.ndarra
     return frame, draw
 
 
-def test_the_arm_reaches_the_reading_as_the_fit_s_code(monkeypatch: pytest.MonkeyPatch) -> None:
-    # The fit's record arrays are swapped for the reduction curve S(t | L) of the witness law, so
-    # only the arm column can show the miss: the shipped reading rejects, and the same reading
-    # with the arm column zeroed (no split can use it) does not. String labels code as the 0/1 fit.
-    frame, draw = _witness_frame(1000, 0)
+def _witness_fit(frame: pd.DataFrame) -> Any:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        fit = ContinuousSurvivalTMLE(
+        return ContinuousSurvivalTMLE(
             [1.0],
             cross_fit=True,
             n_folds=2,
@@ -389,20 +396,15 @@ def test_the_arm_reaches_the_reading_as_the_fit_s_code(monkeypatch: pytest.Monke
             censoring_library=[CoxHazard("main")],
             random_state=0,
         ).fit(frame, time="time", event="event", treatment="A", baseline=["L1"])
-    numeric = frame.assign(A=(frame["A"] == "treated").astype(int))
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        coded = ContinuousSurvivalTMLE(
-            [1.0],
-            cross_fit=True,
-            n_folds=2,
-            hazard_library=[CoxHazard("main")],
-            censoring_library=[CoxHazard("main")],
-            random_state=0,
-        ).fit(numeric, time="time", event="event", treatment="A", baseline=["L1"])
-    labelled_x = survival_diagnostics._covariate_matrix(fit)
-    np.testing.assert_array_equal(labelled_x, survival_diagnostics._covariate_matrix(coded))
-    np.testing.assert_array_equal(labelled_x, draw["X"])
+
+
+@pytest.fixture(scope="module")
+def witness() -> tuple[Any, Any, dict[str, np.ndarray]]:
+    """A fit of the treatment witness with string arm labels; its record arrays swapped for the
+    reduction curve ``S(t | L)`` and the true censoring curve, so only the arm column can show
+    the survival curve's miss and the censoring curve is calibrated."""
+    frame, draw = _witness_frame(1000, 0)
+    fit = _witness_fit(frame)
     retention = np.exp(-0.3 * np.exp(0.3 * draw["X"][:, 1]) * draw["time"])
     record = dataclasses.replace(
         fit.record,
@@ -412,7 +414,20 @@ def test_the_arm_reaches_the_reading_as_the_fit_s_code(monkeypatch: pytest.Monke
         retention_through_time=retention,
         grid_end=float(draw["end"]),
     )
-    swapped = dataclasses.replace(fit, record=record)
+    return fit, dataclasses.replace(fit, record=record), draw
+
+
+def test_the_arm_reaches_the_reading_as_the_fit_s_code(
+    witness: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The shipped reading rejects; the same reading with the arm column zeroed (no split can
+    # use it) does not. String labels code as the 0/1 fit.
+    fit, swapped, draw = witness
+    frame, _ = _witness_frame(1000, 0)
+    coded = _witness_fit(frame.assign(A=(frame["A"] == "treated").astype(int)))
+    labelled_x = survival_diagnostics._covariate_matrix(fit)
+    np.testing.assert_array_equal(labelled_x, survival_diagnostics._covariate_matrix(coded))
+    np.testing.assert_array_equal(labelled_x, draw["X"])
     shipped = local_calibration(swapped)[0]
     assert shipped.statistic is not None and shipped.statistic > 3.0
     monkeypatch.setattr(
@@ -422,6 +437,50 @@ def test_the_arm_reaches_the_reading_as_the_fit_s_code(monkeypatch: pytest.Monke
     )
     dropped = local_calibration(swapped)[0]
     assert dropped.statistic is not None and dropped.statistic < 2.0
+
+
+def test_each_run_reads_its_own_curve_with_the_derived_seeds(witness: Any) -> None:
+    # The censoring run reads the retention arrays, the survival run the survival arrays, each
+    # with the split and model seeds spawned from the fit's seed and the run's index.
+    _, swapped, draw = witness
+    readings = local_calibration(swapped)
+    X = survival_diagnostics._covariate_matrix(swapped)
+    record = swapped.record
+    arrays = {
+        "survival": (record.survival_before_time, record.survival_through_time),
+        "censoring": (record.retention_at_time, record.retention_through_time),
+    }
+    for index, (curve, reading) in enumerate(zip(("survival", "censoring"), readings, strict=True)):
+        split_seed, model_seed = np.random.SeedSequence([0, 131, index]).spawn(2)
+        regressor = seed_unset(default_regressor(), int(model_seed.generate_state(1)[0]))
+        direct = _pit.local_reading(
+            *arrays[curve],
+            draw["time"],
+            draw["status"],
+            float(draw["end"]),
+            curve,
+            X,
+            regressor,
+            split_seed,
+        )
+        assert reading.statistic == direct.statistic
+    assert readings[0].statistic != readings[1].statistic
+
+
+def test_a_licensed_rule_prints_the_verdict(witness: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    # A covered reading fails at 5% and passes otherwise, with the rule's sentence.
+    monkeypatch.setattr(
+        interpretation,
+        "resolve",
+        lambda *args, **kwargs: interpretation.Resolution(
+            rung="L2", licensed=True, sentence="the rule's sentence"
+        ),
+    )
+    survival, censoring = local_calibration(witness[1])
+    assert survival.p_value is not None and survival.p_value < 0.05
+    assert survival.passed is False and survival.scope_sentence == "the rule's sentence"
+    assert censoring.p_value is not None and censoring.p_value >= 0.05
+    assert censoring.passed is True and censoring.scope_sentence == "the rule's sentence"
 
 
 def test_an_in_sample_fit_withholds_the_test() -> None:
@@ -491,6 +550,9 @@ def test_local_calibration_refuses_every_other_family_and_bad_arguments(crossfit
         lambda: local_calibration(fit_binary()),
         lambda: local_calibration(crossfit, regressor=object()),
         lambda: local_calibration(crossfit, seed=1.5),
+        lambda: local_calibration(crossfit, seed=-1),
+        lambda: local_calibration(crossfit, regressor=HistGradientBoostingRegressor),
+        lambda: local_calibration(crossfit, regressor=LogisticRegression()),
     ):
         with pytest.raises(CapabilityError) as caught:
             call()
@@ -516,7 +578,20 @@ def test_the_plot_draws_one_panel_per_reading(crossfit: Any) -> None:
     plt.close(fig)
     fig = readings[0].plot()
     assert len([ax for ax in fig.axes if ax.get_title(loc="left")]) == 1
+    subtitle = " ".join(text.get_text() for text in fig.texts)
+    subtitle += " ".join(text.get_text() for ax in fig.axes for text in ax.texts)
+    assert f"t = {readings[0].statistic:.3g}" in subtitle
+    assert f"p = {readings[0].p_value:.3g}" in subtitle
     plt.close(fig)
+
+
+def test_the_report_states_why_a_split_reads_nothing(crossfit: Any) -> None:
+    constant = DummyRegressor(constant=0.1, strategy="constant")
+    for reading in local_calibration(crossfit, regressor=constant):
+        assert reading.p_value is None and reading.reason == _pit.NO_DIRECTION_TEXT
+    small = _fit(_frame(n=150), cross_fit=True)
+    for reading in local_calibration(small):
+        assert reading.p_value is None and reading.reason == _pit.TOO_FEW_ROWS_TEXT
 
 
 def test_the_plot_refuses_what_a_reading_does_not_hold(crossfit: Any) -> None:
