@@ -120,6 +120,10 @@ A target with more than two levels is fitted one-vs-rest: one binary ensemble pe
 with its own weights and risks, normalized at prediction time so each row sums to one. A row whose
 class ensembles all predict zero reads the uniform distribution.
 
+A two-level target coded other than 0 and 1, such as 1 and 2, is fitted on the indicator of
+its larger label, and `classes_` reports the original labels in sorted order. The ensemble needs
+numeric labels and refuses any others by name (`tests/unit/test_two_class_labels.py`).
+
 ### What the oracle result covers
 
 Polley (2010, Theorem 1) states the Super Learner oracle result under bounded data, squared-error
