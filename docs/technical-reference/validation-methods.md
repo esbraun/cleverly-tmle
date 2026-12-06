@@ -3750,9 +3750,11 @@ the design.
 phase-two rows and keeps every phase-one fill; phase two is selected on phase-one data, so the
 placebo is independent of $(W, Y)$ under the design weights. A case-control fit permutes the whole
 column. Its weights read only the outcome (and the matched set and matching level in design II),
-so $E_w[Y \mid A', W] = E_w[Y \mid W]$ under the weighted law and every contrast is exactly 0. A
+never the treatment, and the permutation does not depend on the data, so
+$E_w[Y \mid A', W] = E_w[Y \mid W]$ under the weighted law and every contrast is exactly 0. A
 permutation within outcome strata would keep $P(A' \mid Y) = P(A \mid Y)$, the crude association,
-and one within matched sets leaks through each unit's own treatment. The exact-law witnesses are
+and one within matched sets leaks through each unit's own treatment when the adjustment set holds
+more than the matching variable. The exact-law witnesses are
 `TestRefutations` in `tests/unit/test_case_control.py`.
 
 The placebo reads an MSM coefficient of a point treatment against its value under the placebo

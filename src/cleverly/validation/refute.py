@@ -936,7 +936,7 @@ def _permuted_treatment(data: Any, rng: np.random.Generator) -> np.ndarray:
     # matched set and matching level in design II) and never the treatment, so a permutation
     # independent of the data leaves ``A'`` independent of ``(W, Y)`` under the weighted law,
     # and every contrast is exactly 0. A permutation within outcome strata would keep
-    # ``P(A' | Y) = P(A | Y)``, the crude association (X172-F2).
+    # ``P(A' | Y) = P(A | Y)``, the crude association.
     if not data.has_missing_treatment:
         return np.asarray(rng.permutation(data.treatment), dtype=float)
     recorded = data.treatment_recorded
