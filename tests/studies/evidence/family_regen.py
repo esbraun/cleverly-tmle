@@ -137,6 +137,9 @@ class Spec:
     recomputed: tuple[str, ...]
     #: Of those, the columns that may differ from the committed value.
     moving: tuple[str, ...]
+    #: ``(column, entry)`` of carried ``printed.csv`` values that read the replaced keys'
+    #: samples and not the family: recomputed from the refits and held to the committed entry.
+    replayed: tuple[tuple[str, str], ...] = ()
 
     def modules(self) -> tuple[Any, Any]:
         return importlib.import_module(self.study), importlib.import_module(self.properties)
@@ -262,8 +265,14 @@ _SPECS_C: Mapping[str, Spec] = {
                 "family",
                 "rules",
             ),
-            # The pseudo-regression slopes' flag rates read the same critical value.
+            # The pseudo-regression slopes' flag rates read the same critical value; every
+            # committed S and CS slope flag is 0, and a flag can only clear, so none moves.
             moving=("c_m1_slope_rate_hdrop", "c_m1_pseudo", "c_s1_slope_rate_gdrop"),
+            replayed=(
+                *(("c_m1_ratio", p) for p in ("P-ok-M", "P-hSL", "P-hdrop")),
+                *(("c_s1_ratio", p) for p in ("P-ok-CS", "P-gSL-CS", "P-gdrop-CS")),
+                ("c_m2_se_ratio", "P-ok-M (C-M1's fits)"),
+            ),
         ),
     )
 }
@@ -318,10 +327,13 @@ def stages_of(slug: str) -> list[Stage]:
 
 def _composites(manifest: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
     """Every installed stage's composite entry, by stage (stage B's carries no name)."""
-    out = {entry.get("stage", "B"): entry for entry in manifest.get("composite_history", [])}
+    entries = [*manifest.get("composite_history", [])]
     if "composite" in manifest:
-        out[manifest["composite"].get("stage", "B")] = manifest["composite"]
-    return out
+        entries.append(manifest["composite"])
+    names = [entry.get("stage", "B") for entry in entries]
+    if len(set(names)) != len(names):
+        raise ValueError(f"the manifest names a stage twice: {names}")
+    return dict(zip(names, entries, strict=True))
 
 
 # ---- keys and digests ---------------------------------------------------------------------------
@@ -690,6 +702,12 @@ def printed(
         if column not in moving and not _same_json(value, committed["value"].iloc[at]):
             misses.append(column)
         out.iloc[at, out.columns.get_loc("value")] = value
+    held = committed.set_index("column")["value"]
+    for column, part in spec.replayed:
+        new = json.loads(fresh.loc[column, "value"]).get(part)
+        old = json.loads(held[column]).get(part)
+        if not _same_json(json.dumps(new), json.dumps(old)):
+            misses.append(f"{column}[{part}]")
     return out, misses
 
 
@@ -762,6 +780,42 @@ def old_family_misses(
                     }
                 )
     return misses
+
+
+def earlier_sidecar_misses(
+    spec: Spec, stage: Stage, witnesses: Sequence[dict[str, Any]]
+) -> tuple[int, list[dict[str, Any]]]:
+    """The witnesses an earlier stage replaced, held to that stage's sidecar: every slope's
+    estimate and SE within :data:`REPLAY_TOLERANCE`, its family and critical value. Returns
+    the keys compared and the misses."""
+    manifest = json.loads((spec.path / "manifest.json").read_bytes())
+    readings = [
+        read_rows(spec.path / entry["sidecar"])
+        for name, entry in _composites(manifest).items()
+        if name != stage.name
+    ]
+    if not readings:
+        return 0, []
+    earlier = pd.concat(readings).set_index(["kind", "pipeline", "replicate", "slope"])
+    compared, misses = 0, []
+    for entry in witnesses:
+        fresh = slope_readings([entry])
+        if fresh.empty:
+            continue
+        index = pd.MultiIndex.from_frame(fresh[["kind", "pipeline", "replicate", "slope"]])
+        if not index.isin(earlier.index).all():
+            continue
+        compared += 1
+        old = earlier.loc[index]
+        for field in ("estimate", "std_error", "family", "critical"):
+            for (key, new_value), old_value in zip(
+                zip(index, fresh[field], strict=True), old[field], strict=True
+            ):
+                if not _close(float(new_value), float(old_value)):
+                    misses.append(
+                        {"key": list(key), "field": field, "values": [old_value, new_value]}
+                    )
+    return compared, misses
 
 
 def slope_readings(fitted: Sequence[dict[str, Any]]) -> pd.DataFrame:
@@ -859,6 +913,7 @@ def analyse(
         selected = _load(output, slug, selected_keys(spec), partial=smoke)
         witnesses = _load(output, slug, witness_keys(spec), partial=smoke)
         witness_misses, _ = replay_misses(spec, witnesses, committed, selected=False)
+        sidecar_compared, sidecar_misses = earlier_sidecar_misses(spec, stage, witnesses)
         key_misses, moved = replay_misses(spec, selected, committed, selected=True)
         flag_misses = old_family_misses(spec, selected, committed)
         old_printed_misses: list[str] = []
@@ -868,9 +923,10 @@ def analyse(
             _, old_printed_misses = printed(
                 spec, committed, [at_old_family(e) for e in selected], committed_printed, ()
             )
-        if witness_misses or key_misses or flag_misses or old_printed_misses:
+        if witness_misses or key_misses or flag_misses or old_printed_misses or sidecar_misses:
             found = {
                 "witness_misses": witness_misses[:50],
+                "earlier_sidecar_misses": sidecar_misses[:50],
                 "key_misses": key_misses[:50],
                 "old_family_misses": flag_misses[:50],
                 "old_family_printed_misses": old_printed_misses,
@@ -879,6 +935,7 @@ def analyse(
             raise SystemExit(
                 f"stop: {slug} replay missed ({len(witness_misses)} witness rows, "
                 f"{len(key_misses)} selected rows, {len(flag_misses)} old-family flags, "
+                f"{len(sidecar_misses)} earlier-sidecar readings, "
                 f"printed {old_printed_misses}); the study takes a complete rerun"
             )
         rows = splice(spec, committed, selected)
@@ -923,6 +980,8 @@ def analyse(
                 "misses": 0,
                 "old_family_flag_misses": 0,
                 "old_family_printed_misses": 0,
+                "earlier_sidecar_keys": sidecar_compared,
+                "earlier_sidecar_misses": 0,
                 "moved_flags": _moved_counts(moved),
             },
             "analysis": {
@@ -1102,12 +1161,16 @@ def _stage_findings(slug: str, stage: Stage, installed: Mapping[str, Any]) -> li
             findings.append(f"{where}: its baseline is not stage {stage.after}'s composite")
         elif baseline["property_csv_sha256"] != earlier["composite_property_csv_sha256"]:
             findings.append(f"{where}: its baseline rows are not stage {stage.after}'s rows")
-    record = json.loads((spec.path / composite["record"]).read_bytes())
+    try:
+        record = json.loads((spec.path / composite["record"]).read_bytes())
+        replay = record["replay"]
+    except (OSError, ValueError, KeyError) as error:
+        return [*findings, f"{where}: its record does not read ({type(error).__name__})"]
     if record["selection"] != entry["selection"] or record["baseline"] != baseline:
         findings.append(f"{where}: the record's selection or baseline is not the plan's")
-    replay = record["replay"]
     if (
-        replay["misses"]
+        replay.get("earlier_sidecar_misses", 0)
+        or replay["misses"]
         or replay["old_family_flag_misses"]
         or replay["old_family_printed_misses"]
         or replay["selected_keys"] != entry["selection"]["keys"]
