@@ -756,6 +756,46 @@ def test_t8c_a_certainty_stratum_needs_id() -> None:
     assert np.unique(rw.groups).size == np.unique(psu).size
 
 
+@pytest.mark.parametrize("strata", [True, False])
+def test_t8e_delete_one_columns_declared_brr_refuse(strata: bool) -> None:
+    """X151-F2: JK1 columns read as BRR gave a variance 1/(R - 1) of the right one."""
+    psu, stratum, _ = _paired(L=4)
+    with pytest.raises(CapabilityError, match="type='BRR' builds each replicate from half-samples"):
+        _resolve(_jk1(psu), "BRR", cluster=psu, strata=stratum if strata else None)
+    with pytest.raises(CapabilityError, match="type='BRR' builds each replicate from half-samples"):
+        _resolve(_jk1(psu), "BRR", strata=stratum if strata else None)
+
+
+def test_t8e_half_sample_columns_declared_jk1_refuse() -> None:
+    psu, stratum, _ = _paired(L=4)
+    with pytest.raises(CapabilityError, match="column r0 deletes 4 of the 8 groups"):
+        _resolve(_brr(psu, stratum, 4), "JK1", cluster=psu)
+
+
+def test_t8e_brr_must_split_every_stratum_in_half() -> None:
+    """A column that deletes both PSUs of one stratum and none of another is not a half-sample."""
+    psu, stratum, _ = _paired(L=4)
+    m = _brr(psu, stratum, 4)
+    m[stratum == 0, 0] = 0.0
+    m[stratum == 1, 0] = 2.0
+    with pytest.raises(CapabilityError, match="of stratum 0"):
+        _resolve(m, "BRR", cluster=psu, strata=stratum)
+
+
+def test_t8e_mutation_without_the_check_the_variance_collapses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The witness: with the check removed, JK1 columns read as BRR give the JK1 variance over
+    R - 1, the anti-conservative interval X151-F2 found."""
+    psu, stratum, curve = _paired(L=4)
+    jk1 = replicate_variance(curve, _resolve(_jk1(psu), "JK1", cluster=psu))
+    monkeypatch.setattr(replicates_module, "check_type_pattern", lambda *args: None)
+    as_brr = replicate_variance(curve, _resolve(_jk1(psu), "BRR", cluster=psu))
+    R = np.unique(psu).size
+    assert as_brr == pytest.approx(jk1 / (R - 1), rel=1e-9)
+    assert as_brr < 0.2 * jk1
+
+
 def test_t8d_a_finer_id_refuses_and_a_coarser_one_passes() -> None:
     psu, stratum, _ = _paired(L=4)
     finer = psu * 2 + (np.arange(psu.size) % 2)

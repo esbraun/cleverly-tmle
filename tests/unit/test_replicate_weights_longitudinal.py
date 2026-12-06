@@ -305,11 +305,12 @@ def test_t24_mutation_refit_with_full_weights() -> None:
 
 def test_t24_a_failed_replicate_withholds_and_is_not_dropped() -> None:
     frame, design = _brr_frame(L=4, per=25)
-    # Replicate 0 gives no weight to any unit that follows "always" through both nodes.
+    # No unit that replicate 0 keeps follows "always" through both nodes. The columns stay BRR
+    # half-samples: zeroing rows inside a kept PSU would contradict the type, which refuses.
     follows = (frame["a1"] == 1) & (frame["a2"] == 1)
-    frame.loc[follows, "brr0"] = 0.0
+    frame.loc[follows & (frame["brr0"] > 0.0), "a2"] = 0
     data = LongitudinalData.from_frame(frame, replicates=design, **KW)
-    with pytest.warns(DataWarning, match=r"replicate column\(s\) \['brr0'\]"):
+    with pytest.warns(DataWarning, match=r"replicate column\(s\) \['brr0'"):
         result = _glm_ltmle(replicate_variance="refit").fit(data)
     withheld = [item for item in result.values() if item.inference == REPLICATE_REFIT_STATUS]
     assert withheld
