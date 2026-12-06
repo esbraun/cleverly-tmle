@@ -31,7 +31,7 @@ from scipy import stats
 import cleverly
 from cleverly.exceptions import CapabilityError, DataError, RefusalReason
 from cleverly.inference.cluster import cluster_sums, influence_covariance
-from cleverly.inference.multiplier import simultaneous_bands
+from cleverly.inference.multiplier import multiplier_critical_value, simultaneous_bands
 from cleverly.interventions import Shift, Stochastic
 from cleverly.learners import GLM
 from cleverly.learners.crossfit import Folds
@@ -823,14 +823,22 @@ def test_w8_the_bands_and_the_joint_covariance_read_the_clusters() -> None:
     chosen = {name: clustered[name] for name in names}
     settings = {"alpha": 0.05, "n_replicates": 400, "kind": "rademacher", "random_state": 0}
     with_clusters = simultaneous_bands(chosen, cluster=clustered.data.cluster, **settings)
-    without = simultaneous_bands(chosen, cluster=None, **settings)
+    # simultaneous_bands() refuses clustered estimates without their codes (X149-F1), so the
+    # row-multiplier value comes from the draw function itself.
+    curves = np.column_stack([clustered[name].influence_curve for name in names])
+    without = multiplier_critical_value(
+        curves,
+        np.array([clustered[name].std_error for name in names]),
+        n=curves.shape[0],
+        cluster=None,
+        **settings,
+    )
     assert clustered.simultaneous is not None
     assert clustered.simultaneous.critical_value == pytest.approx(
         with_clusters.critical_value, rel=1e-12
     )
     # The two critical values differ by a stated margin, so the comparison can fail.
-    assert abs(with_clusters.critical_value - without.critical_value) > 0.01
-    curves = np.column_stack([clustered[name].influence_curve for name in names])
+    assert abs(with_clusters.critical_value - without) > 0.01
     assert np.allclose(
         clustered.covariance(names), influence_covariance(curves, clustered.data.cluster)
     )
@@ -857,7 +865,9 @@ def test_w8_dropping_the_cluster_from_the_variance_fails_the_witness(
     )
     with pytest.raises(AssertionError):
         test_w8_the_variance_sums_the_curve_within_a_cluster()
-    with pytest.raises(AssertionError):
+    # A band drawn without the codes is now refused inside the fit (X149-F1), which also
+    # catches the mutation.
+    with pytest.raises((AssertionError, CapabilityError)):
         test_w8_the_bands_and_the_joint_covariance_read_the_clusters()
 
 
