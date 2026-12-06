@@ -602,7 +602,8 @@ study = CausalStudy(
   `"JK1"` and `"JKn"`, the `"bootstrap"`, or `"other"` with the constants from the agency's
   documentation. The type fixes the constants that turn the columns into a variance, so a wrong
   type gives a wrong interval. `CausalData` refuses `"JK1"` when a column drops more than one
-  PSU, and `"BRR"` when a column does not drop half of the PSUs in each stratum.
+  PSU or a PSU is dropped in more than one column, and `"BRR"` when a PSU is dropped in one
+  column only, or in fewer than a quarter of them, where half-samples drop each PSU in about half.
 - `cluster` names the PSU, or the masked pseudo-PSU of a public-use file. Without it the PSUs are
   read from which rows each column zeroes or up-weights.
 - `strata=` names the design strata, which also keep each PSU whole and balanced when the fit

@@ -306,7 +306,8 @@ def test_t24_mutation_refit_with_full_weights() -> None:
 def test_t24_a_failed_replicate_withholds_and_is_not_dropped() -> None:
     frame, design = _brr_frame(L=4, per=25)
     # No unit that replicate 0 keeps follows "always" through both nodes. The columns stay BRR
-    # half-samples: zeroing rows inside a kept PSU would contradict the type, which refuses.
+    # half-samples: zeroing rows inside a kept PSU would contradict the type, which refuses
+    # (check_type_pattern). Replicates 3 and 4 also delete every PSU that keeps a follower.
     follows = (frame["a1"] == 1) & (frame["a2"] == 1)
     frame.loc[follows & (frame["brr0"] > 0.0), "a2"] = 0
     data = LongitudinalData.from_frame(frame, replicates=design, **KW)
@@ -315,7 +316,7 @@ def test_t24_a_failed_replicate_withholds_and_is_not_dropped() -> None:
     withheld = [item for item in result.values() if item.inference == REPLICATE_REFIT_STATUS]
     assert withheld
     for item in withheld:
-        assert 0 in item.replicate.failed_replicates
+        assert tuple(item.replicate.failed_replicates) == (0, 3, 4)
         assert not item.supplies_inference
     # The node guard names the empty node: the half-sample GLM would extrapolate otherwise.
     assert any("no follower" in str(text) for text in withheld[0].replicate.failures)

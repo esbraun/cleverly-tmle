@@ -188,17 +188,24 @@ _SPLIT_GROUP: Final[str] = (
 )
 
 _JK1_PATTERN: Final[str] = (
-    "type='JK1' deletes one PSU group in each replicate, and column {col} deletes {d} of the "
-    "{g} groups. Columns that delete half of the PSUs are BRR half-samples: declare "
-    "type='BRR' (with strata=). Otherwise declare the type the agency documents, or "
-    "type='other' with scale=, rscales= and degf=."
+    "type='JK1' deletes one PSU group in each replicate and each group in one replicate, but "
+    "{what}. Columns that delete half of the PSUs, each PSU in half of the replicates, are BRR "
+    "half-samples: declare type='BRR' (with strata=). Otherwise declare the type the agency "
+    "documents, or type='other' with scale=, rscales= and degf=."
 )
 
 _HALF_SAMPLE_PATTERN: Final[str] = (
-    "type='{type}' builds each replicate from half-samples: in every design stratum it {verb} "
-    "half of the PSU groups. Column {col} {verb} {d} of the {g} deleted groups{where}. Columns "
-    "that delete one PSU each are a jackknife: declare type='JK1' or 'JKn'. Otherwise declare the "
-    "type the agency documents, or type='other' with scale=, rscales= and degf=."
+    "type='BRR' builds each replicate from half-samples, so each PSU group that a replicate "
+    "deletes is deleted in about half of the replicates, but PSU group {group} is deleted in {d} "
+    "of the {R} columns. Columns that delete one PSU each are a jackknife: declare type='JK1' or "
+    "'JKn'. Otherwise declare the type the agency documents, or type='other' with scale=, rscales= "
+    "and degf=."
+)
+
+_NO_DELETION: Final[str] = (
+    "type='{type}' deletes PSUs, but no replicate column sets a positive-weight row to zero. "
+    "Columns that only scale rows up and down are Fay replicates: declare type='Fay' with rho=, "
+    "or type='other' with scale=, rscales= and degf=."
 )
 
 _STRATA_SPLIT_GROUP: Final[str] = (
@@ -646,18 +653,20 @@ def check_type_pattern(
     groups: IntArray,
     pattern: BoolArray,
     positive: BoolArray,
-    strata: IntArray | None,
 ) -> None:
     """Refuse deleting columns whose pattern contradicts a declared BRR or JK1 type.
 
-    The constants of a type are right only for columns built by its construction. A JK1
-    column deletes one PSU group. A BRR column deletes half of the PSU groups of every design
-    stratum that any replicate deletes from (half of all such groups without ``strata=``); a
-    certainty stratum, never deleted, is left out. Delete-one columns read as BRR would give a
-    variance about ``1/(R-1)`` of the right one, and half-samples read as JK1 one about
-    ``R - 1`` times too large. JKn checks its own pattern (:func:`jkn_rscales`), unadjusted Fay
-    columns that were built otherwise read as adjusted (:func:`fay_adjusted`), and the
-    bootstrap and ``"other"`` carry no fixed pattern.
+    The constants of a type are right only for columns built by its construction. A JK1 column
+    deletes at most one PSU group, and a group is deleted in at most one column. In BRR each
+    group that any column deletes is deleted in half of the columns on a Hadamard design, so a
+    group deleted in one column of more than two, or in fewer than a quarter of them, refuses;
+    that bound tolerates partially balanced and hand-built half-sample sets. The checks count
+    deletions per column and per group, so they hold on a domain subset that drops some PSUs,
+    and a certainty stratum that no column deletes is left out. Delete-one columns read as BRR
+    would give a variance about ``1/(R-1)`` of the right one, and half-samples read as JK1 one
+    about ``R - 1`` times too large. JKn checks its own pattern (:func:`jkn_rscales`),
+    unadjusted Fay columns that were built otherwise read as adjusted (:func:`fay_adjusted`),
+    and the bootstrap and ``"other"`` carry no fixed pattern.
 
     Parameters
     ----------
@@ -669,50 +678,48 @@ def check_type_pattern(
         ``(n, R)`` the zero indicator.
     positive : ndarray of bool
         ``(n,)`` the rows with positive full-sample weight.
-    strata : ndarray of int or None
-        ``(n,)`` the design-stratum codes, or ``None``.
 
     Raises
     ------
     CapabilityError
-        Code ``invalid_declaration``, naming the column, the counts and the type to declare.
+        Code ``invalid_declaration``, naming the column or the group, the counts and the type to
+        declare.
     """
     if design.type not in ("JK1", "BRR"):
         return
     codes = np.asarray(groups).reshape(-1)
     zeroed = np.asarray(pattern, dtype=bool) & positive[:, None]
-    live = np.unique(codes[positive])
+    labels = np.unique(codes[positive])
+    # hit[g, r]: column r deletes group g
+    hit = np.zeros((labels.size, zeroed.shape[1]), dtype=bool)
+    index = np.searchsorted(labels, codes)
+    for r in range(zeroed.shape[1]):
+        hit[np.unique(index[zeroed[:, r]]), r] = True
+    if not hit.any():
+        raise _refuse(_NO_DELETION.format(type=design.type))
+    per_column = hit.sum(axis=0)
+    per_group = hit.sum(axis=1)
+    R = hit.shape[1]
     if design.type == "JK1":
-        for r, name in enumerate(design.columns):
-            hit = np.unique(codes[zeroed[:, r]])
-            if hit.size != 1:
-                raise _refuse(_JK1_PATTERN.format(col=name, d=int(hit.size), g=int(live.size)))
-        return
-    deleted = [int(group) for group in np.unique(codes[zeroed.any(axis=1)])]
-    blocks: dict[int | None, list[int]] = {}
-    if strata is None:
-        blocks[None] = deleted
-    else:
-        stratum = np.asarray(strata).reshape(-1)
-        for group in deleted:
-            label = int(stratum[positive & (codes == group)][0])
-            blocks.setdefault(label, []).append(group)
-    for r, name in enumerate(design.columns):
-        hit = np.unique(codes[zeroed[:, r]])
-        for h, members in blocks.items():
-            d = int(np.isin(hit, members).sum())
-            if 2 * d != len(members):
-                where = "" if h is None else f" of stratum {h}"
-                raise _refuse(
-                    _HALF_SAMPLE_PATTERN.format(
-                        type=design.type,
-                        verb="deletes",
-                        col=name,
-                        d=d,
-                        g=len(members),
-                        where=where,
-                    )
+        r = int(np.argmax(per_column))
+        if per_column[r] > 1:
+            raise _refuse(
+                _JK1_PATTERN.format(
+                    what=f"column {design.columns[r]} deletes {per_column[r]} groups"
                 )
+            )
+        g = int(np.argmax(per_group))
+        if per_group[g] > 1:
+            raise _refuse(
+                _JK1_PATTERN.format(
+                    what=f"PSU group {int(labels[g])} is deleted in {per_group[g]} columns"
+                )
+            )
+        return
+    for index_g in np.flatnonzero(per_group > 0):
+        d = int(per_group[index_g])
+        if 4 * d < R or (d == 1 and R > 2):
+            raise _refuse(_HALF_SAMPLE_PATTERN.format(group=int(labels[index_g]), d=d, R=R))
 
 
 def _group_strata(
@@ -924,13 +931,13 @@ def resolve_replicates(
     else:
         raise _refuse(_OTHER_WITHOUT_ZEROS)
 
+    _group_strata(groups, codes_strata, positive)
     if deleting and indicator is not None:
-        check_type_pattern(design, groups, indicator, positive, codes_strata)
+        check_type_pattern(design, groups, indicator, positive)
     scale, rscales = _constants(design, R)
     if rscales is None:
         assert codes_strata is not None  # a JKn design without strata= declares its rscales
         rscales = jkn_rscales(m, groups, codes_strata, w)
-    _group_strata(groups, codes_strata, positive)
     return ReplicateWeights(
         multipliers=np.asarray(m, dtype=float),
         scale=float(scale),
