@@ -59,7 +59,8 @@ as region codes 10 to 50, is read as labels, not as amounts. A missing value cou
 every indicator, so it follows the usual rule: recorded while the unit is in the study, missing
 after it leaves. A column with more than 50 levels is refused; encode it yourself first.
 
-`data.encodings` lists each expanded column and its levels. The study and result summaries list
+`data.encodings` lists each expanded column and its levels, and `data.source_names(names)` reads
+indicator names back as the columns you passed. The study and result summaries list
 the column you passed, and an error about an indicator names that column too. A dynamic rule reads
 the indicator columns, so a rule on a segment at node 2 of a long panel reads
 `segment__retail@2`. The parametric g-formula
