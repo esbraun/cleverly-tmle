@@ -59,7 +59,14 @@ _FORMAT = "cleverly.result"
 _GZIP_MAGIC = b"\x1f\x8b"
 
 
-def _check_result(result: Any, *, operation: str) -> None:
+def _saved_result_classes() -> tuple[type, ...]:
+    """The fitted result classes :func:`dumps` and ``save()`` write.
+
+    Returns
+    -------
+    tuple of type
+        Every class a saved artifact may hold.
+    """
     from ..effect_curves import EffectCurveResult
     from ..longitudinal import (
         BlipProjectionResult,
@@ -73,7 +80,7 @@ def _check_result(result: Any, *, operation: str) -> None:
     from .dose_response import DoseResponseResult
     from .mediation import MediationResult
 
-    fitted = (
+    return (
         TMLEResult,
         LongitudinalResult,
         StructuralNestedMeanResult,
@@ -85,6 +92,10 @@ def _check_result(result: Any, *, operation: str) -> None:
         ContinuousLongitudinalResult,
         MediationResult,
     )
+
+
+def _check_result(result: Any, *, operation: str) -> None:
+    fitted = _saved_result_classes()
     if not isinstance(result, fitted):
         raise TypeError(f"{operation} expects a fitted causal result; got {type(result).__name__}")
 

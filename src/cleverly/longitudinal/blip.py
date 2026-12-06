@@ -1980,6 +1980,9 @@ class BlipProjectionResult:
 
     #: The assessment family (:data:`cleverly.assessment.ASSESSMENT_CAPABILITIES`).
     assessment_family: ClassVar[str] = "blip"
+    #: The projection keeps no fold learners of its own (each node fit keeps its own), so
+    #: this is always ``None``.
+    fitted_learners: ClassVar[None] = None
     #: The method identity of the result.
     fitted_method: ClassVar[str] = "tmle"
 

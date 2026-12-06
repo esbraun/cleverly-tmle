@@ -220,33 +220,15 @@ def _dose_fit() -> Any:
 
 
 def test_every_saved_result_family_holds_fit_warnings() -> None:
-    """``attach`` skips a result with no ``fit_warnings`` field, so every family has one (X148-F5)."""
-    from cleverly.effect_curves import EffectCurveResult
-    from cleverly.estimators.atmle_result import AdaptiveTMLEResult
-    from cleverly.estimators.base import TMLEResult
-    from cleverly.estimators.dose_response import DoseResponseResult
-    from cleverly.estimators.mediation import MediationResult
-    from cleverly.longitudinal import (
-        BlipProjectionResult,
-        LongitudinalResult,
-        StructuralNestedMeanResult,
-    )
-    from cleverly.survival.longitudinal_result import ContinuousLongitudinalResult
-    from cleverly.survival.result import ContinuousSurvivalResult
+    """``attach`` skips a result with no ``fit_warnings`` field, so every family has one
+    (X148-F5); every family also answers ``fitted_learners`` (X148-F1)."""
+    from cleverly.estimators.serialize import _saved_result_classes
 
-    for family in (
-        TMLEResult,
-        LongitudinalResult,
-        StructuralNestedMeanResult,
-        BlipProjectionResult,
-        EffectCurveResult,
-        DoseResponseResult,
-        AdaptiveTMLEResult,
-        ContinuousSurvivalResult,
-        ContinuousLongitudinalResult,
-        MediationResult,
-    ):
+    for family in _saved_result_classes():
         assert "fit_warnings" in family.__dataclass_fields__, family.__name__
+        assert hasattr(family, "fitted_learners") or (
+            "fitted_learners" in family.__dataclass_fields__
+        ), family.__name__
 
 
 def test_a_dose_response_fit_records_its_warning_without_printing_it_twice() -> None:
