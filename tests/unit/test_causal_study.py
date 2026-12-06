@@ -1035,6 +1035,28 @@ def test_a_listed_collaborative_tmle_selects_for_the_identified_estimand(
     assert caught.value.kwargs["selection_estimand"] == "ate"
 
 
+def test_a_projection_keeps_the_collaborative_selection_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A conditional-contrast projection is no point mean, so the study leaves the engine's
+    default and the engine refuses the strategy with its own reason (review of X147-F2)."""
+    from cleverly import ConditionalContrast
+    from cleverly.bases import Linear, Modifiers
+
+    frame, _ = make_binary_outcome(n=200, seed=3)
+    effect = CausalStudy(
+        frame, design=PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2", "W3"))
+    ).identify(ConditionalContrast(Modifiers(["W1"]), model=Linear(["W1"])))
+
+    def capture(**kwargs: Any) -> None:
+        raise _CapturedEngine(**kwargs)
+
+    monkeypatch.setattr("cleverly.study.CTMLE", capture)
+    with pytest.raises(_CapturedEngine) as caught:
+        effect.estimate(method="collaborative_tmle")
+    assert caught.value.kwargs["selection_estimand"] == "ate"
+
+
 def test_a_collaborative_selection_for_an_unreported_estimand_is_a_refusal() -> None:
     """An explicit selection estimand the fit does not report is a configuration error that
     carries a refusal, raised before any learner fits."""

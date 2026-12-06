@@ -470,6 +470,39 @@ def test_a_study_design_naming_a_dropped_duplicate_matches_its_twin() -> None:
         dataclasses.replace(design, treatment_adjustment=("c3",)).prepare(data)
 
 
+def _with_categorical_copy(frame: pd.DataFrame) -> pd.DataFrame:
+    """``make_frame`` with ``male``, a 0/1 column, and ``sex``, a two-level label whose one
+    generated indicator copies ``male`` and drops, so the whole encoding of ``sex`` drops."""
+    male = (frame["c2"] > frame["c2"].median()).astype(float)
+    return frame.assign(male=male, sex=np.where(male == 1.0, "M", "F"))
+
+
+def test_a_categorical_dropped_whole_as_a_duplicate_is_read_through_its_twin() -> None:
+    # Review of X147-F1: the build and the later attach read the same source map, so a
+    # categorical whose every indicator dropped still names its column.
+    frame = _with_categorical_copy(make_frame())
+    covariates = [*COVARIATES, "male", "sex"]
+    with pytest.warns(UserWarning, match="dropped"):
+        built = CausalData.from_frame(
+            frame, outcome="Y", treatment="A", covariates=covariates, treatment_covariates=["sex"]
+        )
+    assert built.treatment_covariate_names == ("male",)
+    assert built.dropped_sources == ("sex",)
+    with pytest.warns(UserWarning, match="dropped"):
+        plain = CausalData.from_frame(frame, outcome="Y", treatment="A", covariates=covariates)
+    assert plain.with_treatment_covariates(["sex"]).treatment_covariate_names == ("male",)
+    assert plain.columns_carrying(("sex",)) == ("male",)
+    # A design built from the same columns accepts its own container.
+    design = PointTreatment(
+        outcome="Y", treatment="A", adjustment=tuple(covariates), treatment_adjustment=("sex",)
+    )
+    with pytest.warns(UserWarning, match="dropped"):
+        data = design.prepare(frame)
+    assert design.prepare(data) is data
+    with pytest.raises(DataError, match="already exists"):
+        plain.with_extra_covariate(np.zeros(plain.n), plain.dropped_covariates[0])
+
+
 def test_the_biased_law_of_x147_f1_reads_the_same_effect_through_the_copy() -> None:
     """X147-F1 on its own law: a confounder ``W1`` and its copy ``K``, a prior-only outcome
     model and a logistic mechanism.  Declaring ``K`` has to fit the effect declaring ``W1``

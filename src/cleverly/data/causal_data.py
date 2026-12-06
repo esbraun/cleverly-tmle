@@ -371,6 +371,10 @@ class CausalData:
     #: stratum columns) reads the twin in the duplicate's place, since the twin carries the
     #: same information.  A column dropped as constant has no pair.
     duplicate_covariates: tuple[tuple[str, str], ...] = ()
+    #: Each dropped generated indicator, paired with the categorical covariate it encodes.
+    #: :attr:`encodings` keeps only the encodings with a retained indicator, so this is what
+    #: reads a dropped indicator back to the caller's column name.
+    dropped_indicator_sources: tuple[tuple[str, str], ...] = ()
     #: Covariates that :meth:`with_extra_covariate` appended to this data, in order. A
     #: refit reads them to tell an added column from a column the fit already had, which
     #: a configuration that names covariates needs, such as a ``"discrete"``
@@ -1062,6 +1066,12 @@ class CausalData:
             weight_spec=spec,
             dropped_covariates=tuple(dropped),
             duplicate_covariates=tuple(twin_of.items()),
+            dropped_indicator_sources=tuple(
+                (name, enc.column)
+                for enc in encodings
+                for name in enc.generated
+                if name in set(dropped)
+            ),
             encodings=retained_encodings,
             strata=strata_codes,
             strata_names=tuple(strata_names),
@@ -1138,6 +1148,17 @@ class CausalData:
         if self.cluster is None:
             return self.n
         return int(np.unique(self.cluster).size)
+
+    @property
+    def covariate_sources(self) -> dict[str, str]:
+        """Each generated indicator, retained or dropped, mapped to the covariate it encodes."""
+        return {**self.indicator_sources, **dict(self.dropped_indicator_sources)}
+
+    @property
+    def dropped_sources(self) -> tuple[str, ...]:
+        """The caller's names of the dropped covariates, a categorical one once."""
+        sources = self.covariate_sources
+        return tuple(dict.fromkeys(sources.get(name, name) for name in self.dropped_covariates))
 
     @property
     def indicator_sources(self) -> dict[str, str]:
@@ -2067,7 +2088,7 @@ class CausalData:
             names,
             input_names=[*self.covariate_names, *self.dropped_covariates],
             retained=list(self.covariate_names),
-            source_of=self.indicator_sources,
+            source_of=self.covariate_sources,
             twin_of=dict(self.duplicate_covariates),
         )
 
@@ -2092,7 +2113,7 @@ class CausalData:
             set(sources),
             input_names=[*self.covariate_names, *self.dropped_covariates],
             retained=self.covariate_names,
-            source_of=self.indicator_sources,
+            source_of=self.covariate_sources,
             twin_of=dict(self.duplicate_covariates),
         )
 
@@ -2377,7 +2398,7 @@ class CausalData:
         column = np.asarray(values, dtype=float).reshape(-1, 1)
         if column.shape[0] != self.n:
             raise DataError(f"extra covariate has length {column.shape[0]}, expected {self.n}")
-        if name in self.covariate_names:
+        if name in self.covariate_names or name in self.dropped_covariates:
             raise DataError(f"covariate {name!r} already exists")
         mechanism = self.treatment_covariate_names
         return replace(

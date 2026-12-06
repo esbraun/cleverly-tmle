@@ -2119,7 +2119,8 @@ default="greedy"
         Whether to apply the collaborative complexity penalty.
     selection_estimand : str or None, default=None
         Estimand used by the selector.  ``None`` selects for the estimand the fit reports:
-        the identified estimand when a study fits the method, ``"ate"`` when the method is
+        the identified point mean estimand (``"ate"``, ``"rr"``, ``"or"``, ``"ey"``,
+        ``"ey1"`` or ``"ey0"``) when a study fits the method, ``"ate"`` when the method is
         translated alone for the point-treatment engine, and the per-arm selection of
         :class:`~cleverly.longitudinal.SurvivalCTMLE` on the time-to-event route.  An
         explicit value has to be one of the estimands the fit reports.

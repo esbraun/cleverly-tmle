@@ -123,7 +123,7 @@ Theory: van der Laan and Gruber (2010), Gruber and van der Laan (2010), and Ju e
 | `patience=` | stop the cross-validated scoring of the candidate path after `patience` candidates that score worse than the best so far. `None`, the default, reads the whole path. See [patience](#patience) |
 | `selection_inner_folds=` | the explicit cost control. Default 2, so a selection path uses three fits per nuisance or candidate rather than silently borrowing the outer nuisance fold count. This draw is unstratified as well |
 | `loss=`, `penalty=` | the selection loss, and whether the variance-plus-squared-mean penalty is applied |
-| `selection_estimand=` | which parameter vector the selection optimizes. The `CTMLE` engine defaults to `"ate"`. `CollaborativeTMLEMethod` leaves it unset, and a study then selects for the identified estimand, so the method fits `RiskRatio`, `OddsRatio` and `CounterfactualMean` at its defaults. A value that is not among the reported estimands raises `MethodConfigurationError` |
+| `selection_estimand=` | which parameter vector the selection optimizes. The `CTMLE` engine defaults to `"ate"`. `CollaborativeTMLEMethod` leaves it unset, and a study then selects for the identified point mean estimand (`ate`, `rr`, `or`, `ey`, `ey1` or `ey0`), so the method fits `RiskRatio`, `OddsRatio` and `CounterfactualMean` at its defaults. A value that is not among the reported estimands raises `MethodConfigurationError` |
 
 **Only the pooled collaborative estimator is exposed.** `targeting_scheme="fold"` and
 `cv_evaluation=True` are refused. Composing collaborative model selection with fold-targeted or
