@@ -617,6 +617,7 @@ class TestTheRefuteRowResolvesEachRequest:
             "future_treatment",
             "level_reference",
             "no_effect_null",
+            "degenerate_control",
             "row_set_under_plan",
             "replicate_rows",
             "learned_rule_splits",
@@ -770,7 +771,8 @@ class TestTheRefuteRowResolvesEachRequest:
             refute(
                 result,
                 tests=("placebo", "negative_control_outcome"),
-                negative_control_outcome=np.zeros(result.data.n),
+                # Not constant: a constant control refuses before any refit (X172-F10).
+                negative_control_outcome=np.random.default_rng(0).normal(size=result.data.n),
                 n_replicates=1,
             )
         assert NeverFit.calls > 0
@@ -822,7 +824,9 @@ class TestReportedScaleNoEffectNull:
         )
         request: dict[str, Any] = {"estimand": alias, "tests": (test,), "n_replicates": 5}
         if test == "negative_control_outcome":
-            request["negative_control_outcome"] = np.zeros(result.data.n)
+            # A constant control refuses before any refit (X172-F10); the refit is stubbed.
+            rng = np.random.default_rng(0)
+            request["negative_control_outcome"] = rng.normal(size=result.data.n)
             request["n_replicates"] = 1
         assert result.parameter_keys[alias].estimand == estimand
         assert result.diagnostics._capability_for_arguments("refute", request).available

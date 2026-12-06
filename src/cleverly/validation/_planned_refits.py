@@ -693,11 +693,15 @@ def _planned(result: Any, a: dict[str, Any]) -> PlannedRefits:
             )
         elif name == "negative_control_outcome":
             test = _Test(name, 1)
-            if a["negative_control_kind"] == "pre_treatment":
-                matrix, _, kept = module._adjustment_set(data, longitudinal)
-                values = np.asarray(a["negative_control_outcome"], dtype=float).reshape(-1)
-                test.preparation = module._residual_check_fits(values[kept], matrix[kept])
-                test.notes.append(_CONTROL_CHECK_NOTE)
+            # The preflight's residual check runs on either kind, under the same gates
+            # (X172-F10): one finite value per unit, and no repeated outcome.
+            values = np.asarray(a["negative_control_outcome"], dtype=float).reshape(-1)
+            panel = longitudinal or structural
+            if values.size == data.n and not (panel and data.is_repeated):
+                matrix, _, kept = module._adjustment_set(data, panel)
+                if np.all(np.isfinite(values[kept])):
+                    test.preparation = module._residual_check_fits(values[kept], matrix[kept])
+                    test.notes.append(_CONTROL_CHECK_NOTE)
             replacement = data.with_outcome(
                 a["negative_control_outcome"], name="negative_control_outcome"
             )

@@ -312,7 +312,9 @@ def _arguments(result: Any, case: str, base: dict[str, Any]) -> tuple[dict[str, 
             alpha=2.0 / draws, minimum_draws=draws
         )
     arguments.update(variant(result))
-    checks = 2 if case.endswith("pre_treatment") or name == "future_treatment" else 0
+    # Both kinds of negative control run the residual check (X172-F10: the default kind refuses
+    # an exact degeneracy before any refit).
+    checks = 2 if name in ("negative_control_outcome", "future_treatment") else 0
     return arguments, checks
 
 

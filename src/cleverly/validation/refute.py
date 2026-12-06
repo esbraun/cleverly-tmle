@@ -1433,6 +1433,42 @@ def _refuse_negative_control_design(result: TMLEResult, request: _RefuteRequest)
     return None if reason is None else _invalid(reason)
 
 
+def _refuse_degenerate_control(result: TMLEResult, request: _RefuteRequest) -> Refusal | None:
+    """Refuse a default-kind negative control that the adjustment set determines (X172-F10).
+
+    Its adjusted contrast is 0 by construction, so the test cannot detect bias. Only exact
+    degeneracy refuses: a control equal to an adjustment column, a constant, or a linear
+    residual share below :data:`_DEGENERATE_CONTROL_SHARE`. A control whose residual is small
+    but carries the unmeasured cause still detects bias, so the pre-treatment floor does not
+    apply. A nonlinear exact function, and a control at every node of a repeated outcome, are
+    read by the Wald guard of the control fit (:func:`_rounding_scale_se`). The rule runs after
+    the estimand and no-effect-value rules, which name a more basic problem.
+    """
+    if "negative_control_outcome" not in request.tests:
+        return None
+    if request.negative_control_kind == "pre_treatment":
+        return None
+    longitudinal = _is_panel(result)
+    data: Any = result.data
+    if longitudinal and (data.is_survival or data.is_repeated):
+        return None
+    matrix, names, rows = _adjustment_set(data, longitudinal)
+    values = np.asarray(request.negative_control_outcome, dtype=float).reshape(-1)
+    if values.size != data.n or not np.all(np.isfinite(values[rows])):
+        return None
+    column = _matching_column(values, matrix, rows)
+    if column is not None:
+        return _invalid(
+            f"the negative-control outcome equals the adjustment column {names[column]!r}, so "
+            "its contrast is 0 by construction and the test cannot detect bias. Pass a control "
+            "outside the adjustment set"
+        )
+    reason = _control_residual_reason(
+        values[rows], matrix[rows], _DEGENERATE_CONTROL_SHARE, noun="the negative-control outcome"
+    )
+    return None if reason is None else _invalid(reason)
+
+
 def _future_history(data: Any, node: int) -> tuple[np.ndarray, tuple[str, ...]]:
     """The history the fit adjusts the treatment at ``node`` for, as one matrix.
 
@@ -2080,6 +2116,7 @@ _REQUEST_RULES: tuple[tuple[str, Callable[[TMLEResult, _RefuteRequest], Refusal 
     ("future_treatment", _refuse_future_treatment),
     ("level_reference", _refuse_level_reference),
     ("no_effect_null", _refuse_no_effect_null),
+    ("degenerate_control", _refuse_degenerate_control),
     ("row_set_under_plan", _refuse_row_set_under_plan),
     ("replicate_rows", _refuse_replicate_rows),
     ("learned_rule_splits", _refuse_learned_rule_splits),
@@ -5117,6 +5154,36 @@ def _ladder_sentence(ladder: Sequence[tuple[float, int, SubsetReading | None]], 
 _RESIDUAL_FOLDS = 2
 
 
+#: The residual share below which the adjustment set determines a default-kind negative control
+#: up to rounding (X172-F10).
+_DEGENERATE_CONTROL_SHARE = 1e-8
+
+#: Why a degenerate control's test has no z (X172-F10).
+_DEGENERATE_WITHHELD = (
+    "the control fit's standard error is at rounding scale: the adjustment set determines the "
+    "control, so its contrast is 0 by construction and the test cannot detect bias"
+)
+
+#: A control fit's standard error below this multiple of its scale is rounding error (X172-F10).
+_ROUNDING_SE = 1e-8
+
+
+def _rounding_scale_se(estimate: Any, std_error: float, control: np.ndarray) -> bool:
+    """Whether a control fit's standard error is rounding error, so its Wald ratio is noise.
+
+    The standard error is on the estimate's inference scale: the control's own units for a
+    difference or a mean, so it is compared with the control's spread, and a unitless scale (a
+    log ratio, or a transformed estimate) otherwise (X172-F10).
+    """
+    if not np.isfinite(std_error):
+        return False
+    unitless = getattr(estimate, "transform", None) is not None or (
+        getattr(estimate, "scale", None) == "ratio"
+    )
+    spread = 1.0 if unitless else float(np.std(control)) if control.size else 0.0
+    return std_error < _ROUNDING_SE * spread
+
+
 def _residual_check_fits(values: np.ndarray, features: np.ndarray) -> int:
     """The least-squares fits :func:`_control_residual_reason` makes on these arrays."""
     if float(np.var(values)) <= 0.0 or not features.shape[1] or values.size < 4:
@@ -6961,7 +7028,12 @@ def _refute_fit(
             # The control refit's own Wald test of the no-effect value, under the reference
             # distribution, interval scale and margin its interval reads.
             test = refitted[estimand]._plugin_wald_test(no_effect_null)
-            z = float(test.statistic) if control_se > 0 else float("nan")
+            # A control that the adjustment set determines has an estimate and a standard
+            # error at rounding scale, and their ratio is noise (X172-F10).
+            degenerate = _rounding_scale_se(
+                refitted[estimand], control_se, _control_values(replacement, panel)
+            )
+            z = float(test.statistic) if control_se > 0 and not degenerate else float("nan")
             pvalue = float(test.pvalue) if np.isfinite(z) else float("nan")
             # The control's own outcome family and event count are the scope axes of a
             # negative-control reading, not the primary outcome's.
@@ -6990,7 +7062,14 @@ def _refute_fit(
                     passed=passed,
                     detail=(
                         f"the negative-control outcome shows an estimate of {value:+.5g} "
-                        f"(z = {z:+.3g} {unit} from the no-effect value {no_effect_null:g})"
+                        + (
+                            f"with a standard error at rounding scale ({control_se:.3g}), so "
+                            "the adjustment set determines the control and the test reads "
+                            "nothing"
+                            if degenerate
+                            else f"(z = {z:+.3g} {unit} from the no-effect value "
+                            f"{no_effect_null:g})"
+                        )
                         + _control_learner_clause(
                             estimator, control_estimator, replacement, structural=structural
                         )
@@ -7008,7 +7087,9 @@ def _refute_fit(
                     ),
                     evidence=resolution.plain,
                     withheld=(
-                        ""
+                        _DEGENERATE_WITHHELD
+                        if degenerate
+                        else ""
                         if passed is not None or not resolution.licensed
                         else f"the control fit reports no interval (status "
                         f"{refitted[estimand].inference!r}), so it has no Wald test"
