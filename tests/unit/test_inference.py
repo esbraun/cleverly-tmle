@@ -1746,6 +1746,12 @@ class TestTheHelpersRefuseMalformedInputsByName:
             TMLE(n_multiplier=5, alpha_sig=0.1)
         with pytest.raises(MethodConfigurationError, match="n_multiplier=5 draws"):
             Inference(n_multiplier=5)
+        from cleverly.dose_response import DoseResponse
+        from cleverly.estimators.dose_response import DoseResponseTMLE
+
+        curve = DoseResponse.spanning((1.0, 4.0), 3, fractions=(0.25,))
+        with pytest.raises(ValueError, match="n_replicates=3 draws"):
+            DoseResponseTMLE(curve, n_replicates=3)
 
     def test_a_band_member_with_a_non_finite_curve_is_refused(self) -> None:
         pair = self._pair()
@@ -1759,6 +1765,10 @@ class TestTheHelpersRefuseMalformedInputsByName:
     def test_a_negative_margin_is_refused(self) -> None:
         with pytest.raises(ValueError, match="margin must be a non-negative"):
             wald_ci(1.0, 0.5, margin=-1.0)
+        from cleverly.inference import wald_statistic
+
+        with pytest.raises(ValueError, match="margin must be a non-negative"):
+            wald_statistic(1.0, 0.0, 0.5, margin=-1.0)
         assert wald_ci(1.0, 0.5, margin=0.25)[1] == pytest.approx(1.0 + 0.5 * 1.959964 + 0.25)
 
     def test_delta_method_refuses_curves_of_different_lengths(self) -> None:

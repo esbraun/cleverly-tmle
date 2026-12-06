@@ -51,6 +51,7 @@ from ..inference.multiplier import (
     BandReference,
     MultiplierKind,
     SimultaneousBands,
+    check_band_draws,
     simultaneous_bands,
 )
 from ..learners._keeping import check_keep_learners, keeps_learners
@@ -1366,6 +1367,7 @@ class DoseResponseTMLE:
             raise DataError("curve must be a cleverly.dose_response.DoseResponse")
         if fluctuation not in ("logistic", "linear"):
             raise DataError('fluctuation must be "logistic" or "linear"')
+        check_band_draws(n_replicates, alpha)
         self.curve = curve
         self.outcome_learner = outcome_learner
         self.treatment_learner = treatment_learner

@@ -682,7 +682,14 @@ def wald_statistic(
     pvalue : float
         ``2 * Phi(-d)``, or ``2 * F_t(-d; df)``, with
         ``d = max(0, |statistic| - margin / std_error)``; ``nan`` when the statistic is ``nan``.
+
+    Raises
+    ------
+    ValueError
+        If ``margin`` is negative or not finite.
     """
+    if not (np.isfinite(margin) and margin >= 0):
+        raise ValueError(f"margin must be a non-negative finite number; got {margin!r}")
     normal = _normal_reference(df)
     if not np.isfinite(std_error) or std_error <= 0:
         return float("nan"), float("nan")

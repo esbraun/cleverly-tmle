@@ -13666,7 +13666,7 @@ def _ratio_trim_curve(
         )
     try:
         reported = select_estimates(result.estimates, estimands)
-    except (KeyError, ValueError) as error:
+    except (KeyError, TypeError, ValueError) as error:
         raise CapabilityError.from_refusal(
             _caught_refusal(
                 "a longitudinal truncation curve cannot report the requested estimands: ",
@@ -13872,7 +13872,7 @@ def longitudinal_truncation_curve(
             )
     try:
         reported = select_estimates(result.estimates, estimands)
-    except (KeyError, ValueError) as error:
+    except (KeyError, TypeError, ValueError) as error:
         # Same reasoning as the empty grid: an estimand this fit does not report is a
         # caller-input refusal, not a defect in the battery that asked for it.  The
         # selector's own sentence is reused, and ``args[0]`` rather than ``str`` because a

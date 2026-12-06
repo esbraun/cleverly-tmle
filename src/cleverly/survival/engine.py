@@ -702,7 +702,7 @@ class ContinuousSurvivalTMLE:
         self.max_iter = int(max_iter)
         self.step_size = float(step_size)
         self.tol = tol
-        check_band_draws(int(n_multiplier), float(alpha), draws="n_multiplier")
+        check_band_draws(n_multiplier, float(alpha), draws="n_multiplier")
         self.alpha = float(alpha)
         self.random_state = random_state
         self.run_id = run_id

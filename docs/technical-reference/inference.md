@@ -501,6 +501,7 @@ $S_j=A_j-N_j\hat\psi$, with $A_j=\sum_{i\in j}\phi_i$ and $N_j$ the row count of
 point estimate is $\sum_j A_j/\sum_j N_j$, a ratio of two cluster means. The variance above is
 the delta-method variance of that ratio at $\mu_I$, so it holds at unequal sizes. A weighted fit
 replaces $N_j$ by the weight mass of the cluster.
+
 A cluster of zero weight mass has $S_j=0$. It stays in the sum and in $m$, the survey domain
 convention, so the variance reads every cluster of the data. The degrees of freedom under
 [few clusters](#few-clusters) count only the clusters of positive mass.
