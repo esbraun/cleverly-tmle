@@ -15,7 +15,7 @@ from typing import cast
 import numpy as np
 
 from .._typing import CumulativeGBounds, FloatArray, GBounds
-from ..exceptions import MethodConfigurationError, RefusalReason
+from ..exceptions import DataError, MethodConfigurationError, RefusalReason
 
 __all__ = [
     "DEFAULT_LTMLE_G_BOUNDS",
@@ -145,7 +145,12 @@ def resolve_g_bounds(spec: GBounds, n: float, *, for_att: bool = False) -> tuple
             lower = 0.025
         else:
             if n < 3:
-                raise ValueError("g_bounds='auto' needs at least 3 observations")
+                raise DataError(
+                    f"g_bounds='auto' reads the sample size, and it is {n:.3g} here: fewer than "
+                    "3. Under weights it is the effective sample size, so a few rows carry "
+                    "almost all the weight; check the weights column for an extreme value, or "
+                    "pass a numeric g_bounds."
+                )
             lower = 5.0 / (np.sqrt(n) * np.log(n))
         lower = float(min(lower, 0.5 - 1e-9))
         return lower, 1.0 - lower
@@ -249,10 +254,12 @@ class OutcomeScaler:
             if upper <= lower:
                 raise ValueError(f"q_bounds must satisfy lower < upper; got {(lower, upper)}")
             if finite.min() < lower or finite.max() > upper:
-                raise ValueError(
+                raise DataError(
                     "observed outcomes fall outside q_bounds "
                     f"{(lower, upper)}: observed range "
-                    f"{(float(finite.min()), float(finite.max()))}"
+                    f"{(float(finite.min()), float(finite.max()))}. q_bounds declares the "
+                    "outcome's support; widen it to cover every possible value, or check the "
+                    "outcome column."
                 )
             return cls(lower, upper)
 

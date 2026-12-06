@@ -1241,3 +1241,36 @@ class TestMissingTreatment:
         with pytest.raises(DataError, match="'A1' is missing for 1 unit") as caught:
             LongitudinalData.from_frame(frame, baseline=["W"], treatment=["A1"], outcome="Y")
         assert "treatment_delta" not in str(caught.value)
+
+
+class TestIngestionRefusalsNameTheProblem:
+    """Likely inputs refuse with a :class:`DataError` that names the fix (X147-F6)."""
+
+    def test_a_repeated_column_label_is_named(self) -> None:
+        frame = _frame()
+        frame.columns = ["W1", "W1", "A", "Y"]
+        with pytest.raises(DataError, match="repeats a column label"):
+            CausalData.from_frame(frame, outcome="Y", treatment="A")
+
+    def test_a_lazy_frame_is_told_to_collect(self) -> None:
+        with pytest.raises(DataError, match=r"\.collect\(\)"):
+            CausalData.from_frame(pl.from_pandas(_frame()).lazy(), outcome="Y", treatment="A")
+
+    @pytest.mark.parametrize("backend", ["pandas", "polars"])
+    def test_a_yes_no_outcome_is_told_to_be_coded(self, backend: str) -> None:
+        frame = _frame().assign(Y=lambda f: np.where(f["W1"] > 0, "yes", "no"))
+        native: object = pl.from_pandas(frame) if backend == "polars" else frame
+        with pytest.raises(DataError, match=r"column 'Y' is read as numbers.*1/0"):
+            CausalData.from_frame(native, outcome="Y", treatment="A")
+
+    def test_an_outcome_outside_q_bounds_is_a_data_error(self) -> None:
+        from cleverly.utils.bounds import OutcomeScaler
+
+        with pytest.raises(DataError, match="widen it"):
+            OutcomeScaler.from_outcome(np.array([0.0, 2.0]), bounds=(0.0, 1.0))
+
+    def test_an_effective_sample_below_three_names_the_weights(self) -> None:
+        from cleverly.utils.bounds import resolve_g_bounds
+
+        with pytest.raises(DataError, match="weights column"):
+            resolve_g_bounds("auto", 1.0)

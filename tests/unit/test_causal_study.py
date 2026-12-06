@@ -156,7 +156,7 @@ def test_a_bare_string_names_one_column_in_every_list_role() -> None:
 )
 def test_an_integer_column_label_is_refused_with_the_rename(fields: dict[str, Any]) -> None:
     """A frame built as ``pd.DataFrame(array)`` has integer labels (X147-F5)."""
-    with pytest.raises(DataError, match="not strings.*astype\\(str\\)"):
+    with pytest.raises(DataError, match=r"not strings.*astype\(str\)"):
         PointTreatment(outcome="Y", **fields)
 
 

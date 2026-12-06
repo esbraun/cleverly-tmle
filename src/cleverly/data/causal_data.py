@@ -44,7 +44,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Any, Literal
+from typing import Any, Literal, NoReturn
 
 import narwhals as nw
 import numpy as np
@@ -596,11 +596,7 @@ class CausalData:
             The validated inputs.
         """
         if not is_dataframe(data):
-            raise DataError(
-                "from_frame expects a pandas or polars DataFrame.",
-                reason=RefusalReason.API_REDIRECTION,
-                alternative="Use CausalData.from_arrays for numpy input.",
-            )
+            _refuse_frame(data)
         frame = as_frame(data)
         columns = list(frame.columns)
         _require_string_labels(
@@ -2745,6 +2741,36 @@ def _continuous_component(values: Any, name: str) -> FloatArray:
     if np.unique(dose).size < 2:
         raise DataError(f"treatment component {name!r} takes a single dose")
     return dose
+
+
+def _refuse_frame(data: Any) -> NoReturn:
+    """Refuse input that is not an eager dataframe, saying what it is when that is known.
+
+    A duplicated column label and a lazy frame are both dataframes to the caller, so a
+    refusal that says "expects a DataFrame" names the wrong problem.
+    """
+    try:
+        nw.from_native(data, eager_only=True)
+    except nw.exceptions.DuplicateError as error:
+        raise DataError(
+            f"the frame repeats a column label ({error}). Each role names one column, so "
+            "rename or drop the repeated columns first."
+        ) from None
+    except TypeError:
+        pass
+    try:
+        lazy = not isinstance(data, np.ndarray) and isinstance(nw.from_native(data), nw.LazyFrame)
+    except (TypeError, ValueError):
+        lazy = False
+    if lazy:
+        raise DataError(
+            "this is a lazy frame, and the data are read eagerly: call .collect() on it first."
+        )
+    raise DataError(
+        "from_frame expects a pandas or polars DataFrame or a pyarrow Table.",
+        reason=RefusalReason.API_REDIRECTION,
+        alternative="Use CausalData.from_arrays for numpy input.",
+    )
 
 
 def _label_list(value: Any) -> list[Any]:
