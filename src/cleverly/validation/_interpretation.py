@@ -639,9 +639,18 @@ def continuous_survival_configuration(result: Any, estimand: str) -> FitConfigur
 CENSORED_PIT_INSTRUMENT: Final[str] = "censored_pit"
 #: The estimand kind a censored PIT reading records: it reads a curve, not an estimand.
 CENSORED_PIT_KIND: Final[str] = "continuous:censored_pit"
+#: The instrument of the local calibration test of the same curves (X131 Part B), with the
+#: same two rules. Its rows come from the registered study ``survival-calibration-local``.
+CENSORED_PIT_LOCAL_INSTRUMENT: Final[str] = "censored_pit_local"
+#: The estimand kind a local calibration reading records.
+CENSORED_PIT_LOCAL_KIND: Final[str] = "continuous:censored_pit_local"
+#: The kinds whose rows read the observed-share axis in place of the event share.
+_CENSORED_PIT_KINDS: Final[frozenset[frozenset[str]]] = frozenset(
+    {frozenset({CENSORED_PIT_KIND}), frozenset({CENSORED_PIT_LOCAL_KIND})}
+)
 
 
-def censored_pit_configuration(result: Any, curve: str) -> FitConfiguration:
+def censored_pit_configuration(result: Any, curve: str, *, local: bool = False) -> FitConfiguration:
     """Read the scope axes of a continuous-time survival fit for one censored PIT run.
 
     The reading has no estimand, so the configuration is the fit's own: its method, learners,
@@ -658,6 +667,9 @@ def censored_pit_configuration(result: Any, curve: str) -> FitConfiguration:
     curve : {"survival", "censoring"}
         The run: the all-cause survival curve, whose occurrences are events of any cause, or
         the censoring curve, whose occurrences are censorings.
+    local : bool, default=False
+        Whether the reading is the local calibration test, whose kind is
+        :data:`CENSORED_PIT_LOCAL_KIND` and whose inference tag is ``"censored_pit_local"``.
 
     Returns
     -------
@@ -673,14 +685,14 @@ def censored_pit_configuration(result: Any, curve: str) -> FitConfiguration:
     occurred = D > 0 if curve == "survival" else D == 0
     return FitConfiguration(
         method="ContinuousSurvivalTMLE",
-        estimand_kind=CENSORED_PIT_KIND,
+        estimand_kind=CENSORED_PIT_LOCAL_KIND if local else CENSORED_PIT_KIND,
         outcome_family="survival" if len(result.causes) == 1 else "competing_risks",
         treatment_kind="discrete",
         learners=continuous_survival_learners(estimator, n),
         in_sample_adaptive=not record.cross_fitted
         and not donsker((*estimator.hazard_library, *estimator.censoring_library)),
         cross_fitting=f"folds={record.n_folds}" if record.cross_fitted else "off",
-        inference=CENSORED_PIT_INSTRUMENT,
+        inference=CENSORED_PIT_LOCAL_INSTRUMENT if local else CENSORED_PIT_INSTRUMENT,
         known_mechanism=False,
         n=n,
         covariates_per_row=float(np.asarray(data.baseline).shape[1]) / max(1, n),
@@ -2650,6 +2662,8 @@ def _plain_inference(value: str) -> str:
         return "an interval"
     if value == CENSORED_PIT_INSTRUMENT:
         return "a censored PIT reading"
+    if value == CENSORED_PIT_LOCAL_INSTRUMENT:
+        return "a local censored PIT reading"
     try:
         shown = supplies_inference(value)
     except KeyError:
@@ -2963,7 +2977,7 @@ def _share_axis_problems(
     A row whose methods include a :data:`_SHARE_METHODS` method must restrict the variance
     rules, the cause counts and its share: the event-share range on an estimator row, the
     observed-share range on a censored PIT row (estimand kinds
-    ``{"continuous:censored_pit"}``). The
+    ``{"continuous:censored_pit"}`` or ``{"continuous:censored_pit_local"}``). The
     variance rules and cause counts must each be ones a passing cell ran. Both share ranges are
     read against the size cells alone: the size cells fix the false-alarm rate across the
     shares a fit can have, while a power cell may run a law of its own (the X101 placebo power
@@ -2974,7 +2988,7 @@ def _share_axis_problems(
     scope = row.scope
     label = f"{row.instrument}/{row.rule}"
     problems: list[str] = []
-    pit = scope.estimand_kinds == frozenset({CENSORED_PIT_KIND})
+    pit = scope.estimand_kinds in _CENSORED_PIT_KINDS
     if scope.methods is not None and scope.methods & _SHARE_METHODS:
         for axis, covered in (
             ("variances", scope.variances),

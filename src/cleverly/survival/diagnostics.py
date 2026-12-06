@@ -7,7 +7,7 @@
 ``result.diagnostics.truncation_curve()`` returns :func:`continuous_truncation_curve`, which
 refits the initial hazards from the stored estimator and data. :func:`censored_pit` reads the
 censored PIT of the survival and censoring curves at another bin count than the nuisance
-report's.
+report's, and :func:`local_calibration` tests whether they are calibrated given the covariates.
 """
 
 from __future__ import annotations
@@ -32,10 +32,13 @@ __all__ = [
     "ContinuousSurvivalNuisances",
     "ContinuousSurvivalScores",
     "ContinuousSurvivalSupport",
+    "LocalCalibration",
     "NuisanceSelection",
     "RiskCalibration",
     "censored_pit",
     "continuous_truncation_curve",
+    "default_regressor",
+    "local_calibration",
     "nuisance_report",
     "score_report",
     "support_report",
@@ -838,6 +841,382 @@ def censored_pit(result: Any, *, bins: int = _pit.DEFAULT_BINS) -> tuple[Censore
     if isinstance(bins, bool) or not isinstance(bins, (int, np.integer)) or not 2 <= bins <= 50:
         raise _invalid(f"bins is an integer from 2 to 50; got {bins!r}")
     return _readings(result, int(bins))
+
+
+#: The level at which a licensed local calibration reading rejects a curve.
+LOCAL_LEVEL: Final[float] = 0.05
+#: Why a reading with a regressor other than the default prints no verdict.
+OTHER_REGRESSOR_TEXT: Final[str] = "the verdict is calibrated with the default regressor"
+#: The decile groups of the "where" table.
+WHERE_GROUPS: Final[int] = 10
+#: The seed sequence's key of the local test, so its split never shares the fit's own stream.
+_LOCAL_SEED_KEY: Final[int] = 131
+
+#: What a local calibration reading cannot show, printed with every reading.
+LOCAL_CAVEATS: Final[tuple[str, ...]] = (
+    "The test reads only under the estimator's own assumption that censoring is independent "
+    "of the event times given treatment and baseline covariates, and only through the "
+    "covariates the fit received.",
+    "It tests the fitted curves on [0, last] at ten bins: a miss that keeps every bin's "
+    "local mass at 1/10 is invisible, and heavy censoring hides misses at late times.",
+    "Its power is the regressor's: a pattern the regressor cannot learn from half the rows "
+    "is not detected. A non-rejection never certifies a curve.",
+    "The where table is descriptive and carries no interval.",
+    "The null is the calibration of the fitted curves. A correctly specified cross-fitted "
+    "model's estimation error makes the test conservative, another learner's can move it "
+    "either way, and calibration is necessary, not sufficient, for the rate the estimator "
+    "needs.",
+)
+
+
+def default_regressor() -> Any:
+    """The regressor :func:`local_calibration` fits when none is given.
+
+    A histogram gradient boosting regressor with fixed settings and early stopping off, so
+    its fit is the same at every row count and thread count and the seed drives the split
+    alone.
+
+    Returns
+    -------
+    HistGradientBoostingRegressor
+        An unfitted template, cloned once per bin.
+    """
+    from sklearn.ensemble import HistGradientBoostingRegressor
+
+    return HistGradientBoostingRegressor(
+        max_iter=100,
+        learning_rate=0.05,
+        max_leaf_nodes=15,
+        min_samples_leaf=40,
+        early_stopping=False,
+    )
+
+
+@dataclass(frozen=True)
+class LocalCalibration:
+    """The local calibration test of one fitted curve: is it calibrated given the covariates?
+
+    The censored PIT (:class:`CensoredPIT`) compares the bin masses with their widths over all
+    rows, so a curve equal to the law given fewer covariates passes it. Here each bin's mass is
+    regressed on the received arm and the baseline covariates on half of the rows, and the
+    other half tests whether the regression found a direction in which the masses differ from
+    uniform (:func:`local_calibration`).
+
+    Parameters
+    ----------
+    curve : {"survival", "censoring"}
+        The all-cause survival curve or the censoring curve.
+    n : int
+        The rows.
+    n_train : int
+        The rows the regressions were fitted on.
+    n_test : int
+        The held-out rows the statistic averages over.
+    statistic : float or None
+        The studentized mean of the held-out terms, or ``None`` when the test is withheld.
+    p_value : float or None
+        Its one-sided p-value.
+    passed : bool or None
+        ``False`` when a licensed rule rejects the curve at the 5% level, ``True`` when it
+        does not, and ``None`` when no verdict is licensed (:attr:`reason` says why).
+    in_sample : bool
+        Whether the curves were fitted on the rows the check reads.
+    seeded : bool
+        Whether the split's seed came from the fit's ``random_state`` or the ``seed``
+        argument, so the reading is reproducible.
+    regressor : str
+        The regressor, as its class name.
+    default_regressor : bool
+        Whether it is :func:`default_regressor`.
+    covariates : tuple of str
+        The regression's columns: the arm code, then the baseline covariates.
+    reason : str or None
+        Why the test is withheld or prints no verdict.
+    where : tuple of dict or None
+        The held-out rows in ten groups of rising predicted deviation from uniform, one dict
+        per group (:meth:`to_frame`); ``None`` when the test is withheld before the split.
+    scope_sentence : str or None
+        The interpretation text of a licensed verdict, or ``None``.
+    caveats : tuple of str
+        What the reading cannot show.
+    backend : str or None
+        The dataframe backend of the fit's data, which :meth:`to_frame` returns.
+    """
+
+    curve: str
+    n: int
+    n_train: int
+    n_test: int
+    statistic: float | None
+    p_value: float | None
+    passed: bool | None
+    in_sample: bool
+    seeded: bool
+    regressor: str
+    default_regressor: bool
+    covariates: tuple[str, ...]
+    reason: str | None
+    where: tuple[dict[str, float], ...] | None = None
+    scope_sentence: str | None = None
+    caveats: tuple[str, ...] = LOCAL_CAVEATS
+    backend: str | None = None
+
+    def __repr__(self) -> str:
+        """One line: the curve, the statistic and its p-value or that it is withheld."""
+        test = (
+            "withheld"
+            if self.p_value is None
+            else f"t = {self.statistic:.3g}, p = {self.p_value:.3g}"
+        )
+        return f"LocalCalibration({self.curve} curve, n = {self.n}, {test})"
+
+    def to_frame(self) -> Any:
+        """The "where" table, one row per group of held-out rows.
+
+        Returns
+        -------
+        DataFrame
+            Each group's rows, its mean predicted deviation from uniform, its mean predicted
+            and observed mass in each bin, and its mean of each covariate and of its absolute
+            value. Empty when the test was withheld before the split.
+        """
+        from ..utils.frames import emit_frame
+
+        rows = self.where or ()
+        keys = list(rows[0]) if rows else ["group", "rows", "deviation"]
+        return emit_frame(
+            {key: np.asarray([row[key] for row in rows], dtype=float) for key in keys},
+            backend=self.backend,
+        )
+
+    def plot(self, **kwargs: Any) -> Any:
+        """Plot the predicted bin masses of the most and least deviating held-out rows.
+
+        Parameters
+        ----------
+        **kwargs : Any
+            Passed to :func:`cleverly.plotting.calibration`.
+
+        Returns
+        -------
+        Figure
+            One panel.
+        """
+        from ..plotting import calibration
+
+        return calibration(self, **kwargs)
+
+
+def _arm_codes(result: ContinuousSurvivalResult) -> np.ndarray:
+    """Each row's received arm as the fit's 0/1 code, never the raw treatment labels."""
+    data = result.data
+    estimator = result.estimator
+    if estimator is not None:
+        return np.asarray(estimator._arms(data.treatment)[1], dtype=float)
+    labels = np.asarray(data.treatment).astype(str)
+    return (labels == str(result.arms[1])).astype(float)
+
+
+def _local_seed(result: ContinuousSurvivalResult, curve: str, seed: int | None) -> tuple[Any, bool]:
+    """The split's seed sequence and whether it is reproducible from the result."""
+    index = 0 if curve == "survival" else 1
+    if seed is not None:
+        return np.random.SeedSequence([int(seed), _LOCAL_SEED_KEY, index]), True
+    state = getattr(result.estimator, "random_state", None)
+    if isinstance(state, (int, np.integer)) and not isinstance(state, bool):
+        return np.random.SeedSequence([int(state), _LOCAL_SEED_KEY, index]), True
+    return np.random.SeedSequence([np.random.SeedSequence().entropy, _LOCAL_SEED_KEY, index]), False
+
+
+def _where(
+    reading: _pit.SplitReading, X: np.ndarray, covariates: tuple[str, ...]
+) -> tuple[dict[str, float], ...]:
+    """The held-out rows in groups of rising predicted deviation from uniform."""
+    bins = reading.predicted.shape[1]
+    deviation = ((reading.predicted - 1.0 / bins) ** 2).sum(axis=1)
+    order = np.argsort(deviation, kind="stable")
+    held = X[reading.test_rows]
+    rows: list[dict[str, float]] = []
+    for position, members in enumerate(np.array_split(order, WHERE_GROUPS)):
+        if members.size == 0:
+            continue
+        row: dict[str, float] = {
+            "group": float(position + 1),
+            "rows": float(members.size),
+            "deviation": float(deviation[members].mean()),
+        }
+        for k in range(bins):
+            row[f"predicted_{k + 1}"] = float(reading.predicted[members, k].mean())
+        for k in range(bins):
+            row[f"observed_{k + 1}"] = float(reading.observed[members, k].mean())
+        for j, name in enumerate(covariates):
+            row[f"mean_{name}"] = float(held[members, j].mean())
+            row[f"abs_mean_{name}"] = float(np.abs(held[members, j]).mean())
+        rows.append(row)
+    return tuple(rows)
+
+
+def _local_reading(
+    result: ContinuousSurvivalResult,
+    curve: str,
+    regressor: Any,
+    seed: int | None,
+    *,
+    _mutation: _pit.LocalMutation | None = None,
+) -> LocalCalibration:
+    """One run of the local calibration test on the record's arrays, with its verdict."""
+    from ..learners._fitting import seed_unset
+    from ..validation._interpretation import (
+        CENSORED_PIT_LOCAL_INSTRUMENT,
+        censored_pit_configuration,
+        resolve,
+    )
+
+    record = result.record
+    data = result.data
+    in_sample = not bool(record.cross_fitted)
+    is_default = regressor is None
+    template = default_regressor() if is_default else regressor
+    sequence, seeded = _local_seed(result, curve, seed)
+    names = tuple(data.names[3:]) if data is not None else ()
+    covariates = ("arm", *names)
+    withheld = LocalCalibration(
+        curve=curve,
+        n=int(result.n),
+        n_train=0,
+        n_test=0,
+        statistic=None,
+        p_value=None,
+        passed=None,
+        in_sample=in_sample,
+        seeded=seeded,
+        regressor=type(template).__name__,
+        default_regressor=is_default,
+        covariates=covariates,
+        reason=NO_DATA_TEXT,
+        backend=result.backend,
+    )
+    if data is None:
+        return withheld
+    if in_sample:
+        return replace(withheld, reason=IN_SAMPLE_TEXT)
+    if curve == "survival":
+        before, through = record.survival_before_time, record.survival_through_time
+    else:
+        before, through = record.retention_at_time, record.retention_through_time
+    X = np.column_stack(
+        [_arm_codes(result), np.asarray(data.baseline, dtype=float).reshape(int(result.n), -1)]
+    )
+    split_seed, model_seed = sequence.spawn(2)
+    template = seed_unset(template, int(model_seed.generate_state(1)[0]))
+    reading = _pit.local_reading(
+        np.asarray(before, dtype=float),
+        np.asarray(through, dtype=float),
+        np.asarray(data.time, dtype=float),
+        np.asarray(data.event, dtype=int),
+        float(record.grid_end),
+        curve,  # type: ignore[arg-type]
+        X,
+        template,
+        split_seed,
+        _mutation=_mutation,
+    )
+    if reading.n_test == 0:
+        return replace(withheld, reason=reading.reason)
+    passed: bool | None = None
+    reason = reading.reason
+    scope_sentence: str | None = None
+    if reading.p_value is not None:
+        if not is_default:
+            reason = OTHER_REGRESSOR_TEXT
+        else:
+            try:
+                fit = censored_pit_configuration(result, curve, local=True)
+            except (AttributeError, KeyError, TypeError, ValueError):
+                fit = None
+            resolution = resolve(CENSORED_PIT_LOCAL_INSTRUMENT, curve, fit)
+            if resolution.licensed:
+                passed = reading.p_value >= LOCAL_LEVEL
+                scope_sentence = resolution.sentence
+            else:
+                reason = resolution.sentence
+    return replace(
+        withheld,
+        n_train=reading.n_train,
+        n_test=reading.n_test,
+        statistic=reading.statistic,
+        p_value=reading.p_value,
+        passed=passed,
+        reason=reason,
+        where=_where(reading, X, covariates),
+        scope_sentence=scope_sentence,
+    )
+
+
+def local_calibration(
+    result: Any, *, regressor: Any = None, seed: int | None = None
+) -> tuple[LocalCalibration, LocalCalibration]:
+    r"""Test whether a continuous-time fit's curves are calibrated given the covariates.
+
+    The censored PIT (:func:`censored_pit`) is global: a curve equal to the true law given
+    fewer covariates, such as one missing an interaction, passes it at any sample size (Zhao,
+    Dalmasso, Izbicki and Lee 2021, Theorem 1). Under a calibrated curve, and censoring
+    independent of the event times given treatment and covariates, each row's bin masses have
+    mean :math:`1/B` given its covariates, not only on average. This test splits the rows in
+    half, regresses each bin's mass on the received arm and the baseline covariates on one
+    half, and on the other half studentizes the mean of
+    :math:`(c_i - 1/B)^\top (\hat r(X_i) - 1/B)`; the p-value is one-sided (Kim and Ramdas
+    2024, Lemma 2.1). It needs no model of the other curve. The curves are those the fit used:
+    out of fold on a cross-fitted fit. No estimator is refitted.
+
+    A verdict is printed only with the default regressor and only where the registered study
+    ``survival-calibration-local`` covers the fit; elsewhere each reading prints its p-value
+    with ``passed=None`` and :attr:`LocalCalibration.reason` names the difference. An in-sample
+    fit withholds the test. ``passed=True`` only means the test did not reject.
+
+    Parameters
+    ----------
+    result : ContinuousSurvivalResult
+        A continuous-time survival fit.
+    regressor : estimator or None, default=None
+        A scikit-learn regressor, cloned once per bin; ``None`` uses
+        :func:`default_regressor`.
+    seed : int or None, default=None
+        The split's seed. ``None`` derives it from the fit's ``random_state``, or draws a
+        fresh one when the fit has none (the reading then records ``seeded=False``).
+
+    Returns
+    -------
+    tuple of LocalCalibration
+        The survival curve's reading, then the censoring curve's.
+
+    Raises
+    ------
+    CapabilityError
+        On a longitudinal or continuous-time longitudinal fit (``IMPLEMENTATION_GAP``,
+        roadmap X131), on any other fit that holds no survival curve, on a regressor without
+        ``fit`` and ``predict``, and on a seed that is not an integer (``INVALID_DECLARATION``).
+    """
+    from .._continuous_longitudinal_family import CONTINUOUS_LONGITUDINAL_FAMILY
+    from .result import ContinuousSurvivalResult
+
+    family = getattr(result, "assessment_family", None)
+    if family in ("longitudinal", CONTINUOUS_LONGITUDINAL_FAMILY):
+        raise CapabilityError.from_refusal(LONGITUDINAL_PIT_REFUSAL)
+    if not isinstance(result, ContinuousSurvivalResult):
+        raise CapabilityError.from_refusal(NO_CURVE_REFUSAL)
+    if regressor is not None and not (
+        callable(getattr(regressor, "fit", None)) and callable(getattr(regressor, "predict", None))
+    ):
+        raise _invalid(
+            f"regressor is a scikit-learn regressor with fit and predict; got {regressor!r}"
+        )
+    if seed is not None and (isinstance(seed, bool) or not isinstance(seed, (int, np.integer))):
+        raise _invalid(f"seed is an integer or None; got {seed!r}")
+    return (
+        _local_reading(result, "survival", regressor, seed),
+        _local_reading(result, "censoring", regressor, seed),
+    )
 
 
 #: ``mechanism=True`` names a second axis a continuous-time fit does not have.
