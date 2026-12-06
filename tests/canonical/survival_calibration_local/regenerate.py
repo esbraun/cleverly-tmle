@@ -10,9 +10,9 @@ cost; the last shard also fits the primary phase. The design is that of
 container starts.
 
 Pending. While ``DECLARATION_PENDING`` is set the declared run is refused (a smoke run, which
-passes ``--replicates``, is not). It is set until pilot P0
-(``tests/studies/survival_calibration_local_p0.json``) has fixed the interaction sizes and the
-study design review has passed.
+passes ``--replicates``, is not). It is empty: pilot P0
+(``tests/studies/survival_calibration_local_p0.json``) fixed the interaction sizes (``INT55c`` at
+0.7, the others at 0.55), and the study design review passed with its amendments adopted.
 
 Scope. The local calibration test of :func:`cleverly.survival.diagnostics.local_calibration`
 (ten bins of the censored PIT, regressed per bin on the received arm and the baseline covariates
@@ -21,7 +21,7 @@ normal) on both curves of a cross-fitted ``ContinuousSurvivalTMLE`` (10 folds,
 ``CoxHazard("main")`` for the hazards and the censoring, a main-terms logistic treatment model)
 at ``n = 2000``, at each law's ``t80``. Size cells F1 to F3 (laws ``C``, ``Cc``, ``Ch``) and the
 oracle cells O1 to O3, 3,000 draws each, pass at a 95% Wilson upper limit of at most 0.075 on
-each run. Power cells D1 and D2 (``INT55``, ``INT55c``, the event's omitted interaction) and D3
+each run. Power cells D1 and D2 (``INT55`` at 0.55, ``INT55c`` at 0.7, the event's omitted interaction) and D3
 and D4 (``CINT``, ``CINTc``, the censoring's), 1,000 fits each, pass at a Wilson lower limit of
 at least 0.75 on the broken run; D5, D5c, D6 and D7 are readings, and so are the D cells' size
 readings, where a Wilson lower limit above 0.075 on a correct run is a defect suspect. M1 (the

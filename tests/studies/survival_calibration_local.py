@@ -55,8 +55,11 @@ mutation reading, the unfavourable side of each; ``gates.csv`` counts the withhe
 the D1 key reads its survival run a second time with the rows of ``X`` permuted, so M2 adds no
 fits.
 
-**Declared state.** :data:`DECLARATION_PENDING` holds the run until P0 has fixed :data:`GAMMA`
-and the design test reads P0's committed summary against the rule.
+**Declared state.** P0 (:data:`P0_SUMMARY`, committed from ``claude/x131b-p0-ckpt`` 04e8915f)
+fixed :data:`GAMMA`, and the design test reads its summary against the rule. On P0's fits Part
+A's global test rejected the selected laws' broken runs in at most 2.5% of fits (Wilson upper
+limits at most 0.057), so their misses are invisible to it. The study design review passed with
+its amendments adopted, so :data:`DECLARATION_PENDING` is empty and the declared run may start.
 
 **The primary phase** is Part A's sanity row on fresh seeds: :data:`PRIMARY_REPLICATES` fits of
 law ``C``, each reporting the risk difference at ``t80`` against its exact value. It shows the
@@ -112,14 +115,14 @@ LEVEL: Final[float] = survival_diagnostics.LOCAL_LEVEL
 SEED: Final[int] = 2026120631
 RESAMPLING_SEED: Final[int] = 2026120632
 
-#: The interaction size of each Part B law. P0 fixes them before the declaration
-#: (plan section 5, "Interaction sizes"); ``INT55`` keeps 0.55 on the Part B pilot.
-GAMMA: Final[Mapping[str, float]] = {"INT55": 0.55, "INT55c": 0.55, "CINT": 0.55, "CINTc": 0.55}
+#: The interaction size of each Part B law, fixed by P0 (plan section 5, "Interaction sizes";
+#: :data:`P0_SUMMARY`): ``INT55c`` read 0.50 at 0.55 and 0.69 at 0.6 and was selected at 0.7
+#: (0.895 of 200 fits); ``CINT`` (0.97) and ``CINTc`` (0.925) keep 0.55; ``INT55`` keeps 0.55
+#: on the Part B pilot's 91 of 91. The names stay whatever size the rule selects.
+GAMMA: Final[Mapping[str, float]] = {"INT55": 0.55, "INT55c": 0.7, "CINT": 0.55, "CINTc": 0.55}
 
 #: Why a declared run is refused, or ``""`` once the pre-run decisions are made.
-DECLARATION_PENDING: Final[str] = (
-    "pilot P0 has not fixed the interaction sizes (GAMMA); the design test reads its summary"
-)
+DECLARATION_PENDING: Final[str] = ""
 
 
 def law_of(name: str) -> laws.Law:
@@ -135,7 +138,7 @@ def law_of(name: str) -> laws.Law:
 TARGET_TIME: Final[Mapping[str, float]] = {
     **{name: part_a.TARGET_TIME[name] for name in ("C", "Cc", "Ch", "INT", "INTc", "NPH", "CW")},
     "INT55": 1.302786,
-    "INT55c": 1.021042,
+    "INT55c": 1.020209,
     "CINT": 1.292322,
     "CINTc": 1.013785,
 }
