@@ -882,7 +882,7 @@ class LongitudinalData:
         ] + list(censoring_columns.values())
         missing = [name for name in [*wanted, *probability_names] if name not in columns]
         if missing:
-            raise DataError(f"columns not found in the frame: {missing}; available: {columns}")
+            raise _missing_columns(missing, columns)
         _refuse_duplicates(wanted)
         overlap = sorted(set(probability_names) & set(wanted))
         if overlap:
@@ -1738,7 +1738,7 @@ class LongitudinalData:
         probability_names = [name for _, name in known_columns] + list(censoring_columns.values())
         missing = [name for name in [*wanted, *probability_names] if name not in columns]
         if missing:
-            raise DataError(f"columns not found in the frame: {missing}; available: {columns}")
+            raise _missing_columns(missing, columns)
         _refuse_duplicates(wanted)
         overlap = sorted(set(probability_names) & set(wanted))
         if overlap:
@@ -4814,6 +4814,29 @@ def _encode_covariate_columns(
         return frame, list(baseline), [list(block) for block in blocks], ()
     frame = frame.with_columns(*(series.alias(name) for name, series in added.items()))
     return frame, new_baseline, new_blocks, tuple(encodings)
+
+
+def _missing_columns(missing: Sequence[Any], columns: Sequence[Any]) -> DataError:
+    """The error for declared names the frame does not hold.
+
+    The containers name every node column by joining a string name with its time
+    (``"L@2"``), so a frame column must be named by a string.  A declared name whose text
+    matches a non-string column, such as the integer column ``1`` declared as ``1``, gets a
+    refusal that says so rather than a "not found" that lists the column it names.
+    """
+    texts = {str(column): column for column in columns if not isinstance(column, str)}
+    clashing = [texts[str(name)] for name in missing if str(name) in texts]
+    if clashing:
+        return DataError(
+            f"the frame's column(s) {clashing} are not named by strings, and the longitudinal "
+            "containers name each node column by joining a string name with its time.",
+            alternative=(
+                "Rename the columns to strings first, such as "
+                "frame.columns = [str(column) for column in frame.columns], and declare the "
+                "string names."
+            ),
+        )
+    return DataError(f"columns not found in the frame: {list(missing)}; available: {list(columns)}")
 
 
 def _name_sources(error: DataError, encodings: Sequence[CategoricalEncoding]) -> DataError:

@@ -323,6 +323,7 @@ from .validate import check_weights
 
 __all__ = [
     "CONCENTRATED_DESIGN_EFFECT",
+    "MIN_EFFECTIVE_SAMPLE_SIZE",
     "REPORTED_DRAW",
     "SCORE_LOAD_EMPTY_MASK",
     "SCORE_LOAD_MASK_TOO_LARGE",
@@ -338,6 +339,7 @@ __all__ = [
     "WeightSpec",
     "describe_weights",
     "format_score_load",
+    "refuse_if_degenerate",
     "resolve_weight_kind",
     "score_load_row",
     "validate_score_loads",
@@ -455,6 +457,7 @@ def _prepare_weights(
         # This frame sits between the container's ``_build`` call and the emitter, so both
         # warnings ask for one level more than a direct call does.
         warn_if_counts(np.asarray(weights, dtype=float), label, stacklevel=4)
+        refuse_if_degenerate(obs_weights, label)
         warn_if_concentrated(obs_weights, label, stacklevel=4)
         spec = WeightSpec(
             kind=kind,
@@ -530,6 +533,50 @@ def effective_sample_size(weights: FloatArray, *, on_degenerate: float | None = 
             raise DataError("weights sum to zero, so there is no effective sample size")
         return on_degenerate
     return float(total**2 / float(np.square(w).sum()))
+
+
+#: The Kish effective sample size below which a weighted fit is refused.  Below three
+#: effective units ``g_bounds="auto"`` has no value, and the influence-curve variance is read
+#: from units that carry almost none of the weight, so the interval is not an interval.
+MIN_EFFECTIVE_SAMPLE_SIZE = 3.0
+
+
+def refuse_if_degenerate(weights: FloatArray, name: str) -> None:
+    """Refuse weights whose Kish effective sample size is below three.
+
+    One weight of ``1e6`` among a few thousand units gives a Kish size of about one: the
+    targeted estimate moves to that unit's outcome, its own influence term is near zero, and
+    the variance is read from the units of negligible weight, which reports a standard
+    error near zero (X163-F5).
+
+    Parameters
+    ----------
+    weights : FloatArray
+        The weights, at any scale.
+    name : str
+        What the caller calls this column, so the error names it.
+
+    Raises
+    ------
+    DataError
+        When the effective sample size is below :data:`MIN_EFFECTIVE_SAMPLE_SIZE`.
+    """
+    w = np.asarray(weights, dtype=float).reshape(-1)
+    if w.size == 0 or float(w.sum()) <= 0:
+        return
+    ess = effective_sample_size(w)
+    if ess >= MIN_EFFECTIVE_SAMPLE_SIZE:
+        return
+    raise DataError(
+        f"the weights ({name}) leave an effective sample size of {ess:.2f} of {w.size} rows: "
+        f"the largest weight is {float(w.max() / w.sum()):.1%} of the total. The estimate would be one or "
+        "two units' outcome, and its variance would be read from units that carry almost no "
+        "weight, so no standard error or interval is defined.",
+        alternative=(
+            "Check the weights for a unit or scaling error; trim or calibrate them so that "
+            "the effective sample size (data.weight_report()) is at least a few dozen."
+        ),
+    )
 
 
 def warn_if_concentrated(weights: FloatArray, name: str, *, stacklevel: int = 3) -> None:

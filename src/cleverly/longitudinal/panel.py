@@ -533,7 +533,9 @@ def from_long_panel(
     missing = [name for _, name in roles if name not in columns]
     missing += [name for name in probability_columns if name not in columns]
     if missing:
-        raise DataError(f"columns not found in the frame: {missing}; available: {columns}")
+        from .data import _missing_columns
+
+        raise _missing_columns(missing, columns)
     owner: dict[str, str] = {}
     for role, name in [*roles, *(("a probability", name) for name in probability_columns)]:
         if name in owner:
