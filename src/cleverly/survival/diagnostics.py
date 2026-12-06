@@ -723,8 +723,8 @@ def _reading(result: ContinuousSurvivalResult, curve: str, bins: int) -> Censore
     )
 
 
-def _readings(result: ContinuousSurvivalResult, bins: int) -> tuple[CensoredPIT, CensoredPIT]:
-    return (_reading(result, "survival", bins), _reading(result, "censoring", bins))
+def _readings(result: ContinuousSurvivalResult, bins: int) -> dict[str, CensoredPIT]:
+    return {curve: _reading(result, curve, bins) for curve in ("survival", "censoring")}
 
 
 def _risk_tables(result: ContinuousSurvivalResult) -> tuple[RiskCalibration, ...]:
@@ -771,13 +771,36 @@ def _risk_tables(result: ContinuousSurvivalResult) -> tuple[RiskCalibration, ...
     return tuple(tables)
 
 
-#: Why a longitudinal fit's curves have no censored PIT yet.
-LONGITUDINAL_PIT_REFUSAL: Final = Refusal(
+#: Why a fit that eliminates competing causes has no path readings.
+ELIMINATED_PIT_REFUSAL: Final = Refusal(
     RefusalReason.IMPLEMENTATION_GAP,
-    "a censored PIT of a longitudinal fit's node-wise hazards and censoring is not derived "
-    "yet (Part C of X131).",
+    "a fit that eliminates competing causes reads censoring and the eliminated cause as one "
+    "composite retention, and which clock reads the eliminated cause is not derived (X131 "
+    "plan, Part C, section 2.6).",
     alternative=NO_ALTERNATIVE,
     roadmap="X131",
+)
+#: The longitudinal estimators the calibration readings do not take: they are not TMLEs.
+NON_TMLE_PIT_REFUSAL: Final = Refusal(
+    RefusalReason.API_REDIRECTION,
+    "the calibration readings cover the family's TMLE estimators; sequential g-computation, "
+    "IPW and the parametric g-formula are not read.",
+    alternative="Fit LTMLE, SDR or IPSI on the same data and read its nuisances.",
+)
+#: Why a path reading prints no verdict until the study registers it.
+PATH_UNSTUDIED_TEXT: Final[str] = (
+    "no registered study covers the calibration readings of this family yet (X131 Part C)"
+)
+#: What a path reading cannot show beside :data:`PIT_CAVEATS`' general points.
+PATH_CAVEATS: Final[tuple[str, ...]] = (
+    "The reading tests the fitted hazard against the observed-data hazard; coarsening at "
+    "random is what makes that the full-data hazard, and the reading cannot check it.",
+    "The global reading is blind to a covariate omitted at every step, and it can reject a "
+    "fit that is correct given its own history window; the per-step test is the reading "
+    "for omissions.",
+    "Each clock tests its own model only, at the observed history, not under the regimen.",
+    "The more units are censored, the less each clock's reading can see. A non-rejection "
+    "never certifies a model.",
 )
 #: Why a fit with no survival curve has no censored PIT.
 NO_CURVE_REFUSAL: Final = Refusal(
@@ -786,7 +809,7 @@ NO_CURVE_REFUSAL: Final = Refusal(
 )
 
 
-def censored_pit(result: Any, *, bins: int = _pit.DEFAULT_BINS) -> tuple[CensoredPIT, CensoredPIT]:
+def censored_pit(result: Any, *, bins: int = _pit.DEFAULT_BINS) -> dict[str, CensoredPIT]:
     r"""Read the censored PIT of a continuous-time fit's survival and censoring curves.
 
     Each row spreads unit mass uniformly over an interval of :math:`[0, 1]` read off the
@@ -831,12 +854,15 @@ def censored_pit(result: Any, *, bins: int = _pit.DEFAULT_BINS) -> tuple[Censore
     from .result import ContinuousSurvivalResult
 
     family = getattr(result, "assessment_family", None)
-    if family in ("longitudinal", CONTINUOUS_LONGITUDINAL_FAMILY):
-        raise CapabilityError.from_refusal(LONGITUDINAL_PIT_REFUSAL)
-    if not isinstance(result, ContinuousSurvivalResult):
+    if family not in ("longitudinal", CONTINUOUS_LONGITUDINAL_FAMILY) and not isinstance(
+        result, ContinuousSurvivalResult
+    ):
         raise CapabilityError.from_refusal(NO_CURVE_REFUSAL)
     if isinstance(bins, bool) or not isinstance(bins, (int, np.integer)) or not 2 <= bins <= 50:
         raise _invalid(f"bins is an integer from 2 to 50; got {bins!r}")
+    if family in ("longitudinal", CONTINUOUS_LONGITUDINAL_FAMILY):
+        clocks = _path_clocks(result)
+        return {name: _path_pit(result, name, clock, int(bins)) for name, clock in clocks.items()}
     return _readings(result, int(bins))
 
 
@@ -940,6 +966,12 @@ class LocalCalibration:
         What the reading cannot show.
     backend : str or None
         The dataframe backend of the fit's data, which :meth:`to_frame` returns.
+    form : {"baseline", "per_step"}
+        ``"baseline"``: Part B's test of a continuous-time survival fit's curves on the arm and
+        the baseline covariates. ``"per_step"``: on a longitudinal or continuous-time
+        longitudinal fit, the split test of each step's residual against the full observed
+        history at the step; ``n``, ``n_train`` and ``n_test`` then count units (clusters
+        under ``id=``), and the "where" table groups unit-steps.
     """
 
     curve: str
@@ -959,6 +991,7 @@ class LocalCalibration:
     scope_sentence: str | None = None
     caveats: tuple[str, ...] = LOCAL_CAVEATS
     backend: str | None = None
+    form: str = "baseline"
 
     def __repr__(self) -> str:
         """One line: the curve, the statistic and its p-value or that it is withheld."""
@@ -1038,7 +1071,7 @@ def _covariate_matrix(result: ContinuousSurvivalResult) -> np.ndarray | None:
 
 def _local_seed(result: ContinuousSurvivalResult, curve: str, seed: int | None) -> tuple[Any, int]:
     """The split's seed sequence and the root seed it came from, which reproduces it."""
-    index = 0 if curve == "survival" else 1
+    index = {"survival": 0, "censoring": 1, "visit": 2}[curve]
     if seed is None:
         state = getattr(result.estimator, "random_state", None)
         if isinstance(state, (int, np.integer)) and not isinstance(state, bool):
@@ -1174,7 +1207,7 @@ def _local_reading(
 
 def local_calibration(
     result: Any, *, regressor: Any = None, seed: int | None = None
-) -> tuple[LocalCalibration, LocalCalibration]:
+) -> dict[str, LocalCalibration]:
     r"""Test whether a continuous-time fit's curves are calibrated given the covariates.
 
     The censored PIT (:func:`censored_pit`) is global: a curve equal to the true law given
@@ -1222,9 +1255,8 @@ def local_calibration(
     from .result import ContinuousSurvivalResult
 
     family = getattr(result, "assessment_family", None)
-    if family in ("longitudinal", CONTINUOUS_LONGITUDINAL_FAMILY):
-        raise CapabilityError.from_refusal(LONGITUDINAL_PIT_REFUSAL)
-    if not isinstance(result, ContinuousSurvivalResult):
+    path = family in ("longitudinal", CONTINUOUS_LONGITUDINAL_FAMILY)
+    if not path and not isinstance(result, ContinuousSurvivalResult):
         raise CapabilityError.from_refusal(NO_CURVE_REFUSAL)
     if regressor is not None:
         from sklearn.base import is_classifier
@@ -1249,9 +1281,210 @@ def local_calibration(
         isinstance(seed, bool) or not isinstance(seed, (int, np.integer)) or seed < 0
     ):
         raise _invalid(f"seed is a non-negative integer or None; got {seed!r}")
-    return (
-        _local_reading(result, "survival", regressor, seed),
-        _local_reading(result, "censoring", regressor, seed),
+    if path:
+        clocks = _path_clocks(result)
+        return {
+            name: _path_local(result, name, clock, regressor, seed)
+            for name, clock in clocks.items()
+        }
+    return {
+        curve: _local_reading(result, curve, regressor, seed) for curve in ("survival", "censoring")
+    }
+
+
+#: The fitted methods of the ``longitudinal`` family whose nuisances the readings take.
+_PATH_METHODS: Final[frozenset[str]] = frozenset({"tmle", "sdr", "ipsi", "riesz_tmle"})
+
+
+def _path_clocks(result: Any) -> dict[str, Any]:
+    """The clocks of a longitudinal or continuous-time longitudinal fit, refusals first."""
+    from .._continuous_longitudinal_family import CONTINUOUS_LONGITUDINAL_FAMILY
+    from ._path_calibration import longitudinal_clocks
+
+    family = getattr(result, "assessment_family", None)
+    if family == CONTINUOUS_LONGITUDINAL_FAMILY:
+        from ._path_calibration import continuous_longitudinal_clocks
+
+        return continuous_longitudinal_clocks(result)
+    if getattr(result, "fitted_method", "tmle") not in _PATH_METHODS:
+        raise CapabilityError.from_refusal(NON_TMLE_PIT_REFUSAL)
+    if getattr(result.data, "eliminated", ()):
+        raise CapabilityError.from_refusal(ELIMINATED_PIT_REFUSAL)
+    return longitudinal_clocks(result)
+
+
+def _path_in_sample(result: Any) -> bool:
+    """Whether the fit's nuisances were fitted on the rows the readings read."""
+    record = getattr(result, "record", None)
+    if record is not None and hasattr(record, "cross_fitted"):
+        return not bool(record.cross_fitted)
+    return int(result.folds.n_folds) <= 1
+
+
+def _path_pit(result: Any, curve: str, clock: Any, bins: int) -> CensoredPIT:
+    """The censored PIT of one clock's paths, or the clock withheld with its reason."""
+    n = int(result.n)
+    in_sample = _path_in_sample(result)
+    last = float(getattr(clock, "last_step", float("nan")))
+    withheld = CensoredPIT(
+        curve=curve,
+        bins=bins,
+        edges=tuple(float(v) for v in np.linspace(0.0, 1.0, bins + 1)),
+        masses=(),
+        events_per_bin=(),
+        groups=(),
+        last=last,
+        grid_end=last,
+        n=n,
+        censored_share=None,
+        events=None,
+        statistic=None,
+        df=None,
+        p_value=None,
+        passed=None,
+        in_sample=in_sample,
+        reason=clock if isinstance(clock, str) else NO_DATA_TEXT,
+        caveats=PATH_CAVEATS,
+        backend=getattr(result.data, "backend", None),
+    )
+    if isinstance(clock, str):
+        return withheld
+    before, through, status = _pit.path_intervals(
+        clock.hazards, clock.at_risk, clock.last, clock.fired
+    )
+    reading = _pit.pit_reading(
+        before,
+        through,
+        np.zeros_like(before),
+        status,
+        1.0,
+        "survival",
+        bins,
+        groups=clock.group,
+        weights=clock.weight,
+    )
+    statistic, df, p_value, reason = (
+        reading.statistic,
+        reading.df,
+        reading.p_value,
+        reading.reason,
+    )
+    if in_sample:
+        statistic = df = p_value = None
+        reason = IN_SAMPLE_TEXT
+    elif p_value is not None:
+        reason = OTHER_BINS_TEXT if bins != _pit.DEFAULT_BINS else PATH_UNSTUDIED_TEXT
+    if clock.notes:
+        reason = "; ".join(item for item in (reason, *clock.notes) if item)
+    return replace(
+        withheld,
+        masses=tuple(float(v) for v in reading.masses),
+        events_per_bin=tuple(int(v) for v in reading.events_per_bin),
+        groups=reading.groups,
+        n=reading.n,
+        censored_share=1.0 - reading.observed / reading.n if reading.n else None,
+        events=reading.observed,
+        statistic=statistic,
+        df=df,
+        p_value=p_value,
+        reason=reason,
+    )
+
+
+def _path_where(reading: _pit.SplitReading, clock: Any) -> tuple[dict[str, float], ...]:
+    """The held-out unit-steps in groups of rising predicted residual, with history means.
+
+    Each history column is averaged over the unit-steps at which it is measured, so the
+    zeros that stand for a later node's values do not pull its mean.
+    """
+    predicted = reading.predicted[:, 0]
+    order = np.argsort(predicted, kind="stable")
+    held = clock.history[reading.test_rows]
+    step = held[:, 0]
+    rows: list[dict[str, float]] = []
+    for position, members in enumerate(np.array_split(order, WHERE_GROUPS)):
+        if members.size == 0:
+            continue
+        row: dict[str, float] = {
+            "group": float(position + 1),
+            "rows": float(members.size),
+            "predicted": float(predicted[members].mean()),
+            "observed": float(reading.observed[members, 0].mean()),
+        }
+        for j, name in enumerate(clock.history_names):
+            measured = members[step[members] >= clock.history_step[j]]
+            row[f"mean_{name}"] = float(held[measured, j].mean()) if measured.size else float("nan")
+        rows.append(row)
+    return tuple(rows)
+
+
+def _path_local(
+    result: Any,
+    curve: str,
+    clock: Any,
+    regressor: Any,
+    seed: int | None,
+    *,
+    _mutation: _pit.LocalMutation | None = None,
+) -> LocalCalibration:
+    """The per-step split test of one clock, or the clock withheld with its reason."""
+    from ..learners._fitting import seed_unset
+
+    in_sample = _path_in_sample(result)
+    is_default = regressor is None
+    template = default_regressor() if is_default else regressor
+    sequence, root_seed = _local_seed(result, curve, seed)
+    names = tuple(clock.history_names) if not isinstance(clock, str) else ()
+    units = int(np.unique(clock.group).size) if not isinstance(clock, str) else int(result.n)
+    withheld = LocalCalibration(
+        curve=curve,
+        n=units,
+        n_train=0,
+        n_test=0,
+        statistic=None,
+        p_value=None,
+        passed=None,
+        in_sample=in_sample,
+        seed=root_seed,
+        regressor=type(template).__name__,
+        default_regressor=is_default,
+        covariates=names,
+        reason=clock if isinstance(clock, str) else None,
+        caveats=PATH_CAVEATS,
+        backend=getattr(result.data, "backend", None),
+        form="per_step",
+    )
+    if isinstance(clock, str):
+        return withheld
+    if in_sample:
+        return replace(withheld, reason=IN_SAMPLE_TEXT)
+    split_seed, model_seed = sequence.spawn(2)
+    template = seed_unset(template, int(model_seed.generate_state(1)[0]))
+    reading = _pit.step_test(
+        clock.residual,
+        clock.history,
+        clock.step_group,
+        template,
+        split_seed,
+        curve,  # type: ignore[arg-type]
+        weights=clock.step_weight,
+        _mutation=_mutation,
+    )
+    if reading.n_test == 0:
+        return replace(withheld, reason=reading.reason)
+    reason = reading.reason
+    if reading.p_value is not None:
+        reason = OTHER_REGRESSOR_TEXT if not is_default else PATH_UNSTUDIED_TEXT
+    if clock.notes:
+        reason = "; ".join(item for item in (reason, *clock.notes) if item)
+    return replace(
+        withheld,
+        n_train=reading.n_train,
+        n_test=reading.n_test,
+        statistic=reading.statistic,
+        p_value=reading.p_value,
+        reason=reason,
+        where=_path_where(reading, clock),
     )
 
 
