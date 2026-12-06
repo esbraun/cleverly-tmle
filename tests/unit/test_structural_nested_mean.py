@@ -865,9 +865,22 @@ def test_w8_dropping_the_cluster_from_the_variance_fails_the_witness(
     )
     with pytest.raises(AssertionError):
         test_w8_the_variance_sums_the_curve_within_a_cluster()
-    # A band drawn without the codes is now refused inside the fit (X149-F1), which also
-    # catches the mutation.
-    with pytest.raises((AssertionError, CapabilityError)):
+    with pytest.raises(AssertionError):
+        test_w8_the_bands_and_the_joint_covariance_read_the_clusters()
+
+
+def test_w8_a_band_without_the_codes_is_refused_inside_the_fit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Control: ``cluster=None`` in the bands alone is refused by the band (X149-F1)."""
+    mutate(
+        monkeypatch,
+        module,
+        StructuralNestedMean,
+        "_bands",
+        [("cluster=data.cluster,", "cluster=None,")],
+    )
+    with pytest.raises(CapabilityError, match="no cluster codes"):
         test_w8_the_bands_and_the_joint_covariance_read_the_clusters()
 
 

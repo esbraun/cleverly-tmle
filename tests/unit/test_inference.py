@@ -1052,6 +1052,11 @@ class TestABandOverClusteredEstimatesNeedsTheirCodes:
         with pytest.raises(CapabilityError, match="cluster holds 30 codes"):
             simultaneous_bands(estimates, random_state=0, cluster=cluster // 2)
 
+    def test_one_code_per_row_is_refused(self) -> None:
+        estimates, cluster = self._family()
+        with pytest.raises(CapabilityError, match=f"cluster holds {cluster.size} codes"):
+            simultaneous_bands(estimates, random_state=0, cluster=np.arange(cluster.size))
+
     def test_the_codes_give_the_cluster_band(self) -> None:
         estimates, cluster = self._family()
         bands = simultaneous_bands(estimates, random_state=0, cluster=cluster)

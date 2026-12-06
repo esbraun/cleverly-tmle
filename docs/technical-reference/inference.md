@@ -1061,8 +1061,8 @@ gives no weight to the few units carrying the column has a zero standard error.
 On a clustered fit the multiplier draws perturb whole clusters, the unit its standard errors
 read. A fit passes its own cluster codes. A direct call to `simultaneous_bands()` or
 `median_bands()` on estimates that read fewer clusters than rows needs them as `cluster=`, and
-refuses without them, or with codes for fewer clusters than the estimates read
-(`invalid_declaration`): one draw per row ignores the within-cluster correlation and can give a
+refuses without them, with codes for fewer clusters than the estimates read, or with one code
+per row (`invalid_declaration`). A finer grouping than the fit's is not detected: one draw per row ignores the within-cluster correlation and can give a
 critical value below the pointwise 1.96.
 
 Ordinary and cluster resampling both preserve the declared independent unit. Whole-cluster

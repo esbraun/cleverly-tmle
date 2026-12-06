@@ -297,8 +297,10 @@ def _check_cluster_codes(
     """Refuse a band whose multiplier unit is not the clustered estimates' unit (X149-F1).
 
     An estimate is clustered when it reads fewer clusters than rows. The given codes must
-    then hold at least that many clusters: a band drawn per row, or over a coarser grouping,
-    standardizes cluster-level draws by the wrong unit.
+    then hold at least that many clusters, and fewer than the rows: a band drawn per row, or
+    over a coarser grouping, standardizes the draws by the wrong unit. A finer grouping that
+    is not one code per row is not detected; an estimate built on a subset of the fit's
+    codes needs fewer clusters than the codes hold, so the count cannot be matched exactly.
     """
     clustered = [
         (name, int(estimate.n_clusters))
@@ -309,7 +311,8 @@ def _check_cluster_codes(
         return
     needed = max(count for _, count in clustered)
     given = None if cluster is None else int(np.unique(np.asarray(cluster).reshape(-1)).size)
-    if given is None or given < needed:
+    rows = items[0][1].n
+    if given is None or given < needed or (given >= rows and needed < rows):
         raise CapabilityError.from_refusal(
             cluster_codes_refusal([name for name, _ in clustered], given, needed)
         )
@@ -875,8 +878,9 @@ def simultaneous_bands(
         ``"constant_arm_cell_plugin"``): its standard error leaves that arm's variance out,
         and a band over the other estimates would cover a different family. Also, with code
         ``invalid_declaration``, if an estimate reads fewer clusters than rows and
-        ``cluster`` is ``None`` or holds fewer distinct codes than the estimate's clusters:
-        draws per row would ignore the correlation the standard errors read.
+        ``cluster`` is ``None``, holds fewer distinct codes than the estimate's clusters, or
+        holds one code per row: draws per row would ignore the correlation the standard
+        errors read.
     """
     _check_band_scale(band_scale)
     check_band_reference(band_reference)
