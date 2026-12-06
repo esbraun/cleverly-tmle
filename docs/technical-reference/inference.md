@@ -961,7 +961,7 @@ estimates a familywise critical value.
 | choice | what it does |
 | --- | --- |
 | `simultaneous=` | turns the familywise band on. The default depends on the estimator (below) |
-| `n_multiplier=` | the number of draws: 10,000 by default on every engine |
+| `n_multiplier=` | the number of draws: 10,000 by default on every engine. Fewer than $\lceil 1/\alpha \rceil$ are refused, because the $1-\alpha$ quantile would fall on or past the largest draw |
 | `multiplier_kind=` | the multiplier distribution: `mammen` (the default), `rademacher`, or `normal` |
 | `band_scale=` | the scale of the band of a probability or of a difference of two probabilities: `logit` (the default) or `identity` |
 | `band_reference=` | the reference each estimate's band slice is read on: `normal` (the default) or `t`, a Student $t$ per estimate ([The t reference](#the-t-reference)) |
