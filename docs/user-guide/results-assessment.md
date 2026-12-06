@@ -138,6 +138,24 @@ the same way as a result. The loaded curve keeps its coefficients, their joint c
 declared modifiers and basis, and any band, so `curve.predict(rows, interval=True)` evaluates it at
 new rows after loading.
 
+### Tell two fits apart
+
+When two runs of the same analysis disagree, `result.provenance` says what differed. Its
+`data_fingerprint` is a short digest of the outcome, treatment and covariates.
+`design_fingerprint` digests every array the fit read. It also moves when the weights, the cluster
+labels, the strata or another declared design column change. `fold_fingerprint` digests
+the realized fold split, and `package_versions` names the version of `numpy`, `scipy`,
+`scikit-learn`, `narwhals` and of each library the fit's models come from, such as `catboost`.
+
+```python
+record = result.provenance
+print(record.data_fingerprint, record.design_fingerprint, record.fold_fingerprint)
+print(record.package_versions)
+```
+
+Equal data and design digests mean both fits read the same arrays. Different fold digests with
+the same seed usually mean a different row order or a different scikit-learn version.
+
 ### Limit the memory of saved answers
 
 A result keeps every check answer it has computed in its assessment cache, so a repeated call
