@@ -15,7 +15,7 @@ from typing import cast
 import numpy as np
 
 from .._typing import CumulativeGBounds, FloatArray, GBounds
-from ..exceptions import MethodConfigurationError, RefusalReason
+from ..exceptions import DataError, MethodConfigurationError, RefusalReason
 
 __all__ = [
     "DEFAULT_LTMLE_G_BOUNDS",
@@ -140,12 +140,21 @@ def resolve_g_bounds(spec: GBounds, n: float, *, for_att: bool = False) -> tuple
     """
     if isinstance(spec, str):
         if spec != "auto":
-            raise ValueError(f"g_bounds must be 'auto', a float, or a pair; got {spec!r}")
+            raise MethodConfigurationError(
+                f"g_bounds must be 'auto', a float, or a pair; got {spec!r}",
+                reason=RefusalReason.INVALID_DECLARATION,
+            )
         if for_att:
             lower = 0.025
         else:
             if n < 3:
-                raise ValueError("g_bounds='auto' needs at least 3 observations")
+                raise DataError(
+                    "g_bounds='auto' needs an effective sample size of at least 3; got "
+                    f"{n:.3g}. With sampling weights the effective size is the Kish size "
+                    "(sum w)^2 / sum w^2, which one dominant weight drives toward 1.",
+                    reason=RefusalReason.INVALID_DECLARATION,
+                    alternative="Trim the weights, or pass an explicit g_bounds=.",
+                )
             lower = 5.0 / (np.sqrt(n) * np.log(n))
         lower = float(min(lower, 0.5 - 1e-9))
         return lower, 1.0 - lower
@@ -153,13 +162,53 @@ def resolve_g_bounds(spec: GBounds, n: float, *, for_att: bool = False) -> tuple
     if isinstance(spec, (int, float)) and not isinstance(spec, bool):
         lower = float(spec)
         if not 0.0 < lower < 0.5:
-            raise ValueError(f"scalar g_bounds must lie in (0, 0.5); got {lower}")
+            raise MethodConfigurationError(
+                f"scalar g_bounds must lie in (0, 0.5); got {lower}",
+                reason=RefusalReason.INVALID_DECLARATION,
+            )
         return lower, 1.0 - lower
 
-    lower, upper = (float(v) for v in cast("tuple[float, float]", spec))
+    lower, upper = _bounds_pair(spec, "g_bounds")
     if not 0.0 < lower < upper < 1.0:
-        raise ValueError(f"g_bounds pair must satisfy 0 < lower < upper < 1; got {(lower, upper)}")
+        raise MethodConfigurationError(
+            f"g_bounds pair must satisfy 0 < lower < upper < 1; got {(lower, upper)}",
+            reason=RefusalReason.INVALID_DECLARATION,
+        )
     return lower, upper
+
+
+def _bounds_pair(spec: object, name: str) -> tuple[float, float]:
+    """``spec`` as a pair of two finite floats, or a refusal that names the argument."""
+    try:
+        values = [float(value) for value in cast("tuple[float, float]", spec)]
+    except (TypeError, ValueError):
+        values = []
+    if len(values) != 2 or not all(np.isfinite(values)):
+        raise MethodConfigurationError(
+            f"{name} must be a pair (lower, upper) of finite numbers; got {spec!r}",
+            reason=RefusalReason.INVALID_DECLARATION,
+        )
+    return values[0], values[1]
+
+
+def auto_g_bounds_saturated(n: float) -> bool:
+    """Whether ``g_bounds="auto"`` at sample size ``n`` truncates every propensity to 0.5.
+
+    The rule ``5 / (sqrt(n) * log(n))`` reaches its cap of one half near ``n = 15``, so a
+    weighted fit whose Kish effective size falls there or below would discard the treatment
+    mechanism.  Below 3 the rule is undefined.
+
+    Parameters
+    ----------
+    n : float
+        The (effective) sample size the bound is resolved at.
+
+    Returns
+    -------
+    bool
+        ``True`` when the rule is undefined or saturated at ``n``.
+    """
+    return bool(n < 3 or 5.0 / (np.sqrt(n) * np.log(n)) >= 0.5 - 1e-9)
 
 
 def resolve_cumulative_g_bounds(spec: CumulativeGBounds) -> tuple[float, float]:
@@ -245,14 +294,19 @@ class OutcomeScaler:
             raise ValueError("cannot derive outcome bounds: no finite outcome values")
 
         if bounds is not None:
-            lower, upper = (float(v) for v in bounds)
+            lower, upper = _bounds_pair(bounds, "q_bounds")
             if upper <= lower:
-                raise ValueError(f"q_bounds must satisfy lower < upper; got {(lower, upper)}")
+                raise MethodConfigurationError(
+                    f"q_bounds must satisfy lower < upper; got {(lower, upper)}",
+                    reason=RefusalReason.INVALID_DECLARATION,
+                )
             if finite.min() < lower or finite.max() > upper:
-                raise ValueError(
+                raise DataError(
                     "observed outcomes fall outside q_bounds "
                     f"{(lower, upper)}: observed range "
-                    f"{(float(finite.min()), float(finite.max()))}"
+                    f"{(float(finite.min()), float(finite.max()))}",
+                    reason=RefusalReason.INVALID_DECLARATION,
+                    alternative="Declare q_bounds that contain every observed outcome.",
                 )
             return cls(lower, upper)
 

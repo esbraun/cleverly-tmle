@@ -28,7 +28,9 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
+from sklearn.linear_model import LogisticRegression
 
+from cleverly._inference_status import NO_REPEATED_BANDS
 from cleverly._summary import vocabulary
 from cleverly.data.weighting import REPORTED_DRAW
 from cleverly.datasets import make_binary_outcome
@@ -1027,6 +1029,38 @@ class TestRefusedCombinations:
         )
         assert result.n_repeats == 2
         assert result.simultaneous is None
+
+    def test_an_explicit_band_over_an_expanding_target_refuses_before_any_learner(
+        self, frame: Any
+    ) -> None:
+        # One target that expands into two estimates (``ey`` over the arms) passed a
+        # ``len(estimands)`` guard and was refused at the band only after every repeat had
+        # fit (X150-F3). The learner records each fit, so the refusal must come at zero.
+        fits: list[int] = []
+
+        class Counting(LogisticRegression):
+            def fit(self, X: Any, y: Any, sample_weight: Any = None) -> Any:
+                fits.append(1)
+                return super().fit(X, y, sample_weight=sample_weight)
+
+        estimator = fast_tmle(
+            repeats=2,
+            simultaneous=True,
+            estimands=["ey"],
+            outcome_learner=Counting(),
+            treatment_learner=Counting(),
+        )
+        with pytest.raises(CapabilityError, match="simultaneous=True is not defined"):
+            estimator.fit(frame, **COLUMNS)
+        assert fits == []
+
+    def test_the_default_skips_the_band_of_a_repeated_fit_and_says_why(self, frame: Any) -> None:
+        # ``simultaneous`` unset asks for a band wherever the fit defines one; the median
+        # rule defines none, so the repeated fit reports pointwise intervals (X150-F3).
+        result = fast_tmle(repeats=2, estimands=["ey"]).fit(frame, **COLUMNS).single()
+        assert result.n_repeats == 2
+        assert result.simultaneous is None
+        assert NO_REPEATED_BANDS in str(result.summary(detail="full"))
 
     def test_post_fit_covariance_is_refused(self, repeated: Any) -> None:
         with pytest.raises(CapabilityError, match="median-combined repeats"):
